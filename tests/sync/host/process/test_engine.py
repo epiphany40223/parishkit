@@ -67,9 +67,11 @@ from .test_syscalls import SOURCE, tool, wait_for_end  # noqa: E402
 ENGINE = """
 import json, os, re, sys, time
 from pathlib import PurePosixPath
-from parishkit.hosttools import hooks, layout, policy, updater
+from parishkit.hosttools import hooks, https, layout, policy, updater
 from parishkit.hosttools.supervise import Call
 
+# The product has no site for HT-R-027's check to ask (#3661).
+https.check = lambda *arguments: None
 with open(sys.argv[1]) as given:
     spec = json.load(given)
 root = PurePosixPath(spec["root"])

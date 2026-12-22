@@ -83,8 +83,8 @@ REDIRECTS = 5
 # the supervisor's limit is the backstop.
 MARGIN = 10
 GRACE = 10.0
-# A request for an endpoint's headers alone (``reach_call``, the platform
-# checks'): the longest it may take in all, in seconds.
+# A request that keeps nothing (``kept_nowhere``): the longest it may take
+# in all, in seconds.
 REACH_TIME = 20
 
 # A URL the builder takes: HTTPS, then printable ASCII with no space,
@@ -195,10 +195,17 @@ def reach_call(what, url):
     above, but ``--head``, no redirect followed, no ``--fail`` (any HTTP
     answer is one) and nothing kept (``-o /dev/null``), within
     ``REACH_TIME`` seconds. ``url`` is held to ``URL`` (``ValueError``)."""
+    return kept_nowhere(what, url, "--head")
+
+
+def kept_nowhere(what, url, *options):
+    """The call that asks ``url``, with ``options``, and keeps nothing of
+    the answer but its HTTP code: ``reach_call``'s, and the site check's
+    (``https.page_call``)."""
     _url(what, url)
     argv = (
         *(str(CURL), "-q", "--noproxy", "*", "--proto", "=https"),
-        *("--globoff", "--disallow-username-in-url", "--head"),
+        *("--globoff", "--disallow-username-in-url", *options),
         *("--max-time", str(REACH_TIME), "--connect-timeout", str(CONNECT)),
         *("--cacert", str(CA_BUNDLE), "--capath", str(NO_CA_DIR)),
         *("--silent", "--show-error", "-o", str(DEV_NULL)),

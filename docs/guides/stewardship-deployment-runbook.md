@@ -2597,8 +2597,12 @@ site for a person. It ends in one of these ways:
    container each of `web`, `worker`, `mail-dispatch` and the scheduler, of
    that release's image, and, after an update whose migrations began, the
    database as that release expects. If it does not, nothing changes and
-   its last lines say why. Then it removes a failed change's record. After
-   a rollback, go on to the release with the fix once there is one:
+   its last lines say why. Then it asks this server for the site's sign-in
+   page over HTTPS, trying again for up to a minute and a half. If that
+   fails, it prints a line that starts with `Warning:` and records the
+   release all the same: open the site in a browser, and mend what the
+   line names. Last, it removes a failed change's record. After a
+   rollback, go on to the release with the fix once there is one:
    `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
 6. **Let the updater start by itself again,** only if the answer you wrote
    down in step 1 was `enabled`. Do it once step 5 has worked, or, if you

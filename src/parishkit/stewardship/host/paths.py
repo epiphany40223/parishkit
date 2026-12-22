@@ -111,6 +111,9 @@ IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 WEB_SETTINGS = "/config/services/web.yaml"
 SCHEDULER_SETTINGS = "/config/services/scheduler.yaml"
 MAIL_SETTINGS = "/config/services/mail-dispatch.yaml"
+# The site's page that HT-R-027's check asks for (``before.Before.page``),
+# as the host half asks for it: no file of the host.
+SIGN_IN = "/admin/login"
 # A plain absolute path, as a pattern: no "..", no space, and no comma,
 # which would add an option to a mount.
 PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"

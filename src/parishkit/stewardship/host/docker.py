@@ -117,6 +117,9 @@ FIELDS = {
     "@sha256:[0-9a-f]{64}",
     "uuid": "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
     "database": "[A-Za-z0-9_][A-Za-z0-9_-]*",
+    # The site's public address, as Production's ingress takes it; the
+    # shared check judges its name (``https.page_call``).
+    "origin": "https://[a-z0-9.-]+(?::443)?",
     **dict.fromkeys(("root", "yaml", "compose", "backups"), paths.PLAIN),
     "whose": f"{RUNNING}|{TARGET}",
     "file": "|".join(map(re.escape, HOST_FILES)),
@@ -209,6 +212,10 @@ CALLS = {
     "projects": (_DOCKER, "compose", "ls", "--all", "--format", "json"),
     "settings": (
         *(str(paths.JQ), "-er", ".deployment | .postgres.name, .paths.backups"),
+        "<root>" + paths.WEB_SETTINGS,
+    ),
+    "origin": (
+        *(str(paths.JQ), "-er", ".deployment.public_origin"),
         "<root>" + paths.WEB_SETTINGS,
     ),
     "services": (*_COMPOSE, "config", "--services"),

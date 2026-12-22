@@ -1306,8 +1306,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     that release's image as HT-R-017 does (so only a genuine release is
     recorded), writes `state.json` naming it (on a host without one,
     with `--root` and `--yaml`, P-13, and the product's install ID),
-    removes a failed record only once HT-R-027's HTTPS check passes,
-    and logs each change; it changes nothing else. *(Proposed, #3656)*
+    removes a failed record only once the product's `serving` hook
+    passes (and later HT-R-027's HTTPS check too: *Proposed, #3661*,
+    below), and logs each change; it changes nothing else. *(Proposed, #3656)*
     The installer's repair (HT-R-013) does not record: while another
     image runs than `state.json` names, it refuses, naming
     `--record-running`. With nothing running it goes on.
@@ -1319,15 +1320,24 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       version) and that release's verified record, which must name the
       image, then checks the image as HT-R-017 does. So a release the
       backstop could not name is recorded too.
-    - In place of the HTTPS check, it records nothing until the
-      product's `serving` hook says the site serves as that release, with
-      a failed record or without one; then a failed record is removed.
+    - It records nothing until the product's `serving` hook says the site
+      serves as that release, with a failed record or without one; then
+      a failed record is removed.
       Stewardship's checks every service of its image (`web`, `worker`,
       `mail-dispatch`, the scheduler): their images and health, the
       scheduler's debug setting and sources, and, after a failed change
       whose migrations began, that release's upgrade check. Without the
       hook it records the release only where no failed record is; behind
       one it records nothing and keeps the record.
+    - *(Proposed, [#3661](https://github.com/epiphany40223/parishkit/issues/3661))*
+      Then it makes HT-R-027's HTTPS check, if the product has a `page`
+      hook. In this first version a site that does not pass, or a `page`
+      hook that fails, is one warning in the log, and the release is
+      recorded and a failed record removed all the same: this is a way
+      out of a held site. The check is to be required here later, once a
+      real switch and a real update have passed it. A signal during the
+      check ends the run with nothing recorded. A call that could not be
+      stopped makes the exit status 1, though the release is recorded.
     - *(Proposed, [#3608](https://github.com/epiphany40223/parishkit/issues/3608),
       as built)* It adds no `updater` to `state.json` (one already there
       is kept): it puts no updater in place, and every tool tells the
@@ -1354,9 +1364,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     `--record-running` has run, and then does not pick the release rolled
     back from; the updater refuses a `state.json` that names another
     release than the running one, and `--record-running` records a
-    verified running release, refuses an unverified one and keeps a failed
-    record while the HTTPS check fails; an installer re-run with a newer
-    release is refused, naming `update --now`.
+    verified running release, refuses an unverified one, keeps a failed
+    record while the site does not serve as that release, and, while the
+    HTTPS check fails, warns and records all the same *(Proposed, #3661;
+    to be required later)*; an installer re-run with a newer release is
+    refused, naming `update --now`.
 - **HT-R-046 An unfinished change.** *(Proposed, applying P-7 and the
   fail-forward policy: a person decides.)*
   - **The record.** The core writes the `changing` record before
@@ -1648,8 +1660,33 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   routes, so it works on a host behind NAT without hairpin routing:
   `curl --resolve NAME:443:127.0.0.1 https://NAME/PATH`, under Sync's
   [R-OTH-8](../sync/host-tooling/spec.md#other-safety-requirements)
-  download rules. Each product's `health` hook names `PATH` and what
-  counts as an answer ([Product modules](#product-modules)).
+  download rules. Each product's `page` hook names the address,
+  `https://NAME/PATH`, with a port if not 443
+  ([Product modules](#product-modules)).
+  *(Proposed, [#3661](https://github.com/epiphany40223/parishkit/issues/3661),
+  as built):*
+  - Only HTTP 200 is an answer. A redirect is not followed and is not
+    one; nor is a 503, which a maintenance page is too.
+  - Each try takes at most 20 seconds. After a failed one the check waits,
+    then tries again, but starts no try after its limit. Curl's own
+    `--retry` is not used: it obeys a maintenance page's `Retry-After`.
+    The caller gives the limit, the wait and what to say before each
+    wait. In an update and in `--record-running` they are 60 seconds and
+    5 seconds, and each failed try that another follows is logged.
+  - A failure says why (the HTTP code, no connection, no answer in time,
+    or the certificate or the secure connection), with curl's own words,
+    the number of tries and the time they took.
+  - In an update the core makes the check after `start` and before
+    `health`; a failure is `failed`, at the step `page`. A product whose
+    `change` covers `health` makes the check there, and the core does not
+    repeat it. A module that gives `health` without `page` is refused as
+    defective (HT-R-039).
+  - `--record-running` only warns for now (HT-R-033). The installer does not
+    make the check yet.
+  - *Test:* the whole curl call; each failure in its own words; the tries,
+    the waits and their limit; a signal during a wait; the check's place
+    in an update, and none where `change` covers `health`;
+    `--record-running` warns and still records.
 
 ## The engine and its hooks
 
@@ -1791,9 +1828,9 @@ is, a confirmed run ends by saying that this installer cannot install yet.
 9. **Set up:** the core copies the module's host files out of the verified
    image; then `setup`.
 10. **Start:** `first_start`.
-11. **Verify:** the HTTPS check (HT-R-027) at `health`'s path, and its
-    own checks; *(Proposed)* on a first install, the database compared
-    with the release's fingerprint as after an update
+11. **Verify:** the HTTPS check (HT-R-027), and `health`'s own checks;
+    *(Proposed)* on a first install, the database compared with the
+    release's fingerprint as after an update
     ([HT-R-043](#checks-before-and-after-a-change)). A difference stops
     the install before `state.json`, naming the differences, with the
     release before its first-use setup (it has served no one and sent
@@ -1933,8 +1970,8 @@ steps:
 6. **Change:** `change`; a `during` prerequisite pauses the run at the
    stage it declares. Then the comparison with the target release's
    fingerprint ([HT-R-043](#checks-before-and-after-a-change)).
-7. **Start and verify:** `start`, the HTTPS check (HT-R-027) at
-   `health`'s path with its own checks, then `resume`.
+7. **Start and verify:** `start`, the HTTPS check (HT-R-027) of the
+   address `page` names, `health`'s own checks, then `resume`.
 8. **Finish or fail:** the core records the new release under
    [HT-R-019's protocol](#host-state-and-locks); or `rollback`, and the
    release is marked failed (HT-R-032) and, if left for a person, the
@@ -2011,7 +2048,7 @@ common engine (HT-R-034) to the checks.
 | The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
 | The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
-| Health through HTTPS | [HT-R-027](#snapshots-and-rollback) | all of it | `health`: its path and own checks | failed |
+| Health through HTTPS | [HT-R-027](#snapshots-and-rollback) | all of it | `page`: the address; `health`: its own checks | failed |
 | Going back | [HT-R-026](#snapshots-and-rollback) | decides when, records it, notifies | `rollback`: how, and the product's own conditions (Stewardship: P-7) | left for a person |
 
 - **HT-R-040 The checks are the core's.** The core owns the list of
@@ -2299,7 +2336,8 @@ to be the installer's fault if it repeats.
 | `handoff` | → lines to print: where to sign in, what to keep off the host | no | short | logged only | yes |
 | `running_release` | → the image digest the running containers were created from; the core maps it to a release by the image's version label and that release's verified `release.json`, which must name the digest; *(Proposed, #3656)* the installer asks it on a repair only and compares the digest with `state.json`'s alone, and there nothing running is an answer, also when the runtime is stopped or missing, which a repair puts right, so the updater's own hook may not serve | no | short | refused | no |
 | `images` | the verified release record → the digests to verify and pull; *(Proposed, #3656)* the updater's only, since the installer pulls what the record names | no | short | refused | no |
-| `health` | → the path and answer HT-R-027 checks, and the product's own checks' results | no | short | install: stops; update: failed | no (unless a coarse hook covers it, HT-R-035) |
+| `page` | *(Proposed, #3661)* → the address HT-R-027 checks, `https://NAME/PATH`: a page that answers 200 in every healthy state of the site | no | short | update: failed; `--record-running`: a warning only | only where a coarse hook covers `health` (then `--record-running` makes no HTTPS check) |
+| `health` | → the product's own checks' results | no | short | install: stops; update: failed | no (unless a coarse hook covers it, HT-R-035) |
 | `preflight` | target release → go, or refused with reasons | no | short | refused | yes |
 | `validate_prerequisite` | prerequisite ID, answer → valid, or why not | no | short | refused | yes (type and bounds only) |
 | `prune` | running and target releases → the images to keep; removes only the product's disposable data | yes | declared | refused | yes (keeps the running release's images) |
@@ -3944,7 +3982,11 @@ Install hooks:
   a healthy site answers 503 there while the Family portal is closed, in a
   restore review and before setup, as Caddy's maintenance page does. The
   host half asks up to six times, 5 seconds apart, each for at most 20
-  seconds, and fails only when the last try fails.
+  seconds, and fails only when the last try fails. *(Proposed, #3661)* The
+  updater's `page` hook gives the same page, at the `public_origin` of the
+  web service's rendered settings, for `--record-running` alone: an
+  address without `https`, with a port other than 443 or with no public
+  DNS name is no answer.
 - **`handoff`:** the Admin sign-in URL, and what to keep off the host
   (the YAML, the UUID, beside the backup private key). The rest stays
   in the setup wizard.
@@ -4098,8 +4140,8 @@ from the timer or by hand with `update --now`
     may have left that way, with the database partly migrated.
 - **Before the site goes down** *(Proposed, #3549)*.
   `stewardship/host/before.py` has `running_release`, `preflight`,
-  `prune`, `disk_needs`, `images`, `busy`, `barrier_on`, `barrier_off`
-  and `serving` (#3577):
+  `prune`, `disk_needs`, `images`, `busy`, `barrier_on`, `barrier_off`,
+  `serving` (#3577) and `page` (#3661):
   - **Its calls** are one table (`docker.py`), each with its whole
     argument list: the hooks run no other, and the updater's lock holder
     accepts no other.

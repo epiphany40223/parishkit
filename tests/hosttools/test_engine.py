@@ -44,6 +44,7 @@ from parishkit.hosttools import (
 from parishkit.hosttools.layout import SERVER_LOCK, UNIT_DIR
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
 
+from .fakecurl import scripted
 from .fakefs import BLOCK, PowerCut
 from .fakehost import PID
 from .fakeproduct import (
@@ -52,6 +53,7 @@ from .fakeproduct import (
     IMAGE,
     LIMITS,
     NEWER,
+    PAGE,
     RUNNING,
     TAKEN,
     TARGET,
@@ -72,7 +74,7 @@ from .test_supervise import Execed, Fake
 WHOLE = [
     *("running_release", "busy", "preflight", "prune", "disk_needs", "images"),
     *("schema_read", "link_needs", "busy", "barrier_on", "busy", "quiesce"),
-    *("backup", "change", "schema_read", "start", "health", "resume"),
+    *("backup", "change", "schema_read", "start", "page", "health", "resume"),
     "notify",
 ]
 
@@ -210,7 +212,7 @@ def test_every_log_line_is_one_json_event_naming_the_run_and_each_step():
     checks = [event["step"] for event in found if event["event"] == "check"]
     assert checks == [
         *("records", "running_release", "disk_needs", "images"),
-        *("schema_read", "schema_read"),
+        *("schema_read", "schema_read", "page"),
     ]
     assert (ended(machine.host)["from"], ended(machine.host)["to"]) == (
         RUNNING.tag,
@@ -812,8 +814,11 @@ def test_a_change_that_cannot_be_rolled_back_is_left_for_a_person(rollback):
     assert "held for a person" in ended(machine.host)["message"]
 
 
+# ``page`` may be left out only by a module whose change covers ``health``
+# (the contract check's defects, below).
 @pytest.mark.parametrize(
-    "hook", [name for name, row in hooks.HOOKS.items() if row.optional]
+    "hook",
+    [name for name, row in hooks.HOOKS.items() if row.optional and name != "page"],
 )
 def test_a_hook_that_may_be_empty_may_be_left_out(hook):
     machine = Machine()
@@ -856,6 +861,10 @@ TOGETHER = "its held calls' programs and check are not given together"
     ("module", "found"),
     [
         (module_with(("busy",)), ["the required hook busy is missing"]),
+        (
+            module_with(("page",)),
+            ["health is given without page, which HT-R-027's check needs"],
+        ),
         (module_with(limits={"barrier_on": None}), ["barrier_on declares no limit"]),
         (
             module_with(limits={"change": 0}),
@@ -927,6 +936,8 @@ def test_the_contract_check_passes_a_whole_module_and_p11s_coarse_change():
     assert hooks.defects(module_with()) == []
     covered = ("quiesce", "backup", "start", "health", "resume")
     coarse = module_with(covered, covers={"change": covered})
+    assert hooks.defects(coarse) == []
+    coarse = module_with((*covered, "page"), covers={"change": covered})
     assert hooks.defects(coarse) == []
 
 
@@ -2547,7 +2558,7 @@ def test_a_resume_goes_on_to_the_failed_changes_target():
     assert machine.product.names() == [
         *("running_release", "busy", "preflight", "prune", "disk_needs", "images"),
         *("link_needs", "busy", "barrier_on", "busy", "quiesce"),
-        *("change", "schema_read", "start", "health", "resume", "notify"),
+        *("change", "schema_read", "start", "page", "health", "resume", "notify"),
     ]
     # The running release is the record's, by its image; the target too.
     assert ("identify", RUNNING.image) in machine.releases.seen
@@ -2807,7 +2818,7 @@ def test_record_running_records_the_release_that_runs_and_nothing_else():
     assert code == 0
     # Seen to serve as that release before it is recorded, with or without
     # a failed record (#3577).
-    assert machine.product.names() == ["running_release", "serving"]
+    assert machine.product.names() == ["running_release", "serving", "page"]
     assert machine.product.contexts["serving"].record is None
     assert ("named", DIGEST) in machine.releases.seen
     found = state(machine.host)
@@ -2939,7 +2950,7 @@ def test_record_running_removes_a_failed_record_once_the_site_serves():
     failed_change(machine)
     _, code = machine.update(target=EARLIER, kind=engine.RECORD)
     assert code == 0
-    assert machine.product.names() == ["running_release", "serving"]
+    assert machine.product.names() == ["running_release", "serving", "page"]
     assert machine.product.calls[1] == ("serving", RUNNING)
     assert record(machine.host) is None
     assert status(machine.host)["held_for_person"] is False
@@ -3002,8 +3013,168 @@ def test_record_running_first_undoes_a_change_cut_short_before_it_began():
     machine.product.calls.clear()
     _, code = machine.update(target=EARLIER, kind=engine.RECORD)
     assert code == 0
-    assert machine.product.names() == ["barrier_off", "running_release", "serving"]
+    assert machine.product.names() == [
+        *("barrier_off", "running_release", "serving", "page")
+    ]
     assert record(machine.host) is None
+
+
+# The site's check through HTTPS (HT-R-027, #3661): ``https.check``'s own
+# tries and words are ``test_https``'s.
+
+
+def of_page(machine):
+    """What the log says of the check: each event's kind and message."""
+    found = [each for each in events(machine.host) if each["step"] == "page"]
+    return [(e["event"], e["message"]) for e in found if e["event"] != "end"]
+
+
+def test_record_running_asks_a_site_that_answers_once():
+    machine = Machine()
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 0
+    # The first line before the check begins, so that a run killed in it
+    # shows where (HT-R-030).
+    assert of_page(machine) == [
+        ("step", "page begins."),
+        ("check", f"The site answers through HTTPS on this host: {PAGE}."),
+    ]
+    assert [argv[-1] for argv in machine.host.curl.calls] == [PAGE]
+    # Without the hook nothing is asked, and nothing said.
+    machine = Machine()
+    without = {"without": ("health", "page"), "covers": {"change": ("health",)}}
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD, **without)
+    assert code == 0
+    assert of_page(machine) == [] and machine.host.curl.calls == []
+
+
+def unanswered(machine):
+    """The site answers 503 to the end."""
+    machine.host.curl.defaults[PAGE] = scripted(code=b"503")
+
+
+def unstoppable(machine):
+    """The site's curl call cannot be stopped."""
+    machine.host.curl.defaults[PAGE] = scripted(raises=Unfinished("asking"))
+
+
+MAYBE_DOWN = "Warning: visitors may not be able to open the site. "
+UNKNOWN = "Warning: this run could not check whether visitors can open the site. "
+
+
+@pytest.mark.parametrize(
+    ("trouble", "warning"),
+    [
+        (unanswered, f"{MAYBE_DOWN}{PAGE} failed the check: it answered HTTP 503"),
+        (
+            lambda m: m.product.raises.update(page=engine.HookFailed("no settings")),
+            f"{UNKNOWN}page: no settings.",
+        ),
+        (
+            lambda m: m.product.returns.update(page=None),
+            f"{UNKNOWN}asking for None: not a page of a site by its public name.",
+        ),
+        (unstoppable, f"{UNKNOWN}the run did not finish: asking could not be"),
+    ],
+    ids=["503", "refuses", "no address", "curl stuck"],
+)
+def test_record_running_warns_of_a_site_that_fails_the_check_and_records(
+    trouble, warning
+):
+    machine = Machine()
+    failed_change(machine)
+    trouble(machine)
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert (code, ended(machine.host)["outcome"]) == (0, "done")
+    (warned,) = [text for kind, text in of_page(machine) if kind == "warning"]
+    assert warned.startswith(warning)
+    # Said before the write, so it promises none.
+    assert "This does not stop the release from being recorded. " in warned
+    # Recorded, the failed record gone and the site no longer held, and the
+    # last line as ever.
+    assert state(machine.host)["release"] == RUNNING.tag
+    assert record(machine.host) is None
+    assert status(machine.host)["held_for_person"] is False
+    end = ended(machine.host)
+    assert end["message"].startswith(f"Recorded {RUNNING.tag} as the release that runs")
+    assert end["step"] is None
+
+
+def test_record_running_does_not_ask_a_site_that_does_not_serve():
+    machine = Machine()
+    machine.product.returns["serving"] = ["web is down"]
+    assert machine.update(target=EARLIER, kind=engine.RECORD)[1] == 1
+    assert "page" not in machine.product.names() and machine.host.curl.calls == []
+
+
+def test_a_signal_between_two_tries_ends_record_running_with_nothing_recorded():
+    machine = Machine()
+    kept, before = failed_change(machine), state(machine.host)
+    unanswered(machine)
+    machine.host.curl.calls.clear()
+
+    def signalled(context):
+        machine.fake.signals_at.append((machine.fake.clock + 7, signal.SIGINT))
+
+    machine.product.during["page"] = signalled
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert (code, ended(machine.host)["outcome"]) == (130, "interrupted")
+    assert len(machine.host.curl.calls) == 2
+    assert record(machine.host) == kept and state(machine.host) == before
+
+
+def test_a_signal_is_not_lost_when_the_call_it_stops_cannot_be_stopped():
+    # The supervisor then raises ``Unfinished``, which hides the signal.
+    machine = Machine()
+    kept, before = failed_change(machine), state(machine.host)
+    unstoppable(machine)
+    machine.product.during["page"] = lambda context: machine.fake.handler(
+        signal.SIGTERM
+    )
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert (code, ended(machine.host)["outcome"]) == (143, "interrupted")
+    assert record(machine.host) == kept and state(machine.host) == before
+
+
+def test_a_state_json_that_cannot_be_written_is_not_blamed_on_the_check(monkeypatch):
+    machine = Machine()
+
+    def full(*given):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(statefiles, "write_state", full)
+    assert machine.update(target=EARLIER, kind=engine.RECORD)[1] == 1
+    end = ended(machine.host)
+    assert end["step"] == "record"
+    assert end["message"] == "record failed (No space left on device)."
+
+
+def test_an_update_fails_on_a_site_that_does_not_answer_and_goes_back():
+    machine = Machine()
+    unanswered(machine)
+    _, code = machine.update()
+    assert code == 2
+    # Before ``health`` and ``resume``; each try but the last is noted.
+    after = machine.product.names()[WHOLE.index("page") :]
+    assert after == ["page", "rollback", "barrier_off", "notify"]
+    assert ended(machine.host)["message"].startswith(
+        f"The new release does not serve: {PAGE} failed the check: "
+    )
+    mark = state(machine.host)["failed"]
+    assert (mark["step"], mark["outcome"]) == ("page", "rolled back")
+    # A minute of tries, as the runbook says.
+    assert len(machine.host.curl.calls) == 13
+    assert [kind for kind, _ in of_page(machine)] == ["step"] + ["note"] * 12
+
+
+def test_an_update_whose_change_makes_the_check_is_not_checked_again():
+    # HT-R-047: Stewardship's host half makes it; the hook is for
+    # ``--record-running``.
+    machine = Machine()
+    unanswered(machine)
+    covers = {"change": ("health",)}
+    assert machine.update(without=("health",), covers=covers)[1] == 0
+    assert "page" not in machine.product.names() and machine.host.curl.calls == []
 
 
 # Updating itself first (HT-R-048 to HT-R-052, #3584): the target's
@@ -3244,7 +3415,7 @@ def test_record_running_and_install_self_never_ask_busy():
     machine.product.returns["busy"] = ["a send"]
     _, code = machine.update(target=EARLIER, kind=engine.RECORD)
     assert code == 0
-    assert machine.product.names() == ["running_release", "serving"]
+    assert machine.product.names() == ["running_release", "serving", "page"]
     machine = installing()
     machine.product.returns["busy"] = ["a send"]
     systemd(machine.host, "", [])

@@ -353,6 +353,7 @@ class Before:
                 *(self.running_release, self.preflight, self.prune),
                 *(self.disk_needs, self.images),
                 *(self.busy, self.barrier_on, self.barrier_off, self.serving),
+                self.page,
             )
         }
 
@@ -601,14 +602,27 @@ class Before:
 
     def serving(self, context, release_of):
         """Whether the site serves as ``release_of``, before
-        ``--record-running`` records it: a stand-in, until HT-R-027's HTTPS
-        check, for that check (*Proposed, #3577*). After a failed change
-        whose migrations began (``context.record``), the database must also
-        be as ``release_of``'s own upgrade check expects, as ``preflight``
-        asks it of the running release. Its reasons, or ``HookFailed``
-        saying why."""
+        ``--record-running`` records it: what must hold, while HT-R-027's
+        HTTPS check after it (``page``) only warns (*Proposed, #3577,
+        #3661*). After a failed change whose migrations began
+        (``context.record``), the database must also be as
+        ``release_of``'s own upgrade check expects, as ``preflight`` asks
+        it of the running release. Its reasons, or ``HookFailed`` saying
+        why."""
         check_serving(context, release_of)
         failed = context.record
         if failed is None or failed["migrations"] == "none":
             return []
         return self.upgrade_check(context, release_of, release_of.tag)
+
+    def page(self, context):
+        """The Admin sign-in page, at the public address the web service's
+        settings name, for HT-R-027's check in ``--record-running`` alone
+        (*Proposed, #3661*): an update's host half asks for the same page
+        itself. It answers 200 in every state of the site, where ``/``
+        answers 503 with the Family portal closed (#3660)."""
+        (root,) = site(context, "root")
+        what = "reading the site's public address"
+        said = docker.answer(context.run, "origin", what, root=root).strip()
+        origin = docker.valid("origin", said, "the site's public address")
+        return origin + paths.SIGN_IN

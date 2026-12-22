@@ -235,6 +235,7 @@ structural tests enforce.
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
+| `https` | the site asked for one page through its own proxy, until it answers or a limit ([HT-R-027](../../host-tooling/spec.md#snapshots-and-rollback)); Sync's tools do not use it |
 | `workdir` | a tool's working directory in `/run` (R-PROC-11): made fresh after removing what a killed run left at its name, and removed at cleanup only if it is the one this run made |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
@@ -248,9 +249,9 @@ structural tests enforce.
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
 `durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
 `handoff`, `engine`, `entry`, `updater`, `selfupdate`, `download`,
-`cosign`, `jsondata`, `releases`, `resolve`, `workdir`, `platforms`,
-`policy`, `timer`, `questions` and `install` are the modules every product's
-host tools will share
+`https`, `cosign`, `jsondata`, `releases`, `resolve`, `workdir`,
+`platforms`, `policy`, `timer`, `questions` and `install` are the modules
+every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

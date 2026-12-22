@@ -46,7 +46,7 @@ LOGIC = frozenset(
     words(
         "test_build.py test_cosign.py test_distro.py test_download.py "
         "test_durable.py test_engine.py test_fakecosign.py test_fakefs.py "
-        "test_jsondata.py "
+        "test_https.py test_jsondata.py "
         "test_fakehost.py test_guard.py test_handoff_recovery.py test_install.py "
         "test_locks.py test_output.py "
         "test_names.py test_platforms.py test_policy.py test_questions.py "
