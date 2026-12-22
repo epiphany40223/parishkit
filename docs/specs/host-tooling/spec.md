@@ -3422,12 +3422,28 @@ from the timer or by hand with `update --now`
     naming both.
   - A release marked failed is tried again only by its name, since only a
     person knows whether the cause is gone.
-  - Not there yet: the hand-off
-    ([HT-R-048](#updating-itself-first)), so a target whose host half
-    speaks an unknown contract is refused before anything stops; the
-    schema comparisons (HT-R-042, HT-R-043), each logged as not made;
-    `link_needs`; `rollback`'s own
-    work; and any notice.
+  - Built: the updater's update of itself first, with its hand-off
+    ([HT-R-048](#updating-itself-first) to HT-R-052, #3584), but for the
+    parts those rules mark not yet built.
+  - Built: the notices
+    ([HT-R-031](#logging-and-status)'s **The refusal notified**, and
+    **`notify`** below; #3590, #3619), except the engine's own checks of
+    stage 3
+    ([#3623](https://github.com/epiphany40223/parishkit/issues/3623)).
+  - Not built yet, each tracked on its own issue, or on
+    [#3214](https://github.com/epiphany40223/parishkit/issues/3214)
+    (Stewardship updates) where it has none:
+    - the schema comparisons
+      ([HT-R-042 and HT-R-043](#checks-before-and-after-a-change),
+      [#3591](https://github.com/epiphany40223/parishkit/issues/3591)):
+      Stewardship's `schema_read` reads nothing, and each comparison is
+      logged as not made;
+    - the link check ([HT-R-041](#checks-before-and-after-a-change);
+      engine
+      [#3216](https://github.com/epiphany40223/parishkit/issues/3216),
+      Stewardship's hook #3214): Stewardship supplies no `link_needs`,
+      and the engine does not yet act on its answer;
+    - `rollback`'s own work (**`rollback`** below).
   - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
     The `change` hook waits until none of the project's one-off
     containers is left, before it runs the host half and before it
