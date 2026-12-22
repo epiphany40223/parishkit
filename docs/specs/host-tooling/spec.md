@@ -846,18 +846,20 @@ every updater that pins an older one.
   which release failed, when and at which step, and that only a newer one
   is tried by itself (Stewardship's words:
   [Home](../stewardship/admin-portal/spec.md#home-page)), the update log
-  says the same at each check, and the failure's own notice (HT-R-026) is
+  names it at each check, and the failure's own notice (HT-R-026) is
   not repeated each window. *(Proposed)* Home says nothing of it once that
   release or a newer one runs, though the mark stays, and says first what
   needs a person more: a site held for one (HT-R-031), checks that stopped,
   or a server that could not install updates when it last looked. So a
   check that finds no eligible release only because one is marked failed
   ends as one with nothing to install, never as a refusal. *(Proposed,
-  #3642)* That is not built yet
-  ([#3646](https://github.com/epiphany40223/parishkit/issues/3646)): such a
-  check still ends refused, so Home shows that refusal instead of the
-  failed release, and the portal's alert is repeated about once a day; but
-  it counts as a successful check ([HT-R-031](#logging-and-status)). A refusal
+  [#3646](https://github.com/epiphany40223/parishkit/issues/3646))* That
+  holds for the timer's run and for a `--now` that names no release alike
+  (exit status 0), also when a release older than the failed one, but
+  newer than the running one, is published: it is not installed. The log
+  names the failed release, and the command that tries it again while it
+  is still published; if it was withdrawn (P-5), the log says that it
+  no longer is. A refusal
   before the barrier (busy, disk, a manual prerequisite) is not a failure,
   nor is a run abandoned with the release unchanged
   ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as usual.
@@ -3316,18 +3318,19 @@ notices.
       [#3642](https://github.com/epiphany40223/parishkit/issues/3642))* A
       resolution also succeeded when it ended refused only because no
       newer release (or not the published one that `--to` names) may be
-      installed: none is newer than one that failed on this host
-      (HT-R-032), or each waits for manual prerequisites, itself or
+      installed: each waits for manual prerequisites, itself or
       behind another (P-16), or is too new to install over the running
-      one. The product's resolution says so to the core by a type of its
-      own (`NoneEligible`), never by its words; the refusal, its notice
-      and its exit status stay as they are. Such an answer is complete
-      and verified, so it counts even when it comes after the
-      resolution's time limit. A list that could not be fetched or read,
-      a record that failed verification, a resolution stopped at its time
-      limit before it had its answer, a release to install named only
-      after that limit, and a `--to` that names no published newer
-      release never count.
+      one. (*Proposed, #3646:* with none newer than one that failed on
+      this host, the check is no refusal but finds nothing to install,
+      HT-R-032, and counts as any such check.) The product's resolution
+      says so to the core by a type of its own (`NoneEligible`), never by
+      its words; the refusal, its notice and its exit status stay as they
+      are. Such an answer is complete and verified, so it counts even
+      when it comes after the resolution's time limit. A list that could
+      not be fetched or read, a record that failed verification, a
+      resolution stopped at its time limit before it had its answer, a
+      release named only after that limit, and a `--to` that names no
+      published newer release never count.
   - **The turn used.** *(Proposed, #3574)* `turn_used` is the name of
     the turn in which a timer run last started a change
     ([Timer and policy](#timer-and-policy), A turn), so the next firing

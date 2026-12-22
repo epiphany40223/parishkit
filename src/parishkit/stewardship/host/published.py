@@ -140,8 +140,9 @@ class Releases:
 
     def resolve(self, tag, running):
         """The release to install over ``running``: ``tag``, or for None
-        the newest that fits; ``running`` itself when nothing is newer.
-        A run with the update policy (``timer.Timing``) walks only the
+        the newest that fits; ``running`` itself when nothing is newer,
+        or nothing newer than one that failed here (``candidates``). A
+        run with the update policy (``timer.Timing``) walks only the
         releases old enough (``aged``, P-4), the timer's deferred when
         none is; one without it is a person's alone, since nothing would
         say when the timer's may. ``hooks.NoneEligible`` (*Proposed,
@@ -174,7 +175,11 @@ class Releases:
         """Those of ``newer`` (newest first) the run may walk: up to
         ``tag`` when a person names one; else those newer than a release
         that failed on this host, which only its name tries again
-        (HT-R-032)."""
+        (HT-R-032). With none of those left the run has nothing to
+        install, which is no refusal: the updater waits as it should, and
+        the log says for what, with the command that tries the failed one
+        again only while it is published (*Proposed, #3646*). A mark no
+        newer than the running release changes and says nothing."""
         if tag is not None:
             tags = [each for each, _ in newer]
             if tag not in tags:
@@ -189,11 +194,16 @@ class Releases:
             return newer
         last = releases.parts(version)
         kept = [each for each in newer if releases.parts(each[1]) > last]
-        if newer and not kept:
-            raise hooks.NoneEligible(
-                f"{failed} failed on this server and nothing newer is published; "
-                f"to try it again: --now --to {failed}"
-            )
+        if not kept and last > releases.parts(running.version):
+            said = f"{failed} failed on this server and nothing newer than it is "
+            said += "published. "
+            if (failed, version) in newer:
+                # No full stop: it would be copied with the tag.
+                said += "To try it again once the cause is gone: sudo "
+                said += f"parishkit-stewardship-update --now --to {failed}"
+            else:
+                said += "It is no longer published itself, so it cannot be tried again."
+            self.run.say(said)
         return kept
 
     def fetch(self, target, references, updater=None):

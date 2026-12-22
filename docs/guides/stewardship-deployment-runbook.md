@@ -2505,6 +2505,8 @@ site for a person. It ends in one of these ways:
 
 - **Refused, deferred or abandoned:** the old release runs as before, and the
   last lines say why. Run it again once the cause is gone.
+- **Nothing to do:** no newer release is published, or none newer than one
+  that failed here; the lines before then name the failed one.
 - **Done:** the new release runs.
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
@@ -2619,12 +2621,16 @@ purpose, expect that alert unless somebody runs `--now` at least that often.
 If the policy had `check` false when the updater last ran, no alert comes:
 only the time beside "turned off" on Home shows that the timer has stopped.
 
-**After a rollback, Home says that the server could not install updates,**
-and an alert says so about once a day, although the timer is on. Until a
-release newer than the one you left is published, every check is refused,
-and the update log says "nothing newer is published". Nothing is wrong with
-the timer: these checks count as checks that worked, so the alert above does
-not come. A plain `--now` is refused too. Wait for the newer release.
+**After a rollback, once step 5 has recorded it, Home says which update
+failed,** until that release or a newer one runs. At most one more alert tells
+of it. Until a release newer than the one you left is published, every check
+finds nothing to install, and so does a plain `--now`: it ends with "nothing
+to do", and the update log says that the release failed on this server and
+"nothing newer than it is published". These checks count as checks that
+worked, so the alert above does not come. Wait for the newer release, or, once
+the cause is gone, try the one you left again with the command that the log
+gives. If that release has been withdrawn, the log says so instead, and it
+cannot be tried again.
 
 **When an update leaves the site held, or down,** the server itself emails
 the Administrators at once, and Slack where that is set up, also when a person

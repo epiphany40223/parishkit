@@ -308,6 +308,25 @@ def test_a_check_that_finds_nothing_eligible_is_refused_but_worked(late):
     assert status(world)["last_successful_check"]["turn"] == "2027-01-16"
 
 
+def test_after_a_failed_update_nights_with_nothing_to_install_are_no_refusal():
+    # HT-R-032 (*Proposed, #3646*): the failure stays in the file, each
+    # check counts, and the update's own notice is the only one.
+    world = machine()
+    world.product.raises["health"] = engine.HookFailed("not healthy")
+    assert timed(world, "2027-01-15T02:30-05:00") == 2
+    world.product.raises.clear()
+    mark = status(world)["failed"]
+    assert mark["release"] == TARGET.tag
+    world.releases.resolve = lambda tag, running: running
+    for day in ("16", "17", "18", "19"):
+        assert timed(world, f"2027-01-{day}T02:30-05:00") == 0
+        found, time = status(world), f"2027-01-{day}T07:30:00Z"
+        assert found["last_check"] == {"time": time, "result": "none"}
+        assert found["last_successful_check"]["time"] == time
+        assert found["failed"] == mark and "notified" not in found
+    assert world.product.names().count("notify") == 1
+
+
 @pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
 @pytest.mark.parametrize("worked", [True, False])
 def test_with_installing_off_or_held_only_a_check_that_worked_is_the_days(
