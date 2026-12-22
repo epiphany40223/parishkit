@@ -1321,3 +1321,347 @@ def test_the_service_is_ordered_after_the_units_a_product_names():
     after = ("docker.service", "containerd.service")
     service = timer.units("example", 4500, after)["parishkit-example-update.service"]
     assert service == SERVICE.format(after=" docker.service containerd.service")
+
+
+# A stuck update made visible (*Proposed, #3628*; the Administrator's answers
+# 2 and 3 on #3622): the status file's ``put_off`` and ``busy_unanswered``.
+NIGHTS = ("2027-01-15", "2027-01-16", "2027-01-17", "2027-01-18")
+
+
+def window(world, day):
+    """Every firing of ``day``'s window, 02:00 to 04:45 in New York, then
+    the first after it closes, at 05:00, which counts the night."""
+    for hour in ("02", "03", "04"):
+        for minute in ("00", "15", "30", "45"):
+            timed(world, f"{day}T{hour}:{minute}-05:00")
+    timed(world, f"{day}T05:00-05:00")
+
+
+def put_off(world):
+    """The status file's count of nights put off."""
+    return status(world)["put_off"]
+
+
+def busy_nights(world, count):
+    """``count`` of ``NIGHTS``, the site busy at every firing."""
+    world.product.returns["busy"] = ["a send"]
+    for day in NIGHTS[:count]:
+        window(world, day)
+    assert put_off(world)["nights"] == count
+
+
+def test_each_night_put_off_because_the_site_is_busy_counts_once_it_ends():
+    # Only a window that has ended counts: until then its update may still
+    # go in, so the third night does not count at its first busy firing.
+    world = machine()
+    world.product.returns["busy"] = ["a send"]
+    for count, day in enumerate(NIGHTS[:3]):
+        assert timed(world, f"{day}T02:00-05:00") == 75
+        assert put_off(world) == {"nights": count, "night": day, "busy": True}
+        window(world, day)
+        counted = {"nights": count + 1, "night": NIGHTS[count + 1], "busy": False}
+        assert put_off(world) == counted
+    assert "turn_used" not in status(world) and notices(world) == []
+
+
+KEPT = {"since": "2027-01-14T07:00:00Z", "last": "2027-01-14T07:45:00Z"}
+
+
+def kept_unanswered(world, value=KEPT):
+    """The last run's status file, given ``busy_unanswered``."""
+    fields = {**status(world), "busy_unanswered": value}
+    statefiles.write_status(world.host.durable(), FILES, fields, None)
+
+
+@pytest.mark.parametrize("how", ["update", "nothing to install"])
+def test_an_update_or_a_night_with_nothing_to_install_starts_again(how):
+    # Review B P2-2: it clears a busy check with no answer too, which a run
+    # that asks none would otherwise carry over for ever.
+    world = machine()
+    busy_nights(world, 2)
+    kept_unanswered(world)
+    if how == "update":
+        world.product.returns["busy"] = []
+    else:
+        world.releases.resolve = lambda tag, running: running
+    assert timed(world, f"{NIGHTS[2]}T02:00-05:00") == 0
+    assert ended(world)["outcome"] == ("done" if how == "update" else "none")
+    assert put_off(world) == {"nights": 0, "night": NIGHTS[2], "busy": False}
+    assert status(world)["busy_unanswered"] is None
+    window(world, NIGHTS[2])
+    assert put_off(world)["nights"] == 0
+
+
+def test_a_night_whose_update_goes_in_after_a_busy_firing_does_not_count():
+    world = machine()
+    busy_nights(world, 1)
+    # Busy at 02:00, idle from 02:15 on: installed then.
+    world.product.in_turn("busy", ["a send"], [])
+    window(world, NIGHTS[1])
+    assert put_off(world)["nights"] == 0
+    assert status(world)["last_update"]["outcome"] == "done"
+
+
+@pytest.mark.parametrize(
+    ("busy", "counted"),
+    [
+        # Busy at 02:00, then refused at every later firing: the update was
+        # tried, and refused, so the night was not put off as busy.
+        ((["a send"], []), False),
+        # Refused at 02:00, then busy at every later firing: it was.
+        (([], ["a send"]), True),
+    ],
+    ids=["busy-then-refused", "refused-then-busy"],
+)
+def test_a_night_counts_only_if_its_last_decisive_firing_was_busy(busy, counted):
+    # Review A P3-1: the night as the Administrator put it, put off because
+    # the site was busy, not merely busy once.
+    world = machine()
+    busy_nights(world, 1)
+    world.product.in_turn("busy", *busy)
+    world.product.returns["preflight"] = ["no uploader line"]
+    window(world, NIGHTS[1])
+    assert put_off(world)["nights"] == (2 if counted else 1)
+
+
+def test_a_night_cut_short_by_a_signal_is_not_put_off_as_busy():
+    # Busy at 02:00, then cut short at 02:15 (the server shut down) and
+    # off until after the window: the night was not put off as busy.
+    world = machine()
+    busy_nights(world, 1)
+    world.product.in_turn("busy", ["a send"], [])
+    world.product.raises["backup"] = Interrupted(signal.SIGTERM)
+    for when in ("02:00", "02:15"):
+        timed(world, f"{NIGHTS[1]}T{when}-05:00")
+    assert ended(world)["outcome"] == "interrupted"
+    assert put_off(world) == {"nights": 1, "night": NIGHTS[1], "busy": False}
+    world.product.raises.clear()
+    timed(world, f"{NIGHTS[1]}T05:00-05:00")
+    assert put_off(world)["nights"] == 1
+
+
+def test_a_night_the_server_was_off_neither_counts_nor_breaks_the_count():
+    world = machine()
+    busy_nights(world, 2)
+    # Off for the whole of NIGHTS[2]'s window; busy again the next night.
+    window(world, NIGHTS[3])
+    assert put_off(world) == {"nights": 3, "night": "2027-01-19", "busy": False}
+
+
+def test_with_the_weekly_cadence_each_window_is_one_night():
+    # Its windows are a week apart (Fridays here); the firings between
+    # are in the next window's night, so they add nothing.
+    world = machine(content(cadence="weekly", weekday="friday"))
+    world.product.returns["busy"] = ["a send"]
+    fridays = ("2027-01-15", "2027-01-22", "2027-01-29")
+    for count, day in enumerate(fridays, 1):
+        window(world, day)
+        timed(world, f"{day}T12:00-05:00")
+        assert put_off(world)["nights"] == count
+    assert put_off(world)["night"] == "2027-02-05"
+
+
+def not_old_enough(world):
+    """The release published on the third night: not two days old."""
+    world.releases.published = datetime.datetime(2027, 1, 17, tzinfo=datetime.UTC)
+
+
+def planted(**fields):
+    """Put the policy file ``content(**fields)`` in place."""
+
+    def plant(world):
+        world.host.plant(PLACE.path, content(**fields), mode=0o644)
+
+    return plant
+
+
+@pytest.mark.parametrize(
+    ("timing", "left"),
+    [
+        # Held on purpose (*Proposed, #3628*, the coordinator's decision):
+        # the updater is not trying, so nothing is stuck, and both start
+        # again; three fresh busy nights are needed once the hold ends.
+        (planted(install=False), False),
+        (planted(campaign_hold=True), False),
+        (planted(check=False), False),
+        # Put off by the release's age alone: the updater still tries.
+        (not_old_enough, True),
+    ],
+    ids=["installing-off", "held", "checking-off", "not-old-enough"],
+)
+def test_a_hold_starts_both_again_and_the_release_age_leaves_them(timing, left):
+    world = machine()
+    busy_nights(world, 2)
+    kept_unanswered(world)
+    timing(world)
+    assert timed(world, f"{NIGHTS[2]}T02:00-05:00") in (0, 75)
+    assert ended(world)["step"] in ("policy", "resolve")
+    assert put_off(world)["nights"] == (2 if left else 0)
+    assert status(world)["busy_unanswered"] == (KEPT if left else None)
+    window(world, NIGHTS[2])
+    assert put_off(world)["nights"] == (2 if left else 0)
+    # Allowed again, the next busy night is the third, or the first.
+    world.host.plant(PLACE.path, content(), mode=0o644)
+    world.releases.published = LONG_AGO
+    window(world, NIGHTS[3])
+    assert put_off(world)["nights"] == (3 if left else 1)
+
+
+def test_a_refused_night_leaves_the_count():
+    world = machine()
+    busy_nights(world, 2)
+    world.product.returns["busy"] = []
+    world.product.returns["preflight"] = ["no uploader line"]
+    window(world, NIGHTS[2])
+    assert put_off(world)["nights"] == 2
+
+
+def test_with_the_hourly_cadence_a_window_is_one_night():
+    world = machine(content(cadence="hourly"))
+    world.product.returns["busy"] = ["a send"]
+    window(world, NIGHTS[0])
+    assert put_off(world) == {"nights": 1, "night": NIGHTS[1], "busy": False}
+
+
+def test_a_hand_run_put_off_counts_no_night_and_one_that_installs_resets():
+    world = machine()
+    busy_nights(world, 2)
+    assert timed(world, f"{NIGHTS[2]}T12:00-05:00", timer=False) == 75
+    assert put_off(world)["nights"] == 2
+    world.product.returns["busy"] = []
+    assert timed(world, f"{NIGHTS[2]}T12:15-05:00", timer=False) == 0
+    assert put_off(world)["nights"] == 0
+
+
+def test_no_answer_at_the_barrier_puts_each_firing_off_and_says_since_when():
+    # The Administrator's answer 3 on #3622: no update at that firing, the
+    # next tries again; never a night put off because the site was busy.
+    world = machine()
+    world.product.returns["busy"] = None
+    assert timed(world, f"{DAY}T02:00-05:00") == 75
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    assert end["message"] == "Whether the site is busy cannot be told (no answer)."
+    assert world.host.read(FILES.changing) is None
+    first = "2027-01-15T07:00:00Z"
+    assert status(world)["busy_unanswered"] == {"since": first, "last": first}
+    assert put_off(world) == {"nights": 0, "night": DAY, "busy": False}
+    assert timed(world, f"{DAY}T02:15-05:00") == 75
+    again = {"since": first, "last": "2027-01-15T07:15:00Z"}
+    assert status(world)["busy_unanswered"] == again
+    # A firing outside the window asks nothing, so it keeps it.
+    timed(world, f"{DAY}T12:00-05:00")
+    assert status(world)["busy_unanswered"] == again
+    window(world, NIGHTS[1])
+    found = status(world)
+    last = {"since": first, "last": "2027-01-16T09:45:00Z"}
+    assert (found["busy_unanswered"], found["put_off"]["nights"]) == (last, 0)
+    # Its failure at both stages is notified once while it repeats (#3619).
+    assert [notice.step for notice in notices(world)] == ["busy"]
+    assert found["notified"]["cause"] == "busy: no answer"
+    # The first check that answers ends it, and the update goes in.
+    world.product.returns["busy"] = []
+    assert timed(world, f"{NIGHTS[2]}T02:00-05:00") == 0
+    assert status(world)["busy_unanswered"] is None
+
+
+@pytest.mark.parametrize("fault", ["second", "raises"])
+def test_either_of_stage_fours_checks_with_no_answer_counts(fault):
+    world = machine()
+    product = world.product
+    if fault == "second":
+        product.in_turn("busy", [], [], None)
+    else:
+
+        def broken(context):
+            """The database goes once the barrier is up."""
+            product.raises["busy"] = hooks.HookFailed("no database")
+
+        product.during["barrier_on"] = broken
+    assert timed(world, f"{DAY}T02:00-05:00") == 75
+    assert product.names().count("barrier_off") == 1
+    since = status(world)["busy_unanswered"]["since"]
+    assert since == "2027-01-15T07:00:00Z"
+    assert put_off(world)["busy"] is False
+
+
+def test_a_hand_run_with_no_answer_says_since_when_and_counts_no_night():
+    world = machine()
+    busy_nights(world, 1)
+    world.product.returns["busy"] = None
+    assert timed(world, f"{NIGHTS[1]}T12:00-05:00", timer=False) == 75
+    now = "2027-01-16T17:00:00Z"
+    assert status(world)["busy_unanswered"] == {"since": now, "last": now}
+    assert put_off(world) == {"nights": 1, "night": NIGHTS[1], "busy": False}
+
+
+def test_what_is_carried_over_is_only_its_two_times():
+    # Review A P3-4: rebuilt, not kept as it was found.
+    world = machine()
+    store = world.host.durable()
+    given = {**KEPT, "extra": "x" * 40}
+    statefiles.write_status(store, FILES, {"busy_unanswered": given}, None)
+    timed(world, f"{DAY}T12:00-05:00")
+    assert status(world)["busy_unanswered"] == KEPT
+
+
+@pytest.mark.parametrize(
+    ("script", "when", "found"),
+    [
+        # Stage 2's cheap check alone ends nothing (#3616): carried over.
+        ("cheap fails, refused", "02:00", KEPT),
+        ("outside the window", "12:00", KEPT),
+        # Any check that answers ends it, at stage 2 or 4.
+        ("cheap busy", "02:00", None),
+        ("cheap fails, then idle", "02:00", None),
+    ],
+)
+def test_only_stage_fours_checks_start_it_and_any_answer_ends_it(script, when, found):
+    world = machine()
+    store = world.host.durable()
+    statefiles.write_status(store, FILES, {"busy_unanswered": KEPT}, None)
+    product = world.product
+    if script == "cheap fails, refused":
+        product.returns["busy"] = None
+        product.returns["preflight"] = ["no uploader line"]
+    elif script == "cheap busy":
+        product.returns["busy"] = ["a send"]
+    elif script == "cheap fails, then idle":
+        product.in_turn("busy", None, [])
+    timed(world, f"{DAY}T{when}-05:00")
+    assert status(world)["busy_unanswered"] == found
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"put_off": {"nights": "2", "night": None, "busy": False}},
+        {"put_off": {"nights": -1, "night": None, "busy": False}},
+        {"put_off": [2]},
+        {"busy_unanswered": {"since": "2027-01-14T07:00:00Z"}},
+        {"busy_unanswered": {"since": 5, "last": "2027-01-14T07:00:00Z"}},
+        # Text that sorts before now but is no time (review A P3-4).
+        {"busy_unanswered": {"since": "", "last": "0"}},
+        {"busy_unanswered": {"since": "2027-01-14T07:00:00", "last": KEPT["last"]}},
+        {"busy_unanswered": {"since": KEPT["last"], "last": KEPT["since"]}},
+        # From a clock put right: started again.
+        {"busy_unanswered": {"since": "2028-01-14T07:00:00Z", "last": "2028-01-14"}},
+        {"busy_unanswered": {"since": KEPT["since"], "last": "2028-01-14T07:00:00Z"}},
+    ],
+    ids=[
+        *("older", "text", "negative", "list", "half", "number"),
+        *("empty", "no-zone", "out-of-order", "future", "future-last"),
+    ],
+)
+def test_a_status_file_without_them_or_in_no_form_reads_as_none(fields):
+    world = machine()
+    store = world.host.durable()
+    kept = {"time": "2027-01-14T07:30:00Z", "result": "done"}
+    statefiles.write_status(store, FILES, {"last_check": kept, **fields}, None)
+    world.product.returns["busy"] = None
+    assert timed(world, f"{DAY}T02:00-05:00") == 75
+    found = status(world)
+    assert found["put_off"] == {"nights": 0, "night": DAY, "busy": False}
+    now = "2027-01-15T07:00:00Z"
+    assert found["busy_unanswered"] == {"since": now, "last": now}

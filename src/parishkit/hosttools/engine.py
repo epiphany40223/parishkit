@@ -55,7 +55,8 @@ the updater's units and any self-update included (``early_busy``): a
 busy site is deferred as at stage 4's first ``busy``, and is spared the
 prune, the pull and the hand-off. A check that fails, or gives no
 answer, is logged and the run goes on (*Proposed, #3616*); stage 4's two
-checks count no answer as busy before anything stops.
+checks put the firing off at no answer before anything stops, as for a
+busy site, but count it apart (#3628, below).
 
 Every failure of a hook of stages 2 and 3 (``PREPARING``: a refusal it
 raises, a crash, an overrun, no answer) is notified once while it repeats,
@@ -66,6 +67,18 @@ record written), nor does a signal, which sends nothing.
 *Proposed, #3619:* the cheap ``busy``'s failure is only logged, but when
 stage 4's first ``busy`` fails too, that deferral names a cause of
 ``busy``'s (``Update.first_busy``).
+
+A stuck update is made visible through the status file (*Proposed,
+#3628*; the Administrator's answers 2 and 3 on #3622, Decided
+2026-12-21): ``put_off`` counts the timer's nights in a row whose update
+was put off because ``busy`` answered busy, and ``busy_unanswered`` says
+since when stage 4's ``busy`` has given no answer, which puts each such
+firing off with nothing changed until the next (``Update.busy_status``).
+An update, a run with nothing to install, and a timer's run held on
+purpose (checking or installing off, the campaign hold) start both
+again. The product's portal alerts on each once it lasts; the engine
+sends no notice of a stuck update as such (a failing ``busy`` is
+notified as above).
 
 A run cut short (HT-R-046, *Proposed, #3577*): the next run settles a
 ``changing`` record that is not marked failed (``settle``). One whose
@@ -153,6 +166,7 @@ from .hooks import (
 )
 from .layout import SERVER_LOCK, SYSTEMCTL
 from .output import CRIT, Events, reason, shown, timestamp
+from .releases import published as utc_time
 from .releases import tag_parts
 from .supervise import Call, Interrupted, Unfinished, program_answer
 from .timer import NotYet
@@ -169,6 +183,11 @@ INTERRUPTED = "interrupted"
 # run keeps (``last_check``).
 BUSY = ((DEFERRED, "busy"), (DEFERRED, "barrier_on"))
 TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
+# What the last ``busy`` of a run said (``Update.busy_said``, *Proposed,
+# #3628*): busy, idle, or, at stage 4, no answer (a failure, or no list of
+# reasons), which puts the firing off as busy does but is counted as a
+# time the site could not be told, never as a night it was busy.
+SAID_BUSY, SAID_IDLE, NO_ANSWER = "busy", "idle", "no answer"
 # How long --now waits, in seconds, for another run to let the server go;
 # a timer run defers at once (Proposed, HT-R-018).
 SERVER_WAIT = 5.0
@@ -240,6 +259,48 @@ def _why(error):
     if isinstance(error, OSError):
         return reason(error)
     return shown(str(error) or type(error).__name__)
+
+
+def _said(reasons):
+    """What ``busy``'s answer says (``SAID_BUSY``, ``SAID_IDLE``, or
+    ``NO_ANSWER`` for anything but a list of reasons, HT-R-035)."""
+    if not isinstance(reasons, list | tuple):
+        return NO_ANSWER
+    return SAID_BUSY if reasons else SAID_IDLE
+
+
+def _busy_words(reasons):
+    """The words a deferral at stage 4's ``busy`` begins with: no answer is
+    not said to be a busy site (#3628), though it puts the firing off."""
+    if _said(reasons) == NO_ANSWER:
+        return "Whether the site is busy cannot be told"
+    return "The site is busy"
+
+
+def _put_off(value):
+    """The status file's ``put_off`` as (nights, night, busy), or none put
+    off for one that is missing (an updater before #3628) or in no form."""
+    if isinstance(value, dict):
+        nights, night, busy = (value.get(name) for name in ("nights", "night", "busy"))
+        known = night is None or isinstance(night, str)
+        if type(nights) is int and nights >= 0 and known and type(busy) is bool:
+            return nights, night, busy
+    return 0, None, False
+
+
+def _unanswered(value, now):
+    """The status file's ``busy_unanswered`` rebuilt as ``{"since",
+    "last"}``, or None for one that is missing (an updater before #3628),
+    in no form, or whose times are not UTC to the second (``utc_time``,
+    as the status file writes them) in order up to ``now``: one still to
+    come is from a clock put right, and starts again."""
+    if not isinstance(value, dict):
+        return None
+    since, last = value.get("since"), value.get("last")
+    if utc_time(since) is None or utc_time(last) is None:
+        return None
+    # The same form throughout, so the text sorts as the times do.
+    return {"since": since, "last": last} if since <= last <= now else None
 
 
 class Ending(Exception):
@@ -377,6 +438,10 @@ class Update(flow.Run):
         # How stage 2's cheap ``busy`` failed in this run (``hook``'s
         # ``how``, or "no answer"), or None: ``first_busy`` reads it.
         self.busy_failed = None
+        # What the run's last ``busy`` said (``SAID_BUSY``, ``SAID_IDLE``,
+        # ``NO_ANSWER`` at stage 4 only), or None if none answered or
+        # stage 4 asked none: ``busy_status`` reads it (#3628).
+        self.busy_said = None
 
     def output(self):
         """The update log's JSON events, naming the product and run."""
@@ -1283,8 +1348,11 @@ class Update(flow.Run):
 
         A check that fails or gives no answer does not defer
         (*Proposed, #3616*): it is logged as a ``check`` event naming
-        why, and the run goes on, since stage 4's two checks still count
-        no answer as busy before anything stops (HT-R-022, HT-R-023). A
+        why, and the run goes on, since stage 4's two checks still put
+        the firing off at no answer before anything stops (HT-R-022,
+        HT-R-023). It is no time the site could not be told either
+        (``busy_said`` stays as it was, #3628): only those two checks
+        are. An answer here, busy or idle, is kept. A
         product's ``busy`` may fail where a later step refuses:
         Stewardship's, on a running release too old for the updater,
         which ``preflight`` refuses, or ``prune`` first in a run that
@@ -1310,11 +1378,12 @@ class Update(flow.Run):
             why, self.busy_failed = failed.message, failed.how
         else:
             if isinstance(reasons, list | tuple):
+                self.busy_said = _said(reasons)
                 self.answered("busy", reasons, DEFERRED, "The site is busy")
                 return
             why, self.busy_failed = "busy gave no list of reasons.", "no answer"
-        # Not "goes on" next to a product's own "counts as busy": the
-        # barrier's checks are where no answer counts as busy.
+        # Not "goes on" alone: the barrier's checks are where no answer
+        # puts the firing off.
         said = "The first busy check could not tell whether the site is busy, "
         said += f"so the two checks at the barrier decide: {why}"
         self.event(said, "check", step="busy")
@@ -1479,7 +1548,8 @@ class Update(flow.Run):
             self.changing = record
         self.barrier = True
         self.hook("barrier_on")
-        self.answered("busy", self.hook("busy"), DEFERRED, "The site is busy")
+        reasons = self.asked_busy()
+        self.answered("busy", reasons, DEFERRED, _busy_words(reasons))
         stopped = self.hook("quiesce", default=NONE) is not NONE
         if self.resuming:
             if stopped:
@@ -1501,7 +1571,7 @@ class Update(flow.Run):
         cause, so it is notified once while it repeats, as a failure of
         stage 2's hooks is (HT-R-031)."""
         try:
-            reasons = self.hook("busy")
+            reasons = self.asked_busy()
         except Ending as failed:
             if self.busy_failed is not None:
                 failed.cause = f"busy: {failed.how}"
@@ -1509,7 +1579,24 @@ class Update(flow.Run):
         cause = None
         if self.busy_failed is not None and not isinstance(reasons, list | tuple):
             cause = "busy: no answer"
-        self.answered("busy", reasons, DEFERRED, "The site is busy", cause=cause)
+        said = _busy_words(reasons)
+        self.answered("busy", reasons, DEFERRED, said, cause=cause)
+
+    def asked_busy(self):
+        """One of stage 4's two ``busy`` checks: its answer, and what it
+        said kept in ``busy_said`` (*Proposed, #3628*). A failure (raised
+        on, as ``hook``'s ``Ending``) or no list of reasons is
+        ``NO_ANSWER``: the firing is put off as for a busy site, with
+        nothing changed, and tried again at the next one (HT-R-022), but
+        the status file counts it as a time the site could not be told
+        (``busy_status``), not as a night put off because it was busy."""
+        try:
+            reasons = self.hook("busy")
+        except Ending:
+            self.busy_said = NO_ANSWER
+            raise
+        self.busy_said = _said(reasons)
+        return reasons
 
     def change(self):
         """Stages 6 and 7: past the point of no return, ``change`` (given
@@ -2013,6 +2100,7 @@ class Update(flow.Run):
         elif "last_update" in last:
             status["last_update"] = last["last_update"]
         self.timed_status(status, ending, last, now)
+        self.busy_status(status, ending, last, now)
         if notified is None and self.shows_nothing(ending, last, now):
             notified = last.get("notified")
         if notified is not None:
@@ -2115,6 +2203,102 @@ class Update(flow.Run):
         if loaded is not None:
             said = None if loaded.said is None else self.out.scrub(loaded.said)
             status["policy"] = {"source": loaded.source, "said": said}
+
+    def busy_status(self, status, ending, last, now):
+        """The status file's two fields of a stuck update (*Proposed,
+        #3628*; the Administrator's answers 2 and 3 on #3622), each
+        carried over from ``last`` when this run says nothing of it, and
+        always written, null or none when there is nothing to tell:
+        ``put_off`` (``nights_put_off``) and ``busy_unanswered``
+        (``unanswered``). The portal reads them for Home and its alert.
+
+        A run that shows nothing stuck (``nothing_stuck``: an update, a
+        run that finds nothing to install, or a timer's run held on
+        purpose) starts the count of nights again and clears the time
+        with no answer; its night still moves on."""
+        nights, night, busy = self.nights_put_off(ending, last)
+        unanswered = self.unanswered(last, now)
+        if self.nothing_stuck(ending):
+            nights, busy, unanswered = 0, False, None
+        status["put_off"] = {"nights": nights, "night": night, "busy": busy}
+        status["busy_unanswered"] = unanswered
+
+    def nothing_stuck(self, ending):
+        """Whether this run shows that no update is stuck (*Proposed,
+        #3628*): one that installs a release and ends ``done``, or finds
+        nothing to install (no newer release, or the one it names already
+        runs), or a timer's run held on purpose (``held_on_purpose``)."""
+        how = (ending.outcome, ending.step)
+        went = ending.outcome == DONE or how == (NOTHING, None)
+        return (went and self.kind in (None, RESUME)) or self.held_on_purpose()
+
+    def held_on_purpose(self):
+        """Whether the policy this timer's run read holds updates by the
+        Administrator's choice: checking off, installing off or the
+        campaign hold (P-21). The updater is then not trying, so nothing
+        is stuck, and once the hold ends three fresh busy nights are
+        needed (*Proposed, #3628*, a coordinator's decision, which departs
+        from #3628's "a timing deferral leaves it unchanged" for holds
+        alone). A release not yet old enough is no hold: it is put off by
+        the policy, but the updater still tries, so it leaves both. Nor is
+        a damaged policy, which is a fault, not a choice."""
+        loaded = self.timing.loaded if self.by_timer else None
+        found = None if loaded is None else loaded.policy
+        if found is None:
+            return False
+        return not found.check or not found.install or found.campaign_hold
+
+    def nights_put_off(self, ending, last):
+        """``put_off`` as (nights, night, busy): ``nights``, how many of the
+        timer's nights in a row ended with the update put off because
+        ``busy`` answered busy; ``night``, the night of the turn the last
+        timer's run that decided anything was in, or outside the window
+        of the next turn (``timer.Timing.night``); ``busy``, whether that
+        night's last decisive firing so far was put off because the site
+        was busy.
+
+        A night is counted once a timer's run finds itself in a later one,
+        as a rule the first firing after the window closed, a quarter hour
+        later, so ``nights`` counts only windows that have ended. Within a
+        night, each timer's run that reaches a decision sets ``busy`` to
+        its own: a deferral because ``busy`` answered busy sets it; a
+        refusal, an abandoned or failed update, or one a signal cut short
+        clears it, since the update was then tried, or stopped, for some
+        other reason that night, which its own alert tells. A deferral by
+        the policy or the release's age, by another lock or the link, and
+        a ``busy`` that gave no answer (``NO_ANSWER``, which ``unanswered``
+        counts instead) leave it. So a night counts only when its last
+        decisive firing was put off as busy, and a night that does not
+        count does not break the count either: only an update or a run
+        that shows nothing stuck (``busy_status``) starts it again. A night
+        in which the server did not try (it was off, or nothing it ran
+        reached a decision) neither counts nor breaks the count."""
+        nights, night, busy = _put_off(last.get("put_off"))
+        tonight = None if self.timing is None else self.timing.night()
+        if tonight is None:
+            return nights, night, busy
+        if tonight != night:
+            # Compared only for equality: a clock put right may go back.
+            nights, night, busy = nights + (1 if busy else 0), tonight, False
+        how = (ending.outcome, ending.step)
+        if how == (DEFERRED, "busy") and self.busy_said == SAID_BUSY:
+            busy = True
+        elif ending.outcome in TROUBLES:
+            busy = False
+        return nights, night, busy
+
+    def unanswered(self, last, now):
+        """``busy_unanswered``: since when stage 4's ``busy`` has given no
+        answer, and when it last did not (``{"since", "last"}``), or null
+        once a ``busy`` answers, at any stage. A run that asked none, or
+        whose only failure was stage 2's cheap check, which ends nothing
+        (#3616), carries it over (``_unanswered``, which starts one in no
+        form, or still to come, again); ``busy_status`` clears it for a
+        run that shows nothing stuck."""
+        kept = _unanswered(last.get("busy_unanswered"), now)
+        if self.busy_said == NO_ANSWER:
+            return {"since": kept["since"] if kept else now, "last": now}
+        return kept if self.busy_said is None else None
 
     def send(self, name, ending):
         """Call the hook ``name`` (``notify`` or ``renotify``) with the run's

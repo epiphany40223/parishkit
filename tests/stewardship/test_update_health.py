@@ -275,10 +275,65 @@ def test_a_refusal_is_told_again_only_once_the_server_looked_again(site):
 
 
 def test_an_update_put_off_raises_nothing(site):
-    """The site is busy, night after night."""
+    """The site is busy, night after night, by a file that counts no nights:
+    an updater before #3628, or one whose deferrals were not the site's."""
     for _ in range(10):
         site.report("deferred")
         assert site.work(DAY) == []
+
+
+def nights(count):
+    """The updater's count of nights put off because the site was busy."""
+    return {"put_off": {"nights": count, "night": None, "busy": False}}
+
+
+def test_three_nights_put_off_alert_at_once_and_daily_until_one_goes_in(site):
+    """*Proposed, #3628* (the Administrator's answer 2 on #3622): the count
+    has lasted already, as the updater counts a night once its window ends."""
+    for count in (1, 2):
+        site.report("deferred", **nights(count))
+        assert site.work(DAY) == []
+    site.report("deferred", **nights(3))
+    start = site.now
+    assert site.work(DAY) == [(FAILED, "opened", start)]
+    site.report("deferred", **nights(4))
+    assert site.work(DAY) == [(FAILED, "repeated", start + DAY)]
+    site.report("done", **nights(0))
+    assert site.work(DAY) == [(FAILED, "resolved", site.now - DAY)]
+    assert not site.rows
+
+
+def unanswered(hours):
+    """No answer from the busy check since now, the last ``hours`` later."""
+    since = NIGHT.strftime("%Y-%m-%dT%H:%M:%SZ")
+    last = (NIGHT + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"busy_unanswered": {"since": since, "last": last}}
+
+
+def test_a_busy_check_with_no_answer_for_a_day_alerts(site):
+    """*Proposed, #3628* (answer 3 on #3622): the same night's tries are not
+    enough, the next night's are, and a check that answers ends it."""
+    site.report("deferred", **unanswered(2))
+    assert site.work(timedelta(hours=21)) == []
+    site.report("deferred", **unanswered(21))
+    assert site.work(DAY) == [(FAILED, "opened", site.now - DAY)]
+    site.report("deferred", busy_unanswered=None)
+    assert site.work(DAY) == [(FAILED, "resolved", site.now - DAY)]
+
+
+def test_a_stuck_update_beside_a_failed_release_is_told_a_day_on(site):
+    """A failed release is told once (HT-R-032); an update that then cannot
+    go in is told beside it, a day after the last notice. Review A P2-1: as
+    the engine writes it, a busy deferral after the failure keeps the failed
+    check, its time too, so it is timed by the worker's clock."""
+    site.report("failed", failed=MARK)
+    start = site.now
+    assert site.work(DAY) == [(FAILED, "opened", start)]
+    kept = {"time": MARK["time"], "result": "failed"}
+    site.report(failed=MARK, last_check=kept, **nights(2))
+    assert site.work(DAY) == []
+    site.report(failed=MARK, last_check=kept, **nights(3))
+    assert site.work(DAY) == [(FAILED, "repeated", start + 2 * DAY)]
 
 
 def test_checks_that_stopped_alert_after_three_days(site):

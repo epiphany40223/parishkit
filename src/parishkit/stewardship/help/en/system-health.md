@@ -188,10 +188,11 @@ which may be a while.
 Where automatic updates are set up, two alerts can come by email, and in Slack
 if you use it:
 
-- “The server could not update Stewardship”: an update failed, or the server
-  could not install updates for a day. See whether the site opens. If it
-  doesn't, call your IT person at once. If it does, read the line about
-  updates on [Home](page:index), which says what to do.
+- “The server could not update Stewardship”: an update failed, the server
+  could not install updates for a day, or updates kept being put off (see
+  below). See whether the site opens. If it doesn't, call your IT person at
+  once. If it does, read the line about updates on [Home](page:index), which
+  says what to do.
 - “The server may have stopped looking for updates”: no check for updates has
   worked for three days or more, or its report can't be used. The site keeps
   working, but newer versions, security fixes among them, may not be
@@ -202,7 +203,14 @@ version that failed is told once, since the server then waits for a newer one.
 If it then can't install any update, the alert comes again.
 
 When the server no longer reports the problem, one more alert says RESOLVED.
-An update put off because the site was busy sends nothing.
+
+An update put off because the site was busy sends nothing until it has been
+put off on three nights. The server keeps trying at each update time, and
+nothing else waits for it.
+
+When the server can't tell whether the site is busy, it doesn't update, and
+tries again 15 minutes later. It alerts only if it still can't tell at its
+next update time, a day or more later.
 
 If an update fails or stops partway and somebody must put it right, the server
 tells you itself, even while the site is down. That alert says how the update

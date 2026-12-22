@@ -9,6 +9,10 @@ other:
   failed, or that waits for a person, alerts at once. A check that was refused
   or undone alerts only when a later one, ``NEXT_DAY`` on, could not install
   either, so that one the next check makes good writes to nobody at night.
+  An update stuck although nothing failed alerts at once, since the file
+  says so only once it has lasted (*Proposed, #3628*): put off three nights
+  in a row because the site was busy, or the busy check with no answer a
+  day after the first (``update_status``'s "put_off" and "unanswered").
 - ``update_checks_stopped``: no successful check for ``update_status.STALE``
   (counted from ``Updates.since``), or a report that cannot be used for a day.
   It is the only sign of a dead timer, since an updater that never runs
@@ -42,10 +46,12 @@ from .update_notice_models import LEASE, UpdateNotice
 KINDS = (IncidentKind.UPDATE_FAILED, IncidentKind.UPDATE_CHECKS_STOPPED)
 # How long a trouble that may pass by itself must last before it alerts.
 PATIENCE = timedelta(days=1)
-# A later check this long after counts as the next day's: the updater's window
-# of three hours (P-6 of the host-tooling spec) and a clock change can bring a
-# daily check that much sooner than a day after the last.
-NEXT_DAY = timedelta(hours=20)
+# A later check this long after counts as the next day's (``update_status``
+# says why; Home's stuck updates wait for it too).
+NEXT_DAY = update_status.NEXT_DAY
+# The troubles of an update that cannot go in although nothing failed
+# (#3628), which ``update_status`` gives only once they have lasted.
+STUCK = frozenset({"put_off", "unanswered"})
 # An observed WARNING escalates by itself after PATIENCE, and an open alert
 # repeats once a day. Not the parish's own policy: its minutes are for faults
 # that somebody must act on now.
@@ -92,11 +98,14 @@ def _observe(kind, decide):
 
 def _observe_failure(kind, found, now, row):
     """``update_failed``. A report that cannot be used is no evidence that a
-    failure is over, and an update only put off ("deferred") is no failure."""
+    failure is over, and an update only put off ("deferred") is no failure,
+    until it is stuck (``STUCK``, #3628): put off three nights in a row
+    because the site was busy, or a day with no answer from the busy check."""
     told = row is not None and row.level == IncidentLevel.CRITICAL
     last = row.last_notice_at if told else None
     troubles = {trouble.kind: trouble for trouble in found.troubles}
     held, failure = "held" in troubles, troubles.get("failed")
+    stuck = bool(STUCK & troubles.keys())
     by_server = None
     if held or failure:
         # The run that left this trouble wrote its mark and its update into
@@ -115,14 +124,22 @@ def _observe_failure(kind, found, now, row):
     elif failure:
         # Told once for each failure (HT-R-032): its mark can stay for weeks,
         # until a newer release, and nobody can do anything about it. A later
-        # day's refusal is told beside it, since somebody can act on that.
+        # day's refusal is told beside it, since somebody can act on that,
+        # and so is a stuck update, a day after the last notice. Not timed by
+        # the last check, as a refusal is: a busy deferral after a failure
+        # keeps the failed check as it was, so its time never moves; the
+        # stuck trouble itself has already lasted.
         if (
             last is None
             or failure.at > last
-            or "stopped" in troubles
-            and found.checked - last >= NEXT_DAY
+            or ("stopped" in troubles and found.checked - last >= NEXT_DAY)
+            or (stuck and now - last >= NEXT_DAY)
         ):
             record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
+    elif stuck:
+        # Already lasted (three nights, or a day of no answer): at once, then
+        # once a day while it lasts. Home names which.
+        record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
     elif "stopped" in troubles:
         since = row and (row.last_notice_at if told else row.first_seen)
         if row is None:

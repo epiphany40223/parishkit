@@ -591,6 +591,20 @@ def test_an_hours_name_stays_when_the_start_moves_by_whole_hours():
     assert names == {"2026-01-15T03:00-05:00"}
 
 
+@pytest.mark.parametrize("cadence", ["daily", "hourly"])
+def test_every_turn_of_a_window_is_of_the_night_it_opened_for(cadence):
+    # *Proposed, #3628*: the count of nights put off goes by the window,
+    # so an hourly turn after midnight is still the night before's.
+    found = loaded(cadence=cadence, start="23:00", end="02:00")
+    # 23:30 on the 15th and 01:30 on the 16th, New York.
+    turns = [policy.turn(found, at(f"2026-01-16T{t}Z")) for t in ("04:30", "06:30")]
+    assert [turn.window for turn in turns] == ["2026-01-15", "2026-01-15"]
+    if cadence == "hourly":
+        # Compared without it: a turn is its identity and its span.
+        first = turns[0]
+        assert first == policy.Turn(first.identity, first.opens, first.closes)
+
+
 def test_each_reading_of_a_repeated_hour_has_its_own_name():
     found = loaded(cadence="hourly", start="00:30", end="02:30")
     names = [

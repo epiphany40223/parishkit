@@ -3923,9 +3923,33 @@ need wake intake:
     among what stays stopped, only the updater's own notice, sent from the
     host at the first refusal, can tell anyone. This alert does not count
     that notice, so a trouble that lasts is told again a day later.
-  - An update only put off ("deferred") raises nothing.
+  - An update only put off ("deferred") raises nothing, unless it is stuck.
+    *Decided (2026-12-21,
+    [#3622](https://github.com/epiphany40223/parishkit/issues/3622), the
+    Administrator's answers 2 and 3):* an update put off three nights in a
+    row because the site was busy alerts, as does a busy check that still
+    cannot tell a day later; no other work is held back to force the update
+    in. *(Proposed,
+    [#3628](https://github.com/epiphany40223/parishkit/issues/3628))* The
+    updater counts both in its status file (HT-R-031's
+    [A stuck update](../../host-tooling/spec.md#logging-and-status)): the
+    nights put off, each counted once its window has ended, and since when
+    the busy check has given no answer. The alert comes once the third
+    night's window has ended, or once a check at least 20 hours after the
+    first still has no answer (the next update time's), and then once a day
+    while it lasts, whatever the cadence: unlike a refusal's, the file says
+    it still holds, so with a weekly cadence it is repeated each day of the
+    week too. It is this incident, with its fixed words, since the site
+    still runs and Home names which. Beside a failed release, which is told
+    once, it is told once at least 20 hours have passed since the last
+    notice, by the worker's clock: a busy deferral after a failure keeps
+    the failed check, and its time, as it was.
   - It ends when the file shows no such trouble: the release or a newer one
-    runs, the hold is over, or a check could install again.
+    runs, the hold is over, a check could install again, or (for a stuck
+    update) an update went in, a night found nothing to install, the busy
+    check answered, or the server's policy held updates on purpose
+    (checking or installing off, or the campaign hold, HT-R-031's
+    **A stuck update**).
 - **`update_checks_stopped`**, "The server may have stopped looking for
   updates": the last successful check is three days old, the age at which
   Home says so too, or the file could not be used for a day. It is the only

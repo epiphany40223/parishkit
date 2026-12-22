@@ -684,7 +684,7 @@ def test_a_site_busy_at_stage_two_defers_before_anything_is_prepared():
 )
 def test_a_cheap_busy_that_gives_no_answer_is_logged_and_the_run_goes_on(fault, said):
     # *Proposed, #3616*: stage 2's check is not stage 4's, where no answer
-    # counts as busy (HT-R-022); those two still decide, here idle.
+    # puts the firing off (HT-R-022); those two still decide, here idle.
     machine = Machine()
     product = machine.product
     if fault == "none":
@@ -3122,6 +3122,9 @@ class TimerRun:
         return True
 
     def turn(self):
+        return None
+
+    def night(self):
         return None
 
 

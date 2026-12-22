@@ -2136,10 +2136,19 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    with the time of the last check that worked or, when the file names
    none, the time since which none has; a
    server that could not install updates when it last looked, whether it
-   could not look, was refused or undid what it began; and an update that
-   failed, until that release or a newer one runs. A report that cannot be
-   used is a warning as well. Each says what happened, when if that is
-   known, and what to do. It is
+   could not look, was refused or undid what it began; *(Proposed,
+   [#3628](https://github.com/epiphany40223/parishkit/issues/3628))* an
+   update the server has not installed since it could not tell whether the
+   site is busy, with the time since when, which comes first since it is
+   what holds now; an update put off three nights or more in a row because
+   the site was busy (*Decided 2026-12-21* that Home shows it, the
+   Administrator's answer 2 on
+   [#3622](https://github.com/epiphany40223/parishkit/issues/3622)); each
+   of these two shown from when its
+   [alert](../background-processing/spec.md#the-servers-updates) comes
+   (*Proposed, #3628*); and an update that failed, until that release or
+   a newer one runs. A report that cannot be used is a warning as well.
+   Each says what happened, when if that is known, and what to do. It is
    [alerted](../background-processing/spec.md#the-servers-updates) too, at
    once or once it lasts, since nobody may open Home for days. All of it is
    for Administrators alone, as Home is: it reports on the server, which

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from hosttools import test_timer
-from hosttools.fakeproduct import FILES, RUNNING, Machine
+from hosttools.fakeproduct import FILES, NEWER, RUNNING, Machine
 
 from parishkit.hosttools import engine, platforms, statefiles
 from parishkit.stewardship import runtime_paths, update_status
@@ -202,6 +202,76 @@ def test_a_busy_firing_each_night_does_not_hide_updates_that_fail(nights):
         (FAILED, "escalated", "16 02:15"),
         (FAILED, "repeated", "17 02:15"),
     ]
+    # Review A P3-1: each night's last decisive firing was the abandoned
+    # update, not a busy one, so three such nights are no update put off.
+    assert nights.troubles() == ["stopped"]
+
+
+def test_three_nights_put_off_as_busy_alert_once_the_third_window_ends(nights):
+    """*Proposed, #3628* (the Administrator's answer 2 on #3622): busy at
+    every firing. Two nights alert nobody; the third alerts when its window
+    has closed, and Home says so. The first update that goes in ends it."""
+    nights.world.product.returns["busy"] = ["a send"]
+    assert nights.pass_by(2) == []
+    assert nights.troubles() == []
+    assert nights.pass_by() == [(FAILED, "opened", "17 05:00")]
+    assert nights.troubles() == ["put_off"]
+    nights.world.product.returns["busy"] = []
+    assert nights.pass_by() == [(FAILED, "resolved", "18 02:00")]
+    assert nights.troubles() == [] and not nights.site.rows
+
+
+def test_no_answer_from_the_busy_check_alerts_the_next_night(nights):
+    """*Proposed, #3628* (answer 3 on #3622): each firing is put off and the
+    next tries again; still no answer the next night, it alerts. The first
+    check that answers ends it, and the update goes in."""
+    nights.world.product.returns["busy"] = None
+    assert nights.pass_by() == []
+    assert nights.troubles() == []
+    assert nights.pass_by() == [(FAILED, "opened", "16 02:00")]
+    assert nights.troubles() == ["unanswered"]
+    nights.world.product.returns["busy"] = []
+    assert nights.pass_by() == [(FAILED, "resolved", "17 02:00")]
+    assert nights.troubles() == [] and not nights.site.rows
+
+
+def test_no_answer_ends_once_a_night_finds_nothing_to_install(nights):
+    """Review B P2-2: the release went in some other way, or was withdrawn,
+    so no check asks ``busy`` again; finding nothing to install ends it."""
+    nights.world.product.returns["busy"] = None
+    assert nights.pass_by(2) == [(FAILED, "opened", "16 02:00")]
+    nights.world.releases.resolve = lambda tag, running: running
+    assert nights.pass_by() == [(FAILED, "resolved", "17 02:00")]
+    assert nights.troubles() == [] and not nights.site.rows
+
+
+def test_a_hold_after_the_alert_ends_it(nights):
+    """Review A P2-2, the coordinator's decision (*Proposed, #3628*): with
+    installing turned off once three busy nights alerted, the updater is
+    not trying, so nothing is stuck, and the next firing ends the alert."""
+    nights.world.product.returns["busy"] = ["a send"]
+    assert nights.pass_by(3) == [(FAILED, "opened", "17 05:00")]
+    place = test_timer.PLACE
+    host = nights.world.host
+    host.plant(place.path, test_timer.content(install=False), mode=0o644)
+    assert nights.pass_by() == [(FAILED, "resolved", "17 12:00")]
+    assert nights.troubles() == [] and not nights.site.rows
+
+
+def test_a_stuck_update_beside_a_failed_release_is_told_a_day_on(nights):
+    """Review A P2-1: an update to one release fails and is rolled back;
+    a newer one is then offered and put off as busy at every firing. The
+    failure is told once; the third busy night is told beside it."""
+    world = nights.world
+    world.product.raises["health"] = engine.HookFailed("not healthy")
+    assert nights.pass_by() == [(FAILED, "opened", "15 02:00")]
+    world.product.raises.clear()
+    world.releases.resolve = lambda tag, running: NEWER
+    world.product.returns["busy"] = ["a send"]
+    assert nights.pass_by(2) == []
+    assert nights.troubles() == ["failed"]
+    assert nights.pass_by() == [(FAILED, "repeated", "18 05:00")]
+    assert nights.troubles() == ["put_off", "failed"]
 
 
 def test_a_weekly_server_alerts_once_of_what_was_put_right(nights):
