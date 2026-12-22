@@ -71,6 +71,12 @@ TABLE = {
     "install_server": set(words("import:stat stat.S_ISDIR")),
     # The backup's cron file (#3677): logic over the store it is given.
     "install_cron": set(),
+    # The installer's Docker (#3665): logic over the run, the store and the
+    # package layer it is given.
+    "install_docker": set(),
+    # Docker's public key (#3665), alone in its module: no path, but a line
+    # of it starts with a slash.
+    "docker_key": set(words("path:/")),
     # The updater's entry point: it reads its arguments and the path of its
     # own file, which its lock holder starts, and the shared one (updater,
     # over entry) builds the real machine for it.
@@ -109,7 +115,8 @@ OWNERS = {
     # Stewardship's tools, the command that runs build.
     "exiting": {f"{PACKAGE_NAME}.tools"},
     # Stewardship's table of every host path its tools use.
-    "holding a host path": {f"{PACKAGE_NAME}.paths"},
+    # (And the text of Docker's key, which only looks like one.)
+    "holding a host path": {f"{PACKAGE_NAME}.paths", f"{PACKAGE_NAME}.docker_key"},
     # The updater's entry point, which runs through the shared one
     # (updater), never through entry itself.
     "importing the update tool's entry point": {f"{PACKAGE_NAME}.update"},

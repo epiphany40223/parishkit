@@ -125,6 +125,13 @@ SNAP_DOCKER = PurePosixPath("/snap/bin/docker")
 GETCONF = PurePosixPath("/usr/bin/getconf")
 DETECT_VIRT = PurePosixPath("/usr/bin/systemd-detect-virt")
 
+# What the installer's Docker step (``install_docker``, #3665) writes and
+# reads: its own source of packages for apt, Docker's settings, and the
+# server's groups.
+DOCKER_SOURCE = layout.APT_SOURCES_DIR / "parishkit-docker.sources"
+DOCKER_CONFIG = PurePosixPath("/etc/docker/daemon.json")
+GROUPS = PurePosixPath("/etc/group")
+
 # The host's own Python, which starts the updater as a lock holder.
 PYTHON = PurePosixPath("/usr/bin/python3")
 # What else the hooks run (``docker``): bash (the images' own scripts, and

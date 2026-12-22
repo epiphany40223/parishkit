@@ -126,9 +126,12 @@ def host_checks(context, kind):
                 "start Docker, because that also starts whatever ran in it before. "
                 "Start it yourself (sudo systemctl start docker.service), and if it "
                 "does not start, find out why (sudo systemctl status docker.service) "
-                f"{ASK}. If there is no such service, the docker command here is "
-                "another program's, most likely Podman's: sudo apt-get remove "
-                "podman-docker."
+                f"{ASK}. If there is no such service, an install of Docker may have "
+                "stopped half-way, perhaps in an earlier run of this installer. Finish "
+                "it: sudo dpkg --configure -a, then sudo apt-get install docker-ce. "
+                "Then run the installer again. If nobody installed Docker here, the "
+                "docker command is another program's, most likely Podman's: sudo "
+                "apt-get remove podman-docker."
             )
         if kind == NEW:
             found = signs(context, runs) + found

@@ -394,6 +394,7 @@ def test_stewardship_python_starts_no_ssh():
 # paths, the pinned names and its own words. Any other ssh mention in the
 # shared host tools still fails, so a call that bypasses the option list
 # cannot slip in beside them.
+DOCKER_KEY = ROOT / "src/parishkit/stewardship/host/docker_key.py"
 HOST_TOOLS_MENTIONS = {
     "src/parishkit/hosttools/layout.py": {
         "/usr/bin/ssh",
@@ -434,6 +435,16 @@ HOST_TOOLS_MENTIONS = {
         "It may be SSH, by which you reach this server, so do not just stop it. "
         "Give SSH another port, and try that in a second window before you close "
         "this one, or use another server, ",
+    },
+    # Advice printed to a person, and Docker's public signing key, whose
+    # base64 text holds "scp" by chance (#3665).
+    "src/parishkit/stewardship/host/install_docker.py": {
+        "root's docker command asks a rootless Docker, one that an ordinary user "
+        "runs, which Stewardship cannot use. Have it ask the server's own: sudo "
+        "docker context use default",
+    },
+    "src/parishkit/stewardship/host/docker_key.py": {
+        ast.parse(DOCKER_KEY.read_text()).body[1].value.value
     },
 }
 
