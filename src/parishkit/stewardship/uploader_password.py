@@ -8,7 +8,9 @@ are not in a dump), and a file can be lost. ``database-grants`` cannot check
 by connecting *as* the login, because the source rules refuse the uploader
 from the ``database-provision`` network, so it reads the stored verifier
 (``pg_authid.rolpassword``, as the superuser operator) and recomputes it from
-the file (operations specification, "Uploader password").
+the file (operations specification, "Uploader password"). The rules refuse
+every login but the operator there, so ``database-roles`` checks each
+existing login's file the same way.
 
 ``uploader-password-check`` is the same comparison as a command: the upgrade
 script runs it in an isolated container before anything stops, with the
@@ -124,15 +126,24 @@ def stored_verifier(cursor, login):
 
 
 def require_matching_password(cursor, login, password):
-    """Refuse before any grant when the existing login's verifier differs.
+    """Refuse before any change when an existing login's verifier differs.
 
-    The refusal names the login and the backup runbook's lost-file
-    recovery; it never prints the file or the verifier.
+    The refusal names the login and what to do, which for the uploader is the
+    backup runbook's lost-file recovery; it never prints the file or the
+    verifier.
     """
+    from .deployment import ServiceRole
+    from .runtime_grants import login_name
+
     if not password_matches(password, stored_verifier(cursor, login)):
+        action = (
+            "see the backup runbook's uploader lost-file recovery."
+            if login == login_name(ServiceRole.BACKUP_UPLOADER)
+            else "put back the file that the login was created with."
+        )
         raise ConfigError(
             f"The {login} password file does not match the database's stored "
-            "password; see the backup runbook's uploader lost-file recovery."
+            f"password; {action}"
         )
 
 

@@ -259,9 +259,10 @@ def test_initial_operator_database_admission_refuses_ownership_or_data_mismatch(
 def test_role_creation_preflights_all_identities_and_never_emits_plaintext(
     tmp_path, monkeypatch, existing
 ):
-    """Retry verifies actual logins; first creation emits only a SCRAM verifier."""
+    """Retry verifies every password; first creation emits only a SCRAM verifier."""
     configuration = configuration_at(tmp_path)
-    cursor, admissions, connections = Cursor(), [], []
+    # The one read is the count of existing logins past their VALID UNTIL.
+    cursor, admissions, connections = Cursor([(0,)]), [], []
     monkeypatch.setattr(provisioning, "_password", lambda path: b"private-password")
     monkeypatch.setattr(provisioning, "_admit_operator", lambda *args, **kwargs: None)
 
@@ -276,7 +277,7 @@ def test_role_creation_preflights_all_identities_and_never_emits_plaintext(
         return existing
 
     def connect(config, user, password):
-        """Record operator and matching-retry login verification separately."""
+        """Record who connects."""
         connections.append(user)
         return Database(cursor)
 
@@ -312,13 +313,49 @@ def test_role_creation_preflights_all_identities_and_never_emits_plaintext(
     assert ("CREATE ROLE" in sql) is (not existing)
     assert ("SCRAM-SYNTHETIC" in sql) is (not existing)
     assert "ALTER PASSWORD" not in sql
-    # Every existing login is verified by connecting as it, except the
-    # off-site uploader (#235), whose source rule refuses this network: its
-    # file is checked against the stored verifier instead.
-    uploader = login_name(ServiceRole.BACKUP_UPLOADER)
-    assert len(connections) == 1 + ((len(admissions) - 1) if existing else 0)
-    assert uploader not in connections
-    assert verified == ([(uploader, b"private-password")] if existing else [])
+    # The source rules accept only the operator from this network (#3682), so
+    # nothing connects as an existing login: each file is checked against the
+    # stored verifier.
+    assert connections == ["pk_stewardship_operator"]
+    assert verified == (
+        [(login, b"private-password") for _, login, _, _ in database_identities()]
+        if existing
+        else []
+    )
+
+
+@pytest.mark.parametrize("refused", ["migration", "web", "backup-uploader", "expired"])
+def test_a_repeat_refuses_an_unusable_login_before_any_change(
+    tmp_path, monkeypatch, refused
+):
+    """A file that differs from its verifier, or an expired login, changes nothing.
+
+    The verifiers are libpq's own, and the refusal shows neither the file nor
+    a verifier.
+    """
+    libpq = provisioning.psycopg.pq.PGconn.connect_start(b"host=/nonexistent dbname=x")
+    rows, stored = [], []
+    for name, login, _, _ in database_identities():
+        password = b"another-password" if name == refused else b"private-password"
+        stored.append(
+            libpq.encrypt_password(password, login.encode(), b"scram-sha-256").decode()
+        )
+        rows.append((stored[-1],))
+    libpq.finish()
+    cursor = Cursor([*rows, (int(refused == "expired"),)])
+    monkeypatch.setattr(provisioning, "_password", lambda path: b"private-password")
+    monkeypatch.setattr(provisioning, "_admit_operator", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provisioning, "_check_role", lambda *args, **kwargs: True)
+    monkeypatch.setattr(provisioning, "_connection", lambda *args: Database(cursor))
+    monkeypatch.setattr(provisioning, "require_cluster_capacity", lambda *args: None)
+    with pytest.raises(ConfigError) as error:
+        provisioning.provision_roles(configuration_at(tmp_path), uuid4())
+    message = str(error.value)
+    login = "pk_stewardship_" + refused.replace("-", "_")
+    assert ("VALID UNTIL" if refused == "expired" else login) in message
+    assert ("lost-file recovery" in message) is (refused == "backup-uploader")
+    assert not any(text in message for text in ("-password", *stored))
+    assert all(statement.startswith("SELECT ") for statement in cursor.statements)
 
 
 def grant_statements(tmp_path, monkeypatch, applied):
