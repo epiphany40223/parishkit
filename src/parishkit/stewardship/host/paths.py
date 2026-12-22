@@ -102,6 +102,10 @@ BOOTSTRAPPED = RUNTIME_ROOT / "config/deployment/bootstrap.json"
 # put in place: the upgrade's host half's own name for it.
 STATIC_NEXT = "static.next"
 STATIC_NEXT_AT = f"/cache/{STATIC_NEXT}"
+# The copy of a backup public key that the image's own check reads (#3674),
+# and where it sees it.
+KEY_GIVEN = WORK_DIR / "stewardship-backup.pub"
+IMAGE_KEY = PurePosixPath("/key") / KEY_GIVEN.name
 # Every crontab: the system's, its directory of them, and the users' own.
 CRONTAB = PurePosixPath("/etc/crontab")
 CRON_DIR = PurePosixPath("/etc/cron.d")
@@ -152,7 +156,11 @@ PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
 # structural test holds every such write to a name in this table. The
 # shared updater's own files are not here: they are ``FILES.written``,
 # which that sweep is to add.
-WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE, DEPLOYMENT_YAML})
+# The installer's credential files are not here either: ``install_setup``
+# removes what is left of its own writes in their directories.
+WRITTEN_ATOMICALLY = frozenset(
+    {COSIGN, NOTICE_FACTS, NOTICE_SERVICE, DEPLOYMENT_YAML, KEY_GIVEN, INPUT_DROP}
+)
 
 # Stewardship's secrets, which every message its updater writes is
 # scrubbed of (``layout.Layout.secrets``): ``secrets.token_urlsafe(32)``,
