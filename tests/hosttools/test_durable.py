@@ -1614,6 +1614,7 @@ def test_a_call_through_a_descriptor_takes_one_plain_name(name):
         lambda: disk.make_dir_at(fd, name, 0o700, 0, 0),
         lambda: disk.open_read_at(fd, name),
         lambda: disk.unlink_at(fd, name),
+        lambda: disk.write_at(fd, name, b"x", 0o600, 0, 0),
         lambda: disk.remove_dir_at(fd, name),
         lambda: disk.stat_at(fd, name),
         lambda: disk.link_new(fd, fd, ["x", name]),
@@ -1921,6 +1922,59 @@ def test_free_space_is_what_others_than_root_may_use_on_the_descriptors_filesyst
     with pytest.raises(durable.Untrusted) as refused:
         disk.open_trusted(TRUSTED)
     assert refused.value.why == "could not be opened (no reason given)"
+
+
+# A file written through its directory's descriptor.
+
+
+def writes_at(**faults):
+    """``trusted`` with TRUSTED/key, and that written again there as
+    another user's; with each of ``faults`` set on the filesystem first."""
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "key", OLD)
+    at = disk.open_trusted(TRUSTED)
+    before = len(fs.operations)
+    for name, value in faults.items():
+        setattr(fs, name, value)
+    return fs, before, lambda: disk.write_at(at, "key", NEW, 0o600, 10001, 10001)
+
+
+def test_a_file_written_through_a_descriptor_is_whole_whenever_the_power_is_cut():
+    fs, before, write = writes_at()
+    write()
+    assert fs.names(TRUSTED) == ["key"] and len(fs._handles) == 1
+    for rebooted in fs.reboots():
+        assert rebooted.read(TRUSTED / "key") == NEW
+        assert rebooted.stat(TRUSTED / "key") == ("file", 0o600, 10001, 10001)
+    for cut in range(before, len(fs.operations)):
+        fs, _, write = writes_at(cut_at=cut)
+        with pytest.raises(PowerCut):
+            write()
+        for rebooted in fs.reboots():
+            assert rebooted.read(TRUSTED / "key") in (OLD, NEW)
+            left = set(rebooted.names(TRUSTED)) - {"key"}
+            assert {durable.leftover_of(name) for name in left} <= {"key"}
+
+
+@pytest.mark.parametrize("failing", ["fs_write", "fs_fsync", "fs_rename_at"])
+def test_a_failed_write_through_a_descriptor_leaves_the_old_file_alone(failing):
+    def fail(*_):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    fs, _, write = writes_at(**{failing: fail})
+    with pytest.raises((OSError, durable.NotFlushed)):
+        write()
+    assert fs.read(TRUSTED / "key") == OLD
+    assert fs.names(TRUSTED) == ["key"] and len(fs._handles) == 1
+
+
+def test_a_write_through_a_descriptor_follows_no_name_swapped_meanwhile():
+    fs, _, write = writes_at()
+    held = fs._lookup(TRUSTED)
+    del fs._lookup(TRUSTED.parent).entries[TRUSTED.name]
+    fs.plant_link(TRUSTED, "/etc")
+    write()
+    assert held.entries["key"].content == NEW
 
 
 # A tree that another program filled, put in place.

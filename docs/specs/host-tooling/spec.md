@@ -4239,10 +4239,17 @@ Install hooks:
   rule's form is to confirm on a real RHEL 10 image in the
   platform-layer PR); the deployment UUID and the Compose project name;
   the deployment YAML; the credential files with their owner and mode;
-  the backup and uploader cron lines (P-8). *(Proposed, #3668)* Its first
-  half is `parishkit.stewardship.host.install_setup`; the unit, the
-  credential files, the status directory and the cron lines are not built
-  yet. Each step looks before it acts, in this order:
+  the backup and uploader cron lines (P-8). *(Proposed, #3668 and #3674)* It
+  is `parishkit.stewardship.host.install_setup`, with what it puts outside
+  the runtime root in `install_server`; the cron lines are not built yet.
+  Each step looks before it acts, in this order, but for the deployment UUID,
+  which is only used, and the one-offs, which are told of together:
+  - **The backup key's check** *(Proposed, #3674)*. A key that was given is
+    first checked by the image's own `backup-key-check`, before anything of
+    the site is written. It reads a copy in the run's working directory,
+    removed again after it. A key that it refuses stops the run, which says to
+    copy the key again from where the pair was made. The check's own reason is
+    not shown: its words are for the portal's page, where a key is pasted.
   - **The deployment UUID** is the install ID (HT-R-014), which the shared run
     keeps in the mark. The hook gives `state.json` the fields `project`
     (`parishkit-stewardship`), `root` and `yaml`.
@@ -4263,6 +4270,23 @@ Install hooks:
     such as a text of several lines, and one that not every user may read.
     One difference is written over: the public name, before provisioning has
     begun, in a file that is otherwise exactly what the installer wrote.
+  - **A setting that moves something is refused** *(Proposed, #3674)*, whatever
+    its value, so every path below is a fixed one. The refusal says to take
+    the setting out, unless Stewardship has already run on the server.
+    - **Always,** `deployment.runtime_network.offline`: the firewall rule is
+      for the usual block, the one that `host_checks` proved to cut nobody
+      off.
+    - **Until the site is installed,** every setting that is a path: those
+      under `deployment.paths` but the root, `deployment.secrets`, and the
+      `password_file`, `password_files` and `download_password_file` of
+      `deployment.postgres` and `deployment.valkey`. `provision-runtime` is
+      given the runtime root alone, so with a path outside it, it would fail
+      once it had begun, and it then goes on only with the same settings.
+    - **On a repair,** only those that move what the repair itself places:
+      `deployment.paths.credentials`, `deployment.secrets.google_oauth` and
+      `deployment.secrets.backup_data`. It provisions nothing, so every other
+      one, such as a backup folder on a larger disk, is kept and told as any
+      added setting.
   - **`provision-runtime`** runs unless its completed marker is there. The
     marker does not hold the UUID, so it is held to the public name, the root
     and the image, and refused if one differs. One cut short is run again and
@@ -4272,30 +4296,86 @@ Install hooks:
     empty directory may hold. So a tree in place is always whole, and of this
     image. A `static.next` that an earlier run left is moved to
     `cache/static.unfinished-RUN`, never deleted, and the run says so.
+  - **The credential files** *(Proposed, #3674)*, the backup public key and
+    then the Google client, are `credentials/backup_data/credential` and
+    `credentials/google_oauth/credential` in the runtime root, each of user
+    and group 10001 with mode 0600, in the directory that provisioning made.
+    Each is written atomically through its directory's descriptor, with no
+    link followed, since the directory belongs to the images' user. What a
+    stopped write left there is removed first, since the site refuses a
+    directory that holds it. A file that is right stays. One with the right
+    content but another owner or mode is written again.
+    - **Another Google client** than the one there is replaced, after the run
+      says so.
+    - **Another backup key** than the one there is refused: it is never
+      replaced or removed, since a backup may have been made with it. The
+      refusal says to give the first key again, or a copy of the file there.
+      The same key with other line ends is not another, and the file stays.
+    - **A missing or empty file** for which none was given is refused, asking
+      for it.
+    - **A file with a second name** is refused if none was given, since a link
+      could bring in any file of the server. One that was given is written as
+      a file of its own.
+    - Nothing of the Google client is in a call, a message or the log.
+  - **The `INPUT` drop** *(Proposed, #3674)*. The unit's text is in
+    `install_server`, and a test holds the runbook's to it. A unit that is
+    missing is written, and one that differs is written again, saying so. Then,
+    each time, `systemctl` is given `daemon-reload`, `enable` and `restart`,
+    which puts back a rule that is gone or no longer first, and finishes a run
+    that stopped after it wrote the file. The unit removes the old rule before
+    it adds the new one, so a failed `restart` says that the rule may be
+    missing now. Last, the first `-A INPUT` line of
+    `iptables -S INPUT` must be the rule, in the words that the upgrade looks
+    for. The upgrade also accepts harmless rules before it. Right after a
+    restart there are none, so this is stricter and simpler, and whatever it
+    accepts the upgrade does too.
+  - **The status directory** *(Proposed, #3674)*,
+    `/var/lib/parishkit-stewardship/status`, is made of root with group 10001
+    and mode 0750, as the upgrade makes it. One of another owner or mode is
+    refused with the two commands that put it right, and never replaced,
+    since a site that runs holds a mount of it.
   - **The one-offs** run from the verified image by digest, held, each with
-    the [runbook's command](../../guides/stewardship-deployment-runbook.md#commands-and-generated-paths)
+    its runbook's command (for
+    [the first two](../../guides/stewardship-deployment-runbook.md#commands-and-generated-paths),
+    for [the key](../../guides/stewardship-backup-runbook.md#installing-the-public-key))
     but for two things: nothing is pulled, and a fixed name takes the place
     of `--rm`, so that the next run first removes a container that outlived
-    the run that started it.
-  - **A repair** only compares the YAML, at `state.json`'s path. One that is
-    missing is refused too, since a person may have had more in it. The root,
+    the run that started it. The key's check also mounts the one file, not
+    its directory, and runs as user 10001, as the others do.
+  - **A repair** compares the YAML, at `state.json`'s path. One that is
+    missing is refused too, since a person may have had more in it. It then
+    sees to the credential files, the unit and the status directory as a first
+    run does, and checks a key that was given. The root's own owner and mode,
     the markers and the static files are not looked at.
   - **For the later pieces:**
-    - `setup`'s own limit must exceed both one-offs' (2 × 600 s), the
-      removals of their containers and the second half's work;
+    - `setup`'s own limit must exceed those of its calls together: three
+      one-offs of 600 s, two removals of 60 s around each, and four calls of
+      systemd and `iptables` of 60 s. Each of the 13 may take 10 s more to be
+      stopped, so that is 2,530 s in all, and about 2,700 s is right;
+    - `questions` must not count a missing or empty credential file as in
+      place, since `setup` then asks for it. `install_setup.in_place` says
+      which files count;
+    - the installer's list of held programs needs Docker, `systemctl` and
+      `iptables`;
+    - `first_start` must see to it that a running `web` reads a Google client
+      that a repair replaced: the container holds the old file until it is
+      made again;
     - `first_start` must handle a root that is missing or was changed, since a
       repair does not look at it;
     - the deployment ID in `bootstrap.json` must be compared with the install
-      ID before going on;
-    - what the second half puts under the root must go where the YAML says,
-      since a setting that a person added may move one of its paths.
+      ID before going on.
   - *Test:* on a fake host, a run killed at each operation on a file and at
-    each moment of each one-off is finished by the next, which leaves the same
-    files, a static tree moved aside and an atomic write's leftover excepted,
-    and a third run changes nothing. The YAML goes through the site's own
-    parser, and provisioning's record of it is what the hook reads.
-  - **To confirm on a real server:** that the image takes both calls, and
-    how long they take there (each has 10 minutes).
+    each moment of each call is finished by the next, which leaves the same
+    files, unit and rules, a static tree moved aside and an atomic write's
+    leftover excepted (but never a credential's), and a third run changes no
+    file. The YAML goes through the site's own parser, and provisioning's
+    record of it is what the hook reads. The Google client goes through the
+    site's own reader, and its secret is looked for in every call and message,
+    also of runs that fail at each operation on a file.
+  - **To confirm on a real server:** that the image takes the three calls, and
+    how long they take there (each has 10 minutes); that it can read the key's
+    copy, whose directory on the server is root's alone; that `restart` leaves
+    the rule first with ufw on; and the words of `iptables -S INPUT`.
 - **`first_start`:** the first deployment's order
   ([startup and upgrades](../stewardship/operations/spec.md#startup-and-upgrades)).
 - **`health`:** the Admin sign-in page `/admin/login`, where only a 200
@@ -4331,8 +4411,9 @@ Install hooks:
   the public name is fixed once provisioning has begun, since provisioning
   goes on only with the same settings, and the first Administrator's address
   once the site has recorded one (`config/deployment/bootstrap.json` in the
-  runtime root). Both are shown with the reason and not asked. The two files
-  may still be changed.
+  runtime root). Both are shown with the reason and not asked. The Google
+  client may still be changed, and the backup key until its file is in place
+  *(Proposed, #3674)*.
   The backup public key changes only by the backup runbook's
   [Replacing the key](../../guides/stewardship-backup-runbook.md#replacing-the-key),
   which the refusal names. The deployment UUID and the Compose project
@@ -5344,8 +5425,9 @@ slices this draft proposes:
    install run comes first, in two pieces, both done: up to the
    confirmation, with `--check-host`, then the steps that change the server
    *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. No product
-   calls it yet. Of Stewardship's `setup` hook the first half is done
-   ([#3668](https://github.com/epiphany40223/parishkit/issues/3668)).
+   calls it yet. Stewardship's `setup` hook is done
+   ([#3668](https://github.com/epiphany40223/parishkit/issues/3668),
+   [#3674](https://github.com/epiphany40223/parishkit/issues/3674)).
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
@@ -5671,10 +5753,26 @@ are on #3523:
   - *deleting a half-made static tree:* moving it aside costs little;
   - *running `retarget-image` so that a newer installer can always go on:* it
     is made for a finished site, and the older installer is still there;
-  - *refusing a YAML to which a person added a setting:* the runbooks allow
-    for such settings, and every repair of that site would be refused;
+  - *refusing a YAML to which a person added any setting:* the runbooks allow
+    for such settings, and every repair of that site would be refused. Only
+    those that [the hook's list](#stewardship) names under "A setting that
+    moves something is refused" are, on a repair just the four that move what
+    it places or the backup networks;
   - *a YAML parser in the host tools:* Python's standard library has none, and
     the installer needs only to find its own lines.
+- **The alternatives of its second half** *(proposed rejections, #3674)*:
+  - *adding the firewall rule without a unit:* Docker and a restart would lose
+    it;
+  - *placing the backup key first and checking it after:* a run that stops
+    between the two leaves a site whose backups nobody can open;
+  - *following the YAML to a moved path or block:* it needs more mounts, and a
+    check of who a different block would cut off, for a site that the
+    installer did not make so;
+  - *starting the unit only when its rule is not first:* it would also need to
+    know whether systemd has read and enabled the unit, and the rule is gone
+    for only a moment;
+  - *making a wrong status directory anew:* a site that runs would keep the
+    old one.
 - **The alternatives of Stewardship's checks of the server** *(proposed
   rejections, #3662)*. [Its module](#stewardship) says why not to take
   `/opt/parishkit` as a sign of a site, to use the updater's
