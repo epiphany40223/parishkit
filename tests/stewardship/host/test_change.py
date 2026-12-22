@@ -15,7 +15,9 @@ silent call no output in tier P
 """
 
 import datetime
+import errno
 import hashlib
+import io
 import json
 import math
 import re
@@ -33,7 +35,7 @@ from hosttools.test_timer import systemd
 
 from parishkit.hosttools import cosign, engine, hooks, selfupdate, statefiles
 from parishkit.hosttools.supervise import Interrupted
-from parishkit.stewardship import update_status
+from parishkit.stewardship import update_notice, update_status
 from parishkit.stewardship.host import (
     change,
     docker,
@@ -277,7 +279,7 @@ def test_one_that_failed_is_left_for_a_person_with_the_next_command(
     # HT-R-047: before the scripted rollback, a person waits for the one-off
     # containers, which the updater waited for only if it judged the file.
     assert "once sudo docker ps shows no one-off container" in note
-    assert note in out and "runs again, on the old release" not in out
+    assert note in out and "the upgrade stopped runs again" not in out
     # And the next run refuses, changing nothing, naming what to run.
     host.docker.done = []
     assert started(host, "--now")[0] == 1
@@ -285,6 +287,130 @@ def test_one_that_failed_is_left_for_a_person_with_the_next_command(
     assert "held for a person" in message and host.docker.done == []
     assert "with --resume" in message and "with --record-running" in message
     assert read(host, paths.FILES.changing) == kept
+
+
+OLD_NEXT = change.NEXT.format(transcripts=paths.TRANSCRIPTS)
+
+
+def told_that_it_waits(host, out):
+    """Whether the last run says that the scheduler is stopped and what to
+    do (#3664): in its end event, "What to do next", the terminal and the
+    notice's cause alike; or in none of them, "What to do next" then saying
+    that it may be."""
+    message, notes = ended(host)["message"], said(host, "note")
+    (note,) = [text for text in notes if text.startswith("What to do next")]
+    (given, _, _) = host.docker.notices[-1]
+    # As the e-mail has it: only plain words, 300 characters at most.
+    cause = update_notice.read_facts(io.BytesIO(json.dumps(given).encode())).cause
+    waits = change.WAITS in message
+    assert note == OLD_NEXT + (change.NEXT_WAITS if waits else change.MAY_WAIT)
+    assert note in out and message in out
+    assert (change.WAITS in cause) is waits
+    if not waits:
+        assert "scheduler is stopped" not in message + cause
+        assert "the message before says more. The site is held" in message
+    return waits
+
+
+@pytest.mark.parametrize(
+    ("reports", "half", "waits"),
+    [
+        # Only the last checks failed: all but the scheduler runs.
+        ((*GOOD[:9], "outcome=failed"), None, True),
+        ((*GOOD[:8], "outcome=failed"), None, True),
+        (GOOD[:9], Outcome(137), True),
+        # The site is down, or what it stopped did not start again.
+        ((*GOOD[:6], "outcome=failed"), None, True),
+        ((*GOOD[:4], "outcome=failed"), None, True),
+        ((*GOOD[:3], "outcome=failed"), None, True),
+        ((*GOOD[:2], "resumed=yes", "phase=stopped", "outcome=failed"), None, True),
+        # Nobody can know: it may have refused because the scheduler runs,
+        # and a damaged file says nothing.
+        ((*GOOD[:2], "resumed=yes", "outcome=failed"), None, False),
+        ((*GOOD[:9], "what is this"), None, False),
+        (("contract=2", "outcome=done"), None, False),
+    ],
+)
+def test_a_failure_that_leaves_the_scheduler_stopped_says_so(
+    host, reports, half, waits
+):
+    host.docker.reports, host.docker.half = reports, half
+    status, out, _ = started(host, "--now")
+    assert (status, "scheduler" in host.docker.running) == (2, False)
+    assert told_that_it_waits(host, out) is waits
+    phase = change.progress("".join(f"{x}\n" for x in reports).encode())["phase"]
+    said_first = f"change: the upgrade did not finish (its last phase: {phase})."
+    assert ended(host)["message"].startswith(said_first)
+
+
+def test_a_resume_that_fails_in_the_last_checks_says_that_work_waits(host):
+    # It calls no ``rollback``, so its own message has it all.
+    failed_once(host)
+    host.docker.reports, host.docker.notices = (*GOOD[:9], "outcome=failed"), []
+    status, out, _ = started(host, "--resume")
+    assert (status, change.WAITS in ended(host)["message"]) == (2, True)
+    ((given, _, _),) = host.docker.notices
+    assert change.WAITS in given["cause"] and change.WAITS in out
+
+
+def test_a_finished_upgrade_whose_record_cannot_be_written_says_so(host, monkeypatch):
+    # A full disk once the host half is done: the scheduler, which starts
+    # only after the record, never does.
+    write = statefiles.write_changing
+
+    def full(*arguments):
+        if "host half" in host.docker.done:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write(*arguments)
+
+    monkeypatch.setattr(statefiles, "write_changing", full)
+    status, out, _ = started(host, "--now")
+    assert (status, "scheduler" in host.docker.running) == (2, False)
+    assert "(No space left on device). Then rollback: " in ended(host)["message"]
+    assert told_that_it_waits(host, out)
+
+
+@pytest.mark.parametrize(
+    ("reports", "still"),
+    [
+        ((*GOOD[:3], "undone=yes", "outcome=abandoned"), True),
+        # It may have refused because the scheduler runs.
+        ((*GOOD[:2], "outcome=abandoned"), False),
+    ],
+)
+def test_an_abandoned_resume_does_not_say_that_the_old_release_runs(
+    host, reports, still
+):
+    # The last checks failed, so the new release runs, but its scheduler.
+    failed_once(host, (*GOOD[:9], "outcome=failed"))
+    host.docker.reports = reports
+    status, out, _ = started(host, "--resume")
+    message = ended(host)["message"]
+    assert (status, ended(host)["outcome"]) == (1, "abandoned")
+    assert "scheduler" not in host.docker.running
+    said_first = "change: the upgrade stopped early and changed nothing more; "
+    said_first += f"{paths.TRANSCRIPTS} says why"
+    said_first += ". The scheduler is still stopped." if still else "."
+    assert message.startswith(f"{said_first} The change's record stays marked failed")
+    assert "old release" not in message and message in out
+
+
+def test_a_resume_cut_short_before_the_change_names_no_old_release(host):
+    failed_once(host, (*GOOD[:9], "outcome=failed"))
+    host.docker.reports, host.docker.half = GOOD[:3], Outcome(137)
+    status, out, _ = started(host, "--resume")
+    assert (status, ended(host)["outcome"]) == (1, "abandoned")
+    assert "what it stopped runs again as before" in ended(host)["message"]
+    assert "Everything the upgrade stopped runs again, as before." in out
+    assert "old release" not in ended(host)["message"] + "".join(said(host, "note"))
+
+
+def test_a_resume_stopped_with_nothing_changed_names_no_old_release(host):
+    failed_once(host, (*GOOD[:9], "outcome=failed"))
+    host.docker.reports, host.docker.half = UNDONE, SIGNAL
+    started(host, "--resume")
+    (note,) = [text for text in said(host, "note") if "Nothing was changed" in text]
+    assert "its scheduler is stopped" in note and "old release" not in note
 
 
 def test_one_cut_short_that_found_web_down_starts_nothing(host):
@@ -310,7 +436,7 @@ def test_one_cut_short_before_the_change_starts_all_again_and_is_put_off(host, l
     host.docker.host_half = host_half
     status, out, _ = started(host, "--now")
     assert (status, ended(host)["outcome"]) == (1, "abandoned")
-    assert "what it stopped runs again on the old release" in ended(host)["message"]
+    assert "what it stopped runs again as before" in ended(host)["message"]
     done = host.docker.done
     after = done[done.index("host half") :]
     assert after[:4] == ["host half", "one-offs", "wait", "compose up all"]
@@ -346,10 +472,33 @@ def test_a_wait_for_one_off_containers_that_fails_leaves_the_run_failed(host):
         return real(argv, call)
 
     host.docker.host_half = host_half
-    assert started(host, "--now")[0] == 2
+    status, out, _ = started(host, "--now")
+    assert status == 2
     assert "waiting for the project's one-off containers" in ended(host)["message"]
+    assert told_that_it_waits(host, out)
     assert read(host, paths.FILES.changing)["failed"] is True
     assert "compose up all" not in host.docker.done
+
+
+def test_a_long_error_leaves_the_stopped_scheduler_in_the_email(host):
+    # The e-mail keeps 300 characters of a cause, so the scheduler comes
+    # first in what ``rollback`` says; the log and the terminal have it all.
+    host.docker.reports, host.docker.half = GOOD[:6], Outcome(137)
+    real = host.docker.host_half
+
+    def host_half(argv, call):
+        host.docker.one_offs = ["e" * 64]
+        host.docker.ends["wait"] = Outcome(1, b"the daemon does not answer " * 20)
+        return real(argv, call)
+
+    host.docker.host_half = host_half
+    _, out, _ = started(host, "--now")
+    message = ended(host)["message"]
+    assert change.WAITS in message and message in out
+    (given, _, _) = host.docker.notices[-1]
+    cause = update_notice.read_facts(io.BytesIO(json.dumps(given).encode())).cause
+    assert "characters)" in cause and cause.endswith("[...]")
+    assert "Then rollback: The scheduler is stopped, " in cause
 
 
 def test_a_host_half_that_hangs_is_stopped_at_its_limit_and_judged_by_its_file(host):
@@ -496,9 +645,12 @@ def test_a_run_cut_short_that_finished_is_marked_failed_by_the_next(host):
     # Its scheduler was never started, so the way on is a resume, which
     # starts and checks it, not --record-running, which would find the
     # site not serving.
-    said = "no run started its scheduler, checked and recorded the new release: "
-    assert f"{said}update --resume runs it again to the end" in message
+    notes = said(host, "note")
+    ways = "no run started its scheduler, checked and recorded the new release: "
+    assert f"{ways}update --resume runs it again to the end" in message
     assert "and is marked failed" in message and "This run marked it so" in message
+    # A later run did not see what happened since (#3664).
+    assert OLD_NEXT + change.MAY_WAIT in notes
     kept = read(host, paths.FILES.changing)
     assert (kept["failed"], kept["migrations"]) == (True, "finished")
     assert "compose up" not in host.docker.done
@@ -535,7 +687,7 @@ def test_a_run_stopped_once_the_host_half_changed_the_site_is_marked_failed(
     kept = read(host, paths.FILES.changing)
     assert {**kept, **HELD, **left} == kept
     notes = said(host, "note")
-    assert any(text.startswith("What to do next") for text in notes)
+    assert OLD_NEXT + change.NEXT_WAITS in notes  # #3664
     found = read(host, paths.FILES.status)
     assert (found["held_for_person"], found["running"]) == (True, None)
     assert "scheduler" not in host.docker.running
@@ -570,8 +722,10 @@ def test_a_new_scheduler_that_fails_its_checks_is_left_for_a_person(
         return real(argv, call)
 
     host.docker.host_half = host_half
-    assert started(host, "--now")[0] == 2
-    assert why in ended(host)["message"]
+    status, out, _ = started(host, "--now")
+    assert status == 2 and why in ended(host)["message"]
+    # It was started, so nobody says that it is stopped (#3664).
+    assert not told_that_it_waits(host, out)
     kept = read(host, paths.FILES.changing)
     assert (kept["failed"], kept["migrations"]) == (True, "finished")
     # Nothing is stopped again: ``web`` serves the new release.

@@ -93,11 +93,31 @@ NEXT = (
     "deployment runbook, On a server with the updater), then update "
     "--record-running. Until then every update is refused."
 )
+# Said too where the scheduler is known to be stopped (``idle``, #3664):
+# in the failure, which the terminal, the log and the e-mail all give, and
+# at the end of ``NEXT``. The scheduler starts every queued task, so those
+# that people ask for wait as well. ``WAITS`` is in plain words, since the
+# e-mail leaves out any other (``update_facts.plain_cause``: no option, no
+# "ParishSoft"), and short enough for a hook's reason (``output.shown``).
+# Where nobody can know, the note says that instead (``MAY_WAIT``).
+WAITS = (
+    "The scheduler is stopped, so data refreshes, reminders and other tasks wait. "
+    "Find what failed in the server's transcript, fix it, then resume"
+)
+NEXT_WAITS = (
+    " The scheduler is stopped too, so the ParishSoft refresh, reminders and every "
+    "other task, such as an export somebody asks for, wait until a person acts: "
+    "fix what failed, if anything did, then update --resume."
+)
+MAY_WAIT = (
+    " The scheduler may be stopped too; while it is, refreshes, reminders and other "
+    "tasks wait."
+)
 # What a signal left stopped, where nothing past the point of no return
 # changed (``cut_short``), and how it is started again: by the next run
 # (``undo``), or, behind a failed change's record, by a person.
 STOPPED = (
-    "Nothing was changed: the old release runs as before, but its scheduler is "
+    "Nothing was changed: what ran before still runs, but its scheduler is "
     "stopped, so scheduled sends and tasks wait. {then}"
 )
 CUT_EARLY = (
@@ -161,6 +181,15 @@ def early(found):
     return cut and found.get("phase") in STOPS
 
 
+def idle(found):
+    """Whether the scheduler is known to be stopped once a host half with
+    this file has ended: the updater stopped it, the host half goes past
+    ``prepare`` only once it saw that, and never starts it. Before that it
+    may have refused because the scheduler runs, and a damaged file says
+    nothing."""
+    return found is not DAMAGED and found.get("phase", PHASES[0]) != PHASES[0]
+
+
 def command(name, files):
     """The call ``name``, whole, as a person types it after ``sudo``."""
     return " ".join(docker.argv(name, **files))
@@ -168,10 +197,12 @@ def command(name, files):
 
 class Change:
     """The hooks, for one run. ``releases`` (``published.Releases``) has
-    the run's store, which reads the host half's file."""
+    the run's store, which reads the host half's file. ``idle`` is whether
+    the scheduler is known to be stopped since this run's host half."""
 
     def __init__(self, releases):
         self.releases = releases
+        self.idle = False
 
     def hooks(self):
         """The hooks, by name."""
@@ -193,7 +224,11 @@ class Change:
             raise HookFailed(str(why), ABANDONED) from None
         except Interrupted as interrupt:
             raise self.cut_short(context, files, interrupt) from None
-        found = self.judged(context, files)
+        try:
+            found = self.judged(context, files)
+        except HookFailed:  # a wait that failed: nothing was started since
+            self.idle = idle(progress(self.read()))
+            raise
         how, phase = outcome(found), found.get("phase", "nothing")
         context.note(
             f"The upgrade's host half ended after {ended.ended.elapsed:.0f} s "
@@ -202,16 +237,23 @@ class Change:
         if unknown := sorted(set(found) - set(VALUES)):
             context.note(f"It also reported {shown(', '.join(unknown))}: passed over.")
         if how == ABANDONED:
-            said = "the upgrade stopped early, and the old release runs as before; "
-            raise HookFailed(f"{said}{paths.TRANSCRIPTS} says why", ABANDONED)
+            said = "the upgrade stopped early, and the old release runs as before"
+            still = ""
+            if context.record["failed"]:  # a resume: the new one may run
+                said = "the upgrade stopped early and changed nothing more"
+                still = ". The scheduler is still stopped" if idle(found) else ""
+            raise HookFailed(f"{said}; {paths.TRANSCRIPTS} says why{still}", ABANDONED)
         if early(found):
             self.start_all(context, files)
-            said = f"the upgrade was cut short in its phase {phase}, before anything "
-            said += "changed, and what it stopped runs again on the old release"
+            said = f"the upgrade was cut short in its phase {phase}, before it changed "
+            said += "anything, and what it stopped runs again as before"
             raise HookFailed(said, ABANDONED)
+        self.idle = idle(found)  # also once done, until it is started below
         context.report(**record(found))
         if how == FAILED:
-            raise HookFailed(f"the upgrade did not finish (its last phase: {phase})")
+            said = f"the upgrade did not finish (its last phase: {phase})"
+            raise HookFailed(f"{said}. {WAITS}" if self.idle else said)
+        self.idle = False  # from its start on, nobody knows
         self.scheduler(context, target, files)
 
     def judged(self, context, files):
@@ -242,7 +284,7 @@ class Change:
         container it had (HT-R-047, "Undoing a run cut short")."""
         what = "starting again what the upgrade stopped"
         docker.answer(context.run, "start all", what, **files)
-        context.note("Everything the upgrade stopped runs again, on the old release.")
+        context.note("Everything the upgrade stopped runs again, as before.")
 
     def cut_short(self, context, files, interrupt):
         """The interrupt to raise again, once a signal ended the run while
@@ -267,6 +309,7 @@ class Change:
             then = self.then(context, files, "start all")
             context.note(CUT_EARLY.format(then=then))
             return Unchanged(interrupt.signum)
+        self.idle = idle(found)  # also once done: only ``change`` starts it
         context.report(**record(found))
         self.advise(context)
         return interrupt
@@ -357,12 +400,18 @@ class Change:
         before.check_serving(context, target)
 
     def advise(self, context):
-        """Say what a person does next (``NEXT``)."""
-        context.note(NEXT.format(transcripts=paths.TRANSCRIPTS))
+        """Say what a person does next (``NEXT``), and that work waits
+        until then (``NEXT_WAITS``), or may (``MAY_WAIT``)."""
+        said = NEXT.format(transcripts=paths.TRANSCRIPTS)
+        context.note(said + (NEXT_WAITS if self.idle else MAY_WAIT))
 
     def rollback(self, context, failure, report):
-        """Nothing goes back by itself yet: say what a person does."""
+        """Nothing goes back by itself yet: say what a person does, and
+        that the scheduler is stopped if the failure itself did not: that
+        first, since the e-mail cuts a cause's end off."""
         self.advise(context)
+        if self.idle and WAITS not in failure.message:
+            raise HookFailed(f"{WAITS}. Nothing is undone by itself")
         raise HookFailed("nothing is undone by itself; the message before says more")
 
     def schema_read(self, context, release):

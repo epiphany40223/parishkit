@@ -4344,6 +4344,44 @@ from the timer or by hand with `update --now`
 - **`rollback`:** P-7's rules, below. *Proposed (#3549):* until they are
   written it undoes nothing. It logs what a person does next, with the
   command, and leaves the site held, since a guess could lose data.
+  - **The scheduler left stopped.** *(Proposed,
+    [#3664](https://github.com/epiphany40223/parishkit/issues/3664))* A
+    change that fails before the updater started the new scheduler leaves
+    it stopped, also with `phase=online` last, when `web`, the worker and
+    mail-dispatch run. Nothing then starts any task (the ParishSoft
+    refresh, reminders, an export somebody asks for) until a person acts.
+    So the failure's message says so and what to do (find what failed in
+    the transcript, fix it, resume), and "What to do next" says it too.
+    The terminal and the log give both; the notice's cause gives the
+    message, as far as its 300 characters go. The words are the product's,
+    in its hook's own reason; the core has none.
+    - *Said* when this run's host half got past `phase=prepare`, where it
+      sees the scheduler stopped, and then failed, was cut short past the
+      point of no return, left a one-off container whose wait failed, or
+      was done but the change's record could not be written.
+      - After a signal while the host half ran, past the point of no
+        return or once it was done, only "What to do next" says it, and
+        that run sends no notice. The next run's notice, of a change that
+        did not finish, does not name the scheduler.
+      - A resume calls no `rollback`, so it says it in its message alone,
+        with no "What to do next". If its wait failed, or its record could
+        not be written, it says only that what the barrier stopped may
+        still be stopped.
+      - A resume that is abandoned says that it changed nothing more, not
+        that the old release runs, since the new one may; and, past
+        `phase=prepare`, that the scheduler is still stopped.
+    - *Said to be possible,* in "What to do next" alone, where nobody can
+      know: a failure of the scheduler's own start or of a check after it;
+      a failed start of what a host half cut short had stopped; a damaged
+      progress file; a change that failed at `phase=prepare`, maybe because
+      the scheduler ran; and a later run that finds that the change began,
+      which did not see what happened since.
+    - *Not said* after a change put off or abandoned, after which
+      `barrier_off` starts it (in a resume, which does not, the engine says
+      that what the barrier stopped may still be stopped); after a call
+      that could not be stopped, since no `rollback` runs then; and after a
+      signal during the wait for one-off containers that follows the host
+      half, or later in `change`.
 - **`notify`:** *(Proposed,
   [#3590](https://github.com/epiphany40223/parishkit/issues/3590))* a
   one-off in the `mail-dispatch` service, so with that service's login
