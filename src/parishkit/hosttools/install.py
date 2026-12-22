@@ -38,6 +38,8 @@ two tags, ``began`` and ``release`` (this installer's); ``kind`` is ``NEW``,
 - ``setup(context, answers)``: the product's fields for ``state.json``;
 - ``first_start(context, answers)``;
 - ``health(context, answers)``: a list of reasons it is not healthy;
+- ``page(context, answers)``: the address of a page of the site that answers
+  200 whenever the site is well (HT-R-027);
 - ``handoff(context, answers)``: a list of lines to say at the end.
 """
 
@@ -108,6 +110,7 @@ MEANS = {
     "setup": "The product could not be set up",
     "first_start": "The product could not be started",
     "health": "Whether the product is healthy could not be found out",
+    "page": "The address of the site's page could not be found out",
     "handoff": "What comes next could not be said",
 }
 
@@ -122,6 +125,7 @@ HOOKS = {
         Hook("setup", True, FAILED, False),
         Hook("first_start", True, FAILED, False),
         Hook("health", False, FAILED, False),
+        Hook("page", False, FAILED, False),
         Hook("handoff", False, LOGGED, True),
     )
 }
@@ -139,9 +143,10 @@ class Install:
     its releases (``source``, a ``resolve.Source`` over the installer's own
     working directory) and ``pin``, which gives a machine's cosign
     (``resolve.Downloads``); its updater's ``units`` (``timer.units``); the
-    limit in seconds of each hook that changes the server; and what those
+    limit in seconds of each hook that changes the server; what those
     hooks run held, the package layer's calls aside: ``programs`` and
-    ``holds``, as a ``hooks.Module``'s."""
+    ``holds``, as a ``hooks.Module``'s; and ``page_advice``, whole sentences
+    on what to look at when the site's certificate does not come."""
 
     name: str
     layout: object
@@ -157,6 +162,7 @@ class Install:
     programs: tuple = ()
     holds: object = None
     own_source: tuple = ()
+    page_advice: str = ""
 
     @property
     def tool(self):
@@ -191,6 +197,8 @@ def defects(install):
         found.append("its cosign is not in the installer's own layout")
     if set(install.units) != set(unit_names(install.name)):
         found.append("its units are not its updater's two")
+    if not isinstance(install.page_advice, str):
+        found.append("its page_advice is not text")
     families = {release.family for release in install.needs.releases}
     named = {f"for the {each} family": install.packages.get(each) for each in families}
     if install.own_source:

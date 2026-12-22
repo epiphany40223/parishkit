@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 
 from . import (
     distro,
+    https,
     platforms,
     questions,
     releases,
@@ -37,6 +38,10 @@ UNPLACED = "unplaced"
 AGAIN = "Then run the installer again."
 # The numbers of the first and the last step, in the spec's list.
 FIRST, LAST = 6, 15
+# The site's check through HTTPS (HT-R-027), in seconds: how long it goes on
+# trying, since a new site's first certificate may take minutes; how far
+# apart; and how often it says that it still waits.
+SITE_WAIT, SITE_GAP, SITE_SAID = 300.0, 10.0, 60.0
 # What every product needs beside its own packages: the time zones that the
 # update window is read in (P-6).
 ALWAYS = "tzdata"
@@ -264,15 +269,56 @@ class Steps:
         self.run.hook("first_start", self.answers)
 
     def health(self):
-        """``health``: any reason stops the run before the product counts as
-        installed."""
+        """``health``, then the site's page: any trouble stops the run before
+        the product counts as installed. The page comes second, since a
+        product that is down should cost no minutes of waiting for it."""
         run = self.run
         what = f"{run.layout.product} runs, but is not healthy"
         run.refuse_for("health", run.hook("health", self.answers), what)
+        self.site()
         run.record(
-            "Not checked, since this installer cannot yet: the site's address over "
-            "HTTPS, and the database against the release's."
+            "Not checked, since this installer cannot yet: the database against the "
+            "release's."
         )
+
+    def site(self):
+        """The page that ``page`` names, asked for through HTTPS as the updater
+        asks (``https.check``), but for longer. It only asks: a web server
+        started again would ask for its certificate again, and certificate
+        authorities limit how often one may.
+
+        What it waits for, and for how long, is said first; then why it
+        still waits, once a minute and not at each try."""
+        run = self.run
+        url = run.hook("page", self.answers)
+        try:
+            https.page_call("the address that page gave", url)
+        except ValueError as error:
+            raise run.faulty(error) from None
+        run.say(
+            f"Trying to open {url} from this server, for about {SITE_WAIT / 60:g} "
+            "minutes at most. A new site's certificate can take minutes to come. "
+            "About once a minute this says why it still waits."
+        )
+        now = run.supervisor.syscalls.now
+        due = now()
+
+        def waiting(why):
+            nonlocal due
+            if now() >= due:
+                due = now() + SITE_SAID
+                run.say(why)
+
+        asked = (run.plain_run, run.supervisor, url, SITE_WAIT, SITE_GAP)
+        if why := https.check(*asked, waiting):
+            remedy = run.repeated()
+            if https.WORDS[60] in why:  # only a certificate may still come by itself
+                advice = f"{run.install.page_advice} ".lstrip()
+                remedy = "A new certificate can take longer: wait ten minutes. "
+                remedy += f"{advice}{AGAIN}"
+            what = f"{run.layout.product} runs, but its site did not open from here."
+            raise run.refused(f"{what} {why}", remedy)
+        run.say(f"The site answers through HTTPS on this server: {url}.")
 
     # Steps 12 to 15.
 

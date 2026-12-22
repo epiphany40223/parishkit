@@ -18,6 +18,7 @@ from parishkit.hosttools import (
     cosign,
     distro,
     entry,
+    https,
     install,
     install_steps,
     locks,
@@ -30,6 +31,7 @@ from parishkit.hosttools.durable import leftover_of
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.layout import (
     APT_GET,
+    CURL,
     DPKG_QUERY,
     SERVER_LOCK,
     SYSTEMCTL,
@@ -64,6 +66,9 @@ from .test_platforms import PLAIN, TOOL
 from .test_supervise import Fake
 from .test_updater import Holding
 
+# The page of the made-up product's site, and the site down.
+PAGE = "https://new.example.org/sign-in"
+DOWN = scripted(code=b"503")
 TIMER = "parishkit-example-update.timer"
 PIN = ("amd64", hashlib.sha256(fakecosign.BINARY).hexdigest())
 ZIPAPP = b"PK this release's updater"
@@ -168,6 +173,7 @@ class Whole(Site):
         found.programs[str(LAYOUT.cosign)] = self.cosign
         data, tag = json.dumps(self.record).encode(), OWN
         found.curl.defaults = {
+            PAGE: scripted(),
             test_cosign.URL: scripted(body=fakecosign.BINARY),
             releases.asset_url(tag, releases.RECORD): scripted(body=data),
             releases.asset_url(tag, releases.BUNDLE): scripted(
@@ -194,7 +200,8 @@ class Whole(Site):
             **{"questions": self.asks, "runtime": self.runtime},
             **{"fetch": self.fetches},
             **{"setup": self.sets_up, "first_start": self.starts},
-            **{"health": self.is_healthy, "handoff": self.hands_off},
+            **{"health": self.is_healthy, "page": self.page},
+            **{"handoff": self.hands_off},
             **{"host_checks": [], "running_release": None},
         }
         self.does = {**usual, **self.does}
@@ -350,6 +357,9 @@ class Whole(Site):
     def is_healthy(self, context, answers):
         return ["the site does not answer"] if self.point(11) else []
 
+    def page(self, context, answers):
+        return f"https://{answers['public_name'].value}/sign-in"
+
     def hands_off(self, context, answers):
         if self.point(15):
             raise HookFailed("the name cannot be read")
@@ -460,7 +470,10 @@ def test_a_first_install_makes_every_change_in_order():
     # Said before the first step that can be silent for minutes.
     before, _, _ = site.said.partition("Step 6 of")
     assert "Leave this window open until it says that it is done.\n" in before
-    assert "Not checked, since" in "".join(event["message"] for event in site.log())
+    (unchecked,) = [
+        event["message"] for event in site.log() if "Not checked" in event["message"]
+    ]
+    assert "the database" in unchecked and "HTTPS" not in unchecked
 
 
 def test_the_mark_comes_first_and_state_json_before_the_timer():
@@ -766,6 +779,141 @@ def raises(error):
     return hook
 
 
+# The site asked through HTTPS (HT-R-027, #3676): ``https.check``'s own tries
+# and words are ``test_https``'s.
+
+
+def asked(site):
+    """How often the site's page was asked for, since ``answering``."""
+    return [argv[-1] for argv in site.host.curl.calls].count(PAGE)
+
+
+def answering(site, answer):
+    """The site's page answers ``answer`` from now on."""
+    site.host.curl.defaults[PAGE] = answer
+    site.host.curl.calls.clear()
+
+
+@pytest.mark.parametrize("repair", [False, True], ids=["install", "repair"])
+def test_the_page_is_asked_once_after_health_and_before_the_updater(repair):
+    site, seen = installed() if repair else Whole(), []
+    answering(site, scripted())
+    curl = site.host.programs[str(CURL)]
+
+    def noted(argv, call):
+        if argv[-1] == PAGE:
+            seen.append((site.names()[-2:], list(site.did)))
+            assert not call.locks
+        return curl(argv, call)
+
+    site.host.programs[str(CURL)] = noted
+    assert site.run() == 0
+    (((*last,), did),) = seen
+    assert last == ["health", "page"] and did[-1] == "up"
+    assert asked(site) == 1
+    waits = f"Trying to open {PAGE} from this server, for about 5 minutes at most. "
+    assert waits in site.said
+    assert f"The site answers through HTTPS on this server: {PAGE}.\n" in site.said
+
+
+def test_a_product_that_is_not_healthy_is_not_asked_for_its_page():
+    site = Whole(stops=(11, "refused"))
+    assert site.run() == 2
+    assert "page" not in site.names() and asked(site) == 0
+
+
+CERTIFICATE = scripted(60, said=b"curl: (60) no certificate\n", code=b"000")
+
+
+LATE = "A new certificate can take longer: wait ten minutes."
+AGAIN = "Then run the installer again."
+REPEATED = (
+    f"If you can see the cause (a full disk, for example), put it right. {AGAIN} "
+    "If the same happens, report it at https://example.org/report."
+)
+ADVICE, TLS = {"page_advice": "Look at port 80."}, https.WORDS[60]
+
+
+@pytest.mark.parametrize(
+    ("answer", "repair", "changes", "why", "remedy"),
+    [
+        (DOWN, False, ADVICE, "it answered HTTP 503, not 200 (a", REPEATED),
+        (CERTIFICATE, False, {}, TLS, f"{LATE} {AGAIN}"),
+        (CERTIFICATE, True, ADVICE, TLS, f"{LATE} Look at port 80. {AGAIN}"),
+    ],
+    ids=["503", "certificate", "certificate, with advice, in a repair"],
+)
+def test_a_page_that_never_answers_stops_the_run_before_it_is_recorded(
+    whole, answer, repair, changes, why, remedy
+):
+    site = installed() if repair else Whole()
+    site.changes.update(changes)
+    before, begun = site.json(FILES.state), site.fake.clock
+    answering(site, answer)
+    assert site.run() == 2
+    # Five minutes of tries, ten seconds apart; said once a minute.
+    assert site.fake.clock - begun == 300 and asked(site) == 31
+    assert site.said.count("is not ready yet: ") == 5
+    assert "is not ready yet: " in site.said.partition(" at most. ")[2]
+    logged = [e for e in site.log() if "is not ready yet: " in e["message"]]
+    assert len(logged) == 5
+    what = "Example runs, but its site did not open from here. "
+    ending = site.said[site.said.rindex(what) :]
+    assert ending.startswith(f"{what}{PAGE} failed the check: {why}")
+    assert f" Tries: 31, in 300 s. {remedy} The " in ending
+    assert "step 11 of 15" in ending
+    # Nothing is recorded, no updater is there, and nothing was started again.
+    assert site.json(FILES.state) == before
+    assert (site.host.read(UPDATER) is None) is not repair
+    assert site.did[-1] == "up" and site.did.count("up") == 1
+    # The next run asks again, and finishes.
+    answering(site, scripted())
+    assert site.run() == 0 and asked(site) == 1
+    assert site.settled() == whole
+
+
+def test_a_certificate_that_comes_while_the_run_waits_is_enough(whole):
+    site = Whole()
+    curl, tries = site.host.programs[str(CURL)], []
+
+    def later(argv, call):
+        if argv[-1] == PAGE:
+            tries.append(site.fake.clock)
+            answer = CERTIFICATE if len(tries) < 20 else scripted()
+            site.host.curl.defaults[PAGE] = answer
+        return curl(argv, call)
+
+    site.host.programs[str(CURL)] = later
+    assert site.run() == 0
+    assert tries[-1] - tries[0] == 190
+    assert site.said.count("is not ready yet: ") == 4
+    assert site.settled() == whole
+
+
+def test_a_signal_while_it_waits_ends_the_run_at_once_with_nothing_recorded(whole):
+    site = Whole()
+    answering(site, DOWN)
+    begun = site.fake.clock
+    site.fake.signals_at.append((begun + 127, signal.SIGTERM))
+    assert site.run() == 143
+    assert site.fake.clock == begun + 127 and asked(site) == 13
+    assert site.json(FILES.state) is None and site.host.read(UPDATER) is None
+    ending = site.said[site.said.rindex("Stopped by signal") :]
+    assert "step 11 of 15" in ending and "Run the installer again to finish." in ending
+    answering(site, scripted())
+    assert site.run() == 0
+    assert site.settled() == whole
+
+
+def test_an_address_that_is_no_page_is_the_installers_fault():
+    site = Whole()
+    site.does["page"] = "http://new.example.org/"
+    assert site.run() == 2
+    assert "This installer is faulty (the address that page gave: not a" in site.said
+    assert "Report it" in site.said and "Trying to open" not in site.said
+    assert asked(site) == 0 and site.json(FILES.state) is None
+
+
 # What is verified before it is used (HT-R-017).
 
 
@@ -775,7 +923,7 @@ def test_nothing_of_the_release_is_used_before_it_is_verified():
     assert site.contexts["runtime"].target is None
     first = site.did.index(f"pull {IMAGE}")
     assert site.did[:first][-4:] == FETCHED[:4]
-    for name in ("fetch", "setup", "first_start", "health", "handoff"):
+    for name in ("fetch", "setup", "first_start", "health", "page", "handoff"):
         target = site.contexts[name].target
         assert (target.tag, target.image) == (OWN, IMAGE)
         assert target.paired == {"proxy_image": PROXY}
