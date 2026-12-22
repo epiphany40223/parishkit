@@ -1624,14 +1624,71 @@ def test_a_flaky_check_with_quiet_runs_between_is_notified_once():
     assert ended(machine.host)["step"] == "images"
 
 
-@pytest.mark.parametrize("kind", [engine.RECORD, engine.INSTALL])
-def test_a_run_that_sends_no_notice_names_no_cause_for_an_engine_check(kind):
-    # #3623: else the timer's next run would take it for told.
-    machine = Machine()
+def no_cosign(machine):
+    """The updater's own tools cannot be made ready."""
     machine.releases.refuse["begin"] = "no cosign"
-    assert again(machine, kind=kind, now=True) == []
+
+
+def hand_off_left(machine):
+    """A hand-off record that a run cut short left."""
+    machine.host.plant(FILES.handoff, b"{}\n")
+
+
+def held(machine):
+    """A site held for a person by a failed change, nobody told: its run
+    was killed before it wrote its status."""
+    failed_change(machine)
+    machine.host.durable().remove(FILES.status)
+    machine.product.returns["serving"] = ["web is down"]
+
+
+def crashes(machine):
+    """A step of the engine's own that fails unexpectedly: ``state.json``
+    is a directory."""
+    machine.host.durable().remove(FILES.state)
+    machine.host.plant_dir(FILES.state)
+
+
+NO_NOTICE = [
+    (engine.RECORD, no_cosign),
+    (engine.INSTALL, no_cosign),
+    (engine.RECORD, hand_off_left),
+    (engine.RECORD, held),
+    (engine.INSTALL, held),
+    (engine.RECORD, crashes),
+    (engine.INSTALL, crashes),
+]
+
+
+@pytest.mark.parametrize(("kind", "trouble"), NO_NOTICE)
+def test_a_run_that_sends_no_notice_is_not_recorded_as_notified(kind, trouble):
+    # Reviews A P3-1, B P2-3 (#3623): else the timer's next run, refused
+    # the same way, would take it for told, and nobody ever would be.
+    machine = Machine()
+    trouble(machine)
+    given = {"target": engine.Wanted()}
+    assert again(machine, kind=kind, now=True, **given) == []
+    assert ended(machine.host)["outcome"] == "refused"
     assert "notified" not in status(machine.host)
-    assert len(again(machine)) == 1
+    assert len(again(machine, timing=TimerRun(), **given)) == 1
+    # Nor is the one the timer's run recorded touched: told once.
+    told = status(machine.host)["notified"]
+    assert again(machine, kind=kind, now=True, **given) == []
+    assert ended(machine.host)["outcome"] == "refused"
+    assert status(machine.host)["notified"] == told
+    assert again(machine, timing=TimerRun(), **given) == []
+
+
+def test_record_running_that_ends_a_held_site_has_the_next_one_told():
+    # The same release fails again, once a person recorded what runs: a new
+    # trouble, though of the same cause and release.
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    assert len(again(machine, without=("rollback",))) == 1
+    assert cause(machine) == "held"
+    assert machine.update(target=engine.Wanted(), kind=engine.RECORD)[1] == 0
+    assert "notified" not in status(machine.host)
+    assert len(again(machine, without=("rollback",))) == 1
 
 
 def test_a_resume_with_nothing_to_resume_keeps_the_refusal_notified():
@@ -3667,6 +3724,20 @@ def test_install_self_keeps_the_refusal_notified():
     assert install_self(machine) == 0
     assert status(machine.host)["notified"] == notified
     assert len(notices(machine)) == 1
+
+
+def test_an_install_self_whose_units_fail_leaves_the_refusal_notified():
+    # Review A P3-1 (#3623): it sends no notice, so its own failure is not
+    # recorded in place of the one the timer's run was told of.
+    machine = installing()
+    machine.product.returns["preflight"] = ["no uploader line"]
+    assert len(again(machine)) == 1
+    systemd_answers(machine.host, [NO_BUS], [])
+    machine.product.calls.clear()
+    assert install_self(machine, units=UNITS) == 1
+    assert ended(machine.host)["step"] == "units"
+    assert notices(machine) == [] and cause(machine) == "preflight"
+    assert again(machine) == []
 
 
 def test_install_self_first_removes_leftovers_beside_the_updater():

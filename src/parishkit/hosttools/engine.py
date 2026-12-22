@@ -227,6 +227,9 @@ TRIED_AGAIN = (
     "The change's record is not marked failed: the next firing of the timer "
     "tries again to undo it; to do it now: --record-running."
 )
+# The runs that send no notice: ``--record-running`` (HT-R-033) and
+# ``--install-self`` (HT-R-052), whose outcome the person who ran it sees.
+UNTOLD = (RECORD, INSTALL)
 # The step and cause of a hand-off record that a run cut short left
 # (HT-R-051), notified once while it repeats.
 LEFT_HANDOFF = "handoff"
@@ -500,9 +503,7 @@ class Update(flow.Run):
         except Interrupted as interrupt:
             self.report(self.interrupted(interrupt), notify=False)
             raise
-        # ``--record-running`` sends no notice (HT-R-033), nor does a
-        # person's ``--install-self``, who sees its outcome.
-        self.report(ending, notify=self.kind not in (RECORD, INSTALL))
+        self.report(ending, notify=self.kind not in UNTOLD)
         return STATUS[ending.outcome]
 
     def interrupted(self, interrupt):
@@ -1898,9 +1899,7 @@ class Update(flow.Run):
     def failure_cause(self, name, how="failed"):
         """The cause a failure before the barrier is notified by once while
         it repeats (HT-R-031): what failed, ``name``, and ``how``, in fixed
-        words. None in a run that sends no notice (``--record-running``,
-        HT-R-033, and ``--install-self``), whose failure must not count as
-        told for the timer's next run.
+        words. ``report`` records none of a run that sends no notice.
 
         *A hook of stages 2 and 3* (``PREPARING``; Decided 2026-12-21,
         #3619): the hook, and "refused" for its ``HookFailed``, "failed
@@ -1931,7 +1930,7 @@ class Update(flow.Run):
         failed change's own ending replaces it (``roll_back`` and ``left``
         name none, a held site is "held"), and the change is told as one,
         its ``changing`` record there."""
-        return None if self.kind in (RECORD, INSTALL) else f"{name}: {how}"
+        return f"{name}: {how}"
 
     def outcome_of(self, name, given):
         """The outcome a hook's failure gives: its row's, or failed once
@@ -2128,6 +2127,11 @@ class Update(flow.Run):
             return
         last = statefiles.carried(self.store, self.files)
         cause = "held" if self.held_for_person else ending.cause
+        if self.kind in UNTOLD:
+            # Whatever refused it, nobody was sent a notice: recorded as
+            # one, the timer's next run would take the same refusal for
+            # told. The one recorded stays (``shows_nothing``).
+            cause = None
         # Keyed with the target named by then: a failure before ``resolve``
         # (``running_release``'s, in a timer's run) is for None, while a
         # ``--now --to`` run's is for its tag, so moving between the two
@@ -2213,11 +2217,15 @@ class Update(flow.Run):
         checks, one put off at the last look or at the units, one with
         checking off), and the same trouble back after it is notified
         again. But a refusal that names no cause (*Proposed, #3623*: a
-        container runtime that does not run, a ``--record-running`` or a
-        ``--resume`` refused) stopped before it could show that, so it
-        keeps it, though its last check is its own. A busy deferral at
+        container runtime that does not run, a ``--resume`` refused)
+        stopped before it could show that, so it keeps it, though its last
+        check is its own. So does a run that sends no notice (``UNTOLD``),
+        but for a ``--record-running`` that recorded what runs: that ends
+        a site held for a person, so the next one is told. A busy deferral at
         stage 4 keeps it although the run went past the step that refused:
         no notice told anyone that it was over."""
+        if self.kind in UNTOLD:
+            return self.kind == INSTALL or ending.outcome != DONE
         nothing = ending.outcome in (INTERRUPTED, REFUSED)
         return nothing or self.keeps_check(ending, last, now)
 

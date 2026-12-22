@@ -3226,7 +3226,12 @@ notices.
       that names no cause (the container runtime stopped, say), which
       stopped before it could show that, though it writes a last check of
       its own. `--record-running` and `--install-self` send no notice
-      (HT-R-033, HT-R-052), so a failed check of theirs names no cause.
+      (HT-R-033, HT-R-052), so whatever refuses them, a site held for a
+      person or a hand-off record left included, is not recorded as
+      notified: the timer's next run would take it for told. They keep
+      the refusal notified as it was, but for a `--record-running` that
+      recorded the release that runs, which drops it: the site is no
+      longer held, so one held again is told.
     - **What a notice sends** is the product's `notify`'s:
       Stewardship's sends nothing from the server for a run that left
       no `changing` record, which the portal tells of once it lasts
