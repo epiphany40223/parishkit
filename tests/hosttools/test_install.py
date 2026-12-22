@@ -757,6 +757,7 @@ def test_a_whole_install_has_no_defect():
     [
         (lambda p: p["hooks"].pop("host_checks"), "the required hook host_checks is"),
         (lambda p: p["hooks"].pop("health"), "the required hook health is missing"),
+        (lambda p: p["hooks"].pop("page"), "the required hook page is missing"),
         (lambda p: p["hooks"].update(host_check=print), "host_check is no hook"),
         # An update's hook is none of the installer's.
         (lambda p: p["hooks"].update(change=print), "change is no hook"),
@@ -765,6 +766,7 @@ def test_a_whole_install_has_no_defect():
         (lambda p: p["limits"].pop("runtime"), "runtime declares no limit"),
         (lambda p: p["limits"].update(set_up=1), "a limit names set_up, which is no"),
         (lambda p: p["limits"].update(health=1), "health changes nothing, so it takes"),
+        (lambda p: p["limits"].update(page=1), "page changes nothing, so it takes"),
         (lambda p: p["limits"].update(setup=0), "setup's limit is not a number"),
         (lambda p: p["limits"].update(setup=True), "setup's limit is not a number"),
         (lambda p: p["limits"].update(setup=float("nan")), "setup's limit is not a n"),
@@ -773,6 +775,7 @@ def test_a_whole_install_has_no_defect():
         (lambda p: p["hooks"].pop("fetch"), "the required hook fetch is missing"),
         (lambda p: p.update(programs=("/bin/x",)), "its held calls' programs and"),
         (lambda p: p.update(units={}), "its units are not its updater's two"),
+        (lambda p: p.update(page_advice=None), "its page_advice is not text"),
         (
             lambda p: p.update(source=test_resolve.SOURCE),
             "its cosign is not in the installer's own layout",

@@ -1700,6 +1700,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     The caller gives the limit, the wait and what to say before each
     wait. In an update and in `--record-running` they are 60 seconds and
     5 seconds, and each failed try that another follows is logged.
+    *(Proposed, [#3676](https://github.com/epiphany40223/parishkit/issues/3676))*
+    In an install they are 5 minutes and 10 seconds, since a new site's
+    first certificate can take minutes. The run says first what it asks for
+    and for how long at most, then why it still waits, at the first failed
+    try and about once a minute after it, not at each try.
   - A failure says why (the HTTP code, no connection, no answer in time,
     or the certificate or the secure connection), with curl's own words,
     the number of tries and the time they took.
@@ -1708,12 +1713,26 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     `change` covers `health` makes the check there, and the core does not
     repeat it. A module that gives `health` without `page` is refused as
     defective (HT-R-039).
-  - `--record-running` only warns for now (HT-R-033). The installer does not
-    make the check yet.
+  - `--record-running` only warns for now (HT-R-033).
+  - *(Proposed, #3676)* The installer makes the check after `health`, on a
+    first install and on a repair, so that a product that is down costs no
+    minutes of waiting. It only asks: it never restarts the web server,
+    whose every start may be another failed try against the certificate
+    authority's limit. A page that does not answer stops the run before
+    `state.json`, with the failure's own words. For a certificate it then
+    says to wait ten minutes, with the module's advice, if it gives any
+    (`page_advice`: the DNS name and port 80, say); for any other failure,
+    to run the installer again and to report it if it repeats. A later run
+    asks again. A signal ends the wait at once. An address that is not a
+    page by a public name is a fault of the installer.
   - *Test:* the whole curl call; each failure in its own words; the tries,
     the waits and their limit; a signal during a wait; the check's place
     in an update, and none where `change` covers `health`;
-    `--record-running` warns and still records.
+    `--record-running` warns and still records. *(Proposed, #3676)* In an
+    install: the check's place, and none after a failed `health`; its
+    limit and how often it speaks; what it says to do for a certificate and
+    for another failure; a signal during the wait and a page that does not
+    answer leave `state.json` as it was, and the next run finishes.
 
 ## The engine and its hooks
 
@@ -1865,11 +1884,11 @@ Steps 1 to 5 are in `parishkit.hosttools.install`, and steps 6 to 15
 9. **Set up:** `setup`, whose fields for `state.json` the core keeps. It may
    give none of the core's own.
 10. **Start:** `first_start`.
-11. **Verify:** `health`: any reason stops the run. *(Proposed, #3659)* The
-    installer does not make the two checks that follow yet, and the log says
-    so: the HTTPS check (HT-R-027) of the address that `page` names; and
-    *(Proposed)* on a first install, the database compared
-    with the release's fingerprint as after an update
+11. **Verify:** `health`: any reason stops the run. *(Proposed, #3676)* Then
+    the HTTPS check (HT-R-027) of the address that `page` names, which stops
+    the run too. *(Proposed, #3659)* The installer does not make the check
+    that follows yet, and the log says so: *(Proposed)* on a first install,
+    the database compared with the release's fingerprint as after an update
     ([#3591](https://github.com/epiphany40223/parishkit/issues/3591),
     [HT-R-043](#checks-before-and-after-a-change)). A difference stops
     the install before `state.json`, naming the differences, with the
@@ -2403,13 +2422,13 @@ decision, *Proposed* until the Administrator approves them.
 
 *(Proposed, #3656)* The installer's hooks are `host_checks`, `questions`,
 `running_release`, `runtime`, `fetch` *(Proposed, #3659)*, `setup`,
-`first_start`, `health` and `handoff`. The core keeps them in a table of
-their own, with HT-R-039's check made of a product's install module alone:
-in one table, an update module without install hooks would count as
-faulty, and its updater would refuse to run. The first two are also given
-what is on the server (HT-R-013): new, unfinished or a repair. For a hook
-that changes nothing, the short limit is of the whole hook, its lookups
-included; for
+`first_start`, `health`, `page` *(Proposed, #3676)* and `handoff`. The core
+keeps them in a table of their own, with HT-R-039's check made of a
+product's install module alone: in one table, an update module without
+install hooks would count as faulty, and its updater would refuse to run.
+The first two are also given what is on the server (HT-R-013): new,
+unfinished or a repair. For a hook that changes nothing, the short limit is
+of the whole hook, its lookups included; for
 `questions` it is of each lookup, since the checks it gives make theirs
 while a person answers. A hook's own reason is said whole, up to 1,000
 characters. A hook that fails unexpectedly, or runs over its limit, is to be
@@ -2450,7 +2469,7 @@ its calls held, within its declared limit; any other makes only lookups.
 | `handoff` | *(Proposed, #3659)* answers → lines to print: where to sign in, what to keep off the host | no | short | logged only | yes |
 | `running_release` | → the image digest the running containers were created from; the core maps it to a release by the image's version label and that release's verified `release.json`, which must name the digest; *(Proposed, #3656)* the installer asks it on a repair only and compares the digest with `state.json`'s alone, and there nothing running is an answer, also when the runtime is stopped or missing, which a repair puts right, so the updater's own hook may not serve | no | short | refused | no |
 | `images` | the verified release record → the digests to verify and pull; *(Proposed, #3656)* the updater's only, since the installer pulls what the record names | no | short | refused | no |
-| `page` | *(Proposed, #3661)* → the address HT-R-027 checks, `https://NAME/PATH`: a page that answers 200 in every healthy state of the site | no | short | update: failed; `--record-running`: a warning only | only where a coarse hook covers `health` (then `--record-running` makes no HTTPS check) |
+| `page` | *(Proposed, #3676)* in an install, answers *(Proposed, #3661)* → the address HT-R-027 checks, `https://NAME/PATH`: a page that answers 200 in every healthy state of the site | no | short | *(Proposed, #3676)* install: stops; update: failed; `--record-running`: a warning only | in an install, no; in an update, only where a coarse hook covers `health` (then `--record-running` makes no HTTPS check) |
 | `health` | *(Proposed, #3659)* in an install, answers → the product's own checks' results | no | short | install: stops; update: failed | no (unless a coarse hook covers it, HT-R-035) |
 | `preflight` | target release → go, or refused with reasons | no | short | refused | yes |
 | `validate_prerequisite` | prerequisite ID, answer → valid, or why not | no | short | refused | yes (type and bounds only) |
@@ -5249,7 +5268,8 @@ slices this draft proposes:
    installation to another public name. *(Proposed, #3656)* The shared
    install run comes first, in two pieces, both done: up to the
    confirmation, with `--check-host`, then the steps that change the server
-   *(Proposed, #3659)*. No product calls it yet.
+   *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. No product
+   calls it yet.
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
@@ -5549,7 +5569,11 @@ are on #3523:
   - *undoing the steps when one fails:* more to go wrong than running the
     installer again, and data could go with it;
   - *the core pulling the images itself:* that needs the container runtime
-    interface, which waits for a second runtime (P-1).
+    interface, which waits for a second runtime (P-1);
+  - *an install recorded with a warning when its page does not answer
+    (#3676):* the person would be told that a site is done which nobody can
+    open;
+  - *the web server restarted to try again (#3676):* see HT-R-027.
 - **Stewardship's questions' alternatives** *(proposed rejections,
   #3655)*:
   - *accepting only the two-field client file:* Google never gives that
