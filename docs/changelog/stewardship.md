@@ -6,6 +6,22 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.54.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.53.1...stewardship-v1.54.0) (2026-12-22)
+
+
+### Features
+
+* **stewardship:** warn when a recorded site fails over HTTPS ([7ca09fa](https://github.com/epiphany40223/parishkit/commit/7ca09fa09935701eafd61d1089ea7ea501060e0c)), refs [#3661](https://github.com/epiphany40223/parishkit/issues/3661)
+
+
+### Bug Fixes
+
+* **security:** move Valkey to a build with Debian's fixes ([5749786](https://github.com/epiphany40223/parishkit/commit/57497866b7a7a1729ddb68f7f9a8e4c4923e3103)), refs [#2950](https://github.com/epiphany40223/parishkit/issues/2950)
+* **stewardship:** finish a provisioning stopped at its last file ([346affd](https://github.com/epiphany40223/parishkit/commit/346affd5556f74996a138f9f31f6f8d9059a80f4))
+* **stewardship:** let database-roles run again on a real site ([3105133](https://github.com/epiphany40223/parishkit/commit/3105133bc581b8ea5a22caa4520fa8645e3062db)), refs [#3682](https://github.com/epiphany40223/parishkit/issues/3682)
+* **stewardship:** pass an update while the Family portal is closed ([6546b4e](https://github.com/epiphany40223/parishkit/commit/6546b4e2c69eac239c53db3d8e942fdfeba869dc)), refs [#3660](https://github.com/epiphany40223/parishkit/issues/3660)
+* **stewardship:** say when an update leaves the scheduler stopped ([8140739](https://github.com/epiphany40223/parishkit/commit/8140739e184c57b3f6d842d1fb38f2aac1b57fdd))
+
 ## [1.53.1](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.53.0...stewardship-v1.53.1) (2026-12-22)
 
 
