@@ -818,8 +818,9 @@ sequence with the commands that exist.
    upgrade is re-run or rolled back. Run the health
    command and open `/admin/login` on the public origin (`/` answers 503 on
    a healthy site while the Family portal is closed or in a restore review).
-   Confirm in the portal that background work resumed: the home page's latest refresh time advances and the
-   background task pages show the scheduler running.
+   Confirm in the portal that background work resumed: the home page's
+   latest refresh time advances and the background task pages show the
+   scheduler running.
    `docker compose ... top worker` lists two application processes: the
    worker and its [source process](stewardship-runtime.md#the-workers-source-process)
    (`runtime ... --queue source`). A release that adds or removes that
@@ -1395,6 +1396,13 @@ release's Compose file: report it; a repeat does not help.
 The service images and each source check are asked only once. A line
 `could not compare the image ...` or `the source check did not finish ...`
 then means the same: look by hand, or repeat the run.
+
+A line `... does not serve the sign-in page ...` comes after six tries. Open
+`/admin/login` on the public origin in a browser. If it opens there, the
+site is up again. If it does not, mend what the line names first (the
+certificate, port 443, `caddy` or `web`). By itself it is no reason to roll
+back. Under the [updater](#on-a-server-with-the-updater), the site stays held with its
+scheduler stopped, so scheduled work waits, until `--resume` has run.
 
 ### Service images (#3126)
 
