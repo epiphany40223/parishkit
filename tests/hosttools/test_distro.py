@@ -8,6 +8,7 @@ disposable machines may, and that is the periodic job's part (P-2e).
 """
 
 import json
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -24,6 +25,7 @@ from parishkit.hosttools.layout import (
     UFW,
 )
 
+from .fakefs import PowerCut
 from .fakehost import FakeHost
 from .fakeprogram import Outcome, ended
 
@@ -412,6 +414,130 @@ def test_package_names_are_checked_before_anything_runs(names):
     with pytest.raises(ValueError):
         layer.install(names)
     assert runner.calls == []
+
+
+# ---- A package source of the caller's own ----
+
+SOURCES = "/etc/apt/sources.list.d"
+OWN_SOURCE = PurePosixPath(f"{SOURCES}/parishkit-example.sources")
+ADDRESS = "https://packages.example.com/ubuntu"
+SOURCE = (ADDRESS, "noble", "stable", "-----BEGIN-----\n\nabc\n=xyz\n-----END-----\n")
+SOURCE_TEXT = b"""\
+# Written by ParishKit's installer, which replaces any change made here.
+Types: deb
+URIs: https://packages.example.com/ubuntu
+Suites: noble
+Components: stable
+Architectures: amd64
+Signed-By:
+ -----BEGIN-----
+ .
+ abc
+ =xyz
+ -----END-----
+"""
+
+
+def with_sources():
+    """A fake host with a source of another address, and no
+    ``sources.list``, which a server may lack."""
+    host = FakeHost()
+    host.plant(f"{SOURCES}/ubuntu.sources", b"URIs: http://archive/\n", mode=0o644)
+    return host
+
+
+def add_source(host):
+    """Add the source on ``host``; no program may run."""
+    return distro.Apt(None, host.durable(), None, None).add_source(OWN_SOURCE, *SOURCE)
+
+
+def test_a_source_is_written_once_whole_with_its_key_in_it():
+    host = with_sources()
+    assert add_source(host) is True
+    assert host.read(OWN_SOURCE) == SOURCE_TEXT
+    # Everyone may read it, as apt's other sources: apt's tools need not be root.
+    assert host.stat(OWN_SOURCE) == ("file", 0o644, 0, 0)
+    before = len(host.operations)
+    assert add_source(host) is False
+    assert not [each for each in host.operations[before:] if each[0] == "fs_create"]
+    assert host.names(SOURCES) == [OWN_SOURCE.name, "ubuntu.sources"]
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        {"content": SOURCE_TEXT.replace(b"abc", b"abd")},
+        {"content": SOURCE_TEXT[:-1]},
+        {"content": SOURCE_TEXT, "uid": 1000},
+        {"content": SOURCE_TEXT, "mode": 0o666},
+    ],
+)
+def test_a_source_that_differs_or_others_may_change_is_written_again(found):
+    host = with_sources()
+    host.plant(OWN_SOURCE, **{"mode": 0o644, **found})
+    assert add_source(host) is True
+    assert host.read(OWN_SOURCE) == SOURCE_TEXT
+    assert host.stat(OWN_SOURCE) == ("file", 0o644, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("file", "content"),
+    [
+        ("/etc/apt/sources.list", b"deb [arch=amd64] %s noble stable\n"),
+        (f"{SOURCES}/example.list", b"# mine\n  deb %s jammy stable\n"),
+        (f"{SOURCES}/example.sources", b"Types: deb\nURIs: %s/\n"),
+    ],
+)
+def test_another_file_that_names_the_address_is_refused(file, content):
+    for address in (ADDRESS, ADDRESS.replace("https", "http")):
+        host = with_sources()
+        host.plant(file, content % address.encode(), mode=0o644)
+        before = host.snapshot()
+        with pytest.raises(Refused) as refusal:
+            add_source(host)
+        said = str(refusal.value)
+        assert said.startswith(f"{file} already gives apt the address {ADDRESS}. ")
+        assert f"sudo mv {file} {file}.disabled. " in said
+        assert "put a # before each line of this one" in said
+        assert said.endswith("run the installer again.")
+        assert host.snapshot() == before
+
+
+def test_an_entry_turned_off_as_the_refusal_says_is_no_other_source():
+    host = with_sources()
+    line = f"deb {ADDRESS} noble stable\n".encode()
+    host.plant("/etc/apt/sources.list", b"# " + line + b"  #" + line)
+    host.plant(f"{SOURCES}/example.list.disabled", line)
+    assert add_source(host) is True
+
+
+@pytest.mark.parametrize(
+    ("plant", "why"),
+    [
+        (lambda host, file: host.plant_link(file, "/srv/x.list"), "is a link"),
+        (lambda host, file: host.plant(file, b"#" * 65537), "is too large to read"),
+    ],
+)
+def test_a_source_file_that_cannot_be_read_is_refused(plant, why):
+    host = with_sources()
+    plant(host, f"{SOURCES}/other.list")
+    with pytest.raises(Refused, match=f"other.list {why}.* cannot be known"):
+        add_source(host)
+    assert host.stat(OWN_SOURCE) is None
+
+
+def test_a_source_write_cut_short_anywhere_is_finished_by_the_next():
+    whole = with_sources()
+    add_source(whole)
+    for at in range(len(whole.operations)):
+        host = with_sources()
+        host.cut_at = at
+        with pytest.raises(PowerCut):
+            add_source(host)
+        for found in host.reboots():
+            assert found.read(OWN_SOURCE) in (None, SOURCE_TEXT)
+            add_source(found)
+            assert found.read(OWN_SOURCE) == SOURCE_TEXT
 
 
 # ---- Packages: the RHEL family ----

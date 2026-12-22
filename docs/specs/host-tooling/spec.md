@@ -370,9 +370,10 @@ The shared core has one small layer per family:
   family, each in a fixed locale with bounded lock waits, with failures
   reported in the package manager's own words (as Sync's
   [R-OTH-9](../sync/host-tooling/spec.md#other-safety-requirements)
-  says for apt). The packages each product needs are its module's. The
-  layer adds no package source: a product whose runtime needs one adds it
-  in its `runtime` hook ([Hooks](#hooks)).
+  says for apt). The packages each product needs are its module's, and so
+  is any package source: a product whose runtime needs one has its
+  `runtime` hook ([Hooks](#hooks)) add it *(Proposed, #3665)* through the
+  layer, which knows how, but no address or key.
 - **Firewall.** **P-20.** *Decided (2026-12-15, #3216):* when
   the distribution's firewall (ufw, nftables through its service, or
   firewalld) is active, the installer opens TCP 80 and 443 and leaves the
@@ -408,6 +409,23 @@ this section leaves a detail open, the layer takes the simplest reading:
   afterwards. A failure names the command, quotes its last five lines,
   and says what to do; a stopped `apt-get update`, which runs no dpkg,
   does not send the operator to `dpkg --configure -a`.
+- **A package source** *(Proposed, #3665)*, for apt alone: one file in
+  `/etc/apt/sources.list.d`, root's and readable by all, that holds the
+  address, the suite, the component, `amd64` and the signing key itself
+  (`Signed-By` takes a whole key). So no key is downloaded on the server,
+  `gpg` is not needed, and no second file can disagree. The caller names
+  the file and gives the rest. A plain file of root's with exactly that
+  text is left alone; anything else there is replaced, by an atomic write.
+  First every other file that apt reads there, and
+  `/etc/apt/sources.list`, if there, is looked at: one that names the same
+  address, by `http` too, is refused by name, since apt reads no source at
+  all while two give one address different keys. The refusal gives the
+  command that turns the file off, by adding `.disabled` to its name, which
+  apt ignores without a word (apt.conf(5)), and, for a file with other
+  entries too, says to put a `#` before that entry's lines. Neither then
+  counts. An entry turned off by `Enabled: no` still does. A file there
+  that is a link or cannot be read is refused too. apt reads the source at
+  the update before the next install.
 - **Every firewall** of the three is looked for, whatever the family, and
   each active one is opened. Whether firewalld or nftables is active is
   asked of systemd, since its own client can start its service; one

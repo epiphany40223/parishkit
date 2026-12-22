@@ -69,6 +69,9 @@ TIMEDATECTL = PurePosixPath("/usr/bin/timedatectl")
 # through, with the file the nftables service loads in each family.
 APT_GET = PurePosixPath("/usr/bin/apt-get")
 DPKG_QUERY = PurePosixPath("/usr/bin/dpkg-query")
+# Where apt reads its package sources: one file, and a directory of them.
+APT_SOURCES = PurePosixPath("/etc/apt/sources.list")
+APT_SOURCES_DIR = PurePosixPath("/etc/apt/sources.list.d")
 DNF = PurePosixPath("/usr/bin/dnf")
 RPM = PurePosixPath("/usr/bin/rpm")
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
