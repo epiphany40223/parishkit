@@ -69,6 +69,8 @@ TABLE = {
     ),
     # Its firewall unit and status directory (#3674): the same.
     "install_server": set(words("import:stat stat.S_ISDIR")),
+    # The backup's cron file (#3677): logic over the store it is given.
+    "install_cron": set(),
     # The updater's entry point: it reads its arguments and the path of its
     # own file, which its lock holder starts, and the shared one (updater,
     # over entry) builds the real machine for it.

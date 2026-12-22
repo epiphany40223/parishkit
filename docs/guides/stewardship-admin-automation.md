@@ -60,7 +60,7 @@ The wrapper reads these settings (all optional):
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PARISHKIT_ROOT` | `/opt/parishkit` | The deployment root |
-| `PK_ADMIN_COMPOSE_FILE` | `ROOT/config/services/compose.json` | The rendered Compose file the deployment runs (`compose-slack.json` when Slack is set up) |
+| `PK_ADMIN_COMPOSE_FILE` | `ROOT/config/services/compose.json` | The rendered Compose file the deployment runs |
 | `PK_ADMIN_PROJECT` | `stewardship` | The Compose project name |
 | `PK_ADMIN_WEB_CONFIG` | `ROOT/config/services/web.yaml` | The web configuration, as the web container sees it |
 | `PK_ADMIN_SESSION` | none | The session to use when `--session` is not given |

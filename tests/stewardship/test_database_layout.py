@@ -207,6 +207,21 @@ def test_the_updaters_call_reads_roots_crontab_and_the_systems_alone(
     assert bool(result.stdout.strip()) is found, result.stdout
 
 
+def test_the_installers_cron_file_is_read_with_its_one_uploader_line(tmp_path):
+    """The file that the installer writes (#3677), of which
+    ``host/test_install_cron.py`` holds this copy: the upgrade and the restore
+    see its three lines, and the uploader's as such."""
+    fixture = ROOT / "tests/stewardship/fixtures/installer-backup-cron.txt"
+    lines = fixture.read_text().splitlines()
+    everything, uploader = run_cron_block(
+        tmp_path, [], [], {"parishkit-stewardship": lines}
+    )
+    path, quiet, *jobs = [line for line in lines if not line.startswith("#")]
+    assert path.startswith("PATH=") and quiet == "COMPOSE_PROGRESS=quiet"
+    assert len(jobs) == 3 and everything == [path, quiet, *jobs]
+    assert uploader == [jobs[-1]]
+
+
 def test_the_uploader_line_is_found_by_its_documented_command(tmp_path):
     """The runbook's line, in each crontab and each spelling cron accepts."""
     user = [

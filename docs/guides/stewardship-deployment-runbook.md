@@ -215,17 +215,24 @@ The runbooks write Compose commands as `docker compose ... ARGS`, where
 name:
 
 ```text
-docker compose -f RUNTIME_ROOT/config/services/compose-initial.json -p PROJECT ARGS
+docker compose -f RUNTIME_ROOT/config/services/compose.json -p PROJECT ARGS
 ```
 
-Use `compose-initial.json` until the setup wizard finishes, then
-`compose.json`, or `compose-slack.json` when Slack is configured; always
-exactly one file, never an overlay. `provision-runtime` writes the
-per-service configuration each command's `--config` names as
-`RUNTIME_ROOT/config/services/SERVICE.yaml`: `WEB_CONFIG` is `web.yaml`,
-`PROVISION_CONFIG` is `database-provision.yaml`, `BOOTSTRAP_CONFIG` is
-`bootstrap.yaml`, and a smoke check's `SERVICE_CONFIG` is the configuration
-of the service it runs in. `docker compose ... config` shows the exact
+Use `compose.json` from the first command on, before the setup wizard and
+after it, with Slack or without; always exactly one file, never an overlay.
+`provision-runtime` and every upgrade also write `compose-initial.json`,
+which is the same, and `compose-slack.json`, which differs only in the name
+of the worker's settings file, whose content is the same too. They are there
+for deployments that already use them: one whose containers or cron lines
+name another of the three keeps working, and needs no change. Where its
+containers run under another one (`docker compose ls --all` names it), go on
+using that one in these commands.
+
+`provision-runtime` also writes the per-service configuration each command's
+`--config` names as `RUNTIME_ROOT/config/services/SERVICE.yaml`:
+`WEB_CONFIG` is `web.yaml`, `PROVISION_CONFIG` is `database-provision.yaml`,
+`BOOTSTRAP_CONFIG` is `bootstrap.yaml`, and a smoke check's `SERVICE_CONFIG`
+is the configuration of the service it runs in. `docker compose ... config` shows the exact
 paths and the credential installer services (named
 `credential-installer-TARGET`). Provisioning also creates the empty
 credential directories; the Google OAuth client goes in
@@ -285,15 +292,15 @@ either resumes with the same inputs or refuses; none deletes or adopts data.
    [Storage and identities](stewardship-runtime.md#storage-and-identities).
 2. Run `provision-runtime` with the deployment YAML and the release digest, as
    [Initial preparation](stewardship-runtime.md#initial-preparation)
-   specifies. It renders `config/services/compose-initial.json`,
-   `compose.json` and `compose-slack.json` under the runtime root together
-   with every per-service configuration; those rendered files are the only
-   production Compose files. Then run `collect-static` into the empty static
-   destination and install the Google OAuth client document at its
+   specifies. It renders `config/services/compose.json`, and the two
+   [other forms](#commands-and-generated-paths) of it, under the runtime root
+   together with every per-service configuration; those rendered files are the
+   only production Compose files. Then run `collect-static` into the empty
+   static destination and install the Google OAuth client document at its
    credential path.
 3. Follow the numbered steps of
    [First database and application startup](stewardship-runtime.md#first-database-and-application-startup)
-   with `compose-initial.json` and a fixed project name: dependencies,
+   with `compose.json` and a fixed project name: dependencies,
    `database-roles` (which also installs the
    [text search extension](#text-search-extension-765)), bootstrap
    `prepare`, `migration`, `database-grants`, bootstrap `import`, then the
@@ -797,8 +804,8 @@ sequence with the commands that exist.
    file. Keep the old tree until the release is
    accepted; a rollback copies it back the same way.
 6. **Start and check.** Start `web` alone first with `up --detach --wait web`
-   on the same Compose file (`compose.json` or `compose-slack.json`, whichever
-   the deployment uses) and project name: every other online service imports
+   on the same Compose file (`compose.json`, or the one the deployment
+   already runs under) and project name: every other online service imports
    the application and runs its health probes at the same time, so starting
    them together makes `web` take several times longer to turn healthy. Then
    `caddy`, then, once the site answers again, the remaining online services

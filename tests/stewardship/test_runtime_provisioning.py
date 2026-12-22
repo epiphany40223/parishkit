@@ -3,6 +3,7 @@
 import hashlib
 import json
 from dataclasses import replace
+from itertools import product
 
 import pytest
 
@@ -10,9 +11,13 @@ from parishkit.config import ConfigError
 from parishkit.stewardship import runtime_provisioning as provisioning
 from parishkit.stewardship.accounts.key_files import read_private, write_private
 from parishkit.stewardship.cli import main
-from parishkit.stewardship.deployment import load_deployment
+from parishkit.stewardship.deployment import DeploymentProfile, load_deployment
+from parishkit.stewardship.runtime_network import RuntimeNetwork
 from parishkit.stewardship.runtime_paths import RuntimeLayout
+from parishkit.stewardship.runtime_retarget import TOPOLOGIES
 from parishkit.stewardship.startup_interlock import MARKER
+
+from .test_local_profile import LOCAL_IMAGE, PRODUCTION_IMAGE, configuration_for
 
 IMAGE = "parishkit-stewardship:development"
 
@@ -67,6 +72,70 @@ def test_fresh_provisioning_creates_narrow_files_but_no_provider_or_app_secrets(
         assert path.stat().st_mode & 0o777 == (0o700 if path.is_dir() else 0o600)
     with pytest.raises(ConfigError, match="already provisioned"):
         provisioning.provision_runtime(configuration, image=IMAGE)
+
+
+PROFILE_IMAGES = {
+    DeploymentProfile.PRODUCTION: PRODUCTION_IMAGE,
+    DeploymentProfile.LOCAL: LOCAL_IMAGE,
+}
+
+
+@pytest.mark.parametrize(
+    ("profile", "form"),
+    [
+        *product(DeploymentProfile, ("plain", "overrides", "source root")),
+        # No other profile may run a checkout.
+        (DeploymentProfile.DEVELOPMENT, "checkout"),
+    ],
+)
+def test_the_compose_files_differ_only_in_the_workers_settings_file(
+    tmp_path, profile, form
+):
+    """So a command, and a cron line above all, may name ``compose.json`` from
+    the first day on, whatever the setup wizard and Slack add later (#3677)."""
+    configuration, given = configuration_for(profile, tmp_path), {}
+    if form == "overrides":
+        secrets = tmp_path / "elsewhere"
+        configuration = replace(
+            configuration,
+            secrets={
+                name: secrets / name / "key"
+                for name in ("slack", "parishsoft", "google_workspace", "backup_data")
+            },
+            postgres=replace(
+                configuration.postgres,
+                password_files={
+                    "worker": secrets / "w",
+                    "backup-worker": secrets / "b",
+                },
+            ),
+            runtime_network=RuntimeNetwork(
+                backend="10.211.0.0/24", proxy="10.212.0.0/24", offline="10.213.0.0/24"
+            ),
+        )
+    elif form == "source root":
+        given = {"bind_source_root": tmp_path / "daemon"}
+    elif form == "checkout":
+        given = {"checkout": tmp_path / "checkout"}
+    image = PROFILE_IMAGES.get(profile, IMAGE)
+    configuration, *_, documents, _, _ = provisioning.provisioning_plan(
+        configuration, image=image, **given
+    )
+    services = RuntimeLayout(configuration).service_directory
+    # LOCAL's fake clock is a file over these three, not a fourth.
+    rendered = {path.name for path in documents if path.name.startswith("compose")}
+    assert rendered - {"compose.faketime.json"} == set(TOPOLOGIES)
+    configured, initial, slack = (documents[services / name] for name in TOPOLOGIES)
+    assert initial == configured
+    assert slack != configured
+    assert slack.replace(b"/worker-slack.yaml", b"/worker.yaml") == configured
+    # And the two settings files say the same.
+    assert (
+        documents[services / "worker-slack.yaml"]
+        == (documents[services / "worker.yaml"])
+    )
+    if form == "overrides":
+        assert str(secrets / "slack" / "key").encode() in configured
 
 
 def test_interrupted_provisioning_keeps_passwords_and_requires_exact_intent(

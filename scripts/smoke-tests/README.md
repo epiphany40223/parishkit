@@ -147,6 +147,8 @@ what each check proves; the
 says when to run them.
 
 ```sh
+# In each command for the worker: one that runs under compose-slack.json has
+# worker-slack.yaml instead of worker.yaml.
 # ParishSoft: the key sees exactly the configured organization (read-only).
 docker compose ... exec -T worker pk-stewardship smoke \
   --config /opt/parishkit/config/services/worker.yaml \
@@ -158,10 +160,9 @@ docker compose ... exec -T mail-dispatch pk-stewardship smoke \
   --target google_workspace --delegated-email stewardship@parish.example \
   --send-to operator@parish.example
 
-# Slack (worker recreated from compose-slack.json): authenticate the bot
-# token, then post one fixed message.
+# Slack: authenticate the bot token, then post one fixed message.
 docker compose ... exec -T worker pk-stewardship smoke \
-  --config /opt/parishkit/config/services/worker-slack.yaml \
+  --config /opt/parishkit/config/services/worker.yaml \
   --target slack --channel-id C0123456789 --send
 
 # ParishSoft Member contact read: probe one test Member's record; with
