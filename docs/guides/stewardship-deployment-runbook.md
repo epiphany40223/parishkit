@@ -2498,7 +2498,8 @@ steps above, which take no lock
 ([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). The
 updater starts by itself only while its timer is on, and then does what
 [the update policy](#the-update-policy) says. Putting the updater in place
-does not turn its timer on.
+by hand does not turn its timer on. (Once Stewardship has an installer, the
+installer does it itself, and a repair turns a timer that was off back on.)
 
 **To update by hand,** run `sudo parishkit-stewardship-update --now` (with
 `--to stewardship-vX.Y.Z` for a release other than the newest that fits). It
