@@ -188,6 +188,8 @@ SHARED_TABLE = {
     # The shared install run (#3656): pure logic over the host it is given;
     # it makes its own file's path absolute, for its trust check.
     "install": set(words("import:posixpath posixpath.abspath")),
+    # The rule for a site's public name (#3655): pure logic.
+    "names": set(),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),

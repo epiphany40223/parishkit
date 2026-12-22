@@ -48,8 +48,9 @@ SYNC_SHARED_TESTS = (
     # The Family/Member DUID wording guard reads Sync's templates and
     # modules too (#3233).
     TESTS / "test_ui_duid_wording.py",
-    # Every product's host tools pin the same cosign: it reads Sync's pin
-    # beside Stewardship's (#3526).
+    # Every product's host tools pin the same cosign and hold a public name
+    # to the same rule: it reads Sync's pin beside Stewardship's (#3526), and
+    # Sync's rule beside the shared one (#3655).
     TESTS / "test_host_cosign_pins.py",
 )
 

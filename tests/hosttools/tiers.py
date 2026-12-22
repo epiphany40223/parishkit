@@ -49,7 +49,7 @@ LOGIC = frozenset(
         "test_jsondata.py "
         "test_fakehost.py test_guard.py test_handoff_recovery.py test_install.py "
         "test_locks.py test_output.py "
-        "test_platforms.py test_policy.py test_questions.py "
+        "test_names.py test_platforms.py test_policy.py test_questions.py "
         "test_records.py test_releases.py "
         "test_replaced.py test_resolve.py "
         "test_runtime.py test_selfupdate.py test_statefiles.py "
