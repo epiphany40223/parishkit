@@ -158,7 +158,9 @@ explicit retry, only if its own code creates that type.
   [quick updates removed](#quick-updates-removed)).
 - Mail dispatch creates no tasks.
 
-Every type that some service executes has at least one creator.
+Every type that some service executes has at least one creator, except
+`family_address_retry`: no login may create one, and only a SECURITY DEFINER
+function (`stewardship_address_retry_open_v1`) does.
 `tests/stewardship/test_task_creators.py` pins each creating call site to its
 types and login. SECURITY DEFINER commands, such as the delivery recovery
 commands and the Production confirmation's catch-up insert, run as the schema
@@ -372,7 +374,7 @@ never delays short work queued behind it
 | Process | Queues | Work |
 | --- | --- | --- |
 | Main worker process | `general`, `restore-general` | Exports, report facts and verification, operational collection and alert fanout, report emails, campaign lifecycle and every other general task |
-| Source process | `general-source` | ParishSoft refresh (scheduled and manual), setup source load, final setup load and setup staging cleanup: every task that holds the `SourceMutationLease` |
+| Source process | `general-source` | ParishSoft refresh (scheduled and manual), final setup load, setup staging cleanup, and the check and publication of [Update ParishSoft](#parishsoft-publication): every task that holds the `SourceMutationLease`, and that check, which holds none |
 
 The handler registered for a task type names its queue; the scheduler publishes
 each hint to that queue, and a process refuses a hint for a task type bound to
@@ -749,11 +751,14 @@ edit, so old-revision work is cancelled and counted as above. Every
 evaluator leaves those sends out (`SchedulePlan.page` and `next_slot`
 advance their cursor past them, as past a wholly skipped civil day), so
 planning, catch-up, recovery and every forecast agree. The database
-enforces them in three places: the canonical slot check
+enforces them in these places: the canonical slot check
 (`stewardship_catchup_due_v1`) answers no slot for a skipped or paused send,
 so no page or catch-up proof requires an occurrence for it; the occurrence
 guard (`stewardship_occurrence_guard_v1`) refuses to insert a report
-occurrence for one from any writer, in any mode; and the report page proof
+occurrence for a skipped send from any writer, in any mode; the worker's
+write admission refuses one for a paused send too
+(`stewardship_report_email_write_admitted_v1`, and in catch-up
+`stewardship_catchup_occurrence_shape_v1`); and the report page proof
 accepts such a send without an occurrence while still refusing any other
 missing slot (frozen migration 0121 introduced this for the digests; the
 [conversion](../report-emails/spec.md#database-functions) carries it to
@@ -1084,7 +1089,7 @@ tick its slot would have, and its configured time follows the tick's rules:
   records, which is also part of the key;
 - a schedule-change catch-up (see
   [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection)):
-  none, with cause `catch_up`.
+  the nightly time, with cause `catch_up`; it is not part of the slot key.
 
 A database guard on insert requires the same scheduler and work-order
 ownership as the refresh-tick guard, a `slot_key` that equals the identity
@@ -1238,36 +1243,13 @@ Whether the lists
 are what the rules produce, and the quarter-hour rule for new times, are
 checked by the settings form and the command line, which share one
 validator (`source/refresh_rules.py`); a stored document is never
-re-derived. Every place that lists or
-reads the cadence settings learns the new keys and values:
-
-- `CADENCE_SETTINGS` and `uses_cadence` (`accounts/source_cadence_schema.py`,
-  the v8 validator) and the v8 patch, operator-recovery and
-  credential-request variants;
-- `NOT_KEY_SCOPE` (`accounts/integration_selection.py`, used by
-  `accounts/integration_credentials.py`): refresh timing is not part of an
-  integration key's scope;
-- `source/cadence.py`: `DELTA_REFRESHES` gains `times`, and
-  `MAX_FULL_REFRESH_TIMES` and the cap in `canonical_times` go;
-- `source/refresh_status.py`, whose schedule reader returned nothing for a
-  frequency or quick setting it did not know (since #1147 it ignores the
-  quick setting);
-- `accounts/integration_views.py`: `_with_defaults` and
-  `_retain_unused_time`, which fill and keep the schedule settings on save;
-- for the schedule-change catch-up's cause `catch_up`, every place that
-  hard-codes refresh causes: `REFRESH_CAUSES` in `source/refresh_models.py`
-  and its `source_refresh_command_cause` check (also in `schema/tables.sql`),
-  the refresh-tick guard's `cause NOT IN ('nightly','delta')` test and its
-  per-cause branches, and `_waits_for_send` in `source/production.py`, which
-  must test for `catch_up` explicitly and hold it by its cause, since its
-  tick records the nightly time like the nightly refresh's, which never
-  waits.
-
-A release that
-predates this change refuses a document with more than eight full times or
-with the new keys, so after an Administrator saves such a schedule, going
-back to an older image means restoring a backup, as for any post-launch
-migration.
+re-derived. The schedule's settings are listed once, in `CADENCE_SETTINGS`
+(`accounts/source_cadence_schema.py`, the v8 validator); refresh timing is
+not part of an integration key's scope (`NOT_KEY_SCOPE`,
+`accounts/integration_selection.py`). The refresh causes are
+`REFRESH_CAUSES` (`source/refresh_models.py`). A schedule-change catch-up
+is held for a send by its cause `catch_up`, since its tick records the
+nightly time like the nightly refresh's, which never waits.
 
 No stored document is rewritten. A document without `refresh_rules` is an
 existing schedule, and its slots are created exactly as before: the listed
@@ -1369,6 +1351,7 @@ never run. A send is in progress
 while at least 10 pieces of its work remain, counting messages pending (not
 paused), waiting to retry or being submitted and preparation tasks queued,
 running or waiting to retry, read from durable state with no lock taken.
+A message counts only once its email is due.
 Something waiting to retry counts only once its retry is due within 10
 minutes, the cap of the ordinary retry schedule (#868). A message the mail
 provider throttled waits 15 minutes to 12 hours between attempts, and one
@@ -2168,10 +2151,10 @@ Its one setting is B (`bulk_send_batch`, 1–100, default 20), described under
 **Sending** below. B is set by re-rendering the deployment (see the
 [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#the-bulk-family-send-and-its-batch-size)).
 A rendered document carries it only when it is not 20, and it is never part
-of the provisioning record. The bulk send reads, renders, decrypts and seals
-outside the work-order lock, as
-[Bulk send work outside the lock](#bulk-send-work-outside-the-lock)
-describes.
+of the provisioning record. Preparation reads, renders, decrypts and seals
+outside the work-order lock
+([Bulk send work outside the lock](#bulk-send-work-outside-the-lock));
+sending still renders and decrypts each message under it.
 
 Each message and each Family's preparation is still one Task, with the same
 rows, owners and SQL guards. A Task can also run alone on the **per-task
@@ -2415,28 +2398,24 @@ rather than a flood of identical failures (see the
 
 ### Bulk send work outside the lock
 
-The [bulk Family send](#bulk-family-send) does each Family's reading,
-rendering, decryption and sealing while it holds the global work-order lock,
-so on the validation host every bulk preparation batch held a single Family
-and the launch invitation took about 24 minutes for 1,100 Families
-([#447](https://github.com/epiphany40223/parishkit/issues/447)). The bulk
-send therefore moves that work outside the lock, and prepares scheduled
-Production reminders before they fall due. Only a short recheck and the
-writes stay under the lock. The measurements, estimates and PR plan are in
-the
+In the [bulk Family send](#bulk-family-send), preparation does each Family's
+reading, rendering, decryption and sealing outside the global work-order
+lock, and prepares scheduled Production reminders before they fall due. Only
+a short recheck and the writes stay under the lock
+([#447](https://github.com/epiphany40223/parishkit/issues/447)). Sending has
+no builds: each message is rendered and decrypted under the lock, in the
+batch transaction that commits it `submitting`. The measurements are in the
 [BG-12 work package](../../../plans/stewardship/background-processing.md#bg-12-faster-bulk-family-send).
 
-Two constraints hold for the rest of the current campaign:
+Two constraints hold:
 
-- **Every Production credential stays valid.** Each Family's code and link
-  token, made at go-live, keep working, including in mail already sent. The
-  send only reads them: no rotation, regeneration, re-encryption or change
-  to how they are looked up.
-- **One guard change only.** Every row, owner, state, ticket and SQL guard
-  stays as it is, except one condition of the occurrence guard that lets
-  preparation run before the due time (below), installed by a
-  [forward migration](../operations/spec.md#post-launch-schema-policy).
-  Nothing may be sent before its due time.
+- **Every Production credential stays valid.** Preparation and sending only
+  read each Family's code and link token: no rotation, regeneration,
+  re-encryption or change to how they are looked up, so mail already sent
+  keeps working.
+- **Nothing is sent before its due time.** One condition of the occurrence
+  guard lets preparation run before the due time (below); every other guard
+  is the same for a build as for work done under the lock.
 
 It is part of the bulk send and has no switch of its own. Before
 [#2520](https://github.com/epiphany40223/parishkit/issues/2520) the bulk
@@ -2444,14 +2423,14 @@ switch turned it on and off with the rest of the bulk send.
 
 #### Building outside the lock
 
-- **No threads or extra connections.** Each process builds serially, between
+- **No threads or extra connections.** The worker builds serially, between
   its batches, on its own database connection. The runtime budgets three
   connections per process, and a fourth would need role, grant and upgrade
   check changes. Building therefore frees the lock for other processes (the
-  other consumer, the worker, sign-ins); it does not make one process
+  mail consumers, sign-ins); it does not make one process
   faster on its own.
 - **One snapshot per build.** A build reads everything it renders from (the
-  occurrence or message, the Family's source inputs, the content version,
+  occurrence, the Family's source inputs, the content version,
   the applied integration, hosted files and branding assets) and its
   fingerprint in one `REPEATABLE READ` transaction, rendering inside it or
   from what it prefetched there. It then decrypts or seals in a short second
@@ -2461,22 +2440,22 @@ switch turned it on and off with the rest of the bulk send.
   inventories only move forward and are rechecked under the work-order
   lock, and a build whose second read differs from its snapshot is dropped.
 - **Dropped builds.** A busy key-set lock (a rotation in progress), an
-  inventory that is not current, a serialization failure (`40001`) or a
-  decryption error drops the build, and the item is built inside the lock as
-  today. The rendering, source-loading, sealing and content functions that
-  assert the work-order lock today get variants for builds.
+  inventory or ParishSoft data that is not current, a ticket no longer
+  pending in the current mode, a serialization failure (`40001`) or any
+  other error drops the build, and the item is prepared inside the lock.
 - **A small lookahead, carried forward.** A batch's lock hold fits only a
-  few items, so a process builds only about as many items as its last batch
-  committed, plus a small margin. Builds a batch does not use carry over to
-  the next batch and are rechecked there. A carried send build holds a
-  Family's plaintext code and link in memory: it is never logged, and it is
-  dropped on a fingerprint mismatch, a stop request or the end of the drain.
+  few items, so the worker builds until it holds as many builds as its last
+  batch committed items, plus two, and the batch tries only items it has
+  tried to build (always at least the first). Builds a
+  batch does not reach carry over to the next batch and are rechecked there;
+  they are dropped when their item is no longer waiting and at the end of
+  the drain. A build holds the redacted message and the sealed
+  substitutions, never a plaintext code or link.
 - **Recheck under the lock.** Each item compares its fingerprint in one
   query inside the batch's lock transaction. If it matches, the prebuilt
-  result is written through the existing code and guards. If not, the item
-  is rebuilt inside the lock exactly as today, so a change costs time, not
-  correctness. A guard refusal still leaves the item to the per-task path,
-  as today.
+  result is written through the same code and guards as any other. If not,
+  the item is rebuilt inside the lock, so a change costs time, not
+  correctness. A guard refusal still leaves the item to the per-task path.
 
 #### Preparing ahead of the due time
 
@@ -2484,44 +2463,37 @@ Preparation is serial in the one worker, so a Production reminder's
 preparation runs in a lead window of two hours before its due time, leaving
 only sending at the due time. The initial invitation at a campaign's start
 cannot be prepared ahead, because no occurrence may be created before the
-campaign's configuration starts; this campaign has only reminders left.
+campaign's configuration starts.
 
 - **Planning ahead.** The scheduler plans a Production
   reminder's Families once its due time is within the lead window, instead
-  of at the due time. Families that become eligible later are planned at
-  the due time as today, and catch-up invitations are unchanged.
+  of at the due time. Catch-up invitations are not planned ahead.
 - **Planning horizons.** Preparation re-runs `plan_family` under its claim,
-  and today that planning only looks up to the current time, so it would
-  never select a reminder that is not yet due and the task would retry on
-  "selection changed". Preparation-time planning therefore looks up to the
-  current time plus the lead window for a Production reminder whose
-  occurrence is due within that window. The horizon depends only on the
+  looking up to the current time plus the lead window for a Production
+  reminder whose occurrence is due within that window, and otherwise up to
+  the current time. The horizon depends only on the
   occurrence, so a preparation Task runs the same on a batch or on the
   per-task path. The planning
   a send runs at dispatch (`plan_family` in the commit half of
-  `begin_submission`) keeps its horizon of the current time.
+  `begin_submission`) looks only up to the current time.
 - **Catch-up merging.** Because preparation plans up to two hours ahead, an
   older reminder that is due but unsent can be merged into the newer one up
-  to two hours earlier than today; the Family is then mailed once, at the
-  newer reminder's due time. Two reminders less than two hours apart merge
-  this way. Only a reminder-only group looks ahead: a Family whose initial
+  to two hours before the newer one is due; the Family is then mailed once,
+  at the newer reminder's due time. Two reminders less than two hours apart
+  merge this way. Only a reminder-only group looks ahead: a Family whose initial
   invitation is still owed plans at the current time, so an unsent
   invitation never absorbs a reminder early.
-- **The guard change.** In `stewardship_occurrence_guard_v1`, the branch
+- **The occurrence guard.** In `stewardship_occurrence_guard_v1`, the branch
   that admits a running claim under a fenced task (a move to `running`, or
   an update that stays `running`) refuses it while the occurrence is not yet
-  due (`NEW.due_at > instant`). The
-  migration narrows that one condition: for a `family_mail_prepare` task on
-  a Production occurrence it refuses only when `NEW.due_at > instant +` the
-  lead window (two hours), and for every other task type and for Testing it
-  refuses exactly as before. Every other condition of the branch, and of the
-  guard, is unchanged. Preparation's own guard
-  (`stewardship_family_mail_write_admitted_v1`), which needs that running
-  claim, is unchanged.
+  due (`NEW.due_at > instant`), except that for a `family_mail_prepare` task
+  on a Production occurrence it refuses only when it is due more than the
+  lead window (two hours) later. Preparation's own guard
+  (`stewardship_family_mail_write_admitted_v1`) needs that running claim.
 - **Nothing is sent early.** The dispatch guard
-  (`stewardship_family_dispatch_live_v1`) is unchanged and refuses a message
-  whose occurrence is not yet due, and the claim branch for delivery tasks
-  keeps refusing a not-yet-due occurrence. The message's delivery Task is
+  (`stewardship_family_dispatch_live_v1`) refuses a message
+  whose occurrence is not yet due, and so does the occurrence guard for
+  a delivery task's claim. The message's delivery Task is
   enqueued with `not_before` at the due time, so mail consumers do not claim
   it early and hold it in a retry loop.
 - **Changes between preparation and the send are caught.** The dispatch
@@ -2529,12 +2501,12 @@ campaign's configuration starts; this campaign has only reminders left.
   `submitting`: no live response (a Family that responds during the lead
   window is not sent the reminder), eligibility and deliverability, the
   current revision, pause, close, mode, gates and the current token
-  generation and credential epoch. The send build re-renders each message
+  generation and credential epoch. Dispatch renders each message again
   from current inputs, so content edited during the lead window is sent as
   edited.
 - **Refresh holds.** The
   [bulk-send hold](#daytime-refreshes-wait-for-a-bulk-family-send) counts
-  preparation tasks as today, but counts only messages whose occurrence is
+  preparation tasks, but only messages whose occurrence is
   already due, so a prepared reminder does not hold daytime refreshes for
   the rest of its lead window. They are therefore held while preparation
   runs and resume once it ends, until the send itself begins. If a refresh
@@ -2559,7 +2531,7 @@ campaign's configuration starts; this campaign has only reminders left.
   (`SCHEDULER_LAG`), count only occurrences and Tasks that are due, so a
   prepared reminder appears as upcoming, not as a send in progress or late
   work.
-- **Testing** plans at the due time as today.
+- **Testing** plans at the due time.
 
 #### Bulk preparation builds
 
@@ -2576,7 +2548,7 @@ superset of the files and assets the template names), the active token
 generation, credential epoch and the Family's link token row, and the key
 inventory digests. Inside the batch's lock
 transaction each item still claims its ticket and runs `disposition` and
-`plan_family` as today before the fingerprint is compared.
+`plan_family` before the fingerprint is compared.
 
 Testing items prepare outside the lock as Production items do: they read and
 seal the Family's real credentials and write none
@@ -3115,30 +3087,31 @@ is owed applies this one test:
 
 - Family planning (`plan_family`) creates no occurrence for any other
   Family, and skips an existing one (made by the resume plan or
-  activation catch-up) with the reason `invitation_after_reminder`, a new
-  skip reason that never coalesces into anything;
+  activation catch-up) with the reason `invitation_after_reminder`, which
+  never coalesces into anything;
 - the panel's and the offer's counts (`send_progress`'s owed and
   `owed_afresh` reads) leave those Families out, so the offer's Families
   not reached and the preview's count are only the Families still owed;
 - the paused-delivery resume plan (`stewardship_delivery_family_recovery`)
   materializes nothing for them and skips an existing occurrence with the
-  same reason, in a new migration (see the code changes below).
+  same reason (frozen migration 0211).
+
+A prepared email that dispatch cancels with that reason is, like a stopped
+send's, never sent again from Sent mail (see its
+[reasons table](../admin-portal/spec.md#resolution-questions)).
 
 A Family whose invitation reached it before the reminder's time but
 whose reminder the stop skipped is still owed it, as before.
 
 **The panel right after Send to the rest.** Until planning reaches each
 skipped Family, its passed reminder has an unprepared occurrence (or none
-yet) and the invitation's current send is no longer stopped, so the
-panel's existing held test (`send_progress._WAITING`, which only knew a
-stopped, failed or uncertain invitation) would count it as remaining, show
-that reminder as the send in progress (it fell due after the invitation's
-time) and point Stop this send at it. `_WAITING` therefore also counts a
-reminder as held while the Family's invitation's current send is due and
-not stopped but not yet delivered to it, its slot neither fulfilled nor
-restore-held: planning will coalesce that reminder into the invitation. So
-the reminder's send is not in progress, and the panel and Stop this send
-follow the new invitation send
+yet) and the invitation's current send is no longer stopped. The panel's
+held test (`send_progress._WAITING`) counts a reminder as held behind a
+stopped, failed or uncertain invitation, and also while the Family's
+invitation's current send is due and not stopped but not yet delivered to
+it, its slot neither fulfilled nor restore-held: planning will coalesce
+that reminder into the invitation. So the reminder's send is not in
+progress, and the panel and Stop this send follow the new invitation send
 ([Family send progress](../admin-portal/spec.md#family-send-progress)).
 
 **Example.** An invitation is due Nov 1 at 9:00 AM for 500 Families and is
@@ -3191,114 +3164,9 @@ its revision is never carried, and a carried stop's revision keeps the
 stopped one's due time, so "one minute before the stopped revision's due
 time" is the same either way.
 
-**Code changes (#2563).** No new configuration validator schema, and the
-schedule rule is unchanged in the review, the validator and the database:
-
-- `jobs/send_rest_offer.py`: `send_time` takes the schedule's kind and the
-  stopped revision's due time, and for an invitation returns that instant
-  less one minute (UTC arithmetic), written in the campaign's zone. The
-  `rule` state stays, now
-  only for an invitation whose new date and time is before the campaign's
-  start, a cheap check that replaces `_REMINDER_DUE`. The Families owed
-  read as nobody once the campaign's end has passed on the campaign clock
-  (`owed_afresh`, as the panel's `_SCOPE` already reads it).
-- `jobs/send_progress.py`: `_WAITING` also counts a reminder held behind a
-  due, unstopped invitation not yet delivered to the Family; the owed
-  counts (`_OWED`, `owed_afresh`'s `_INVITED`) apply the stopped-reminder
-  test.
-- `campaigns/family_schedule_planning.py`: the stopped-reminder test
-  (no occurrence created; an existing one skipped as
-  `invitation_after_reminder`), with the reason added beside
-  `SEND_STOPPED` in `schedule_recovery.py`. A prepared email that dispatch
-  cancels with that reason is, like a stopped send's, never sent again
-  from Sent mail: its resend is refused with the same reason, which gets
-  a plain label beside `send_stopped`'s in `audit/log_details.py`, an
-  entry beside `send_stopped` in `audit/refusal_context.py`, and a row in
-  admin-portal's
-  [Sent mail reasons table](../admin-portal/spec.md#resolution-questions);
-  the admin-wording tests cover them.
-- A forward migration, frozen file `0211_resend_after_reminder.sql`: the
-  resume view `stewardship_delivery_family_recovery` (and its summary)
-  applies the same test, `schema/delivery_recovery.sql` follows, and the
-  file ends with a `DO` block that raises unless the new view definition
-  is installed, tested against the old one. The worker, scheduler and
-  mail-dispatch logins also read which revisions a schedule selected
-  (`stewardship_schedule_selection`, identifiers only), for the reminder's
-  own time.
-- `accounts/family_send_rest_commands.py`: `REMINDERS_FOLLOW` becomes the
-  preview's new invitation line, a new line for a reminder ("Families
-  whose invitation reached them after this reminder's time skip it."),
-  and `_reason` keeps `rule` for the offer's state and the review's
-  refusals.
-- `accounts/family_send_stop_commands.py`: `REMINDERS_WAIT` becomes
-  "Reminders whose time passes before the invitation reaches them are
-  skipped for those Families."
-- `mail-queue-rest.html` (the invitation and reminder lines; the `rule`
-  notice's fallback words), `mail-queue-stop-offer.html` (the rule state's
-  new words) and the panel's Held label ("Held: invitation not sent yet,
-  failed, stopped or not sure it arrived"). (The deprecated `send
-  rest-confirm` prompt, which repeated these lines, was retired by #2780.)
-
-**Tests.**
-
-- Unit (`tests/stewardship/test_family_send_rest.py`): `send_time` for an
-  invitation (one minute before its due time in the campaign's zone,
-  across midnight, 1:59 AM, one minute earlier, for 3:00 AM on a
-  spring-forward night, never the nonexistent 2:59 AM, and 61 minutes for
-  2:00 AM on a fall-back night) and
-  for a reminder (unchanged); the offer's `rule` state only for an
-  invitation in the campaign's first minute; `_reason`; the preview's
-  invitation and reminder lines; the Stop preview's new caution.
-- PostgreSQL (`tests/stewardship/database/test_family_send_rest_postgresql.py`
-  and the planning and send-progress test files), in Testing mode unless
-  said:
-  - the example above with fewer Families (an invitation stopped after
-    some Families got it, a reminder whose time passes and reaches those
-    Families, then Send to the rest): the offer is ready, the rest get the
-    invitation, their reminder 1 occurrences are `coalesced`
-    (`missed_family_recovery`) with no email, reminder 2 reaches every
-    Family at its time, and no Family's reminder email precedes its
-    invitation email. It replaces the refusal in
-    `test_reminders_follow_once_the_rest_get_the_invitation`;
-  - the same example in Production mode (Production cycle, and
-    `PREPARE_AHEAD` pinned: it only looks ahead for reminder-only groups,
-    so it never reaches these Families early);
-  - the panel right after the change is installed and before planning:
-    `read_send` returns the new invitation send, reminder 1 counts the
-    rest as held, not remaining, and Stop this send's preview names the
-    invitation;
-  - the daily limit: an invitation's email put off by the rolling limit,
-    a reminder falls due, then dispatch: the invitation is delivered, the
-    reminder is `coalesced`, and no reminder email exists;
-  - a stopped reminder too (extending
-    `test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one`): the
-    invitation is now ready; after its Send to the rest the rest's
-    reminder 1 occurrences are `send_stopped`, and the offer names
-    reminder 1 with nobody left; with a second Family that got the
-    invitation before reminder 1's time but whose reminder 1 the stop
-    skipped, reminder 1's Send to the rest counts and emails that Family
-    only, none of the Families reached late;
-  - the same stops, but reminder 1 re-dated to a later time (an edit
-    still ahead when made) instead of sent to the rest: the Families
-    reached late are owed it by the normal rules and get it at its new
-    time, after their invitation; stopped again there, or its text edited
-    after that time, it counts from the new time;
-  - a second stop and a second Send to the rest of the invitation: two
-    minutes earlier, a new revision, only the Families still not reached;
-  - an invitation in the campaign's first minute: the offer's `rule` state,
-    no button, and a preview with the review's words and no token;
-  - a campaign whose end has passed but which is not closed yet: the offer
-    says nobody left;
-  - the paused-delivery resume plan: it coalesces the same reminders, and
-    skips a stopped reminder's resend for the Families reached late;
-  - with a carried stop (#2553,
-    `test_family_send_stop_carry_postgresql.py`): an invitation stopped,
-    its email's text changed (the stop carried), then Send to the rest:
-    one minute before the original due time, the new text, and only the
-    Families the stop skipped;
-- Browser fixtures (`tests/stewardship/browser/send_progress_components.py`):
-  the offer's `rule` state with its new words; the preview's `rule`
-  reason stays.
+For the reminder's own time the worker, scheduler and mail-dispatch logins
+read which revisions a schedule selected (`stewardship_schedule_selection`,
+identifiers only).
 
 ## Submission confirmation
 
@@ -3358,6 +3226,10 @@ recorded with (`daily_digest_no_current_recipients`,
 `weekly_digest_no_current_recipients`).
 
 ### Post-close reporting obligations
+
+Archive is retired and nothing records a skip today; what follows matters
+only as [archive and post-close sends](../report-emails/spec.md#archive-and-post-close-sends)
+says.
 
 The scheduler and archive-preparation workflow share a deterministic
 inventory of receipt and report email obligations: every accepted live
@@ -3611,13 +3483,10 @@ and requires a new confirmation. Execution owns and heartbeats the lease
 through final ParishSoft verification, releases it, and then, when it
 published at least one entity, requests the final full refresh as the
 [data workflow](../data/spec.md#review-and-publication) says, which claims
-the lease normally. The worker may already create `source_refresh` tasks,
-so this needs no task-creator change. The preflight
-
-also marks already-matching changes in a Production-mode plan (frozen
-migration 0112): `published`, Updated in ParishSoft with nothing written,
-since #1890 (forward migration 0159, provisional), `resolved_upstream`
-before it.
+the lease normally. The preflight also marks already-matching changes in a
+Production-mode plan (frozen migration 0112): `published`, Updated in
+ParishSoft with nothing written, since #1890 (forward migration 0159,
+provisional), `resolved_upstream` before it.
 
 Writes use shared v2 `PUT` contact primitives, expected-tenant guard, a PUT
 body holding only the changed fields (the
