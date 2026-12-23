@@ -30,6 +30,8 @@ class DigestDeliveryMail:
     subject: str
     html: str
     text: str
+    # The participation chart's PNG, or empty bytes for a report email whose
+    # only images are its Compared with past campaigns charts (#3729).
     chart: bytes = field(repr=False)
     # The server-drawn charts' (content id, PNG) pairs, in
     # ``SERVER_CHART_IDS`` order: the Response funnel section's (#477 slice
@@ -119,7 +121,8 @@ class DigestDeliveryMail:
         return cls(**(values | {"semantic_key": key, "chart": chart, "images": images}))
 
     def message(self):
-        """Use shared multipart construction with one fixed CID and no disk reads."""
+        """Use shared multipart construction with fixed CIDs and no disk reads."""
+        images = ((CHART_ID, self.chart),) if self.chart else ()
         result = build_message(
             Email(
                 subject=self.subject,
@@ -127,9 +130,8 @@ class DigestDeliveryMail:
                 to=self.recipients,
                 html=email_document(self.html, family=False, width=REPORT_WIDTH),
                 text=self.text,
-                inline_images=(
-                    InlineImage(self.chart, CHART_ID),
-                    *(InlineImage(data, name) for name, data in self.images),
+                inline_images=tuple(
+                    InlineImage(data, name) for name, data in (*images, *self.images)
                 ),
             )
         )

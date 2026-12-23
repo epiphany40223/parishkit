@@ -6,20 +6,48 @@ draws and captures only the chosen charts (report-emails spec,
 "Participation charts block" and "Blocks field"). The fixture campaign has
 no financial stewardship. test_report_email_charts.py checks the stored
 values' own refusals (an unknown chart), which only the retired
-``report-email preview`` could send (#2780).
+``report-email preview`` could send (#2780). A report without the block
+whose only charts are its Compared with past campaigns ones is sent too
+(#3729), from a campaign with financial stewardship.
 """
 
 import pytest
 from django.urls import reverse
 
+from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.report_email_models import ReportEmailSnapshot
+from parishkit.stewardship.digest_delivery import DigestDeliveryMail
+from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.jobs.report_dispatch import _images
+from parishkit.stewardship.reports.report_email_models import (
+    ReportEmailSnapshot,
+    ReportEmailTest,
+)
+from parishkit.stewardship.web.digest_content import COMPARISON_CHART_IDS
 
+from ..test_report_blocks import renderer  # noqa: F401
+from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
-from .report_builders import DAILY_INSTANT, add_report, allocated
+from .family_mail_builders import deliver
+from .report_builders import (
+    DAILY_INSTANT,
+    add_digest,
+    add_report,
+    allocated,
+    deliver_all,
+    edit_report,
+    fake_provider,
+    messages,
+)
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .task_logins import task_login
+from .test_campaign_comparison_postgresql import (  # noqa: F401
+    scenario,
+    stewardship_year,
+)
+from .test_comparison_exports_postgresql import imported
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_report_email_editor_postgresql import (
     confirm,
     fields,
@@ -28,6 +56,7 @@ from .test_report_email_editor_postgresql import (
     reports,
     started,
 )
+from .test_report_email_test_postgresql import post_test, run_test_task
 from .test_report_emails_page_postgresql import apply_requests
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -148,3 +177,58 @@ def test_a_send_draws_and_captures_only_the_chosen_charts(family_mail, google): 
     assert "Families that have responded" not in data["alt"]
     assert data["alt"] in snapshot.html
     assert snapshot.images[0][0] == "participation@parishkit"
+
+
+def test_a_report_comparing_without_participation_charts_is_sent(
+    dispatch_worker,  # noqa: F811
+    scenario,  # noqa: F811
+    renderer,  # noqa: F811
+    monkeypatch,
+):
+    """Compared with past campaigns without Participation charts (#3729).
+
+    A live campaign with two imported years: the report is compiled and kept
+    with the comparison's two images alone, and mail dispatch claims its
+    message and hands the adapter those images and no participation chart.
+    Send a test to me of the same report arrives the same way. Both were
+    refused before, and never sent.
+    """
+    _, path = dispatch_worker
+    harness, _, _, _ = scenario
+    imported(scenario)
+    store, campaign = harness.service.store, harness.campaign
+    with campaign_clock(DAILY_INSTANT):
+        identifier = add_digest(store, campaign, comparison=True)
+        blocks = ScheduleDefinition.objects.get(pk=identifier).current_revision.values[
+            "blocks"
+        ]
+        kept = [row for row in blocks if row["block"] != "participation_charts"]
+        assert len(kept) == len(blocks) - 1
+        assert "compared_with_past_campaigns" in {row["block"] for row in kept}
+        edit_report(store, identifier, blocks=kept)
+        preparation = allocated(harness, identifier=identifier)
+        snapshot = ReportEmailSnapshot.objects.get(preparation=preparation)
+        assert [name for name, _png in snapshot.images] == list(COMPARISON_CHART_IDS)
+        images = _images(snapshot)
+        with fake_provider(monkeypatch) as sent:
+            deliver_all(harness, path)
+        (mail,) = sent
+        assert isinstance(mail, DigestDeliveryMail)
+        assert (mail.chart, mail.images) == (b"", images)
+        assert [message.state for message in messages()] == ["delivered"]
+        # Send a test to me, by a session begun under the applied users form.
+        browser, _ = signed_in()
+        answer = post_test(browser, identifier)
+        assert answer.status_code == 200, answer.content[:400]
+        row = ReportEmailTest.objects.get()
+        assert [name for name, _png in row.images] == list(COMPARISON_CHART_IDS)
+        run_test_task(row)
+        message = OutboxMessage.objects.get(purpose="admin_report_test")
+        with fake_provider(monkeypatch) as sent:
+            deliver(harness, path, message)
+        (mail,) = sent
+        assert isinstance(mail, DigestDeliveryMail)
+        assert (mail.chart, mail.images) == (b"", images)
+        message.refresh_from_db()
+        assert message.state == "delivered"
+        assert ReportEmailTest.objects.get().state == "settled"

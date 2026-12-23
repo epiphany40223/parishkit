@@ -22,7 +22,8 @@ EMAIL_CHART_WIDTH = "880"
 CHART_WIDTHS = {"720", EMAIL_CHART_WIDTH}
 # The optional Compared with past campaigns section's charts (#1018 slice
 # 7), drawn by the chart engine's server renderer: at most one of each, in
-# this order, each its own inline image beside the participation chart.
+# this order, each its own inline image after the participation chart, or
+# without it in a report email that has no Participation charts (#3729).
 COMPARISON_CHART_IDS = (
     "comparison-families@parishkit",
     "comparison-pledges@parishkit",
@@ -35,9 +36,9 @@ FUNNEL_CHART_IDS = (
     "response-funnel@parishkit",
     "response-activity@parishkit",
 )
-# Every chart a retained digest may carry from the chart engine's server
-# renderer, in the email's order: at most one of each, each its own inline
-# image beside the participation chart.
+# Every chart a report email or a retained digest may carry from the chart
+# engine's server renderer, in the email's order: at most one of each, each
+# its own inline image.
 SERVER_CHART_IDS = FUNNEL_CHART_IDS + COMPARISON_CHART_IDS
 # Their PNGs are the email width at the renderer's scale (2); the height
 # follows the legend's rows or the funnel's stages, within a bound.
@@ -103,11 +104,15 @@ def validate_digest_body(html, text, chart, images=()):
 
     These checks establish syntax, sizes and inert raster content, not delivery
     authority. Only the fenced owner may select the retained report and current
-    recipient before invoking the adapter. ``images`` holds the server-drawn
-    charts' (content id, PNG bytes) pairs in ``SERVER_CHART_IDS`` order: the
-    Response funnel section's (#477 slice 2) and the Compared with past
-    campaigns section's (#1018 slice 7). The body must show exactly those
-    images, once each, besides the one participation chart.
+    recipient before invoking the adapter. ``chart`` is the participation
+    chart's PNG, or empty bytes without one. ``images`` holds the
+    server-drawn charts' (content id, PNG bytes) pairs in
+    ``SERVER_CHART_IDS`` order: the Response funnel section's (#477 slice 2)
+    and the Compared with past campaigns section's (#1018 slice 7). The
+    body must show exactly the images given, once each. Without the
+    participation chart they are the comparison's, at least one (#3729): a
+    funnel chart was only ever sent beside it, and a report with no image
+    at all is another envelope's (``weekly_digest_content``).
     """
     try:
         if any(
@@ -130,6 +135,11 @@ def validate_digest_body(html, text, chart, images=()):
             len(set(FUNNEL_CHART_IDS) & set(names)) == 1
         ):
             raise ValueError
+        if type(chart) is not bytes or (
+            not chart and (not names or set(FUNNEL_CHART_IDS) & set(names))
+        ):
+            raise ValueError
+        shown = [CHART_ID, *names] if chart else names
         clean = nh3.clean(
             html,
             tags=TAGS | LAYOUT_TAGS | {"img", "dl", "dt", "dd"},
@@ -144,14 +154,15 @@ def validate_digest_body(html, text, chart, images=()):
         sources = [image.get("src") for image in parser.charts]
         if (
             clean != html
-            or sorted(sources) != sorted(f"cid:{name}" for name in [CHART_ID, *names])
+            or sorted(sources) != sorted(f"cid:{name}" for name in shown)
             or any(
                 not image.get("alt") or image.get("width") not in CHART_WIDTHS
                 for image in parser.charts
             )
         ):
             raise ValueError
-        _png(chart, size=(1440, 840))
+        if chart:
+            _png(chart, size=(1440, 840))
         for _name, data in images:
             _png(data, width=COMPARISON_PIXEL_WIDTH, heights=COMPARISON_PIXEL_HEIGHTS)
     except (
