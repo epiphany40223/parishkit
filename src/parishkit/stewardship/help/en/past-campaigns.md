@@ -54,9 +54,9 @@ partial, up to yesterday. Once the campaign has closed, the file is final and
 holds every response. While the button is greyed out, the line under it says
 why.
 
-Download the final file before the next campaign is created, because only the
-current campaign can be exported. Import it here once the next campaign is
-current.
+Download the final file before the site is taken down, and again if a late
+answer or a corrected pledge comes after it. The next campaign runs on a new
+site: import the file there.
 
 ## Related {#related}
 

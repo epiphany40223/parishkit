@@ -329,7 +329,7 @@ proves, so a retry resumes where the last attempt stopped:
    `empty` (`report_email_no_current_recipients`, or
    `report_email_nothing_to_report` for a send skipped as empty).
    `cancelled` ends a preparation whose report, revision, campaign scope or
-   Testing epoch changed before capture.
+   Testing epoch changed before it completed.
 
 ## Schedules
 
@@ -987,8 +987,8 @@ link and submitted time (no zone) on the left and the text on the right. Text
 longer than 240 characters is shortened at a word boundary and ends with "…"
 and a "Read the full request" link; complete text has neither. Each link
 goes to the request in the send's saved copy (in a test send or Preview, to
-the live request). Empty statement: "No open
-requests." Testing: the same, from the rehearsal's answers
+the live request). Empty statement: "None to review or to
+handle." Testing: the same, from the rehearsal's answers
 ([Testing figures](#testing-figures)).
 
 Each listed request's stage comes from
@@ -1007,9 +1007,10 @@ This block's scope is one of the converted Weekly's three changes at
 deploy ([conversion](#conversion)): the Weekly's heading said "N new
 actionable requests" (or, for a manual report, "N current actionable
 requests") and listed only requests new since its last scheduled send,
-followed by a corrections section. It now says "N open requests", lists
-every open request and has no corrections section
-([gating tests](#gating-tests)).
+followed by a corrections section. At the conversion it became "N open
+requests", listing every open request with no corrections section
+([gating tests](#gating-tests)); since #2331 the heading names each stage's
+count, as above.
 
 ### Campaign totals block
 
@@ -1083,9 +1084,11 @@ panels on one date axis, drawn by its renderer as one inline PNG
 date axis names no zone. The block adds nothing to the text part (the alt
 text carries its figures in the HTML part only), as today. The image is
 retained with the snapshot, so a retry
-sends the same bytes. A chart that cannot be rendered within its timeout is
-left out with the alt text's figures in its place on the last attempt, as
-today; a report is never left unsent for a chart. Empty statement: "No
+sends the same bytes. The worker draws it in its own process, with no time
+limit of its own. If it cannot be drawn, that attempt to send the report
+fails and is retried, and the report is not sent without it: only the
+[Compared with past campaigns](#compared-with-past-campaigns-block) charts
+can be left out. Empty statement: "No
 campaign day has ended yet."
 
 The option is stored as `{"charts": [...]}`, its values
@@ -1141,7 +1144,9 @@ Family ever in each campaign (decision 18; the comparison day is the report day,
 or, for a report as of when it is made, the last complete campaign day, as
 that section's rules say), with its own charts and link to the Campaign
 comparison report, its computed aggregates retained with the snapshot so its
-saved copy shows it unchanged. Under the section a fixed line says
+saved copy shows it unchanged. If its charts cannot be drawn, the last attempt
+sends the report without them, with the section's figures and link
+([chart engine](../reports/spec.md#chart-engine)). Under the section a fixed line says
 whom it counts: "Families counted: Including Families that left, as the past
 campaigns' archives count them". The snapshot keeps the line with the
 section, and the saved copy shows it only for a send that kept it: a send
@@ -1164,7 +1169,7 @@ For an archived campaign it is read-only for everyone: its past sends stay
 listed and no action is offered. It replaces Reports › Emailed reports and
 the Send a weekly report now page, which are removed with no redirect
 ([#864](https://github.com/epiphany40223/parishkit/issues/864)); the digest
-editors on Dates and mail schedules are removed when its editor ships ([delivery plan](#delivery-plan)).
+editors on Dates and mail schedules went when its editor shipped ([delivery plan](#delivery-plan)).
 
 The heading's Help control opens its help topic (`report-emails`): what a
 report email is, that each is made of blocks, who can receive one, that
@@ -2127,8 +2132,8 @@ besides the address its links open (below); everything else in it stays
 byte-identical:
 
 - **Scope** (decisions 14 and 15): its requests block lists every open
-  request (To review and To handle) on every send, under "N open requests",
-  with no corrections section
+  request (To review and To handle) on every send, under "N open requests"
+  (each stage's count since #2331), with no corrections section
   ([the block](#open-additional-information-requests-block)).
 - **It sends every week** (decision 16): it keeps Send only when there is
   something to report on, but its Response funnel always has content, so
@@ -2341,8 +2346,8 @@ environment); its release notes say so.
 Small pull requests, in order. Each updates its specs and tests first,
 carries traceability entries for new headings, refers to #1786 without
 closing it until the last. (Its pull requests shipped each page action
-with a `pk-admin report-email` command, as the rule then required; the
-commands are deprecated since #2777.)
+with a `pk-admin report-email` command, as the rule then required; #2780
+[retired those commands](#command-line).)
 
 1. **Spec** (this document and the cross-links), no code.
 2. **Block registry and one compiler**: extract the six blocks from today's

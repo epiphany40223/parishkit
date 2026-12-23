@@ -124,7 +124,7 @@ LOCKED_LIVE = _(
     "can no longer change."
 )
 LOCKED_CLOSED = _(
-    "Locked: this campaign has closed, so its settings can no longer change."
+    "Locked: this campaign has closed, so this setting can no longer change."
 )
 LOCKED_HELD = _(
     "Locked while background work or going live is under way. Background "

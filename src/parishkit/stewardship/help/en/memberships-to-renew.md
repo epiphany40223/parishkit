@@ -82,6 +82,6 @@ end dates were changed in ParishSoft shows those rows as **Renewed**.
 
 ## Related {#related}
 
-- [After the campaign](help:after-the-campaign#results)
+- [After the campaign: renew memberships](help:after-the-campaign#renew)
 - [Ministry requests](help:ministry-requests)
 - [Questions](help:questions)

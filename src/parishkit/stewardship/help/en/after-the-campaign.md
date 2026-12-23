@@ -2,67 +2,90 @@
 title: After the campaign
 audience: staff
 group: phase
-summary: Finish the review work and read the results.
+summary: What to do before the last evening and after it, in order.
 pages: []
 roles: [administrator, staff]
 phase: after
 steps:
-  close: The last day, the Family form and late answers.
+  leaders: Before their end date, even if the campaign is still open.
+  before: The end date can't change once the campaign has closed.
 ---
 
-The campaign closes by itself when its last day ends.
+The campaign closes by itself when its last day ends. Take these steps in
+order. If your Ministry memberships end each year, renew them before their end
+date, the leaders' own first: don't wait for the reviews, or even the close.
 
-## The campaign closes {#close}
+## Renew the Ministry leaders' memberships {#leaders}
 
-Families can no longer open the form; they see a page saying the campaign is
-over. No more scheduled email goes to them.
+Once a membership's end date passes, ParishSoft stops sending it, and a leader
+no longer sees that Ministry's requests. Before then, give each leader a later
+end date in ParishSoft, unless they asked to leave. An Administrator finds the
+leaders on [Ministries](page:ministries).
 
-Staff can still enter a late answer: on
-[Campaign Family directory](page:family_directory), choose **Open form**
-beside the Family's code. The answer is marked Late, and the Family is sent
-its usual receipt.
+## Before the last evening {#before roles=administrator}
 
-## Finish the review work {#review}
+- To give Families more time, choose a later end date on
+  [Campaign settings](page:campaign_settings), then **Save** and Apply. After
+  the close it is too late: the campaign can't reopen, and the links in emails
+  already sent stop working for good.
+- Check on [Pause and resume mail](page:delivery_control) that mail isn't
+  paused. Invitations and reminders still held at the close are never sent.
+
+## When the last day ends {#close}
+
+Families can no longer open the form, and get no more invitations or
+reminders. Ministry leaders can still decide requests. If mail is paused,
+receipts and report emails wait until an Administrator
+[releases or cancels them](help:pause-and-resume-mail#closed).
+
+## Enter late answers {#late}
+
+An Administrator, or Staff designated to see pledges, chooses **Open form**
+beside the Family's code on
+[Campaign Family directory](page:family_directory). The answer is marked Late,
+and the Family gets its usual receipt unless mail is paused. Enter answers
+before memberships end: the form doesn't show one that has ended.
+
+## Renew the other memberships {#renew}
+
+Renew those on [Memberships to renew](page:memberships_to_renew) before their
+end date. After the next full refresh they say **Renewed**. A leader renewed
+before their Family answered stays at **To renew**: leave that row.
+
+The list leaves out Families that didn't answer, Ministries the campaign
+didn't ask about and [roles that don't count](help:memberships-to-renew#which).
+Decide which of those to renew too.
+
+## Finish the reviews and entries {#review}
 
 Decide everything still waiting, as you did
 [during the campaign](help:during-the-campaign#review). Then enter the last
-accepted changes in ParishSoft. An Administrator sends some census changes
-with [Update ParishSoft](page:update_parishsoft); the rest are typed in by
-hand.
+accepted changes in ParishSoft. While updating is switched on, an Administrator
+sends some census changes with [Update ParishSoft](page:update_parishsoft); the
+rest are typed in by hand.
 
 ## Read the results {#results}
 
-- [Response dashboard](page:response_dashboard): who answered.
-- [Financial stewardship](page:financial_report): what was pledged.
-- [Campaign comparison](page:campaign_comparison): this campaign beside past
-  ones.
-- [Memberships to renew](page:memberships_to_renew): the Ministry memberships
-  Families kept, to renew in ParishSoft.
+See [Response dashboard](page:response_dashboard),
+[Financial stewardship](page:financial_report) and
+[Campaign comparison](page:campaign_comparison).
 
 ## Keep a copy {#keep roles=administrator}
 
 On [Past campaigns](page:past_campaigns), choose
-**Download campaign archive**. Do this once the campaign has closed, and
-before the next campaign is created. The file holds each Family's giving, so
-keep it only in the parish's restricted archive folder.
+**Download campaign archive**. Download it again after a late answer, from the
+next day, or a corrected pledge. Have the last one before the site is taken
+down. It holds each Family's giving, so keep it only in the parish's restricted
+archive folder.
 
 ## Common problems {#problems}
 
-### A Family wants to answer after the close {#late}
-
-Families can no longer open the form. An Administrator, or Staff designated
-to see pledges, can
-[fill in the form for the Family](help:family-directory#open-form); the
-answer is marked Late.
-
 ### A change stays at Not seen in ParishSoft {#not-seen}
 
-The refreshes haven't found what was typed. Check that it was typed for the
-right Family or Member. See
+Check that it was typed for the right Family or Member. See
 [When ParishSoft doesn't match](help:census-changes#mismatch).
 
 ### Report emails still arrive {#reports}
 
-Report emails keep sending for a while after the campaign ends, as their
-schedules say. An Administrator can
+They follow their schedules. An Administrator can
 [pause or change them](help:report-emails#change).

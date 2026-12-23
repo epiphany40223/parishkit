@@ -1580,17 +1580,26 @@ for where its commands differ.
    image the set was taken under: re-install that release and restore with
    it instead, never with this one. Exit 4 (`"swap_pending"`) means the set
    lacks only migrations among the users swap and what depends on it
-   (`not_in_backup` lists them): it was taken by a repeated deploy whose
+   (`not_in_backup` lists them). Nearly every later migration depends on it,
+   so an ordinary set of an older release, checked with a newer image, can
+   exit 4 too, and the report then has no `use_image`
+   ([#3728](https://github.com/epiphany40223/parishkit/issues/3728)).
+   Compare the report's `backup.image` with the IMAGE you ran the check in.
+   **If they differ, it is such an older set:** re-install the release
+   `backup.image` names, check the set again with that image and restore with
+   it, never with this one. If they are the same, the set was taken by a
+   repeated deploy whose
    migrations had stopped partway, of the users release between that
    upgrade's two migrations
    ([Users upgrade](stewardship-deployment-runbook.md#users-upgrade-952)) or
    of any later release (*Migrations that stopped partway* under the
    deployment runbook's
    [Scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)).
-   Such a set is not the restore point for going back to the previous
-   release: that is the first run's step-1 set, whose manifest's `image`
-   names the previous release; check and restore that one instead. Restore
-   a `swap_pending` set only to stay on this release, and only with this
+   Such a half-migrated set is not the restore point for going back to the
+   previous release: that is the first run's step-1 set, whose manifest's
+   `image` names the previous release; check that one with that image and
+   restore it instead. Restore
+   a half-migrated set only to stay on this release, and only with this
    image; the restored database is in the same pending state, which every
    online service refuses. For the users release, `recover-admin` and
    `upgrade-users` admit it, so finish the users upgrade on it (its step 4)
@@ -1788,6 +1797,10 @@ for where its commands differ.
    installed key file's) again, not to that later key. Before step 9,
    check the **Integrations** page, and make again any later change that
    must stay.
+   **Check the Users page too, right after the release** (during the review,
+   only the Restore review page opens): anyone removed, or given a lower
+   role, after the set was made has their old access again. Remove them, or
+   lower their role, again at once.
 9. **Take a fresh backup.** Never on a disposable drill host: skip this
    step there (see the warning under [Restore drill](#restore-drill)). On the
    deployment's own host, run the backup at once, then re-enable the backup,
@@ -1810,8 +1823,10 @@ On the deployment's own host (a rollback to a set, or the same-host drill
 on the validation deployment),
 [`tools/stewardship-ops/pk-restore`](../../tools/stewardship-ops/pk-restore)
 runs steps 1, 2's check, 4, 6, 7 and 8 above in order and stops for the
-Restore review (#608). Step 2's opening of the set (on the machine with the
-key), 9 and 10 stay manual. For a replacement or disposable drill host, see
+Restore review (#608). It does not yet do step 6's two clean-ups, of waiting
+backup requests and example Families
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)).
+Step 2's opening of the set (on the machine with the key), 9 and 10 stay manual. For a replacement or disposable drill host, see
 [Scripted replacement and drill restore](#scripted-replacement-and-drill-restore).
 Run it as root, after copying the decrypted files to the host:
 

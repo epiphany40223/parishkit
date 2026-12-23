@@ -7,7 +7,11 @@ which that user has report scope. The default is the current pointer when
 authorized/reportable, otherwise the most recent authorized retained campaign.
 Exports persist their campaign, so creating a successor cannot silently change
 a historical report. Admin inherits every report permission. Staff sees all
-reports below except logs; Ministry leaders see only Ministry reports and
+reports below except logs and
+[Update ParishSoft](#update-parishsoft); what shows each Family's pledge or
+Family code, and the Campaign Family directory's downloads, also needs the
+[Family pledges designation](../spec.md#family-pledges-designation).
+Ministry leaders see only Ministry reports and
 campaigns/rows for the Ministries they lead (see
 [Ministry leaders](../data/spec.md#ministry-leaders)).
 
@@ -47,9 +51,10 @@ financial data, or census data sends `Cache-Control: no-store`, including
 details and partial responses.
 
 Exports represent the complete filtered result, not merely the current page,
-unless the user explicitly selects rows. Before generation, the UI shows scope,
-row count estimate and format, with no sensitive-data banner (the
-[downloaded files](../ui-conventions/spec.md#downloaded-files) rule). It never
+unless the user explicitly selects rows. The export buttons name each format,
+with no scope or row count beside them (the page's own count line gives it)
+and no sensitive-data banner (the
+[downloaded files](../ui-conventions/spec.md#downloaded-files) rule). The UI never
 asks for a time zone: the file uses the browser's zone and names it, except
 where the page lets the reader view times in UTC (the
 [time zones](../ui-conventions/spec.md#downloaded-files) rule,
@@ -308,10 +313,12 @@ and email image keep their own renderer):
   which Gmail does not show. A chart the renderer cannot draw fails the
   compile, which is retried; on the last attempt the report is compiled
   without any of these server-drawn charts and sent anyway, since its tables
-  and text part carry every number they draw. That send retains no images,
-  keeps its comparison block without charts, and its saved page draws none
+  and text part carry every number they draw. That send keeps its comparison
+  block without charts, and its saved page draws none
   either, while one ERROR `task_failed` entry (no incident) names the chart and the
-  attempt. A report email is never left unsent for a chart.
+  attempt. A report email is never left unsent for one of these charts; the
+  participation chart, which the worker draws itself, is never left out, so a
+  report whose participation chart cannot be drawn is not sent.
   Rendering happens only in workers and
   [export tasks](../background-processing/spec.md#exports-and-graph-rendering),
   never on a page view, and always in a short-lived helper process isolated
@@ -378,7 +385,11 @@ Testing mode, where the site's mode decides which responses are shown
 The population scope (`scope`) is `historical` or `current`, labelled as the
 shared rule says. **Current** is the pages' default (the Administrator,
 2026-10-31, [#2324](https://github.com/epiphany40223/parishkit/issues/2324));
-a report email and Campaign comparison stay historical. **Historical**: each
+a report email's fact blocks count it too, except its Compared with past
+campaigns block, which stays historical as Campaign comparison does
+([daily email report parity](#daily-email-report-parity)). The Response
+funnel block is not a fact block and has no scope: it counts every Family
+record of the campaign, those that left included. **Historical**: each
 point of the
 participation graph uses the ever-eligible cohort through the end of that
 local day and response versions as of that instant. A Family enters the
@@ -835,8 +846,9 @@ local date as its heading, then "First submissions",
 "Families that have responded" (out of the scoped population, with
 percentage) and, when financial is enabled, "Effective annual pledges", with no
 explanatory text. A keyboard or screen-reader user gets every date's figures
-from the daily table ([chart engine](#chart-engine)). A report email's saved
-copy shows its retained chart image instead: pointing at or tapping a date, or
+from the daily table ([chart engine](#chart-engine)). So does a report email's
+[saved copy](../report-emails/spec.md#saved-copies). The saved page of a
+retired Daily digest shows its retained chart image instead: pointing at or tapping a date, or
 choosing it with the date slider, draws the guide line over the image at that
 date and shows a short tooltip: the local date as a
 small heading, then "Families" (cumulative count), "New today" (daily count)
@@ -1593,8 +1605,9 @@ lines are:
 - each review action Staff, Administrators and Ministry leaders took on the
   Family's answers ([Timeline review lines](#timeline-review-lines)).
 
-Staff see every line, as Administrators do (#1774). The page keeps one
-reduced view for a role that holds `CAMPAIGN_REPORT` without being Staff or
+Staff see every line, as Administrators do (#1774), except that pledge lines
+need the [Family pledges designation](../spec.md#family-pledges-designation).
+The page keeps one reduced view for a role that holds `CAMPAIGN_REPORT` without being Staff or
 an Administrator (no such role exists today): it reads only the sign-ins,
 session ends and engagement record behind the
 [Last portal action](../admin-portal/spec.md#hub-header-strip), and keeps
@@ -1790,15 +1803,18 @@ refresh checks (Confirmed, Entered incorrectly, Not seen in ParishSoft,
 attributed to the system,
 [#1741](https://github.com/epiphany40223/parishkit/pull/1741)); Census
 changes and the other review pages show them. Adding them would read
-their own records the same way. Lines are read from the Family's live
-responses in this campaign (Production), so Testing rehearsal decisions are
-never listed, and only while the Timeline tab is chosen; the
+their own records the same way. Lines are read from the Family's responses
+among the records the page shows (**Records shown**, above), so in Testing
+they are the current rehearsal's decisions and otherwise Production's, never
+both, and only while the Timeline tab is chosen; the
 [timeline export](#timeline-export) always includes them.
 
-Administrators and Staff see the same review lines, and the same Back to
-review notes, since Staff review every stream. A pledge line is listed only
-for a reader who may open [Pledges](#pledges) (financial detail), as that
-page requires, so a role without it would see none (#2071). Ministry
+Administrators and Staff see the same review lines, except pledge lines, and
+the same Back to review notes, since Staff review every stream. A pledge line
+is listed only for a reader who may open [Pledges](#pledges): an
+Administrator, or Staff with the
+[Family pledges designation](../spec.md#family-pledges-designation)
+(#2071, #3018). Ministry
 leaders cannot open the page; if a leader view is ever added, a leader would see only decisions on requests for the
 Ministries they lead, as Ministry requests scopes them, and never a census,
 financial, Limitations or Additional information line.
@@ -1848,8 +1864,8 @@ request or change Staff added has no such line: it is the **Added by the
 parish** review line. The review steps on each item stay review lines, so
 a request line's status and outcome are read from those.
 
-The lines are read with the review lines, from the Family's live
-responses (Production), in the same statement and only while the Timeline
+The lines are read with the review lines, from the same responses, in the
+same statement and only while the Timeline
 tab is chosen; the [timeline export](#timeline-export) always includes
 them. Administrators and Staff see them, as they see the review lines; the
 reduced view keeps none, and Ministry leaders still cannot open the page
@@ -1868,7 +1884,7 @@ reason only to a user who may open forms; otherwise it gives none. A
 signed-in Admin's refusal is audited as a
 denied `family_form_opened` (the Admin and the Family asked for, no reason).
 The POST carries the address of the page it was clicked on as `next`, and
-Back from the new tab returns there: only the Active parishioner family
+Back from the new tab returns there: only the Campaign Family
 directory (with its query, so its filters, sort and page survive) or this
 Family's own timeline is accepted; anything else, including another host,
 falls back to the timeline, so `next` is never an open redirect. It stores a
@@ -2110,8 +2126,8 @@ the current rehearsal's in Testing
 ([Testing answers in an export](#testing-answers-in-an-export)). The file holds every line of the timeline,
 whatever the page's Kind and day filters show, and keeps the title "Family
 timeline", since it is always about one Family. The file can hold the
-Family's live code, so creating it is audited like the Active parishioner
-family directory's exports. The request captures what the page shows,
+Family's live code, so creating it is audited like the Campaign Family
+directory's exports. The request captures what the page shows,
 through the page's own reads, inside the campaign's export lock: the
 Family's name, DUID, envelope number, email reach and the Reminder WorkGroup
 holding it now (the page's Reminders line), the mode, the page's Summary
@@ -2460,7 +2476,9 @@ is drawn again (400) with the filters sent in the form, the message in the
 filters' hint row and in the summary, and the Families, export and links
 for no filters (keeping the sort and the mailing-columns choice). Its access
 audit ends denied. The code
-is directly visible to Admin and Staff; there is no per-row reveal action,
+is directly visible to Administrators and to Staff with the
+[Family pledges designation](../spec.md#family-pledges-designation), and left
+out for other Staff; there is no per-row reveal action,
 reauthentication ceremony, distinct-Family reveal budget, or Valkey dependency.
 The server rechecks the report role and campaign scope on each request and uses
 `Cache-Control: no-store` for interactive responses.
@@ -2468,7 +2486,7 @@ The server rechecks the report role and campaign scope on each request and uses
 An empty table says why, by the Filters panel's own count
 ([empty tables](../ui-conventions/spec.md#empty-tables-and-lists),
 [#1828](https://github.com/epiphany40223/parishkit/issues/1828)). With
-Include mailing columns and no other filter, nothing is wrong: "No active
+Include mailing columns and no other filter, nothing is wrong: "No campaign
 Family needs a postal invitation: each one has a Family head email that
 campaign mail can reach, or no usable mailing address. Turn off Include
 mailing columns to list every Family." With any other filter: "No Families
@@ -2652,7 +2670,7 @@ started, not as uninvited. An active Family with no campaign record is in Not
 submitted only.
 
 Population: with Response Any, Not submitted or No invitation delivered the
-rows are active Families only, and the page header reads "Active registered
+rows are active Families only, and the page header reads "Campaign
 Families from ParishSoft data as of *time*". Under every other choice the
 header reads "Families from ParishSoft data as of *time*" and the rows are
 every campaign Family the funnel selects, so the matching count equals the
@@ -2845,17 +2863,19 @@ neither a deliverable email nor a usable mailing address cannot be mailed
 and stay on the "Can't be reached by email or mail" list. Families without
 deliverable email are the complement of the deliverable-email statistics
 card, not of the syntactic eligible-email card. The Addressee column names
-the Family as the mail-merge file does. Mailing columns show nothing the
-Campaign Family directory's contact details do not already show
-Admin and Staff, and Ministry leaders are denied either way. Viewing with
+the Family as the mail-merge file does. Mailing columns show Administrators
+and Staff nothing that the Campaign Family directory's contact details do not
+already show them, and Ministry leaders are denied either way. Viewing with
 mailing columns is audited as postal outreach, and its export is a
 `postal_outreach` export request. An export captured before #951 keeps its
 own filters, including a reach other than "By postal mail only", for the rest
 of its [download window](../operations/spec.md#point-in-time-exports).
 
-Detail contains Family DUID, envelope number where present, Family/head names,
-head email addresses, family/member phone numbers, complete primary address, reason, and campaign
-manual code.
+A row, with its contact details open, shows Family DUID, envelope number where
+present, Family/head names, head email addresses, Family and active Member
+phone numbers, the known primary address, why campaign mail cannot reach the
+Family (the Campaign email deliverable column) and, only for a reader who may
+see Family codes, the campaign's Family code.
 
 The export is a mail merge for envelope labels and cover letters: one header
 row plus one row per Family, with the columns ParishSoft DUID, Family,
@@ -3562,9 +3582,9 @@ stages the menu's badge and Home count, as the
 [Review worklist](../review-pipeline/spec.md#review-worklist) records; then
 To review, Conflict, Ready to update,
 Updating, To enter by hand, Entered by hand, Updated in ParishSoft,
-Confirmed, Ignored, History for superseded and cancelled rows, and Every
-stage, which counts everything but History), then a Family name or DUID
-search, how the change reaches ParishSoft (Automatic and by hand, Automatic
+Confirmed, Entered incorrectly, Not seen in ParishSoft (offered only while a
+change has it), Ignored, History for superseded and cancelled rows, and Every
+stage, which counts everything but History), then a Family name, Member name or DUID search, how the change reaches ParishSoft (Automatic and by hand, Automatic
 only, By hand only) and kind of change (contact details, moved, deceased,
 new Member). Each Stage count counts the changes the other filters keep, so
 it is the number of rows choosing that Stage lists, as on the other review
@@ -4342,8 +4362,8 @@ On the command line the same steps are the page's forms, through the
 Built in slices, each its own pull request; the
 [ADM-09 work package](../../../plans/stewardship/admin-portal.md#adm-09-census-review-and-parishsoft-publication-ui)
 lists them. Only the first needed schema: forward migration 0112 lets a
-Production-mode check mark already-matching changes *Already in
-ParishSoft*, as the [data workflow](../data/spec.md#review-and-publication)
+Production-mode check mark already-matching changes (*Updated in
+ParishSoft* now, *Already in ParishSoft* then), as the [data workflow](../data/spec.md#review-and-publication)
 says, following the
 [post-launch schema policy](../operations/spec.md#post-launch-schema-policy).
 The page's read and check came next, then its confirmation and run, the
@@ -5146,8 +5166,9 @@ report parameters, and campaign-local day boundary. That boundary is resolved
 using the immutable campaign timezone recorded with the campaign, not the
 current Parish default.
 The occurrence waits for and records the exact ready `CampaignDailyFactSet`.
-The linked report opens in an authorized pinned-snapshot mode using exactly
-those inputs and fact generation even when current eligibility later changes.
+The email's [saved copy](../report-emails/spec.md#saved-copies) is drawn from
+exactly those inputs and fact generation, even when current eligibility later
+changes; its Response dashboard link opens the live report.
 Separate implementations that can drift are prohibited. The email simplifies
 interaction into an image/text table but its values must be reproducible from
 those recorded inputs. A Testing send has no fact set: it counts its
