@@ -19,9 +19,10 @@ image-retargeting command is the only way its image changes afterward (see
 [startup and upgrades](#startup-and-upgrades)). It references one immutable
 GHCR image digest, never a host
 checkout. It includes web, general worker, dedicated mail-dispatch worker,
-scheduler, dedicated backup worker, configuration installer, target-specific
+scheduler, configuration installer, target-specific
 credential installers, PostgreSQL, Valkey, and Caddy services from the
-[architecture](../architecture/spec.md#technology-and-component-model). Only
+[architecture](../architecture/spec.md#technology-and-component-model), and
+one-shot profiles such as the backup worker and the off-site uploader. Only
 Caddy publishes host ports. PostgreSQL/Valkey are on an internal network;
 workers/scheduler have no inbound public ports. Development Compose preserves
 the same key-mount and queue separation.
@@ -103,7 +104,7 @@ holds the details.
 | --- | --- |
 | `config/` | Deployment YAML, versioned Stewardship authority, active manifest, and non-secret Compose/operator files |
 | `credentials/` | Google, ParishSoft, Slack, application, backup secrets |
-| `cache/` | Tenant-scoped short-lived ParishSoft/cache artifacts |
+| `cache/` | The release's collected static files, and those an upgrade replaced |
 | `logs/` | Optional JSONL/container log exports |
 | `reports/` | Authorized temporary generated exports |
 | `run/` | Locks, bootstrap markers, health/runtime state, isolated persistent service storage |
@@ -116,7 +117,7 @@ durable host bind mounts at `<root>/run/persistent/postgresql`,
 changing `PARISHKIT_ROOT` relocates every default store. Provision these paths
 for their respective service UIDs; generic run/temporary cleanup must never
 traverse `run/persistent`. Each store remains independently overridable by
-deployment CLI/YAML, including explicit opt-in Docker-managed named volumes.
+deployment CLI/YAML.
 Container replacement/restart/upgrade must not remove durable storage.
 
 The export root and its subdirectories use owner-only mode `0700`; generated
@@ -132,12 +133,16 @@ each secret read-only only into services that need it; mounting the whole
 credentials directory into an application service is prohibited, with one
 exception: the one-shot `backup-worker` profile mounts it read-only, to seal
 it into each backup set, on a network with no route out. Apart from that
-profile, token public keys are available to `web`/general workers, while
+profile, token public keys are available to `web`, `worker`, `scheduler` and
+`mail-dispatch`, while
 token private keys are mounted only into `mail-dispatch` (and the
 `token-key-rotation` profile, once it exists), except for initial
 provisioning by the
-[offline bootstrap profile](#offline-bootstrap-profile), and Google mail-provider credentials only into
-`mail-dispatch`. The scheduler, web, general
+[offline bootstrap profile](#offline-bootstrap-profile), and the Google
+Workspace credential only into `mail-dispatch`, the one-shot
+`backup-uploader` profile, which copies sets to Google Drive with it, and its
+own credential installer, which also uses it for the off-site backup folder's
+**Test access** check. The scheduler, web, general
 worker, report/export jobs, and ordinary maintenance commands cannot read the
 private token-key path. Images, Compose files, logs, exceptions, backup
 metadata, and support bundles never contain credential values.
@@ -157,7 +162,8 @@ installer renames into place. They mount them in every rendered topology,
 setup needs no recreation either
 ([setup credential pickup](#setup-credential-pickup)). Each service still
 mounts only the targets it consumes: `worker` the ParishSoft and Slack
-directories, `mail-dispatch` the Google Workspace one. *(Proposed,
+directories, `mail-dispatch` (and the `backup-uploader` profile) the Google
+Workspace one. *(Proposed,
 [#3590](https://github.com/epiphany40223/parishkit/issues/3590))* The one-off
 that tells Administrators of a failed update runs in the `mail-dispatch`
 service and may be given the Slack directory too, read-only, for that run alone
@@ -281,8 +287,7 @@ before and after, scripts with acorn and sheets with the browser's own CSS
 parser, and requires the same tokens at the same lines and columns and the
 same rules.
 
-Caddy has explicit highest-priority matchers that return the ordinary public
-not-found response for `/health/live`, `/health/ready`, and `/metrics` before
+Caddy has explicit highest-priority matchers that answer a bare 404 for `/health/live`, `/health/ready`, and `/metrics` before
 the catch-all application reverse proxy. Container health checks and authorized
 metrics clients call the application service directly over the internal Compose
 network.
@@ -305,8 +310,8 @@ upgrade work; web still holds the interlock, so nothing behind Caddy runs
 during that work.
 
 The application trusts forwarded scheme/client information only from the
-single configured proxy hop. Caddy access logs redact `/access/<token>` path
-segments and do not log cookies/query secrets or request bodies. Exact Family-
+single configured proxy hop. Caddy access logs leave out the whole request
+(address, path, query, headers and cookies) and the response headers. Exact Family-
 code searches are POST-body-only and therefore never enter access-log URLs.
 Application logs hold the same line even with debug logging on: the shared log
 formatter replaces the `/access/` segment (also when %-encoded) and every
@@ -365,7 +370,7 @@ useless from anywhere else. The per-login passwords, `scram-sha-256`, the
 grants and every login's [grant admission](#installer-idle-polling) stay as
 they are; the source rules are a second, independent check in front of them.
 The [dedicated off-site uploader](https://github.com/epiphany40223/parishkit/issues/235)
-builds on these rules and gets its own source when it lands.
+builds on these rules and has its own source.
 
 ### Logins and their sources
 
@@ -435,7 +440,7 @@ source address is the identity, and the renderer makes it fixed:
   once because every seed holds the seed lock and runs its steps in turn
   ([seeder phases](../local-environment/spec.md#seeder-phases-and-identities)).
 - **One-shot profiles** (`bootstrap`, `migration`, `admin-recovery`,
-  `database-provision`, `backup-worker`) leave `backend`. Each gets its own
+  `database-provision`, `backup-worker`, `backup-uploader`) leave `backend`. Each gets its own
   internal network with a small fixed subnet, joined only by that profile
   and PostgreSQL. A one-shot is started with `docker compose run`,
   sometimes twice at once (a cron backup during an upgrade's backup), so
@@ -899,8 +904,7 @@ keeps the generic refusal, which points to recreating the login. Both steps
 are in the
 [deployment runbook](../../../guides/stewardship-deployment-runbook.md#clean-up-when-the-inspection-login-owns-objects).
 The operations scripts (`tools/stewardship-ops/lib.sh` `ops_psql`) still use
-the operator until the release with this login is deployed; switching them is
-follow-up work.
+the operator.
 
 ## Startup and upgrades
 
@@ -1135,8 +1139,7 @@ measurement is in
   superuser, who already holds more authority than the installer would
   gain. PostgreSQL itself enforces every grant and every revocation on each
   statement; the inspection only detects authority beyond the closed list,
-  as defence in depth. The 5-minute default is chosen; the Administrator's
-  decision on it is open on #639.
+  as defence in depth. The 5 minutes is the default chosen on #639.
 - **Containing a compromised installer.** The identity check's refusal of
   a disabled login only stops well-behaved code: a compromised process can
   skip it and keep using its session. A revoked grant is enforced by
@@ -1415,7 +1418,9 @@ the same runbook section).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
-if that backup has no recorded off-host copy; only then does it stop web,
+if that backup has no recorded off-host copy (in Production only the
+[copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
+counts, never the operator's own copy job); only then does it stop web,
 retarget the image, run migrations and grants when the upgrade check says
 they are needed, and restart services. It refuses before the retarget when
 Docker does not answer what runs, and before it stops anything when a
@@ -1651,10 +1656,8 @@ Administrator may override.
 
    It writes one new configuration version through the configuration
    installer's normal base-digest, schema-validation, prepare/manifest and
-   activation protocol, with audit; stored versions are never edited. No
-   section-upgrade mechanism exists today, so the code slice that brings users
-   builds one for the `login_rules` section, on the installer implementation,
-   not as a second YAML writer. Domain rules could never hold Administrator, so
+   activation protocol, with audit; stored versions are never edited. It runs
+   on the installer implementation, not as a second YAML writer. Domain rules could never hold Administrator, so
    every Administrator is already an address rule and keeps that role, and
    converted identities get at most Staff, so no Administrator alert fires.
    The last-Administrator guard always holds: activation is rechecked, and the
@@ -1827,16 +1830,15 @@ Administrator may override.
      convert and pass. The policy projection and completeness triggers stay
      as they are: they validate rows and grant nothing, and initial setup
      still wrote an exact-address rule until the setup wizard wrote users
-     (migration 0055, #993, below); the cleanup migration removes their
-     hosted-domain branches with the tables;
+     (migration 0055, #993, below);
    - the Ministry leaders function of migration 0042 (PR #939) needs no
      migration to become callable by the web login: EXECUTE is a
      `database-grants` entry, added with the leaders import if it needs it;
    - nothing writes `stewardship_domain_rule` or `stewardship_address_grant`
      any more.
 
-   A later cleanup migration drops those tables and the retired Ministry
-   assignment tables once nothing reads them. Their history stays in the audit
+   No migration has dropped those tables or the retired Ministry assignment
+   tables yet; one may once nothing reads them. Their history stays in the audit
    log and the immutable configuration versions.
 
 Acceptance criteria for the upgrade (Administrator decision, #952):
@@ -1938,7 +1940,7 @@ configuration still holds a digest.
   conversion step resumes; only a catastrophic failure restores the
   pre-upgrade backup with the previous release, as
   [production upgrades](#production-upgrades) allow.
-- **The digest retirement, a later release.** A later release's migration
+- **The digest retirement.** Migration 0171
   ([#1834](https://github.com/epiphany40223/parishkit/issues/1834);
   [database functions](../report-emails/spec.md#database-functions))
   drops the digest kinds and the digest write functions. It refuses, naming
@@ -2205,8 +2207,9 @@ covers the mail consumers.
 
 For the dedicated download connections, set a finite
 `idle_in_transaction_session_timeout` longer than the total download deadline
-but shorter than the purge reader-drain timeout. With the five-minute download
-and six-minute drain defaults, use five minutes 30 seconds. Any applicable
+but shorter than the web container's stop grace. With the
+five-minute download and six-minute stop defaults, it is five minutes 30
+seconds. Any applicable
 database transaction/session, application, or proxy timeout must likewise allow
 the declared download lifetime; do not globally disable database hardening for
 other traffic. The application still enforces the hard total response deadline
@@ -2240,8 +2243,8 @@ made and proved with `openssl`, and the sealed file format are below under
 [Backup encryption key](#backup-encryption-key) and
 [Sealed backup files](#sealed-backup-files).
 
-The application provides a shared backup service invoked by its scheduled task
-or operator command, or for a request an Administrator makes on the
+The application provides a shared backup service invoked by the host's cron
+or an operator command, or for a request an Administrator makes on the
 [System health](../admin-portal/spec.md#take-a-backup-now) page. Each
 invocation
 creates one consistent backup set containing:
@@ -2256,9 +2259,9 @@ creates one consistent backup set containing:
   sealed to, never a credential value.
 
 Backups are encrypted before leaving the VM and transferred to an
-operator-configured off-host target. Defaults retain 30 daily and 12 monthly
-successful backups (v1 also keeps every backup from the last seven days; see
-the backup runbook's
+operator-configured off-host target. Retention keeps 30 daily and 12 monthly
+successful backups, every one from the last seven days and always the newest
+14 sets; none of this is a setting (see the backup runbook's
 [retention](../../../guides/stewardship-backup-runbook.md#retention)). Failure to complete a successful backup within 24 hours is
 CRITICAL. Backup logs contain sizes/digests/durations, never contents/secrets.
 A run that fails before its manifest leaves an untrusted set directory; a
@@ -3189,13 +3192,7 @@ has it), and its DO block refuses unless the constraint's new list
 (validated) and the new body are installed. As after any migration, the
 previous release's upgrade check no longer answers `t` once 0213 has
 committed, so its image-only rollback is refused; a test checks it. None
-of this depends on the key's algorithm. The migration was first written
-as 0211 for the RSA design and applied only on test deployments, which
-are reset to a snapshot from before it: the move to ML-KEM changes its
-comments, and dropping backward compatibility drops its former change to
-the activation trigger (`stewardship_policy_activation_v1()`), which
-treated a page-set X25519 key as no configured key. Its number is
-assigned when it merges.
+of this depends on the key's algorithm.
 
 ## Restore
 
@@ -3236,11 +3233,19 @@ restored into a release that cannot take it: the operator re-installs the
 release that made it, the one `restore-check` names, and restores with that
 release (the Administrator, on
 [#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A set
-whose only gap is the users swap and its dependents (#952) is no
-mismatch: it exits 4, `swap_pending`, and restores under this image into the state between the
-[users upgrade](#users-upgrade-from-sign-in-rules)'s two migrations (see
-the backup runbook's
-[Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
+whose only gap is the users swap and its dependents (#952) exits 4,
+`swap_pending`, and that has two causes, which `restore-check` does not tell
+apart yet ([#3728](https://github.com/epiphany40223/parishkit/issues/3728)):
+
+- an ordinary set of an older release, checked with a newer image, when
+  every migration it lacks depends on that swap, as nearly all later ones
+  do. The report then has no `use_image`, but its `backup.image` names the
+  set's own image. The rule above holds: restore it with that image; or
+- a set that a repeated deploy took under this same image after its
+  migrations had stopped partway. Only this one restores under this image,
+  into the same half-migrated state (see the backup runbook's
+  [Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
+
 When the Administrator considers restoring a set onto a release with another
 schema, `pk-stewardship restore-compare` reports, value-free, how the set's
 schema differs from the target image's: it loads the set into a scratch
@@ -3261,7 +3266,9 @@ A restore onto the deployment's own host can be run by the host-side
 order, refuses before anything stops unless the deployment UUID, the set's
 digests and `restore-check` all agree and the running PostgreSQL has at
 least the rendered `max_locks_per_transaction` (its step 6 load needs it,
-[#2625](https://github.com/epiphany40223/parishkit/issues/2625)), never
+[#2625](https://github.com/epiphany40223/parishkit/issues/2625); a Compose
+file that renders no value is not checked, and a replacement host is checked
+only in step 6), never
 deletes a replaced tree, and
 stops for the Restore review (see the runbook's
 [Scripted same-host restore](../../../guides/stewardship-backup-runbook.md#scripted-same-host-restore)).
@@ -3297,12 +3304,13 @@ describes both, and the risks that remain.
 
 Both modes verify manifest/digests, application/schema compatibility, credential
 availability, and the target-mode precondition before writing. They restore
-database/media/config, run permitted forward migrations, and require the
+database/media/config, run no forward migration (for a half-migrated
+`swap_pending` set, the operator applies the rest by hand), and require the
 restored active Stewardship YAML digest to match an applied/prepared database
 configuration snapshot. A recoverable installer checkpoint is completed
 idempotently; an unexplained mismatch blocks readiness and requires operator
-diagnosis rather than choosing either copy. Restore then validates one parish
-and checks the expected ParishSoft organization without mutation. The mode
+diagnosis rather than choosing either copy. Neither `pk-restore` nor
+`restore-begin` checks the parish or its ParishSoft organization. The mode
 stays as restored: the restore gate, not Testing, keeps the scheduler, ordinary
 worker admission, production outbox dispatch and Family mail off. Before
 exposing any web route, restore invalidates
@@ -3311,7 +3319,13 @@ and revokes every
 [automation session](../admin-automation/spec.md#session-rules) (`restore`,
 as `revoke-automation-sessions` does in the v1 manual restore).
 A new Google sign-in is required for Admin,
-Staff, and Ministry leaders; no saved cookie survives restore. Before `web` starts, the
+Staff, and Ministry leaders; no saved cookie survives restore. *Not built
+yet* ([#3727](https://github.com/epiphany40223/parishkit/issues/3727)): today
+a restore ends only the automation sessions, so a restored Admin or Family
+session still works within its ordinary time limits. The users are restored
+too, so anyone removed, or given a lower role, after the backup has their old
+access again until an Administrator takes it away; the runbook says when to
+check. Before `web` starts, the
 operator runs `pk-stewardship restore-begin --backup-at SET_NAME` in the
 `admin-recovery` profile. It records a `restore_begin` runtime transition that
 sets the durable `restore_review_required` gate with a new restore id and the
@@ -3344,7 +3358,7 @@ services claim the following dedicated queues:
 
 | Service | Restore queue | Allowed maintenance work |
 | --- | --- | --- |
-| `worker` | `restore-general` | Tenant validation, read-only full refresh, public-key-only restore token preparation and stale-credential scrubbing, provider-independent integration checks and mail rendering, hold inventory, integrity diagnostics, and non-mail operational notifications |
+| `worker` | `restore-general` | Tenant validation, read-only full refresh, provider-independent integration checks and mail rendering, hold inventory, integrity diagnostics, and non-mail operational notifications |
 | `mail-dispatch` | `restore-mail` | Provider checks, Testing-recipient mail, and operational email using the normal private-key/provider boundary |
 | `backup-worker` | `restore-backup` | Backup verification using only its existing backup credentials/keys |
 
@@ -3360,7 +3374,7 @@ maintenance task carries a type checked at creation, claim, and external-effect
 boundaries; a queue name alone never authorizes work. On release the existing
 services resume their ordinary queue admission under the same credential mounts.
 
-The gate can be cleared only by a freshly authenticated Admin through the
+The gate can be cleared only by a signed-in Administrator through the
 [restore release workflow](../admin-portal/spec.md#restore-release), as a
 `restore_release` runtime transition, refused while any email still needs a
 hold. Clearing the gate is one audited transaction; mode and the current
@@ -3423,7 +3437,10 @@ under the rules of
 (ADM-13): when the refusal is superseded, promoted over or accepted, and at
 most seven days after the refusal by default. The worker's hourly
 housekeeping deletes them, and no reader shows one whose deletion is due.
-After a restore, the restore procedure deletes them too. The worker's
+After a restore by hand, step 6 of the backup runbook deletes them at once;
+`pk-restore` does not do that yet
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)) and leaves
+them to the housekeeping. The worker's
 hourly housekeeping, the
 [maintenance task](../admin-automation/spec.md#maintenance-task), removes the
 [service status record](../admin-portal/spec.md#service-status-records) of
@@ -3434,9 +3451,10 @@ Slot decision records, both `skipped` and `held` (see
 are deleted eight days after their due time, by the same idempotent
 housekeeping; nothing reads them further back.
 
-ParishSoft HTTP cache follows configured freshness and bounded size. Upload
-staging, failed wizard staging, old static bundles, expired sessions, worker
-results, and rotated operational logs have documented cleanup jobs.
+ParishSoft answers are never cached on disk, and tasks store no broker
+results. Upload staging, failed wizard staging and ended sessions have
+cleanup jobs; Docker rotates the container logs (five files of 10 MB for
+each container).
 
 Cleanup is idempotent, scoped to explicit subdirectories/records, and cannot
 follow unsafe symlinks or broad/unresolved paths. Generic operational-cache
@@ -3761,7 +3779,8 @@ engagement failure, a failed
 [Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed)
 (`family_submit_failed`, schema `family_submit`);
 the worker and scheduler add the entries of their own failure, health and
-lag paths. No direct entry may name an actor, except a refused Admin
+lag paths; mail dispatch and the backup add one CRITICAL entry each
+(`retry_refusal_unrecorded` and `backup_key_unusable`). No direct entry may name an actor, except a refused Admin
 input, which must name the user it refused: the trigger refuses those two
 web tuples with no actor, so the database itself keeps anonymous refusals
 out. That exception holds for those two tuples only, and moves no trust
@@ -3836,9 +3855,10 @@ internal Compose interface. The route requires an `Authorization: Bearer`
 credential, compares it in constant time, and returns the ordinary not-found
 response when authentication fails. Bootstrap generates the random credential
 as an owner-only file; Compose mounts that individual file read-only only into
-`web` and an explicitly authorized metrics client. Rotation atomically replaces
-the credential through its target-specific credential installer, and clients
-must acknowledge the new safe fingerprint before the old value is retired.
+`web` and an explicitly authorized metrics client. Its credential installer
+can replace it, and `web` must then acknowledge the new safe fingerprint
+before the old value is retired (`web` is the only consumer asked; a metrics
+client is not), but no page or command requests that yet.
 Neither the credential nor its hash appears in URLs, logs, metrics, support
 bundles, or the database.
 
@@ -4079,8 +4099,8 @@ effects, which refusals would flood.
 
 **Retention.** The operational log has no deletion path: its immutable
 guard refuses UPDATE and DELETE, and the cleanup jobs under
-[temporary retention](#temporary-retention-and-housekeeping) cover rotated
-log files only. Refusal entries are therefore kept indefinitely, like audit
+[temporary retention](#temporary-retention-and-housekeeping) never touch
+it. Refusal entries are therefore kept indefinitely, like audit
 events ([retention and deletion](../data/spec.md#retention-and-deletion)).
 That is why they hold closed values only, only for signed-in users, and
 under the cap. If their volume ever needs a retention rule, that rule is a
@@ -4344,11 +4364,12 @@ Required suites include:
   duplicate hints, recovery preserving newer demand, fixed pinned cutoffs and
   priority, and prevention of interactive-pointer regression;
 - fact-compaction tests for many successive generations and both population
-  scopes, hourly scheduling, bounded batches, and crash/retry idempotency.
+  scopes, the run within each refresh, bounded batches, and crash/retry idempotency.
   Preserve current/stale-display, pinned, building/recoverable, and actively
   consumed generations; race cleanup against pointer publication, new pins,
-  reader selection, drift verification, and task claims. Verify export-file
-  expiry does not release retained-parent pins, purge/restore gates block
+  reader selection, drift verification, and task claims. Verify that
+  deleting an ended export's file alone releases no pin and discarding its
+  saved data does, purge/restore gates block
   ordinary compaction, removed generations cannot be partially served, and
   task/audit history plus underlying submissions/protected source inputs are
   unchanged. After protection ends, eligible daily rows are reclaimed;
@@ -4399,15 +4420,13 @@ Required suites include:
   successful requests below its failure limit, enforcement at 100 failures per
   ten minutes, the independent five-failure IP/code-pair limit per 15 minutes,
   configured overrides, and recovery as each sliding window expires;
-- restore-token tests that take a backup, rotate/revoke a link, restore, and
-  prove every pre-restore link is rejected while fresh links and unchanged
-  manual codes work after active release. Cover scheduled release, crossing
-  close during preparation, ineligible-Family reactivation, draft go-live,
-  repeated restore versus process restart, stale prepared generations, changed
-  manifests, failed/retried preparation, and no partial activation. Verify
-  restored sealed outbox credentials are never sent, authorized resealing
-  preserves delivery identity/history/holds, ambiguous attempts are not resent
-  automatically, and token replacement alone creates no email;
+- restore-review tests that neither a restore nor its release writes a Family
+  code or link (today's test compares only the links, and only before the
+  release: [#3728](https://github.com/epiphany40223/parishkit/issues/3728)),
+  that a repeated `restore-begin` keeps the open review while another restore
+  starts a new one, that ambiguous attempts are not resent automatically, and
+  that a held email is sent only when an Administrator chooses to send it
+  again;
 - real-credential Testing tests for
   [#205](../architecture/spec.md#production-safety-with-real-testing-credentials): a real
   code and link sign in during Testing into a Testing session of the current

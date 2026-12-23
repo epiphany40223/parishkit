@@ -146,9 +146,10 @@ fresh-install, restart, ownership, failure or persistence checks.
 2. Restore database/media/config, run permitted forward migrations, start in
    Testing, invalidate all restored sessions and OAuth state, and
    atomically set `restore_review_required` before exposing web routes.
-   Initialize a fresh Family-link credential epoch, clear restored generation/
-   rehearsal pointers, and fence old preparation work including inactive
-   Families' tokens; resume the same epoch only on recovery of this instance.
+   Never create, replace or cancel a Family code, link, token generation or
+   credential epoch: the Administrator's
+   [hard rule](../../specs/stewardship/admin-portal/spec.md#restore-release)
+   (#537) replaced the fresh epoch this plan first asked for.
 3. Configure a restricted maintenance queue/type allowlist and block Family,
    production dispatch, publication, export, and ordinary work fail closed.
    Route maintenance work to the existing general/mail-dispatch/backup services
@@ -158,9 +159,8 @@ fresh-install, restart, ownership, failure or persistence checks.
 5. Support Admin state-aware release through ADM-06 with atomic hold
    materialization, the Admin spec's deterministic mode/state selection,
    preserved Production/pointer for archived-current, and no partial release.
-   Integrate BG-02 public-key preparation and ADM-06 atomic fresh-generation
-   activation for scheduled/active release without changing manual codes or
-   releasing delivery holds. Reject stale sealed outbox credentials.
+   Release activates no new link generation (the same hard rule) and releases
+   no delivery hold.
 6. Add isolated restore smoke tests for every campaign/purge/pointer state,
    including closed-Production, archived-current versus historical archived,
    ambiguous delivery choice, interruption, wrong tenant, missing key, and
