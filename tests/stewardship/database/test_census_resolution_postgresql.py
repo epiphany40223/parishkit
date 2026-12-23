@@ -33,7 +33,7 @@ from parishkit.stewardship.responses.models import ProposalResolution, ProposedC
 
 from ..policy_factory import address as rule
 from .campaign_builders import change
-from .census_decisions import decide, fresh, mark_automatic
+from .census_decisions import decide, fresh, mark
 from .earlier_guards import definition_before
 from .response_builders import activate_response_service, start, submit_live
 from .task_logins import task_login
@@ -159,9 +159,13 @@ def test_staff_enter_a_by_hand_change_with_history_and_audit(response_service):
             resolve(harness, staff, home, action)
 
 
-def test_service_refuses_automatic_stale_and_rebound_requests(response_service):
-    """An automatic change is the Administrator's to publish, a stale version
-    is refused, and a request key cannot be reused for another intent."""
+def test_service_refuses_automatic_stale_and_rebound_requests(
+    response_service, settings
+):
+    """An automatic change is the Administrator's to publish while the update
+    is on, a stale version is refused, and a request key cannot be reused for
+    another intent."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, admin, staff, home, name = prepared(response_service)
     with pytest.raises(ValueError):
         resolve(harness, admin, name, "entered")
@@ -247,10 +251,11 @@ def test_sql_refuses_an_automatic_change_not_accepted_and_pending(
     assert not ProposalResolution.objects.exists()
 
 
-def test_sql_takes_an_accepted_automatic_change_entered_by_hand(response_service):
+def test_an_accepted_automatic_change_is_entered_by_hand(response_service, settings):
     """Accepted and pending, an Automatic change takes the mark with its result
     and audit, from Staff too, and Back to review undoes it (#3713). Without
-    them it cannot commit, and the service still refuses the mark."""
+    them it cannot commit. While the site's ParishSoft update is on, which SQL
+    cannot know, the service refuses the mark."""
     harness, _, staff, _, name = prepared(response_service)
     decide(harness, staff, [name], "accept")
     name = fresh(name)
@@ -259,11 +264,15 @@ def test_sql_takes_an_accepted_automatic_change_entered_by_hand(response_service
         "approved",
         "pending",
     )
-    with pytest.raises(ValueError):
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
+    with pytest.raises(ValueError, match="cannot be resolved that way"):
         resolve(harness, staff, name, "entered")
+    assert not ProposalResolution.objects.exists()
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = False
     with pytest.raises(DatabaseError, match="result and audit"):
         forge(harness, name, staff, "entered")
-    marked = mark_automatic(staff, name)
+    mark(harness, staff, [name])
+    marked = fresh(name)
     assert (marked.decision, marked.execution, marked.version) == (
         "approved",
         "resolved_external",
@@ -616,12 +625,13 @@ def test_a_change_accepted_before_0262_takes_the_mark_after_it(response_service)
         decide(harness, staff, [name], "accept")
         name = fresh(name)
         with pytest.raises(DatabaseError, match=REFUSED):
-            mark_automatic(staff, name)
+            mark(harness, staff, [name])
     finally:
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(MIGRATION)
     assert fresh(name).version == name.version
-    assert mark_automatic(staff, name).execution == "resolved_external"
+    mark(harness, staff, [name])
+    assert fresh(name).execution == "resolved_external"
 
 
 SIGNATURE = f"public.{RULE}()"

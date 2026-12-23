@@ -198,15 +198,17 @@ _CENSUS_FINAL = MappingProxyType(
 )
 
 
-def census_by_hand(handling, entity_kind):
+def census_by_hand(handling, entity_kind, *, updates_on):
     """Whether a person, not the update run, carries a census change.
 
-    The same rule as ``responses.census_resolution.by_hand`` (a test keeps
-    them equal): every change the handling registry does not mark
-    API-writable, and every Family field, since no verified ParishSoft
-    address read exists yet.
+    Every change the handling registry does not mark API-writable, and every
+    Family field, since no verified ParishSoft address read exists yet. While
+    the site's ParishSoft update is off (``updates_on`` False), every change
+    (#3713): the stored handling says only what the API could write. The
+    caller reads the setting (``responses.census_resolution.updates_on``);
+    it has no default here or in any caller, so a missed one fails loudly.
     """
-    return handling != "api" or entity_kind == "family"
+    return not updates_on or handling != "api" or entity_kind == "family"
 
 
 # The refresh check outcomes (#1689) that move a final census change on:
@@ -216,7 +218,14 @@ CENSUS_CHECKS = frozenset({None, "unchanged", "confirmed", "entered_incorrectly"
 
 
 def census_placement(
-    *, decision, execution, handling, entity_kind, admin_value_set, check=None
+    *,
+    decision,
+    execution,
+    handling,
+    entity_kind,
+    admin_value_set,
+    updates_on,
+    check=None,
 ):
     """A ``ProposedChange``'s stage from its decision × execution.
 
@@ -237,6 +246,9 @@ def census_placement(
     the change's value in ParishSoft Confirms an entered or published
     change, and one that found a third value makes an entered change
     Entered incorrectly. Both keep the decision behind them.
+
+    ``updates_on`` is whether the site's ParishSoft update is on. It decides
+    only where an accepted, pending change waits (``census_by_hand``).
     """
     if (
         (decision, execution) in CENSUS_IMPOSSIBLE
@@ -274,8 +286,9 @@ def census_placement(
         # with the failure rather than refused.
         return Placement(Stage.TO_REVIEW, failed=failed)
     # Approved, pending or failed. Only the update run can fail a change,
-    # so a failure is shown Ready to update again (the spec's table).
-    if failed or not census_by_hand(handling, entity_kind):
+    # so a failure is shown Ready to update again (the spec's table), also
+    # while the update is off: the resolution guard takes no mark on one.
+    if failed or not census_by_hand(handling, entity_kind, updates_on=updates_on):
         return Placement(Stage.READY_TO_UPDATE, accepted, failed=failed)
     return Placement(Stage.TO_ENTER_BY_HAND, accepted)
 
@@ -614,9 +627,9 @@ def undo_stage(stream, placement, *, by_hand=False):
     Before a terminal step it undoes the decision: To review. On a terminal
     stage it undoes only the step, so the decision behind it stays in force
     and the item returns to the stage that decision gives: To handle after
-    Handled, Ready to update after Updated in ParishSoft, otherwise To enter
-    by hand, or Ready to update for a census change the update run carries
-    (``by_hand`` is ``census_by_hand``). An item no decision was behind (a
+    Handled, otherwise To enter by hand, or Ready to update for a census
+    change the update run carries now (``by_hand`` is ``census_by_hand``;
+    also after Updated in ParishSoft). An item no decision was behind (a
     change ParishSoft already held, a Ministry request the refresh
     resolved; history since #1890, which confirms nothing before its step)
     returns to To review.
@@ -626,7 +639,7 @@ def undo_stage(stream, placement, *, by_hand=False):
         return Stage.TO_REVIEW
     if stage is Stage.HANDLED:
         return Stage.TO_HANDLE
-    if stage is Stage.UPDATED or (Stream(stream) is Stream.CENSUS and not by_hand):
+    if Stream(stream) is Stream.CENSUS and not by_hand:
         return Stage.READY_TO_UPDATE
     return Stage.TO_ENTER_BY_HAND
 

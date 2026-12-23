@@ -20,7 +20,6 @@ from parishkit.stewardship.pipeline import Placement, Stage
 from parishkit.stewardship.reports.hub_census import (
     FieldRow,
     HubCensus,
-    shape,
     unsubmitted,
 )
 from parishkit.stewardship.reports.timeline_views import page_context
@@ -28,6 +27,7 @@ from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.web.dates import using
 
 from .hub_samples import ANSWERS, HOME, NAMES, NEW_HOME, ROWS, change, member
+from .hub_samples import hub_shape as shape
 from .response_samples import START
 from .timeline_samples import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
 
@@ -131,6 +131,10 @@ def test_a_member_tab_shows_its_change_stage_and_reviewers_value():
     assert ("Email address", "ann@example.org") in [
         (row.label, row.answer) for row in ann.unchanged
     ]
+    # With the site's update off (#3713) the same change waits for a person.
+    (first,) = shape(ANSWERS, NAMES, ROWS, updates_on=False).members[0].changed
+    assert first.stage_label == "To enter by hand"
+    assert first.placement.decision.label == "Accepted (edited)"
     # Bo's only row is history, so every field is unchanged.
     assert members[4].changed == () and len(members[4].unchanged) == len(MEMBER_FIELDS)
 

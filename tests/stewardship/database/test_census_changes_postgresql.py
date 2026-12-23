@@ -58,9 +58,10 @@ def directory_name(duid):
     return snapshot_family_names(snapshot, [duid])[duid]
 
 
-def test_worklist_reads_proposals_with_their_status(response_service):
+def test_worklist_reads_proposals_with_their_status(response_service, settings):
     """A live response's change is listed, worded, and To review only for an
     Administrator; Staff find it with the status filter; leaders never."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness = response_service
     start(harness)
     harness = activate_response_service(harness)

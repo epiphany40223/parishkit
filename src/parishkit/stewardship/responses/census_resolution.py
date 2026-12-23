@@ -9,8 +9,8 @@ checks the actor, the campaign, the version, the starting state and the
 pairing with the proposal and the audit event
 (``schema/migrations/0060_census_resolution.sql``), so a forged or stale
 request is refused even if this code were bypassed. One rule is held here only:
-whether an accepted, pending Automatic change may be marked, because SQL cannot
-see whether the ParishSoft update is on (#3713, frozen 0262).
+an accepted, pending Automatic change may be marked only while the ParishSoft
+update is off (``updates_on``), which SQL cannot see (#3713, frozen 0262).
 
 Since the review pipeline (#1683) the Census changes worklist records
 **Entered by hand** here (``census_review.decide_census_changes``), only on
@@ -50,6 +50,7 @@ one gains one (``schema/migrations/0139_new_member_id_correction.sql``,
 provisional).
 """
 
+from django.conf import settings
 from django.db.models import F, Q
 
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
@@ -239,18 +240,31 @@ OPEN_EXECUTIONS = frozenset({"pending", "conflict"})
 TERMINAL_EXECUTIONS = frozenset({"resolved_external", "published", "resolved_upstream"})
 
 
-def by_hand(proposal):
-    """Whether a person, not publication, carries this change into ParishSoft.
+def updates_on():
+    """Whether this deployment's ``parishsoft_publication`` setting is on (#3713).
 
-    Every change the handling registry does not mark API-writable, and every
-    Family field: no verified ParishSoft address read exists yet. The same
-    rule is the worklist's By hand (``reports.census_changes.automatic``).
+    The one reader of the setting for the pages: it says who carries a Member's
+    contact changes into ParishSoft (``pipeline.census_by_hand``) and whether
+    Update ParishSoft works (``reports.census_publication.enabled``). The web
+    and ``pk-admin`` set it from the deployment file. The worker places no
+    change in a stage, and its update tasks are handed their own copy.
     """
-    return proposal.handling != "api" or proposal.entity_kind == "family"
+    return getattr(settings, "STEWARDSHIP_PARISHSOFT_PUBLICATION", False) is True
 
 
-def allowed(proposal, action, *, incorrect=False, replaced=False):
+def by_hand(proposal, *, updates_on):
+    """Whether a person, not publication, carries this change into ParishSoft."""
+    return census_by_hand(
+        proposal.handling, proposal.entity_kind, updates_on=updates_on
+    )
+
+
+def allowed(proposal, action, *, updates_on, incorrect=False, replaced=False):
     """Whether ``action`` may start from the proposal's current state.
+
+    ``updates_on`` is whether the ParishSoft update is on: it then carries an
+    Automatic change, which takes no first mark (#3713). One marked while the
+    update was off may still be corrected (``incorrect``) or undone.
 
     ``incorrect`` is whether the change is Entered incorrectly now
     (``refresh_checks.entered_incorrectly``): it may then be marked Entered
@@ -273,13 +287,13 @@ def allowed(proposal, action, *, incorrect=False, replaced=False):
         return False
     return (
         action == "entered"
-        and by_hand(proposal)
+        and by_hand(proposal, updates_on=updates_on)
         and proposal.decision == "approved"
         and proposal.execution == "pending"
     )
 
 
-def terminal_placement(proposal):
+def terminal_placement(proposal, *, updates_on):
     """The terminal ``Placement`` of a change at a ``TERMINAL_EXECUTIONS`` one.
 
     Its refresh checks may say Confirmed or Entered incorrectly instead of
@@ -292,10 +306,11 @@ def terminal_placement(proposal):
         handling=proposal.handling,
         entity_kind=proposal.entity_kind,
         admin_value_set=proposal.admin_value_set,
+        updates_on=updates_on,
     )
 
 
-def undo_decision(proposal):
+def undo_decision(proposal, *, updates_on):
     """The decision a terminal change keeps when Back to review undoes its step.
 
     The stage before the step (``pipeline.undo_stage``, #1840): To review
@@ -307,8 +322,8 @@ def undo_decision(proposal):
     """
     stage = undo_stage(
         Stream.CENSUS,
-        terminal_placement(proposal),
-        by_hand=census_by_hand(proposal.handling, proposal.entity_kind),
+        terminal_placement(proposal, updates_on=updates_on),
+        by_hand=by_hand(proposal, updates_on=updates_on),
     )
     return "unreviewed" if stage is Stage.TO_REVIEW else "approved"
 
@@ -360,10 +375,11 @@ def record_resolution(
     # needs a note, as the uniform pipeline rule says (``undo_needs_note``).
     # A change a later response of the Family replaced is history and takes
     # no undo.
+    updates = updates_on()
     terminal = action == "reopened" and proposal.execution in TERMINAL_EXECUTIONS
     history = terminal and replaced(proposal)
-    undo = terminal and allowed(proposal, action, replaced=history)
-    stage = terminal_placement(proposal).stage if undo else None
+    undo = terminal and allowed(proposal, action, updates_on=updates, replaced=history)
+    stage = terminal_placement(proposal, updates_on=updates).stage if undo else None
     if undo and undo_needs_note(stage) and not note.strip():
         raise NoteRequired("Say why this census change goes back.")
     incorrect = entered_incorrectly(proposal)
@@ -382,8 +398,17 @@ def record_resolution(
             "Enter the corrected DUID.",
             correcting=True,
         )
+    # The only check that the update does not carry the change (#3713): SQL
+    # admits the mark whatever the setting says.
     if not (
-        correctable or allowed(proposal, action, incorrect=incorrect, replaced=history)
+        correctable
+        or allowed(
+            proposal,
+            action,
+            updates_on=updates,
+            incorrect=incorrect,
+            replaced=history,
+        )
     ) or (member_duid is not None and action != "entered"):
         raise ValueError("This census change cannot be resolved that way now.")
     if action == "reopened" and covered_by_addition(proposal):
@@ -398,7 +423,8 @@ def record_resolution(
         # again, for reconciliation and the next mark or update run, with
         # the decision behind the step kept. Its refresh checks stay as
         # history; the version moves on, so they no longer place it.
-        change = {"decision": undo_decision(proposal), "execution": "pending"}
+        decision = undo_decision(proposal, updates_on=updates)
+        change = {"decision": decision, "execution": "pending"}
     ProposedChange.objects.filter(pk=proposal.pk).update(
         version=F("version") + 1, **change
     )

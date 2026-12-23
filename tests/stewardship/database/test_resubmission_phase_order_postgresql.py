@@ -62,13 +62,16 @@ def only(field):
 
 
 @earlier
-def test_an_unchanged_answer_keeps_a_change_parishsoft_holds(response_service):
+def test_an_unchanged_answer_keeps_a_change_parishsoft_holds(
+    response_service, settings
+):
     """The Family submits its form again unchanged, twice, while ParishSoft
     holds both answers: each change keeps its stage (To review), decision
     and version, and no row is made. Accepted, they are Ready to update and
     To enter by hand, and stay so through another unchanged submit, each
     still saying ParishSoft already holds the value. Before #1895 the first
     submit resolved both upstream (Confirmed)."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = held(response_service)
     versions = {field: only(field).version for field in rows}
     again(harness)

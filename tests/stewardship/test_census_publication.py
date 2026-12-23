@@ -14,10 +14,10 @@ from types import SimpleNamespace
 import pytest
 
 from parishkit.stewardship.reports import census_publication as publication
-from parishkit.stewardship.reports.census_changes import shape
+from parishkit.stewardship.responses.census_resolution import updates_on
 from parishkit.stewardship.web.tables import paginate
 
-from .census_factory import row
+from .census_factory import row, shape
 
 CHECKED = datetime(2054, 10, 6, 15, 0, tzinfo=UTC)
 
@@ -155,12 +155,13 @@ def test_check_gates_apply_in_order(monkeypatch):
 
 
 def test_enabled_follows_only_a_true_setting(settings):
-    """Only True turns the page on; anything else leaves it off."""
+    """Only True turns the page on; anything else leaves it off. Who enters a
+    change is read from the same place (#3713)."""
     for value, expected in ((True, True), (False, False), ("1", False)):
         settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = value
-        assert publication.enabled() is expected
+        assert publication.enabled() is updates_on() is expected
     del settings.STEWARDSHIP_PARISHSOFT_PUBLICATION
-    assert publication.enabled() is False
+    assert publication.enabled() is updates_on() is False
 
 
 def render(**context):
@@ -287,7 +288,10 @@ def test_census_changes_links_to_the_page(administrator, on, expected):
     assert (link in html) is (expected == "link")
     assert (unavailable in html) is (expected == "unavailable")
     if expected == "unavailable":
-        assert "Updating ParishSoft is switched off, so Ready to update" in html
+        assert (
+            "Updating ParishSoft is switched off, so accepted changes are entered "
+            "by hand." in html
+        )
     if expected == "link":
         assert ">Update ParishSoft</a>" in html
     if expected is None:

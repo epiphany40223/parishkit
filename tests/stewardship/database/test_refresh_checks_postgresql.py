@@ -243,11 +243,12 @@ def test_an_ignored_change_stays_ignored_when_parishsoft_matches(response_servic
     assert row["stage"] == Stage.IGNORED and row["now_matches"]
 
 
-def test_an_edited_change_compares_with_the_reviewers_value(response_service):
+def test_an_edited_change_compares_with_the_reviewers_value(response_service, settings):
     """C is the reviewer's value: ParishSoft holding the Family's answer
     instead is a third value (Conflict), and ParishSoft at the reviewer's
     value holds it, which before its update leaves it Ready to update,
     saying so (strict phase order, #1890)."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = prepared(response_service)
     census_decide(harness, staff, [rows["first_name"]], "edit", value="Corrected")
     assert fresh(rows["first_name"]).admin_value == "Corrected"

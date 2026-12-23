@@ -389,8 +389,10 @@ def test_testing_answers_are_not_to_be_entered_in_parishsoft():
     assert html.count("Testing answers are counted here:") == 2
     assert html.count("enter them in ParishSoft.") == 2
     assert "Fix: enter each change" not in html
+    assert "Fix: accept or ignore each change" not in html
     live = render([_row(key, count=2, testing=False) for key in keys])
-    assert live.count("Fix: enter each change") == 2
+    assert live.count("Fix: enter each change") == 1
+    assert live.count("Fix: accept or ignore each change") == 1
     assert "Testing answers" not in live
 
 

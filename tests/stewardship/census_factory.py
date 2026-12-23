@@ -85,3 +85,14 @@ def row(**values):
         "resolution_by": None,
         **(unread if values.get("entity_kind") == "family" else {}),
     } | values
+
+
+def shape(change, *, updates_on=True):
+    """``census_changes.shape``, for a site whose ParishSoft update is on.
+
+    A test about a site with it off (#3713), where people enter every change by
+    hand, says so.
+    """
+    from parishkit.stewardship.reports import census_changes
+
+    return census_changes.shape(change, updates_on=updates_on)

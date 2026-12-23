@@ -8,6 +8,7 @@ shows as a failing row here.
 import itertools
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,7 +22,7 @@ from parishkit.stewardship.pipeline import (
     Stream,
 )
 from parishkit.stewardship.responses import capabilities
-from parishkit.stewardship.responses.census_resolution import by_hand
+from parishkit.stewardship.responses.census_resolution import allowed
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs/specs/stewardship/review-pipeline/spec.md"
@@ -56,14 +57,22 @@ def test_vocabulary_matches_the_spec_table():
     assert Decision.ACCEPTED_EDITED.label == "Accepted (edited)"
 
 
-def census(decision, execution, handling="manual", entity="family", edited=False):
-    """Map one census state with readable defaults."""
+def census(
+    decision,
+    execution,
+    handling="manual",
+    entity="family",
+    edited=False,
+    updates_on=True,
+):
+    """Map one census state with readable defaults, the ParishSoft update on."""
     return pipeline.census_placement(
         decision=decision,
         execution=execution,
         handling=handling,
         entity_kind=entity,
         admin_value_set=edited,
+        updates_on=updates_on,
     )
 
 
@@ -201,22 +210,73 @@ def test_census_refuses_unknown_state(state):
         census(*state)
 
 
-def test_census_by_hand_matches_the_resolution_rule():
-    """The pipeline's By hand rule equals census_resolution.by_hand."""
+@pytest.mark.parametrize(("state", "expected"), CENSUS_TABLE)
+def test_only_ready_to_update_moves_while_the_update_is_off(state, expected):
+    """With the ParishSoft update off (#3713) an accepted Automatic change waits
+    To enter by hand with the same decision, so the Family's form shows the same
+    value. Every other state, an earlier update's failure too, keeps its stage."""
+    if expected.stage is Stage.READY_TO_UPDATE and not expected.failed:
+        moved = Placement(Stage.TO_ENTER_BY_HAND, expected.decision)
+        assert pipeline.shown_value("census", moved) == pipeline.shown_value(
+            "census", expected
+        )
+        expected = moved
+    assert census(*state, updates_on=False) == expected
 
-    class Row:
-        """A minimal stand-in carrying the two fields by_hand reads."""
 
-        def __init__(self, handling, entity_kind):
-            """Hold the fields."""
-            self.handling, self.entity_kind = handling, entity_kind
-
+def test_who_carries_a_census_change():
+    """The update run only a Member's change the API can write, and only while it
+    is on; a person every other. Leaving the setting out is an error (#3713)."""
     for handling, entity in itertools.product(
         pipeline.CENSUS_HANDLINGS, pipeline.CENSUS_ENTITIES
     ):
-        assert pipeline.census_by_hand(handling, entity) == by_hand(
-            Row(handling, entity)
-        )
+        carried = handling == "api" and entity != "family"
+        assert pipeline.census_by_hand(handling, entity, updates_on=True) is not carried
+        assert pipeline.census_by_hand(handling, entity, updates_on=False)
+    with pytest.raises(TypeError, match="updates_on"):
+        pipeline.census_by_hand("api", "member")
+
+
+def automatic_change(**values):
+    """An accepted, pending Automatic change, as ``allowed`` reads one."""
+    return SimpleNamespace(
+        **{
+            "handling": "api",
+            "entity_kind": "member",
+            "decision": "approved",
+            "execution": "pending",
+        }
+        | values
+    )
+
+
+def test_the_service_marks_an_automatic_change_only_while_the_update_is_off():
+    """SQL admits the mark either way (0262), so the service alone refuses it
+    while the update carries the change (#3713)."""
+    assert allowed(automatic_change(), "entered", updates_on=False)
+    assert not allowed(automatic_change(), "entered", updates_on=True)
+    manual = automatic_change(handling="manual")
+    assert allowed(manual, "entered", updates_on=True)
+    # Off changes who carries it, never the order of the steps.
+    for values in (
+        {"decision": "unreviewed"},
+        {"decision": "ignored"},
+        {"execution": "conflict"},
+        {"execution": "queued"},
+        {"execution": "failed"},
+        {"execution": "published"},
+    ):
+        assert not allowed(automatic_change(**values), "entered", updates_on=False)
+
+
+@pytest.mark.parametrize("updates_on", [False, True])
+def test_a_marked_automatic_change_is_corrected_or_undone_either_way(updates_on):
+    """Marked while the update was off, then found Entered incorrectly, it may be
+    marked again with the update on; its undo is offered too (#3713)."""
+    marked = automatic_change(execution="resolved_external")
+    assert allowed(marked, "entered", updates_on=updates_on, incorrect=True)
+    assert not allowed(marked, "entered", updates_on=updates_on)
+    assert allowed(marked, "reopened", updates_on=updates_on)
 
 
 def ministry(state, outcome=None, source=False, ticked=False):
@@ -556,6 +616,8 @@ UNDO_TABLE = [
     ("census", Placement(Stage.CONFIRMED, A), False, Stage.READY_TO_UPDATE),
     ("census", Placement(Stage.CONFIRMED), False, Stage.TO_REVIEW),
     ("census", Placement(Stage.UPDATED, A), False, Stage.READY_TO_UPDATE),
+    # Updated before the ParishSoft update was switched off (#3713).
+    ("census", Placement(Stage.UPDATED, A), True, Stage.TO_ENTER_BY_HAND),
     ("census", Placement(Stage.ENTERED_BY_HAND, ADD), True, Stage.TO_ENTER_BY_HAND),
     ("ministry", Placement(Stage.ENTERED_BY_HAND, A), False, Stage.TO_ENTER_BY_HAND),
     ("ministry", Placement(Stage.CONFIRMED), False, Stage.TO_REVIEW),
@@ -794,6 +856,7 @@ def test_census_refresh_check_moves_a_final_change(state, expected):
             handling="manual",
             entity_kind="member",
             admin_value_set=False,
+            updates_on=True,
             check=check,
         )
         == expected
@@ -809,6 +872,7 @@ def test_census_refuses_an_unknown_check():
             handling="manual",
             entity_kind="member",
             admin_value_set=False,
+            updates_on=True,
             check="ignored_now_matches",
         )
 

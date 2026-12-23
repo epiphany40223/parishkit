@@ -15,6 +15,10 @@ hand from [Census changes](page:census_changes), and so are Ministry roster
 changes. An update never removes a value, never changes a Family's code or
 link, and never sends mail.
 
+While updating is switched off for your site, this page sends nothing. The
+names, birth dates, language, email and phones are then
+[entered by hand](help:census-changes#enter) too.
+
 The page shows the newest check, whoever made it, with times in your
 computer's time zone. Values are shown in full, as on Census changes, and
 opening this page is recorded.
@@ -65,8 +69,8 @@ and there is no update button.
 Its unfinished rows say **Not finished**. Choose **Run again**, in the update
 button's place, then **Apply**. It never sends a change twice.
 
-> **Ask IT:** If this page says updating is switched off, ask your IT person
-> to switch it on.
+> **Ask IT:** If this page says updating is switched off and you want to use it,
+> ask your IT person to switch it on.
 
 ## Related {#related}
 

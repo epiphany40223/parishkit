@@ -24,13 +24,12 @@ from parishkit.stewardship.reports.census_changes import (
     export_rows,
     family_answer,
     select,
-    shape,
     status,
 )
 from parishkit.stewardship.reports.census_worklist import notice_name, worklist_rows
 from parishkit.stewardship.responses.refresh_checks import CheckState
 
-from .census_factory import SUBMITTED, address, row
+from .census_factory import SUBMITTED, address, row, shape
 
 # Two email addresses as they are stored, and as Staff must type them.
 STORED = "a@example.org, b@example.org"
@@ -582,6 +581,31 @@ def test_shape_names_who_and_hides_unread_family_values():
     assert new["who"] == "New Member: Ari Sample" and new["kind"] == "new_member"
     edited = shape(row(admin_value_set=True, admin_value="555-0123"))
     assert edited["edited"] == "555-0123" and edited["route_label"] == "Automatic"
+
+
+def test_with_the_update_off_every_change_is_entered_by_hand():
+    """A Member's contact change then reads By hand and, once accepted, waits To
+    enter by hand (#3713). Undecided it stays To review, in the stage and in the
+    status its filter and label use, as with the update on."""
+    waiting = shape(row(), updates_on=False)
+    assert (waiting["stage"], waiting["route_label"]) == ("to_review", "By hand")
+    assert (waiting["status"], waiting["status_label"]) == ("to_review", "To review")
+    for updates_on in (False, True):
+        shown = [shape(row(), updates_on=updates_on)]
+        for status_key, kept in (("to_review", 1), ("to_do", 0)):
+            query = CensusQuery(stage="", status=status_key)
+            assert len(select(shown, query, administrator=False)["rows"]) == kept
+    accepted = shape(row(decision="approved"), updates_on=False)
+    assert (accepted["stage"], accepted["route_label"], accepted["status"]) == (
+        "to_enter_by_hand",
+        "By hand",
+        "to_do",
+    )
+    assert shape(row(decision="approved"))["stage"] == "ready_to_update"
+    # How it reaches ParishSoft follows, as the list is filtered by it.
+    for route, kept in (("by_hand", 1), ("automatic", 0)):
+        query = CensusQuery(stage="all", route=route)
+        assert len(select([accepted], query, administrator=False)["rows"]) == kept
 
 
 def rows():

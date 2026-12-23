@@ -60,7 +60,7 @@ A **Conflict** means ParishSoft changed after the Family answered. Compare
 **ParishSoft now** with the Family's answer, then decide. To keep what
 ParishSoft has, choose **Ignore**.
 
-If you accept or edit a
+While updating is on, if you accept or edit a
 [change sent automatically](help:census-changes#automatic), the update writes
 it only while ParishSoft still holds the value you saw.
 
@@ -162,15 +162,27 @@ shows a Member you put back, and no longer shows a New Member you removed.
 
 ## Changes sent automatically {#automatic}
 
-Some accepted changes wait at **Ready to update** instead. These are Members'
-names, birth dates, language, email and phones. Prefixes, suffixes, death
-dates, Family addresses and answers that remove a value are still entered by
-hand.
+The portal can send some accepted changes to ParishSoft: Members' names, birth
+dates, language, email and phones. Prefixes, suffixes, death dates, Family
+addresses and answers that remove a value are always entered by hand.
 
-To list only these, set **How it reaches ParishSoft** to Automatic only, and
-choose **Apply filters**.
+Your IT person switches this updating on or off for the whole site. The stage
+of an accepted change tells you what to do:
 
-Don't type them into ParishSoft. Administrators send them.
+- **Ready to update**: updating is on. Don't type the change into ParishSoft.
+  An Administrator sends it.
+- **To enter by hand**: updating is off, or this change is always entered by
+  hand. [Type it in and mark it](help:census-changes#enter).
+
+> **Ask IT:** If a change stays at Ready to update or Updating while updating
+> is off, an earlier update did not finish it. Ask your IT person.
+
+While updating is on, you can list only the changes it sends. Set **How it
+reaches ParishSoft** to Automatic only, and choose **Apply filters**. While it
+is off, that choice lists nothing.
+
+If updating is switched on later, a change you marked stays marked and isn't
+sent. The others move to Ready to update.
 
 ## Send them to ParishSoft {#update roles=administrator}
 
@@ -181,8 +193,11 @@ Don't type them into ParishSoft. Administrators send them.
 3. Review [what the check found](help:update-parishsoft#check). Within an
    hour, choose the update button and confirm. Only then is anything sent.
 
-> **Ask IT:** If **Update ParishSoft** is greyed out, ask your IT person to
-> switch updating on.
+If **Update ParishSoft** is greyed out, updating is switched off. Staff then
+enter these changes [by hand](help:census-changes#enter).
+
+> **Ask IT:** To send them from here instead, ask your IT person to switch
+> updating on.
 
 ## Undo a mark {#undo}
 
@@ -263,9 +278,9 @@ campaign has a Testing rehearsal, the list shows that rehearsal's changes,
 and a notice above the table says so. Decide them as you would live ones, to
 practise.
 
-**Update ParishSoft** checks ParishSoft and shows what it would update, but
-nothing is written there. Going live deletes the Testing changes and every
-decision made on them.
+While updating is on, **Update ParishSoft** checks ParishSoft and shows what
+it would update. Nothing is written there in Testing. Going live deletes the
+Testing changes and every decision made on them.
 
 You can export them: the file's name and the file say Testing.
 

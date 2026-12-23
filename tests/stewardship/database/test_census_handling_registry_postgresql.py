@@ -82,10 +82,11 @@ def corrected_events():
     ]
 
 
-def test_new_proposals_follow_the_corrected_registry(response_service):
+def test_new_proposals_follow_the_corrected_registry(response_service, settings):
     """A Family address is By hand and a renamed Member stays Automatic; an
     answer that blanks a recorded value is By hand and shows in Staff's
     default worklist as To do."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness = response_service
     start(harness)
     harness = activate_response_service(harness)

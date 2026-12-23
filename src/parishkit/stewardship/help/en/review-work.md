@@ -30,8 +30,8 @@ campaign leaves out.
 
 1. Decide each item: accept it, or ignore it. Some can also be edited.
 2. Act on what you accepted. Type it into ParishSoft, or follow it up. Don't
-   type [changes sent automatically](help:census-changes#automatic): an
-   Administrator sends those.
+   type a change at Ready to update: an Administrator
+   [sends it](help:census-changes#automatic).
 3. Mark it. Choose **Entered by hand** on [Pledges](page:pledges_to_enter),
    Census changes or Ministry requests. Choose **Handled** on
    [Additional information](page:information_queue) or Limitations.

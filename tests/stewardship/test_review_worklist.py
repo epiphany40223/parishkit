@@ -917,6 +917,13 @@ def test_a_terminal_undo_says_where_the_item_goes():
     assert "Nothing is written" not in worklist.undo_body(
         "census", confirmed, by_hand=True
     )
+    # An update undone once the site's update is off (#3713): a person enters the
+    # change next, and the dialog promises no later update.
+    body = worklist.undo_body(
+        "census", Placement(Stage.UPDATED, Decision.ACCEPTED), by_hand=True
+    )
+    assert "goes back to To enter by hand, with its decision kept" in body
+    assert "Nothing is written to ParishSoft" in body and "later update" not in body
     assert (
         "Undoing an update writes nothing to ParishSoft."
         in (worklist.BODIES[Action.BACK_TO_REVIEW])

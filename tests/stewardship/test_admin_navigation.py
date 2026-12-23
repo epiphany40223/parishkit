@@ -1317,7 +1317,7 @@ def test_a_greyed_ministry_requests_is_named_as_the_menu_names_it(role, name):
 
 
 def test_open_counts_read_once_per_request_and_only_for_offered_entries(
-    monkeypatch,
+    monkeypatch, settings
 ):
     """One statement for every count, none without a counted link (#585).
 
@@ -1329,6 +1329,7 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
     from parishkit.stewardship.accounts import admin_context
     from parishkit.stewardship.reports.ministry_followup import FollowupQuery
 
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     statements = []
     # The Ministries the follow-up selection reports it read (#389 L3).
     selected = [9]
@@ -1482,6 +1483,15 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
                 "search": "",
                 "show": "any",
             }
+    # With the site's ParishSoft update off, a person enters the approved change
+    # (#3713), so the menu's own numbers stay and Staff's card counts it.
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = False
+    request = SimpleNamespace()
+    items = _menu("staff", census, "production")
+    counts = admin_context._open_counts(request, _principal("staff"), items, census)
+    assert counts["census_changes"] == 7
+    placed = request._stewardship_open_stages["census_changes"]
+    assert placed["to_enter_by_hand"] == 8 and "ready_to_update" not in placed
     # A count over a Ministry outside the leader's own scope is drift the
     # follow-up page refuses, so the menu shows no number either.
     selected[:] = [9, 77]

@@ -245,10 +245,11 @@ def test_back_to_review_reopens_an_ignored_change_with_an_optional_note(
     assert state(rows["prefix"])[0] == "unreviewed"
 
 
-def test_bulk_decisions_are_all_or_none(response_service):
+def test_bulk_decisions_are_all_or_none(response_service, settings):
     """Bulk Accept covers Automatic and By hand changes; a bulk Entered by
     hand that includes an Automatic change, a stale change and a Ministry
     leader each refuse the whole request."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, admin, staff, rows = prepared(response_service)
     chosen = [rows["first_name"], rows["prefix"], rows["home_address"]]
     with pytest.raises(PermissionError):
@@ -268,6 +269,9 @@ def test_bulk_decisions_are_all_or_none(response_service):
     decide(harness, staff, chosen[:2], "accept", key=key)
     assert ProposalReview.objects.count() == 3
     assert {state(row)[0] for row in chosen[:2]} == {"approved"}
+    with pytest.raises(ValueError):
+        decide(harness, staff, [fresh(row) for row in chosen[:2]], "entered_by_hand")
+    assert ProposalResolution.objects.count() == 0
     decide(harness, staff, [fresh(rows["prefix"])], "entered_by_hand", bulk=True)
     assert state(rows["prefix"])[1] == "resolved_external"
 

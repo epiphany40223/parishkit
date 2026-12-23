@@ -130,8 +130,10 @@ The switch is the deployment setting `parishsoft_publication: true` (or
 worker services. While it is off the web refuses to queue a preflight or to
 confirm a plan, and the worker fails both census publication tasks
 (`census_publication_preflight` and `census_publication`) before it takes the
-source lease or makes any ParishSoft call. In Testing mode publication stops
-after preflight whatever the switch says. The rules the worker follows are in the data spec's
+source lease or makes any ParishSoft call. Staff then
+[enter these changes by hand](../specs/stewardship/reports/spec.md#updating-switched-off).
+In Testing mode publication stops after preflight whatever the switch says.
+The rules the worker follows are in the data spec's
 [Review and publication](../specs/stewardship/data/spec.md#review-and-publication)
 section.
 

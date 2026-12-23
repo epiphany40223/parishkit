@@ -25,10 +25,11 @@ from .test_roster_entries_postgresql import resolved, tick
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def census(row):
-    """The stored proposal's placement."""
+def census(row, *, updates_on=True):
+    """The stored proposal's placement, with the site's ParishSoft update on."""
     row = ProposedChange.objects.get(pk=row.pk)
     return pipeline.census_placement(
+        updates_on=updates_on,
         decision=row.decision,
         execution=row.execution,
         handling=row.handling,
@@ -62,11 +63,15 @@ def test_census_rows_map_through_review_and_resolution(response_service):
         else:
             assert placement == Placement(Stage.TO_REVIEW)
     # The pipeline's By hand rule agrees with the stored handling.
-    assert pipeline.census_by_hand(home.handling, home.entity_kind)
-    assert not pipeline.census_by_hand(name.handling, name.entity_kind)
+    assert pipeline.census_by_hand(home.handling, home.entity_kind, updates_on=True)
+    assert not pipeline.census_by_hand(name.handling, name.entity_kind, updates_on=True)
 
     review(harness, admin, name, "approved")
     assert census(name) == Placement(Stage.READY_TO_UPDATE, Decision.ACCEPTED)
+    # With the update off, the same stored row is for a person to enter (#3713).
+    assert census(name, updates_on=False) == Placement(
+        Stage.TO_ENTER_BY_HAND, Decision.ACCEPTED
+    )
 
     resolve(harness, staff, home, "ignored", note="Duplicate")
     assert census(home) == Placement(Stage.IGNORED, Decision.IGNORED)

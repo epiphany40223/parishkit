@@ -534,7 +534,9 @@ def accepted_over_a_conflict(harness):
     return row, promoted
 
 
-def test_an_accepted_approval_survives_parishsoft_catching_up(live_response_service):
+def test_an_accepted_approval_survives_parishsoft_catching_up(
+    live_response_service, settings
+):
     """Strict phase order (#1890): a change accepted over a Conflict whose
     ParishSoft value then reaches the Family's answer stays open (pending)
     with nothing to write and keeps its approval, so it keeps its stage
@@ -544,6 +546,7 @@ def test_an_accepted_approval_survives_parishsoft_catching_up(live_response_serv
 
     from .test_refresh_checks_postgresql import census_row
 
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     row, promoted = accepted_over_a_conflict(live_response_service)
     promoted("Requested name")
     row = fresh(row)

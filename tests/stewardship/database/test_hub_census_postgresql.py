@@ -82,8 +82,9 @@ def hub(harness, family_id):
     return census, len(queries)
 
 
-def test_fields_and_stages_follow_the_change_rows_in_force(response_service):
+def test_fields_and_stages_follow_the_change_rows_in_force(response_service, settings):
     """The response's rows, staged as the worklist stages them, as they move."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, admin, staff, home, name = prepared(response_service)
     family_id = home.submission.family_id
     census, statements = hub(harness, family_id)
@@ -112,6 +113,11 @@ def test_fields_and_stages_follow_the_change_rows_in_force(response_service):
     renamed = next(item for item in census.members if item.changed)
     assert renamed.changed[0].stage_label == "Ready to update"
     assert renamed.changed[0].placement.decision.label == "Accepted"
+    # With the site's ParishSoft update off, staff enter the rename (#3713).
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = False
+    census, _ = hub(harness, family_id)
+    renamed = next(item for item in census.members if item.changed)
+    assert renamed.changed[0].stage_label == "To enter by hand"
     # Another Family, with no response and no ParishSoft Member, has no
     # subjects; the response and its current Members are looked for.
     other = FamilyCampaign.objects.exclude(pk=family_id).values_list("pk", flat=True)

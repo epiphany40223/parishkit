@@ -26,7 +26,6 @@ from parishkit.stewardship.reports.census_changes import (
     link_additions,
     placement,
     select,
-    shape,
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import (
@@ -48,7 +47,7 @@ from parishkit.stewardship.web.review_worklist import (
 )
 from parishkit.stewardship.web.tables import paginate
 
-from .census_factory import SUBMITTED, address, row
+from .census_factory import SUBMITTED, address, row, shape
 
 
 @pytest.fixture(autouse=True)
@@ -143,7 +142,7 @@ def icons(worklist, index=0):
 )
 def test_each_row_takes_its_pipeline_stage(values, stage, decision, held):
     """The stage comes from ``pipeline.census_placement``, never stored."""
-    found = placement(row(reopened=False) | values)
+    found = placement(row(reopened=False) | values, updates_on=True)
     assert (found.stage, found.decision, found.held_decision) == (stage, decision, held)
 
 
@@ -250,6 +249,26 @@ def test_staff_review_by_hand_and_automatic_rows():
     # Update ParishSoft is the Administrator's alone.
     assert "Update ParishSoft" not in html
     assert "Update ParishSoft" in page(rows, roles=ADMINISTRATOR)[1]
+
+
+def test_with_the_update_off_staff_mark_a_contact_change_themselves():
+    """An accepted name, birth date, language, email or phone waits To enter by
+    hand and offers its mark (#3713). With the update on, the row waits at Ready
+    to update, with no mark: an Administrator sends it. One marked while it was
+    off and found wrong is marked again either way."""
+    accepted = row(reopened=False, decision="approved")
+    marked = accepted | {"execution": "resolved_external"}
+    wrong = CheckState("entered_incorrectly", {"available": True, "value": "555-0111"})
+    for updates_on, stage, mark in (
+        (False, "To enter by hand", True),
+        (True, "Ready to update", False),
+    ):
+        worklist, html = page([shape(accepted, updates_on=updates_on)])
+        assert f'<span class="status-word">{stage}</span>' in html
+        assert (("entered_by_hand", False) in icons(worklist)) is mark
+        found = shape(marked | {"check": wrong}, updates_on=updates_on)
+        assert found["stage"] == "entered_incorrectly"
+        assert ("entered_by_hand", False) in icons(page([found])[0])
 
 
 def test_a_conflict_with_an_unknown_parishsoft_value_waits():

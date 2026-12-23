@@ -104,13 +104,14 @@ def stage_note(harness, proposal):
 
 
 def test_a_census_change_parishsoft_already_holds_waits_for_its_steps(
-    response_service,
+    response_service, settings
 ):
     """Rule 1 before the step (#1890): a To review change ParishSoft already
     holds stays To review, then Ready to update or To enter by hand once
     accepted, each saying ParishSoft already holds the value; a refresh
     resolves nothing and checks nothing. Marked Entered by hand, the next
     refresh confirms it."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = prepared(response_service)
     refresh(harness, member={"firstName": "Requested", "salutation": "Dr."})
     for field in ("first_name", "prefix"):

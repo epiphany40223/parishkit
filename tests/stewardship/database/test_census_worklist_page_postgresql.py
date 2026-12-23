@@ -45,11 +45,12 @@ def decide(proposal, action, **fields):
     } | fields
 
 
-def test_staff_see_and_take_every_review_decision(response_service, google):
+def test_staff_see_and_take_every_review_decision(response_service, google, settings):
     """Staff's page lists every change To review, By hand ones too, with
     Accept on each and Entered by hand available on none (it follows an
     Accept, #1890; drawn unavailable on the By hand ones, #2131); Accept
     answers with the page, its notice and the row Ready to update."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, _, _, rows = prepared(response_service)
     browser = staff_browser(google)
     response, body = search(browser, ROUTE, {})

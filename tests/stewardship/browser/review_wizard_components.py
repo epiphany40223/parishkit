@@ -43,7 +43,6 @@ from parishkit.stewardship.reports.hub_actions import (
     items_of,
 )
 from parishkit.stewardship.reports.hub_census import FieldRow
-from parishkit.stewardship.reports.hub_census import shape as hub_shape
 from parishkit.stewardship.reports.information import InformationQuery
 from parishkit.stewardship.reports.information_worklist import (
     WorklistQuery as InformationWorklist,
@@ -59,7 +58,15 @@ from parishkit.stewardship.reports.review_sections import Part, Section
 from parishkit.stewardship.reports.review_streams import EVERY, STREAMS
 from parishkit.stewardship.reports.review_wizard import SORTS, WAITING
 
-from ..hub_samples import ANSWERS, HOME_ID, NAMES, census_worklist, hub_rows, pledge_tab
+from ..hub_samples import (
+    ANSWERS,
+    HOME_ID,
+    NAMES,
+    census_worklist,
+    hub_rows,
+    hub_shape,
+    pledge_tab,
+)
 from .review_work_components import CAMPAIGN, COUNTS, GREYED_REASON, chrome
 from .timeline_components import HOME_CHANGE, NEW_MEMBER_CHANGE
 

@@ -36,6 +36,7 @@ from parishkit.stewardship.pipeline import (
     Placement,
     Stage,
     census_addition_placement,
+    census_by_hand,
     census_placement,
 )
 from parishkit.stewardship.responses.census import (
@@ -44,6 +45,7 @@ from parishkit.stewardship.responses.census import (
     country_name,
 )
 from parishkit.stewardship.responses.census_additions import ADDED_PREFIX
+from parishkit.stewardship.responses.census_resolution import updates_on
 from parishkit.stewardship.responses.census_review import (
     ADDRESS_FIELDS,
     FIELDS,
@@ -580,7 +582,7 @@ OPEN_CHANGE_STAGES = frozenset(
 OPEN_STAGES = frozenset({Stage.TO_REVIEW, Stage.CONFLICT})
 
 
-def group_stages(groups):
+def group_stages(groups, *, updates_on):
     """``OPEN_GROUPS``' decoded groups counted by stage value (#2101).
 
     ``groups`` are ``[handling, entity_kind, decision, execution, count]``
@@ -589,7 +591,8 @@ def group_stages(groups):
     menu and Home count the groups at To review or Conflict
     (``OPEN_STAGES``), for every role that may read the page
     (Administrator decision, 2026-10-18); My review work's cards show each
-    stage before a change's step. Ready to update is not in the menu's
+    stage before a change's step. ``updates_on`` is whether the ParishSoft
+    update is on (#3713). Ready to update is not in the menu's
     count: Update ParishSoft and the manual-entry report own it. An edited
     value never changes a stage, so the groups need not carry it. The
     groups hold no refresh check, so a final change is counted at its
@@ -605,6 +608,7 @@ def group_stages(groups):
             handling=handling,
             entity_kind=entity_kind,
             admin_value_set=False,
+            updates_on=updates_on,
         )
         counts[placement.stage.value] += count
     return dict(counts)
@@ -891,8 +895,9 @@ def census_rows(campaign_id, *, family=None, scope=None):
         row["withdrawn_entered"] = row["id"] in withdrawn
     # Each response's changes by the Member's place in the Family, then field.
     # ROWS gives a Family's responses oldest first.
+    updates = updates_on()
     return sorted(
-        map(shape, rows),
+        (shape(row, updates_on=updates) for row in rows),
         key=lambda row: (row["family_duid"], row["submitted_at"], row["place"]),
     )
 
@@ -997,7 +1002,9 @@ def shape_addition(raw):
             "resolution_by": raw["step_by"] if raw["step"] else raw["added_by"],
             "reopened": False,
             "added": True,
-        }
+        },
+        # No update run carries an addition, whatever the setting.
+        updates_on=False,
     )
     placement = census_addition_placement(state)
     return shown | {
@@ -1015,16 +1022,17 @@ def shape_addition(raw):
     }
 
 
-def automatic(row):
-    """Whether publication may carry this change to ParishSoft.
+def automatic(row, *, updates_on):
+    """Whether the update run, not a person, carries this change to ParishSoft.
 
-    Only fields the handling registry marks API-writable, and never a Family
-    address: no read says which address block ParishSoft's primary address
-    is, so publication could not confirm the write (review pipeline spec,
-    "Family addresses"). Those are worked by hand. The resolution service
-    applies the same rule (``census_resolution.by_hand``).
+    The resolution service applies the same rule (``pipeline.census_by_hand``):
+    never while the ParishSoft update is off (``updates_on`` False, #3713), nor
+    for a field the API cannot write, nor for a Family address (review pipeline
+    spec, "Family addresses").
     """
-    return row["handling"] == "api" and row["entity_kind"] != "family"
+    return not census_by_hand(
+        row["handling"], row["entity_kind"], updates_on=updates_on
+    )
 
 
 def status(row):
@@ -1033,7 +1041,9 @@ def status(row):
     A terminal execution decides first, since it is the outcome; then an
     ignored decision; then the execution. A pending automatic change no
     Administrator has decided yet is To review; other pending rows, and a
-    failed publication, are To do.
+    failed publication, are To do. "Automatic" is here what the API could
+    write, so an undecided change stays To review while the ParishSoft update
+    is off (#3713).
     """
     execution, decision = row["execution"], row["decision"]
     if execution in TERMINAL:
@@ -1044,7 +1054,8 @@ def status(row):
         return "being_published"
     if execution == "conflict":
         return "conflict"
-    if execution == "pending" and decision == "unreviewed" and automatic(row):
+    writable = automatic(row, updates_on=True)
+    if execution == "pending" and decision == "unreviewed" and writable:
         return "to_review"
     return "to_do"
 
@@ -1152,14 +1163,14 @@ def editor(row):
     }
 
 
-def placement(row):
+def placement(row, *, updates_on):
     """The row's pipeline stage, from its stored decision and execution.
 
     ``pipeline.census_placement`` derives it, as every stream's mapping
-    does. A change a Family's same answer reopened over an accepted
-    ParishSoft value comes back as a Conflict that keeps the earlier
-    Accepted visible, not in force (the resubmission rule's census case,
-    #1683).
+    does, with whether the ParishSoft update is on (``updates_on``). A change
+    a Family's same answer reopened over an accepted ParishSoft value comes
+    back as a Conflict that keeps the earlier Accepted visible, not in force
+    (the resubmission rule's census case, #1683).
     """
     check = row.get("check")
     found = census_placement(
@@ -1168,6 +1179,7 @@ def placement(row):
         handling=row["handling"],
         entity_kind=row["entity_kind"],
         admin_value_set=row["admin_value_set"],
+        updates_on=updates_on,
         check=check.outcome if check else None,
     )
     if row.get("reopened") and found.stage is Stage.CONFLICT and not found.decision:
@@ -1328,8 +1340,12 @@ def _standing(row):
     return {"current_available": False, "current_value": None}
 
 
-def shape(row):
-    """Word one proposal row for the page and the downloads."""
+def shape(row, *, updates_on):
+    """Word one proposal row for the page and the downloads.
+
+    ``updates_on`` is whether the ParishSoft update is on, which decides who
+    carries the row into ParishSoft and so where it waits (#3713).
+    """
     # A change that takes an entered report back, rather than an answer.
     report = (row["entity_kind"], row["field"]) in NO_REPORT and row.get("taken_change")
     if report:
@@ -1342,7 +1358,7 @@ def shape(row):
     shown = row | {
         "place": place,
         "status": status(row),
-        "automatic": automatic(row),
+        "automatic": automatic(row, updates_on=updates_on),
         "kind": kind(row),
         "label": change_label(row["entity_kind"], row["field"], row["submitted_value"]),
         "family_answer": family_answer(row),
@@ -1392,7 +1408,7 @@ def shape(row):
     else:
         shown["who"] = row["member_name"] or "Unavailable name"
     shown["status_label"] = STATUSES[shown["status"]]
-    shown["placement"] = placement(row)
+    shown["placement"] = placement(row, updates_on=updates_on)
     shown["stage"] = shown["placement"].stage.value
     shown["stage_label"] = shown["placement"].stage.label
     # What the refresh checks found for a final change (#1689): ParishSoft's

@@ -50,7 +50,7 @@ from parishkit.stewardship.source.models import (
     SourceSnapshot,
 )
 
-from .census_decisions import mark_automatic
+from .census_decisions import fresh, mark
 from .earlier_guards import put_back_delete_guards
 from .source_builders import running_source_task
 from .task_logins import task_login
@@ -293,11 +293,13 @@ def test_confirmation_refusals(ready):
 
 
 def test_a_change_entered_by_hand_is_neither_planned_nor_confirmed(ready):
-    """An Automatic change that Staff marked (#3713) enters no plan, and one
-    marked after the check stops that plan's confirmation."""
+    """An Automatic change that Staff marked while the update was off (#3713)
+    enters no plan, and one marked after the check stops that plan's
+    confirmation."""
     harness, admin, staff, _, first, session = ready
     record = plan(admin, [first], [writing(first)])
-    marked = mark_automatic(staff, first)
+    mark(harness, staff, [first])
+    marked = fresh(first)
     with pytest.raises(DatabaseError, match="changed since preflight"):
         confirm(harness, admin, record, session)
     for item in (Outcome.WRITE, Outcome.ALREADY_IN_PARISHSOFT):

@@ -22,7 +22,6 @@ from parishkit.stewardship.reports.census_changes import (
     CensusQuery,
     link_additions,
     select,
-    shape,
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import add_fields, worklist_page
@@ -30,6 +29,8 @@ from parishkit.stewardship.responses.comparison import phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import page_fields
 from parishkit.stewardship.web.tables import paginate
+
+from ..census_factory import shape
 
 # The page's own path: what every heading, navigator, filter and dialog posts.
 PATH = reverse("admin:census_changes")

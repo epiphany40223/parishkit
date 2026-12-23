@@ -3485,7 +3485,7 @@ ordinary export history.
 
 **Access:** Admin and Staff; never Ministry leaders. Staff and
 Administrators review every census change and record what was entered by
-hand; only an Administrator starts an update run
+hand; only an Administrator starts an update run (while updating is on)
 ([role-specific actions](../review-pipeline/spec.md#role-specific-actions)).
 
 The page is **Census changes** under Review work
@@ -3536,9 +3536,10 @@ badge), with its Family DUID on the line under it, then:
   it out so it stays narrow, and the filter of that name still narrows
   the rows; Administrator, 2026-10-19): *Automatic* for a field the
   [handling registry](../data/spec.md#proposed-changes) marks API-writable,
-  *By hand* for every other row. A Family address, a death date, a gender,
-  and any answer that removes a recorded value are *By hand*, because
-  ParishSoft's API cannot carry them (see the
+  *By hand* for every other row, and for every row while
+  [updating is switched off](#updating-switched-off). A Family address, a
+  death date, a gender, and any answer that removes a recorded value are
+  *By hand*, because ParishSoft's API cannot carry them (see the
   [handling registry](../data/spec.md#proposed-changes) and the
   [data workflow](../data/spec.md#review-and-publication)). A deceased Member
   has two rows, *Deceased* and *Death date*: Staff enter them in ParishSoft
@@ -3735,7 +3736,8 @@ or the bulk bar, each decision with an optional note, acting
 
 - **Accept** (a check mark): decision *approved*. An Automatic change
   becomes *Ready to update*, waiting for an Administrator's update run
-  ([Update ParishSoft](#update-parishsoft)); a By hand change
+  ([Update ParishSoft](#update-parishsoft)); a By hand change, or any
+  change while [updating is switched off](#updating-switched-off),
   becomes *To enter by hand*. On a *Conflict*, Accept is decided against
   ParishSoft's current value: it is today's "use the Family's value anyway"
   ([#528](https://github.com/epiphany40223/parishkit/issues/528), ADM-09.03).
@@ -4053,10 +4055,31 @@ setting is off:
 - Census changes shows **Update ParishSoft** unavailable, with its reason
   in a reserved line beside it ([prerequisite
   gates](../ui-conventions/spec.md#prerequisite-gates)): "Updating
-  ParishSoft is switched off, so Ready to update changes wait here."
+  ParishSoft is switched off, so accepted changes are entered by hand."
 - The page itself, opened by its address, says the same in its page help and
   offers no button. Nothing is queued, read or written, and every post to
   it is refused (`publication_off`).
+- Staff enter the API-writable changes too
+  ([#3713](https://github.com/epiphany40223/parishkit/issues/3713)). Accepted,
+  they are *To enter by hand*, take Entered by hand one by one or in bulk, and
+  a refresh checks them, exactly as every By hand change. The stage is worked
+  out from the setting whenever a change is read and nothing is stored, so the
+  counts, Stage choices, Family page, wizard and downloads all follow it. The
+  Status filter does not: an undecided one is still *To review*. An undone
+  *Updated in ParishSoft* change returns to *To enter by hand*.
+
+Turning the setting on moves the changes nobody marked to *Ready to update*.
+A marked one stays marked and is never planned, and a mark made after an
+update was confirmed stops that update's write for its Member. While the
+setting is on, an API-writable change takes no first mark; one marked earlier
+that is now *Entered incorrectly* may be marked again. The service checks
+this, because the database cannot know the setting.
+
+Known limit: a change an earlier run left *failed* or *queued* cannot be
+marked, so if updating is switched off it waits at *Ready to update* or
+*Updating*. Staff can still finish it by typing its value into ParishSoft: the
+next refresh that reads it there moves a *failed* one to *To enter by hand*,
+where it takes the mark, and a *queued* one to *Confirmed*.
 
 Turning the update on is the Administrator's decision, made outside the
 page, and it needs two things first, in this order, as the
