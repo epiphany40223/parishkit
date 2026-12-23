@@ -5,14 +5,23 @@ name: Stewardship install
 # whole install in CI", #3688). tools/ci/stewardship_install_e2e.py has the
 # cases; the steps here make the runner a server like a new one.
 #
-# The installer is built from the branch but stamped with the newest published
-# release, so it verifies and installs a really signed one. A change that
-# needs both the installer and the image is therefore red until it is
-# released, which is one reason why this is no required check. It is separate
-# from ci.yml so that no other job, and no release, waits for it.
+# On a pull request the installer is built from the branch but stamped with
+# the newest published release, so it verifies and installs a really signed
+# one. A change that needs both the installer and the image is therefore red
+# until it is released, which is one reason why this is no required check. It
+# is separate from ci.yml so that no other job, and no release, waits for it.
 #
-# By hand, on any branch once this file is on main:
+# After each release it is the very file that the release published (#3689).
+# release.yml publishes with GitHub's own token, for which GitHub starts no
+# `release` workflow; the end of its run does start this one, from main's copy
+# of this file. Nobody is told of a red run: whoever watches the release looks.
+#
+# By hand, once this file is on main, with a branch's installer or a release's:
 #   gh workflow run stewardship-install.yml --ref BRANCH
+#   gh workflow run stewardship-install.yml -f tag=stewardship-vX.Y.Z
+
+# Names a release's run by its tag; empty leaves GitHub's own name.
+run-name: ${{ inputs.tag || github.event.workflow_run.head_branch }}
 
 on:
   pull_request:
@@ -29,10 +38,17 @@ on:
       - "src/parishkit/stewardship/host/docker_key.py"
       - "src/parishkit/stewardship/host/install*.py"
       - "src/parishkit/stewardship/host/tools.py"
+  workflow_run:
+    workflows: [Release]  # release.yml, Stewardship's alone
+    types: [completed]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: A release whose published installer to test (stewardship-vX.Y.Z); empty for the branch's own
 
 permissions:
   contents: read
+  attestations: read
 
 # A newer push supersedes a pull request's run; a manual run is never
 # cancelled by another.
@@ -42,7 +58,13 @@ concurrency:
 
 jobs:
   install:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    # A Release run that succeeded has published its release. One that a push
+    # did not start is none: a fork's pull request can name its workflow so.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+      || (github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,13 +74,52 @@ jobs:
     # The test ends itself after 45 minutes at most, and then says what it saw.
     timeout-minutes: 60
     steps:
+      # The lines from V= on are the guide's (docs/guides/stewardship-install.md),
+      # and its check of who made the file. An empty name fails here, so a run
+      # for a release never tests a branch's installer instead.
+      - name: Fetch the installer that the release published
+        id: published
+        if: ${{ github.event_name == 'workflow_run' || inputs.tag }}
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Perhaps typed by hand, so not yet checked.
+          RELEASE: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: |
+          if ! [[ "${RELEASE}" =~ ^stewardship-v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+            echo "::error::The tag must have the form stewardship-vX.Y.Z."; exit 1
+          fi
+          if ! assets="$(gh release view "${RELEASE}" --repo "${GITHUB_REPOSITORY}" \
+              --json isPrerelease,assets \
+              --jq 'if .isPrerelease then "withheld" else .assets[].name end')"; then
+            echo "::error::GitHub shows no published release ${RELEASE}, or did not answer (see above)."; exit 1
+          fi
+          if test "${assets}" = withheld; then
+            echo "::error::${RELEASE} is a prerelease, which nobody is to install."; exit 1
+          fi
+          if ! grep -qxF "parishkit-stewardship-install-${RELEASE#stewardship-v}.pyz" <<<"${assets}"; then
+            echo "::error::${RELEASE} has no installer to test: it is from before releases published one."; exit 1
+          fi
+          V="${RELEASE#stewardship-v}"
+          U="https://github.com/epiphany40223/parishkit/releases/download/stewardship-v$V"
+          curl -fsSL --proto-redir =https --remote-name-all "$U/parishkit-stewardship-install-$V.pyz" "$U/SHA256SUMS"
+          sha256sum --check --ignore-missing SHA256SUMS
+          gh attestation verify "parishkit-stewardship-install-$V.pyz" --repo epiphany40223/parishkit --signer-workflow epiphany40223/parishkit/.github/workflows/release.yml --source-ref "refs/tags/stewardship-v$V"
+          mv "parishkit-stewardship-install-$V.pyz" install.pyz
+          echo "tag=${RELEASE}" >> "${GITHUB_OUTPUT}"
+
+      # A release's own cases, since they wait for lines that its installer
+      # says; else the branch's.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.published.outputs.tag && format('refs/tags/{0}', steps.published.outputs.tag) }}
           persist-credentials: false
 
       - name: Build the installer for the newest release
         id: build
+        if: ${{ steps.published.outcome == 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: src
@@ -113,7 +174,7 @@ jobs:
       # The file says that this server may be changed for good, by this run.
       - name: Install the site
         env:
-          TAG: ${{ steps.build.outputs.tag }}
+          TAG: ${{ steps.published.outputs.tag || steps.build.outputs.tag }}
         run: |
           echo "${GITHUB_RUN_ID}" | sudo tee /etc/parishkit-installer-test
           sudo --preserve-env=GITHUB_RUN_ID,RUNNER_ENVIRONMENT \

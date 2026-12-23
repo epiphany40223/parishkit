@@ -523,10 +523,21 @@ for every change.
     server has, such as the runner's own Docker. The script refuses to run
     anywhere but on a runner of GitHub's, as root, with a file there that
     names this run. It cleans up nothing.
-  - **The installer** is the branch's, stamped with the newest published
-    release, so it verifies and installs a really signed release, and has no
-    option for a test. A change that needs both the installer and the image
-    is red until its release, so the job is no required check.
+  - **The installer** on a pull request is the branch's, stamped with the
+    newest published release, so it verifies and installs a really signed
+    release, and has no option for a test. A change that needs both the
+    installer and the image is red until its release, so the job is no
+    required check.
+  - **After each release** *(Proposed,
+    [#3689](https://github.com/epiphany40223/parishkit/issues/3689))* it is the
+    file that the release published, fetched and checked with the
+    [guide's commands](../../guides/stewardship-install.md), and the cases are
+    the release's own. The end of a successful release run starts it, so it can
+    neither delay nor fail a release. A red run alerts nobody: whoever
+    [makes the release](../../guides/stewardship-operator-scripts.md#making-a-release)
+    looks for this run too.
+    `gh workflow run stewardship-install.yml -f tag=stewardship-vX.Y.Z` tests
+    any release that has an installer.
   - **The certificate** is of an authority made on the spot, which that
     server trusts. The test puts it where Caddy keeps its own while an install
     is stopped, so the Caddyfile stays Production's and nobody is asked for

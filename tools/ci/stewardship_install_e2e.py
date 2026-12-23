@@ -553,7 +553,7 @@ def main(arguments):
             case(tag)
         except Exception as error:
             words = str(error) if isinstance(error, Failed) else repr(error)
-            words += f"\n(A change that needs a newer image than {tag}'s fails here.)"
+            words += f"\n(A branch that needs a newer image than {tag}'s fails here.)"
             say(f"=== FAILED, {title}\n{words}")
             diagnose()
             # Last, so that it is what a reader of the log sees first.

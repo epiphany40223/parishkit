@@ -142,12 +142,16 @@ itself:
 3. When that run has passed, it builds the image, pushes it, smoke-tests what
    it pushed, attests its provenance, and publishes the GitHub Release, whose
    notes name the digest to deploy.
+4. `stewardship-install.yml` then installs a site with the published
+   installer, usually within an hour. **Nobody is told if it fails**, so look:
+   `gh run list --workflow stewardship-install.yml --event workflow_run`. The
+   release stands; fix forward under the next version number.
 
-That takes a few minutes when a run already covers the release, and otherwise
-45 to 75 minutes for the full run, or longer while other CI runs hold the
-runners.
+The first three take a few minutes when a run already covers the release, and
+otherwise 45 to 75 minutes for the full run, or longer while other CI runs
+hold the runners.
 
-If it fails, normally nothing is published and no installation is offered
+If one of those three fails, normally nothing is published and no installation is offered
 anything. The release run's summary says whether that is so and what to do:
 re-run what failed when the cause was not the code, and otherwise leave the
 draft and the tag and fix forward under the next version number. A release that
