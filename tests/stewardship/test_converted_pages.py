@@ -230,6 +230,8 @@ CONVERTED_GROUPS = {
         "go-live-confirm.html",
         "go-live-families.html",
         "production-progress.html",
+        # Finish the campaign, built on the converted base (#527).
+        "finish-campaign.html",
     ),
     # A7: the Users pages; part 1, Users, New and Edit user, and a user's
     # Timeline; part 2, Signed-in sessions, Automation access and its

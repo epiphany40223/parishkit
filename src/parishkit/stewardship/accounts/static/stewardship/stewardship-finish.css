@@ -1,0 +1,69 @@
+/*
+ * Finish the campaign (#527), in the family look on the converted Admin base.
+ *
+ * The page wraps its region in .finish-page, and every rule here is held to
+ * it, so nothing reaches another page. Each group is a family panel of rows:
+ * the state's badge, what the row is, then its links with their counts. The
+ * region is read again in place when its tab is shown again, so every part
+ * whose words can change keeps its room (UI-R-011). Linked from this page's
+ * head block only; tokens only (test_converted_pages.py). Specification:
+ * docs/specs/stewardship/admin-portal/spec.md, "Finish the campaign".
+ */
+
+.finish-page .panel { margin: var(--s4) 0 0; }
+/* The sentence at the top: two lines' room on a wide page, more on a phone. */
+.finish-page .finish-sentence { min-height: 2lh; margin: 0; font-size: var(--text-lg); }
+.finish-page :is(.finish-rows, .finish-links) { margin: 0; list-style: none; }
+.finish-page .finish-links { padding: 0; }
+
+/* The badge's column fits the longest state, so a new state moves nothing. */
+.finish-page .finish-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s2) var(--s4); padding-block: var(--s3); }
+/* The panel's own padding is the room above the first row and below the last. */
+.finish-page .finish-row:first-child { padding-top: 0; }
+.finish-page .finish-row:last-child { padding-bottom: 0; }
+.finish-page .finish-row + .finish-row { border-top: 1px solid var(--border); }
+.finish-page .finish-row h3 { margin: 0; font-size: var(--text-base); }
+.finish-page .finish-line { min-height: 1lh; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.finish-page .finish-line-two { min-height: 2lh; }
+.finish-page .finish-line-three { min-height: 3lh; }
+.finish-page .finish-line-long { min-height: 5lh; }
+
+/* A link and its count at the row's end, the counts one under another. */
+.finish-page .finish-links > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, auto); gap: var(--s3); }
+/* A whole 24 px target on every line of the list (UI-A-004). */
+.finish-page .finish-links a { min-height: 1.5rem; }
+.finish-page .finish-count { text-align: end; font-variant-numeric: tabular-nums; }
+/* Most counts are zero: muted, so the others stand out. */
+.finish-page .finish-none { color: var(--text-muted); }
+
+/* Keep a copy: a long line beside one link. The line runs below both, so its
+   longest words need three lines' room, not six in a narrow column. */
+@media (min-width: 75.01rem) {
+  .finish-page .finish-row-wide .finish-what { display: contents; }
+  .finish-page .finish-row-wide .finish-links { grid-area: 1 / 3; }
+  .finish-page .finish-row-wide .finish-line { grid-area: 2 / 2 / auto / -1; min-height: 3lh; max-width: none; margin: 0; }
+}
+
+/* No room for three columns beside the menu: one part under another. */
+@media (max-width: 75rem) {
+  .finish-page .finish-row { grid-template-columns: minmax(0, 1fr); }
+  .finish-page .finish-line-two { min-height: 1lh; }
+  .finish-page .finish-line-three { min-height: 2lh; }
+  .finish-page .finish-line-long { min-height: 3lh; }
+}
+
+/* A phone: the same words take more lines. */
+@media (max-width: 40rem) {
+  .finish-page .finish-sentence { min-height: 5lh; }
+  .finish-page .finish-line-two { min-height: 2lh; }
+  .finish-page .finish-line-three { min-height: 3lh; }
+  .finish-page .finish-line-long { min-height: 6lh; }
+}
+
+/* The narrowest phones. */
+@media (max-width: 23rem) {
+  .finish-page .finish-sentence { min-height: 7lh; }
+  .finish-page .finish-line { min-height: 2lh; }
+  .finish-page :is(.finish-line-two, .finish-line-three) { min-height: 3lh; }
+  .finish-page .finish-line-long { min-height: 9lh; }
+}

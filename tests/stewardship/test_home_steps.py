@@ -140,13 +140,12 @@ WORK = [
 ]
 
 
-# After the close (#527): the one card with a deadline, before the work lists,
-# and what else is left after them, in order.
-RENEW = "Memberships to renew"
+# After the close (#527): the page that lists all that is left and the one card
+# with a deadline, before the work lists, and what else is left after them.
+FIRST = ["Finish the campaign", "Memberships to renew"]
 AFTER = [
     "Sent mail",
     "Report emails",
-    "This campaign's archive",
 ]
 
 
@@ -261,7 +260,7 @@ def test_to_enter_step_follows_ministry_requests():
     entry (R39 finding 2, which folded Roster changes to enter into it):
     greyed with its reason, and left out when the menu has none."""
     greyed = menu(greyed={"ministry_report"}, counts={"ministry_entry": 3})
-    step = home_steps.next_steps("closed", greyed)[2]
+    step = home_steps.next_steps("closed", greyed)[3]
     assert (step.label, step.url, step.note) == (
         "Ministry requests to enter by hand",
         None,
@@ -275,9 +274,10 @@ def test_to_enter_step_follows_ministry_requests():
 
 
 def test_closed_and_activating_steps():
-    """The closed row offers Memberships to renew first, then the campaign-end
-    work lists with their counts (#1590) and what else is left (#527).
-    Activation lists its progress and mail."""
+    """The closed row offers Finish the campaign and Memberships to renew
+    first, then the campaign-end work lists with their counts (#1590) and what
+    else is left (#527), eight cards in all, which is what fits. Activation
+    lists its progress and mail."""
     entries = menu(
         counts={
             "census_changes": 2,
@@ -287,8 +287,10 @@ def test_closed_and_activating_steps():
         }
     )
     closed = home_steps.next_steps("closed", entries)
-    assert labels(closed) == [RENEW, *WORK, *AFTER]
-    assert [(step.count, step.stage or step.note) for step in closed[1:5]] == [
+    assert labels(closed) == [*FIRST, *WORK, *AFTER]
+    assert (closed[0].url, closed[0].count) == ("/finish_campaign/", None)
+    assert len(closed) == 8
+    assert [(step.count, step.stage or step.note) for step in closed[2:6]] == [
         (2, "To review and Conflict"),
         (0, None),
         (1, "To review"),
@@ -303,11 +305,11 @@ def test_closed_and_activating_steps():
 
 def test_closed_steps_open_the_page_where_each_is_done():
     """What is left after the close (#527): Memberships to renew has no
-    number, Sent mail lists the emails that may not have arrived while there
-    are some, and the archive opens its section of Past campaigns."""
+    number, and Sent mail lists the emails that may not have arrived while
+    there are some."""
     closed = home_steps.next_steps("closed", menu(), mail_unknown=split(2, 0))
-    renew = closed[0]
-    mail, reports, archive = closed[1 + len(WORK) :]
+    renew = closed[1]
+    mail, reports = closed[len(FIRST) + len(WORK) :]
     assert (renew.url, renew.count, renew.note) == (
         "/memberships_to_renew/",
         None,
@@ -316,14 +318,10 @@ def test_closed_steps_open_the_page_where_each_is_done():
     assert mail.url == "/deliveries/?state=needs_review&mode=production"
     assert (mail.count, str(mail.note)) == (2, "may not have arrived")
     assert reports.url == "/report_emails/"
-    assert (archive.url, archive.count) == (
-        "/past_campaigns/#campaign-archive-heading",
-        None,
-    )
     # With nothing to settle the card stays, as it does while active.
     settled = home_steps.next_steps("closed", menu(), mail_unknown=split(0, 0))
     assert labels(settled) == labels(closed)
-    assert (settled[5].url, settled[5].count) == ("/deliveries/", None)
+    assert (settled[6].url, settled[6].count) == ("/deliveries/", None)
 
 
 def test_closed_while_paused_resolves_held_messages_next():
@@ -331,23 +329,19 @@ def test_closed_while_paused_resolves_held_messages_next():
     is no longer offered, and comes right after Memberships to renew, before
     the rest of the closed list (#527)."""
     paused = home_steps.next_steps("closed_paused", menu())
-    assert labels(paused) == [RENEW, "Resolve held messages", *WORK, *AFTER]
-    assert (paused[1].url, paused[1].count) == ("/delivery_control/", None)
+    assert labels(paused) == [*FIRST, "Resolve held messages", *WORK, *AFTER]
+    assert (paused[2].url, paused[2].count) == ("/delivery_control/", None)
 
 
 def test_closed_steps_follow_the_viewers_menu():
     """The closed list's cards grey out with the menu's reason and go when
-    the menu has no such entry, the two section cards included (#527)."""
-    names = {"memberships_to_renew", "past_campaigns", "delivery_control"}
+    the menu has no such entry, Resolve held messages included (#527)."""
+    names = {"memberships_to_renew", "finish_campaign", "delivery_control"}
     greyed = {
         step.label: step
         for step in home_steps.next_steps("closed_paused", menu(greyed=names))
     }
-    for label in (
-        "Resolve held messages",
-        "Memberships to renew",
-        "This campaign's archive",
-    ):
+    for label in ("Resolve held messages", *FIRST):
         assert greyed[label].url is None
         assert greyed[label].reason == navigation.NO_CAMPAIGN
     without = home_steps.next_steps("closed_paused", menu(ALL - names))
@@ -393,7 +387,7 @@ def test_home_returns_nothing_without_a_campaign_chrome_or_administrator():
         "configuration": SimpleNamespace(mode="production"),
         "dashboard": {"campaign": campaign("closed", paused=True)},
     }
-    assert labels(home_steps.home(closed))[:2] == [RENEW, "Resolve held messages"]
+    assert labels(home_steps.home(closed))[:3] == [*FIRST, "Resolve held messages"]
     context["dashboard"] = {"campaign": campaign("draft"), "families": {"recent": 1}}
     assert labels(home_steps.home(context))[0] == "Campaign settings"
     for roles in ({"staff"}, {"staff", "ministry_leader"}, {"ministry_leader"}):

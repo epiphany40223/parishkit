@@ -193,6 +193,7 @@ def names(body):
 
 
 CLOSED_STEPS = [
+    "Finish the campaign",
     "Memberships to renew",
     "Census changes",
     "Ministry requests to enter by hand",
@@ -200,7 +201,6 @@ CLOSED_STEPS = [
     "Ministry requests",
     "Sent mail",
     "Report emails",
-    "This campaign's archive",
 ]
 
 
@@ -237,7 +237,7 @@ def test_closed_campaign_lists_what_is_left(
     assert names(body) == CLOSED_STEPS
     assert 'href="/admin/reports/memberships-to-renew/"' in panel(body)
     assert b"data-home-extend" not in body
-    monkeypatch.setitem(home_steps.STEPS, "closed", ("memberships_to_renew",))
+    monkeypatch.setitem(home_steps.STEPS, "closed", ("finish_campaign",))
     fewer, before = view()
     assert names(fewer) == CLOSED_STEPS[:1]
     assert cost == before

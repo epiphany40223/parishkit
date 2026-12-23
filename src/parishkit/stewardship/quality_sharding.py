@@ -662,6 +662,8 @@ SNAPSHOT_AFFINITY = {
         + (
             f"{_DATABASE}admin_generic_go_live_postgresql.py"
             "::test_cancel_go_live_through_its_review",
+            f"{_DATABASE}finish_campaign_postgresql.py"
+            "::test_mail_paused_at_the_close_is_counted_as_not_sent",
         ),
     ),
     "scheduled campaign, second half": (

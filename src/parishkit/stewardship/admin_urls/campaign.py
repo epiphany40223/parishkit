@@ -26,6 +26,7 @@ from ..accounts import (
     content_delete_views,
     content_history,
     content_views,
+    finish_campaign_views,
     go_live_confirm_views,
     go_live_prepare_views,
     go_live_views,
@@ -203,4 +204,11 @@ patterns = [
     # Production activation, the Activation step (#1585 slice 5), holds
     # Cancel go-live's review dialog; its old page retired with no redirect.
     _page("campaign/production/", confirmation_views.progress, "production_progress"),
+    # What is left once the campaign has closed (#527), read-only. It finds
+    # the current campaign itself, in its own snapshot.
+    path(
+        "campaign/finish/",
+        finish_campaign_views.finish_campaign,
+        name="finish_campaign",
+    ),
 ]

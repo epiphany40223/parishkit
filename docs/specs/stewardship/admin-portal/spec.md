@@ -1749,6 +1749,7 @@ these groups, each listing the entries the viewer's role may open:
 | Campaign setup | No-reminders WorkGroup | `/admin/campaign/no-reminders-workgroup/` | Administrator | No current campaign, or it is archived |
 | Campaign setup | Go live | `/admin/campaign/go-live/` | Administrator | The campaign is not a draft (it points to Production activation) |
 | Campaign setup | Production activation | `/admin/campaign/production/` | Administrator | Production has not been confirmed for this campaign |
+| Campaign setup | Finish the campaign | `/admin/campaign/finish/` | Administrator | No current campaign, or it has not closed yet |
 | Mail and Family portal | Pause and resume mail | `/admin/mail/controls/` | Administrator | No current campaign, or it is archived |
 | Mail and Family portal | Mail queue | `/admin/mail/queue/` | Administrator | Never |
 | Mail and Family portal | Family email history | `/admin/mail/family-history/` | Administrator | No current campaign |
@@ -2246,24 +2247,23 @@ instead, so it is not repeated here):
 | Production being activated | Production activation, Sent mail (while the campaign is still a draft, Go live leads) |
 | Active | Census changes, Ministry requests to enter by hand, Additional information and Ministry requests (each with its count), Mail queue, Sent mail problems (with count) |
 | Mail paused | Pause and resume mail first, then the Active list (for a paused Testing draft, the Draft in Testing list) |
-| Closed or archived | Memberships to renew, Census changes, Ministry requests to enter by hand, Additional information, Ministry requests (each with its count), Sent mail problems (with count), Report emails, This campaign's archive |
-| Closed while mail is paused | Memberships to renew, Resolve held messages, then the rest of the Closed list |
+| Closed or archived | Finish the campaign, Memberships to renew, Census changes, Ministry requests to enter by hand, Additional information, Ministry requests (each with its count), Sent mail problems (with count), Report emails |
+| Closed while mail is paused | Finish the campaign, Memberships to renew, Resolve held messages, then the rest of the Closed list |
 | No current campaign | Create the campaign when the deployment has never had one; otherwise says so, with no next steps |
 
 The closed list
 ([#527](https://github.com/epiphany40223/parishkit/issues/527)) starts with
-the memberships to renew, the only work in it with a deadline: once a
-membership's end date passes, ParishSoft stops sending it. Then come the
-review work, the email to settle, the report emails still scheduled and the
-archive, which a late answer changes again. Memberships to renew
-shows no number, because counting it reads whole rosters. Two cards are named
-for the section of the page where the work is done, and follow that page's
-menu entry: Resolve held messages opens Pause and resume mail, where Resume
-is no longer offered after the close
-([live delivery pause](#live-delivery-pause)), and This campaign's archive
-opens that section of Past campaigns. At 1366 px wide the eight cards stand
-four to a row, so they take the two rows an active campaign's do; a ninth
-(Resolve held messages) starts a third row, which may pass the fold.
+[Finish the campaign](#finish-the-campaign), the page that lists all of what
+is left, the archive included. The memberships to renew are next, the only
+work in the list with a deadline: once a membership's end date passes,
+ParishSoft stops sending it. Then come the review work, the email to settle
+and the report emails still scheduled. Memberships to renew shows no number,
+because counting it reads whole rosters. Resolve held messages is named for the section of the page
+where the work is done, and follows that page's menu entry: it opens Pause and
+resume mail, where Resume is no longer offered after the close ([live delivery
+pause](#live-delivery-pause)). At 1366 px wide the eight cards stand four to a
+row, so they take the two rows an active campaign's do; a ninth (Resolve held
+messages) starts a third row, which may pass the fold.
 
 At 1366 × 768 with the menu open, an Administrator's Home on an active
 campaign with problems, failed tasks, a campaign Ministry gone from
@@ -2568,6 +2568,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `go_live_confirm` | Go live | Go live (its Check step) | Administrator | Confirm Production; Final Production confirmation | `/admin/campaign/go-live/confirmation/` | (same) | The Go live page's Confirm Production step (#1585 slice 4); its trail is Campaign setup › Go live and it marks the Go live menu entry. |
 | `production_confirmation` | (retired) | (retired) | Administrator | Confirm Production | `/admin/campaign/go-live/cleanup/<request>/links/<preparation>/confirmation/` | (retired; 404) | Retired with no redirect (#1585 slice 4): the Confirm Production step replaced it. |
 | `production_progress` | Production activation | Menu: Production activation | Administrator | Production activation progress | `/admin/campaign/production/` | (same) | The Go live page's Activation step (#1585 slice 5); links Sent mail; its Retry posts in place and Cancel go-live opens the review dialog. |
+| `finish_campaign` | Finish the campaign | Menu: Finish the campaign | Administrator | (new, [#527](https://github.com/epiphany40223/parishkit/issues/527)) | `/admin/campaign/finish/` | (same) | What is left once the campaign has closed ([Finish the campaign](#finish-the-campaign)); reads and links only. |
 | `production_withdrawal` | (retired) | (retired) | Administrator | Cancel go-live; Withdraw from Production; Return to Testing | `/admin/campaign/production/cancellation/` | (retired; 404) | Only the page retired, with no redirect (#1585 slice 5); the action did not. Cancel go-live, which returns a scheduled campaign that has not started to a Testing draft, is a review dialog on Production activation (`production_progress`), which links Pause and resume mail and Sent mail where it names them. Go live's greyed menu entry and its Check step point to it ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). |
 | `delivery_control` | Pause and resume mail | Menu: Pause and resume mail | Administrator | Campaign delivery controls; Delivery controls | `/admin/mail/controls/` | (same) |  |
 | `mail_queue` | Mail queue | Menu: Mail queue | Administrator | Family email progress | `/admin/mail/queue/` | (same) | Replaces Family email progress (`family_email_progress`); its address `/admin/mail/family-progress/` and `status/` fragment answer 404 ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)). See [Mail queue](#mail-queue). |
@@ -10929,6 +10930,77 @@ reminders continue unless an Administrator also uses [Live delivery
 pause](#live-delivery-pause), which the page links to whenever there is a
 current campaign, in Testing too
 ([Pause and resume in Testing](#pause-and-resume-in-testing)).
+
+### Finish the campaign
+
+Status: built ([#527](https://github.com/epiphany40223/parishkit/issues/527)).
+
+**Finish the campaign**, last in the Campaign setup
+[menu group](#menu-groups) at `/admin/campaign/finish/`, lists what is left
+before the site can be taken down. It is the Administrator's. It reads and
+links only: it stores nothing, has no form and changes no state, so it can be
+opened and left at will. Until the campaign has closed, the menu entry is
+greyed with its reason
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+
+One sentence at the top counts the rows at To do, and those that could not be
+checked. It never says that everything is done: at best, no row is marked To
+do, and the rows at Look remain to be looked at. While memberships wait to be
+renewed, it says to start with them. Three groups follow, in the order of the
+work, with Memberships to renew first, as the only row with a deadline. Each row has a state in words, shape and colour
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), and links with
+their counts:
+
+| Group | Row | Counted by | Above zero |
+| --- | --- | --- | --- |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, with how many of them ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
+| Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
+| Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh; Look at zero too | Look |
+| Finish the mail | Email not sent yet | The Held count on Pause and resume mail, the rest of Mail queue, and the undecided emails on Held emails; none of them counts an email that [failed before it was sent](#emails-that-failed-before-they-were-sent), which is in the next row | To do |
+| Finish the mail | Email that failed or may not have arrived | Sent mail's Needs attention in the site's mode; links Sent mail so filtered | Look |
+| Finish the mail | Report emails still scheduled | The reports on Report emails with a next send; a paused one has none | Look |
+| Keep a copy | Final archive file | No count: To do until a final file is downloaded, and again when an answer or a pledge decision came after it; otherwise Look, with when and by whom. Done when no Family answered | |
+| Keep a copy | Off-site backup | No count: Look when System health's Backups tile has no problem and the newest copy succeeded, otherwise To do with that tile's or the copy's own words; with when the last copy was made | |
+
+- **States.** To do must be cleared before the site is taken down, except Off-site
+  backup on a site without copies to Google Drive: it stays at To do, and the
+  last backup is copied by hand, as the
+  [take-down guide](../../../guides/stewardship-take-down.md) says. Look is for
+  a person to judge and may stay; at Memberships to renew it stays while a
+  membership was ended on purpose. A row at zero is Done unless the table says
+  otherwise, one whose count failed is Could not check, with its link kept,
+  and one whose module the campaign leaves out is Not in this campaign.
+- **Same counts.** Each count comes from the code that the linked page (or
+  Home) uses, so the two agree. The review counts are not added up: a Cannot
+  contribute answer is on both Pledges and Limitations.
+- **Done only when sure.** An entry is compared with ParishSoft only by a
+  refresh that starts after it, and a backup holds nothing that came after it.
+  Those two rows therefore stay at Look and say what time they speak for.
+- **Whether the archive is out of date.** An export's figures are discarded
+  soon after its download window
+  ([point-in-time exports](../operations/spec.md#point-in-time-exports)), but
+  its request keeps its cutoff day and its time. The last final file that was
+  asked for and downloaded is out of date when the newest live answer came
+  after the end of its cutoff day, or when a pledge decision other than
+  Entered by hand was made after its request (or in the minute before, as
+  that decision may not have been saved yet). This may ask for a download too
+  many, because some decisions leave the pledge as it was. While a new file
+  is unavailable, the row gives the reason that Past campaigns gives. A
+  recorded download says only that the file was fetched, so a file that is up
+  to date stays at Look.
+- **Reading again.** The page reads itself again when its tab is shown again
+  ([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)), without
+  extending the sign-in, and never on a timer, because the memberships are
+  read from whole rosters. Every row and link is always drawn and changing
+  words have reserved room, so nothing moves
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+- **Privacy and audit.** It shows no Family's name, contact detail or pledge.
+  The one name on it is that of the portal user who downloaded the archive.
+  It records no event of its own; the pages that it links record theirs.
+- **Failures.** A failed read is logged as a `report_shaping_failed` warning
+  whose shaping step names the row (`finish_<row>`), and the other rows still
+  count.
 
 ### Reopen a closed campaign
 

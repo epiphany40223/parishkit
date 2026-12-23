@@ -105,8 +105,7 @@ def test_closed_while_paused_leads_home_with_the_held_messages(scheduled):
     # A module this campaign leaves out greys its card, with the reason after
     # the name, so only the names' order is compared.
     listed = steps(panel(body))
-    first, *rest = CLOSED_STEPS
-    expected = [first, "Resolve held messages", *rest]
+    expected = [*CLOSED_STEPS[:2], "Resolve held messages", *CLOSED_STEPS[2:]]
     assert len(listed) == len(expected)
     for step, name in zip(listed, expected, strict=True):
         assert step.startswith(name)

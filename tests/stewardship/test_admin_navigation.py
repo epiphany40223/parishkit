@@ -641,6 +641,7 @@ SPEC_ORDER = [
     "reminder_workgroup",
     "go_live",
     "production_progress",
+    "finish_campaign",
     # Mail and Family portal
     "delivery_control",
     "mail_queue",
@@ -741,6 +742,7 @@ def test_every_campaign_entry_is_greyed_out_without_a_current_campaign():
         "reminder_workgroup",
         "go_live",
         "production_progress",
+        "finish_campaign",
         "delivery_control",
         "family_email_sends",
         "report_emails",
@@ -787,6 +789,13 @@ def test_every_campaign_entry_is_greyed_out_without_a_current_campaign():
             "production",
             "go_live",
             "Only a draft campaign can go live; this one already has",
+        ),
+        # Nothing is finished while the campaign runs (#527).
+        (
+            "active",
+            "production",
+            "finish_campaign",
+            "The campaign has not closed yet",
         ),
         # Gone live but not started: Cancel go-live still returns it to
         # Testing, so the reason says where (#3226).
@@ -855,7 +864,25 @@ REASONS = (
     navigation.CANCEL_GO_LIVE_FIRST,
     navigation.NOT_CONFIRMED,
     navigation.NO_SOURCE_DATA,
+    navigation.NOT_CLOSED,
 )
+
+
+def test_finish_the_campaign_opens_only_once_it_has_closed():
+    """Greyed with its reason in every state before the close, then a link (#527)."""
+    opened = set()
+    for name, campaign in CAMPAIGNS.items():
+        (item,) = [
+            item
+            for item in _menu("administrator", campaign, "production")
+            if item.name == "finish_campaign"
+        ]
+        if item.url:
+            opened.add(name)
+            assert item.url == "/admin/campaign/finish/"
+        elif campaign is not None:
+            assert item.reason is navigation.NOT_CLOSED
+    assert opened == {"closed", "archived", "purging"}
 
 
 def _situations():

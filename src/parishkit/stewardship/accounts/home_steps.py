@@ -24,12 +24,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.pipeline import Stage
 
 from .admin_context import count_words
-from .admin_navigation import PAGES
-
-# Campaign states that read as "Closed or archived" in the spec's table.
-# Purging states never reach Home as the current campaign; reading them as
-# closed keeps the list sensible if one ever does.
-_CLOSED = frozenset({"closed", "archived", "purging", "purge_cleanup_failed"})
+from .admin_navigation import CLOSED_STATES, PAGES
 
 # The spec's table, by state: menu entry names in order. Some names
 # are not plain menu entries: ``campaign_mail`` is Preview and test email
@@ -50,18 +45,18 @@ _WORK = (
     "ministry_report",
 )
 _ACTIVE = (*_WORK, "mail_queue", "mail_problems")
-# What is left once the campaign has closed (#527). The memberships to renew
-# come first, before anything else: only they have a deadline, their end
-# dates, after which ParishSoft stops sending them. Then the review work, the
-# email to settle, the report emails still scheduled, and last the archive,
-# which a late answer changes again. Memberships to renew shows no number:
-# counting it reads whole rosters.
-_RENEW = "memberships_to_renew"
+# What is left once the campaign has closed (#527). Finish the campaign,
+# which lists all of it, comes first. The memberships to renew are next,
+# before any other work: only they have a deadline, their end dates, after
+# which ParishSoft stops sending them. Then the review work, the email to
+# settle and the report emails still scheduled. The archive is that page's own
+# last group, so it has no card: eight cards are what fits a laptop window.
+# Memberships to renew shows no number: counting it reads whole rosters.
+_FIRST = ("finish_campaign", "memberships_to_renew")
 _CLOSED_STEPS = (
     *_WORK,
     "mail_problems",
     "report_emails",
-    "campaign_archive",
 )
 # Steps named for the section of a page where the work is done, in that
 # page's own words: (menu entry, label, fragment). Resolve held messages
@@ -69,11 +64,6 @@ _CLOSED_STEPS = (
 # to pass first.
 _SECTIONS = {
     "resolve_held": ("delivery_control", _("Resolve held messages"), ""),
-    "campaign_archive": (
-        "past_campaigns",
-        _("This campaign's archive"),
-        "#campaign-archive-heading",
-    ),
 }
 STEPS = {
     "testing": (
@@ -93,10 +83,10 @@ STEPS = {
     # Pause and resume mail alone, which ``next_steps`` puts before the
     # whole Testing list for a paused Testing draft (#531).
     "resume": ("delivery_control",),
-    "closed": (_RENEW, *_CLOSED_STEPS),
+    "closed": (*_FIRST, *_CLOSED_STEPS),
     # Closed while mail was paused: Resume is no longer offered, and the
     # held receipts and report emails wait for Resolve held messages (#527).
-    "closed_paused": (_RENEW, "resolve_held", *_CLOSED_STEPS),
+    "closed_paused": (*_FIRST, "resolve_held", *_CLOSED_STEPS),
 }
 
 
@@ -156,7 +146,7 @@ def campaign_state(campaign, mode, *, go_live=False):
         return None
     if campaign.state == "closed" and mode == "production" and campaign.delivery_paused:
         return "closed_paused"
-    if campaign.state in _CLOSED:
+    if campaign.state in CLOSED_STATES:
         return "closed"
     if mode == "production" and campaign.delivery_paused:
         return "paused"

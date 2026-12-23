@@ -139,6 +139,7 @@ from .family_test_components import posts as family_test_posts
 from .financial_components import components as financial_components
 from .find_family_components import POSTS as FIND_FAMILY_POSTS
 from .find_family_components import components as find_family_components
+from .finish_campaign_components import components as finish_campaign_components
 from .followup_components import POSTS as FOLLOWUP_POSTS
 from .followup_components import components as followup_components
 from .go_live_components import action_answer as go_live_action
@@ -2412,6 +2413,7 @@ def component_responses():
     responses.update(source_form_components(context, admin))
     responses.update(memberships_to_renew_components(context, admin))
     responses.update(data_to_fix_components(context, admin))
+    responses.update(finish_campaign_components(context, admin))
     responses.update(go_live_families_components(context, admin))
     responses.update(review_worklist_components(context, admin))
     responses.update(pledges_components(context, admin))

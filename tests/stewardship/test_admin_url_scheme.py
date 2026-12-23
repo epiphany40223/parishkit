@@ -251,6 +251,7 @@ SLASHLESS_EXPECTED = {
     "/admin/campaign/go-live/preparing": "/admin/campaign/go-live/preparing/",
     "/admin/campaign/go-live/confirmation": "/admin/campaign/go-live/confirmation/",
     "/admin/campaign/production": "/admin/campaign/production/",
+    "/admin/campaign/finish": "/admin/campaign/finish/",
     "/admin/mail/controls": "/admin/mail/controls/",
     "/admin/mail/queue": "/admin/mail/queue/",
     "/admin/mail/family-history": "/admin/mail/family-history/",

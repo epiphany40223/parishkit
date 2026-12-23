@@ -302,6 +302,14 @@ SHAPING_STEPS = frozenset(
         "data_to_fix_unreachable_families",
         "data_to_fix_census_changes",
         "data_to_fix_roster_changes",
+        # One row's read on Finish the campaign (#527, finish_campaign.READS).
+        "finish_mismatched",
+        "finish_renewals",
+        "finish_held",
+        "finish_uncertain",
+        "finish_reports",
+        "finish_archive",
+        "finish_backup",
         # A Family hub census change whose stored state has no stage (#1678).
         "hub_census_stage",
         # A hub Ministry request or Additional information item whose

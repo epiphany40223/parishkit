@@ -325,6 +325,9 @@ NOT_PERSONAL = frozenset(
         "go_live_prepare",
         "go_live_confirm",
         "production_progress",
+        # Finish the campaign (#527): counts, links and the name of the
+        # portal user who downloaded the archive.
+        "finish_campaign",
         # Dashboards and comparisons: totals only; export requests.
         "reports",
         "response_dashboard",

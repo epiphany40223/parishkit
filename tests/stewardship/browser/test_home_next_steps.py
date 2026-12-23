@@ -93,10 +93,10 @@ def test_next_steps_link_their_pages_and_never_shift(
 def test_closed_campaign_lists_the_campaign_end_work_with_counts(
     page, component_origin, axe_source, width, path
 ):
-    """At campaign end Home links Memberships to renew first (#527), then
-    Resolve held messages when mail was paused at the close, then a card for
-    each work list with its count and what else is left; nothing moves on
-    hover or focus (#1590, #1673)."""
+    """At campaign end Home links Finish the campaign and Memberships to renew
+    first (#527), then Resolve held messages when mail was paused at the
+    close, then a card for each work list with its count and what else is
+    left; nothing moves on hover or focus (#1590, #1673)."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -104,7 +104,7 @@ def test_closed_campaign_lists_the_campaign_end_work_with_counts(
     assert page.evaluate(AXE) == []
     panel = page.get_by_role("region", name="Next steps")
     expect(panel.locator("[data-link-card]")).to_have_text(
-        ["Memberships to renew"]
+        ["Finish the campaign", "Memberships to renew"]
         + ["Resolve held messages"] * (path == CLOSED_PAUSED_PATH)
         + [
             "Census changes To review and Conflict 4",
@@ -113,11 +113,10 @@ def test_closed_campaign_lists_the_campaign_end_work_with_counts(
             "Ministry requests To review 2",
             "Sent mail",
             "Report emails",
-            "This campaign's archive",
         ]
     )
-    expect(panel.get_by_role("link", name="This campaign's archive")).to_have_attribute(
-        "href", "/admin/parish/past-campaigns/#campaign-archive-heading"
+    expect(panel.get_by_role("link", name="Finish the campaign")).to_have_attribute(
+        "href", "/admin/campaign/finish/"
     )
     if path == CLOSED_PAUSED_PATH:
         expect(

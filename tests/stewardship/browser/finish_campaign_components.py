@@ -1,0 +1,144 @@
+"""Finish the campaign (#527), with its production template and real menu.
+
+``PATH`` is the page on a closed campaign with work left in most rows and one
+count that could not be read; ``LATER`` is the same page once most of it is
+done, for the re-read on return. ``RUNNING`` is any page while the campaign
+still runs, so the menu greys the entry out with its reason. The rows are
+built by the page's own ``checklist``.
+"""
+
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from uuid import UUID
+
+from django.template.loader import render_to_string
+
+from parishkit.stewardship.accounts import admin_context, admin_navigation, review_work
+from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.pipeline import Stage, Stream
+from parishkit.stewardship.reports.archive_exports import LATE_TODAY, ArchiveOffer
+from parishkit.stewardship.web.review_worklist import NOT_SEEN
+
+PATH = "/finish-campaign"
+LATER = "/finish-campaign-later"
+RUNNING = "/finish-campaign-running"
+ADMINISTRATOR = frozenset({"administrator", "staff", "ministry_leader"})
+COPIED = datetime(2054, 11, 3, 15, 30, tzinfo=UTC)
+FACTS = {
+    "mismatched": COPIED,
+    "held": {"held": 4, "queued": 11, "undecided": 0},
+    "uncertain": {"count": 3, "mode": "production"},
+    "reports": 1,
+    # The longest line that the archive's row can have.
+    "archive": {
+        "answered": True,
+        "at": COPIED,
+        "by": None,
+        "changed": True,
+        "offer": ArchiveOffer(LATE_TODAY),
+    },
+    "backup": None,
+    # The longest line that the memberships' row can have.
+    "renewals": {"count": 2412, "ended": 1203, "ends": date(2055, 9, 30)},
+}
+DONE = {
+    "mismatched": COPIED,
+    "held": {"held": 0, "queued": 0, "undecided": 0},
+    "uncertain": {"count": 0, "mode": "production"},
+    "reports": 0,
+    "archive": {
+        "answered": True,
+        "at": COPIED,
+        "by": "Maximiliana Exampleton-Synthetic",
+        "changed": False,
+        "offer": None,
+    },
+    "backup": {
+        "problem": None,
+        "kind": "uploaded",
+        "message": "The newest backup was copied to Google Drive.",
+        "at": COPIED,
+    },
+    "renewals": {"count": 0, "ended": 0, "ends": None},
+}
+
+
+def _campaign(state):
+    """A campaign with every module, in ``state``."""
+    return SimpleNamespace(
+        pk=UUID(int=527),
+        state=state,
+        ever_active=True,
+        structural_locked=True,
+        active_configuration=SimpleNamespace(
+            values={"modules": ["financial", "ministry", "census"]},
+            name="Stewardship 2027",
+        ),
+    )
+
+
+def _chrome(admin, state, *, page, waiting=0):
+    """The Admin chrome on ``page`` while the campaign is in ``state``, with
+    ``waiting`` census changes To review."""
+    items = admin_context._navigation_items(
+        Principal(UUID(int=1), ADMINISTRATOR),
+        True,
+        _campaign(state),
+        SimpleNamespace(mode="production"),
+        parishsoft_data=True,
+    )
+    match = SimpleNamespace(
+        url_name=page, namespace=admin_navigation.NAMESPACE, kwargs={}
+    )
+    sections, breadcrumbs = admin_navigation.build(match, items)
+    for section in sections:
+        for entry in section["items"]:
+            entry["stages"] = {}
+            if entry["name"] == "census_changes" and waiting:
+                entry["stages"] = {Stage.TO_REVIEW.value: waiting}
+    return admin | {
+        "admin": True,
+        "sections": sections,
+        "breadcrumbs": breadcrumbs,
+        "entries": {item.name: item for item in items},
+    }
+
+
+def components(context, admin):
+    """The page with work left, later, and its greyed menu entry."""
+    empty = {view.stream: {} for view in review_work.STREAMS} | {"leader": None}
+    busy = empty | {Stream.FINANCIAL: {Stage.TO_ENTER_BY_HAND.value: 1203, NOT_SEEN: 2}}
+
+    def page(waiting, counts, facts):
+        """The page with these counts."""
+        return (
+            "text/html",
+            render_to_string(
+                "stewardship/finish-campaign.html",
+                context
+                | {
+                    "admin_chrome": _chrome(
+                        admin, "closed", page="finish_campaign", waiting=waiting
+                    ),
+                    "review": {"counts": counts},
+                    "facts": facts,
+                },
+            ),
+        )
+
+    return {
+        PATH: page(3, busy, FACTS),
+        LATER: page(0, empty, DONE),
+        RUNNING: (
+            "text/html",
+            render_to_string(
+                "stewardship/finish-campaign.html",
+                context
+                | {
+                    "admin_chrome": _chrome(admin, "active", page="index"),
+                    "review": {"counts": empty},
+                    "facts": DONE,
+                },
+            ),
+        ),
+    }

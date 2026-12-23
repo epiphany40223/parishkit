@@ -19,7 +19,11 @@ import pytest
 
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 from parishkit.stewardship.accounts import admin_navigation as navigation
-from parishkit.stewardship.accounts import confirmation_views, go_live_prepare
+from parishkit.stewardship.accounts import (
+    confirmation_views,
+    finish_campaign,
+    go_live_prepare,
+)
 from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
 from parishkit.stewardship.accounts.integration_forms import (
     KEY_FIELDS,
@@ -1045,6 +1049,18 @@ TABLE_LABELS |= {
         }
         for target in ("google_workspace", "email", "slack", "backup")
     },
+}
+
+# Finish the campaign's states and row titles (#527).
+TABLE_LABELS["finish_campaign"] = {
+    *(str(word) for word in finish_campaign.STATES.values()),
+    *(
+        row.title
+        for group in finish_campaign.checklist(
+            {}, {}, dict.fromkeys((*finish_campaign.READS, "renewals"))
+        ).groups
+        for row in group.rows
+    ),
 }
 
 # Words a member of the church staff need not know (Stewardship's UI spec,

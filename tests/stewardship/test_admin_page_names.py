@@ -58,6 +58,7 @@ TEMPLATES = {
     "go_live_prepare": "go-live-prepare.html",
     "go_live_confirm": "go-live-confirm.html",
     "production_progress": "production-progress.html",
+    "finish_campaign": "finish-campaign.html",
     "delivery_control": "delivery-control.html",
     "mail_queue": "mail-queue.html",
     "family_email_sends": "family-email-sends.html",
