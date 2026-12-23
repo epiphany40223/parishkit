@@ -460,9 +460,10 @@ campaign archive**. The `past-campaigns` help topic (the About this page
 panel until [#3196](https://github.com/epiphany40223/parishkit/issues/3196))
 says that the file holds
 Family-level giving, belongs only in the parish's restricted archive folder
-in Google Drive, can be imported here once the next campaign is current,
-and must be downloaded before the next campaign is created, since only the
-current campaign can be exported. The action is unavailable, with the reason
+in Google Drive, is imported on the next campaign's own installation, and
+must be downloaded before this one is taken down
+([one campaign per installation](../spec.md#one-campaign-per-installation)),
+again after a late answer or a corrected pledge. The action is unavailable, with the reason
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
 no current campaign, before day 1 has ended, or while no Family has
 responded by the cutoff (an archive needs at least one Family).

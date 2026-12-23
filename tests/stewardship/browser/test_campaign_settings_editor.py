@@ -359,8 +359,9 @@ def test_a_locked_setting_says_why_in_its_tip(page, component_origin):
 
 
 def test_nothing_can_change_on_a_closed_campaign(page, component_origin):
-    """A closed campaign's settings are all locked, each saying why, and
-    Review changes stays unavailable with its reason."""
+    """With nothing open (a closed campaign without Ministry stewardship),
+    each setting says why it is locked and Save stays unavailable with its
+    reason."""
     page.goto(component_origin + LOCKED)
     assert page.evaluate(OPEN) == []
     expect_save(

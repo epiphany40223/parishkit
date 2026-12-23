@@ -5033,8 +5033,8 @@ every campaign state. There is no second, read-only copy of the settings.
   end date, the [Ministry leader roles](#ministry-leader-roles), the
   [roles that count as active](#roles-that-count-as-active) and the
   Ministry list ([changing a live campaign's
-  Ministries](#changing-a-live-campaigns-ministries)); and every setting
-  once it has closed. A live end date or Ministry list that background work
+  Ministries](#changing-a-live-campaigns-ministries)); and, once it has
+  closed, every setting but the two lists of roles. A live end date or Ministry list that background work
   alone holds says it can change once that work finishes. A disabled
   setting is not sent, and the server keeps its saved value whatever is
   posted, so a locked setting never changes through this page.
@@ -5058,7 +5058,7 @@ every campaign state. There is no second, read-only copy of the settings.
 - **One Save.** The page has exactly one **Save** (its Review),
   unavailable until the form holds a real change, with its hint after it
   ([review dialog](../ui-conventions/spec.md#review-dialog)); with nothing
-  open (a closed campaign) the hint says that nothing on the page can
+  open (a closed campaign without Ministry stewardship) the hint says that nothing on the page can
   change now and that each greyed-out setting's "i" says why. Review and
   Apply happen in the review dialog, titled "Review campaign settings". A
   change of one or two short settings (not the Ministries, the financial
@@ -8221,9 +8221,8 @@ while the current campaign is a Testing draft going live. While a deployment
 is in Production with its campaign live, it has no go-live request, so it
 never holds a refresh, never runs the sequencing and never shows these steps;
 that campaign, its refreshes, mail and emailed Family codes and links are
-unchanged. The flow applies to the next campaign's go-live, after the current
-one is archived and the deployment returns to Testing
-([#527](https://github.com/epiphany40223/parishkit/issues/527)).
+unchanged. A later campaign goes live on its own installation
+([decision 31](#navigation-decisions)).
 
 ### Restore release
 
@@ -8498,8 +8497,8 @@ preparation failed) has no worker to apply that policy and cannot be retried
 after close, so every resolution below cancels it the same way and counts it
 toward clearing the pause; an uncertain provider outcome is never cancelled
 this way and still blocks the clear.
-Accepted receipts and report email sends remain held. Before archive,
-an Admin must use the **Resolve held messages** workflow to
+Accepted receipts and report email sends remain held until
+an Admin uses the **Resolve held messages** workflow to
 release selected non-Family-access message types (after the sender check
 above, when one is needed) or
 cancel them with exact counts and a reason. This does not reopen Family access
@@ -10270,6 +10269,9 @@ of the campaign's email is unsettled ("Archive requires settled campaign
 email", #2305). Nothing calls those transitions, and #145 PRs C and D remove
 them after the current campaign.
 
+A closed campaign therefore stays closed, and stays the current campaign,
+until its installation is taken down; the next one is a fresh installation
+([#527](https://github.com/epiphany40223/parishkit/issues/527)).
 Entering a late response needs no reopen: Staff and Administrators can use
 [Open form](../reports/spec.md#open-form-after-the-campaign-closes) for a
 Family of the closed current campaign, while Families stay closed out
