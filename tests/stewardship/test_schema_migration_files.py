@@ -818,6 +818,9 @@ FROZEN = {
     "0261_update_notice.sql": (
         "27d1b86b2624272f1df69f64676d387b320c2e188d43094e49bc4f01bb4521b3"
     ),
+    "0262_automatic_by_hand.sql": (
+        "11f287e1522ddc7ceb4d9ace58d8c6c419ebc356e4fc63a4d0760c7f8ebd1435"
+    ),
 }
 
 
