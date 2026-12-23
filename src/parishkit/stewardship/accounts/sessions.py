@@ -36,6 +36,7 @@ from .admin_session_store import STORED_FORM, stored_key
 from .admin_session_store import SessionStore as AdminSessionStore
 from .models import AdminRevocation, PortalSession, PortalUser
 from .policy import current_principal
+from .runtime_models import SystemConfiguration
 from .session_policy import (
     ADMIN_ABSOLUTE as ADMIN_ABSOLUTE,
 )
@@ -274,6 +275,72 @@ def revocation_epoch():
     """Offline recovery invalidates earlier OAuth states and session metadata."""
     latest = AdminRevocation.objects.order_by("-created_at", "-id").first()
     return str(latest.pk) if latest else "initial"
+
+
+def last_restore_at(configuration=None):
+    """When the latest restore's review was opened, or None if there was none.
+
+    Whatever was signed in or signing in by then came out of the restored
+    backup, and is over (#3727): the ``restore_begin`` transition that closes
+    the site is itself what ends a Family session and a pending Google
+    sign-in, so both end in the transaction that opens the review. Family
+    session rows are left as restored, because the admin-recovery login may
+    not write them (``stewardship_boundary_scrub_v1``); each is recorded as
+    ended when it is next presented. The transition's own time comes from the
+    database clock, as a session's does, so a clock set back after the restore
+    refuses new sign-ins until that time passes (the backup runbook has the
+    operator check it first). The transition guard refuses a backup time later
+    than that clock, so a slow clock can miss only a sign-in made while the
+    backup itself ran. ``configuration`` is the runtime row a caller already
+    read; a site never restored needs no further query.
+    """
+    from parishkit.stewardship.campaigns.models import RuntimeTransition
+
+    runtime = configuration or SystemConfiguration.objects.first()
+    if runtime is None or runtime.restore_id is None:
+        return None
+    return (
+        RuntimeTransition.objects.filter(
+            action="restore_begin", restore_id=runtime.restore_id
+        )
+        .values_list("created_at", flat=True)
+        .first()
+    )
+
+
+def end_restored_admin_sessions(*, correlation_id):
+    """End every Admin session a restored database holds (#3727).
+
+    ``begin_review`` calls this in the transaction that opens the review, as
+    the admin-recovery login with web stopped, so every row predates the
+    restore. Like offline Administrator recovery it ends all unrevoked rows,
+    and with that login's columns only; like every other ending it records
+    one ``admin_revoked`` event per session, whose actor is the person signed
+    out. The inserts are plain because that login cannot read audit events.
+    """
+    if not connection.in_atomic_block:
+        raise RuntimeError("Ending restored sessions requires the review transaction.")
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE public.stewardship_portal_session "
+            "SET revoked_at=GREATEST(statement_timestamp(),last_activity_at), "
+            "version=version+1, actor_id=NULL, correlation_id=%s "
+            "WHERE revoked_at IS NULL RETURNING id, principal_id",
+            [correlation_id],
+        )
+        ended = cursor.fetchall()
+        if ended:
+            cursor.execute(
+                "INSERT INTO public.stewardship_audit_event "
+                "(id, actor_id, correlation_id, event_type, subject_id) "
+                "SELECT gen_random_uuid(), principal, %s, 'admin_revoked', session "
+                "FROM unnest(%s::uuid[], %s::uuid[]) AS ended(session, principal)",
+                [
+                    correlation_id,
+                    [session for session, _ in ended],
+                    [principal for _, principal in ended],
+                ],
+            )
 
 
 def _authority_fingerprint(principal):

@@ -61,9 +61,10 @@ def post(browser, **fields):
 def under_review(auth_service, google):
     """A live campaign restored from a backup, and a signed-in Administrator."""
     live_campaign(auth_service)
-    browser, _ = signed_in()
     with campaign_clock(NOW):
         begin()
+    # After the restore, which ends every earlier session (#3727).
+    browser, _ = signed_in()
     return browser
 
 
@@ -360,6 +361,7 @@ def test_a_resend_another_restore_holds_is_unavailable_and_refused(under_review)
         # A second restore: the first one's undecided holds keep every email
         # back, so this one's own hold on the same email is loaded directly.
         begin(BACKUP - timedelta(hours=1))
+        signed_in(browser)
         runtime = SystemConfiguration.objects.get()
         RestoreDeliveryHold.objects.create(
             restore_id=runtime.restore_id,

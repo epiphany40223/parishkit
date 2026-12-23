@@ -70,6 +70,7 @@ from .sessions import (
     database_now,
     end_admin,
     issue_admin,
+    last_restore_at,
     revocation_epoch,
 )
 
@@ -355,6 +356,21 @@ def verified_authentication_time(claims, state):
     return min(now, datetime.fromtimestamp(authenticated, UTC))
 
 
+def _started_before_restore(data):
+    """Whether a pending sign-in came out of a restored backup (#3727).
+
+    ``initiated_at`` is in whole seconds, so the restore's time is too: a
+    sign-in started in the restore's own second is a new one, since web is
+    stopped while a restore runs. A malformed instant is refused, as
+    ``verified_authentication_time`` refuses it.
+    """
+    restored_at = last_restore_at()
+    if restored_at is None:
+        return False
+    initiated = data.get("initiated_at")
+    return type(initiated) is not int or initiated < int(restored_at.timestamp())
+
+
 class GoogleCallback(OAuth2CallbackView):
     """State is one-use and recovery-bound before any external provider request."""
 
@@ -363,7 +379,11 @@ class GoogleCallback(OAuth2CallbackView):
         if response:
             return state, response
         data = state.get("data", {})
-        if data.get("recovery_epoch") != revocation_epoch() or not data.get("nonce"):
+        if (
+            data.get("recovery_epoch") != revocation_epoch()
+            or not data.get("nonce")
+            or _started_before_restore(data)
+        ):
             delay = record_failure(request)
             return None, denial(status=429 if delay else 403, retry=delay, sign_in=True)
         request.stewardship_oauth_state = state

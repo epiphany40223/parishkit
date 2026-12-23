@@ -1752,12 +1752,19 @@ for where its commands differ.
    `run --rm admin-recovery revoke-automation-sessions --config RECOVERY_CONFIG --reason restore`
    (see the [Admin automation guide](stewardship-admin-automation.md#restore-and-ending-every-session)).
    A set taken under a release without automation sessions has none, and
-   its image has no such command; skip it then. Then close the site for
+   its image has no such command; skip it then. Then
+   [check the host's clock](#check-the-hosts-clock): if it is ahead now and
+   corrected later, nobody can sign in for that long. Then close the site for
    review, giving the set's name (its directory, the backup's start in UTC):
    `run --rm admin-recovery restore-begin --config RECOVERY_CONFIG --backup-at SET_NAME`.
    It prints the review's id. Families cannot sign in and no Family email is
    sent until an Administrator releases the site in step 8; no Family code or
-   link changes. On a disposable drill host it changes only that host's
+   link changes. It also ends every Admin and Family session and unfinished
+   Google sign-in the restored database holds, so everyone signs in again
+   ([#3727](https://github.com/epiphany40223/parishkit/issues/3727)). An
+   older set's image does not: before step 8, see
+   [the limitations](#restore-limitations-in-v1). On a disposable
+   drill host `restore-begin` changes only that host's
    copy and keeps Family sign-in and Family mail closed there, so
    [`pk-restore --drill`](#scripted-replacement-and-drill-restore) runs it
    too. Re-running it for
@@ -1820,6 +1827,41 @@ for where its commands differ.
     off the host is the copy to keep. Keep the moved-aside trees only until
     the restored deployment is accepted, then delete them the same way.
 
+### Check the host's clock
+
+`restore-begin` records the time, and the site then refuses every Family
+session and Google sign-in that began before it
+([#3727](https://github.com/epiphany40223/parishkit/issues/3727)). So check
+the clock just before that command, or before `pk-restore run`, above all on
+a new host:
+
+```sh
+timedatectl
+date -u
+```
+
+`timedatectl` must say `System clock synchronized: yes`, and `date -u` must
+agree with another clock you trust. If either is wrong, repair the host's
+time synchronization (`sudo timedatectl set-ntp true` turns it on where the
+host has a time service), check again, and only then go on.
+
+If the clock was wrong when `restore-begin` ran:
+
+- **It was ahead.** Once it is corrected, each new Google sign-in ends with
+  "Sign-in didn't finish", and a Family's code or link leads back to the code
+  page, until the recorded time has passed. Correct the clock and wait until
+  then; nothing is lost, and sign-in works again by itself. This prints the
+  recorded time:
+
+  ```sh
+  docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+    --dbname DATABASE_NAME -c "SELECT max(created_at)
+    FROM stewardship_runtime_transition WHERE action='restore_begin'" </dev/null
+  ```
+
+- **It was behind.** `restore-begin` refuses a set dated later than the clock.
+  Correct the clock and run it again (with `pk-restore`, `--from 7`).
+
 ### Scripted same-host restore
 
 On the deployment's own host (a rollback to a set, or the same-host drill
@@ -1845,6 +1887,12 @@ sudo tools/stewardship-ops/pk-restore plan --confirm-deployment UUID \
 read-only `docker compose ls` (under the same logged time limit as `run`)
 and refuses, like `run`, a project that does not exist or whose Compose file
 is missing. Pass `--compose FILE` to skip that lookup.
+
+**Before `run`,** [check the host's clock](#check-the-hosts-clock), which
+`pk-restore` does not do. For a set of an older release, also read the
+restored sign-ins entry of
+[the limitations](#restore-limitations-in-v1): `run` starts `web` itself, so
+any wait comes before it.
 
 The UUID is the database's provisioning marker. On the host, read it with
 the deployment's `docker compose` prefix (`DATABASE_NAME` as in step 2):
@@ -2044,7 +2092,9 @@ sudo tools/stewardship-ops/pk-restore plan --replacement \
 ```
 
 `--set` names a directory called after the set that holds its
-`manifest.json`.
+`manifest.json`. Before `run`, make the same two checks as for the
+[same-host restore](#scripted-same-host-restore): the host's clock, and the
+age of an older release's set.
 
 Before anything changes, it refuses unless:
 
@@ -2358,6 +2408,15 @@ limitations remain:
   release.
 - **A backup taken in Testing.** Restored after go-live, it releases into
   Testing, and the next go-live invites every Family again.
+- **Restored sign-ins, with a set of an older release.** A set is restored
+  under its own image, and one from before
+  [#3727](https://github.com/epiphany40223/parishkit/issues/3727) does not end
+  the restored Admin and Family sessions: one that was live in the backup can
+  work again. Each ends after an hour without use, so do not start `web` (with
+  `pk-restore`, do not start `run`) until two hours after the time in the
+  set's name, which is in UTC. A set made longer ago than that needs no wait.
+  If you cannot tell whether the set's release has the change, keep to the
+  same two hours.
 
 A set taken under a release without the restore review (before migration
 0017) cannot be closed for review. Then, at step 8, an Administrator pauses

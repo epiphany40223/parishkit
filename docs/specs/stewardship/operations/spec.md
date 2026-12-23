@@ -3314,22 +3314,24 @@ diagnosis rather than choosing either copy. Neither `pk-restore` nor
 stays as restored: the restore gate, not Testing, keeps the scheduler, ordinary
 worker admission, production outbox dispatch and Family mail off. Before
 exposing any web route, restore invalidates
-all restored administration and Family sessions and pending OAuth state,
+all restored administration and Family sessions and pending OAuth state
+(`restore-begin` does, in the transaction that opens the review:
+[issue 3727](https://github.com/epiphany40223/parishkit/issues/3727)),
 and revokes every
 [automation session](../admin-automation/spec.md#session-rules) (`restore`,
 as `revoke-automation-sessions` does in the v1 manual restore).
 A new Google sign-in is required for Admin,
-Staff, and Ministry leaders; no saved cookie survives restore. *Not built
-yet* ([#3727](https://github.com/epiphany40223/parishkit/issues/3727)): today
-a restore ends only the automation sessions, so a restored Admin or Family
-session still works within its ordinary time limits. The users are restored
-too, so anyone removed, or given a lower role, after the backup has their old
+Staff, and Ministry leaders; no saved cookie survives restore. The
+users are restored too, so anyone removed, or given a lower role, after the backup has their old
 access again until an Administrator takes it away; the runbook says when to
 check. Before `web` starts, the
 operator runs `pk-stewardship restore-begin --backup-at SET_NAME` in the
 `admin-recovery` profile. It records a `restore_begin` runtime transition that
 sets the durable `restore_review_required` gate with a new restore id and the
-backup's time, and changes nothing else. Restarting recovery keeps that
+backup's time, and revokes every Admin session. The transition's own time ends
+every earlier Family session and pending sign-in (a Family session's row is
+marked ended when it is next used). It changes nothing else.
+Restarting recovery keeps that
 review: running `restore-begin` again with the same backup while its review
 is open writes nothing and reports the open review, and the runtime
 transition guard refuses a second `restore_begin` for that backup, so the

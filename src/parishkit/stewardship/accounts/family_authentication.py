@@ -56,7 +56,13 @@ from .cryptography import (
 )
 from .limiting import Counter, Limiter, LimiterUnavailable, source_network
 from .policy import Principal
-from .sessions import FAMILY_ABSOLUTE, FAMILY_IDLE, database_now, revoke_family_sessions
+from .sessions import (
+    FAMILY_ABSOLUTE,
+    FAMILY_IDLE,
+    database_now,
+    last_restore_at,
+    revoke_family_sessions,
+)
 
 
 @dataclass(frozen=True)
@@ -515,7 +521,9 @@ def authenticated_family(
 
     Neither passive polling nor client claims can extend the absolute
     lifetime. A session Open form started also ends once its opener may no
-    longer use Open form (#3036). A read-only check ends nothing.
+    longer use Open form (#3036). A session from before the latest restore
+    is over (#3727); the Family signs in again with the same code or link.
+    A read-only check ends nothing.
     """
     if read_only and (activity or keepalive):
         raise ValueError("Read-only Family admission cannot renew activity.")
@@ -538,8 +546,10 @@ def authenticated_family(
         )
         if valid:
             configuration, campaign, scope, deployment = current
+            restored_at = last_restore_at(configuration)
             valid = (
-                row.mode == configuration.mode
+                (restored_at is None or row.authenticated_at > restored_at)
+                and row.mode == configuration.mode
                 and row.credential_epoch == deployment.family_link_epoch
                 and (
                     row.mode != "testing"

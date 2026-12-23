@@ -98,6 +98,8 @@ def restore_again(family):
     invitation = ScheduleDefinition.objects.get(kind="initial")
     with campaign_clock(NOW + timedelta(hours=1)):
         begin(BACKUP + timedelta(hours=1))
+        # The restore ended every earlier session (#3727).
+        browser, _ = signed_in()
         runtime = SystemConfiguration.objects.get()
         RestoreDeliveryHold.objects.create(
             restore_id=runtime.restore_id,
@@ -117,7 +119,6 @@ def restore_again(family):
             request_id=uuid4(),
             expected_runtime_version=SystemConfiguration.objects.get().version,
         )
-    browser, _ = signed_in()
     return browser
 
 
@@ -307,10 +308,11 @@ def test_a_review_begun_since_the_preview_settles_nothing(released):
     A decision whose preview came from before the review settles nothing:
     that review's own page decides its holds.
     """
-    browser = released
     invitation = ScheduleDefinition.objects.get(kind="initial")
     with campaign_clock(NOW + timedelta(hours=1)):
         begin(BACKUP + timedelta(hours=1))
+        # The restore ended every earlier session (#3727).
+        browser, _ = signed_in()
         with pytest.raises(StaleRecordError):
             as_web(
                 settle_group,
