@@ -417,6 +417,8 @@ def annotate(response, error):
     """
     response.stewardship_reason = reason_of(error)
     response.stewardship_exception_class = type(error)
+    if getattr(error, NOTHING_CHANGED, False):
+        nothing_changed(response)
     if isinstance(error, UserFacing):
         # The closed details a shared refusal adds (never its text).
         response.stewardship_expected = error.expected
@@ -503,6 +505,56 @@ def with_codes(response, *codes):
     """
     response.stewardship_codes = _closed(codes)
     return response
+
+
+# The marker on a 503, or on the exception answered with one, that surely
+# changed nothing: pk-admin then says so (exit 3, retry) instead of "outcome
+# unknown" (exit 6), which any other outage inside a view is (#3754).
+NOTHING_CHANGED = "stewardship_nothing_changed"
+
+
+def nothing_changed(answer):
+    """Mark a 503 answer, or its exception, as surely having changed nothing.
+
+    Only for one given before the view changed anything, or after its whole
+    transaction rolled back. Never for a database error, which may have come
+    from the commit itself; a view that writes nothing but its audit event
+    says so once with ``only_reads`` instead. Browsers see no difference.
+    Returns ``answer``.
+    """
+    setattr(answer, NOTHING_CHANGED, True)
+    return answer
+
+
+# The marker on a view whose posts only read (``only_reads``).
+ONLY_READS = "stewardship_only_reads"
+
+
+def only_reads(*unless):
+    """Mark a view whose posts change nothing but the audit log.
+
+    For a report that takes its filters or its download as a POST, a lookup
+    or a preview: whatever goes wrong inside it, a database error included,
+    nothing changed, so pk-admin says "retry" (exit 3) rather than "outcome
+    unknown" (#3754). ``unless`` names the fields by which the view
+    knows a post that does change something (a worklist's decision, Sent
+    mail's bulk ``action``): a post with any of them is not marked. The
+    routes' decorators keep a view's attributes, so the route's callback
+    carries the mark too. Browsers see no difference.
+    """
+
+    def mark(view):
+        """Set the mark on the view itself; the call is not wrapped."""
+        setattr(view, ONLY_READS, frozenset(unless))
+        return view
+
+    return mark
+
+
+def posts_only_read(view, posted):
+    """Whether ``view`` is marked and ``posted``, its form, changes nothing."""
+    unless = getattr(view, ONLY_READS, None)
+    return unless is not None and unless.isdisjoint(posted)
 
 
 # The marker on a 200 answer that is a refusal drawn in place: the notice

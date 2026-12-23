@@ -43,7 +43,7 @@ from parishkit.stewardship.web.filter_errors import (
     line_sizes,
     refused,
 )
-from parishkit.stewardship.web.refusals import with_status_code
+from parishkit.stewardship.web.refusals import only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.stat_tiles import tile
 from parishkit.stewardship.web.tables import report_table
@@ -274,6 +274,7 @@ def _audit(principal, campaign_id, outcome, count=0, total=0):
         )
 
 
+@only_reads()
 @require_http_methods(["GET", "POST"])
 def report(request, campaign_id):
     """Hold purge protection through projection, rendering and streaming.

@@ -68,6 +68,7 @@ from parishkit.stewardship.web.dates import format_date
 from parishkit.stewardship.web.presentation import number
 from parishkit.stewardship.web.refusals import (
     UserFacingStale,
+    nothing_changed,
     unexpected_fields,
     with_default_code,
 )
@@ -468,7 +469,8 @@ def review(request):
                     file_name=name,
                 )
         except imports.ReviewBusy:
-            return _answer(request, status=503, problems=[BUSY])
+            # Refused at the lock, before the file was read.
+            return nothing_changed(_answer(request, status=503, problems=[BUSY]))
         except imports.ArchiveRefusal as refusal:
             return _answer(
                 request, status=400, problems=refusal.problems, more=refusal.more

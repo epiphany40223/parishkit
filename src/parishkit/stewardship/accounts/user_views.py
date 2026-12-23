@@ -67,6 +67,7 @@ from parishkit.stewardship.web.field_rules import EMAIL, email_input
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingMissing,
+    only_reads,
     unexpected_fields,
     with_default_code,
 )
@@ -923,6 +924,7 @@ def _lookup_limited(retry):
     return response
 
 
+@only_reads()
 @require_POST
 def user_name_suggestions(request):
     """Check New user's Email in place, and suggest Names from ParishSoft.

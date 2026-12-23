@@ -50,10 +50,16 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.dates import UnknownZone, browser_instant
-from parishkit.stewardship.web.refusals import Refusal, with_codes, with_status_code
+from parishkit.stewardship.web.refusals import (
+    Refusal,
+    only_reads,
+    with_codes,
+    with_status_code,
+)
 from parishkit.stewardship.web.report_errors import report_unavailable
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
+    DECISION_FIELDS,
     WORDS,
     read_decision,
     record,
@@ -935,6 +941,7 @@ def _overview(campaign_id, principal, coverage, extra=None, *, scope=None):
     }
 
 
+@only_reads(*DECISION_FIELDS)
 @require_http_methods(["GET", "POST"])
 def queue(request, campaign_id):
     """Ministry requests (#1133): the review worklist (#1684) and its overview.

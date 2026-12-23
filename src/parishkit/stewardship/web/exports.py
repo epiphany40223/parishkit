@@ -5,6 +5,7 @@ import unicodedata
 from urllib.parse import quote
 
 from . import dates
+from .refusals import only_reads
 
 # The format every export form preselects, and every page download takes
 # when none is given (#1190): the Administrator's one rule is XLSX. CSV
@@ -24,6 +25,8 @@ def page_download(name):
 
     The ``page_download`` attribute lets the guard find the view among the
     URL patterns, so a route to an unregistered download view is caught too.
+    A page download only reads, so it is marked so (``refusals.only_reads``);
+    an export that queues work is not one.
     """
 
     def register(view):
@@ -31,7 +34,7 @@ def page_download(name):
         if PAGE_DOWNLOADS.setdefault(name, view) is not view:
             raise ValueError(f"Page download {name!r} is already registered.")
         view.page_download = name
-        return view
+        return only_reads()(view)
 
     return register
 

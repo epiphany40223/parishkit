@@ -68,8 +68,6 @@ from .render import mask_html, page_text
 LOG = logging.getLogger("parishkit.automation")
 VERBS = ("pages", "get", "post", "help")
 REDACTED = "[redacted]"
-# The shared refusal codes a page's closed reason maps to directly.
-REFUSAL_CODES = frozenset({"denied", "invalid", "stale_version", "not_available"})
 # A secret shorter than this is never searched for in output: it could
 # match ordinary text by chance and say nothing about a leak.
 SECRET_MINIMUM = 8
@@ -739,18 +737,40 @@ class Command:
         if outcome["result"] == "invalid":
             code = "invalid"
         else:
-            reason = outcome.get("reason")
-            code = reason if reason in REFUSAL_CODES else "denied"
+            code = self.adapter.refusal_code(outcome.get("reason"))
         return self.failed(
             document, code, reason=outcome.get("reason"), detail=outcome.get("message")
         )
+
+    def may_have_changed(self):
+        """Whether the POST just sent may have changed something (AUTO-R-018)."""
+        return self.adapter.may_have_changed(getattr(self.dispatcher, "posted", None))
+
+    def code_of(self, error):
+        """The closed code of an error that stopped this command.
+
+        An outage is ``unavailable`` ("nothing changed", exit 3) only while
+        nothing was sent, or when the POST surely changed nothing; once a
+        view may have committed it is ``outcome_unknown`` (#3754).
+        """
+        code = self.adapter.classify(error, sent=self.sent)
+        if (
+            self.sent
+            and self.adapter.exit_of(code) == errors.UNAVAILABLE
+            and self.may_have_changed()
+        ):
+            return "outcome_unknown"
+        return code
 
     def read_secrets(self, page):
         """The value of the one ``--secret FIELD=-``, from its frame (AUTO-R-011).
 
         Only a field the adapter declares for ``page`` takes one, under its
         declared tag and limit; the value must be UTF-8 (``invalid``
-        otherwise, naming no part of it) and is redacted from all output.
+        otherwise, naming no part of it) and is redacted from all output. An
+        empty value, or only whitespace, is a usage error: to a page a blank
+        secret field means "keep the current one", so sending it would read
+        as success though the caller gave a file to use (#3754).
         """
         if not self.args.secret:
             return {}
@@ -768,6 +788,12 @@ class Command:
             text = value.decode("utf-8")
         except UnicodeDecodeError:
             raise errors.Invalid("The secret is not UTF-8 text.") from None
+        if not text.strip():
+            # Never how long it was, which would describe the file.
+            raise errors.UsageError(
+                "The secret is empty.",
+                detail="The --secret value is empty; nothing was sent.",
+            )
         self.secret_values.append(text)
         return {name: text}
 
@@ -844,7 +870,7 @@ class Command:
             # The POST was sent and the view raised: its event still says
             # so, as refused when nothing changed (exit 1 or 4), else with
             # an unknown outcome. Recording must not replace the error.
-            code = self.adapter.exit_of(self.adapter.classify(error, sent=True))
+            code = self.adapter.exit_of(self.code_of(error))
             outcome = {"result": "refused"} if code in {1, 4} else None
             with contextlib.suppress(Exception):
                 self.adapter.record_post(
@@ -856,9 +882,10 @@ class Command:
             # The view answered with the file itself: its bytes, and nothing
             # else, are the --out payload; the document goes in the summary.
             self.data = result.response.content
-        if result.status == 503:
-            # The view refused for now (an update, maintenance or an
-            # outage); retry (exit 3).
+        unavailable = result.status == 503 and not self.may_have_changed()
+        if unavailable:
+            # Refused for now, and surely before any change (an update,
+            # maintenance or an outage the view never met); retry (exit 3).
             landed["outcome"] = {
                 "result": "refused",
                 "reason": "unavailable",
@@ -866,7 +893,8 @@ class Command:
                 "status": 503,
             }
         elif result.status >= 500:
-            # An error page after the view may have acted: never guessed.
+            # An error page, a 503 included, after the view may have acted:
+            # never guessed.
             landed["outcome"] = None
         outcome = landed["outcome"]
         try:
@@ -897,7 +925,7 @@ class Command:
             )
         if request_key:
             landed["request_key"] = request_key
-        if result.status == 503:
+        if unavailable:
             return self.failed(landed, "unavailable")
         if OUTCOME_EXITS[outcome["result"]] != errors.DONE:
             return self.refusal(landed)
@@ -1037,9 +1065,7 @@ def main(adapter, argv, *, stdin, stdout, stderr):
                 document, code = getattr(command, args.verb)()
             except Exception as error:
                 verb = f"{args.verb} {args.page or ''}".strip()
-                adapter.refused(
-                    invocation, error, adapter.classify(error, sent=command.sent), verb
-                )
+                adapter.refused(invocation, error, command.code_of(error), verb)
                 raise
             failure = (document.get("error") or {}).get("code")
             if not output.out or document.get("ok") or failure in WATCH_ENDS:
@@ -1051,8 +1077,9 @@ def main(adapter, argv, *, stdin, stdout, stderr):
             output.finish(document, command.secrets())
             return code
     except Exception as error:
-        sent = bool(command and command.sent)
-        code = adapter.classify(error, sent=sent)
+        code = (
+            command.code_of(error) if command else adapter.classify(error, sent=False)
+        )
         document = error_document(
             correlation_id=correlation_id,
             session=invocation.session if invocation else None,

@@ -58,9 +58,15 @@ from parishkit.stewardship.web.exports import (
     download_headers,
     page_download,
 )
-from parishkit.stewardship.web.refusals import Refusal, with_codes, with_status_code
+from parishkit.stewardship.web.refusals import (
+    Refusal,
+    only_reads,
+    with_codes,
+    with_status_code,
+)
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
+    DECISION_FIELDS,
     RETIRED_DATES,
     drop_retired_dates,
     page_fields,
@@ -489,6 +495,7 @@ def _respond(request, campaign_id, *, export, render):
             finish(False)
 
 
+@only_reads(*DECISION_FIELDS)
 @require_http_methods(["GET", "POST"])
 def report(request, campaign_id):
     """The default GET shows the changes To review and Conflict together

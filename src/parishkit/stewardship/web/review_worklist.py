@@ -1260,6 +1260,9 @@ class WorklistDecision:
 
 ROW_FIELDS = ("decide", "version", "request_key", "note")
 BULK_FIELDS = ("bulk", "bulk_key", "bulk_note")
+# A worklist post with none of these decides nothing (``read_decision``): it
+# is the page's filters or table, so its view only reads (#3754).
+DECISION_FIELDS = (*ROW_FIELDS, *BULK_FIELDS)
 DECIDED = frozenset(ROW_ORDER) | {Action.ADD}
 
 

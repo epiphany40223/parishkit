@@ -762,7 +762,8 @@ longer an Administrator.
   writing their audit events and notices with plain `INSERT`s, and prints only
   a count. The operator may also run it with `--reason revoked_by_operator` to
   end every session at once. When OPS-06 lands, its fenced initialization step
-  does the same.
+  does the same. The Restore review is therefore worked only in a browser:
+  every session has ended, and none can be approved until the release.
 - **No rate limits.** Commands are not limited per session or per host
   (decision 12); only the `--watch` minimum interval and the page's own
   limits (for example a preview token's lifetime) apply. The approval page's
@@ -1475,7 +1476,7 @@ The view's answer maps in this order, and the first match wins:
   preview token, is `stale_version`; a page or record not available now
   (an unknown task or campaign, no current campaign, a 404) is
   `not_available`;
-- the view's 503 is 3 (`unavailable`);
+- a `get`'s 503 is 3 (`unavailable`); for a `post` see below;
 - an exception that leaves the view uncaught is classified before it
   becomes a 500, as the per-page commands classified it: a database
   guard's refusal (SQLSTATE class 23, 42501 or P0001), `PermissionError`,
@@ -1493,6 +1494,14 @@ On failure `ok` is false and `error` holds `code`, the same user-facing
 `message` the page shows (never exception text or paths), and the request
 key or receipt when one exists. A refusal says that nothing was done or
 sent only where exit 1, 3 or 4 guarantees it.
+
+So in a `post`, a 503 or an outage above is 3 only under the shared
+[exit code](../../automation/spec.md#exit-codes) rule, else 6 (#3754). A
+Stewardship view whose posts only read (a report's filters or download, a
+lookup, a preview) says so itself (`web.refusals.only_reads`), naming the
+fields of a post that does change something, such as a worklist's decision.
+Any other view that ran and surely changed nothing marks that one answer
+(`web.refusals.nothing_changed`), never a database error's.
 
 ### Django session reuse
 
@@ -2300,7 +2309,8 @@ what it needs to run an Admin view without HTTP:
   `web.refusals` sets on the response (`IN_PLACE`), is `refused`, or
   `invalid` when it is a 400 or carries field errors. `reason` is the
   page's closed refusal reason, else the status's (400 `invalid`, 403
-  `denied`, 404 and 410 `not_available`, 409 `stale_version`). An outcome
+  `denied`, 404 and 410 `not_available`, 409 `stale_version`); the page's
+  own `stale_page` gives the code `stale_version` too (#3754). An outcome
   marker on the landed page, once the shared components carry one, wins.
 - **Markers.** The shared components' attributes for the meanings
   `AUTO-R-017` lists:
@@ -2457,13 +2467,14 @@ reason (`AUTO-R-002`):
   command line, and `pages` lists it as returning a secret or token. A
   route that ever does so is named here too.
 
-Restore release, reopen, archive and return to Testing have no pages yet;
+Reopen, archive and return to Testing have no pages yet;
 each workflow's own specification decides whether its final confirmation
 is excluded. Update ParishSoft's final confirmation is not excluded
 ([#1755](https://github.com/epiphany40223/parishkit/issues/1755)). Pages
-the retired commands left web-only (held-email decisions, the
-maintenance page, the Campaign setup stepper's progress) are reachable
-like any other page.
+the retired commands left web-only (held-email decisions, the Campaign
+setup stepper's progress) are reachable like any other page. The Restore
+review is not excluded, but no session can reach it after a restore
+([session rules](#session-rules)).
 
 ## Existing operator commands
 

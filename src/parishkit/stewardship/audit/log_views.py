@@ -39,7 +39,7 @@ from parishkit.stewardship.web.filter_errors import (
     error_context,
     refused,
 )
-from parishkit.stewardship.web.refusals import with_codes
+from parishkit.stewardship.web.refusals import only_reads, with_codes
 
 from .log_reads import (
     EXPORT_FORMATS,
@@ -178,6 +178,7 @@ def ministry_choices():
     return choice_labels(names)
 
 
+@only_reads()
 @require_http_methods(["GET", "POST"])
 def logs(request):
     """Capture a bounded page, render outside the transaction, then recheck.

@@ -55,9 +55,10 @@ from parishkit.stewardship.web.exports import (
     download_headers,
     page_download,
 )
-from parishkit.stewardship.web.refusals import with_status_code
+from parishkit.stewardship.web.refusals import only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
+    DECISION_FIELDS,
     EVERY_STAGE,
     REBOUND,
     read_decision,
@@ -446,6 +447,7 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
         return limitations_pdf(result, zone, **context)
 
 
+@only_reads(*DECISION_FIELDS)
 @require_http_methods(["GET", "POST"])
 def report(request, campaign_id):
     """The default GET shows the answers To review; filters and decisions POST."""

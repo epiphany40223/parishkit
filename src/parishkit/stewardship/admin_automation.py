@@ -367,6 +367,10 @@ CONFIRM = {
     # Accept this change once's confirmation, answered in place: privileged
     # (fresh-gated), with the page's tick box.
     ("system_health", "accept_confirm"): "privileged",
+    # A restore's decisions, during its review and after (#3754).
+    ("maintenance", "group-confirm"): "privileged",
+    ("maintenance", "release-confirm"): "privileged",
+    ("held_emails", "group-confirm"): "privileged",
 }
 
 MARKUP = Markup(
@@ -636,11 +640,17 @@ class StewardshipAdapter(SessionAdapter):
                 except Exception as error:
                     # An unexpected failure leaves its durable entry while
                     # the web login is still admitted (#617); never raises.
+                    # An outage once a view may have committed is recorded
+                    # as the unknown outcome its document says (#3754).
+                    sent = state.get("sent", False)
                     admin_cli.record_failure(
                         self._spec(args.verb, getattr(args, "page", None)),
                         error,
-                        changed=state.get("sent", False),
-                        committed=False,
+                        changed=sent,
+                        committed=sent
+                        and self.exit_of(self.classify(error, sent=True))
+                        == errors.UNAVAILABLE
+                        and self.may_have_changed(state.get("posted")),
                     )
                     raise
                 finally:
@@ -740,9 +750,9 @@ class StewardshipAdapter(SessionAdapter):
         request.portal_session = caller.portal_session
         request.principal = caller.principal
         invocation.state["requests"].append(request)
-        invocation.state["sent"] = (
-            invocation.state.get("sent") or request.method == "POST"
-        )
+        if request.method == "POST":
+            invocation.state["sent"] = True
+            invocation.state["posted"] = request
 
     def landing(self, invocation, landed):
         """Stop at a redirect to the sign-in page, as the spec's exit table says.
@@ -852,6 +862,31 @@ class StewardshipAdapter(SessionAdapter):
         if isinstance(error, errors.AutomationError):
             return error.code
         return admin_cli.classify(error, admitted_process=self.admitted, changed=sent)
+
+    def nothing_changed(self, answer):
+        """The views' own mark on such a 503 (``web.refusals.nothing_changed``)."""
+        from .web.refusals import NOTHING_CHANGED
+
+        return getattr(answer, NOTHING_CHANGED, False) is True
+
+    def only_reads(self, posted):
+        """The view's own mark (``web.refusals.only_reads``), by this form."""
+        from .web.refusals import posts_only_read
+
+        # Django's handler sets the route it resolved before any middleware.
+        match = posted.resolver_match
+        return match is not None and posts_only_read(match.func, posted.POST)
+
+    def refusal_code(self, reason):
+        """An out-of-date page is ``stale_version``, drawn in place or not (#3754).
+
+        A page that draws the refusal in place gives its own reason,
+        ``stale_page``; any other's error page gives only its 409, which
+        ``STATUS_REASONS`` already reads so.
+        """
+        return (
+            "stale_version" if reason == "stale_page" else super().refusal_code(reason)
+        )
 
     def exit_of(self, code):
         """The exit of a code: Stewardship's table, then the shared one."""

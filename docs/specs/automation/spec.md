@@ -457,7 +457,9 @@ spec and decided its two open points on 2026-12-06
     is refused without `--out` before anything is sent.
   - A secret field (a password input, a key) takes its value only from a
     file or standard input, never from an argument, and the value is never
-    printed, logged or put in a page document.
+    printed, logged or put in a page document. An empty value, or only
+    whitespace, is a usage error before anything is sent, since a page
+    reads a blank secret field as "keep the current one".
   - *Why:* these carry the page's own idempotency, progress and file
     handling to the command line without per-page code.
   - *Test:* a repeated key returns the first receipt; a watch ends when the
@@ -717,7 +719,7 @@ A product may add members of its own; its spec lists them.
 | 0 | Done: the page was read, or the POST's outcome is `saved` or `none` |
 | 1 | Refused by the page; nothing changed (`refused` or `invalid`, a denied capability, a form or page not available now, a stale version or token) |
 | 2 | Usage, configuration or admission error before anything was sent (an unknown or excluded page, form, field or submitter, a hidden field set, a personal-data page without `--out`) |
-| 3 | Temporarily unavailable before any change (an update or maintenance in progress, the view's 503, an outage); retry |
+| 3 | Temporarily unavailable before any change (an update or maintenance in progress, a read's 503, an outage); retry |
 | 4 | A form that needs `--yes` was submitted without it; nothing changed |
 | 5 | No usable session |
 | 6 | Outcome unknown, or done in part: read the page before retrying; repeat with the same request key or token only where the form has one |
@@ -733,6 +735,13 @@ raises these codes itself: `usage`, `excluded` (an excluded page) and
 `denied` and `not_available`, exit 1; `unavailable` and `internal`,
 exit 3; `confirmation_required`, exit 4; `outcome_unknown`, exit 6. A
 product spec lists its own codes within these exits.
+
+A POST's 503, or an outage after it is sent, is exit 3 only when the
+command knows that nothing changed: the dispatcher saw that the page's view
+was never called (maintenance, or an outage while admitting the session),
+or the product says that the view only reads for this POST, or so of the
+view's own answer. Any other is `outcome_unknown` (exit 6), since the view
+may have committed first.
 
 Once a POST is sent, any error raised while the dispatcher follows the
 POST's redirects, a redirect to sign-in that the adapter refuses

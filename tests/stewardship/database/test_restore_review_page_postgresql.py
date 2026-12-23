@@ -14,21 +14,26 @@ import pytest
 from django.db import connection, transaction
 from django.test import Client
 
+from parishkit.stewardship.accounts.automation_models import AutomationLogin
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import (
     RestoreDeliveryHold,
     RestoreHoldResolution,
+    RuntimeTransition,
     ScheduleDefinition,
 )
 from parishkit.stewardship.campaigns.runtime_models import CampaignWorkGate
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..policy_factory import address
+from .admin_cli_helpers.generic import generic
 from .auth_builders import signed_in, unguarded
+from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
 from .task_logins import task_login
+from .test_held_emails_page_postgresql import privileged_records, row_form
 from .test_restore_review_postgresql import (
     BACKUP,
     NOW,
@@ -433,3 +438,74 @@ def test_release_refusals_name_their_reason(under_review):
     assert blocked.status_code == 409
     assert b'data-restore-refused="blocked"' in blocked.content
     assert SystemConfiguration.objects.get().restore_review_required
+
+
+def test_pk_admin_works_the_review_and_releases_the_site(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """Through ``pk-admin`` (#3754), with a session that outlived the
+    restore: both previews need no ``--yes`` and record no privileged
+    action; settling a send and releasing the site need it, and each records
+    one notice in its own transaction. Not a supported route: the runbook's
+    restore ends every session, and none can be approved until the release."""
+    live_campaign(auth_service)
+    run = generic(auth_service, monkeypatch, tmp_path)
+    # Paired before the review, which closes the approval page.
+    _, secret, row = paired(auth_service)
+
+    def post_words(document, *words):
+        """Post the form ``words`` name in ``document``; (exit, document)."""
+        saved = run.save(document, "page")
+        code, answer, _ = run("post", "--from", saved, *words, secret=secret)
+        return code, answer
+
+    def step(document, identifier, *values):
+        """Post one of ``document``'s own forms, outside its table."""
+        return post_words(document, "--form", identifier, *values)
+
+    with campaign_clock(NOW):
+        begin()
+        code, page, _ = run("get", "maintenance", secret=secret)
+        assert code == 0, page
+        code, found = step(page, "list")
+        assert code == 0 and found["outcome"]["result"] == "saved", found
+        reminder = (
+            RestoreDeliveryHold.objects.filter(definition__kind="reminder")
+            .order_by("definition__current_revision__due_at")
+            .first()
+            .definition_id
+        )
+        _, words = row_form(found, f"restore-group-assume-{reminder}")
+        code, preview = post_words(found, *words)
+        assert code == 0 and preview["outcome"]["result"] == "none", preview
+        assert privileged_records() == ([], [])
+        note = "evidence=The provider's log shows them."
+        code, refused = step(preview, "group-confirm", note)
+        assert code == 4, refused
+        assert not RestoreHoldResolution.objects.exists()
+        code, settled = step(preview, "group-confirm", note, "--yes")
+        assert code == 0 and settled["outcome"]["result"] == "saved", settled
+        assert RestoreHoldResolution.objects.count() == 3
+        [event], [notice] = privileged_records()
+        assert event.subject_id == notice.automation_session_id == row.pk
+
+        code, preview = step(settled, "release-preview")
+        assert code == 0 and preview["outcome"]["result"] == "none", preview
+        assert privileged_records() == ([event], [notice])
+        code, refused = step(preview, "release-confirm")
+        assert code == 4, refused
+        assert SystemConfiguration.objects.get().restore_review_required
+        code, released = step(preview, "release-confirm", "--yes")
+        assert code == 0 and released["outcome"]["result"] == "saved", released
+    assert not SystemConfiguration.objects.get().restore_review_required
+    release = RuntimeTransition.objects.get(action="restore_release")
+    assert release.authenticated_at == row.authenticated_at
+    login = AutomationLogin.objects.get(portal_session_id=release.session_id)
+    assert login.automation_session_id == row.pk
+    events, notices = privileged_records()
+    assert len(events) == len(notices) == 2
+    for kept in (events, notices):
+        [last] = [
+            item for item in kept if item.correlation_id == release.correlation_id
+        ]
+    assert str(last.correlation_id) == released["correlation_id"]
