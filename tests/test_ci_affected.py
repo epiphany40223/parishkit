@@ -754,6 +754,29 @@ def test_the_commit_message_check_runs_only_validate(cached_closure):
     assert {affected.product_of(path) for path in changed} == {"infrastructure"}
 
 
+def test_the_whole_install_test_runs_no_heavy_group_but_compose(cached_closure):
+    """A change to Stewardship's whole-install test (#3688) runs validate,
+    which has its unit test. Its workflow file also runs compose, whose test
+    service mounts the workflows. An installer module still runs its own."""
+    driver = "tools/ci/stewardship_install_e2e.py"
+    workflow = ".github/workflows/stewardship-install.yml"
+    light = {
+        **pinned.NONE,
+        "stewardship": True,
+        "baseline": True,
+        **dict.fromkeys(SYNC_OUTPUTS, False),
+        "statements": False,
+    }
+    assert affected.decide_paths([driver], ROOT) == light
+    both = affected.decide_paths([driver, workflow], ROOT)
+    assert both == {**light, "compose": True}
+    module = "src/parishkit/hosttools/install.py"
+    assert affected.decide_paths([driver, module], ROOT)["sync_image"]
+    for path in (driver, workflow):
+        assert (ROOT / path).is_file()
+        assert affected.product_of(path) == "infrastructure"
+
+
 @pytest.mark.parametrize("product", affected.PRODUCTS)
 def test_a_release_pull_request_runs_only_the_tests_that_read_its_files(
     cached_closure, product

@@ -508,6 +508,42 @@ for every change.
   and a failed update. Containers cannot
   exercise systemd and the firewall fully, so at least one real VM per
   family runs too. Per-change CI keeps the logic and structural tests.
+  *(Proposed, [#3688](https://github.com/epiphany40223/parishkit/issues/3688))*
+  For Stewardship's installer the whole install below takes the weekly job's
+  place. It runs on each ready pull request that changes the installer's own
+  modules, by hand, and, once a release carries the installer, after each
+  release: that needs no look at what has changed, and tests the very file
+  that people download.
+- **The whole install in CI** *(Proposed, #3688)*:
+  `.github/workflows/stewardship-install.yml` runs
+  `tools/ci/stewardship_install_e2e.py`, which installs one site on GitHub's
+  own Ubuntu 24.04 runner.
+  - **The server** is the runner itself, a VM that is thrown away, since the
+    installer refuses a container. The workflow first takes away what no new
+    server has, such as the runner's own Docker. The script refuses to run
+    anywhere but on a runner of GitHub's, as root, with a file there that
+    names this run. It cleans up nothing.
+  - **The installer** is the branch's, stamped with the newest published
+    release, so it verifies and installs a really signed release, and has no
+    option for a test. A change that needs both the installer and the image
+    is red until its release, so the job is no required check.
+  - **The certificate** is of an authority made on the spot, which that
+    server trusts. The test puts it where Caddy keeps its own while an install
+    is stopped, so the Caddyfile stays Production's and nobody is asked for
+    one.
+  - **The cases**, on one server in this order: `--check-host`; runs
+    of which each stops after one more of the first start's commands, and one
+    is killed while its command goes on; a run stopped between the import's
+    commit and its record of it, where a lock in the database holds it; a run
+    to the end, which must run the import alone again, with the site's inner
+    page, the updater, its timer and the firewall looked at; and a repair with
+    another Google client, after which only `web` is new and the backups' cron
+    lines run and stay quiet.
+  - **Not proved there:** a public certificate, the ports as the Internet sees
+    them, a Google sign-in, a restart of the server, somebody's SSH session,
+    Docker's default image store (the runner uses the older one, for a mirror
+    of Docker Hub), and the times on a small server. A person's install on a
+    real server proves those.
 
 ## Delivery
 
@@ -4778,8 +4814,23 @@ Install hooks:
   prints the steps for making the pair on a separate computer
   ([making the pair](../../guides/stewardship-backup-runbook.md#making-the-pair))
   and stops at that question, to be run again.
+- **Confirmed on Ubuntu 24.04** *(Proposed, #3688)*, first on 2026-12-22 and
+  again by each run of the [whole install in CI](#periodic-installer-tests):
+  - a whole install and a repair, with the real programs;
+  - **`runtime`:** that apt takes the source and its key;
+  - **`setup`:** that the image takes the three calls and can read the key's
+    copy, whose directory on the server is root's alone; and that the rule is
+    first in `iptables -S INPUT` with ufw on;
+  - **`first_start`:** the whole order with the rendered login rules; that the
+    wait ends on a first start, though the login rules let nobody in over that
+    address; that PostgreSQL takes the three questions, the one about a restore
+    answering `none` on a new site; that today's Compose leaves an unchanged
+    container alone; and that `sha256sum` in `web` reads the file;
+  - **the cron file:** that cron takes it and starts the two lines that are due
+    every five minutes;
+  - **`health`:** the words of `docker compose ps --format json`.
 - **To confirm in a container or on a real Ubuntu server** before the installer
-  ships: a whole install, with the real programs, and
+  ships:
   - **`host_checks`:** the words of `ss`, `ip -json`, `getconf`,
     `systemd-detect-virt` and `docker ps`; that the SSH session of whoever runs
     the installer is seen; which ranges Docker takes and leaves out; whether
@@ -4788,34 +4839,29 @@ Install hooks:
     site uses;
   - **`questions`:** what `getent` gives for a name with an AAAA record and for
     one without, on a server with IPv6 and on one with none;
-  - **`runtime`:** that apt on 24.04 and on 26.04 takes the source and its key,
-    that Docker's packages start the service, that the commands for an install
+  - **`runtime`:** that apt on 26.04 takes the source and its key, that
+    Docker's packages start the service, that the commands for an install
     of Docker that stopped half-way finish it, and that `docker info` answers in
     these words;
-  - **`setup`:** that the image takes the three calls, and how long they take
-    there (each has 10 minutes); that it can read the key's copy, whose
-    directory on the server is root's alone; that `restart` leaves the rule
-    first with ufw on; and the words of `iptables -S INPUT`;
+  - **`setup`:** how long the image's three calls take on a small server (each
+    has 10 minutes);
   - **`first_start`:**
-    - the whole order with the rendered login rules, with a stop after each of
-      the five commands, and after the import's commit, then a second run;
-    - that the wait ends on a first start, though the login rules let nobody
-      in over that address; that it does not end while the temporary server
-      runs; and that `timeout` in the image ends it;
-    - that PostgreSQL takes the three questions, and that the one about a
-      restore answers `none` on a new site and after a review was ended,
-      `loaded` after `pk-restore` loaded a set and stopped, and `review` while
-      the review is open;
+    - a stop after each of the five commands, and after the import's commit,
+      then a second run;
+    - that the wait does not end while the temporary server runs; and that
+      `timeout` in the image ends it;
+    - that the question about a restore answers `none` after a review was
+      ended, `loaded` after `pk-restore` loaded a set and stopped, and `review`
+      while the review is open;
     - that the oldest Compose allowed (2.24.0) takes these options, and leaves
       an unchanged container alone;
     - how soon an `up` after a failure sees that a service has become healthy;
-    - that `sha256sum` in `web` reads the file;
     - how long each call takes on a small server;
-  - **the cron file:** that cron takes it and runs all three lines, that Compose
-    itself writes nothing to the log when all goes well
-    (`COMPOSE_PROGRESS=quiet`), and that cron runs on a new server;
-  - **`health`:** the words of `docker compose ps --format json`; and how long
-    the services and `web`'s own check take there.
+  - **the cron file:** that the twice daily line runs too, that Compose itself
+    writes nothing to the log when all goes well (`COMPOSE_PROGRESS=quiet`),
+    and that cron runs on a new server;
+  - **`health`:** how long the services and `web`'s own check take on a small
+    server.
 
 Update hooks, which together run the
 [production upgrade](../stewardship/operations/spec.md#production-upgrades),
@@ -5807,7 +5853,8 @@ slices this draft proposes:
    ([#3655](https://github.com/epiphany40223/parishkit/issues/3655) to
    [#3685](https://github.com/epiphany40223/parishkit/issues/3685)), which no
    release carries yet.
-9. The periodic installer job (P-2e).
+9. The periodic installer job (P-2e); for Stewardship, *(Proposed, #3688)* the
+   [whole install in CI](#periodic-installer-tests).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
     `preflight` (P-11), at any time after slice 6.
@@ -5877,7 +5924,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-2b | Decided, conditionally, changed | SELinux permissive allowed with a warning unless testing shows it causes problems, then refused (proposed: the test moves to the installer's PR) | [Checks and refusals](#checks-and-refusals) |
 | P-2c | Decided | Post-quantum check reads `ssh -Q kex` and `sshd -T` | [Checks and refusals](#checks-and-refusals) |
 | P-2d | Decided | Updater and installer re-runs keep serving an installed EOL host, and warn | [Checks and refusals](#checks-and-refusals) |
-| P-2e | Decided, changed | Weekly periodic installer job, run only when something it tests changed since its last success (a skip is logged); a VM per family | [Periodic installer tests](#periodic-installer-tests) |
+| P-2e | Decided, changed | Weekly periodic installer job, run only when something it tests changed since its last success (a skip is logged); a VM per family. *(Proposed, #3688)* For Stewardship, a whole install on each change of the installer and after each release instead | [Periodic installer tests](#periodic-installer-tests) |
 | P-2f | Decided | AppArmor stays on as shipped; a host with it off is accepted | [Supported set](#supported-set) |
 | P-3 | Decided | Pinned bootstrap that checks the host, then the installer's sha256 and attestation; supersedes the ban in Sync's Delivery | [The one command](#the-one-command) |
 | P-4 | Decided | Deferral 2 days by default, 0 to 30; 0 means no age wait | [Resolution](#resolution) |

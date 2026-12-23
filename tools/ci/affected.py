@@ -227,7 +227,13 @@ SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
 # Sync's jobs, and quality_paths.COMMIT_CHECK, which tests hold equal, runs
 # none of Stewardship's groups. Not in OWNED, like SYNC_DOCS: product_of
 # and affects stay as they were, so release evidence is unchanged.
-COMMIT_CHECK = ("tools/ci/commitlint/*",)
+# Stewardship's whole-install test (#3688) is here for the same reason: its
+# own workflow runs it, and validate has its unit test.
+COMMIT_CHECK = (
+    "tools/ci/commitlint/*",
+    ".github/workflows/stewardship-install.yml",
+    "tools/ci/stewardship_install_e2e.py",
+)
 # What a Release Please pull request changes besides its changelog under
 # docs/ (#3241): its record of the released versions, and each product's
 # version file. validate's tests/test_release_please.py holds them to

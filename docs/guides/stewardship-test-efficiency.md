@@ -1890,6 +1890,11 @@ the ruleset lets it merge (`tools/ci/pr-ready` does not require the job of
 such a run). Release evidence ignores it (`CI_JOBS` lists it as shared, and
 no dispatch runs it).
 
+A change to the two files of the
+[whole install in CI](../specs/host-tooling/spec.md#periodic-installer-tests)
+(#3688) is as light: its own workflow, `validate`, and for the workflow file
+`compose`, whose tests see the workflows.
+
 ### Checking a pull request
 
 `tools/ci/pr-ready N` checks the mechanical part of the merge-readiness

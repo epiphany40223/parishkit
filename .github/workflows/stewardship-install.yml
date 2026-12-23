@@ -1,0 +1,121 @@
+name: Stewardship install
+
+# Installs a whole Stewardship site with its installer, on GitHub's own
+# runner, a virtual machine that is thrown away (host-tooling spec, "The
+# whole install in CI", #3688). tools/ci/stewardship_install_e2e.py has the
+# cases; the steps here make the runner a server like a new one.
+#
+# The installer is built from the branch but stamped with the newest published
+# release, so it verifies and installs a really signed one. A change that
+# needs both the installer and the image is therefore red until it is
+# released, which is one reason why this is no required check. It is separate
+# from ci.yml so that no other job, and no release, waits for it.
+#
+# By hand, on any branch once this file is on main:
+#   gh workflow run stewardship-install.yml --ref BRANCH
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/stewardship-install.yml"
+      - "tools/ci/stewardship_install_e2e.py"
+      # The installer's own modules. Those it shares with the updater change
+      # more often, and run by hand if they may matter here.
+      - "src/parishkit/hosttools/distro.py"
+      - "src/parishkit/hosttools/https.py"
+      - "src/parishkit/hosttools/install*.py"
+      - "src/parishkit/hosttools/questions.py"
+      - "src/parishkit/stewardship/host/docker_key.py"
+      - "src/parishkit/stewardship/host/install*.py"
+      - "src/parishkit/stewardship/host/tools.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push supersedes a pull request's run; a manual run is never
+# cancelled by another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  install:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each release that the installer supports (needs.RELEASES).
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    # The test ends itself after 45 minutes at most, and then says what it saw.
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the installer for the newest release
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: src
+          SOURCE_DATE_EPOCH: "315532800"
+        run: |
+          tag="$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '[.[].tagName | select(startswith("stewardship-v"))][0] // ""')"
+          if test -z "${tag}"; then
+            echo "::error::GitHub lists no published release of Stewardship"; exit 1
+          fi
+          echo "The installer of this branch, as ${tag}'s."
+          /usr/bin/python3 -B -m parishkit.stewardship.host.tools \
+            parishkit-stewardship-install --release "${tag#stewardship-v}" \
+            --out "${RUNNER_TEMP}/install.pyz"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+      # What GitHub's runner has and a new server has not. Its Compose and
+      # Buildx are loose files, in no package. jq goes too, since the
+      # installer is to install it.
+      - name: Take away the runner's Docker
+        run: |
+          sudo systemctl stop docker.socket docker.service containerd.service
+          sudo apt-get purge -y -q docker-ce docker-ce-cli containerd.io jq
+          sudo rm -rf /var/lib/docker /var/lib/containerd /etc/docker \
+            /usr/libexec/docker /etc/tmpfiles.d/docker.conf /run/docker.sock
+          if ip link show docker0 > /dev/null 2>&1; then
+            sudo ip link delete docker0
+          fi
+
+      # Its /opt and /usr/share are writable by everybody, which the installer
+      # refuses for the site's data. And the installer wants 20 GiB free.
+      - name: Make the runner a server like a new one
+        run: |
+          sudo chmod 755 /opt /usr/share
+          free="$(df --output=avail --block-size=1G / | tail -n 1 | tr -d ' ')"
+          if test "${free}" -lt 25; then
+            sudo rm -rf /usr/local/lib/android
+          fi
+          # The check of the server's key exchange needs what this makes.
+          sudo systemctl start ssh.service
+          sudo ufw allow 22/tcp
+          sudo ufw --force enable
+          address="$(ip -4 route get 1.1.1.1 | grep -oP '(?<= src )\S+')"
+          echo "${address} stewardship.example.org" | sudo tee -a /etc/hosts
+          # As tools/ci-docker-mirror.sh, which needs a Docker that runs.
+          sudo mkdir /etc/docker
+          echo '{"registry-mirrors": ["https://mirror.gcr.io"], "features": {"containerd-snapshotter": false}}' |
+            sudo tee /etc/docker/daemon.json
+          df -h /
+          free -m
+
+      # The file says that this server may be changed for good, by this run.
+      - name: Install the site
+        env:
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          echo "${GITHUB_RUN_ID}" | sudo tee /etc/parishkit-installer-test
+          sudo --preserve-env=GITHUB_RUN_ID,RUNNER_ENVIRONMENT \
+            /usr/bin/python3 -B tools/ci/stewardship_install_e2e.py \
+            "${RUNNER_TEMP}/install.pyz" "${TAG}"
