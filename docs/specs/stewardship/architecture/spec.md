@@ -41,13 +41,15 @@ Production Compose contains:
   configuration-authority directory;
 - target-specific `credential-installer-*` workers, each able to decrypt only
   its own staged replacement and write only its own credential subdirectory;
-- `worker`: general Celery workers for polls, rendering, exports, publication,
-  purge, and cleanup, with ParishSoft source work on a second process in the
+- `worker`: general Celery workers for polls, rendering, exports, publication
+  and cleanup, with ParishSoft source work on a second process in the
   same container (see
   [worker queues and processes](../background-processing/spec.md#worker-queues-and-processes));
-- `backup-worker`: a dedicated queue/service with only database/media/config
-  read access and the active data-backup key, on its own internal network
-  with no route out
+- `backup-worker`: a one-shot profile with read-only access to the database's
+  data and to the configuration, credentials and media trees, write access
+  only to the backup sets, its own run and request records and the operational
+  log, and the public key that backups are sealed to, on its own internal
+  network with no route out
   ([#235](https://github.com/epiphany40223/parishkit/issues/235));
 - `backup-uploader`: the one-shot off-site uploader, which alone copies the
   sealed sets to the configured Google Drive folder with the backup-target
@@ -114,7 +116,7 @@ The human-facing interface consists of:
   [public information pages](#public-information-pages);
 - `/admin/login`: Google-only login;
 - `/admin/...`: every administration page, JSON/HTML partial endpoint, export,
-  job detail, and purge workflow.
+  and job detail.
 
 Health and metrics are internal operational interfaces, not public interfaces.
 Their authoritative paths, response disclosure, caller, authentication, and
@@ -132,8 +134,8 @@ health diagnostics, backup, Admin-access recovery, and restore. Operator secret
 escrow is deferred (see the [v1 launch
 scope](../../../plans/stewardship/v1-launch.md#reduced-for-v1)).
 Web-serving and worker commands remain container entry points that import
-package code. There is no console campaign purge; purge is intentionally a
-guarded Admin web workflow.
+package code. Campaign purge is retired: no page or command offers it
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
 
 The host-only [Admin automation interface](../admin-automation/spec.md)
 (`pk-stewardship admin`) reaches Admin portal actions from inside the web
@@ -159,8 +161,9 @@ Configuration and runtime state are intentionally distinct:
    owner-only files. This includes Django signing/general-encryption keys,
    private email-link token keys, Google OAuth client secret, Workspace service-
    account JSON, ParishSoft API key, Slack bot token, backup-target credentials,
-   and versioned data-backup encryption keys. Operator recovery private material
-   for secret escrow is held off-host and never belongs to this directory.
+   and the public key that backups are sealed to (not itself secret). The
+   private key that opens backups is held off-host and never belongs to this
+   directory.
 4. **PostgreSQL runtime state and applied snapshots**: runtime mode/lifecycle,
    current-campaign pointer, source data, submissions, jobs, workflow decisions,
    sessions, and audit remain database-authoritative. PostgreSQL also holds an
@@ -225,11 +228,14 @@ cryptographic library. Ciphertexts carry format version and recipient key ID.
 `web` and general workers receive only active public encryption keys; they may
 generate and seal a new random token but cannot recover any retained plaintext.
 Only `mail-dispatch` and the explicitly invoked `token-key-rotation` profile
-receive the private decryption-key ring. Rotation first distributes a new public
-key, makes it active for encryption, re-encrypts retained ciphertext in
-idempotent batches inside `token-key-rotation`, verifies migration, and retires
-an old private key only after retained backups no longer require it. This
-keyring is independent of the general application and Family-code MAC keyrings.
+receive the private decryption-key ring. The `backup-worker` profile also
+reads it, only to seal it into each backup set
+([runtime storage](../operations/spec.md#runtime-storage)). Rotation first
+distributes a new public key, makes it active for encryption, re-encrypts
+retained ciphertext in idempotent batches inside `token-key-rotation`,
+verifies migration, and retires an old private key only after retained backups
+no longer require it. This keyring is independent of the general application
+and Family-code MAC keyrings.
 
 Family-code lookup uses a distinct versioned MAC keyring. Every fingerprint row
 records its MAC algorithm/version and key ID; one key is active for new rows and
@@ -263,7 +269,7 @@ versions accepted and the migration retryable.
 Public code lookup iterates only active/lookup-only keys. A collision-only
 key kept from before the [#205 upgrade](#real-credential-lifecycle) leaves
 the operational keyring under the same retirement checks as any other old
-key; its escrow copy ages out with the backups that need it
+key; its copies in backup sets age out with the sets that need it
 ([runtime storage](../operations/spec.md#runtime-storage)).
 
 ## Identity and session security
@@ -415,7 +421,7 @@ pass-through; it did not stop someone at an unattended, unlocked computer, and
 the session cookie it would guard against is already HttpOnly and Secure,
 stored server-side only as a hash, and bounded by the idle and absolute
 timeouts. Privileged operations such as Production transition, campaign
-reopening, ParishSoft publication, secret replacement, purge, exports, mail
+reopening, ParishSoft publication, secret replacement, exports, mail
 pause and resume, Production withdrawal, maintenance closure, backup-key
 changes and automation session approval are instead protected by the
 server-side role and permission checks, CSRF protection, the session timeouts,
@@ -895,7 +901,7 @@ The design retires:
   `stewardship_rehearsal_credential`, `stewardship_rehearsal_code_mac` and
   `stewardship_rehearsal_reservation`), with their guards, their go-live
   cleanup categories and the collision-only MAC keys their reservations
-  need (their escrow copies stay as
+  need (their copies in backup sets age out as
   [runtime storage](../operations/spec.md#runtime-storage) says);
 - the Testing branches of Family lookup (`accounts/family_authentication.py`)
   and of the SQL sign-ins;
@@ -1265,7 +1271,7 @@ concurrent Family sessions:
 
 - ordinary cached pages should have a p95 server response below two seconds;
 - filtered report first pages should return below three seconds;
-- long polls, publication, report emails, exports, purge, and backups are always
+- long polls, publication, report emails, exports, and backups are always
   asynchronous, except a small CSV rendered on request from the rows of the
   page it is downloaded from (see
   [campaign read guards](../data/spec.md#campaign-read-guards)); and

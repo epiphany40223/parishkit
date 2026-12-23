@@ -45,7 +45,7 @@ def valid_digest(value):
 def command_event_type(command):
     """The audit event type of a command: ``admin_cmd_`` plus its name.
 
-    Lowercase, with hyphens and spaces replaced by ``_``, so ``go-live
-    confirm-preview`` becomes ``admin_cmd_go_live_confirm_preview``.
+    Lowercase, with hyphens and spaces replaced by ``_``, so ``refresh
+    start`` becomes ``admin_cmd_refresh_start``.
     """
     return "admin_cmd_" + re.sub(r"[-\s]+", "_", command.strip().lower())
