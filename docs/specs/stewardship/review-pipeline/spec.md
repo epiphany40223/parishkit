@@ -1,40 +1,21 @@
 # Stewardship review pipeline
 
-Status: **revised after the Administrator's review of 2026-10-18**
+Status: **built**, as revised after the Administrator's review of 2026-10-18
 ([epic #1680](https://github.com/epiphany40223/parishkit/issues/1680)); the
-[decisions](#decisions) are settled. Built so far: the shared vocabulary,
-stage mapping, role-action table and refresh comparison
-(`parishkit.stewardship.pipeline`,
-[#1691](https://github.com/epiphany40223/parishkit/issues/1691)), and
-the review worklist component with its decision interface
-(`components/review-worklist.html`, `web/review_worklist.py`,
-[#1681](https://github.com/epiphany40223/parishkit/issues/1681)), which
-Census changes uses
-([#1683](https://github.com/epiphany40223/parishkit/issues/1683), with its
-Add from [#1710](https://github.com/epiphany40223/parishkit/issues/1710),
-below), as do the financial stream
-([Pledges](../reports/spec.md#pledges),
-[#1686](https://github.com/epiphany40223/parishkit/issues/1686)) and
-Ministry requests, with Edit, Staff Add and the "Family asked again"
-case ([#1684](https://github.com/epiphany40223/parishkit/issues/1684);
-[follow-up workflows](../admin-portal/spec.md#follow-up-workflows)), and
-the refresh re-evaluation of census and Ministry, with the cases it leaves
-for later ([#1689](https://github.com/epiphany40223/parishkit/issues/1689);
-[as built](#refresh-checks)); My review work for Staff and leaders
-([#1690](https://github.com/epiphany40223/parishkit/issues/1690),
-`accounts/review_work.py`), linking to those pages; and the automatic
-update on Update ParishSoft
-([#1688](https://github.com/epiphany40223/parishkit/issues/1688);
-[as built](#automatic-update)), switched off in Production. Every Staff
-and Ministry leader part ships during the current campaign. The
-Family-facing view of reviewed changes
-([#1705](https://github.com/epiphany40223/parishkit/issues/1705)) comes
-after all of them, and ships during this campaign only if it is ready in
-time ([Rolling out during this
-campaign](#rolling-out-during-this-campaign)). Where this
-document and a built page's spec disagree, the built page's spec describes
-what runs today until the slice that moves that page to the pipeline lands
-and updates it.
+[decisions](#decisions) are settled. Every slice of the
+[delivery plan](#delivery-plan) has shipped, the Family's reviewed form
+([#1705](https://github.com/epiphany40223/parishkit/issues/1705)) included.
+One part is built but not in use: the
+[automatic update](#automatic-update) is switched off in Production, and
+could write nothing if it were switched on, so an accepted change it would
+carry waits at Ready to update, and staff have no way yet to enter it by hand
+([#3713](https://github.com/epiphany40223/parishkit/issues/3713)). Staff enter
+every other accepted ParishSoft change by hand. The shared code is
+`parishkit.stewardship.pipeline` (vocabulary, stage mapping, role-action table
+and refresh comparison),
+`web/review_worklist.py` with `components/review-worklist.html` (the
+worklist and its decision interface) and `accounts/review_work.py` (My
+review work).
 
 This specification defines one review pipeline for everything a Family tells
 the parish through the [Family portal](../parishioner-portal/spec.md): census
@@ -128,9 +109,7 @@ staff review to rehearse their work
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151),
 [Testing answers on a worklist](#testing-answers-on-a-worklist)). A later
 response from the same Family
-follows the resubmission rule: [the rule before the reviewed
-form](#resubmission-before-the-reviewed-form) until #1705's last slice
-deploys, and [the reviewed rule](#family-resubmission) after it. Staff entering a
+follows [the reviewed rule](#family-resubmission). Staff entering a
 Family's answers through Open form create Submitted items like the Family's
 own, also after the campaign closes
 ([Open form after the campaign closes](../reports/spec.md#open-form-after-the-campaign-closes),
@@ -199,7 +178,7 @@ again), never on a To review or Conflict one
 | Stream | Ministry leader | Staff | Administrator |
 | --- | --- | --- | --- |
 | Census | nothing (never sees it) | Accept, Edit, Ignore, Back to review, Add; Entered by hand; Withdraw (an addition) | everything Staff can, plus start an update run |
-| Ministry | on requests for Ministries they lead only: Accept, Edit (into another Ministry they lead), Ignore, Back to review | Accept, Edit (into any Ministry), Ignore, Back to review, Add (any Member, any Ministry); Entered by hand | as Staff (rosters are never written automatically) |
+| Ministry | on requests for Ministries they lead only: Accept, Edit (into another Ministry they lead), Ignore, Back to review | Accept, Edit (into any campaign Ministry), Ignore, Back to review, Add (within the limits below); Entered by hand | as Staff (rosters are never written automatically) |
 | Financial | nothing | Accept, Edit (amount, frequency), Ignore, Back to review; Entered by hand | as Staff |
 | Cannot participate | nothing | Accept, Ignore, Back to review; Handled | as Staff |
 | Additional information | nothing | Accept, Ignore, Back to review; Handled | as Staff |
@@ -218,6 +197,13 @@ Details the table cannot hold:
   reads Accepted (edited) into that Ministry (for example "Accepted
   (edited) into Adult Choir", drawn with the
   [Edited chip](../ui-conventions/spec.md#status-indicators)).
+- Edit and Add take only a Ministry the campaign asks about, and never one
+  the Member already has a current request for, an Ignored one included (a
+  withdrawn or replaced one is not current, but Add is still refused while a
+  withdrawn one is on the Family's latest response). Add also needs the
+  Member to be listed in the latest response of exactly one Family, and
+  ParishSoft's current data to list them as an active, living Member of that
+  Family ([follow-up workflows](../admin-portal/spec.md#follow-up-workflows)).
 - Leaders never Add: adding a Member to a Ministry the Family did not ask
   for is a parish decision. A leader who sees a mistaken request Ignores it
   with a note; Staff Add the right one.
@@ -240,11 +226,9 @@ Details the table cannot hold:
   for cannot participate and Additional information, which record what the
   Family said.
 - An Add on the census stream is checked by the same rules as a Family's
-  answer for that field (validation, handling registry) and gets the same
-  Automatic or By hand handling. Until the update run is rebuilt
-  ([#1688](https://github.com/epiphany40223/parishkit/issues/1688)), every
-  added census change is To enter by hand
-  ([Census Add](../reports/spec.md#census-add)).
+  answer for that field (validation, handling registry), but is always To
+  enter by hand: the update run never writes one, whatever the registry
+  says of its field ([Census Add](../reports/spec.md#census-add)).
 - Every action is enforced on the server and in the database where the
   stream's rules are enforced today, never only by hiding a button.
 
@@ -252,7 +236,8 @@ Details the table cannot hold:
 
 An accepted item whose stream and field ParishSoft's API can write is
 **Ready to update**. An Administrator (never automatically, never Staff or a
-leader) starts an update run of any Ready subset at any time. The run is
+leader) starts an update run of the Ready items, once the update is in use
+([automatic update](#automatic-update)). The run is
 the existing [publication pipeline](../data/spec.md#review-and-publication)
 (preflight, plan, confirmation, fenced writes, read-after-write, final
 refresh), which this pipeline reuses unchanged. A written and verified item
@@ -304,8 +289,9 @@ define it exactly. It is shown:
 
 It is fixed by Staff or an Administrator in one of two ways: correct the
 value in ParishSoft and mark **Entered by hand** again (the next refresh
-re-checks it), or, if ParishSoft's value is right after all, **Back to
-review** twice (to To enter by hand, then To review;
+re-checks it; a pledge does not offer the mark, and the next refresh
+confirms it once corrected), or, if ParishSoft's value is right after all,
+**Back to review** twice (to To enter by hand, then To review;
 [undoing a terminal stage](#undoing-a-terminal-stage)) and Edit to that
 value; the row then says ParishSoft already holds it, and Entered by hand
 (nothing to type) is confirmed by the next refresh (rule 1). Ministry
@@ -426,12 +412,9 @@ again).
 Each Family has, per stream item, exactly **one** working change: the
 Family's latest answer together with its review decision. There is no
 second set of reviewer changes to reconcile against the Family's next
-submission. Until the release with #1705's last slice deploys, the form
-shows the Family its own last answers, as today, and resubmission follows
-[the rule before the reviewed form](#resubmission-before-the-reviewed-form).
-From that release on, with no setting to switch
-([Families see reviewed changes](#families-see-reviewed-changes)), a live
-form shows the Family the baseline overlaid with the reviewed result:
+submission. The Family form shows the baseline overlaid with the reviewed
+result, with no setting to switch
+([Families see reviewed changes](#families-see-reviewed-changes)):
 
 | Item's state | What the Family form shows for it (its **shown value**) |
 | --- | --- |
@@ -1014,9 +997,9 @@ it would ask Staff to bring back a Member who has died.
 
 ### Families see reviewed changes
 
-Families see the reviewed result as soon as the release with
-[#1705](https://github.com/epiphany40223/parishkit/issues/1705)'s last
-slice deploys, mid-campaign or not ([decision 9](#decisions)). There is no
+Families see the reviewed result
+([#1705](https://github.com/epiphany40223/parishkit/issues/1705),
+[decision 9](#decisions)). There is no
 setting, switch or `pk-admin` command for it: the Administrator dropped
 the planned on/off setting on 2026-10-19, because Staff edit only to fix
 errors or to make updates the Family asked for, so a changed value will not
@@ -1044,26 +1027,16 @@ never names the reviewer or gives a reason.
 
 - Codes and links are unaffected
   ([credentials and the submit path](#credentials-and-the-submit-path)).
-- Until that release, the form keeps today's merge, and resubmission
-  follows [the rule before the reviewed form](#resubmission-before-the-reviewed-form).
-  Every other part of the pipeline (stages, decisions, worklists, My review
-  work, update and confirmation) does not depend on #1705.
-- A form open across that deploy keeps working, because each form records
-  the items it showed
-  ([reviewed form concurrency](#reviewed-form-concurrency)).
 - Rollback is fail-forward, as for every release
   ([Production upgrades](../operations/spec.md#production-upgrades)): a
   problem with the reviewed form is fixed in a new release, never by
   returning live forms to the earlier rule.
-- [#1705](https://github.com/epiphany40223/parishkit/issues/1705) comes after every Staff and Ministry leader slice. If it is ready
-  before the current campaign closes it deploys then; if not, it waits,
-  and nothing else depends on it.
 
 ### Reviewed Family form
 
 This is the design of
 [#1705](https://github.com/epiphany40223/parishkit/issues/1705): what a
-Family sees when it signs in again once it ships
+Family sees when it signs in again
 ([Families see reviewed changes](#families-see-reviewed-changes)), how the form
 remembers what it showed, and how it ships. It builds on each stream's
 stored decisions as their slices define them (census
@@ -1719,8 +1692,11 @@ The rules, in order:
      The reviewer then decides against R, and R becomes the item's new A.
      (An Updated in ParishSoft item instead goes back to To review:
      [refresh checks](#refresh-checks).)
-     An item already queued for update keeps its plan, and the plan meets
-     the conflict at its own preflight check.
+     A census change that an update run queued, and left queued when it
+     crashed, is re-evaluated too: it becomes a Conflict, its approval
+     visible but not in force. Its plan then no longer matches it, so the
+     resumed run writes nothing more for that Member and closes the Member
+     as not updated.
 4. **Entity gone.** The Member or Family left the baseline (inactive,
    deceased, moved): the item keeps its stage and gains the shared
    [Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
@@ -2123,24 +2099,13 @@ Stored state: `ProposedChange` decision (`unreviewed`, `approved`,
 `cancelled`). The mapping onto stages is the
 [existing state to stage](#existing-state-to-stage) table.
 
-Gaps: *By hand* changes are never reviewed today (Staff go straight to
-Entered in ParishSoft or Ignore), so Accept is new for them, and the
-Administrator-only review of *Automatic* changes becomes a Staff review
-(decision 1); Edit value exists only for Automatic changes; Add does not
-exist; published and resolved_external are final today and are not later
-confirmed by the baseline, so Entered incorrectly and Not seen in ParishSoft
-are new and need the value recorded at the Entered mark. The page itself
-mixes review and update in one table; the Census page layout issue
-([#1682](https://github.com/epiphany40223/parishkit/issues/1682)) separates
-them.
-
-[#1683](https://github.com/epiphany40223/parishkit/issues/1683) closed the
-review gaps: Census changes is the shared worklist, Staff and Administrators
-Accept, Edit (By hand fields and Family addresses included), Ignore and send
-back to review every change, Entered by hand on a To review By hand row
-accepted and marked it in one step, and forward migration 0128 (provisional
-number) widened the review guard for it
+Since [#1683](https://github.com/epiphany40223/parishkit/issues/1683)
+(forward migration 0128, provisional number) Census changes is the shared
+worklist, and Staff and Administrators Accept, Edit (By hand fields and
+Family addresses included), Ignore and send back to review every change
 ([Automatic census review](../reports/spec.md#automatic-census-review)).
+At first, Entered by hand on a To review By hand row accepted and marked it
+in one step.
 [#1890](https://github.com/epiphany40223/parishkit/issues/1890) removed the one-step mark (decision 2, reversed): Entered by
 hand is offered and admitted only on an accepted By hand change (To enter by
 hand, and Entered incorrectly for Entered by hand again), never on a To
@@ -2154,7 +2119,7 @@ Census **Add** was cut from that slice (7th on the
 [#1710](https://github.com/epiphany40223/parishkit/issues/1710): a change
 with no Family answer behind it is a row of its own tables (forward
 migration 0129, provisional number), not a proposal, so the Family submit
-path and its guards are unchanged, and it is To enter by hand until #1688
+path and its guards are unchanged, and it is always To enter by hand
 ([Census Add](../reports/spec.md#census-add)).
 
 ### Ministry stream
@@ -2175,18 +2140,14 @@ cancelled request, or one [set aside](#requests-of-an-ignored-new-member), is
 History, which Ministry requests lists under its Stage filter like the other streams' tables
 ([#2180](https://github.com/epiphany40223/parishkit/issues/2180),
 [Ministry requests](../admin-portal/spec.md#follow-up-workflows)). The review
-wizard does not offer History. A decided request is
-not offered again in today's form; a Family that ticks it again is handled
-by [rule 1](#resubmission-before-the-reviewed-form).
+wizard does not offer History. What a later Submit does to a decided
+request is in [Ministry requests at a submit](#ministry-requests-at-a-submit).
 
-Bulk outcomes already exist (Mark as Joined or Declined, Left or Stayed, one
-kind at a time) and so does a bulk Entered in ParishSoft tick. Gaps: no
-Edit (the request's Ministry, Member and action are immutable, so a leader
-cannot turn a mistaken Altar Servers join into an Adult Choir join; the
-Edit's carried-forward Ministry is new, the Family's stays beside it); no
-Add (a Staff-created request with no Family response behind it); Not seen
-in ParishSoft for ticked requests; Ministry leaders never see the
-Entered-in-ParishSoft step, which is right for the role. Ministry rosters
+A request's own Ministry, Member and action are immutable: an Edit's
+carried-forward Ministry is stored beside the Family's
+(`reviewed_ministry_duid`), and an Add is a request marked `parish_added` on
+the Family's latest response. Ministry leaders never see the
+Entered-in-ParishSoft step. Ministry rosters
 are read-only in both ParishSoft APIs, so this stream never has Ready to
 update; contact attempts are a Ministry-only extra the pipeline keeps as
 stream detail.
@@ -2376,9 +2337,10 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   methods have no read). A marked pledge whose R differs from C and from the
   amount
   recorded at the mark is **Entered incorrectly**, shown with ParishSoft
-  now beside the Reviewer's value, offering Back to review (Entered by hand
-  again waits for
-  [#1737](https://github.com/epiphany40223/parishkit/issues/1737)); one
+  now beside the Reviewer's value, offering Back to review (not Entered by
+  hand again, which
+  [#1737](https://github.com/epiphany40223/parishkit/issues/1737) built for
+  census only; correcting ParishSoft is enough, rule 1); one
   still at the mark after the configured number of full refreshes is
   flagged **Not seen in ParishSoft**.
 - R differing from A and from C on a To review or To enter by hand pledge
@@ -2815,9 +2777,8 @@ Ministry requests uses it too.
 ### Bulk actions
 
 Selection boxes and the bulk bar follow the
-[row action](../ui-conventions/spec.md#row-actions-and-confirmation) rules (several rows, by role); today Census changes
-breaks the box rule, giving a box only to rows offering a review decision,
-so the By hand rows have actions but no box. The bulk bar offers Accept,
+[row action](../ui-conventions/spec.md#row-actions-and-confirmation) rules (several rows, by role): a row has a box when it
+offers any action the bar has. The bulk bar offers Accept,
 Ignore, Back to review and Entered by hand / Handled, and on Census changes
 Withdraw while the page lists a change the parish added (#2041)
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
@@ -2983,8 +2944,9 @@ the pages show one Family or Member at a time, acting is optional, you can
 finish at any time, and the lists remain for bulk decisions. A Ministry
 leader's sections are shorter and name only their work (#2397).
 
-While the site is in Testing mode with an active rehearsal, no review can
-be started ([Testing answers on a worklist](#testing-answers-on-a-worklist)).
+In Testing mode a review runs over the current rehearsal's answers, and
+none can be started while going live is under way
+([Testing answers on a worklist](#testing-answers-on-a-worklist)).
 
 A started run is one stream, its filters and sort, the fixed sequence of
 subjects and the reader's position in it
@@ -3421,16 +3383,13 @@ earlier unfinished runs in the campaign, and finished ones stay:
 - **Two tabs.** A run started in another tab replaces this tab's run,
   whose next page or move says the review is no longer open; two tabs on
   the same run are last-write-wins for the position.
-- **Live while open** ([#2174](https://github.com/epiphany40223/parishkit/issues/2174)).
-  Each wizard page's sections are review regions as the worklists' are
-  ([concurrency](#concurrency), live while open): a section opts in with the
-  region's one attribute (`data-live-items`, its page's own address), its
-  items already carry their keys and tokens because they are drawn through
-  the shared row includes, and the wizard page's view answers a `live=`
-  read through the same shared helper (`web/review_live.py`) as the stream
-  pages. A changed item is redrawn in place with its tag; the page's
-  subject, sequence and position never change under the reader. Until the
-  wizard's pages adopt it, they are live on load only.
+- **Live while open: not on the wizard's pages.** They read the items when
+  they are drawn or redrawn after an action, and do not update themselves
+  as a worklist does ([concurrency](#concurrency)): a section has no
+  `data-live-items`, and the page's view answers no `live=` read. The
+  design is that they adopt the shared helper (`web/review_live.py`), so
+  that a changed item is redrawn in place with its tag, while the page's
+  subject, sequence and position never change under the reader.
 
 ### Wizard entry points
 
@@ -3630,7 +3589,7 @@ audit and notices; the wizard has no decision endpoint.
 
 **New, wizard-only.** `reports/review_wizard.py` (pure: the sequence from
 rows, progress words, sort mapping, run limits),
-`reports/review_wizard_views.py` (start, page, move, discard), the
+`reports/review_wizard_views.py` (start, page, move), the
 `ReviewRun` model, the URLs `reports/review/` (`review_wizard`) and
 `reports/review/<position>/` (`review_wizard_page`) in
 `admin_urls/reports.py`, the templates `review-wizard-start.html` and
@@ -3721,14 +3680,24 @@ person, each reading only Reviewed items.
 
 Only census changes the [handling registry](../data/spec.md#proposed-changes)
 marks API-writable can be updated automatically: Member contact fields
-(names, birth date, language, email, phones; gender stays by hand while
-[#1616](https://github.com/epiphany40223/parishkit/issues/1616) is open).
+(names, birth date, language, email, phones; gender is by hand,
+[below](#what-cannot-be-automated)).
 Family addresses stay by hand ([Family addresses](#family-addresses)). The
 run is the [Update ParishSoft](../reports/spec.md#update-parishsoft) page,
 renamed from Publish to ParishSoft, Administrator-only, still behind the
 `parishsoft_publication` switch (off in Production until the Administrator
-turns it on). Its result stage is Updated in ParishSoft; the final refresh
-the run requests then moves each item to Confirmed by its
+turns it on). The switch alone is not enough: which ParishSoft read returns a
+Member's whole contact record is not confirmed yet, so against the real
+ParishSoft the run's check stops with `read_unconfirmed` at the first Member
+it reads, and nothing is planned or written.
+[Updating switched off](../reports/spec.md#updating-switched-off) says
+what must happen first, and
+[review and publication](../data/spec.md#review-and-publication) what a run
+does when ParishSoft or a decision changed since the check, when a write
+fails and when it is run again.
+
+Its result stage is Updated in ParishSoft; the final refresh the run
+requests then moves each item to Confirmed by its
 [refresh check](#refresh-checks). A Ready item ParishSoft already holds
 (rule 1) is listed by the run's check as ParishSoft already holds it, nothing to
 write, and marked Updated in ParishSoft there without a write
@@ -3756,12 +3725,11 @@ Every stream has a **To enter by hand** (or To handle) report: the
 worklist filtered to that stage, with Entered by hand / Handled as its row
 and bulk action, exported through the shared export component in CSV, XLSX
 and PDF. The same report has Stage choices for Entered incorrectly and Not
-seen in ParishSoft (once [#1689](https://github.com/epiphany40223/parishkit/issues/1689)
-lands; until then, To enter by hand and Entered by hand). The report is the
+seen in ParishSoft. The report is the
 stream's own review worklist at that Stage, never a page of its own (the
 Administrator, R39 finding 2, 2026-10-19), and its dialog takes no note
 for a mark that records none (`web/review_worklist.build`'s `silent`).
-Each stream's report, as it lands:
+Each stream's report:
 
 - **Ministry:** Ministry requests at its To enter by hand Stage, with its
   export carrying the roster-entry columns
@@ -3937,7 +3905,7 @@ the
   `read_decision` reading the one POST every control sends) ([#463](https://github.com/epiphany40223/parishkit/issues/463));
 - the shared export component of
   [#1679](https://github.com/epiphany40223/parishkit/issues/1679);
-- proposed by [#2123](https://github.com/epiphany40223/parishkit/issues/2123):
+- since [#2123](https://github.com/epiphany40223/parishkit/issues/2123),
   one section component per stream (`reports/review_sections.py` and
   `components/review-*-section.html`), drawn by the Family hub's tabs and
   the [review wizard](#review-wizard)'s pages
@@ -4022,6 +3990,14 @@ set](#one-working-change-set) per Family, and the exact
 [conflict rule](#baseline-refresh-re-evaluation). No decision is open.
 
 ## Delivery plan
+
+This section and [Rolling out during this
+campaign](#rolling-out-during-this-campaign) are the plan of October 2026,
+kept as history: every slice has shipped, and "today" in them means before
+its slice. What still governs are [Data integrity](#data-integrity) and
+[Existing state to stage](#existing-state-to-stage). In the table there,
+"Stored today" means the stored state now, except in the Financial and Cannot
+participate rows, which give the state before their slice.
 
 The epic's child issues, each a small pull request, in delivery order (the
 [timeline](#timeline-to-campaign-close) gives target dates and what must
@@ -4229,8 +4205,7 @@ Risks:
   centrally, with self-verifying SQL; a failed migration fails the deploy,
   not the campaign (fail forward).
 - **Staff habit.** Census By hand rows move from *To do* to To review, and
-  the words change mid-campaign. The release notes and page help say so;
-  Entered by hand still works in one step.
+  the words change mid-campaign. The release notes and page help say so.
 - **Release slippage.** Each night needs a deploy approval and one review
   round; a missed night moves everything after it by a day. Because #1689
   and #1704 may follow close, their nights (Oct 30, 31) and the Nov 1
