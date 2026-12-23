@@ -482,6 +482,18 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    short "Submit" is one word, so it never wraps. */
 .family-nav.family-nav-review { grid-template-columns: auto 0 minmax(0, 1fr); }
 .family-nav-review > [data-nav-slot="next"] { white-space: normal; text-align: center; }
+/* While a Submit is on its way (#3736) its button says so where the Family
+   has just pressed: the working spinner beside "Submitting…" (UI-R-023).
+   Those words and the label share one grid cell from the start, so the button
+   is always as large as the larger of them, and only which one is seen
+   changes: nothing moves (UI-R-011). Where the ring does not fit beside the
+   word it stands above it, inside the button's least height. */
+.family-nav-review > [data-nav-slot="next"] { display: inline-grid; justify-items: center; }
+.family-nav-review > [data-nav-slot="next"] > * { grid-area: 1 / 1; }
+.family-nav-working { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: .375rem; visibility: hidden; }
+.family-nav-working .spinner { width: .75rem; height: .75rem; }
+[aria-busy="true"] > .family-nav-working { visibility: visible; }
+.family-nav-review > [aria-busy="true"] > .family-nav-label { visibility: hidden; }
 /* A phone keeps one line: each long label shows its short form ("Back ·
    Sign out · Next", "Back · Submit"); the full label stays its name. The bar
    (.family-dock) is measured in its own text size, so a wide window with
@@ -510,8 +522,12 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
   .family-dock .family-nav { grid-template: "note note" auto "back next" 1fr "action action" 1fr / auto minmax(0, 1fr); row-gap: var(--s1); }
   .family-nav > .btn { padding-inline: var(--s2); }
 }
-@container family-dock (max-width: 10.5em) {
+/* In a wide font Back and "Submitting…" with its ring need 14.4em (#3736). On
+   its own line the word is a little smaller, so that twice the text size
+   still fits a 320 px phone. */
+@container family-dock (max-width: 14.5em) {
   .family-dock .family-nav-review { grid-template-areas: "note note" "back back" "next next"; }
+  .family-nav-working { font-size: var(--text-sm); }
 }
 
 /* ---- The bar: the session warning above the button row ---------------- */
@@ -543,7 +559,14 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* A failed load: Try again, then a quiet, centred Cancel and sign out; the
    same quiet link ends Review's content (#3087). */
 #family-entry { margin: 0; }
-#family-cancel.family-cancel-quiet { text-align: center; }
+#family-cancel.family-cancel-quiet { margin-bottom: 1.5rem; text-align: center; }
+/* Why Cancel and sign out, or Submit, is unavailable (#3736), under Cancel and
+   sign out in the space that ends the page's content, so it takes no room and
+   moves nothing. That space, with the margin above, holds the two lines that
+   the words take on a phone with twice the text size, clear of the button row;
+   they may use half the page's side padding too. */
+#family-cancel { position: relative; }
+.family-cancel-reason { position: absolute; inset-inline: calc(-1 * var(--s2)); top: 100%; font-size: var(--text-sm); line-height: 1.5rem; color: var(--text-muted); }
 
 /* ---- Confirmations ------------------------------------------------------ */
 

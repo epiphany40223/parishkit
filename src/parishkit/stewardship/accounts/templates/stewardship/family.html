@@ -99,8 +99,8 @@
   </div>
   <form method="post" action="{% url 'family:logout' %}" id="family-cancel">{% csrf_token %}<button type="submit" class="btn">{% translate "Cancel and sign out" %}</button></form>
   {% comment %}The shared working spinner (components/spinner.html, #1847), which
-  family-v1.js clones into the pressed sign-out button: scripts write no
-  spinner markup of their own (test_spinner_guard.py).{% endcomment %}
+  family-v1.js clones into the pressed sign-out button and Review's Submit:
+  scripts write no spinner markup of their own (test_spinner_guard.py).{% endcomment %}
   <template data-busy-mark>{% include 'stewardship/components/spinner.html' %}</template>
 </section>
 {% comment %}The bar along the bottom of the screen, main's last child, so it

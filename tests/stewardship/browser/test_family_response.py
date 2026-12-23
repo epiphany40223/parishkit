@@ -617,6 +617,11 @@ def test_accepted_submission_wins_over_local_expiry(page, component_origin, in_f
 
     prepare(page, component_origin, submit=submit)
     review(page)
+    if in_flight:
+        # Half a minute before the idle limit, which no keepalive moves: the
+        # session ends here within the minute that a Submit may take (#3736).
+        page.route("**/family/keepalive", lambda route: route.abort())
+        page.clock.fast_forward(3_570_000)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     if in_flight:
         expect(
@@ -624,7 +629,8 @@ def test_accepted_submission_wins_over_local_expiry(page, component_origin, in_f
         ).to_be_disabled()
         for control in page.locator("[data-review-edit]").all():
             expect(control).to_be_disabled()
-        page.clock.fast_forward(4 * 60 * 60 * 1000)
+        page.clock.fast_forward(40_000)
+        expect(page.locator("#session-expired")).to_be_visible()
         assert pending
         pending[0].fulfill(json={"accepted": True})
     expect(
@@ -697,7 +703,11 @@ def test_expiry_after_definite_rejection_warns_changes_were_not_saved(
     )
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator(".family-nav")).to_be_visible()
+    # The refusal has arrived: a Submit still on its way when the clock moves
+    # would pass its own limit of a minute and be uncertain (#3736).
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "Please correct" if error == "validation" else CHANGED
+    )
     page.clock.fast_forward(3_700_000)
     expect(page.locator("#session-expired")).to_contain_text(UNSENT)
     expect(page.get_by_text("check your last submission time")).to_be_hidden()
@@ -732,7 +742,8 @@ def test_uncertain_submit_survives_a_definitely_rejected_retry(
     expect(page.locator("#family-flow-message")).to_contain_text("could not confirm")
     page.get_by_role("button", name="Submit to Sample Parish").click()
     if retry == "validation":
-        expect(page.locator(".family-nav")).to_be_visible()
+        # Refused, not abandoned at a Submit's own limit (#3736).
+        expect(page.locator("#family-flow-message")).to_contain_text("Please correct")
         page.clock.fast_forward(3_700_000)
     expect(page.locator("#session-expired")).to_contain_text(
         "check your last submission time"

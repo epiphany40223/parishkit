@@ -245,7 +245,7 @@ def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin)
     )
     assert seen == {
         "prevented": [True, True],
-        "busy": ["true", "true", True, "Working…"],
+        "busy": ["true", "true", True, "Signing out…"],
     }
     expect(page.locator("body")).to_have_text("Signed out")
     assert len(sign_outs) == 1

@@ -107,7 +107,9 @@ the parish receives none of these answers." ("Keep working" is the safe
 answer). After a Submit whose answer was lost, the parish may have them, so the
 question is "Sign out before your response is confirmed?", "We could not confirm
 that your response was submitted. If you leave now, the parish may not have your
-answers." It then clears client
+answers.", also when the Family changed nothing. While a Submit is
+[on its way](#form-state-and-navigation) the action is unavailable, and while a
+sign-out is, Submit is. It then clears client
 state, revokes the server session, and returns to `/`. In a session
 [Open form](../reports/spec.md#open-form) started it returns instead to the
 Admin portal's [Campaign Family directory](../reports/spec.md#campaign-family-directory),
@@ -409,11 +411,33 @@ and start, which on a slow phone can be many seconds. A page whose deadlines
 cannot be read gives the server's reason. A question the form was asking
 closes unanswered and changes nothing.
 
+From the press until the answer comes, the page shows that it is working
+([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
+[#3736](https://github.com/epiphany40223/parishkit/issues/3736)). Submit
+itself shows the working spinner and "Submitting…" in place of its label, since
+the button row is always on the screen; it is `aria-busy`, keeps its name and
+the focus, and takes no second press. The button has room for both from the
+start. Back and Review's edit buttons are disabled.
+A polite status, "Submitting your response…", stands under Cancel and sign out,
+which is unavailable with that as its reason
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)): its question
+would say that the parish receives none of the answers, which may be untrue.
+Submit is unavailable in the same way from a sign-out's confirmation on
+("Signing out…"), since leaving would drop the request and its answer.
+Leaving the page while a Submit is on its way or in doubt always brings the
+browser's own warning. Nothing moves (UI-R-011). A Submit without a whole
+answer after 60 seconds is abandoned and is uncertain, as one whose answer was lost: the message below
+says so, the controls work again, and an answer that comes later changes
+nothing on the page. The page never tries again by itself, so that the Family
+sees that the first try is in doubt; trying again cannot save twice.
+
 While the session lasts, a Submit that gets no answer leaves the form open
 with a message: "We could not confirm submission. Keep this tab open and try
 again, or sign in again to check the last submission time." In a session Open
 form started it says "or choose Open form again" instead of "or sign in
 again", since signing in again would lead Staff to the Family code page.
+It stays the message when a later try is refused, because the first may have
+been accepted.
 That message, and the one for a Submit the server definitely refused ("The
 response could not be submitted. Your edits remain in this tab; please try
 again."), ends with whom to tell when trying again does not help: "If it
@@ -1609,8 +1633,11 @@ Opening the form again with the link or code in the same browser is no such
 refusal: it signs the tab out, and the ended screen
 ([above](#form-state-and-navigation)) says why.
 A definite refusal, such as a temporary server outage, says the answers were
-not submitted and remain in the tab; only a lost reply is reported as
-uncertain.
+not submitted and remain in the tab; only a lost reply, or none in
+[60 seconds](#form-state-and-navigation), is reported as uncertain, and stays so when
+a later try is refused. Only a refusal that brings the current form settles it:
+the server then still holds the session, which an accepted Submit would have
+ended.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears: the ended screen
 ([above](#form-state-and-navigation)), at the page's next request (a Submit, or
