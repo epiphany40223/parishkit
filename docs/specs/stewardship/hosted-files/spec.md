@@ -31,7 +31,7 @@ and [page help](../ui-conventions/spec.md#page-help) conventions.
 
 ## File record and storage
 
-A new table, `stewardship_hosted_file`, holds one row per file. It is a mutable
+The table `stewardship_hosted_file` holds one row per file. It is a mutable
 record (created/updated timestamps, version, actor and correlation IDs, as the
 [storage principles](../data/spec.md#storage-principles) require) whose only
 changeable field is `slug`; a database trigger refuses any other change, as
@@ -86,8 +86,9 @@ disk write until the database transaction ends:
 Serving starts from the row, so a leftover file is never served, and a row
 whose file is missing serves the [unavailable page](#unknown-and-deleted-files).
 
-The library caps are enforced by the database: an insert trigger takes a
-`SHARE ROW EXCLUSIVE` lock on the table and refuses the row when the library
+The library caps are enforced by the database: an insert trigger
+(`stewardship_hosted_file_guard_v1`) takes one advisory lock for the whole
+library, held until the transaction ends, and refuses the row when the library
 would exceed 100 files or 200 MB in total, so two concurrent uploads cannot
 both pass.
 
@@ -331,7 +332,7 @@ setup-wizard content is therefore unknown and refused.
 ### Inline images
 
 An `<img>` is allowed in page and email content only when its source is a
-hosted image. The sanitizer's allowlist gains `img` with exactly these
+hosted image. The sanitizer's allowlist holds `img` with exactly these
 attributes:
 
 - `src`, which is required. When no public origin is given, the only accepted
@@ -345,7 +346,7 @@ Any other attribute (`height`, `style`, `srcset`, `loading`, handlers) is
 dropped. An `<img>` whose `src` is not an accepted value is removed entirely.
 `removed_markup` reports it as "image not from the hosted file library".
 
-`sanitize_html` and `prepare_content` gain an optional `origin` argument.
+`sanitize_html` and `prepare_content` take an optional `origin` argument.
 Authoring calls omit it, so stored content keeps only the placeholder form and
 a literal image link typed by an Admin, even to this deployment, is removed.
 `render_template` passes the deployment origin, so expanded image links
@@ -359,10 +360,10 @@ The campaign banner keeps its own separate rule.
 The content editor also refuses, at save, with the reason at the writing area
 ([its refusals](../admin-portal/spec.md#the-content-editor)):
 
-- an `<img>` whose placeholder names a document rather than an image ("link
-  to it with `<a href>` instead");
+- an `<img>` whose placeholder names a document rather than an image ("Remove
+  the image, and link to the file with the Link button instead.");
 - an `<img>` with no `alt` attribute ("Describe it (its alt text), or say that
-  it is only decoration (`alt=""`)");
+  it is only decoration (`alt=""`).");
 - an `<img>` whose `alt` holds `{{ family_code }}` or `{{ family_url }}`, which
   would count as given though no reader sees it beside the picture; and
 - an `<img>` whose file is gone ("The image parish-picnic is no longer in Hosted
@@ -390,7 +391,8 @@ through the portal stylesheet.
 
 An Admin may change a file's slug only while no
 [current content](#current-content) references it. The refusal lists where it
-is used, exactly as a deletion refusal does. The link (token) never changes.
+is used ([refusals](#refusal-and-multi-select-results)). The link (token)
+never changes.
 
 References are not rewritten. Rewriting would mean silently editing content
 across campaigns and configuration versions, including pending requests.
@@ -417,7 +419,8 @@ A file is **in use** when its slug appears in a file placeholder, or its link
 path `/files/<token>` appears, in any of:
 
 1. **Campaign content in the active configuration**: every page and email
-   content revision (HTML, plain text and subject) that the active applied
+   content revision (HTML and plain text; a subject
+   [cannot hold a file placeholder](#placeholders)) that the active applied
    configuration version holds for a campaign in `draft`, `scheduled`,
    `active` or `closed`, or for an `archived` campaign that is still the
    global current-campaign pointer (it can still be returned to `closed` and
@@ -448,10 +451,12 @@ view, not the content, requests and mail it summarizes.
 
 ### Refusal and multi-select results
 
-A refusal names each use in plain words, for example "2027 Stewardship ›
+The Used in column and the refusal of a placeholder name change name each use
+in plain words, for example "2027 Stewardship ›
 Member update introduction (page)", "2027 Stewardship › Initial invitation
-(email)", "A change that is still being applied" or "3 emails waiting to be
-sent".
+(email)", "A change that is still being applied" or "3 email(s) waiting to be
+sent". A refused deletion (below) names no use: it sends the Admin back to the
+page, whose Used in column says where each file is used.
 
 Admins delete one file from its row, or several ticked files together,
 through the portal's shared
@@ -581,11 +586,13 @@ it, and its **Link** tool lists every file ([the content editor](../admin-portal
   worker (Family mail preparation and chosen-Family tests) and mail dispatch
   (Family mail and receipts re-rendered at send) read only each file's `slug`
   and `token`, which is all that expanding a placeholder needs. The scheduler
-  and every other login read nothing. A test renders a file link and an inline
+  and every other service login read nothing; the read-only
+  [inspection login](../operations/spec.md#database-inspection-login), where it
+  is turned on, reads the table and the view. A test renders a file link and an inline
   hosted image under each of these real logins.
 - Every action is a CSRF-protected POST.
-- Audit events (new `Action` values in `audit/schemas.py`, with the `ACTION`
-  context gaining closed fields `file_slug`, `previous_file_slug`,
+- Audit events (`Action` values in `audit/schemas.py`, whose `ACTION`
+  context has the closed fields `file_slug`, `previous_file_slug`,
   `file_kind`, `file_size` and `file_fingerprint`, mirrored in
   `stewardship_safe_context_v1`): `hosted_file_uploaded`,
   `hosted_file_slug_changed` (with the before and after slugs) and
@@ -620,7 +627,7 @@ it, and its **Link** tool lists every file ([the content editor](../admin-portal
 - **Backup and restore**: hosted files live in the media tree, which the
   [backup](../operations/spec.md#backup) file set (`ARCHIVED_TREES` in
   `backup.py`) already archives next to the database dump. The backup's
-  archived-tree bound (`MAX_FILES_BYTES`) rises from 256 MB to 512 MB, so a
+  archived-tree bound (`MAX_FILES_BYTES`) is 512 MB, so a
   full library plus branding fits with room to spare. The dump and the tar are
   taken moments apart. After a restore, a file without a row is removed by the
   next upload or deletion sweep, and a row without a file serves the
@@ -699,8 +706,8 @@ Unit and database tests must cover:
    portal is closed for maintenance.
 6. Placeholders: expansion to the absolute token link in HTML and plain text
    for pages and every email kind; refusal in subjects and share labels;
-   refusal of unknown slugs at save and at configuration validation, naming
-   the placeholder; refusal of line breaks inside a file placeholder; named
+   refusal of unknown slugs at save, naming the placeholder, and at
+   configuration validation; refusal of line breaks inside a file placeholder; named
    placeholders unchanged.
 7. Inline images: the sanitizer keeps `<img src="{{ file.x }}" alt="…"
    width="…">` and removes images with literal, third-party, `data:` or
@@ -715,7 +722,7 @@ Unit and database tests must cover:
    messages. It ignores applied/failed/cancelled requests, delivered mail,
    and archived campaigns that are no longer current.
 9. Deletion and renaming are refused while in use, by both the view and the
-   database triggers, with the uses listed. A deletion naming any file in use
+   database triggers, the uses listed for a refused rename. A deletion naming any file in use
    deletes nothing, and a failure on any chosen file rolls back the whole
    deletion. A deletion racing a content save serializes, so the content save or the deletion fails and never both
    succeed. The token is unchanged after a rename.
