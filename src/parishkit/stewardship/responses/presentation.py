@@ -45,6 +45,7 @@ from .member_requests import MAX_PROPOSED_MEMBERS
 from .merge import KnownValue
 from .ministry_requests import PEOPLE, last_answers, ministry_presentation
 from .models import Submission
+from .on_the_way import members_on_the_way
 from .page_content import family_page_slots, public_substitutions, render_pages
 from .reviewed import (
     CENSUS,
@@ -263,6 +264,11 @@ def form_presentation(
             if reviewed is not None
             else None,
         ),
+        # A line for each person the parish entered whom the form does not list
+        # yet (#3738), for the page for adding people.
+        "on_the_way": members_on_the_way(prior, form.inputs.member_duids)
+        if census
+        else [],
         "max_proposed_members": MAX_PROPOSED_MEMBERS if census else 0,
         "new_member_fields": [
             {

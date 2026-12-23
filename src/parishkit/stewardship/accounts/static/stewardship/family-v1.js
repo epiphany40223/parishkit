@@ -28,12 +28,11 @@
   // it uses nothing an old browser may lack: a failure here would leave the
   // page empty, without Try again (#466).
   const parishPhone = (root.dataset.parishPhone || "").replace(/ /g, "\u00a0");
+  const callOffice = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
   function submitFailed(text) {
     // A Submit that did not go through: what happened, then whom to tell
     // when trying again does not help (UI-R-025: a warning).
-    say(text + " " + (assisted ? "If it keeps happening, tell an Administrator." :
-      "If it keeps happening, " + (parishPhone ?
-        `call the parish office at ${parishPhone}.` : "contact the parish office.")), "warning");
+    say(text + " If it keeps happening, " + (assisted ? "tell an Administrator" : callOffice) + ".", "warning");
     showMessage();
   }
   function submitUnconfirmed() {
@@ -146,7 +145,7 @@
     // Record a page change for Back/Forward. Browsers throttle history calls
     // (WebKit allows 100 per 10 seconds) and throw beyond that; losing one
     // history entry must never stop the page from rendering.
-    try { history.pushState(state, title); } catch { /* throttled: keep going */ }
+    try { history.pushState(state, title); } catch {}
   }
   function node(tag, text, parent, attributes = {}) {
     const element = document.createElement(tag);
@@ -156,6 +155,18 @@
     if (look) element.classList.add(...look.split(" "));
     if (parent) parent.append(element);
     return element;
+  }
+  // An element's description: the ids its aria-describedby names, in order.
+  function described(element) {
+    return (element.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+  }
+  function describe(element, ids) {
+    // Exactly these ids, each once; without any, no empty attribute is left.
+    if (ids.length) element.setAttribute("aria-describedby", [...new Set(ids)].join(" "));
+    else element.removeAttribute("aria-describedby");
+  }
+  function undescribe(element, ...gone) {
+    describe(element, described(element).filter((id) => !gone.includes(id)));
   }
   function familyLook(tag, text, attributes) {
     // The shared family component each control is drawn as (#2648), so the
@@ -387,8 +398,7 @@
   }
   function errorLineOf(input) {
     // The reserved line the control's description names, or null.
-    return (input.getAttribute("aria-describedby") || "").split(" ").filter(Boolean)
-      .map((id) => document.getElementById(id)?.closest(".family-error-line")).find(Boolean) || null;
+    return described(input).map((id) => document.getElementById(id)?.closest(".family-error-line")).find(Boolean) || null;
   }
   function phoneKey(value) {
     const match = /^(\+?[0-9][0-9 ().-]*|\([0-9][0-9 ().-]*)(?:\s*(?:ext\.?|x|#|;ext=)\s*([0-9]{1,12}))?$/i.exec(value);
@@ -639,18 +649,13 @@
     forgetNotices();
     if (noticesHeard || !element) return;
     noticesHeard = true;
-    const own = (element.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-    element.setAttribute("aria-describedby", [...notices, ...own].join(" "));
+    describe(element, [...notices, ...described(element)]);
     heardBy = element;
   }
   function forgetNotices() {
     // Take the notices out of the described heading's description, keeping
     // any of its own (Welcome's "last submitted" notice).
-    if (!heardBy) return;
-    const own = (heardBy.getAttribute("aria-describedby") || "").split(" ")
-      .filter((id) => id && !notices.includes(id));
-    if (own.length) heardBy.setAttribute("aria-describedby", own.join(" "));
-    else heardBy.removeAttribute("aria-describedby");
+    if (heardBy) undescribe(heardBy, ...notices);
     heardBy = null;
   }
   function frame(section) {
@@ -733,13 +738,12 @@
         const own = line.querySelector(".family-error[id]:not(.family-server-error)");
         if (own) showError(own, "");
         markLine(line);
-        input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), errorId].filter(Boolean).join(" "));
+        describe(input, [...described(input), errorId]);
         // Before the field's own checks of the same keystroke (capture), so
         // a message of theirs is not emptied for a refusal already gone.
         input.addEventListener("input", () => {
           input.setCustomValidity(""); error.remove(); markLine(line);
-          input.setAttribute("aria-describedby", input.getAttribute("aria-describedby").split(" ").filter(
-            (reference) => reference !== errorId).join(" "));
+          undescribe(input, errorId);
         }, {once: true, capture: true});
       } else if (section) {
         // A Member's whole-record, Ministry or "cannot participate" error has no single
@@ -766,14 +770,11 @@
         showError(error, [error.textContent, text].filter(Boolean).join(" "));
         line.querySelectorAll(".field-error-size").forEach((size) => size.remove());
         reserveError(line, [error.textContent]);
-        section.setAttribute("aria-describedby", [...new Set([...(section.getAttribute("aria-describedby") || "")
-          .split(" ").filter(Boolean), errorId])].join(" "));
+        describe(section, [...described(section), errorId]);
         // Any change in the section is the Family's correction: drop the line.
         const resolved = () => {
           error.remove();
-          const rest = (section.getAttribute("aria-describedby") || "").split(" ").filter((id) => id && id !== errorId);
-          if (rest.length) section.setAttribute("aria-describedby", rest.join(" "));
-          else section.removeAttribute("aria-describedby");
+          undescribe(section, errorId);
         };
         ["input", "change"].forEach((type) => section.addEventListener(type, resolved, {once: true}));
         const link = node("a", sectionName(section) + ": " + text, item, {href: "#" + section.id});
@@ -883,7 +884,7 @@
     // not shown twice.
     const context = node("p", null, parent, {class: "fam-context"});
     node("strong", familyTitle(), context, {class: "family-name"});
-    context.append(document.createTextNode(" · "));
+    context.append(" · ");
     const step = node("span", "", context, {class: "family-step", "data-family-step": "",
       id: "family-step", "aria-live": "polite"});
     const nav = node("nav", null, parent, {class: "family-track", "aria-label": "Response steps"});
@@ -1545,8 +1546,7 @@
     // Ministries being stopped and those being joined, each marked as
     // differing from parish records. Never an error.
     const choices = ministryChoices(member);
-    const names = (ids) => form.ministries.options.filter((option) => ids.includes(option.id))
-      .map((option) => option.name).join(", ");
+    const names = (ids) => ministryNames(ids).join(", ");
     const fact = (term, text, marked) => {
       node("dt", term, facts);
       const value = node("dd", null, facts);
@@ -1694,7 +1694,7 @@
     if (definition.kind === "date") {
       const label = node("label", null, group);
       unknown = node("input", null, label, {type: "checkbox", id: id + "-unknown"});
-      label.append(document.createTextNode(" Birth date is unknown"));
+      label.append(" Birth date is unknown");
       // Always shown, so ticking the box moves nothing (#1674). It is also
       // the visible reason the greyed birth-date field names.
       // A proposed Member has no recorded date to remove (#3089).
@@ -1702,7 +1702,7 @@
         " The parish office will remove any date it has after checking."), group,
         {id: id + "-unknown-help", class: "muted"});
       unknown.setAttribute("aria-describedby", id + "-unknown-help");
-      input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + id + "-unknown-help");
+      describe(input, [...described(input), id + "-unknown-help"]);
       unknown.addEventListener("change", () => {
         input.value = "";
         unknownState();
@@ -1817,6 +1817,10 @@
   function ministryCurrent(member) {
     return new Set(member.proposed ? [] : form.ministries.members[member.id]?.current || []);
   }
+  function ministryNames(ids = []) {
+    // The names of the Ministries with these ids, in the form's order.
+    return form.ministries.options.filter((option) => ids.includes(option.id)).map((option) => option.name);
+  }
   function serviceEntry(member) {
     return answers.service[memberGroup(member)][member.id] ||= {cannot_serve: false};
   }
@@ -1874,8 +1878,7 @@
       if (ticked) lockMinistries(member); else unlockMinistries(member);
       edit(id, {anchor: id});
     });
-    const current = ministryCurrent(member);
-    const names = form.ministries.options.filter((option) => current.has(option.id)).map((option) => option.name);
+    const names = ministryNames([...ministryCurrent(member)]);
     if (!unable || !names.length) return unable;
     // edit() rebuilds the page, so a live region would be new and silent.
     // Instead the checkbox (focus returns to it) is described by the line.
@@ -1953,7 +1956,7 @@
     let render = null;
     const joining = node("div", null, panel, {class: "changed ministry-joining", "aria-live": "polite"});
     const showJoining = () => {
-      const names = form.ministries.options.filter((option) => choices.join.includes(option.id)).map((option) => option.name);
+      const names = ministryNames(choices.join);
       joining.replaceChildren();
       if (names.length) nameList("Joining:", names, joining);
       joining.hidden = !names.length;
@@ -1973,7 +1976,7 @@
           const label = node("label", null, list);
           const input = node("input", null, label, {type: "checkbox", id: "ministry-" + member.id + "-join-" + option.id});
           input.checked = choices.join.includes(option.id);
-          label.append(document.createTextNode(" " + option.name));
+          label.append(" " + option.name);
           input.addEventListener("change", () => { toggle("join", option.id, input.checked); showJoining(); });
         });
         if (!options.length) node("p", "No matching ministries.", list);
@@ -2068,13 +2071,12 @@
     // The Family's giving history: one sentence, then any notice that the
     // records are incomplete.
     const value = form.financial;
-    // Calendar dates use the parish date format (date-format-v1.js).
-    const dates = window.ParishDates, shown = value.contributions.available && value.through_date;
+    const shown = value.contributions.available && value.through_date;
     if (shown) {
       // "towards your <year> pledge of $y" only when there was one to give
       // towards; otherwise "in <year>". The server names the years (#1923).
       const pledged = value.pledge.available && Number(value.pledge.amount) > 0;
-      node("p", "As of " + (dates ? dates.date(value.through_date) : value.through_date) +
+      node("p", "As of " + calendarDate(value.through_date) +
         ", you have contributed " + value.contributions.display + (pledged ?
           " towards your " + value.comparison.years + " pledge of " + value.pledge.display + "." :
           " in " + value.comparison.years + "."), parent);
@@ -2086,9 +2088,8 @@
   }
   function pledgePeriod(parent) {
     // Which period the pledge covers, merged with the "intention only" note.
-    const {start, end} = form.financial.upcoming, dates = window.ParishDates;
-    const day = (value) => dates ? dates.date(value) : value;
-    node("p", "This pledge is for the stewardship period of " + day(start) + " – " + day(end) +
+    const {start, end} = form.financial.upcoming;
+    node("p", "This pledge is for the stewardship period of " + calendarDate(start) + " – " + calendarDate(end) +
       ". This form records your intention only. It does not take a payment or ask for bank or card details.", parent);
   }
   function financialEditor(parent, validators, deferValidation = () => false) {
@@ -2240,7 +2241,7 @@
       const wrapper = node("label", null, shares, {for: "financial-option-" + option.id});
       const checkbox = node("input", null, wrapper, {type: "checkbox", id: "financial-option-" + option.id});
       checkbox.checked = option.id in answers.financial.shares;
-      wrapper.append(document.createTextNode(" " + financialLabel(option)));
+      wrapper.append(" " + financialLabel(option));
       // A free-text method's details box is always built and shown only
       // while the method is ticked; disabled, it is never validated.
       let sync = () => { checkbox.checked = option.id in answers.financial.shares; };
@@ -2454,8 +2455,7 @@
           const serverError = document.getElementById(idle.id + "-error");
           if (serverError) {
             serverError.remove();
-            idle.setAttribute("aria-describedby", idle.getAttribute("aria-describedby").split(" ")
-              .filter((reference) => reference !== serverError.id).join(" "));
+            undescribe(idle, serverError.id);
           }
           idle.replaceWith(active);
         }
@@ -2736,24 +2736,16 @@
     note.textContent = text;
     note.hidden = !text;
     note.classList.toggle("visually-hidden", Boolean(text && quiet));
-    root.querySelectorAll('[aria-describedby~="' + note.id + '"]').forEach((element) => {
-      const rest = element.getAttribute("aria-describedby").split(" ").filter((id) => id !== note.id);
-      if (rest.length) element.setAttribute("aria-describedby", rest.join(" "));
-      else element.removeAttribute("aria-describedby");
-    });
-    if (text && target) {
-      const ids = (target.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-      target.setAttribute("aria-describedby", [...ids, note.id].join(" "));
-    }
+    root.querySelectorAll('[aria-describedby~="' + note.id + '"]').forEach((element) => undescribe(element, note.id));
+    if (text && target) describe(target, [...described(target), note.id]);
   }
   function inlineError(control) {
     // Whether the control already shows its own visible error line: an
     // error line it names in aria-describedby, or its "-inline-error" line.
     // Such a control needs no second note beside the navigation buttons;
     // the red outline, that line and focus say enough (#295).
-    const ids = (control.getAttribute("aria-describedby") || "").split(" ").concat(control.id + "-inline-error");
-    return ids.some((id) => {
-      const line = id && id !== "family-nav-error" ? document.getElementById(id) : null;
+    return [...described(control), control.id + "-inline-error"].some((id) => {
+      const line = id !== "family-nav-error" ? document.getElementById(id) : null;
       return Boolean(line && (line.classList.contains("error") || id.endsWith("-error")) &&
         line.textContent.trim() && line.getClientRects().length);
     });
@@ -3077,7 +3069,14 @@
     return time.slice(0, 8) + "-" + time.slice(8) + "-7" + crypto.randomUUID().slice(15);
   }
   function addMemberButton(parent) {
+    // Above the button, whom the parish entered and the form does not list yet
+    // (#3738; responses/on_the_way.py), so nobody adds them again: boxed as
+    // NEW_MEMBER is. Drawn with the page, so it never moves the button, which
+    // it describes.
+    const awaited = (form.on_the_way || []).map((text, index) =>
+      node("p", text, parent, {class: "changed", id: "on-the-way-" + index}).id);
     const add = node("button", "Add a household member", parent, {type: "button", class: "button-secondary"});
+    describe(add, awaited);
     add.disabled = Object.keys(answers.proposed_members).length >= form.max_proposed_members;
     add.addEventListener("click", () => {
       const id = localMemberId();
@@ -3279,12 +3278,10 @@
     if (sent) {
       if (payload.service[group]?.[id]?.cannot_serve) list.push({term: "Limitations", text: CANNOT_PARTICIPATE});
       else if (initial.service[group]?.[id]?.cannot_serve) back.push(CANNOT_PARTICIPATE);
-      const names = (ids = []) => form.ministries.options.filter((option) => ids.includes(option.id))
-        .map((option) => option.name);
       [["leave", "Stopping"], ["join", "Joining"]].forEach(([action, term]) => {
-        names(sent[action]).forEach((text) => list.push({term: term + " ministry", text}));
+        ministryNames(sent[action]).forEach((text) => list.push({term: term + " ministry", text}));
         const ended = (initial.ministries[group][id]?.[action] || []).filter((option) => !sent[action].includes(option));
-        names(ended).forEach((name) => back.push(term + " " + name));
+        ministryNames(ended).forEach((name) => back.push(term + " " + name));
       });
     }
     return [...list, ...back.map((text) => ({term: TAKEN_BACK, text}))];
@@ -3351,16 +3348,15 @@
     // The server kept the response but not its Ministry changes (#3307), and
     // ``told`` the Administrators, unless it could not. Nothing here asks the
     // Family to submit again, which could end the same way.
-    const office = parishPhone ? `call the parish office at ${parishPhone}` : "contact the parish office";
     let next;
     if (assisted) {
       next = (told ? "The site's Administrators have been told. " :
         "The site's Administrators could not be told, so please tell them. ") +
         "Make those changes in Ministry requests or, for a New Member, by opening this form again. ";
     } else if (told) {
-      next = `The parish has been told, and you don't need to submit again. If nobody is in touch, ${office}. `;
+      next = `The parish has been told, and you don't need to submit again. If nobody is in touch, ${callOffice}. `;
     } else {
-      next = `The parish doesn't know yet, so please ${office} and say which ministries you want to join or leave. ` +
+      next = `The parish doesn't know yet, so please ${callOffice} and say which ministries you want to join or leave. ` +
         "You don't need to submit again. ";
     }
     familyNotice("warning", "Your response was submitted, but your changes to ministries were not saved. " + next +
@@ -3523,8 +3519,8 @@
           // lines left out must not reach the catch below, which would call
           // the submission uncertain and skip the parish's text. The page goes
           // without that part.
-          try { drawReceipt(result.confirmation); } catch { /* drawn without the email line */ }
-          try { drawLeftOut(result.notes); } catch { /* drawn without them */ }
+          try { drawReceipt(result.confirmation); } catch {}
+          try { drawLeftOut(result.notes); } catch {}
           if (submittedThankYou) {
             // The parish's words, under the page's h1 like every parish
             // block, so its headings never outrank it (#2648).

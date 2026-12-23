@@ -248,10 +248,11 @@ def census_entries(inputs, prior, family=None, removed=frozenset()):
         (field.entity, str(field.identity), field.field): field.source
         for field in inputs.fields
     }
-    # A New Member entered in ParishSoft is not shown: ParishSoft lists the
-    # Member itself (``AddedMemberLink``), so the form would show the person
+    # A New Member entered in ParishSoft is not shown: the next refresh lists
+    # the Member itself (``AddedMemberLink``), so the form would show the person
     # twice; the Family's response leaves it out, as before the reviewed
-    # form, and its refresh check judges it.
+    # form, and its refresh check judges it. Until that refresh the page for
+    # adding people names the person (``on_the_way``, #3738).
     rows = [
         row
         for row in proposal_index(prior).values()
@@ -714,9 +715,10 @@ def carried_mailing(validated, home):
 def proposed_draw(entries):
     """The New Members a reviewed form shows, with their carried-forward answers.
 
-    A New Member shows until Confirmed, Entered by hand and Updated
-    included; an Ignored one is left out (its absence from the submit is
-    rule 1). A New Member takes no Edit, so its answer is the Family's.
+    A New Member shows until Staff mark it Entered by hand, which leaves it
+    without an entry (``census_entries``); until a refresh lists the person,
+    ``on_the_way`` names them. An Ignored one is left out (its absence from the
+    submit is rule 1). A New Member takes no Edit, so its answer is the Family's.
     """
     shown = [
         entry
