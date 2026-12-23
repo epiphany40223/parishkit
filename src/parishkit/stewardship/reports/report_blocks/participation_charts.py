@@ -39,8 +39,8 @@ def shown_charts(document, options):
 
     Pledges are drawn only with financial stewardship. When nothing chosen
     remains (only pledges, and financial stewardship turned off since), the
-    block draws every chart the campaign has, so a report never loses its
-    chart: a report's other images travel only beside it.
+    block draws every chart the campaign has, so a report with this block
+    never loses its chart.
     """
     available = [
         key

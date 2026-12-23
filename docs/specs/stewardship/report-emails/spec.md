@@ -1144,11 +1144,14 @@ Family ever in each campaign (decision 18; the comparison day is the report day,
 or, for a report as of when it is made, the last complete campaign day, as
 that section's rules say), with its own charts and link to the Campaign
 comparison report, its computed aggregates retained with the snapshot so its
-saved copy shows it unchanged. If its charts cannot be drawn, the last attempt
-sends the report without them, with the section's figures and link
-([chart engine](../reports/spec.md#chart-engine)). Under the section a fixed line says
-whom it counts: "Families counted: Including Families that left, as the past
-campaigns' archives count them". The snapshot keeps the line with the
+saved copy shows it unchanged. Its chart images travel with the email whether
+or not the report has Participation charts
+([#3729](https://github.com/epiphany40223/parishkit/issues/3729)). If its
+charts cannot be drawn, the last attempt sends the report without them, with
+the section's figures and link
+([chart engine](../reports/spec.md#chart-engine)). Under the section a fixed
+line says whom it counts: "Families counted: Including Families that left, as
+the past campaigns' archives count them". The snapshot keeps the line with the
 section, and the saved copy shows it only for a send that kept it: a send
 captured before frozen migration 0196 drew no line, so its copy has none.
 With no

@@ -138,11 +138,11 @@ def _images(snapshot):
 def delivery_mail(semantic_key, render, images):
     """The private transport envelope of one compiled report.
 
-    A report with the participation chart travels as the Daily digest's
-    chart mail did, with the server-drawn charts beside it; one with no
-    image as the Weekly digest's text report did. These are the only two
-    shapes a report's blocks compile to in this release: the server-drawn
-    charts are drawn only beside the participation chart.
+    A report with any image travels as the Daily digest's chart mail did:
+    the participation chart, the server-drawn charts after it, or either
+    alone (#3729; Compared with past campaigns needs no Participation
+    charts). One with no image travels as the Weekly digest's text report
+    did.
     """
     names = [name for name, _ in images]
     if not images:
@@ -155,8 +155,12 @@ def delivery_mail(semantic_key, render, images):
             render.html,
             render.text,
         )
-    if names[0] != CHART_ID or any(name not in SERVER_CHART_IDS for name in names[1:]):
-        raise ValueError("A report's images must follow its participation chart.")
+    # Empty bytes say that the report has no participation chart.
+    chart = b""
+    if names[0] == CHART_ID:
+        chart, names, images = images[0][1], names[1:], images[1:]
+    if any(name not in SERVER_CHART_IDS for name in names):
+        raise ValueError("A report's images must be its known charts, in order.")
     return DigestDeliveryMail(
         semantic_key,
         render.sender,
@@ -165,8 +169,8 @@ def delivery_mail(semantic_key, render, images):
         render.subject,
         render.html,
         render.text,
-        images[0][1],
-        tuple(images[1:]),
+        chart,
+        tuple(images),
     )
 
 
