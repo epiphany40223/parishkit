@@ -25,7 +25,8 @@ def test_send_history_is_accessible_at_phone_and_desktop_widths(
         == []
     )
     table = page.get_by_role("table", name="Family email history")
-    assert table.get_by_role("row").count() == 4
+    # The headings and four sends.
+    assert table.get_by_role("row").count() == 5
     # Each count link says what it lists, not just a number.
     assert (
         page.get_by_role(
@@ -34,6 +35,9 @@ def test_send_history_is_accessible_at_phone_and_desktop_widths(
         == 1
     )
     assert page.get_by_role("link", name="In progress: watch it live").count() == 1
+    # Only the stopped send (#3741).
+    rest = page.get_by_role("link", name="Send to the rest on Mail queue")
+    assert rest.count() == 1
     assert (
         page.get_by_role(
             "link", name="show 3 failed emails of Invitation, Production"

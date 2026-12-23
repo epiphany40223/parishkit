@@ -23,6 +23,7 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.jobs.delivery_metadata import OUTCOMES
 from parishkit.stewardship.jobs.family_mail_models import FAMILY_TEST_LIMIT
+from parishkit.stewardship.jobs.stuck_mail import STUCK
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
@@ -145,8 +146,15 @@ def _status(item):
         return "queued", OUTCOMES["pending"], "sending"
     if state == "delivery_unknown":
         return "delivery_unknown", OUTCOMES[state], "unknown"
-    if state == "permanent_failure" or (state is None and item["state"] == "failed"):
-        return "not_sent", OUTCOMES["permanent_failure"], "failed"
+    if state == "permanent_failure":
+        return "not_sent", OUTCOMES[state], "failed"
+    if state == STUCK:
+        # Its email waits, but nothing sends it any more and Sent mail does
+        # not offer to try a Family test again (#3741).
+        return "not_sent", OUTCOMES[state], "stuck"
+    if state is None and item["state"] == "failed":
+        # No email was made, so Sent mail has nothing to show.
+        return "not_sent", OUTCOMES["permanent_failure"], "unmade"
     if state == "cancelled" or (state is None and item["state"] == "cancelled"):
         return "cancelled", OUTCOMES["cancelled"], None
     if state is None and item["state"] == "prepared":

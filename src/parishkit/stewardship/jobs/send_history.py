@@ -195,7 +195,9 @@ class SendRow:
     mode and cycle, and ``live`` the one the progress panel shows now (see
     ``mark_live``). ``emails`` maps outbox states to how many of the send's
     emails are in them. ``earlier`` marks a Production send from before the
-    campaign last returned to Testing.
+    campaign last returned to Testing. ``rest`` is the Mail queue's Send to
+    the rest offer (``send_rest_offer.RestOffer``) while that line names
+    this stopped send, else None (see ``mark_rest``).
     """
 
     listed: ListedSend
@@ -204,6 +206,28 @@ class SendRow:
     send: SendProgress
     emails: dict
     live: bool = False
+    rest: object = None
+
+    @property
+    def stopped(self):
+        """Whether an Administrator stopped this send (#531)."""
+        return self.send.counts.stopped_at is not None
+
+    @property
+    def skipped(self):
+        """The Families the stop skipped, those not reached yet included.
+
+        The panel's Stopped counts only the emails planned by then. When the
+        Families not reached could not be counted at the stop, this is at
+        least the number (``skipped_known`` False).
+        """
+        counts = self.send.counts
+        return counts.stopped + (counts.stop_unreached or 0)
+
+    @property
+    def skipped_known(self):
+        """Whether ``skipped`` is the whole number, not the least it can be."""
+        return self.send.counts.stop_unreached is not None
 
     @property
     def first_at(self):
@@ -254,8 +278,9 @@ class SendRow:
     def cancelled(self):
         """The send's emails that were prepared and then cancelled.
 
-        For example by a schedule change; those Families are also among
-        Couldn't be emailed or Not needed, so this is not part of the total.
+        For example by a schedule change or a stop; those Families are also
+        among Couldn't be emailed, Not needed or Stopped, so this is not part
+        of the total.
         """
         return self._outcome(
             _("cancelled"), "cancelled", self.emails.get("cancelled", 0)
@@ -348,6 +373,29 @@ def mark_live(rows, panel):
     rows = list(rows)
     rows[matches[0]] = replace(rows[matches[0]], live=True)
     return rows
+
+
+def mark_rest(rows, offer):
+    """Give the current stopped row the Mail queue's offer names that ``offer``.
+
+    ``offer`` is ``send_rest_offer.read_offer`` for the current mode and
+    cycle. It names one stopped send that has not been sent to the rest, by
+    its schedule's current revision; after a change to the email carried the
+    stop (#2553), its row here is the revision first stopped, which holds
+    what was sent. A send already sent to the rest matches no offer.
+    """
+    if offer is None:
+        return rows
+    named = (offer.revision_id, offer.stopped_revision)
+    return [
+        replace(row, rest=offer)
+        if row.current
+        and row.stopped
+        and row.listed.key.definition == offer.definition_id
+        and row.listed.key.revision in named
+        else row
+        for row in rows
+    ]
 
 
 def describe(key):

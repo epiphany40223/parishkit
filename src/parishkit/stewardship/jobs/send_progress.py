@@ -153,16 +153,20 @@ _LATEST = (
 # running occurrence without an email can count. The lookup probes the
 # ticket index by the occurrence (its leading column; the rehearsal is then
 # a filter on the few rows found) and, where there is a ticket, the run
-# index by root and retry sequence.
-_PREPARATION_FAILED = (
+# index by root and retry sequence. ``{mode}`` and ``{campaign}`` are the
+# occurrence's; Dates and mail schedules counts by the same rule (#3741).
+PREPARATION_FAILED_SQL = (
     "SELECT t.state='failed' AS failed FROM stewardship_family_mail_preparation p "
     "JOIN LATERAL (SELECT r.state FROM stewardship_task_run r "
     "WHERE r.root_id=p.task_id ORDER BY r.retry_sequence DESC LIMIT 1) t ON true "
     "WHERE l.outbox_id IS NULL AND l.state IN ('pending','running') "
     "AND p.occurrence_id=l.id AND p.rehearsal_epoch_id IS NOT DISTINCT FROM "
-    "(SELECT CASE WHEN %(mode)s='testing' THEN k.rehearsal_epoch_id END "
+    "(SELECT CASE WHEN {mode}='testing' THEN k.rehearsal_epoch_id END "
     "FROM stewardship_campaign_credentials k "
-    "WHERE k.campaign_id=%(campaign)s AND NOT k.go_live_gate ORDER BY k.id LIMIT 1)"
+    "WHERE k.campaign_id={campaign} AND NOT k.go_live_gate ORDER BY k.id LIMIT 1)"
+)
+_PREPARATION_FAILED = PREPARATION_FAILED_SQL.format(
+    mode="%(mode)s", campaign="%(campaign)s"
 )
 # Counts one send. The message state, when there is a message, decides the
 # bucket, and otherwise the occurrence state does (not yet prepared, failed
@@ -430,10 +434,13 @@ _LATE = (
 # revision first stopped: the send's own, or for a stop carried across a
 # change to its email (#2553, frozen file 0216) the one it was carried from
 # first. A Testing stop counts only during the rehearsal it was made in.
+# Last, how many Families planning had not reached when it was stopped
+# (NULL when that could not be known): they have no occurrence to count.
 # Send to the rest (#2546) reads its own offer apart (send_rest_offer).
 _STOP = (
     "SELECT x.created_at, x.actor_id, "
-    "coalesce((x.impact->>'stopped_revision')::uuid, x.revision_id) "
+    "coalesce((x.impact->>'stopped_revision')::uuid, x.revision_id), "
+    "(x.impact->>'unreached')::int "
     "FROM stewardship_family_send_stop x "
     "WHERE x.definition_id=%(definition)s AND x.revision_id=%(revision)s "
     "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
@@ -499,7 +506,9 @@ class SendCounts:
     ``stopped_revision`` is the revision first stopped: ``revision_id``
     itself, or, for a stop carried across a change to the send's email
     (#2553), the revision the stop was first made on (None while not
-    stopped).
+    stopped). ``stop_unreached`` is how many Families planning had not
+    reached when the send was stopped, which ``stopped`` cannot count: None
+    when that was not known then, and 0 while the send is not stopped.
 
     ``stuck`` is the part of ``failed`` whose email waits to be sent but
     that nothing will send without a person (``stuck_mail``, #3734). Such an
@@ -532,6 +541,7 @@ class SendCounts:
     stopped_at: datetime | None = None
     stopped_by: UUID | None = None
     stopped_revision: UUID | None = None
+    stop_unreached: int | None = 0
     stuck: int = 0
 
     @property
@@ -683,7 +693,7 @@ def _count(cursor, values, kind, now):
         waiting = cursor.fetchone()[0]
     unplanned, held = _owed(cursor, values, kind)
     cursor.execute(_STOP, values)
-    stop = cursor.fetchone() or (None, None, None)
+    stop = cursor.fetchone() or (None, None, None, 0)
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -711,6 +721,7 @@ def _count(cursor, values, kind, now):
         stopped_at=stop[0],
         stopped_by=stop[1],
         stopped_revision=stop[2],
+        stop_unreached=stop[3],
         stuck=stuck,
     )
 

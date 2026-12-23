@@ -1,5 +1,6 @@
 """Render the real Family email history page with sample sends (#432)."""
 
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 from uuid import UUID
@@ -60,7 +61,8 @@ def _row(now, definition, kind, mode, *, number=None, live=False, **values):
 
 
 def components(context, admin):
-    """The history with a reminder in progress and two finished invitations."""
+    """The history with a reminder in progress, a stopped reminder (#3741)
+    and two finished invitations."""
     now = context["server_now"]
     rows = [
         _row(
@@ -73,6 +75,19 @@ def components(context, admin):
             sent=480,
             remaining=600,
             last_settled_at=None,
+        ),
+        replace(
+            _row(
+                now,
+                3,
+                "reminder",
+                "production",
+                number=2,
+                stopped=1200,
+                stopped_at=now - timedelta(hours=1),
+                stop_unreached=34,
+            ),
+            rest=SimpleNamespace(state="ready", families=1234),
         ),
         _row(now, 1, "initial", "production"),
         _row(now, 1, "initial", "testing", sent=5, failed=0, prepare_failed=0),

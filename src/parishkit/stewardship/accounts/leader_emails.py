@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import OuterRef, Subquery
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -46,7 +46,7 @@ from parishkit.stewardship.jobs.leader_email_models import (
 )
 from parishkit.stewardship.jobs.leader_email_owner import TASK_TYPE
 from parishkit.stewardship.jobs.models import TaskRun
-from parishkit.stewardship.jobs.stuck_mail import shown_state
+from parishkit.stewardship.jobs.stuck_mail import STUCK, WAITING_STATES, shown_state
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.web.tables import Sorting
 
@@ -106,16 +106,14 @@ def leader_rows(rows):
 
     ``rows`` are ``user_reads.user_list``'s. Each result adds
     ``last_emailed`` (when the latest of ``counted_requests`` that emailed
-    the address was applied, or None) and ``emailed_label``: that email's
-    delivery state in Sent mail's words, "Still sending (queued)" while the
-    request is not prepared yet, ``SUPERSEDED`` when its preparation was
-    cancelled because the mode or Testing recipient changed, or "Never".
-    Two queries: those requests' addresses, newest first (one row per Apply,
-    so the table stays small) and whether its preparation Task was
-    cancelled, and the latest requests' recipient rows with their messages'
-    states. A leader user with no Name (such as one converted from an older
-    sign-in rule) is listed under their email instead, so the table never
-    hides them silently.
+    the address was applied, or None), ``emailed_label`` (``_outcome``) and
+    ``emailed_failed`` (whether that email failed for good, so only a new one
+    can reach the leader). Two queries: those requests' addresses, newest
+    first (one row per Apply, so the table stays small) with the state of
+    each one's newest preparation run, and the latest requests' recipient
+    rows with their messages' states. A leader user with no Name (such as one
+    converted from an older sign-in rule) is listed under their email
+    instead, so the table never hides them silently.
     """
     leaders = [
         row | {"name": row["name"] or row["email"]}
@@ -124,14 +122,16 @@ def leader_rows(rows):
     ]
     wanted = {row["email"] for row in leaders}
     latest = {}
-    cancelled = TaskRun.objects.filter(
-        task_type=TASK_TYPE, domain_request_id=OuterRef("pk"), state="cancelled"
+    newest = (
+        TaskRun.objects.filter(task_type=TASK_TYPE, domain_request_id=OuterRef("pk"))
+        .order_by("-retry_sequence")
+        .values("state")[:1]
     )
     for request in (
         counted_requests()
-        .annotate(cancelled=Exists(cancelled))
+        .annotate(preparation=Subquery(newest))
         .order_by("-created_at", "-pk")
-        .values("id", "created_at", "addresses", "cancelled")
+        .values("id", "created_at", "addresses", "preparation")
     ):
         for address in wanted.intersection(request["addresses"]):
             latest.setdefault(address, request)
@@ -148,17 +148,48 @@ def leader_rows(rows):
     shaped = []
     for row in leaders:
         request = latest.get(row["email"])
-        if request is None:
-            emailed, label = None, NEVER
-        else:
-            state = states.get((request["id"], row["email"]))
+        emailed, label, failed = None, NEVER, False
+        if request is not None:
             emailed = request["created_at"]
-            if state is None and request["cancelled"]:
-                label = SUPERSEDED
-            else:
-                label = STATE_LABELS.get(state or "pending", NEVER)
-        shaped.append(row | {"last_emailed": emailed, "emailed_label": label})
+            label, failed = _outcome(
+                states.get((request["id"], row["email"])), request["preparation"]
+            )
+        shaped.append(
+            row
+            | {
+                "last_emailed": emailed,
+                "emailed_label": label,
+                "emailed_failed": failed,
+            }
+        )
     return shaped
+
+
+def _outcome(state, preparation):
+    """A requested leader email's words, and whether it failed for good.
+
+    ``state`` is the email's shown state (``stuck_mail``), or None while no
+    email exists for the leader; ``preparation`` is the state of the
+    request's newest preparation run, or None before there is one. With no
+    email, a cancelled preparation says why (``SUPERSEDED``) and any other
+    but a failed one is still sending.
+
+    A failed preparation means that none of the request's emails goes out
+    (#3741), not even one made before it failed: the last email is made in
+    the transaction that completes the preparation, so the set is incomplete,
+    and mail dispatch sends none until it is complete and cancels those that
+    exist (``operational_dispatch.preparation_failed``). No page tries the
+    preparation again. So every leader of the request reads as failed before
+    it was sent, before and after that cancellation, and a new request
+    cannot reach a leader twice.
+    """
+    if state is None and preparation == "cancelled":
+        return SUPERSEDED, False
+    if preparation == "failed" and state in (None, "cancelled", *WAITING_STATES):
+        state = STUCK
+    elif state is None:
+        state = "pending"
+    return STATE_LABELS.get(state, NEVER), state in (STUCK, "permanent_failure")
 
 
 @dataclass(frozen=True)

@@ -91,8 +91,8 @@ PROBLEMS = {
     ),
     # Confirm Production after the attempt's refresh hold ended (#1585).
     "go_live_hold_ended": _(
-        "ParishSoft refreshes resumed while this waited. Refresh and prepare "
-        "again on the Prepare step."
+        "ParishSoft refreshes resumed while this waited. Use Refresh and "
+        "check again on the Prepare step."
     ),
     "testing_delivery_unresolved": _(
         "Wait for or resolve all unfinished and uncertain Testing deliveries. "

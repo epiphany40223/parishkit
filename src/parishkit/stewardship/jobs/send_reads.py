@@ -21,7 +21,7 @@ from parishkit.stewardship.web.tables import WINDOW_SIZES, paginate
 
 from .mail_queue import read_queue
 from .ownership import database_now
-from .send_history import count_row, list_sends, mark_live
+from .send_history import count_row, list_sends, mark_live, mark_rest
 from .send_progress import progress, read_send, upcoming
 from .send_rest_offer import read_offer
 
@@ -170,5 +170,15 @@ def read_history(parameters):
             if any(row.current and row.send.active for row in rows):
                 cycle = campaign.production_cycle if mode == "production" else 0
                 rows = mark_live(rows, read_send(campaign.pk, mode, cycle, now))
+            # Likewise Send to the rest's offer, only when a shown send of
+            # this mode is stopped (#3741). It reuses that row's counts when
+            # it is the send the offer reads.
+            halted = [row for row in rows if row.current and row.stopped]
+            if halted:
+                cycle = campaign.production_cycle if mode == "production" else 0
+                shown = halted[0].send.counts
+                rows = mark_rest(
+                    rows, read_offer(campaign, mode, cycle, campaign_now(), shown)
+                )
             table = replace(table, rows=rows)
         return {"campaign": campaign, "table": table}

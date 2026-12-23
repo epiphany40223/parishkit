@@ -95,11 +95,11 @@ def portal_chrome(request):
     delivery_pause = None
     if admin and campaign:
         from .actor_names import actor_names
-        from .delivery_control_commands import inventory
+        from .delivery_control_commands import read_inventory, shown_inventory
 
         if campaign.delivery_paused:
             delivery_pause = {
-                "inventory": inventory(campaign.pk),
+                "inventory": shown_inventory(*read_inventory(campaign.pk)),
                 "reason": campaign.pause_reason,
                 "since": campaign.paused_at,
                 # By name, linked to the user's Timeline (#2259).

@@ -47,7 +47,7 @@
     <p class="notice-title" id="delivery-paused-title">{% if admin_chrome.testing %}{% translate "Testing email is paused." %}{% else %}{% translate "Live campaign email delivery is paused." %}{% endif %}</p>
     {% if admin_chrome.delivery_pause %}<p>{% translate "Paused by" %}: {% actor_link admin_chrome.delivery_pause.actor "—" %}. {% translate "Reason" %}: {{ admin_chrome.delivery_pause.reason }}</p>
     <p>{% translate "Since" %} <time data-local-instant datetime="{{ admin_chrome.delivery_pause.since|instant }}">{{ admin_chrome.delivery_pause.since|instant }}</time> ({{ admin_chrome.delivery_pause.since|timesince }}).</p>
-    <p>{% translate "Held messages" %}: {{ admin_chrome.delivery_pause.inventory.held|number }}. {% translate "Still sending (handing to the mail service)" %}: {{ admin_chrome.delivery_pause.inventory.submitting|number }}. {% translate "Not sure it arrived" %}: {{ admin_chrome.delivery_pause.inventory.unknown|number }}.</p>{% endif %}
+    <p>{% translate "Held messages" %}: {{ admin_chrome.delivery_pause.inventory.held|number }}. {% translate "Still sending (handing to the mail service)" %}: {{ admin_chrome.delivery_pause.inventory.submitting|number }}. {% translate "Not sure it arrived" %}: {{ admin_chrome.delivery_pause.inventory.unknown|number }}.{% if admin_chrome.delivery_pause.inventory.failed %} {% translate "Failed before they were sent" %}: {{ admin_chrome.delivery_pause.inventory.failed|number }}.{% endif %}</p>{% endif %}
   </div>
   {% if admin_chrome.delivery_pause %}<a class="notice-action" href="{{ admin_chrome.delivery_pause.url }}">{% translate "Review held message types and delivery controls" %}</a>{% endif %}
 </aside>{% endif %}

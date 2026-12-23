@@ -16,6 +16,7 @@ from parishkit.stewardship.campaigns.family_send_stop import stop_waits
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.jobs.stuck_mail import STUCK_SQL
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
@@ -75,6 +76,21 @@ COVERAGE_LABELS = {
 }
 # The longest delivery-control reason, in characters.
 REASON_LIMIT = 1024
+# The count-only inventory, and by type how many of its queued emails failed
+# before they were sent and how many of those are held (``read_inventory``).
+# The same campaign, mode and purposes as the view: a type the view does not
+# count is dropped by ``v.inventory->'types' ? purpose``.
+_INVENTORY = (
+    "SELECT v.inventory, (SELECT coalesce(jsonb_object_agg(f.purpose, "
+    "jsonb_build_object('queued',f.queued,'held',f.held)),'{}'::jsonb) "
+    "FROM (SELECT m.purpose, count(*) AS queued, "
+    "count(*) FILTER (WHERE m.pause_hold_id IS NOT NULL) AS held "
+    "FROM stewardship_outbox_message m WHERE m.campaign_id=v.campaign_id "
+    "AND m.mode=(SELECT s.mode FROM stewardship_system_configuration s LIMIT 1) "
+    "AND " + STUCK_SQL.format(m="m") + " GROUP BY m.purpose) f "
+    "WHERE v.inventory->'types' ? f.purpose) "
+    "FROM stewardship_delivery_control_inventory v WHERE v.campaign_id=%s"
+)
 
 
 class SenderCheckRequired(StaleRecordError):
@@ -112,6 +128,64 @@ def inventory(campaign_id):
     if row is None:
         raise PermissionError("Delivery controls are unavailable.")
     return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+
+
+def read_inventory(campaign_id):
+    """``(inventory, failed)``: the inventory and which of it failed for good.
+
+    ``failed`` gives, for each type of email that has any, how many queued
+    emails nothing will send without a person (``stuck_mail``, #3734), and
+    how many of those are held. The inventory counts them as queued, and must
+    stay as it is: a preview binds it and the SQL command compares it. So the
+    pages subtract them for display only (``shown_inventory``). One
+    statement, which reads the same emails the inventory view does.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(_INVENTORY, [campaign_id])
+        row = cursor.fetchone()
+    if row is None:
+        raise PermissionError("Delivery controls are unavailable.")
+    return tuple(
+        json.loads(value) if isinstance(value, str) else value for value in row
+    )
+
+
+def shown_inventory(current, failed):
+    """``current`` as a page shows it: an email that failed for good is Failed.
+
+    Those emails (``read_inventory``'s ``failed``) leave ``queued`` and
+    ``held``, in total and by type, and are counted as ``failed`` and
+    ``failed_held`` instead (#3741). Never bind the result: a preview and the
+    resolution choices use the inventory itself, since a release or a
+    cancellation acts on every held email.
+    """
+
+    def split(counts, gone):
+        """One set of counts with its failed emails counted apart."""
+        return counts | {
+            "queued": max(counts.get("queued", 0) - gone["queued"], 0),
+            "held": max(counts.get("held", 0) - gone["held"], 0),
+            "failed": gone["queued"],
+            "failed_held": gone["held"],
+        }
+
+    none = {"queued": 0, "held": 0}
+    total = {name: sum(row[name] for row in failed.values()) for name in none}
+    return split(current, total) | {
+        "types": {
+            kind: split(counts, failed.get(kind, none))
+            for kind, counts in current["types"].items()
+        }
+    }
+
+
+def shown_preview(campaign_id, preview):
+    """A signed ``preview`` with its counts as the page words them.
+
+    For drawing only: the signed token keeps the inventory it was made from.
+    """
+    _, failed = read_inventory(campaign_id)
+    return preview | {"inventory": shown_inventory(preview["inventory"], failed)}
 
 
 def _available(campaign, runtime):
@@ -263,7 +337,7 @@ def _clears_pause(current, types):
     )
 
 
-def resolution_choices(current, proof):
+def resolution_choices(current, proof, failed=None):
     """The held-message resolutions the page offers, as the server decides them.
 
     The Resolve held messages form offers only what ``_closed_selection``
@@ -276,7 +350,12 @@ def resolution_choices(current, proof):
     only when the preview is built, so the server still checks it, along
     with everything else, on every preview and confirmation.
     ``uncancellable`` names the listed types Cancel cannot take yet.
+
+    ``held`` counts every held message, as the resolution acts on them all;
+    ``failed_held`` says how many of them failed before they were sent
+    (``read_inventory``'s ``failed``), which the page's Held leaves out.
     """
+    failed = failed or {}
     types = []
     for kind in RESOLVABLE_ORDER:
         counts = current["types"].get(kind, {})
@@ -286,6 +365,7 @@ def resolution_choices(current, proof):
                     "kind": kind,
                     "label": delivery_purpose_label(kind),
                     "held": counts["held"],
+                    "failed_held": failed.get(kind, {}).get("held", 0),
                     "cancellable": not (
                         counts.get("submitting", 0) or counts.get("unknown", 0)
                     ),
@@ -405,9 +485,10 @@ def controls(campaign, runtime):
     availability, resolution choices, next send and recovery impacts
     through it. The caller has admitted the reader and holds
     the transaction; the recovery impacts are read only while paused, as the
-    page shows them only then.
+    page shows them only then. ``inventory`` is the shown one
+    (``shown_inventory``); the choices come from the inventory itself.
     """
-    current = inventory(campaign.pk)
+    current, failed = read_inventory(campaign.pk)
     # Testing (#531) has no sender check and no overdue recovery: its resume
     # is ready exactly while paused and releases every held message.
     testing = runtime.mode == "testing"
@@ -419,8 +500,8 @@ def controls(campaign, runtime):
         "resume_available": _resume_available(campaign),
         "resume_waits": _resume_waits(campaign),
         "resolve_available": _action_available(campaign, "resolve"),
-        "inventory": current,
-        "resolution": resolution_choices(current, proof),
+        "inventory": shown_inventory(current, failed),
+        "resolution": resolution_choices(current, proof, failed),
         "next_due": next_due(campaign, _now()),
         "health": proof,
         "family_recovery": family_recovery_impact(campaign.pk) if recovery else None,

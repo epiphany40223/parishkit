@@ -179,6 +179,20 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
     ]
 
 
+def test_an_ended_hold_names_the_buttons_own_words():
+    """The refusal names the Prepare step's button as it reads (#3741)."""
+    from pathlib import Path
+
+    from parishkit.stewardship.accounts import go_live_views
+
+    button = "Refresh and check again"
+    assert button in str(go_live_views.PROBLEMS["go_live_hold_ended"])
+    prepare = Path(go_live_views.__file__).parent / (
+        "templates/stewardship/go-live-prepare.html"
+    )
+    assert f'{{% translate "{button}" %}}{{% endbutton %}}' in prepare.read_text()
+
+
 def family_email_links(monkeypatch, *emails):
     """Go live's link names for ``emails`` (``(slot, subject)``, in writing
     order), all of them sent by schedules, in the emails' order."""

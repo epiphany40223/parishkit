@@ -186,7 +186,7 @@ def report_work(campaign_id):
 
 def work_fingerprint(state, campaign_id, summary):
     """The review's binding to the campaign's scope and its report work."""
-    return fingerprint(state[-1], [summary, report_work(campaign_id)])
+    return fingerprint(state[-1], summary, report_work(campaign_id))
 
 
 def _keys(operation):

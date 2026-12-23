@@ -87,6 +87,9 @@ counts only emails sent in the site's current mode: after you go live, a
 leader emailed only in Testing reads Never, because that email went to the
 Testing recipient.
 
+An email that says Failed is never sent again. To send a new one, tick the
+leader and choose **Email selected**.
+
 The line under the table on the Users tab counts the Ministry leaders who
 have never signed in; their **Last successful sign-in** reads Never.
 

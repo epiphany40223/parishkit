@@ -22,21 +22,38 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from parishkit.stewardship import mail_halt_clear, system_health
+from parishkit.stewardship.accounts.delivery_control_commands import (
+    inventory,
+    read_inventory,
+    shown_inventory,
+)
 from parishkit.stewardship.accounts.leader_emails import leader_rows
 from parishkit.stewardship.accounts.models import PortalUser
+from parishkit.stewardship.accounts.schedule_preview import (
+    fingerprint,
+    shown_summary,
+    work_summary,
+)
+from parishkit.stewardship.accounts.schedule_table import status
 from parishkit.stewardship.accounts.user_timelines import read_emails
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
+from parishkit.stewardship.jobs import operational_fanout
 from parishkit.stewardship.jobs.delivery_metadata import matching
 from parishkit.stewardship.jobs.delivery_reads import read_detail, read_listing
 from parishkit.stewardship.jobs.delivery_resolution import ChangePending
 from parishkit.stewardship.jobs.delivery_states import DeliveryAction
+from parishkit.stewardship.jobs.dispatch import claim_hint, execute_hint
 from parishkit.stewardship.jobs.family_mail_dispatch import finish_submission
+from parishkit.stewardship.jobs.leader_email_owner import leader_owner
 from parishkit.stewardship.jobs.mail_queue import read_queue
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.outbox_dispatch import delivery_handler
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.jobs.stuck_mail import (
     SHOWN_STATE_SQL,
@@ -83,10 +100,13 @@ from .test_delivery_resolution_postgresql import failed_delivery, resolve
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_leader_emails_postgresql import (  # noqa: F401
+    ORIGIN,
     mail_ready,
     prepared,
     production,
+    recorded,
 )
+from .test_leader_emails_postgresql import schedule as schedule_leaders
 from .test_outbox_postgresql import claim as claim_task
 from .test_outbox_postgresql import submit
 from .test_policy_postgresql import user
@@ -215,12 +235,137 @@ def test_a_ministry_leader_email_reads_as_failed(production):  # noqa: F811
     people = [{"email": address, "name": "Nine", "role": "ministry_leader"}]
     (row,) = leader_rows(people)
     assert str(row["emailed_label"]).startswith("Still sending")
+    assert not row["emailed_failed"]
     end_run(message_id)
     assert shown(message_id) == "stuck"
     (row,) = leader_rows(people)
-    assert str(row["emailed_label"]).startswith("Failed")
+    assert str(row["emailed_label"]).startswith("Failed") and row["emailed_failed"]
     assert in_views(message_id, FAILED_VIEWS) == set(FAILED_VIEWS)
     assert in_views(message_id, ("needs_attention",)) == set()
+
+
+def test_a_leader_email_whose_preparation_failed_reads_as_failed(
+    production,  # noqa: F811
+):
+    """No email was made and nothing makes it any more (#3741): Last emailed
+    says Failed, and still reads two queries. A preparation that is tried
+    again by itself stays Still sending."""
+    address = "leader-9@example.org"
+    recorded([address])
+    (identifier,) = schedule_leaders()
+    people = [{"email": address, "name": "Nine", "role": "ministry_leader"}]
+
+    def last_emailed():
+        """The row's words and whether it failed, read as the web login."""
+        with (
+            task_login(ServiceRole.WEB, exact=True),
+            CaptureQueriesContext(connection) as queries,
+        ):
+            (row,) = leader_rows(people)
+        reads = [q for q in queries if q["sql"].startswith("SELECT")]
+        assert len(reads) == 2
+        return str(row["emailed_label"]), row["emailed_failed"]
+
+    assert last_emailed() == ("Still sending (queued)", False)
+    run = claim_task(SimpleNamespace(task_id=identifier))
+    act(run, "permanent_failure")
+    assert last_emailed() == ("Failed (before it was sent)", True)
+
+
+def test_a_leader_email_made_before_the_preparation_failed_reads_as_failed(
+    production,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """One of a request's two emails was made when its preparation failed for
+    good (#3741). Neither goes out, so both leaders read Failed, and still do
+    once mail dispatch cancelled the one that was made."""
+    harness, _browser = production
+    store = harness.service.store
+    monkeypatch.setattr(operational_fanout, "BATCH_SIZE", 1)
+    addresses = ["leader-9@example.org", "leader-4-9@example.org"]
+    recorded(addresses)
+    (identifier,) = schedule_leaders()
+    owner = leader_owner(ORIGIN)
+    with task_login(ServiceRole.WORKER, exact=True):
+        execution = claim_hint(
+            identifier,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={
+                owner.task_type: operational_fanout.fanout_handler(store, owner=owner)
+            },
+        )
+        with work_transaction():
+            made = operational_fanout.prepare_page(execution.claim, store, owner)
+    assert made == (1, 2)
+    act(_status(TaskRun.objects.get(pk=identifier)), "permanent_failure")
+    message = OutboxMessage.objects.get(purpose="leader_email")
+    people = [
+        {"email": one, "name": one, "role": "ministry_leader"} for one in addresses
+    ]
+
+    def outcomes():
+        """Each leader's words and whether the row offers a new email."""
+        with task_login(ServiceRole.WEB, exact=True):
+            rows = leader_rows(people)
+        return [(str(row["emailed_label"]), row["emailed_failed"]) for row in rows]
+
+    failed = [("Failed (before it was sent)", True)] * 2
+    assert message.state == "pending" and outcomes() == failed
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
+        assert execute_hint(
+            message.task_id,
+            queue=WorkQueue.MAIL,
+            worker_id=uuid4(),
+            handlers={
+                "outbox_delivery": delivery_handler(
+                    store, credential_path=tmp_path / "nonexistent-credential"
+                )
+            },
+        )
+    message.refresh_from_db()
+    assert (message.state, message.reason) == ("cancelled", "preparation_failed")
+    assert message.attempt == 0 and outcomes() == failed
+
+
+def test_a_failed_email_is_not_work_to_come(family_mail):  # noqa: F811
+    """Pause and resume mail and Dates and mail schedules count a stuck
+    invitation as failed (#3741), read as the web login in one statement
+    each, while the inventory and the work that previews bind stay as they
+    were."""
+    definition = ScheduleDefinition.objects.get()
+    due = definition.current_revision.due_at
+    with campaign_clock(due):
+        message = prepare(family_mail)
+        campaign_id = message.campaign_id
+
+        def reads():
+            """The bound inventory and work, and how each page shows them."""
+            with (
+                task_login(ServiceRole.WEB, exact=True),
+                CaptureQueriesContext(connection) as queries,
+            ):
+                current, failed = read_inventory(campaign_id)
+                work = shown_summary(campaign_id)
+            assert len([q for q in queries if "stewardship_" in q["sql"]]) == 2
+            assert current == inventory(campaign_id)
+            bound = work_summary(campaign_id)
+            assert fingerprint("domain", work) == fingerprint("domain", bound)
+            return current, shown_inventory(current, failed), work[str(definition.pk)]
+
+        current, page, work = reads()
+        assert (current["queued"], page["queued"], page["failed"]) == (1, 1, 0)
+        assert (work["cancellable"], work["stuck"]) == (1, 0)
+        assert status("initial", due, work, due + timedelta(hours=1)) == "sending"
+
+        end_run(message.pk)
+        current, page, work = reads()
+        assert (current["queued"], page["queued"], page["failed"]) == (1, 0, 1)
+        kind = page["types"][message.purpose]
+        assert (kind["queued"], kind["failed"]) == (0, 1)
+        assert (work["cancellable"], work["stuck"]) == (1, 1)
+        assert status("initial", due, work, due + timedelta(hours=1)) == "failed"
 
 
 def test_every_place_shows_a_stuck_invitation_as_failed(

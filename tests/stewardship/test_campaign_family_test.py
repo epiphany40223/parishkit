@@ -275,7 +275,9 @@ def ticket(state="prepared", message=None, behind=False):
         ),
         (ticket(message="pending", behind=True), "waiting", "Waiting", "waiting"),
         (ticket(message="permanent_failure"), "not_sent", "Failed", "failed"),
-        (ticket("failed"), "not_sent", "Failed", "failed"),
+        # Failed before it was sent, or before its email was made (#3741).
+        (ticket(message="stuck"), "not_sent", "Failed", "stuck"),
+        (ticket("failed"), "not_sent", "Failed", "unmade"),
         (ticket(message="cancelled"), "cancelled", "Not sent (cancelled)", None),
         (ticket("cancelled"), "cancelled", "Not sent (cancelled)", None),
         (ticket("prepared"), "cleaned", "Removed by Testing cleanup", None),

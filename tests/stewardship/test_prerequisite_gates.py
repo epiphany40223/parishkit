@@ -405,7 +405,7 @@ def test_family_tests_help_lines_are_whole_sentences():
             "help": badge,
             "created_at": datetime(2026, 12, 15, tzinfo=UTC),
         }
-        for badge in ("unknown", "waiting", "failed")
+        for badge in ("unknown", "waiting", "failed", "stuck", "unmade")
     ]
     html = family_page(
         sample_url="/sample",
@@ -425,6 +425,11 @@ def test_family_tests_help_lines_are_whole_sentences():
         f'<a href="{unsure}">Settle it on Sent mail</a>; this test is sent then.',
         f'It wasn\'t sent. See why on <a href="{deliveries}?mode=testing">'
         "Sent mail</a>.",
+        # No page tries a Family test again, so both say to send a new one (#3741).
+        "It failed before it was sent, and nothing tries it again. Send a new "
+        "test. This one still counts toward the ten at once.",
+        "It failed before its email was made, so it isn't on Sent mail. Send a "
+        "new test.",
         f'Not there? Check spam, then <a href="{deliveries}?mode=testing">'
         "Sent mail</a>.",
     ):

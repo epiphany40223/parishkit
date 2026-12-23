@@ -23,11 +23,15 @@ def components(context, admin):
         "submitting": 1,
         "unknown": 2,
         "stranded": 3,
+        # Failed before they were sent, two of them held (#3741).
+        "failed": 2,
+        "failed_held": 2,
         # Daily reports still have mail being handed over or uncertain, so
         # Cancel cannot take them (#563); receipts and weekly reports can.
         "types": {
             kind: {"queued": 1234, "held": 1234, "submitting": 0, "unknown": 0}
             | ({"submitting": 1, "unknown": 2} if kind == "daily_digest" else {})
+            | ({"failed": 2, "failed_held": 2} if kind == "receipt" else {})
             for kind in ("receipt", "daily_digest", "weekly_digest")
         },
     }

@@ -10,6 +10,7 @@ code, a link, rendered content or a recipient address.
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4, uuid5
 
+from django.db.models import F
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
@@ -37,6 +38,7 @@ from parishkit.stewardship.jobs.family_mail_models import (
 from parishkit.stewardship.jobs.family_mail_test_tasks import TASK_TYPE
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.storage import enqueue
+from parishkit.stewardship.jobs.stuck_mail import shown_state
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.source.snapshot_names import snapshot_family_names
@@ -515,12 +517,13 @@ def _behind_unknown(campaign_id, messages):
     Dispatch holds a test while any other Testing email to the same Family is
     ``delivery_unknown`` (``family_test_disposition``). Nothing settles that
     by itself, so the page says so instead of only "Still sending" (#382 L6).
-    A ``submitting`` sibling is not named: it settles within minutes.
+    A ``submitting`` sibling is not named: it settles within minutes. A test
+    that failed before it was sent (shown as ``stuck``) waits for nothing.
     """
     waiting = {
         message["family_id"]
         for message in messages.values()
-        if message["state"] in {"pending", "retry_wait"}
+        if message["shown"] in {"pending", "retry_wait"}
     }
     if not waiting:
         return set()
@@ -540,6 +543,11 @@ def recent_tickets(campaign_id, *, limit=25):
     A queued ticket still names its Family; a prepared one is followed through
     its outbox message, which keeps the Family until Testing cleanup. A
     waiting message also says whether it is held behind an uncertain email.
+    A test whose preparation or delivery failed for good reads as failed, not
+    by its stored state (#3741): its message's shown state is ``stuck``
+    (``jobs.stuck_mail``), or its queued ticket's task failed, which the
+    scheduler's sweep (``recover_pending``) then records. Both are read in
+    the queries the page already makes.
     Each row names its Family as the review does (``_family_names``), so the
     page lists Families by name rather than by DUID (#3227); a Family the
     current source no longer has gets no name (the page then says "Not in
@@ -547,6 +555,7 @@ def recent_tickets(campaign_id, *, limit=25):
     """
     rows = list(
         FamilyMailTest.objects.filter(campaign_id=campaign_id)
+        .annotate(task_state=F("task__state"))
         .order_by("-created_at", "-sequence", "-id")
         .only(
             "id",
@@ -562,7 +571,9 @@ def recent_tickets(campaign_id, *, limit=25):
         message["id"]: message
         for message in OutboxMessage.objects.filter(
             pk__in=[row.outbox_id for row in rows if row.outbox_id is not None]
-        ).values("id", "state", "family_id")
+        )
+        .annotate(shown=shown_state())
+        .values("id", "shown", "family_id")
     }
     behind = _behind_unknown(campaign_id, messages)
     duids = dict(
@@ -584,16 +595,17 @@ def recent_tickets(campaign_id, *, limit=25):
     for row in rows:
         message = messages.get(row.outbox_id)
         family_id = row.family_id if message is None else message["family_id"]
+        failed = row.state == "queued" and row.task_state == "failed"
         items.append(
             {
                 "id": row.pk,
                 "created_at": row.created_at,
                 "request_key": row.request_key,
                 "sequence": row.sequence,
-                "state": row.state,
-                "message_state": None if message is None else message["state"],
+                "state": "failed" if failed else row.state,
+                "message_state": None if message is None else message["shown"],
                 "behind_unknown": message is not None
-                and message["state"] in {"pending", "retry_wait"}
+                and message["shown"] in {"pending", "retry_wait"}
                 and family_id in behind,
                 "duid": duids.get(family_id),
                 "name": names.get(duids.get(family_id), ""),

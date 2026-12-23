@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from html import unescape
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -68,6 +69,8 @@ from .family_mail_builders import claim
 from .response_builders import login
 from .role_grants import web_login
 from .task_logins import task_login
+from .taskrun_builders import act
+from .test_outbox_postgresql import claim as claim_task
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -562,6 +565,31 @@ def test_at_most_ten_tests_may_be_in_progress_per_campaign(family_test, monkeypa
     assert response.status_code == 503
     assert FamilyMailTest.objects.count() == 10
     assert TaskRun.objects.filter(task_type=TASK_TYPE).count() == tasks
+
+
+def test_a_test_that_failed_before_it_was_sent_says_so(family_test):
+    """A test whose delivery task, or whose preparation, failed for good reads
+    Failed and says to send a new one (#3741), never Still sending."""
+    harness, browser, path, _ = family_test
+    request_tickets(browser, path, [1])
+    (message,) = prepare_tests(harness)
+    request_tickets(browser, path, [1])
+    unmade = FamilyMailTest.objects.get(state="queued")
+
+    def shown():
+        """Each test's status word and help key, by its ticket."""
+        page = review(browser, path, [])
+        return {
+            item["id"]: (str(item["label"]), item["help"])
+            for item in page.context["items"]
+        }
+
+    made = FamilyMailTest.objects.get(outbox_id=message.pk).pk
+    sending = ("Still sending", "sending")
+    assert shown() == {made: sending, unmade.pk: sending}
+    for task_id in (message.task_id, unmade.task_id):
+        act(claim_task(SimpleNamespace(task_id=task_id)), "permanent_failure")
+    assert shown() == {made: ("Failed", "stuck"), unmade.pk: ("Failed", "unmade")}
 
 
 def test_scheduler_settles_stale_tickets_and_worker_cancels_their_tasks(family_test):

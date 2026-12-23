@@ -183,12 +183,8 @@ def test_test_email_results_use_the_shared_words():
     names Slack rather than the mail service.
     """
     status = campaign_family_test_views._status
+    # STUCK is among them: the page reads a test's shown state (#3741).
     for state, word in OUTCOMES.items():
-        if state == STUCK:
-            # Never a stored state. A test whose preparation fails for good is
-            # cancelled; one whose delivery task failed is still shown by its
-            # stored state on this page (#3734).
-            continue
         item = {"state": "prepared", "message_state": state, "behind_unknown": False}
         assert str(status(item)[1]) == str(word), state
     words = {str(label) for label in STATE_LABELS.values()}
@@ -323,3 +319,124 @@ def test_live_mail_by_type_names_each_type():
         assert f'<th scope="row">{name}</th>' in html, name
     for kind in ("daily_digest", "receipt", "weekly_digest"):
         assert f'<th scope="row">{kind}</th>' not in html, kind
+
+
+def _failing():
+    """An inventory with 5 held emails, 2 of them failed for good."""
+    counts = {"queued": 5, "held": 5, "submitting": 1, "unknown": 0}
+    types = {
+        "initial": counts | {"queued": 4, "held": 4, "submitting": 0},
+        "receipt": counts | {"queued": 1, "held": 1},
+    }
+    current = counts | {"stranded": 0, "types": types}
+    return current, {"initial": {"queued": 2, "held": 2}}
+
+
+def test_an_email_that_failed_before_it_was_sent_is_not_held():
+    """It leaves the queued and held counts, in total and by type, for a
+    count of its own (#3741), and the inventory that a preview binds and the
+    choices read is left as it was."""
+    current, failed = _failing()
+    shown = commands.shown_inventory(current, failed)
+    names = ("queued", "held", "submitting", "failed", "failed_held")
+    assert [shown[name] for name in names] == [3, 3, 1, 2, 2]
+    kinds = shown["types"]
+    assert [kinds["initial"][name] for name in names] == [2, 2, 0, 2, 2]
+    assert [kinds["receipt"][name] for name in names] == [1, 1, 1, 0, 0]
+    assert shown["stranded"] == 0
+    assert current == _failing()[0]
+    # Without one, only the zero counts are new.
+    plain = commands.shown_inventory(current, {})
+    assert (plain["queued"], plain["held"], plain["failed"]) == (5, 5, 0)
+
+
+@pytest.mark.parametrize("action", ["resume", "release"])
+def test_the_pause_page_says_what_resuming_does_not_send(action):
+    """The facts, the table and the previews count a failed email apart and
+    link to it on Sent mail; without one the sentences are not drawn."""
+    resolving = action == "release"
+    selection = (
+        {"decision": "release", "types": ["initial"], "coverage": {}}
+        if resolving
+        else {
+            "plan": "family",
+            "family": {"selected": 4, "coalesced": 0, "skipped": 0},
+            "digests": {"selected": 0, "slots": 0},
+        }
+    )
+
+    def page(failed):
+        """The page with ``failed`` counted apart."""
+        inventory = commands.shown_inventory(_failing()[0], failed)
+        return render_to_string(
+            "stewardship/delivery-control.html",
+            {
+                "campaign": SimpleNamespace(
+                    active_configuration=None,
+                    delivery_paused=True,
+                    paused_at=datetime(2054, 10, 20, tzinfo=UTC),
+                ),
+                "available": True,
+                "health": {"ready": True},
+                "inventory": inventory,
+                "next_due": {},
+                "resume_available": not resolving,
+                "resolve_available": resolving,
+                "resolution": commands.resolution_choices(
+                    _failing()[0], {"ready": True}, failed
+                ),
+                "coverage_labels": commands.COVERAGE_LABELS,
+                "cautions": commands.CAUTIONS,
+                "preview": {
+                    "action": "resolve" if resolving else "resume",
+                    "reason": "Reviewed",
+                    "inventory": inventory,
+                    "selection": selection,
+                },
+            },
+        )
+
+    html = page(_failing()[1])
+    said = (
+        "Releasing does not send an email that failed before it was sent."
+        if resolving
+        else "Resuming does not send these. The numbers of emails to send above "
+        "can include them."
+    )
+    link = '/admin/mail/sent/?state=permanent_failure&amp;mode=production">Sent mail'
+    assert "Failed before they were sent" in html
+    assert link in html and said in html
+    # A choice counts every held email, which it acts on, and says how many
+    # of them the Held count leaves out.
+    html = page({"receipt": {"queued": 1, "held": 1}})
+    including = "(1, including 1 that failed before being sent)</label>"
+    assert (including in html) is resolving
+    plain = page({})
+    # The fact and the column stay, so that a count never moves the page.
+    assert "Failed before they were sent" in plain
+    assert link not in plain and said not in plain
+    assert "including" not in plain and ("(1)</label>" in plain) is resolving
+
+
+@pytest.mark.parametrize("failed", [0, 2])
+def test_the_pause_banner_says_how_many_emails_failed(failed):
+    """Every Admin page's banner leaves them out of Held, so it counts them
+    apart, and says nothing of them when there is none (#3741)."""
+    html = render_to_string(
+        "stewardship/admin-banners.html",
+        {
+            "suppress_admin_session_chrome": True,
+            "admin_chrome": {
+                "paused": True,
+                "delivery_pause": {
+                    "inventory": commands.shown_inventory(
+                        _failing()[0], _failing()[1] if failed else {}
+                    ),
+                    "since": datetime(2054, 10, 20, tzinfo=UTC),
+                    "url": "/delivery-control",
+                },
+            },
+        },
+    )
+    assert f"Held messages: {5 - failed}." in html
+    assert ("Failed before they were sent: 2." in html) is bool(failed)
