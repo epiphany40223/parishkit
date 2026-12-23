@@ -228,7 +228,7 @@ slack-sdk==3.44.1
     # via parishkit (pyproject.toml)
 sly==0.5
     # via py-walk
-sqlparse==0.6.0
+sqlparse==0.6.1
     # via django
 tomli==2.4.1
     # via application-properties
