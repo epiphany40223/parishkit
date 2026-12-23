@@ -19,6 +19,7 @@ from parishkit.stewardship.pipeline import (
 from parishkit.stewardship.reports import census_worklist
 from parishkit.stewardship.reports.census_change_views import SORTING
 from parishkit.stewardship.reports.census_changes import (
+    HEADINGS,
     CensusQuery,
     editor,
     export_rows,
@@ -35,7 +36,7 @@ from parishkit.stewardship.reports.census_worklist import (
 )
 from parishkit.stewardship.responses.census import address_editor
 from parishkit.stewardship.responses.census_additions import AddRefusal, parse_add
-from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS
+from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS, phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
     BODIES,
@@ -664,9 +665,119 @@ def added(**values):
             "step_at": None,
             "step_by": None,
             "step_sequence": None,
+            "current": None,
         }
         | values
     )
+
+
+ADDED_VALUE = json.dumps(phone_record("555-0123"))
+OTHER_PHONE = json.dumps({"available": True, "value": phone_record("555-0199")})
+ADDED_PHONE = json.dumps({"available": True, "value": phone_record("555-0123")})
+
+
+@pytest.mark.parametrize(
+    ("current", "step", "now", "held"),
+    [
+        (OTHER_PHONE, None, "555-0199", False),
+        (ADDED_PHONE, None, "555-0123", True),
+        (ADDED_PHONE, "reopened", "555-0123", True),
+        # Once marked, no line claims a check that no refresh makes.
+        (OTHER_PHONE, "entered", "555-0199", False),
+        (ADDED_PHONE, "entered", "555-0123", False),
+        # A value that can't be read: a Member who left, or no such field.
+        (None, None, "", False),
+        ('{"available": false, "value": null}', "entered", "", False),
+    ],
+)
+def test_an_addition_shows_what_parishsoft_now_holds(current, step, now, held):
+    """#3714: no refresh checks an addition, so its row and the files show
+    ParishSoft's value beside the parish's, and an open one that ParishSoft
+    already holds says so. It keeps its stage and sets no Not seen flag."""
+    values = {"step": step, "step_at": SUBMITTED, "step_sequence": 1} if step else {}
+    addition = added(value=ADDED_VALUE, current=current, **values)
+    (exported,) = export_rows({"rows": [addition]}, UTC)
+    assert exported[HEADINGS.index("ParishSoft now")] == now
+    worklist, html = page([addition])
+    (shown,) = worklist.rows
+    assert shown["shows_now"] is bool(now)
+    assert ('<span class="value-label">ParishSoft now</span>' in html) is bool(now)
+    assert ("ParishSoft already holds this value" in html) is held
+    assert not shown["not_seen"]
+    assert shown["stage"] == (
+        "entered_by_hand" if step == "entered" else "to_enter_by_hand"
+    )
+
+
+BLANK_NOW = (
+    '<span class="value-label">ParishSoft now</span>'
+    '<span class="cell-blank">(blank)</span>'
+)
+
+
+def test_an_empty_parishsoft_value_reads_blank():
+    """A marked addition that ParishSoft still has no value for says (blank),
+    not a label with nothing after it (#3714). A Conflict whose value is not
+    known claims no blank."""
+    empty = '{"available": true, "value": null}'
+    missed = added(value=ADDED_VALUE, current=empty, step="entered", step_at=SUBMITTED)
+    _, html = page([missed])
+    assert BLANK_NOW in html
+    unread = shaped(execution="conflict", current_available=False, current_value=None)
+    worklist, html = page([unread])
+    assert worklist.rows[0]["shows_now"]
+    assert BLANK_NOW not in html
+
+
+def test_an_odd_phone_in_parishsoft_never_stops_the_list():
+    """SQL may read an oddly typed phone other than Python does (#3714)."""
+    odd = {"normalized": None, "display": "502-555-0123\u00a0x5"}
+    assert odd != phone_record(odd["display"])
+    addition = added(
+        value=ADDED_VALUE, current=json.dumps({"available": True, "value": odd})
+    )
+    assert addition["parishsoft_now"] == odd["display"]
+    page([addition])
+
+
+@pytest.mark.parametrize(
+    ("code", "now", "held"), [("M", "Male", True), ("F", "Female", False)]
+)
+def test_an_added_gender_compares_with_parishsofts_code(code, now, held):
+    """ParishSoft gives a gender as a code and Add stores the word (#1621), so
+    ParishSoft now shows the word too (#3714)."""
+    addition = added(
+        field="gender",
+        value='"Male"',
+        baseline=None,
+        current=json.dumps({"available": True, "value": code}),
+    )
+    assert addition["parishsoft_now"] == now
+    _, html = page([addition])
+    assert ("ParishSoft already holds this value" in html) is held
+
+
+def test_a_withdrawn_addition_asks_for_no_comparison():
+    """In History there is nothing to enter, so the row shows no ParishSoft
+    now (#3714)."""
+    gone = added(current=OTHER_PHONE, step="withdrawn", step_at=SUBMITTED)
+    worklist, _ = page([gone], stage="history")
+    assert not worklist.rows[0]["shows_now"]
+
+
+def test_an_addition_the_family_turned_down_shows_no_parishsoft_now():
+    """As an entered change the Family withdrew does (#3281): the change that
+    takes the value back is the row to compare (#3714)."""
+    entered = added(
+        value=ADDED_VALUE, current=OTHER_PHONE, step="entered", step_at=SUBMITTED
+    )
+    back = shaped() | {"taken_addition": "a1"}
+    link_additions([back], [entered])
+    assert entered["entry_note"]
+    (exported,) = export_rows({"rows": [entered]}, UTC)
+    assert exported[HEADINGS.index("ParishSoft now")] == ""
+    worklist, _ = page([entered])
+    assert not worklist.rows[0]["shows_now"]
 
 
 def test_a_death_date_staff_add_is_not_called_taken_back():

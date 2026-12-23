@@ -83,6 +83,13 @@ requested change, the request keeps its stage, and its row says ParishSoft
 already holds this value. It becomes Confirmed only once it is accepted and
 marked Entered by hand.
 
+A refresh doesn't check a New Member's requests. Once marked, they stay at
+Entered by hand, even if the entry was missed. To check them yourself:
+
+1. Set **Stage** to **Entered by hand**, and choose **Apply filters**.
+2. Look for New Member where other rows show a Member DUID.
+3. Find each person in that Ministry's roster in ParishSoft.
+
 To undo the mark, choose the filled **Entered by hand** again, or a
 Confirmed request's filled **Accept**, and say why. The request goes back to
 To enter by hand with its decision, or to To review if a refresh settled it

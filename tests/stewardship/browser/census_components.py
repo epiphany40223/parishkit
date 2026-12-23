@@ -210,6 +210,7 @@ def components(context, admin):
                 "step_at": when + timedelta(hours=2) if step else None,
                 "step_by": "staff@example.org" if step else None,
                 "step_sequence": sequence,
+                "current": None,
             }
         )
 

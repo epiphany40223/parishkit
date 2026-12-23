@@ -37,8 +37,10 @@ campaign leaves out.
    [Additional information](page:information_queue) or Limitations.
 
 The next [ParishSoft refresh](help:glossary#parishsoft-refresh) then looks for
-what you entered. A mailing address can't be checked, so it stays at Entered
-by hand.
+what you entered. It can't check a mailing address,
+[a New Member's Ministry requests](help:ministry-requests#enter) or
+[a census change the parish added](help:census-changes#check-added). These stay
+at Entered by hand, so check them yourself.
 
 You can [review one at a time](help:review-one-at-a-time) or
 [use the review lists](help:review-lists).

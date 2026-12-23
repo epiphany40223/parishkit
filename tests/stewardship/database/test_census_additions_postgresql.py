@@ -17,7 +17,8 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.pipeline import Stream
+from parishkit.stewardship.pipeline import Stage, Stream
+from parishkit.stewardship.reports.census_changes import addition_rows
 from parishkit.stewardship.responses.census_additions import (
     AddRefusal,
     KeyRebound,
@@ -34,6 +35,7 @@ from parishkit.stewardship.responses.models import (
 from ..census_factory import address
 from .task_logins import task_login
 from .test_census_pipeline_review_postgresql import decide, prepared
+from .test_census_refresh_sources_postgresql import refresh
 from .test_census_resolution_postgresql import leader
 from .test_review_work_postgresql import matches, principal_of
 
@@ -115,6 +117,49 @@ def test_an_address_add_follows_the_familys_address_rules(response_service):
     assert baseline["value"]["line1"] == "1 Example Street"
     assert addition.entity_key == str(family_duid(rows))
     assert addition.value["line1"] == "5 New St"
+    shown = shown_row(campaign, addition)
+    assert shown["parishsoft_now"].startswith("1 Example Street")
+    assert shown["now_in_question"] and not shown["already_held"]
+
+
+def shown_row(campaign, addition):
+    """The addition's Census changes row, read on the restricted web login."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        found = addition_rows(campaign)
+    return next(row for row in found if row["id"].endswith(str(addition.pk)))
+
+
+def test_an_addition_shows_the_latest_refreshs_value(response_service):
+    """#3714: ParishSoft now is the current data's value, before and after the
+    mark. A refresh that reads the added value says so on an open addition,
+    confirms nothing, and one that no longer lists the Member in the Family
+    leaves the value blank."""
+    harness, _, staff, rows = prepared(response_service)
+    campaign = campaign_of(rows)
+    refresh(harness, member={"nickName": "Old"})
+    addition, _ = add(harness, staff, campaign, member_form(rows, "nickname", "Bo"))
+    shown = shown_row(campaign, addition)
+    assert (shown["parishsoft_now"], shown["already_held"]) == ("Old", False)
+    refresh(harness, member={"nickName": "Bo"})
+    shown = shown_row(campaign, addition)
+    assert (shown["parishsoft_now"], shown["already_held"]) == ("Bo", True)
+    assert shown["stage"] == Stage.TO_ENTER_BY_HAND
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        resolve_census_additions(
+            harness.service.store,
+            staff,
+            campaign,
+            {addition.pk: 1},
+            "entered",
+            note="",
+            request_key=uuid4(),
+        )
+    refresh(harness, member={"nickName": "Bo"})
+    shown = shown_row(campaign, addition)
+    assert (shown["parishsoft_now"], shown["stage"]) == ("Bo", Stage.ENTERED_BY_HAND)
+    refresh(harness, member={"familyDUID": 2})
+    shown = shown_row(campaign, addition)
+    assert (shown["parishsoft_now"], shown["now_in_question"]) == ("", False)
 
 
 @pytest.mark.parametrize(
