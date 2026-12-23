@@ -263,6 +263,7 @@ sections:
     "Manual request": [BG-05]
     "Family invitations and reminders": [BG-06]
     "The count of Families responded": [BG-06]
+    "What a refusal of an address means": [BG-06]
     "Addresses refused for now": [BG-06]
     "Family schedule sweep": [BG-06]
     "Sending through the Workspace SMTP relay": [BG-06]

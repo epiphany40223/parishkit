@@ -390,10 +390,17 @@ this procedure was checked against the code.
 **Not an outage: a message waiting hours to retry.** If one Family's message
 sits in `retry_wait` for hours while other mail is delivered, the receiving
 mailbox is probably throttling it (every address refused with a temporary
-code such as `450 4.2.1`). Such a message retries after 15 minutes, 1 hour,
-4 hours and 12 hours, about 17 hours in all, and then fails visibly like any
+code such as `450 4.2.1`), or its mail service refuses the email by a policy
+(`550 5.7.1`), which sets no address aside. Such a message retries after
+15 minutes, 1 hour, 4 hours and 12 hours, about 17 hours in all, and then fails visibly like any
 exhausted retry ([Family mail dispatch](stewardship-family-mail-dispatch.md)).
-Nothing needs doing; Sent mail does not yet show the reason (#382).
+Nothing needs doing for one Family; Sent mail does not yet show the mail
+service's own words (#382). If most of a send waits so, Google is probably
+refusing the text or the sender: [pause delivery](stewardship-delivery-pause.md)
+and find out why before the tries run out. An email that failed this way can
+be sent again from Sent mail, but is then tried only once, so fix the cause
+first. Until a Family's failed invitation is sent again, the Family gets no
+reminder.
 
 ## Backup encryption key changed
 

@@ -102,8 +102,13 @@ def families(request, monkeypatch):
 class Provider:
     """A fake Gmail that records each message's recipients."""
 
-    def __init__(self, status=Status.ACCEPTED, *, on_call=None, delay=0.0):
-        """Answer ``status`` after ``delay`` s; ``on_call(n)`` runs before answer n."""
+    def __init__(self, status=Status.ACCEPTED, *, on_call=None, delay=0.0, first=None):
+        """Answer ``status`` after ``delay`` s; ``on_call(n)`` runs before answer n.
+
+        ``first(count)``, if given, builds the first answer instead, for a
+        message of ``count`` recipients.
+        """
+        self.first = first
         self.calls, self.status, self.on_call = [], status, on_call
         self.keys, self.delay, self.seconds = [], delay, []
 
@@ -119,6 +124,8 @@ class Provider:
         self.keys.append(mail.semantic_key)
         if self.on_call is not None:
             self.on_call(len(self.calls))
+        if self.first is not None and len(self.calls) == 1:
+            return self.first(len(mail.recipients))
         return FamilyDeliveryResult(self.status, len(mail.recipients))
 
 
@@ -679,6 +686,92 @@ def test_a_transition_mid_batch_sends_nothing_more(families, monkeypatch, change
     else:
         assert {message.state for message in rest} == {"retry_wait"}
         assert all(_reconciling(message) for message in rest)
+
+
+def by_policy(count):
+    """Every address refused by a policy that says nothing about it (#3747)."""
+    return FamilyDeliveryResult(
+        Status.TRANSIENT, count, transient=tuple(range(count)), by_policy=True
+    )
+
+
+@pytest.mark.parametrize(
+    "first,state,stops",
+    [
+        # The organization's daily limit: all other mail waits it out.
+        (
+            lambda count: FamilyDeliveryResult(Status.TRANSIENT, count, limit="daily"),
+            "retry_wait",
+            True,
+        ),
+        # The relay denies the sender: a halt.
+        (
+            lambda count: FamilyDeliveryResult(Status.SYSTEMIC, count),
+            "permanent_failure",
+            True,
+        ),
+        # A policy: this email waits, and the send goes on.
+        (by_policy, "retry_wait", False),
+    ],
+    ids=["limit", "halt", "policy"],
+)
+def test_a_refusal_mid_batch_costs_no_address(
+    families, monkeypatch, first, state, stops
+):
+    """A limit, a halt and a policy refusal on the path that sends a campaign
+    (#3747): no address is set aside, nothing is left unsure, and only the
+    first two release the rest of the batch, unsent and with no try spent."""
+    from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
+
+    harness, path = families
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    _one_batch(monkeypatch)
+    provider = Provider(first=first)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    assert len(provider.calls) == (1 if stops else EXTRA + 1)
+    # Only the invitations: a halt may also have raised an alert.
+    invitations = OutboxMessage.objects.filter(purpose="initial")
+    refused = invitations.get(semantic_key=provider.keys[0])
+    rest = list(invitations.exclude(pk=refused.pk))
+    assert refused.state == state and len(rest) == EXTRA
+    assert {message.state for message in rest} == (
+        {"retry_wait"} if stops else {"delivered"}
+    )
+    assert not RecipientRefusal.objects.exists()
+    if stops:
+        assert all(_reconciling(message) for message in rest)
+    # A limit spends no try; a policy does, and is tried again in 15 minutes.
+    assert _reconciling(refused) == (stops and state == "retry_wait")
+    if not stops:
+        wait = refused.not_before - refused.updated_at
+        assert timedelta(minutes=14) < wait < timedelta(minutes=16)
+
+
+def test_a_refusal_after_the_go_live_gate_closed_is_never_unsure(families, monkeypatch):
+    """Testing email refused for now while go-live closes the gate: SQL admits
+    no retry, so it is recorded failed, not "not sure it arrived" (#3747)."""
+    harness, path = families
+    _one_batch(monkeypatch)
+
+    def close_gate(count):
+        """Close the gate while the first email is at the provider."""
+        if count == 1:
+            _as_owner(["UPDATE stewardship_campaign_credentials SET go_live_gate=true"])
+
+    provider = Provider(on_call=close_gate, first=by_policy)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    assert len(provider.calls) == 1
+    states = set(OutboxMessage.objects.values_list("state", flat=True))
+    assert states == {"permanent_failure"}
 
 
 def test_late_positions_are_released_unsent_not_rushed(families, monkeypatch):

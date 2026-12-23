@@ -9718,8 +9718,8 @@ no list or count takes another query.
 
 #### Sending limit note
 
-While Family email is waiting on a sending limit, a note above the list says
-why, in the same words as System health's
+While Family email is waiting on a sending limit, or because the mail service
+refuses it for now, a note above the list says why, in the same words as System health's
 [Why sends are waiting](#why-sends-are-waiting) panel, and links to
 [System health](#system-health-page) (#382 item M3a). It names each reason
 that applies:
@@ -9728,11 +9728,14 @@ that applies:
 - a running mail sender is **held at Gmail's sending limit**, with the time
   sending starts again (browser-local), when the sender reports one;
 - some of the current campaign's Family emails, in the current mode, are
-  **waiting longer than usual to retry** because the receiving mail service
-  or Gmail asked for fewer emails (the recipient-throttle backoff of
-  [bulk Family send](../background-processing/spec.md#bulk-family-send), or
-  a Gmail limit answering that one message), with how many and, while it is
-  still ahead, when the first retry is due.
+  **waiting longer than usual to retry** because the mail service refuses
+  them for now: every address was throttled or
+  [refused by a policy](../background-processing/spec.md#what-a-refusal-of-an-address-means)
+  (#3747), or a Gmail limit answered that one message. The note says how many
+  and, while it is still ahead, when the first retry is due; that each is
+  tried again usually until about 17 hours after its first try, and then
+  shows as Failed; and that, if many wait so, the email's text or the
+  sender's settings may be the cause.
 
 The sender states are read from the mail consumers'
 [service status records](#service-status-records), grouped as the
@@ -9741,8 +9744,10 @@ An email is on the longer backoff when it is waiting to retry, its latest
 outcome was a temporary refusal, and its wait is longer than halfway between
 the ordinary retry schedule's longest wait (10 minutes) and the shortest
 limit or throttle wait (15 minutes); every value comes from columns the web
-login already reads, so the refused addresses are never read. The note says
-these emails show as Still sending and need no action. It is drawn once per
+login already reads, so the refused addresses are never read. Those columns
+don't tell a limit from a policy, so the third reason's words hold for both.
+"No action is needed" stands only with the first two reasons. The note says
+these emails show as Still sending. It is drawn once per
 page load, outside the in-place regions, so it never appears or vanishes
 under the pointer, and it is absent when nothing is held. No schema change
 and no lasting record: the process log keeps each hold's WARNING line.
@@ -9935,8 +9940,8 @@ from Sent mail's Recipient link; this page is about one email.
    [background processing](../background-processing/spec.md#addresses-refused-for-now)),
    and such an address then shows what that follow-up did instead:
    "refused for now, trying again" while it is still being tried, or
-   "delivered", "refused permanently" or "not sure it arrived"; an address
-   shown as just "refused for now" is no longer tried (a receipt, Testing
+   "delivered", "refused permanently" or "not sure it arrived"; in a
+   delivered email, an address shown as just "refused for now" is no longer tried (a receipt, Testing
    mail, an email sent before follow-ups existed, or a follow-up that
    ended). When the email reached only some addresses, the outcome panel
    says so ("Delivered to 1 of 2 addresses."). The page's Help (the

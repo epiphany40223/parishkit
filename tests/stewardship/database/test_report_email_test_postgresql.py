@@ -114,13 +114,18 @@ def run_test_task(row):
             owner.execute(execution)
 
 
-def deliver(message, status=Status.ACCEPTED):
-    """Submit the test's message through the real mail dispatch: its mail."""
+def deliver(message, status=Status.ACCEPTED, **refused):
+    """Submit the test's message through the real mail dispatch: its mail.
+
+    ``refused`` is what the outcome says of its one recipient.
+    """
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
         execution = claim(message)
         prepared = begin(message, execution)
         assert prepared is not None
-        finish_submission(message.pk, execution.claim, FamilyDeliveryResult(status, 1))
+        finish_submission(
+            message.pk, execution.claim, FamilyDeliveryResult(status, 1, **refused)
+        )
     return prepared[0]
 
 
@@ -264,6 +269,24 @@ def test_a_production_test_goes_to_the_administrator_alone(
         assert OutboxMessage.objects.get(pk=message.pk).state == "delivered"
         assert ReportEmailTest.objects.get().state == "settled"
         assert sends() == before
+
+
+def test_a_test_refused_by_policy_fails_and_frees_the_next(
+    live_response_service, google
+):
+    """A policy refusal ends the test at once (#3747), so its Administrator
+    sees it and may send the next one."""
+    harness = live_response_service
+    with campaign_clock(WEEKLY_INSTANT):
+        identifier, browser = weekly_started(harness)
+        assert post_test(browser, identifier).status_code == 200
+        run_test_task(ReportEmailTest.objects.get())
+        message = OutboxMessage.objects.get(purpose="admin_report_test")
+        deliver(message, Status.TRANSIENT, transient=(0,), by_policy=True)
+        message.refresh_from_db()
+        assert (message.state, message.attempt) == ("permanent_failure", 1)
+        assert ReportEmailTest.objects.get().state == "settled"
+        assert post_test(browser, identifier).status_code == 200
 
 
 def test_the_editor_sends_the_unsaved_form_and_refuses_by_field(

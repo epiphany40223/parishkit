@@ -22,8 +22,10 @@ line under them says when the other mode also has emails waiting.
 - **Paused**: held while [mail is paused](page:delivery_control).
 
 An email marked Not sure it arrived or Failed isn't waiting: it is never
-tried again by itself. If a note says some Family email is waiting on a
-sending limit, it goes out by itself when the wait ends.
+tried again by itself. A note says when Family email is waiting at a sending
+limit, which ends by itself, or is refused for now. If many emails are
+refused for now, [look into it](help:sent-mail#waiting) before their tries
+run out.
 
 ## Follow a send to the Families {#send}
 

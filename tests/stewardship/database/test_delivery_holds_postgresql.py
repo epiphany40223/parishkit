@@ -48,6 +48,11 @@ def report(process, sender):
     [
         # Every address refused temporarily: the 15-minute throttle step.
         (FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,)), True),
+        # A policy refused them (#3747): stored, and so read, the same.
+        (
+            FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,), by_policy=True),
+            True,
+        ),
         # A Gmail rate limit answering this one message waits 15 minutes too.
         (FamilyDeliveryResult(Status.TRANSIENT, 1, limit="rate"), True),
         # An ordinary temporary refusal retries within the usual schedule.

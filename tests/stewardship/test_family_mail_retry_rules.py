@@ -74,6 +74,28 @@ def test_the_throttle_step_counts_only_budget_attempts(monkeypatch):
     assert dispatch.family_retry_seconds("m", 5, throttled(1)) == 3600
 
 
+def test_only_a_test_that_a_policy_refused_everywhere_fails_at_once():
+    """A test's sender sees a policy refusal at once (#3747); a real email, a
+    4xx, and a refusal that left DATA to answer are tried again."""
+
+    def fails(purpose, count=1, **refused):
+        """Whether an email of ``purpose`` so refused fails at once."""
+        return dispatch.policy_refused_test(
+            SimpleNamespace(purpose=purpose),
+            FamilyDeliveryResult(Status.TRANSIENT, count, **refused),
+        )
+
+    policy = dict(transient=(0,), by_policy=True)
+    for purpose in ("family_test", "admin_report_test"):
+        assert fails(purpose, **policy)
+        assert fails(purpose, 2, permanent=(1,), **policy)
+        assert not fails(purpose, 2, **policy)
+        assert not fails(purpose, transient=(0,))
+        assert not fails(purpose, limit="daily")
+    for purpose in ("initial", "reminder", "receipt", "admin_report"):
+        assert not fails(purpose, **policy)
+
+
 def test_other_retries_keep_the_ordinary_schedule():
     """A partial or mixed refusal, or an outage, backs off as before."""
     partial = throttled(2, refused=(1,))

@@ -251,17 +251,24 @@ def test_digest_reuses_smtp_acceptance_boundary(monkeypatch, failure, status):
 
 
 @pytest.mark.parametrize(
-    "code,status", [(450, Status.TRANSIENT), (550, Status.PERMANENT)]
+    "reply,status",
+    [
+        (450, Status.TRANSIENT),
+        (550, Status.PERMANENT),
+        # A policy says nothing about the address (#3747): tried again.
+        ((550, b"5.7.1 Refused by policy"), Status.TRANSIENT),
+    ],
 )
-def test_single_refused_admin_never_submits_data(monkeypatch, code, status):
+def test_single_refused_admin_never_submits_data(monkeypatch, reply, status):
     result, seen = delivery(
         monkeypatch,
         mail=sample(),
-        replies={"rcpt0": code},
+        replies={"rcpt0": reply},
         adapter=deliver_digest,
     )
     assert result.status is status and "data" not in seen
-    assert (result.transient if code == 450 else result.permanent) == (0,)
+    permanent = status is Status.PERMANENT
+    assert (result.permanent if permanent else result.transient) == (0,)
 
 
 @pytest.mark.parametrize("status", list(Status))

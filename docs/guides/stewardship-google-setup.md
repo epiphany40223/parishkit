@@ -557,12 +557,12 @@ The usual causes, in the order to check them:
   Authentication** off and rely on the IP address alone; otherwise, don't,
   and report it to the ParishKit maintainers.
 
-Google's replies for these are usually `550 5.7.0 Mail relay denied` or
-`Invalid credentials for relay`. Stewardship treats them as a setup fault,
-whether the relay sends them before or after the email's contents: it
-stops sending and never marks a Family's address as refused because of
-one. Once the rule is fixed, send the test again (during setup) or clear
-the halt on System health, as the
+Google's replies for these are usually `550 5.7.0 Mail relay denied`,
+`Invalid credentials for relay` or `Email sending denied`. Stewardship
+treats them as a setup fault, whether the relay sends them before or after
+the email's contents (the last one only before): it stops sending and never
+marks a Family's address as refused because of one. Once the rule is fixed,
+send the test again (during setup) or clear the halt on System health, as the
 [mail-provider outage runbook](stewardship-launch-runbooks.md#mail-provider-outage)
 describes.
 

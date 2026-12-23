@@ -39,12 +39,6 @@ _EHLO_NAME = re.compile(
     r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
     r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
 )
-# Google's relay refusals for a sender, address or domain it is not set up
-# to relay for (Google's "SMTP relay service error messages" page). They
-# answer MAIL or RCPT, but say nothing about the recipient: the relay rule
-# is wrong (not turned on, this server's IP not listed, the sender not a
-# registered user, or a change not applied yet).
-_RELAY_REFUSAL = re.compile(rb"(?i)mail relay denied|invalid credentials for relay")
 
 
 def ehlo_name(public_origin):
@@ -86,21 +80,4 @@ def open_relay(smtp_factory, name):
         timeout=CONNECT_SECONDS,
         context=ssl.create_default_context(),
         local_hostname=admitted_ehlo_name(name),
-    )
-
-
-def relay_refused(reply):
-    """Whether one ``(code, text)`` reply is a relay refusal (see _RELAY_REFUSAL).
-
-    Only a permanent (5xx) reply counts, and nothing from it is kept.
-    """
-    if type(reply) is not tuple or len(reply) != 2 or type(reply[0]) is not int:
-        return False
-    code, text = reply
-    if isinstance(text, str):
-        text = text.encode("utf-8", "replace")
-    return (
-        500 <= code <= 599
-        and isinstance(text, bytes)
-        and bool(_RELAY_REFUSAL.search(text[:1024]))
     )

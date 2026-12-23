@@ -20,6 +20,18 @@ from parishkit.stewardship.family_delivery import (
     FamilyDeliveryStatus as Status,
 )
 
+from .test_smtp_replies import (
+    CUSTOMER_DAILY,
+    CUSTOMER_PEAK,
+    DAILY,
+    LOGINS,
+    POLICY,
+    RATE,
+    REFUSALS,
+    SENDING_DENIED,
+    TROUBLE,
+)
+
 # The deployment's public host name, which every relay connection gives
 # in EHLO (#2541).
 EHLO_NAME = "stewardship.example.org"
@@ -445,74 +457,11 @@ def test_unobserved_result_cannot_claim_a_recipient_refusal():
         )
 
 
-# Real Gmail replies (prose as Gmail sends it) for its sending limits.
-DAILY = (
-    550,
-    b"5.4.5 Daily user sending limit exceeded. For more information on"
-    b" Gmail sending limits go to https://support.google.com/a/answer/166852",
-)
-RATE = (421, b"4.7.0 Try again later, closing connection. (EHLO) - gsmtp")
-TROUBLE = (451, b"4.3.0 Temporary System Problem. Try again later. - gsmtp")
-LOGINS = (454, b"4.7.0 Too many login attempts, please try again later. - gsmtp")
-
-
-@pytest.mark.parametrize(
-    "reply,stage,kind",
-    [
-        (DAILY, "", "daily"),
-        ((550, "5.4.5 Daily SMTP relay limit exceeded for user"), "rcpt", "daily"),
-        # A multi-line reply may carry the code on any line.
-        (
-            (550, b"Message refused.\n5.4.5 Daily user sending limit exceeded."),
-            "",
-            "daily",
-        ),
-        (RATE, "ehlo", "rate"),
-        (RATE, "rcpt", "rate"),
-        (LOGINS, "auth", "rate"),
-        # A 421 answering DATA holds this one message, not the mailbox.
-        (RATE, "data", "message"),
-        # Provider trouble at RCPT or DATA holds the message, not an address.
-        ((451, b"4.3.0 Temporary System Problem. Try again later."), "data", "message"),
-        ((451, b"4.4.2 Timeout - closing connection"), "rcpt", "message"),
-        ((421, b"Service not available"), "data", "message"),
-        ((421, b"Service not available"), "rcpt", "message"),
-        ((451, b"4.3.0 Temporary System Problem"), "", None),
-        (DAILY, "data", "daily"),
-        # Login throttling is mailbox-wide only in reply to AUTH.
-        (LOGINS, "rcpt", None),
-        # Other 4.7.x replies stay ordinary per-message temporary refusals.
-        ((451, b"4.7.28 Our system has detected an unusual rate"), "rcpt", None),
-        ((450, b"4.7.1 Recipient address rejected"), "rcpt", None),
-        # A code must START a line: a number merely mentioned is not the code.
-        ((550, b"5.7.1 [5.4.5.12] refused"), "", None),
-        ((451, b"4.3.0 temporary failure, ref 4.7.1.9"), "", None),
-        ((421, b"please see 4.7.0 above"), "", None),
-        ((550, b"5.4.52 not the daily limit"), "", None),
-        # A 5.4.5 on a 4xx, or a 4.7.x on a 5xx, is not a sending limit.
-        ((450, b"5.4.5 odd"), "", None),
-        ((550, b"4.7.0 odd"), "", None),
-        (
-            (550, b"5.1.1 The email account that you tried to reach does not exist"),
-            "rcpt",
-            None,
-        ),
-        ((250, b"2.1.5 OK"), "", None),
-        ((550, None), "", None),
-        ("550", "", None),
-    ],
-)
-def test_sending_limit_reads_only_the_enhanced_status_code(reply, stage, kind):
-    """Gmail's mailbox-wide daily and rate limits are recognized; nothing else is."""
-    from parishkit.stewardship.family_delivery import sending_limit
-
-    assert sending_limit(reply, stage=stage) == kind
-
-
 @pytest.mark.parametrize(
     "step,reply,kind",
     [(step, DAILY, "daily") for step in ("mail", "rcpt0", "rcpt1", "data")]
     + [(step, RATE, "rate") for step in ("mail", "rcpt0", "rcpt1")]
+    + [(step, CUSTOMER_PEAK, "rate") for step in ("mail", "rcpt0", "rcpt1", "data")]
     + [("data", RATE, "message")]
     + [(step, TROUBLE, "message") for step in ("rcpt0", "rcpt1", "data")],
 )
@@ -531,6 +480,140 @@ def test_a_sending_limit_defers_without_blaming_any_address(
     assert result.permanent == result.transient == ()
     # Nothing after the refused step is attempted.
     assert seen[-1] == step
+
+
+@pytest.mark.parametrize("step", ["rcpt0", "rcpt1"])
+@pytest.mark.parametrize("reply,speaks_of", REFUSALS)
+def test_only_a_refusal_of_the_address_sets_it_aside(
+    monkeypatch, step, reply, speaks_of
+):
+    """At RCPT each class has one result, and the Family's other address, when
+    this one alone is refused, still gets exactly this one email (#3747)."""
+    result, seen = delivery(monkeypatch, replies={step: reply})
+    index = (int(step[-1]),)
+    assert (
+        result
+        == {
+            "address": FamilyDeliveryResult(Status.ACCEPTED, 2, permanent=index),
+            "message": FamilyDeliveryResult(
+                Status.ACCEPTED, 2, transient=index, by_policy=True
+            ),
+            "limit": FamilyDeliveryResult(Status.TRANSIENT, 2, limit="daily"),
+            "sender": FamilyDeliveryResult(Status.SYSTEMIC, 2),
+        }[speaks_of]
+    )
+    assert seen.count("data") == (speaks_of in {"address", "message"})
+    assert result.health is (
+        ProviderHealth.SYSTEMIC if speaks_of == "sender" else ProviderHealth.HEALTHY
+    )
+
+
+@pytest.mark.parametrize("raised", [False, True])
+@pytest.mark.parametrize("reply,speaks_of", REFUSALS)
+def test_a_refusal_at_the_other_steps_blames_no_address(
+    monkeypatch, reply, speaks_of, raised
+):
+    """MAIL halts and DATA fails the email alone, as before (#3744 is about
+    DATA), except that a daily limit is a limit at every step."""
+    limit = FamilyDeliveryResult(Status.TRANSIENT, 2, limit="daily")
+    at_mail, _ = delivery(monkeypatch, replies={"mail": reply})
+    assert at_mail == (
+        limit if speaks_of == "limit" else FamilyDeliveryResult(Status.SYSTEMIC, 2)
+    )
+    at_data, _ = (
+        delivery(monkeypatch, failure="data", stage_error=smtplib.SMTPDataError(*reply))
+        if raised
+        else delivery(monkeypatch, replies={"data": reply})
+    )
+    if speaks_of == "limit":
+        assert at_data == limit
+    elif speaks_of == "sender" and reply is not SENDING_DENIED:
+        assert at_data == FamilyDeliveryResult(Status.SYSTEMIC, 2)
+    else:
+        assert at_data == FamilyDeliveryResult(Status.PERMANENT, 2)
+
+
+@pytest.mark.parametrize(
+    "first,second,expected",
+    [
+        (POLICY, POLICY, dict(transient=(0, 1), by_policy=True)),
+        (
+            (550, b"5.1.1 No"),
+            POLICY,
+            dict(permanent=(0,), transient=(1,), by_policy=True),
+        ),
+        (
+            POLICY,
+            (450, b"4.2.1 Busy"),
+            dict(transient=(0, 1), by_policy=True),
+        ),
+        # A 4xx alone is no policy.
+        ((450, b"4.2.1 Busy"), (450, b"4.2.1 Busy"), dict(transient=(0, 1))),
+        # A limit or a halt keeps nothing, not even an earlier refusal.
+        ((550, b"5.1.1 No"), CUSTOMER_DAILY, dict(limit="daily")),
+        (POLICY, SENDING_DENIED, None),
+    ],
+)
+def test_an_email_with_no_address_left_is_never_failed_by_a_policy(
+    monkeypatch, first, second, expected
+):
+    """While one address is refused only for now, the email waits to be tried
+    again; DATA is never sent, so nothing can arrive twice."""
+    result, seen = delivery(monkeypatch, replies={"rcpt0": first, "rcpt1": second})
+    assert result == (
+        FamilyDeliveryResult(Status.SYSTEMIC, 2)
+        if expected is None
+        else FamilyDeliveryResult(Status.TRANSIENT, 2, **expected)
+    )
+    assert "data" not in seen
+
+
+@pytest.mark.parametrize(
+    "data,status",
+    [(554, Status.PERMANENT), (451, Status.TRANSIENT), (251, Status.UNKNOWN)],
+)
+def test_a_policy_refusal_changes_no_reading_of_data(monkeypatch, data, status):
+    """What DATA answered still decides the email, and an uncertain answer
+    stays uncertain, beside an address refused by policy."""
+    result, _ = delivery(monkeypatch, replies={"rcpt0": POLICY, "data": data})
+    assert result.status is status
+    assert (result.permanent, result.transient) == ((), (0,))
+
+
+def test_a_policy_refusal_is_tried_again_on_the_bounded_schedule():
+    """The only address refused by policy waits as one refused for now does:
+    five tries over about 17 hours, never for ever."""
+    from parishkit.stewardship.jobs.family_mail_dispatch import (
+        MAX_ATTEMPTS,
+        RECIPIENT_RETRY_SECONDS,
+        result_retry_seconds,
+    )
+
+    refused = FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,))
+    waits = [
+        result_retry_seconds(refused, attempt, counted=attempt)
+        for attempt in range(1, MAX_ATTEMPTS)
+    ]
+    assert tuple(waits) == RECIPIENT_RETRY_SECONDS
+    assert 17 * 3600 < sum(waits) < 18 * 3600
+
+
+def test_a_policy_refusal_crosses_only_the_wire():
+    """The helper's line says a policy refused; stored evidence cannot, and an
+    outcome without a refused-for-now address, or a word for it, is invalid."""
+    refused = FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,), by_policy=True)
+    wire = refused.wire_payload()
+    assert wire["by_policy"] is True and "by_policy" not in refused.payload()
+    read = FamilyDeliveryResult.from_payload
+    assert read(wire, recipient_count=1, wire=True) == refused
+    with pytest.raises(ValueError):
+        read(wire, recipient_count=1)
+    with pytest.raises(ValueError):
+        read(wire | {"by_policy": "yes"}, recipient_count=1, wire=True)
+    with pytest.raises(ValueError):
+        FamilyDeliveryResult(Status.TRANSIENT, 1, by_policy=True)
+    plain = FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,))
+    assert plain.wire_payload() == plain.payload()
 
 
 def test_a_login_rate_limit_is_not_an_outage(monkeypatch):

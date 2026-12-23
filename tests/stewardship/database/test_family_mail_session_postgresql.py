@@ -17,6 +17,7 @@ import pytest
 from django.db import transaction
 
 from parishkit.stewardship.audit.models import OperationalLog
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryMail
@@ -31,12 +32,15 @@ from parishkit.stewardship.jobs.outbox_models import OutboxEvent, OutboxMessage
 from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.phases import TaskPhase
 from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.observability import task_scope
 
 from ..family_mail_session_fakes import LIMIT, FakeGmailHelpers
-from .campaign_builders import campaign_clock
+from .auth_builders import signed_in
+from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import deliver, family_owner
+from .response_builders import activate_response_service
 from .task_logins import task_login
 from .taskrun_builders import act
 from .test_family_mail_dispatch_postgresql import prepare
@@ -55,6 +59,14 @@ SETTINGS = {
     "reply_to": "reply@example.org",
     "sender_name": "Example Parish",
 }
+
+
+CUSTOMER_LIMIT = [
+    "reply",
+    550,
+    "5.7.1 Daily SMTP relay sending limit exceeded for this customer.",
+]
+POLICY = ["reply", 550, "5.7.1 The domain has a policy that prohibits the email"]
 
 
 class WorkerCrash(BaseException):
@@ -104,6 +116,12 @@ def other(batch):
         KEY, SETTINGS, value, seconds=10, check=lambda: None, session=batch.session
     )
     return value, result.status
+
+
+def in_production(batch):
+    """Make the campaign's mail Production mail, whose refusals are recorded."""
+    batch.harness = activate_response_service(batch.harness)
+    complete_empty_catchup(batch.harness.campaign, uuid4())
 
 
 def send(batch, message):
@@ -214,19 +232,24 @@ def test_a_worker_crash_mid_batch_leaves_the_message_unknown(batch, monkeypatch)
     assert [gmail.data(value) for value in (before, message, after)] == [1, 1, 1]
 
 
-def test_a_limit_mid_batch_defers_only_that_message(batch, monkeypatch):
+@pytest.mark.parametrize("fault", [("mail", LIMIT), ("rcpt", CUSTOMER_LIMIT)])
+def test_a_limit_mid_batch_defers_only_that_message(batch, monkeypatch, fault):
     """A daily-limit refusal holds the message without spending its budget.
 
     It is retried after the hold on a fresh helper and sent exactly once;
-    other Families' messages keep their own outcomes meanwhile.
+    other Families' messages keep their own outcomes meanwhile. The relay's
+    limit for the whole organization, in answer to the address, is the same
+    and sets no address aside (#3747).
     """
     fast_limits(monkeypatch)
+    in_production(batch)
     gmail = batch.gmail
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         before, _ = other(batch)
-        gmail.script(("mail", LIMIT))
+        gmail.script(fault)
         message = send(batch, prepare(batch.harness))
         assert message.state == "retry_wait" and gmail.data(message) == 0
+        assert not RecipientRefusal.objects.exists()
         assert TaskPhase(last_retry(message.task_id).phase) is TaskPhase.RECONCILING
         circuit = batch.owner.admit.keywords["circuit"]
         assert circuit.limit_remaining() > 0 and batch.session.process is None
@@ -283,7 +306,9 @@ def test_a_temporary_refusal_mid_batch_is_retried_and_tracked(batch, monkeypatch
 
 
 def test_a_permanent_refusal_mid_batch_fails_only_that_message(batch):
-    """An invalid address is recorded as failed; the batch carries on."""
+    """An invalid address is recorded as failed and set aside; the batch
+    carries on."""
+    in_production(batch)
     gmail = batch.gmail
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         before, _ = other(batch)
@@ -293,8 +318,66 @@ def test_a_permanent_refusal_mid_batch_fails_only_that_message(batch):
     assert message.state == "permanent_failure" and task(message).state == "failed"
     latest = OutboxEvent.objects.filter(message=message).latest("version")
     assert latest.reason == "smtp_permanent"
+    (address,) = message.render.routed_recipients
+    assert RecipientRefusal.objects.get().address == address
     assert status is Status.ACCEPTED and gmail.count("spawn") == 1
     assert [gmail.data(value) for value in (before, message, after)] == [1, 0, 1]
+
+
+def test_a_policy_refusal_waits_and_sets_no_address_aside(batch, monkeypatch):
+    """A 5.7.x in answer to the address (#3747): the email waits, the address
+    stays usable, other Families' mail goes on, and it is then sent once."""
+    monkeypatch.setattr(
+        family_mail_dispatch, "RECIPIENT_RETRY_SECONDS", (1, 3600, 3600, 3600)
+    )
+    in_production(batch)
+    gmail = batch.gmail
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        before, _ = other(batch)
+        gmail.script(("rcpt", POLICY))
+        message = send(batch, prepare(batch.harness))
+        assert message.state == "retry_wait" and gmail.data(message) == 0
+        latest = OutboxEvent.objects.filter(message=message).latest("version")
+        assert latest.reason == "smtp_transient"
+        assert not RecipientRefusal.objects.exists()
+        assert FamilyCampaign.objects.get(pk=message.family_id).email_deliverable
+        # Neither a halt, an outage pause nor a limit hold.
+        circuit = batch.owner.admit.keywords["circuit"]
+        assert circuit.sender_state() == ("running", None)
+        after, status = other(batch)
+        wait_past(task(message).not_before)
+        message = send(batch, message)
+    assert status is Status.ACCEPTED
+    assert message.state == "delivered" and message.attempt == 2
+    assert [gmail.data(value) for value in (before, message, after)] == [1, 1, 1]
+    assert not RecipientRefusal.objects.exists()
+
+
+def test_a_lasting_policy_refusal_fails_the_email_where_staff_see_it(
+    batch,
+    google,
+    monkeypatch,
+):
+    """The tries are bounded (#3747). Then the email is Failed, its page says
+    the address was refused for now, and the address is still not set aside."""
+    monkeypatch.setattr(family_mail_dispatch, "RECIPIENT_RETRY_SECONDS", (1, 1, 1, 1))
+    monkeypatch.setattr(family_mail_dispatch, "MAX_ATTEMPTS", 2)
+    in_production(batch)
+    gmail = batch.gmail
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        gmail.script(("rcpt", POLICY), ("rcpt", POLICY))
+        message = send(batch, prepare(batch.harness))
+        wait_past(task(message).not_before)
+        message = send(batch, message)
+        assert message.state == "permanent_failure" and message.attempt == 2
+        assert task(message).state == "failed" and gmail.data(message) == 0
+        assert not RecipientRefusal.objects.exists()
+        assert FamilyCampaign.objects.get(pk=message.family_id).email_deliverable
+        browser, _ = signed_in()
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            html = browser.get(f"/admin/mail/sent/{message.pk}/").content.decode()
+    (address,) = message.render.routed_recipients
+    assert f"{address} (refused for now)" in html
 
 
 def test_a_deadline_kill_mid_batch_is_logged_and_unknown(batch, monkeypatch):

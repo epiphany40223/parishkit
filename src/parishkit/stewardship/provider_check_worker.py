@@ -47,7 +47,8 @@ from .mail_catcher import (
     request_redirect,
     workspace_transport,
 )
-from .smtp_relay import admitted_ehlo_name, open_relay, relay_refused
+from .smtp_relay import admitted_ehlo_name, open_relay
+from .smtp_replies import relay_refused
 from .source.credentials import SourceCredential
 
 MAX_INPUT = MAX_FILE_BYTES * 2 + 4096

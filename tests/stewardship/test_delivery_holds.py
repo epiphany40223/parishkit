@@ -57,11 +57,27 @@ def test_the_note_names_each_hold_and_links_system_health():
     assert "Gmail's own sending limit" in html
     assert f'<time datetime="{until.isoformat()}" data-local-instant>' in html
     assert "3 Family emails are waiting longer than usual to retry" in html
+    assert "refuses them for now" in html and "shows as Failed" in html
     assert f'<time datetime="{due.isoformat()}" data-local-instant>' in html
     assert 'href="/admin/system/health/"' in html
-    assert "No action is needed" in html
+    # Beside each limit, never of the emails that a policy may refuse.
+    assert html.count("No action is needed") == 2
     # Internal state names never reach the words.
     assert "gmail_held" not in html and "daily_limit" not in html
+
+
+def test_a_send_that_a_policy_may_refuse_is_never_said_to_need_nothing():
+    """What is stored can't tell a policy from a limit (#3747), so the note says
+    what is true for both: until about when it tries, and where to look."""
+    for on_queue in (False, True):
+        html = note(on_queue=on_queue, throttled=1000)
+        assert "No action is needed" not in html
+        assert "until about 17 hours after its first try" in html
+        assert "which addresses were refused" in html
+        assert "text or the sender" in html
+        assert "sending limit" not in html and "slow down" not in html
+        assert "No action is needed" in note(on_queue=on_queue, daily_limit=True)
+        assert "No action is needed" in note(on_queue=on_queue, gmail_held=True)
 
 
 def test_one_throttled_email_and_a_hold_without_a_time():
