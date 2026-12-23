@@ -69,6 +69,9 @@
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
+  // Whether the page shows the current form after a Submit that saved
+  // nothing (#3371): the parish still has no response from it (#3733).
+  let refusedSubmit = false;
   // Per address: the country shown and both region controls' values, kept
   // outside the answer so a rebuilt form (Review, then Edit) shows the same
   // choice for a blank address and restores the hidden region (#1777).
@@ -87,6 +90,10 @@
   const cardChoices = new Map(), moreOpen = new Map();
   // The cards whose answer is an earlier visit's, until they are drawn.
   const earlierChoices = new Set();
+  // What each card the Family answered here held before, "" for none (#3733).
+  // An answer the page gives (an earlier visit's, or Change details where a
+  // field needs the Family) is not the Family's work, so it is not here.
+  const cardStarts = new Map();
   // Per existing Member (#3051): a household answer chosen but not yet
   // confirmed, kept so a rebuilt form draws it the same, and the date of
   // death of an undone "Has passed away", kept so confirming it again
@@ -393,8 +400,13 @@
       (address) => address.trim()).filter(Boolean).sort().join(",") : result;
   }
   function dirty() {
+    // Whether leaving now would lose something of the Family's: an answer
+    // that differs from the form's, or a card it answered (#3733). A Family
+    // that finds everything correct changes nothing else, yet has not
+    // submitted. Nor has one whose Submit was refused for a newer form.
     if (!answers || !initial) return false;
-    return canonical(answers.family, "family") !== canonical(initial.family, "family") ||
+    return refusedSubmit || [...cardStarts].some(([key, start]) => cardChoices.get(key) !== start) ||
+      canonical(answers.family, "family") !== canonical(initial.family, "family") ||
       canonical(answers.additional_information, "additional") !==
       canonical(initial.additional_information, "additional") ||
       canonical(requests, "requests") !== canonical(initialRequests, "requests") ||
@@ -413,9 +425,11 @@
     // asking code stops at its guard, since the form is gone.
     if (dialog?.open) dialog.close();
     form = answers = initial = null;
+    refusedSubmit = false;
     addressDrafts = {};
     requests = initialRequests = {};
     cardChoices.clear();
+    cardStarts.clear();
     earlierChoices.clear();
     moreOpen.clear();
     householdPending.clear();
@@ -547,7 +561,7 @@
     // (#3319; the server leaves out an All correct whose facts changed
     // since) and More name fields at its default.
     cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
-    earlierChoices.clear();
+    earlierChoices.clear(); cardStarts.clear();
     [["members", ""], ["ministries", "-ministry"]].forEach(([group, suffix]) => {
       Object.entries(next.card_answers?.[group] || {}).forEach(([id, choice]) => {
         cardChoices.set(id + suffix, choice);
@@ -1347,6 +1361,7 @@
       const closing = anchor && !details.hidden;
       if (closing) root.style.minHeight = root.offsetHeight + innerHeight + "px";
       try {
+        if (anchor && !cardStarts.has(key)) cardStarts.set(key, cardChoices.get(key) || "");
         cardChoices.set(key, value);
         chosen?.(value, Boolean(anchor));
         chooseAnswer(radios, value);
@@ -3492,6 +3507,7 @@
             submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
           } else {
             accept(fresh);
+            refusedSubmit = true;
             say(result.error === "review_required" ? CHANGED : RELOADED, "warning");
             showMessage();
           }
@@ -3602,7 +3618,9 @@
     }
   }
   cancel.addEventListener("submit", async (event) => {
-    // With unsubmitted changes, ask first (#2648). Then check that the
+    // With unsubmitted answers, ask first (#2648); after a Submit whose
+    // answer was lost, the parish may have them, so the question says no
+    // more than that (#3733). Then check that the
     // session is still this tab's (#3207): a stale tab shows the ended
     // screen and sends no sign-out, which the server would refuse anyway,
     // so the newer session keeps working. Otherwise the sign-out goes on as
@@ -3611,10 +3629,12 @@
     event.preventDefault();
     if (signingOut) return;
     if (dirty()) {
-      const leave = await ask({title: "Discard your unsubmitted changes and sign out?",
-        body: "Nothing is saved until you submit. If you leave now, the parish receives none of these changes.",
-        yes: "Discard and sign out", no: "Keep working", danger: true,
-        from: event.submitter});
+      const question = uncertainSubmission ? {title: "Sign out before your response is confirmed?",
+        body: "We could not confirm that your response was submitted. If you leave now, the parish may not have your answers.",
+        yes: "Sign out"} : {title: "Discard your unsubmitted answers and sign out?",
+        body: "Nothing is saved until you submit. If you leave now, the parish receives none of these answers.",
+        yes: "Discard and sign out"};
+      const leave = await ask({...question, no: "Keep working", danger: true, from: event.submitter});
       // The session may have ended while the question was open (clear()).
       if (finished || !form || !leave) return;
     }

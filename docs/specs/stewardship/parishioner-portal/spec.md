@@ -100,8 +100,14 @@ at the right of the row
 is Review's one emphasized action. On a phone the
 row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
 each label. When the form
-has unsaved answers it first asks the Family, in a dialog, to confirm
-discarding them ("Keep working" is the safe answer); it then clears client
+has [unsubmitted answers](#form-state-and-navigation) it first asks the
+Family, in a dialog, to confirm discarding them: "Discard your unsubmitted
+answers and sign out?", "Nothing is saved until you submit. If you leave now,
+the parish receives none of these answers." ("Keep working" is the safe
+answer). After a Submit whose answer was lost, the parish may have them, so the
+question is "Sign out before your response is confirmed?", "We could not confirm
+that your response was submitted. If you leave now, the parish may not have your
+answers." It then clears client
 state, revokes the server session, and returns to `/`. In a session
 [Open form](../reports/spec.md#open-form) started it returns instead to the
 Admin portal's [Campaign Family directory](../reports/spec.md#campaign-family-directory),
@@ -209,6 +215,18 @@ Once the form is dirty, in-application navigation and supported browser
 page-unload hooks warn that unsaved answers will be lost. This warning does not
 create a server or browser draft: preserving the requirement that nothing is
 saved before final Submit is an explicit privacy trade-off.
+
+A card the Family answered in this visit, All correct or Change details,
+makes the form dirty too, until Submit succeeds
+([#3733](https://github.com/epiphany40223/parishkit/issues/3733)): a Family
+that finds everything correct changes nothing else, and could believe that it
+has finished. An answer the page itself gives does not: an
+[earlier visit's](#answering-each-card), or Change details where a field needs
+the Family. Nor does a card put back as the form opened it. A form shown again
+because its Submit [was refused](#review-and-submission) is dirty at once, since
+nothing was saved. So a Family that
+only looks around, that has submitted, or that comes back to a form whose cards
+start answered leaves without a question.
 
 Parish content may link to [hosted files](../hosted-files/spec.md). A hosted
 document is served as a download (`Content-Disposition: attachment`), so

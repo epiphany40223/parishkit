@@ -565,6 +565,9 @@ def test_back_as_it_was_nothing_is_unsent(page, component_origin, current, saved
     """With the box as the form opened it, Sign out doesn't ask about changes
     to discard; with the other answer it does."""
     form = three_ministries(current, unable=saved)
+    # Family information's card starts answered: one answered on the way here
+    # would be unsubmitted work of its own (#3733).
+    form["card_answers"]["household"] = "ok"
     _, errors = open_page(page, component_origin, form, "member-3")
     page.route("**/family/logout", lambda route: route.fulfill(body="Signed out"))
     leave = page.get_by_role("button", name="Cancel and sign out")
