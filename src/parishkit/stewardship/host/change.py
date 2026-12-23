@@ -29,6 +29,13 @@ session, TERM) stops it, and its clean-up runs to its end first
 does next. No call can be made then, so what only stopped is left for the
 next run's ``undo`` (#3577), which reads the same file after a run cut
 short at ``change`` and undoes what it can, as above, or says why not.
+
+``recheck`` (*Proposed, #3664*) is a resume's after a change of which only
+the last checks failed: it has the host half make those alone again, and
+if they pass starts the scheduler, with the site up throughout. The proof
+that nothing else is left (``left_whole``) is the host half's own line
+``files=``, which it writes once all before those checks is done, and
+what runs now. Whatever is in doubt has the upgrade run whole.
 """
 
 import re
@@ -54,6 +61,9 @@ VALUES = {
 # What a name of a later contract may look like; anything else before the
 # ``=`` is no ``name=value``.
 NAME = re.compile("[a-z][a-z0-9_]*")
+# The line that says that all but the last checks is done, with one sha256 of
+# the files the upgrade put in place (#3664). Its value is only compared.
+WHOLE = "files"
 # The phases in which what it stopped can simply be started again.
 STOPS = ("background", "stopped")
 PROGRESS_LIMIT = 1 << 16
@@ -72,6 +82,13 @@ LIMITS = {
     + 25 * docker.QUERY,
     "rollback": docker.QUERY,
     "undo": docker.ONE_OFF_WAIT + docker.LIMITS["start all"] + 5 * docker.QUERY,
+    "recheck": docker.HOST_CHECKS_LIMIT
+    + docker.HOST_HALF_GRACE
+    + docker.ONE_OFF_WAIT
+    + docker.LIMITS["start new"]
+    + docker.LIMITS["render"]
+    + docker.LIMITS["query"]
+    + 50 * docker.QUERY,
 }
 COVERS = ("quiesce", "backup", "start", "health", "resume")
 BEGINS = (
@@ -113,6 +130,11 @@ MAY_WAIT = (
     " The scheduler may be stopped too; while it is, refreshes, reminders and other "
     "tasks wait."
 )
+AGAIN = (
+    "All but the last checks of the upgrade is done, and it runs as it was left, "
+    "so only those checks are made again, with the site up and nothing stopped."
+)
+PASSED = "The last checks passed: the new release's scheduler is started next."
 # What a signal left stopped, where nothing past the point of no return
 # changed (``cut_short``), and how it is started again: by the next run
 # (``undo``), or, behind a failed change's record, by a person.
@@ -206,7 +228,7 @@ class Change:
 
     def hooks(self):
         """The hooks, by name."""
-        mine = (self.change, self.rollback, self.schema_read, self.undo)
+        mine = (self.change, self.rollback, self.schema_read, self.undo, self.recheck)
         return {hook.__name__: hook for hook in mine}
 
     def change(self, context, target, copy):
@@ -234,7 +256,7 @@ class Change:
             f"The upgrade's host half ended after {ended.ended.elapsed:.0f} s "
             f"({docker.why(ended) or 'status 0'}): {how}, its last phase {phase}."
         )
-        if unknown := sorted(set(found) - set(VALUES)):
+        if unknown := sorted(set(found) - {*VALUES, WHOLE}):
             context.note(f"It also reported {shown(', '.join(unknown))}: passed over.")
         if how == ABANDONED:
             said = "the upgrade stopped early, and the old release runs as before"
@@ -366,29 +388,89 @@ class Change:
         said = f"the upgrade did not finish (its last phase: {phase})"
         raise HookFailed(said, FAILED)
 
-    def host_half(self, context, target):
-        """The call of the target's host half. Its record may not say
-        whether the schema changes, which then counts as yes."""
+    def left_whole(self, context, target, found):
+        """Why more than the last checks may be left of the failed change
+        to ``target``, whose host half's file says ``found``; None when it
+        is proved that nothing is: that file has the line ``WHOLE``, which
+        follows every other step (a run that begins another change removes
+        the file); no scheduler runs, so none was started since; every
+        other service of the product's image runs the target's, healthy;
+        and the database is as the target's own upgrade check expects."""
+        if not found.get(WHOLE):
+            return "the upgrade did not report that all before them was done"
+        if before.runs(context, "scheduler"):
+            return "a scheduler runs"
+        others = [name for name in before.SERVING if name != "scheduler"]
+        before.check_running(context, target, others)
+        hooks = before.Before()
+        return "; ".join(hooks.upgrade_check(context, target, target.tag)) or None
+
+    def recheck(self, context, target):
+        """Make the last checks of the failed change again, alone, and start
+        the scheduler if they pass (True); or return why the upgrade must run
+        whole (``left_whole``, or files that are not as it left them, which
+        the host half compares by writing ``WHOLE`` anew). Nothing is
+        changed before the checks pass, and the change's own file stays, so
+        a run cut short anywhere leaves the next one the same choice; once
+        the scheduler was started, that is the whole upgrade."""
+        try:
+            files = before.compose(context)
+            self.settled(context, files)
+            found = progress(self.read())
+            if why := self.left_whole(context, target, found):
+                return why
+            before.take(context.run, target.image, docker.TARGET)
+        except (HookFailed, OSError, ValueError) as unknown:
+            return str(unknown)  # the report too, if it cannot be read
+        context.note(AGAIN)
+        context.store.remove(paths.CHECKS_PROGRESS)
+        checks = ("host checks", paths.CHECKS_PROGRESS, docker.HOST_CHECKS_LIMIT)
+        context.run(self.host_half(context, target, *checks))
+        again = progress(self.read(paths.CHECKS_PROGRESS))
+        if WHOLE not in again:
+            return "the check run stopped before its checks; its transcript says why"
+        if again[WHOLE] != found[WHOLE]:
+            return "the files the upgrade put in place have changed since"
+        if again.get("outcome") != DONE:
+            raise HookFailed(f"the last checks failed, nothing was changed. {WAITS}")
+        context.note(PASSED)
+        try:
+            self.scheduler(context, target, files)
+        except HookFailed as why:
+            raise HookFailed(f"the last checks passed, but {why}", FAILED) from None
+        return True
+
+    def host_half(
+        self,
+        context,
+        target,
+        name="host half",
+        file=paths.PROGRESS,
+        limit=docker.HOST_HALF_LIMIT,
+    ):
+        """The call ``name`` of the target's host half, which reports in
+        ``file``. Its record may not say whether the schema changes, which
+        then counts as yes."""
         root, project, yaml, uuid = before.site(
             context, "root", "project", "yaml", "install_id"
         )
         schema = "0" if target.record.schema_change is False else "1"
         fields = {"image": target.image, "root": root, "project": project}
         fields |= {"yaml": yaml, "uuid": uuid, "schema": schema}
-        given = (context.run_id, str(paths.PROGRESS))
+        given = (context.run_id, str(file))
         return supervise.Call(
             "the upgrade's host half",
-            docker.argv("host half", **fields),
-            docker.HOST_HALF_LIMIT,
+            docker.argv(name, **fields),
+            limit,
             docker.HOST_HALF_GRACE,
             env=tuple(zip(docker.HOST_HALF_ENV, given, strict=True)),
             silent=True,
         )
 
-    def read(self):
+    def read(self, file=paths.PROGRESS):
         """The host half's file, whole; nothing if it made none."""
         try:
-            return self.releases.run.store.read(paths.PROGRESS, PROGRESS_LIMIT)
+            return self.releases.run.store.read(file, PROGRESS_LIMIT)
         except FileNotFoundError:
             return b""
 

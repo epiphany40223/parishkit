@@ -74,7 +74,8 @@ RUN = "20261219T090000Z-7f3a"
 START = ["contract=1", "phase=prepare"]
 STOPS = [*START, "phase=background", "phase=stopped"]
 MIGRATIONS = ["migrations=started", "migrations=finished"]
-UP = ["phase=online", "background=started"]
+# The last is a digest, which `progress` shows as this (#3664).
+UP = ["phase=online", "background=started", "files=SHA256"]
 SCHEMA_CHANGE = {"noop": "f", "schema_change": "1"}
 STOP_BACKGROUND = " stop worker mail-dispatch"
 START_BACKGROUND = " up --detach --wait worker mail-dispatch"
@@ -245,10 +246,11 @@ def signalled(monkeypatch, tmp_path, *, group):
 
 
 def progress(tmp_path, file=None):
-    """The progress file's lines; every one of them is complete."""
+    """The progress file's lines, the files' digest as `files=SHA256`; every
+    one of them is complete."""
     text = (file or progress_file(tmp_path)).read_text()
     assert text.endswith("\n")
-    return text.splitlines()
+    return re.sub("(?m)^files=[0-9a-f]{64}$", "files=SHA256", text).splitlines()
 
 
 def on_disk_at(tmp_path, fragment):
@@ -383,7 +385,7 @@ CUT_SHORT = {
     "starting the rest": (
         "--wait-timeout 900 worker mail-dispatch",
         "online",
-        [*STOPS, "phase=offline", *UP],
+        [*STOPS, "phase=offline", *UP[:2]],
         ["outcome=failed"],
         {},
     ),
@@ -876,7 +878,7 @@ def test_a_line_that_cannot_be_flushed_stops_the_run_while_it_can(
     assert progress(tmp_path)[-1] == line
 
 
-@pytest.mark.parametrize("line", [*MIGRATIONS, *UP])
+@pytest.mark.parametrize("line", [*MIGRATIONS, *UP[:2]])
 def test_a_lost_line_never_stops_the_run_after_the_retarget(tmp_path, line):
     """Stopping there would only leave the site down.
 
@@ -1697,6 +1699,169 @@ def test_a_held_interlock_abandons_before_phase_offline(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# An upgrade's last checks alone (#3664), after an upgrade in the same place.
+
+# A docker call that would change something; the checks only ask.
+CHANGES = re.compile(r"\b(stop|start|restart|up|down|run|create|rm|kill|pull)\b")
+
+
+def files_line(file):
+    """The line with the digest of what the upgrade put in place."""
+    (line,) = re.findall("(?m)^files=[0-9a-f]{64}$", file.read_text())
+    return line
+
+
+def contents(root):
+    """Every file under `root`, with what it holds."""
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def checked_again(tmp_path, **options):
+    """`update` in the mode `check`; its calls, output and progress file."""
+    second = tmp_path / "updater" / "second"
+    env = {"PARISHKIT_UPDATE_PROGRESS_FILE": str(second)}
+    calls, output, _ = update(tmp_path, "check", again=True, env=env, **options)
+    return calls, output, second
+
+
+def test_the_checks_alone_only_ask(tmp_path):
+    """They ask what the upgrade's own did, of a site left as it is."""
+    _, _, root = update(tmp_path)
+    before = contents(root)
+    calls, output, second = checked_again(tmp_path)
+    assert progress(tmp_path, second) == [*START, "files=SHA256", "outcome=done"]
+    assert files_line(second) == files_line(progress_file(tmp_path))
+    asked = [call for call in calls if not call.startswith("curl ")]
+    assert asked and [call for call in asked if CHANGES.search(call)] == []
+    for part in ("web pk-stewardship health", "ps --all --format json", "/admin/login"):
+        assert any(part in call for call in calls), part
+    assert contents(root) == before
+    assert f"Making the last checks of {TARGET} again" in output
+    assert "Upgrading" not in output and "re-running" not in output
+    assert f"Checked the upgrade to {TARGET} in" in output
+    assert "Replaced release" not in output
+
+
+def test_the_checks_alone_ask_the_database_sources_too(tmp_path):
+    """With source rules, as in Production: from every service, and only the
+    one-shot service's one-off container is run for it."""
+    update(tmp_path, hba_rules=1)
+    calls, output, second = checked_again(tmp_path, hba_rules=1)
+    assert progress(tmp_path, second) == [*START, "files=SHA256", "outcome=done"]
+    sources = [call for call in calls if "database-sources" in call]
+    assert len(sources) == 3
+    for service in ("exec -T web ", "exec -T worker ", "-T migration "):
+        assert any(service in call for call in sources), service
+    asked = [call for call in calls if not call.startswith("curl ")]
+    (ran,) = [call for call in asked if CHANGES.search(call)]
+    assert " run --name " in ran and " --rm -T migration database-sources" in ran
+    assert output.count("database sources match the rendered rules") == 3
+
+
+def stale_caddyfile(tmp_path):
+    """A Caddyfile that is not the rendered one, for caddy to run with."""
+    (tmp_path / "stale").write_text("older\n")
+    return {"caddy_loaded": tmp_path / "stale"}
+
+
+@pytest.mark.parametrize(
+    ("fake", "status"),
+    [
+        ({"up_fail": "caddy"}, 1),
+        (
+            {
+                **{"run_caddy": OLD_IMAGES["caddy"], "image_stuck": "caddy"},
+                "fetched": PINS["caddy"],
+            },
+            1,
+        ),
+        ({"caddy_loaded": "/nowhere/Caddyfile"}, 0),
+        (stale_caddyfile, 0),
+    ],
+    ids=["not started", "the old image", "no answer", "the old Caddyfile"],
+)
+def test_no_digest_is_written_unless_caddy_runs_as_rendered(tmp_path, fake, status):
+    """Only the whole upgrade starts caddy, so a resume must run it."""
+    options = fake(tmp_path) if callable(fake) else fake
+    _, output, _ = update(tmp_path, status=status, **options)
+    end = "outcome=failed" if status else "outcome=done"
+    assert progress(tmp_path) == [*STOPS, "phase=offline", *UP[:2], end]
+    assert "caddy does not run as rendered, or the files" in output
+
+
+@pytest.mark.parametrize("how", ["restarting", "no answer", "the old Caddyfile"])
+def test_the_checks_alone_refuse_unless_caddy_runs_as_rendered(tmp_path, how):
+    """They never pass, nor give the digest, with caddy down or out of date."""
+    update(tmp_path)
+    options = {}
+    if how == "restarting":
+        (tmp_path / "state" / "crashing-caddy").touch()
+    elif how == "no answer":
+        options = {"caddy_loaded": "/nowhere/Caddyfile"}
+    else:
+        options = stale_caddyfile(tmp_path)
+    calls, output, second = checked_again(tmp_path, status=1, **options)
+    assert progress(tmp_path, second) == [*START, "outcome=abandoned"]
+    assert "The last checks cannot be made alone. Refusing." in output
+    asked = [call for call in calls if not call.startswith("curl ")]
+    assert [call for call in asked if CHANGES.search(call)] == []
+
+
+@pytest.mark.parametrize("failing", ["find", "sha256sum"])
+def test_no_digest_is_written_when_the_files_cannot_all_be_read(tmp_path, failing):
+    """What was read has a digest too, which must not pass for the whole."""
+    real = shutil.which(failing)
+    # Fails after its work, and only for the files' digest.
+    if failing == "find":
+        fails = f'"{real}" "$@"; [[ "$*" != *"-exec sha256sum"* ]]'
+    else:
+        fails = f'"{real}" "$@" && [ $# -lt 2 ]'
+    executable_stub(tmp_path / "bin", failing, fails)
+    _, output, _ = update(tmp_path)
+    assert progress(tmp_path) == [*STOPS, "phase=offline", *UP[:2], "outcome=done"]
+    assert "or the files the upgrade put in place could not be read" in output
+
+
+def test_checks_alone_that_fail_say_that_nothing_changed(tmp_path):
+    """After an upgrade that failed there too."""
+    update(tmp_path, status=1, origin_fail=1)
+    assert progress(tmp_path) == [*STOPS, "phase=offline", *UP, "outcome=failed"]
+    calls, output, second = checked_again(tmp_path, status=1, origin_fail=1)
+    lines = [*START, "files=SHA256", "outcome=abandoned"]
+    assert progress(tmp_path, second) == lines
+    assert files_line(second) == files_line(progress_file(tmp_path))
+    assert f"Checked the upgrade to {TARGET}, but NOT healthy:" in output
+    assert "Failed before anything stopped; nothing changed." in output
+    assert "maintenance page" not in output
+    asked = [call for call in calls if not call.startswith("curl ")]
+    assert [call for call in asked if CHANGES.search(call)] == []
+
+
+@pytest.mark.parametrize("where", ["cache/static/added.css", "config/services/added"])
+def test_the_digest_tells_of_a_file_changed_since(tmp_path, where):
+    """The updater then runs the whole upgrade again."""
+    _, _, root = update(tmp_path)
+    (root / where).write_text("x")
+    _, _, second = checked_again(tmp_path)
+    assert files_line(second) != files_line(progress_file(tmp_path))
+
+
+def test_the_checks_alone_refuse_a_site_that_is_down(tmp_path):
+    """Nothing is finished, started or stopped for them."""
+    update(tmp_path)
+    calls, output, second = checked_again(tmp_path, status=1, web_down=1)
+    assert progress(tmp_path, second) == [*START, "resumed=yes", "outcome=failed"]
+    assert "its last checks cannot be made alone. Refusing." in output
+    assert [call for call in calls if CHANGES.search(call)] == []
+
+
+def test_only_the_updater_runs_the_checks_alone(tmp_path):
+    """By hand it is a usage mistake, refused before anything is asked."""
+    calls, output, _ = run_host(tmp_path, "check", status=2)
+    assert calls == [] and "only the updater runs the last checks alone" in output
+
+
+# ---------------------------------------------------------------------------
 # Without the run ID.
 
 
@@ -1734,8 +1899,16 @@ def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
     reports in `file` (a repeat needs a new one: it refuses one that is
     there), which is copied to where the updater reads it, and the fake
     services then run as it says."""
-    pretend = site.docker.host_half
+    pretend, checks = site.docker.host_half, site.docker.host_checks
     report = file or progress_file(tmp_path)
+
+    def real_checks(argv, call):
+        run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
+        env = {"PARISHKIT_UPDATE_RUN_ID": run}
+        env["PARISHKIT_UPDATE_PROGRESS_FILE"] = str(report)
+        update(tmp_path, argv[-1], schema_change=argv[-2], env=env, **options)
+        site.docker.checks = report.read_text().splitlines()
+        return checks(argv, call)
 
     def real(argv, call):
         run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
@@ -1746,11 +1919,11 @@ def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
         site.docker.half = Outcome(options.get("status", 0))
         return pretend(argv, call)
 
-    site.docker.host_half = real
+    site.docker.host_half, site.docker.host_checks = real, real_checks
     try:
         return updater_run.started(site, *(arguments or ("--now",)))[0]
     finally:
-        site.docker.host_half = pretend
+        site.docker.host_half, site.docker.host_checks = pretend, checks
 
 
 @pytest.mark.parametrize(
@@ -1781,9 +1954,8 @@ def test_the_updater_ends_as_the_real_script_reports(
     [
         ({"web_fail": 1, "status": 1}, "none"),
         ({"noop": "f", "web_fail": 1, "status": 1}, "finished"),
-        ({"noop": "f", "origin_fail": 1, "status": 1}, "finished"),
     ],
-    ids=["web did not start", "migrated, web did not start", "migrated, no answer"],
+    ids=["web did not start", "migrated, web did not start"],
 )
 def test_a_resume_runs_the_real_script_again_whole(site, tmp_path, first, migrations):
     """#3577: after a change that failed, `--resume` runs the host half again
@@ -1801,6 +1973,21 @@ def test_a_resume_runs_the_real_script_again_whole(site, tmp_path, first, migrat
     assert updater_run.ended(site)["outcome"] == "done"
     assert updater_run.read(site, updater_run.paths.FILES.changing) is None
     assert progress(tmp_path, second)[-1] == "outcome=done"
+
+
+def test_a_resume_has_the_real_script_make_only_its_last_checks_again(site, tmp_path):
+    """#3664: the site gave no answer, and does now."""
+    failed = {"noop": "f", "origin_fail": 1, "status": 1}
+    assert run_by_the_updater(site, tmp_path, **failed) == 2
+    site.docker.done = []
+    second = tmp_path / "updater" / "second"
+    options = {"file": second, "again": True, "noop": "f"}
+    assert run_by_the_updater(site, tmp_path, "--resume", **options) == 0
+    done = site.docker.done
+    assert "host checks" in done and "host half" not in done
+    assert "compose stop" not in done and done.count("compose up") == 1
+    assert progress(tmp_path, second) == [*START, "files=SHA256", "outcome=done"]
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
 
 
 @pytest.mark.parametrize("case", ["backup", "stopping web"])

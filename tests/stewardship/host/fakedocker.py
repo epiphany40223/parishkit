@@ -12,9 +12,11 @@ says it is (``versions``); ``ends`` scripts how a kind of call ends
 instead (an ``Outcome``), ``done`` lists the kinds called and ``limits``
 each kind's limit and grace. The upgrade's host half is a fake too: it
 writes ``reports`` in its progress file (none for None), the services
-then run as its last phase and outcome say (``web`` stopped is kept in
+then run as its last phase and outcome say (all on the target once it is
+online; ``web`` stopped is kept in
 ``down``, which ``start all`` starts again), and it ends as ``half``
-says, or by its outcome.
+says, or by its outcome. Its last checks alone (#3664) change nothing here
+and write ``checks``.
 ``update-notice`` is one too (#3590): ``notices`` keeps each start's
 facts, where it ran and the one-off's service, ``replies`` says by image
 how it answers ("sent" if not named; an ``Outcome`` for another end), and
@@ -63,8 +65,10 @@ NOTICE_LOG = '{"event": "task_failed", "notice_failure": "email_unavailable"}'
 GOOD = (
     *("contract=1", "phase=prepare", "phase=background", "phase=stopped"),
     *("phase=offline", "migrations=started", "migrations=finished"),
-    *("phase=online", "background=started", "outcome=done"),
+    *("phase=online", "background=started", f"files={'a' * 64}", "outcome=done"),
 )
+# And of a good run of its last checks alone (#3664).
+CHECKED = (*GOOD[:2], GOOD[-2], "outcome=done")
 
 
 @dataclass
@@ -121,6 +125,7 @@ class FakeDocker:
         # What the crontab block prints: the uploader's lines.
         self.uploader = f"5 * * * * docker compose -p {PROJECT} run backup-uploader\n"
         self.reports, self.given, self.half = GOOD, None, None
+        self.checks = CHECKED
         # What systemd says of Docker's unit, and a stopped scheduler's image.
         self.unit, self.had = "active", None
         # Whether Caddy runs, where credentials are kept, and the notices.
@@ -172,6 +177,8 @@ class FakeDocker:
     def bash(self, argv, call):
         """The clean-up script, or a Docker call whose input or output is
         a file of the working directory."""
+        if argv[1].endswith(docker.HOST_HALF) and argv[-1] == "check":
+            return self.act("host checks", lambda: self.host_checks(argv, call), call)
         if argv[1].endswith(docker.HOST_HALF):
             return self.act("host half", lambda: self.host_half(argv, call), call)
         if argv[1] != "-c":
@@ -252,7 +259,7 @@ class FakeDocker:
         assert self.host.read(path) is None
         written = said if isinstance(said, str) else "".join(f"{x}\n" for x in said)
         self.host.place(path, written.encode(), fresh=True)
-        if "outcome=done" in said:
+        if "outcome=done" in said or "phase=online" in said:
             # Run again whole (a resume), it starts what an earlier left down.
             self.running |= self.down
             self.down = {}
@@ -264,6 +271,17 @@ class FakeDocker:
             if "web" in self.running:
                 self.down["web"] = self.running.pop("web")
         return self.half or Outcome(0 if "outcome=done" in said else 1)
+
+    def host_checks(self, argv, call):
+        """The host half's last checks alone, of a site that is up and
+        whose scheduler is stopped."""
+        assert "scheduler" not in self.running and "web" in self.running
+        self.given = (argv, call)
+        path = dict(call.env)["PARISHKIT_UPDATE_PROGRESS_FILE"]
+        assert self.host.read(path) is None
+        written = "".join(f"{line}\n" for line in self.checks)
+        self.host.place(path, written.encode(), fresh=True)
+        return Outcome(0 if "outcome=done" in self.checks else 1)
 
     def wait(self):
         """Wait until the project's one-off containers end: they do."""

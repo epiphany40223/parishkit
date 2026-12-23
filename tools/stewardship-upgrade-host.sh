@@ -103,6 +103,14 @@
 #   - keeps a shell waiting beside it until its last call has ended;
 #   - leaves the updater's state and locks to the updater (next).
 #
+# Under the updater alone, MODE may also be `check` (#3664): an upgrade's last
+# checks again (step 6, "Checking"), for a change that failed only there. It
+# refuses if web does not run, skips everything from step 1 to the start of the
+# services, and so stops, starts and changes nothing; all it runs besides is
+# the source check's one-off containers. It refuses too where all but those
+# checks may not be done (`caddy_as_rendered`). Otherwise it is an upgrade's
+# run, its log and its progress file included.
+#
 # On a server with the updater's state, and only there, a run the updater did
 # not start refuses an upgrade unless STEWARDSHIP_BESIDE_UPDATER=1, and
 # otherwise takes the updater's locks first (#3550; HT-R-033; `updater_hold`).
@@ -123,6 +131,13 @@ esac
 # does not forward environment variables by default, so a real run logs
 # under /var/log unless the operator deliberately set it on the host.
 logdir=${STEWARDSHIP_LOG_DIR:-/var/log}
+# The last checks alone (header), else an upgrade like any other.
+checks_only=0
+if [ "$mode" = check ]; then
+    [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ] ||
+        { echo "only the updater runs the last checks alone; refusing." >&2; exit 2; }
+    checks_only=1 mode=upgrade
+fi
 log=$logdir/stewardship-$mode-$(date -u +%Y%m%dT%H%M%SZ).log
 exec > >(tee -a "$log") 2>&1
 tee_pid=$!
@@ -1586,11 +1601,12 @@ if [ "$clock" = fake ]; then
     dc=(docker compose -f "$compose" -f "$override" -p "$project")
 fi
 previous=$(jq -r '.services.web.image // empty' "$compose")
-case "$mode" in
-    upgrade) step "Upgrading $project ($(basename "$compose")) from ${previous:-unknown} to $image" ;;
-    rollback) step "Rolling $project ($(basename "$compose")) back from ${previous:-unknown} to $image" ;;
+case "$checks_only$mode" in
+    1upgrade) step "Making the last checks of $image again; nothing is stopped or changed" ;;
+    0upgrade) step "Upgrading $project ($(basename "$compose")) from ${previous:-unknown} to $image" ;;
+    0rollback) step "Rolling $project ($(basename "$compose")) back from ${previous:-unknown} to $image" ;;
 esac
-[ "$previous" != "$image" ] || echo "    (same digest: re-running the $mode)"
+[ "$previous$checks_only" != "${image}0" ] || echo "    (same digest: re-running the $mode)"
 [ "$clock" = real ] || echo "    local deployment in $clock clock mode (debug logging $debug)"
 # What names the kept static trees: the digest's hex in Production, the
 # tag's <commit>[-dirty]-<epoch> part for a LOCAL image.
@@ -1625,6 +1641,10 @@ running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --
     unanswered "which services run"
 grep -qxF web <<<"$running" || resumed=1
 [ "$resumed" = 0 ] || announce resumed=yes
+if [ "$checks_only$resumed" = 11 ]; then
+    echo "web does not run, so its last checks cannot be made alone. Refusing." >&2
+    exit 1
+fi
 if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
     echo "The scheduler still runs; the updater stops it before this script. Refusing." >&2
     exit 1
@@ -1854,6 +1874,22 @@ if [ -n "${STEWARDSHIP_USERS_OPERATION-}${STEWARDSHIP_USERS_OPERATOR-}${STEWARDS
     echo "    users upgrade: operation $STEWARDSHIP_USERS_OPERATION, keeping $(tr ',' '\n' <<<"$STEWARDSHIP_USERS_ADMINISTRATORS" | wc -l | tr -d ' ') confirmed Administrators"
 fi
 
+caddyfile_loaded() {
+    # Whether caddy runs with the rendered Caddyfile; no answer is no.
+    local loaded
+    loaded=$(limited "$query_limit" "reading caddy's loaded Caddyfile" \
+        "${dc[@]}" exec -T caddy sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1 || true)
+    [ -n "$loaded" ] && [ "$loaded" = "$(sha256sum "$services/Caddyfile" | cut -d' ' -f1)" ]
+}
+caddy_as_rendered() {
+    # Whether caddy runs, healthy, on the rendered image and Caddyfile (#3664).
+    # Its start alone may fail without ending an upgrade, and only an upgrade
+    # tries that again.
+    caddyfile_loaded && image_change caddy "$(rendered_image caddy)" && [ -z "$image_differs" ]
+}
+# Everything from here to the start of web is what `check` skips (header); it
+# is not indented for it. The matching `fi` names it.
+if [ "$checks_only" = 0 ]; then
 # Step 1: everything that needs only the target image, while the site is up.
 if [ "$profile" = local ]; then
     # The LOCAL image was built inside the VM a moment ago (checked above);
@@ -3187,9 +3223,7 @@ echo "    replaced tree kept at $aside"
 step "6. Starting web"
 web_ok=0
 compose_quiet "$up_limit" "starting web" up --detach --wait --wait-timeout "$wait_timeout" web && web_ok=1
-loaded=$(limited "$query_limit" "reading caddy's loaded Caddyfile" \
-    "${dc[@]}" exec -T caddy sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1 || true)
-if [ "$loaded" != "$(sha256sum "$services/Caddyfile" | cut -d' ' -f1)" ]; then
+if ! caddyfile_loaded; then
     echo "    Caddyfile changed: recreating caddy"
     compose_quiet "$up_limit" "recreating caddy" \
         up --detach --wait --wait-timeout "$wait_timeout" --force-recreate caddy || true
@@ -3197,6 +3231,10 @@ else
     compose_quiet "$up_limit" "starting caddy" up --detach --wait --wait-timeout "$wait_timeout" caddy || true
 fi
 echo "    web was down for $(( $(date -u +%s) - stopped_at ))s (healthy: $web_ok)"
+else
+    web_ok=0
+    hba_rules=$(hba_rendered)
+fi # checks_only
 check_web() {
     # Ask web for its health, twelve times, 5 s apart (each under
     # query_limit); sets `healthy`.
@@ -3209,7 +3247,7 @@ check_web() {
         [ "$attempt" -eq 12 ] || sleep 5
     done
 }
-if [ "$under_update" = 1 ]; then
+if [ "$under_update$checks_only" = 10 ]; then
     # The new release's background services write data, after which there is
     # no automatic way back: none is started before web is healthy. A web
     # that is not is stopped by the EXIT trap (stop_unseen_web).
@@ -3238,7 +3276,7 @@ ask() {
 look="First look by hand ($runbook, \"A check that could not look\")"
 # By hand too: nothing stops a web that started healthy from here on.
 [ "$web_ok" = 0 ] || phase=online
-step "6. Starting the other online services"
+[ "$checks_only" = 1 ] || step "6. Starting the other online services"
 # Re-read the list from the re-rendered file: the target release may have
 # added or removed a service, and `up` would fail wholesale for a name the
 # file no longer has. Checked for emptiness like the first list.
@@ -3248,9 +3286,29 @@ online=($(grep -vxE "$not_ours" <<<"$answer" || true))
 [ "${#online[@]}" -gt 0 ] || { echo "$(basename "$compose") now lists no online services, or Compose could not read it (above)." >&2; exit 1; }
 # shellcheck disable=SC2207
 rest=($(printf '%s\n' "${online[@]}" | grep -vxE 'web|caddy' || true))
-[ "${#rest[@]}" -eq 0 ] || announce background=started
-[ "${#rest[@]}" -eq 0 ] || compose_quiet "$up_limit" "starting the other online services" \
-    up --detach --wait --wait-timeout "$wait_timeout" "${rest[@]}" || true
+if [ "$checks_only" = 0 ] && [ "${#rest[@]}" -gt 0 ]; then
+    announce background=started
+    compose_quiet "$up_limit" "starting the other online services" \
+        up --detach --wait --wait-timeout "$wait_timeout" "${rest[@]}" || true
+fi
+# Under the updater: all but the last checks is done, and this is what it left,
+# one sha256 of the Compose file, the rendered settings and the static files. A
+# later `check` writes it anew, so that the updater can tell whether they are
+# still the same (HT-R-047). Without it the updater repeats the whole upgrade.
+# find fails if a sha256sum does, and pipefail then fails the whole.
+# shellcheck disable=SC2016 # the inner bash expands its own arguments
+if [ -n "$progress_file" ]; then
+    if caddy_as_rendered && limited "$check_limit" "reading the files the upgrade put in place" \
+        bash -c 'set -euo pipefail; find "$@" -type f -exec sha256sum {} + | LC_ALL=C sort | sha256sum' \
+        files "$compose" "$services" "$root/cache/static" >"$work/files"; then
+        read -r files _ <"$work/files"
+        announce "files=$files"
+    else
+        echo "    caddy does not run as rendered, or the files the upgrade put in place could not be read"
+        [ "$checks_only" = 0 ] ||
+            { echo "The last checks cannot be made alone. Refusing." >&2; exit 1; }
+    fi
+fi
 
 step "6. Checking"
 check_web
@@ -3258,7 +3316,7 @@ problems=() unread=""
 [ "$healthy" -eq 1 ] || { problems+=("web health check failing"); web_now="was left up, but its last health check failed"; }
 # A web that turned healthy only now stays up too, not the maintenance page
 # (decision 7 on #2138: a source-check failure keeps the site up).
-[ "$healthy" -eq 0 ] || phase=online
+[ "$healthy$checks_only" != 10 ] || phase=online
 # No answer ends the run: each question after it may then take its whole limit.
 # One-offs are left out: one may sort before its service's own container.
 ask "listing the services' states" "${dc[@]}" ps --all --format json ||
@@ -3457,12 +3515,14 @@ echo "    worker processes: $(limited "$query_limit" "listing the worker's proce
     "mail-dispatch processes: $(limited "$query_limit" "listing mail-dispatch's processes" \
         "${dc[@]}" top mail-dispatch 2>/dev/null | grep -c 'runtime' || true)"
 if [ "$mode" = upgrade ]; then done_word=Upgraded; else done_word="Rolled back"; fi
+[ "$checks_only" = 0 ] || done_word="Checked the upgrade"
 if [ "${#problems[@]}" -gt 0 ]; then
     echo "==> $done_word to $image, but NOT healthy:" >&2
     printf '    %s\n' "${problems[@]}" >&2
     exit 1
 fi
 step "$done_word to $image in $(( $(date -u +%s) - began ))s; all ${#online[@]} online services healthy"
+[ "$checks_only" = 0 ] || exit 0
 # Before the last line, which the laptop half reads.
 [ -z "$updater_next" ] || echo "$updater_next"
 echo "    Record in the operators' notes. Replaced release: $previous"

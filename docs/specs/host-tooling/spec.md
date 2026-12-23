@@ -1568,6 +1568,29 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       stopped may still be stopped.
     - A failure marks the release it tried as failed (HT-R-032).
     - `--resume --to` refuses a release older than the record's target.
+    - *(Proposed,
+      [#3664](https://github.com/epiphany40223/parishkit/issues/3664))*
+      **Only the last checks again.** When all that failed is the change's
+      last checks, `--resume` makes those alone again and, if they pass,
+      starts what waited for them and records the release, with nothing
+      stopped: no busy check, barrier, prune, pull or backup. The
+      product's `recheck` decides, by proof and not by the record's word
+      ([Stewardship's](#stewardship)); it is asked only for the very image
+      the record went to, by an updater with none newer to hand over to.
+      - Any doubt, or a product without `recheck`, runs the resume in
+        full, logged with why. So does `--resume --to TAG`, also with the
+        record's own target: a person's way to the whole upgrade when the
+        checks keep failing.
+      - Checks that fail again refuse the run: nothing was changed, the
+        record stays failed, and `--resume` may be tried again.
+      - A run cut short at any point leaves the record as it was, so
+        `--resume` takes it.
+      - A change whose release `state.json` already names is over, however
+        its record is marked: its run, a resume or not, passed every check,
+        and was cut short before it removed the record, or could not. The
+        next run, the timer's too, removes the record and goes on as if
+        there were none. `--record-running` first sees that the site
+        serves, as always.
     - Until the hand-off ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)),
       a target that needs a newer updater is refused before anything
       stops. Stewardship's needs one when its host half speaks a
@@ -2535,6 +2558,7 @@ signal ends the wait at once. It is told how much of the limit is left.
 | `resume` | → the barrier lifted on the new release | yes | declared | failed | yes |
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
 | `undo` | *(Proposed, #3577)* → a `changing` record at `change`, not marked failed, undone because its change had not begun; or why it had (`outcome=failed`), told apart from no answer | yes | declared | the record marked failed, refused; in a timer run with no answer, refused, the next firing's to undo (HT-R-046) | yes (marked failed) |
+| `recheck` | *(Proposed, #3664)* target release, in a resume of a failed change to it → true once the change's last checks, made again alone, passed and what waited for them was started; or why the resume must run in full, with nothing changed | yes | declared | refused, with nothing changed; failed, if what it started failed | yes (the resume runs in full) |
 | `serving` | *(Proposed, #3577)* release, with any failed `changing` record → serves as that release, or why not | no | short | `--record-running` records nothing, a failed record kept | yes (then nothing removes a failed record but `--resume`) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
 | `renotify` | *(Proposed, #3590)* the same, of a run that `notify` is not called for → an earlier notice that nobody got, tried again (HT-R-026) | no | short | logged | yes (then none is tried again) |
@@ -4978,7 +5002,8 @@ from the timer or by hand with `update --now`
   copied, since a crontab is not the updater's to log. The host half
   still checks it too, once the scheduler is stopped; without this check
   each firing of the timer would stop the scheduler to learn it again. A
-  `--resume` makes this check too, since it runs the host half again whole.
+  `--resume` makes this check too, unless it needs the last checks alone
+  (`recheck`, below), since it runs the host half again whole.
   *Proposed
   (#3549):* also the running release's own upgrade check, which must find
   the database as that release expects. The target's image is not on the
@@ -5147,7 +5172,7 @@ from the timer or by hand with `update --now`
     the next one fetches, before anything stops.
   - **Its limit is 17 hours:** the sum of the script's own limits, each
     taken as often as a run can meet it and each with its call's 30 or 10
-    seconds between TERM and KILL (about 58,500 seconds), rounded up to
+    seconds between TERM and KILL (about 59,100 seconds), rounded up to
     whole hours, so that only a script that hangs reaches it. With it go
     the 3,600 seconds of grace (HT-R-047). `change`'s own limit adds the
     start of the scheduler and its checks.
@@ -5216,6 +5241,32 @@ from the timer or by hand with `update --now`
       that could not be stopped, since no `rollback` runs then; and after a
       signal during the wait for one-off containers that follows the host
       half, or later in `change`.
+- **`recheck`:** *(Proposed,
+  [#3664](https://github.com/epiphany40223/parishkit/issues/3664))* the
+  shorter resume ([HT-R-046](#host-state-and-locks)), after a change that
+  failed only in step 6's last checks, so with the site up and the
+  scheduler stopped.
+  - **The proof,** all of it asked anew, nothing stopped:
+    - the change's own progress file has the line `files=` (HT-R-047), so
+      every step before the last checks was done. Every run that fetches
+      for another change removes that file first, so it is the last one's;
+    - no scheduler runs, so none was started since;
+    - `web`, the worker and mail-dispatch each run in one container, of the
+      target's image, healthy;
+    - the database is as the target's own upgrade check expects;
+    - caddy runs, healthy, on the rendered image and Caddyfile, as the host
+      half sees before it writes `files=`, since a start of caddy that fails
+      does not end an upgrade;
+    - the Compose file, the rendered settings and the static files have
+      the digest that `files=` gives.
+  - **The checks** are the host half's own, all of them, in its mode
+    `check`, which reports in `checks-progress` beside the change's file,
+    left as it is.
+  - **Then** the scheduler is started and checked as after any change. If
+    that fails, the run failed, and says that the checks had passed.
+  - A scheduler that a run cut short had started runs, so the next
+    `--resume` is a whole one; `--record-running` records the release
+    without it, if the site serves.
 - **`notify`:** *(Proposed,
   [#3590](https://github.com/epiphany40223/parishkit/issues/3590))* a
   one-off in the `mail-dispatch` service, so with that service's login
@@ -5526,6 +5577,15 @@ is shown.
       updater's. Set but empty is refused. Without it the script behaves,
       and prints, as it always did, but on a host with the tools' state
       ([HT-R-033](#host-state-and-locks)).
+    - *(Proposed, #3664)* The mode `check` in place of `upgrade`, for a
+      resume that needs the last checks alone. The script then refuses if
+      `web` does not run or `files=` cannot be written, and otherwise
+      writes it and makes step 6's checks. It stops, starts and changes
+      nothing, but for the source check's one-off containers, so a failure
+      is `abandoned`. The
+      core asks for it only after a file with `files=`, which a script
+      without the mode never writes, so the number stays 1. By hand it is
+      refused.
     - `PARISHKIT_UPDATE_PROGRESS_FILE`: the absolute path of this run's
       progress file, in a directory that only root can write. The script
       makes the file, 0600, and refuses one that exists, with nothing read
@@ -5578,6 +5638,7 @@ is shown.
     | `migrations=finished` | after | every migration and grant is done |
     | `phase=online` | after | `web` answers as healthy |
     | `background=started` | before | the first background service is started |
+    | `files=SHA256` | after | *(Proposed, #3664)* everything but the last checks was done; the value is one digest of the Compose file, the rendered settings and the static files, as the change left them. Absent when they could not be read, or caddy does not run, healthy, on the rendered image and Caddyfile |
     | `undone=yes` | after | everything the script had stopped runs again, on the release it ran before |
     | `outcome=done` | last | the target runs and every check passed |
     | `outcome=abandoned` | last | the host is as the script found it: a failure in `phase=prepare` without `resumed=yes`, or `undone=yes` |

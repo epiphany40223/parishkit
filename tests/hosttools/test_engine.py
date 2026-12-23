@@ -2216,12 +2216,13 @@ def test_a_failure_after_a_healthy_resume_never_rolls_back(
     assert (record(machine.host) is not None) == held
     if outcome == "failed":
         assert record(machine.host)["failed"] is True
-    # The next run holds exactly when a failed record is left; one left by
-    # a run done but for its removal goes, logged (#3577).
+    # The next run holds exactly when the record left is of a release that
+    # state.json does not name; one done but for its removal goes, logged
+    # (#3577), though it is marked failed (#3664).
     machine.product.calls.clear()
     _, next_code = machine.update()
-    assert next_code == (1 if held and outcome == "failed" else 0)
-    if held and outcome == "done":
+    assert next_code == (1 if release == RUNNING else 0)
+    if held and release == TARGET:
         assert record(machine.host) is None
         assert "undo" not in machine.product.names()
         logged = events(machine.host)
@@ -2555,9 +2556,10 @@ def test_a_resume_goes_on_to_the_failed_changes_target():
     # cheap one too, #3616) and the barrier as in any run, though the
     # record says the writers stopped (#3577); no backup: the failed
     # change's copy is kept.
+    # ``recheck`` gave no answer, so nothing is left out (#3664).
     assert machine.product.names() == [
-        *("running_release", "busy", "preflight", "prune", "disk_needs", "images"),
-        *("link_needs", "busy", "barrier_on", "busy", "quiesce"),
+        *("running_release", "recheck", "busy", "preflight", "prune", "disk_needs"),
+        *("images", "link_needs", "busy", "barrier_on", "busy", "quiesce"),
         *("change", "schema_read", "start", "page", "health", "resume", "notify"),
     ]
     # The running release is the record's, by its image; the target too.
@@ -2572,6 +2574,136 @@ def test_a_resume_goes_on_to_the_failed_changes_target():
     assert any("not compared, since the failed change's" in text for text in checks)
     start = [e for e in events(machine.host) if e["event"] == "start"][-1]
     assert "(--resume)" in start["message"]
+
+
+def test_a_resume_whose_last_checks_alone_pass_runs_no_other_stage():
+    # #3664: ``recheck`` made them and started what waited for them.
+    machine = Machine()
+    failed_change(machine)
+    machine.product.returns["recheck"] = True
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 0
+    assert machine.product.names() == ["running_release", "recheck", "notify"]
+    assert "fetch" not in [seen[0] for seen in machine.releases.seen]
+    found = state(machine.host)
+    assert found["release"] == TARGET.tag and "failed" not in found
+    assert record(machine.host) is None
+    assert status(machine.host)["held_for_person"] is False
+
+
+@pytest.mark.parametrize("answer", [None, False, 1, "", [], "a scheduler runs"])
+def test_only_the_plain_word_of_recheck_leaves_the_other_stages_out(answer):
+    machine = Machine()
+    failed_change(machine)
+    machine.product.returns["recheck"] = answer
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    assert "change" in machine.product.names()
+    logged = [event["message"] for event in events(machine.host)]
+    why = "a scheduler runs" if answer == "a scheduler runs" else ""
+    assert any(f"not enough ({why}" in text for text in logged)
+
+
+def no_recheck(machine):
+    """The module leaves it out."""
+    return {"without": ("recheck",)}
+
+
+def named(machine):
+    """A person names the release with ``--to``."""
+    return {"target": engine.Wanted(TARGET.tag)}
+
+
+def another_image(machine):
+    """The record's image is not the one its release names."""
+    found = record(machine.host) | {"to_image": IMAGE + "9" * 64}
+    statefiles.write_changing(machine.host.durable(), FILES, found)
+    return {}
+
+
+@pytest.mark.parametrize("how", [no_recheck, named, another_image])
+def test_recheck_is_not_asked_unless_it_may_decide(how):
+    machine = Machine()
+    failed_change(machine)
+    machine.product.returns["recheck"] = True
+    given = {"target": EARLIER} | how(machine)
+    assert machine.update(kind=engine.RESUME, **given)[1] == 0
+    names = machine.product.names()
+    assert "recheck" not in names and "change" in names
+
+
+@pytest.mark.parametrize("outcome", [None, engine.FAILED])
+def test_a_recheck_that_fails_keeps_the_record_and_undoes_nothing(outcome):
+    machine = Machine()
+    failed_change(machine)
+    kept = record(machine.host)
+    machine.product.raises["recheck"] = engine.HookFailed("down", outcome)
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert (code, ended(machine.host)["outcome"]) == (
+        (2, "failed") if outcome else (1, "refused")
+    )
+    assert record(machine.host) == kept
+    names = machine.product.names()
+    assert names[:2] == ["running_release", "recheck"]
+    assert {"barrier_on", "barrier_off", "rollback", "change"}.isdisjoint(names)
+    assert ended(machine.host)["message"].endswith(engine.HELD_NEXT)
+
+
+def test_a_signal_once_recheck_passed_leaves_the_site_held(monkeypatch):
+    # What waited for the checks was started, so it is past the change.
+    machine = Machine()
+    failed_change(machine)
+    machine.product.returns["recheck"] = True
+
+    def interrupt(*given):
+        raise Interrupted(15)
+
+    monkeypatch.setattr(statefiles, "write_state", interrupt)
+    machine.update(target=EARLIER, kind=engine.RESUME)
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", "finish")
+    assert "past the point of no return: the site is held" in end["message"]
+    assert record(machine.host)["failed"] is True
+
+
+@pytest.mark.parametrize("next_run", [{"now": True}, {"kind": engine.RESUME}])
+def test_a_resume_that_cannot_remove_its_record_leaves_that_to_the_next_run(next_run):
+    machine = Machine()
+    failed_change(machine)
+    unlink = machine.host.fs_unlink
+
+    def stuck(path):
+        if path == FILES.changing:
+            raise OSError(errno.EIO, "Input/output error")
+        return unlink(path)
+
+    machine.host.fs_unlink = stuck
+    machine.product.returns["recheck"] = True
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    assert ": the next run removes it, since" in ended(machine.host)["message"]
+    assert record(machine.host)["failed"] is True
+    machine.host.fs_unlink = unlink
+    machine.product.calls.clear()
+    machine.product.returns["running_release"] = TARGET.image
+    assert machine.update(target=EARLIER, **next_run)[1] == 0
+    assert "already runs; nothing to do." in ended(machine.host)["message"]
+    assert record(machine.host) is None
+    assert status(machine.host)["held_for_person"] is False
+    assert {"undo", "change"}.isdisjoint(machine.product.names())
+
+
+def test_record_running_sees_the_site_serve_before_a_finished_record_goes():
+    # #3664: a resume cut short between its last two writes.
+    machine = Machine()
+    failed_change(machine)
+    recorded = state(machine.host) | {"release": TARGET.tag}
+    statefiles.write_state(machine.host.durable(), FILES, recorded)
+    machine.product.returns["running_release"] = TARGET.image
+    machine.product.returns["serving"] = ["web is down"]
+    assert machine.update(target=EARLIER, kind=engine.RECORD)[1] == 1
+    assert record(machine.host)["failed"] is True
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    assert "already runs; nothing to do." in ended(machine.host)["message"]
+    assert record(machine.host) is None and "change" not in machine.product.names()
 
 
 def test_a_resume_after_finished_migrations_compares_with_the_target():
@@ -2622,7 +2754,8 @@ def test_a_resume_asks_the_cheap_busy_before_it_prepares_anything():
     machine.product.returns["busy"] = ["a send"]
     _, code = machine.update(target=EARLIER, kind=engine.RESUME)
     assert code == 75
-    assert machine.product.names()[:2] == ["running_release", "busy"]
+    first = ["running_release", "recheck", "busy"]
+    assert machine.product.names()[:3] == first
     assert "preflight" not in machine.product.names()
     assert "prune" not in machine.product.names()
     end = ended(machine.host)

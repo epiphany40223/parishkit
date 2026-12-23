@@ -77,11 +77,14 @@ GRACE = 10.0
 # own steps, so this only ends one that hangs: 17 hours is all of their
 # limits added up, each with its call's grace before KILL, in a run that
 # meets every one of them as often as it can, rounded up to whole hours
-# (about 58,500 s; test_change adds them up from the script). Its clean-up
+# (about 59,100 s; test_change adds them up from the script). Its clean-up
 # starts services again, so a TERM is given an hour before the KILL
 # (HT-R-047).
 HOST_HALF_LIMIT = 17 * 3600.0
 HOST_HALF_GRACE = 3600.0
+# Its last checks alone (#3664): at most some 60 questions, 16 source checks
+# and six tries at the sign-in page, rounded up in the same way.
+HOST_CHECKS_LIMIT = 4 * 3600.0
 
 # The timer's two units, which the updater carries (#3574) and installs as
 # it takes a run over or installs itself (#3584), and the installer installs
@@ -332,6 +335,11 @@ CALLS = {
     "host half": (
         *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),
         *("<yaml>", "<uuid>", "<schema>", "upgrade"),
+    ),
+    # Its last checks alone, which stop and change nothing (#3664).
+    "host checks": (
+        *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),
+        *("<yaml>", "<uuid>", "<schema>", "check"),
     ),
     # Where mail-dispatch's settings keep credentials: Slack's is in a
     # directory of its own there, which that service never mounts.
