@@ -8,7 +8,11 @@ import pytest
 
 from .send_progress_components import (
     FINISHED,
+    IDLE_STATES,
     PAGE,
+    PREPARE_FAILED_PAGE,
+    PREPARE_FAILED_STATUS,
+    PREPARING_PAGE,
     REST_BLOCKED,
     REST_DONE,
     REST_NONE,
@@ -18,6 +22,7 @@ from .send_progress_components import (
     REST_PREVIEW,
     REST_REFUSED,
     REST_STATUS,
+    SEND_STATES,
     STATUS,
     STOP_DONE,
     STOP_PAGE,
@@ -435,6 +440,103 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     next_poll()
     expect(page.locator(OFFER)).to_have_count(0)
     visible(region.locator("[data-stop-done]"))
+
+
+@ENGINES
+@pytest.mark.parametrize("width", [320, 1280])
+def test_the_preparation_states_pass_axe_and_fit_the_phone(
+    page, component_origin, axe_source, width
+):
+    """Preparing mail after going live, and its failure (#3724)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    for path in (PREPARING_PAGE, PREPARE_FAILED_PAGE):
+        page.goto(component_origin + path)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate(axe_source)
+        assert (
+            page.evaluate("""async () => (await axe.run(document, {
+            runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+        })).violations.map(({id,impact}) => ({id,impact}))""")
+            == []
+        )
+
+
+# The state line's reserved room: its height, and where what follows it is:
+# the rest of the panel, or with no send in progress what is under the panel.
+STATE_SLOT = """() => {
+  const slot = document.querySelector('#send-progress .send-state');
+  const next = slot.nextElementSibling || document.querySelector('#send-stop');
+  return {height: slot.getBoundingClientRect().height,
+          next: next.getBoundingClientRect().top + scrollY};
+}"""
+
+
+@ENGINES
+@pytest.mark.parametrize(
+    "width", [320, 384, 385, 390, 448, 449, 640, 641, 959, 960, 1280]
+)
+def test_the_send_panels_state_line_is_one_height_in_every_state(
+    page, component_origin, width
+):
+    """No layout shift (UI-R-011, #3724): the state line's room is the same
+    height in every state, on either side of each breakpoint (24rem, 28rem,
+    40rem) and of the sidebar's (60rem), so nothing below it moves when the
+    state changes."""
+    page.set_viewport_size({"width": width, "height": 900})
+    for states in (SEND_STATES, IDLE_STATES):
+        drawn = {}
+        for state, path in states.items():
+            page.goto(component_origin + path)
+            drawn[state] = page.evaluate(STATE_SLOT)
+        for part in ("height", "next"):
+            assert len({round(slot[part], 1) for slot in drawn.values()}) == 1, drawn
+
+
+@ENGINES
+@pytest.mark.parametrize("width", [320, 1280])
+def test_the_preparations_states_move_nothing_under_the_pointer(
+    page, component_origin, width
+):
+    """No layout shift (UI-R-011, #3724): sending starts, and a failure
+    comes, in the preparing line's own room. The page's hold still keeps the
+    failure back while the pointer is over the controls below the panel."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size({"width": width, "height": 900})
+    button = page.locator(STOP_REGION + " form.send-stop-offer button")
+
+    def top():
+        """Where Stop this send's button is in the page."""
+        return button.evaluate(
+            "node => node.getBoundingClientRect().top + window.scrollY"
+        )
+
+    page.goto(component_origin + STOP_PAGE)
+    sending = top()
+    failed = page.request.get(component_origin + PREPARE_FAILED_STATUS).text()
+    polls = []
+
+    def poll(route):
+        """The next poll finds that the preparation failed."""
+        polls.append(True)
+        route.fulfill(content_type="text/html; charset=utf-8", body=failed)
+
+    page.route("**" + STOP_STATUS, poll)
+    page.goto(component_origin + PREPARING_PAGE)
+    assert abs(top() - sending) < 1
+    button.hover()
+    deadline = monotonic() + 15
+    while not polls and monotonic() < deadline:
+        page.wait_for_timeout(250)
+    assert polls, "the page did not poll"
+    page.wait_for_timeout(500)
+    notice = page.locator('[data-mail-preparation="failed"]')
+    expect(notice).to_have_count(0)
+    assert abs(top() - sending) < 1
+    page.mouse.move(1, 1)
+    visible(notice.get_by_role("link", name="Production activation"))
+    assert abs(top() - sending) < 1
+    expect(page.locator(ANNOUNCER)).to_have_text("Preparing mail failed.")
 
 
 REST_OFFER = STOP_REGION + " form.send-rest-offer button[type=submit]"

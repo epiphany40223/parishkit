@@ -55,6 +55,11 @@ of these means.
 While no new emails are being prepared, for example while a campaign change
 is applied, the panel says the send is held instead of sending.
 
+If you go live after the campaign's start, the mail already due is prepared
+first, and the panel says so. If it says that preparing failed, choose
+**Retry** on [Production activation](page:production_progress): no invitation,
+reminder or report email goes out until that works.
+
 **Current rate** counts the emails finished in the last five minutes, so
 **Estimated finish** is only an estimate.
 

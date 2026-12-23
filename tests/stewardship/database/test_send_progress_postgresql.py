@@ -27,11 +27,13 @@ from uuid import UUID, uuid4
 import pytest
 from django.db import connection
 from django.db.models import F
+from django.test.utils import CaptureQueriesContext
 from psycopg import sql
 
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.campaigns.catchup_tasks import admit_catchup
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
@@ -72,7 +74,8 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.scheduler import scheduler_session
-from parishkit.stewardship.jobs.storage import _status
+from parishkit.stewardship.jobs.send_reads import read_mail_queue
+from parishkit.stewardship.jobs.storage import _status, retry_failed
 
 from ..policy_factory import address
 from .auth_builders import signed_in
@@ -1020,7 +1023,8 @@ def test_production_launch_reads_only_its_mode_and_cycle_from_real_rows(tmp_path
 
 
 def test_a_page_opened_before_go_live_schedules_keeps_checking(tmp_path):
-    """While activation catch-up is unfinished, a send is about to start."""
+    """While activation catch-up is unfinished, mail is being prepared, which
+    read_progress takes for a send about to start."""
     _, campaign, actor, _ = family_campaign(tmp_path)
     due = ScheduleDefinition.objects.get().current_revision.due_at
     with campaign_clock(due):
@@ -1038,8 +1042,10 @@ def test_a_page_opened_before_go_live_schedules_keeps_checking(tmp_path):
         assert (due_send.remaining, due_send.unplanned, due_send.sent) == (1, 1, 0)
     with read_transaction():
         now = database_now()
-        assert send_progress.upcoming(campaign, "production", 0, now)
+        state = send_progress.mail_preparation(campaign.pk, "production")
+        assert state == send_progress.PREPARING
         # Testing is not followed this way.
+        assert send_progress.mail_preparation(campaign.pk, "testing") is None
         assert not send_progress.upcoming(campaign, "testing", 0, now)
     demand = ActivationCatchUpDemand.objects.get()
     with campaign_clock(due), task_login(ServiceRole.WORKER, exact=True):
@@ -1049,6 +1055,94 @@ def test_a_page_opened_before_go_live_schedules_keeps_checking(tmp_path):
         assert send_progress.read_send(campaign.pk, "production", 0, now).remaining == 1
         # Scheduled now, and the invitation is not due within the hour.
         assert not send_progress.upcoming(campaign, "production", 0, now)
+
+
+def read_queue_page():
+    """What the Mail queue shows, as the web login reads it, and its queries."""
+    with (
+        task_login(ServiceRole.WEB, exact=True),
+        CaptureQueriesContext(connection) as queries,
+    ):
+        data = read_mail_queue()
+    return data, [query["sql"] for query in queries.captured_queries]
+
+
+def test_the_mail_queue_follows_go_lives_mail_preparation(
+    family_mail,  # noqa: F811
+    google,
+):
+    """None, preparing, failed for good, retried and completed (#3724).
+
+    The real catch-up task loses its only lease and is given up, an
+    Administrator's Retry adds a run, and that run completes the catch-up.
+    The page says each state in its polled fragment, and the state costs one
+    query, the same number in every state.
+    """
+    due = ScheduleDefinition.objects.get().current_revision.due_at
+
+    def preparations(queries):
+        """How many of ``queries`` read the catch-up."""
+        return sum("stewardship_activation_catchup" in query for query in queries)
+
+    with campaign_clock(due):
+        data, queries = read_queue_page()
+        assert data["preparation"] is None and not data["stop_waits"]
+        assert preparations(queries) == 0  # Testing has no go-live to read.
+        harness = activate_response_service(family_mail)
+        demand = ActivationCatchUpDemand.objects.get(completed_at__isnull=True)
+    # No send is due yet: the panel is idle, and says the same.
+    with campaign_clock(due - timedelta(minutes=1)):
+        data, queries = read_queue_page()
+        assert data["send"] is None and data["upcoming"]
+        assert data["preparation"] == "preparing"
+        assert preparations(queries) == 1
+    browser = signed_in()[0]
+    sizes = []
+
+    def shown(state):
+        """The polled fragment, once the read is checked to be ``state``."""
+        data, queries = read_queue_page()
+        assert data["preparation"] == state
+        assert data["send"].active and data["stop_waits"] is (state is not None)
+        assert preparations(queries) == 1
+        sizes.append(len(queries))
+        with task_login(ServiceRole.WEB, exact=True):
+            return browser.get(STATUS).content.decode()
+
+    preparing = "Preparing mail after going live; none of it goes out yet"
+    failed = 'data-mail-preparation="failed"'
+    sending = "Sending Family emails"
+    with campaign_clock(due):
+        body = shown("preparing")
+        assert preparing in body and sending not in body and failed not in body
+        root = _status(TaskRun.objects.get(pk=demand.task_root_id))
+        given_up = act(expire(act(root, "claim", lease_seconds=1)), "recovery_fail")
+        assert given_up.state == "failed"
+        body = shown("failed")
+        assert failed in body and preparing not in body and sending not in body
+        assert "data-live-running" not in body
+        with work_transaction():
+            again = retry_failed(
+                run_id=given_up.run_id,
+                command_id=uuid4(),
+                actor_id=uuid4(),
+                correlation_id=uuid4(),
+                admit=admit_catchup,
+            )
+        body = shown("preparing")
+        assert preparing in body and failed not in body
+        with task_login(ServiceRole.WORKER, exact=True):
+            assert execute_hint(
+                **(execution_arguments(demand) | {"run_id": again.run_id})
+            )
+        demand.refresh_from_db()
+        assert demand.completed_at is not None
+        body = shown(None)
+        assert sending in body and preparing not in body and failed not in body
+    assert len(set(sizes)) == 1, sizes
+    # Another campaign's preparation is not this one's.
+    assert send_progress.mail_preparation(uuid4(), "production") is None
+    assert harness.campaign.pk == demand.campaign_id
 
 
 def test_a_reminder_held_behind_an_uncertain_invitation_lets_the_send_finish(

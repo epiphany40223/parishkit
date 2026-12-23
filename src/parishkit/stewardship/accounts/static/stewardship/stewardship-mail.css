@@ -91,6 +91,22 @@
 /* The Family send panel: its notices, the progress line and bar, then the
    counts. */
 #send-progress { margin-top: var(--s4); }
+/* The panel's state line: room for its tallest state at the default text
+   size, so a state coming, going or changing moves nothing (UI-R-011,
+   #3724). Worked out in Linux's wide DejaVu font, whose words wrap the most,
+   with the widest time Stopped shows: up to 70px on a window wider than
+   40rem, 110px down to 28rem, 131px down to 24rem and 154px down to 320px.
+   Larger text, or a very long name in Stopped, can still make it taller. */
+.send-state { min-height: 4.5rem; }
+@media (max-width: 40rem) { .send-state { min-height: 7.25rem; } }
+@media (max-width: 28rem) { .send-state { min-height: 8.5rem; } }
+@media (max-width: 24rem) { .send-state { min-height: 10rem; } }
+/* Its running line: the spinner beside its words, the help line under them,
+   as a Background task's (stewardship-parts.css, #3074). */
+.send-state > .live-running { margin: 0; }
+.send-state > .live-running > strong { max-width: calc(100% - 1rem - var(--s2)); }
+.send-state > .live-running > .help { max-width: none; }
+.send-state > .live-running > br { display: none; }
 #send-progress progress { display: block; width: 100%; height: .625rem; margin: var(--s2) 0 var(--s4); border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); color: var(--accent); overflow: hidden; appearance: none; }
 #send-progress progress::-webkit-progress-bar { background: var(--surface-sunken); }
 #send-progress progress::-webkit-progress-value { background: var(--accent); }

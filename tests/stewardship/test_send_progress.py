@@ -24,6 +24,7 @@ from parishkit.automation.extract import extract
 from parishkit.stewardship.accounts import family_send_stop_commands as stops
 from parishkit.stewardship.admin_automation import MARKUP
 from parishkit.stewardship.campaigns import family_send_stop
+from parishkit.stewardship.jobs import send_reads
 from parishkit.stewardship.jobs.delivery_metadata import LISTED_PURPOSES, other_mode
 from parishkit.stewardship.jobs.mail_queue import (
     QUEUE_PURPOSES,
@@ -42,6 +43,7 @@ from parishkit.stewardship.jobs.mail_queue_views import (
 from parishkit.stewardship.jobs.send_progress import (
     RATE_WINDOW,
     SendCounts,
+    mail_preparation,
     progress,
 )
 from parishkit.stewardship.storage import StaleRecordError
@@ -717,3 +719,153 @@ def test_a_testing_stop_never_waits_for_go_live():
     """Only Production has a catch-up to wait for, so Testing reads nothing
     (a query here would fail: this test has no database)."""
     assert family_send_stop.stop_waits(uuid4(), "testing") is False
+
+
+SENDING = "Sending Family emails…"
+PREPARING_WORDS = "Preparing mail after going live; none of it goes out yet…"
+FAILED_WORDS = (
+    "Preparing mail failed. Scheduled mail waits until you choose Retry on "
+    "Production activation."
+)
+
+
+def panel(send, **extra):
+    """The Family send panel's own HTML."""
+    html = render(send, **extra)
+    return html.split('id="send-progress"')[1].split("</section>")[0]
+
+
+def words(html):
+    """``html``'s text, its tags removed and its spaces collapsed."""
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split()).replace(" .", ".")
+
+
+def test_the_panel_says_that_go_live_is_preparing_mail():
+    """While the preparation runs, its line takes the running line's place in
+    the same component, so nothing moves when sending starts (#3724)."""
+    send = progress(counts(remaining=1100))
+    plain, preparing = panel(send), panel(send, preparation="preparing")
+    assert SENDING in plain and PREPARING_WORDS not in plain
+    assert preparing.replace(PREPARING_WORDS, SENDING).split() == plain.split()
+    # With no send yet, it takes the waiting line's place.
+    for idle in (None, progress(counts(sent=5))):
+        html = panel(idle, preparation="preparing", upcoming=True)
+        assert PREPARING_WORDS in html
+        assert "Waiting for the next emails" not in html
+        assert "Production activation shows progress." in words(html)
+        assert "Waiting for the next emails" in panel(idle, upcoming=True)
+
+
+def test_the_panel_says_that_preparing_mail_failed_and_where_retry_is():
+    """A failure takes any state line's place, a paused, held or stopped
+    send's too, and names what waits and where Retry is (#3724)."""
+    link = f'<a href="{reverse("admin:production_progress")}">Production activation</a>'
+    waiting = counts(remaining=1100)
+    for send in (
+        progress(waiting),
+        progress(waiting, paused=True),
+        progress(counts(remaining=1100, held=True)),
+        progress(counts(remaining=4, stopped=9, stopped_at=NOW)),
+        progress(counts(sent=5)),
+        None,
+    ):
+        html = panel(send, preparation="failed")
+        assert FAILED_WORDS in words(html) and link in html
+        assert html.count('class="notice notice-danger"') == 1
+        for other in (SENDING, PREPARING_WORDS, "Paused.", "Held.", "Stopped"):
+            assert f"<strong>{other}</strong>" not in html
+
+
+def test_a_paused_or_held_send_says_so_while_mail_is_prepared():
+    """Only a failure outranks the panel's other states (#3724)."""
+    paused = progress(counts(remaining=9), paused=True)
+    held = progress(counts(remaining=9, held=True))
+    assert "<strong>Paused.</strong>" in panel(paused, preparation="preparing")
+    assert "<strong>Held.</strong>" in panel(held, preparation="preparing")
+    # The unfinished preparation holds what is already prepared, too.
+    assert "may still go out" in panel(held)
+    assert "may still go out" not in panel(held, preparation="preparing")
+
+
+def test_every_state_line_sits_in_the_reserved_slot():
+    """Each state is drawn in the one slot of fixed height, empty when there
+    is nothing to say, so no state moves the page (UI-R-011, #3724)."""
+    waiting = counts(remaining=9)
+    for send, extra, said in (
+        (progress(waiting), {}, SENDING),
+        (progress(waiting), {"preparation": "preparing"}, PREPARING_WORDS),
+        (progress(waiting), {"preparation": "failed"}, "Preparing mail failed."),
+        (progress(waiting, paused=True), {}, "Paused."),
+        (progress(counts(remaining=9, held=True)), {}, "Held."),
+        (progress(counts(remaining=4, stopped=9, stopped_at=NOW)), {}, "Stopped"),
+        (None, {"upcoming": True}, "Waiting for the next emails"),
+        (None, {"preparation": "preparing"}, PREPARING_WORDS),
+        (None, {"preparation": "failed"}, "Preparing mail failed."),
+        (None, {}, ""),
+    ):
+        html = panel(send, **extra)
+        [before, rest] = html.split('<div class="send-state">')
+        slot, after = rest.split("<progress" if send else "</div>\n", 1)
+        assert said in slot
+        assert "live-running" not in before + after
+        assert 'class="notice' not in before + after
+        assert send or not words(slot) or said
+
+
+def test_the_reason_at_stop_does_not_promise_progress_after_a_failure():
+    """Nothing is progressing once the preparation failed (#3724)."""
+    send = progress(counts(remaining=9))
+    for state, shown in (("preparing", True), ("failed", False)):
+        html = offer_region(send, stop_waits=True, preparation=state)
+        reason = words(html.split('id="send-stop-reason">')[1].split("</p>")[0])
+        assert ("shows progress" in reason) is shown
+        assert "Stop this send is available then." in reason
+        assert reason.endswith("To hold mail after that, use Pause and resume mail.")
+
+
+def test_screen_readers_hear_the_preparation_start_and_fail():
+    """The announcer follows what the panel says, send or no send (#3724)."""
+    running = progress(counts(remaining=9))
+    paused = progress(counts(remaining=9), paused=True)
+    for send in (None, running, progress(counts(sent=5))):
+        said = _announcement(send, "preparing")
+        assert said == "Preparing mail after going live."
+        assert _announcement(send, "failed") == "Preparing mail failed."
+    assert _announcement(paused, "preparing") == "Family email send paused."
+    assert _announcement(paused, "failed") == "Preparing mail failed."
+
+
+def test_testing_has_no_mail_preparation():
+    """Testing reads nothing (a query here would fail: no database)."""
+    assert mail_preparation(uuid4(), "testing") is None
+
+
+@pytest.mark.parametrize("active", [True, False])
+@pytest.mark.parametrize("state", [None, "preparing", "failed"])
+def test_the_mail_queue_reads_the_preparation_once(monkeypatch, state, active):
+    """One read decides the panel's line, whether a send is about to start
+    and Stop this send, which waits after a failure too (#3724)."""
+    campaign = SimpleNamespace(pk=uuid4(), production_cycle=1, delivery_paused=False)
+    configuration = SimpleNamespace(mode="production", current_campaign=campaign)
+    send = counts(remaining=3) if active else counts(sent=3)
+    asked = []
+
+    def read(*args):
+        """The preparation's state, noting each read."""
+        asked.append(args)
+        return state
+
+    monkeypatch.setattr(send_reads, "read_transaction", nullcontext)
+    monkeypatch.setattr(send_reads, "_configuration", lambda: configuration)
+    monkeypatch.setattr(send_reads, "database_now", lambda: NOW)
+    monkeypatch.setattr(send_reads, "campaign_now", lambda: NOW)
+    monkeypatch.setattr(send_reads, "read_send", lambda *args: send)
+    monkeypatch.setattr(send_reads, "read_offer", lambda *args: None)
+    monkeypatch.setattr(send_reads, "read_queue", queue)
+    monkeypatch.setattr(send_reads, "upcoming", lambda *args: False)
+    monkeypatch.setattr(send_reads, "mail_preparation", read)
+    data = send_reads.read_mail_queue()
+    assert asked == [(campaign.pk, "production")]
+    assert data["preparation"] == state
+    assert data["stop_waits"] is (active and state is not None)
+    assert data["upcoming"] is (not active and state == "preparing")

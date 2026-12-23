@@ -538,6 +538,7 @@ MAIL_SUMMARIES = (
     "daily_limit",
     "gmail_held",
     "links_missing",
+    "preparation_failed",
     "planning_held",
     "retry",
     "sending",
@@ -1006,7 +1007,9 @@ class SystemHealth:
     and Family tests may use (ADM-13 PR 2c); ``daily_resume_at`` is when that
     count falls below ``daily_limit`` again, or None while it is below
     (#530). ``links_missing`` is whether the Testing draft has its Families
-    but not their links, which its Testing email carries (#205).
+    but not their links, which its Testing email carries (#205), and
+    ``preparation_failed`` whether preparing go-live's mail has failed, which
+    holds all scheduled mail until it is retried (#3724).
     """
 
     checked_at: datetime
@@ -1040,6 +1043,7 @@ class SystemHealth:
     # Last, with a default, so a model built before it existed still builds.
     drop_acceptance: object = None
     links_missing: bool = False
+    preparation_failed: bool = False
 
     @property
     def running(self):
@@ -1070,6 +1074,7 @@ class SystemHealth:
         """Whether anything is holding Family email back right now."""
         return bool(
             self.delivery_paused
+            or self.preparation_failed
             or self.planning_held
             or self.links_missing
             or self.retry_waiting
@@ -1162,6 +1167,8 @@ class SystemHealth:
             return MailSummary("gmail_held", min(times, default=None))
         if self.links_missing:
             return MailSummary("links_missing")
+        if self.preparation_failed:
+            return MailSummary("preparation_failed")
         if self.planning_held:
             return MailSummary("planning_held")
         if self.retry_waiting:
@@ -1943,6 +1950,24 @@ def _facts():
         return health_facts(cursor.fetchone())
 
 
+def _send_facts(progress):
+    """What ``send_reads.read_progress``'s answer (or None) says of sending.
+
+    A send held by a failed go-live preparation isn't in progress: nothing
+    goes out until somebody retries it (#3724).
+    """
+    from .jobs.send_progress import PREPARATION_FAILED
+
+    send = progress["send"] if progress else None
+    failed = bool(progress and progress["preparation"] == PREPARATION_FAILED)
+    active = bool(send and send.active)
+    return {
+        "send_active": active and not failed,
+        "planning_held": active and send.counts.held,
+        "preparation_failed": failed,
+    }
+
+
 def _retries(mode):
     """How many Family emails wait to retry, by mode, and when the next is due.
 
@@ -2450,7 +2475,6 @@ def read_health(store):
         daily_sent = daily_sends()
         daily_resume_at = daily_resume()
         progress = read_progress()
-        send = None if progress is None else progress["send"]
         # The campaign's pause, in either mode: Testing email can be paused
         # too (#531).
         paused = bool(campaign and campaign.delivery_paused)
@@ -2485,8 +2509,7 @@ def read_health(store):
         schema_current=facts.schema_current,
         delivery_paused=paused,
         paused_at=campaign.paused_at if paused else None,
-        send_active=bool(send and send.active),
-        planning_held=bool(send and send.active and send.counts.held),
+        **_send_facts(progress),
         retry_waiting=retry_waiting,
         retry_waiting_other=retry_waiting_other,
         next_retry_at=next_retry_at,

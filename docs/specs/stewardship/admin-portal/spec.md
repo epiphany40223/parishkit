@@ -9021,7 +9021,17 @@ still count, but the panel says **Held** instead of showing the send as
 sending. Planning is held during a restore review or a campaign change in
 progress, and while the campaign has not started or is not in a sending
 state. A Family whose planning keeps failing stays owed; Background work
-shows the failure.
+shows the failure. While go-live's
+[catch-up](../background-processing/spec.md#activation-catch-up) is
+unfinished, the panel says that mail is being prepared and none of it goes
+out yet, where it would say that it is sending or waiting for the next
+emails; once the catch-up's task has failed for good, it says so instead, in
+place of any other state line, with a link to Production activation and its
+Retry
+([#3724](https://github.com/epiphany40223/parishkit/issues/3724)). Every
+state line has room reserved for the tallest one, so a change of state moves
+nothing ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); with
+no send in progress that room is last in the panel.
 
 A labelled progress bar shows the finished share (sent, failed and
 uncertain), which reaches 100% only when nothing remains. The current rate
@@ -9044,13 +9054,12 @@ failed one) moves it; this is accepted for v1.
 re-read with it (see [Mail queue](#mail-queue)), so a page left open with
 no send in progress switches to the next send by itself, in Testing as in
 Production. In Production the panel also says it is waiting for the next
-emails while the campaign's activation catch-up is unfinished, or while an
-invitation or reminder is due within an hour either side of now and nothing
-is scheduled for it yet. That wording hedges: a reminder no Family still
-needs schedules nothing, and an activation catch-up that keeps failing never
-schedules the invitations, so while waiting the panel points to Background
-work. Screen readers hear one short polite announcement when the send
-passes each quarter, pauses, is held or is no longer in progress.
+emails while an invitation or reminder is due within an hour either side of
+now and nothing is scheduled for it yet. That wording hedges: a reminder no
+Family still needs schedules nothing, so while waiting the panel points to
+Background work. Screen readers hear one short polite announcement when the
+send passes each quarter, pauses, is held or is no longer in progress, and
+when go-live's mail starts being prepared or preparing it fails.
 
 **Cost.** Every read uses only rows and columns the web login already reads,
 runs in one read-only snapshot and takes no lock, in particular not the
@@ -9142,8 +9151,8 @@ the signed-out refusal. None of these stops anything. No page reload and no
 jump: both forms post in place, and focus moves to the outcome.
 
 **Nothing moves under the pointer.** A poll can change the panel's height
-(the "not prepared yet" part going, a Held line coming, the send
-finishing), which would move the button or the preview below it. So, by
+(the "not prepared yet" part going, a reminder's Held count coming, the
+send finishing), which would move the button or the preview below it. So, by
 the [no layout shift](../ui-conventions/spec.md#no-layout-shift) rule, the
 panel's polls wait while the pointer is over the button or the preview,
 and while a preview is open, and the copy of the button the polls keep
@@ -14049,7 +14058,11 @@ reason ends (if known), and a link to act on it:
   Planning is
   held meanwhile for the same reason, so **Planning is held** is not also
   listed.
-- **Planning is held:** the same reasons, in the same words, for which
+- **Preparing mail failed:** go-live's mail preparation failed, so
+  scheduled mail waits for its Retry, linking Production activation
+  ([#3724](https://github.com/epiphany40223/parishkit/issues/3724)). The
+  panel and the summary then don't say that a send is in progress.
+- **Planning is held:** the same reasons for which
   the [Family send progress](#family-send-progress) panel shows **Held**.
 - **Waiting to retry:** how many Family invitations and reminders of the
   operating mode wait to retry after a temporary refusal, and when the next
@@ -14084,10 +14097,11 @@ Administrator's pause holds everything else back
 3. "Held at Gmail's limit until 4:00 PM", likewise, with the earliest
    time when both mail senders are held until different times;
 4. "Family links are not made yet";
-5. "Planning is held";
-6. "3 emails waiting to retry";
-7. "Sending", during a Family email send;
-8. "Nothing due".
+5. "Preparing mail failed";
+6. "Planning is held";
+7. "3 emails waiting to retry";
+8. "Sending", during a Family email send;
+9. "Nothing due".
 
 Each time is a browser-local clock time, with "tomorrow" or the full date
 when it falls on another day. A limit held only by a sender that is not

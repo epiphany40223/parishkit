@@ -37,9 +37,10 @@ again. Watching the page doesn't extend your sign-in.
 
 **Why sends are waiting** lists every reason Family email waits now.
 Deliberate waits keep the tile Working: an Administrator's pause, this
-server's daily limit, Gmail's sending limit, preparation held while a campaign
-change is applied, retries after a temporary refusal, and, in Testing, Family
-links that a full ParishSoft refresh has not made yet.
+server's daily limit, Gmail's sending limit, preparation that failed at
+go-live or is held while a campaign change is applied, retries after a
+temporary refusal, and, in Testing, Family links that a full ParishSoft
+refresh has not made yet.
 
 The tile's summary names the first wait that holds. When Gmail refuses mail at
 its own limit, sending waits until the time shown. After a mail outage,

@@ -1,0 +1,10 @@
+{% load i18n static %}{% comment %}
+  Go-live's unfinished mail preparation (#3724), in the Mail queue's Family
+  send panel (family-send-progress.html). ``preparation`` is
+  send_progress.mail_preparation's state. While it runs this is the running
+  line that Sending Family emails… uses; why the mail waits is said once,
+  beside Stop this send. A failure is a notice of its own. The panel draws
+  either in its .send-state slot, which is one height in every state, so
+  neither moves anything by coming or going (UI-R-011).
+{% endcomment %}{% if preparation == "failed" %}<div class="notice notice-danger" data-mail-preparation="failed"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body"><strong>{% translate "Preparing mail failed." %}</strong> {% url 'admin:production_progress' as progress_url %}{% blocktranslate trimmed %}Scheduled mail waits until you choose Retry on <a href="{{ progress_url }}">Production activation</a>.{% endblocktranslate %}</p></div>
+{% else %}{% translate "Preparing mail after going live; none of it goes out yet…" as running %}{% include 'stewardship/live-running.html' with message=running %}{% endif %}

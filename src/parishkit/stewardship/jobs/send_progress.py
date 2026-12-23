@@ -60,7 +60,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from django.db import connection
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Subquery
 
 from parishkit.stewardship.campaigns.family_send_stop import (
     IN_FORCE_SQL,
@@ -816,20 +816,56 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
         return _owed_count(cursor, values, kind, epoch, also)
 
 
-def upcoming(campaign, mode, cycle, now):
-    """Whether a Production Family send is about to start (or just started).
+# Go-live's mail preparation, while it is unfinished (``mail_preparation``).
+PREPARING = "preparing"
+PREPARATION_FAILED = "failed"
 
-    True while the campaign's activation catch-up (which schedules the
-    invitations after go-live) is unfinished, or while an invitation or
-    reminder is due within an hour either side of now and nothing due has
-    been scheduled for it yet. An open page then keeps checking, so it
-    switches to the send by itself. Testing sends are not followed this
-    way. A reminder prepared ahead (BG-12) has occurrences before its due
-    time; those do not count, so it shows as upcoming until it is due.
+
+def mail_preparation(campaign_id, mode):
+    """The state of go-live's unfinished mail preparation, or None (#3724).
+
+    Go-live after the campaign's start prepares all mail already due (the
+    activation catch-up), and every invitation, reminder and report email is
+    held until that is done. ``PREPARATION_FAILED`` once the newest run of its
+    task has failed, so nothing more happens until an Administrator retries
+    it; ``PREPARING`` otherwise, including between automatic retries and
+    after that Retry, which adds a newer run. None once it has completed, for
+    a campaign that never had one, and in Testing. One query in Production,
+    and none in Testing.
     """
     from parishkit.stewardship.campaigns.runtime_models import (
         ActivationCatchUpDemand,
     )
+
+    from .models import TaskRun
+
+    if mode != "production":
+        return None
+    newest = TaskRun.objects.filter(root_id=OuterRef("task_root_id")).order_by(
+        "-retry_sequence"
+    )
+    states = list(
+        ActivationCatchUpDemand.objects.filter(
+            campaign_id=campaign_id, completed_at__isnull=True
+        ).values_list(Subquery(newest.values("state")[:1]), flat=True)
+    )
+    if not states:
+        return None
+    return PREPARATION_FAILED if "failed" in states else PREPARING
+
+
+def upcoming(campaign, mode, cycle, now):
+    """Whether a Production Family send is about to start (or just started).
+
+    True while an invitation or reminder is due within an hour either side
+    of now and nothing due has been scheduled for it yet. An open page then
+    keeps checking, so it switches to the send by itself. Testing sends are
+    not followed this way. A reminder prepared ahead (BG-12) has occurrences
+    before its due time; those do not count, so it shows as upcoming until
+    it is due. While go-live's catch-up, which schedules the invitations, is
+    unfinished, ``mail_preparation`` decides instead
+    (``send_reads.read_progress``).
+    """
     from parishkit.stewardship.campaigns.schedule_models import (
         ScheduleDefinition,
         ScheduleOccurrence,
@@ -837,10 +873,6 @@ def upcoming(campaign, mode, cycle, now):
 
     if mode != "production" or campaign.state in {"closed", "archived"}:
         return False
-    if ActivationCatchUpDemand.objects.filter(
-        campaign_id=campaign.pk, completed_at__isnull=True
-    ).exists():
-        return True
     scheduled = ScheduleOccurrence.objects.filter(
         definition_id=OuterRef("pk"),
         mode=mode,

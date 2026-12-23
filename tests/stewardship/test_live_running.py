@@ -117,6 +117,25 @@ def test_the_mail_queue_runs_only_while_sending_is_under_way(
 
 
 @pytest.mark.parametrize(
+    ("columns", "preparation", "running"),
+    [
+        ({}, "preparing", True),
+        ({}, "failed", False),
+        # Mail that waits for no preparation, such as a receipt, still goes.
+        ({"queued": 1}, "failed", True),
+    ],
+)
+def test_a_failed_mail_preparation_waits_for_the_administrator(
+    columns, preparation, running
+):
+    """A send held by a failed go-live preparation isn't under way (#3724)."""
+    from parishkit.stewardship.jobs.mail_queue_views import _running
+
+    send = SimpleNamespace(active=True, paused=False)
+    assert _running(queue(**columns), send, False, preparation) is running
+
+
+@pytest.mark.parametrize(
     ("state", "running"),
     [
         ("queued", True),

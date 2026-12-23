@@ -362,7 +362,10 @@ waiting to retry, and the Mail queue while email is queued, sending or
 waiting to retry, or a send runs or is about to start, so `get --watch`
 follows them and ends once the task has finished or nothing is left to
 send, as `task show --watch` and `mail queue --watch` did
-([#2830](https://github.com/epiphany40223/parishkit/issues/2830)).
+([#2830](https://github.com/epiphany40223/parishkit/issues/2830)). The watch
+also ends when preparing go-live's mail has failed and no other email waits,
+since nothing more happens until somebody chooses Retry on Production
+activation.
 
 ### Going live
 
