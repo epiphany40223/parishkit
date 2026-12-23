@@ -35,8 +35,14 @@ First check with the Family that the mailbox works again. Choose the address
 to open its page. Say how you checked and tick the confirmation: until you
 do both, **Clear verified refusal** is unavailable.
 
-Clearing sends no email and removes only this refusal. The same address can
-have other refusals that still stop email to it, so check the list afterward.
+Clearing itself sends no email and removes only this refusal. The same address
+can have other refusals that still stop email to it, so check the list
+afterward.
+
+An email can follow by itself, though. If a Family's invitation failed
+because the mail service refused every address, clearing one lets a new
+invitation go out while the campaign is open, unless the Family has answered.
+It has the same code and link. A bounced invitation isn't sent again.
 
 ## Related {#related}
 
