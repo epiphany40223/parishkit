@@ -124,6 +124,10 @@ def test_report_happens_in_place_without_moving_the_button(page, component_origi
     assert report.get_by_role("link", name="head@example.org").count() == 1
     # Browser-local time: noon UTC in the fixture browser's Los Angeles.
     expect(report.locator("time")).to_contain_text("5:00 AM")
+    # The top was not redrawn, so the panel says that it is out of date (#3743).
+    expect(panel.locator("#bounce-after")).to_contain_text(
+        "the top of this page is out of date until you open the page again."
+    )
 
 
 def test_unavailable_report_names_its_reason(page, component_origin):

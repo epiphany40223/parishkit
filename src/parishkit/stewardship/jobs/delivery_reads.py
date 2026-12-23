@@ -559,7 +559,9 @@ def email_recipients(message_id, actor_id, state):
     ``reached`` is ``(delivered, total)`` when an accepted attempt reached
     only some of its addresses, ``refused_for_now`` says whether any
     address was refused for now and not tried again, and ``retrying``
-    whether any is still being tried again (#806 slice 2).
+    whether any is still being tried again (#806 slice 2). ``outcomes`` maps
+    each routed address to what was recorded for it, an ``OUTCOME_LABELS``
+    key, for ``delivery_reach`` (#3743); it is empty where there is none.
 
     Returns None when either definer read refuses (see ``_definer_rows``).
     """
@@ -605,6 +607,7 @@ def email_recipients(message_id, actor_id, state):
     )
     recipients["refused_for_now"] = "refused_for_now" in found
     recipients["retrying"] = "retrying" in found
+    recipients["outcomes"] = labels
     return recipients
 
 
@@ -708,6 +711,33 @@ def current_recipients(family_id):
         return [address for (address,) in cursor.fetchall()]
 
 
+def reported_bounces(message_id):
+    """The bounce reports recorded for one email, oldest first (#806 slice 4).
+
+    Each has its ``id``, ``address`` and ``created_at``, ``cleared`` when it no
+    longer sets the address aside, and ``verified`` when an Administrator
+    cleared it, rather than ParishSoft's address changing.
+    """
+    from django.db.models import Exists, OuterRef
+
+    from .outbox_models import OutboxEvent
+    from .recipient_models import RecipientRefusal, RecipientRefusalResolution
+
+    resolved = RecipientRefusalResolution.objects.filter(refusal_id=OuterRef("pk"))
+    return list(
+        RecipientRefusal.objects.filter(
+            kind="reported_bounce",
+            event_id__in=OutboxEvent.objects.filter(message_id=message_id).values("id"),
+        )
+        .annotate(
+            cleared=Exists(resolved),
+            verified=Exists(resolved.filter(reason="verified_admin")),
+        )
+        .order_by("created_at", "id")
+        .values("id", "address", "created_at", "cleared", "verified")
+    )
+
+
 def bounce_panel(delivery, recipients, *, can_change):
     """What the Mail message page's "Report a bounced address" panel shows.
 
@@ -718,8 +748,8 @@ def bounce_panel(delivery, recipients, *, can_change):
     email's newest delivered attempt, which a report would name),
     ``unavailable``, the reason the report cannot be made now (a
     ``BOUNCE_UNAVAILABLE`` text) or None, and ``reported``, the bounce
-    reports already recorded for this email, oldest first, each with
-    ``cleared`` when it has been cleared. ``last`` is the Family's only
+    reports already recorded for this email (``reported_bounces``).
+    ``last`` is the Family's only
     address left, when it is one of the offered ones: its current recipients
     (the ParishSoft addresses with no unresolved refusal, as the next email
     would read them) are that one address, so reporting it would leave the
@@ -728,26 +758,12 @@ def bounce_panel(delivery, recipients, *, can_change):
     leaves no address to offer); ``can_change`` says the campaign accepts
     Admin changes (the page offers its evidence note).
     """
-    from django.db.models import Exists, OuterRef
-
     from .outbox_models import OutboxEvent
-    from .recipient_models import RecipientRefusal, RecipientRefusalResolution
+    from .recipient_models import RecipientRefusal
 
     if delivery["mode"] != "production" or delivery["family__family_duid"] is None:
         return None
     events = OutboxEvent.objects.filter(message_id=delivery["id"])
-    reported = list(
-        RecipientRefusal.objects.filter(
-            kind="reported_bounce", event_id__in=events.values("id")
-        )
-        .annotate(
-            cleared=Exists(
-                RecipientRefusalResolution.objects.filter(refusal_id=OuterRef("pk"))
-            )
-        )
-        .order_by("created_at", "id")
-        .values("id", "address", "created_at", "cleared")
-    )
     delivered = (
         events.filter(state="delivered")
         .order_by("-version")
@@ -778,7 +794,7 @@ def bounce_panel(delivery, recipients, *, can_change):
     return dict(
         addresses=addresses,
         unavailable=BOUNCE_UNAVAILABLE[reason] if reason else None,
-        reported=reported,
+        reported=reported_bounces(delivery["id"]),
         last=last,
         command_id=uuid4(),
     )

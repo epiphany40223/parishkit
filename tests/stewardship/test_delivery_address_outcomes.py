@@ -45,6 +45,10 @@ def test_production_outcomes_follow_the_to_addresses(monkeypatch):
         (ADDRESSES[0], "delivered"),
         (ADDRESSES[1], "refused for now"),
     ]
+    assert result["outcomes"] == {
+        ADDRESSES[0]: "delivered",
+        ADDRESSES[1]: "refused_for_now",
+    }
     assert result["reached"] == (1, 2) and result["refused_for_now"]
 
 

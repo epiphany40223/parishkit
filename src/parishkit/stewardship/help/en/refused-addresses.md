@@ -26,7 +26,8 @@ last.
 
 - **Exact Family DUID** shows one Family's addresses.
 - **Open email** shows the email that recorded the refusal. It can still show
-  Delivered, because another address of the Family accepted it.
+  Delivered: another address of the Family accepted it, or every address
+  accepted it and then bounced. Its page says when nobody in the Family has it.
 
 ## Clear a refusal {#clear}
 

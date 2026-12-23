@@ -69,6 +69,7 @@ from .delivery_metadata import (
     STATES,
     recipient_scope,
 )
+from .delivery_reach import refusal_unreached, unreached
 from .delivery_reads import (
     LISTING_FILTERS,
     REFUSAL_SORTING,
@@ -885,7 +886,10 @@ def delivery_detail(request, message_id):
         its question offers (#1563); ``note_command`` is the closed "Add a
         note" form's command id while the note is offered but no question
         offers it. ``bounce`` is the "Report a bounced address" panel (#806
-        slice 4), or None where it does not apply.
+        slice 4), or None where it does not apply. ``unreached`` is what the
+        outcome panel says when no address is known to have the email
+        (``delivery_reach``, #3743). The panel then still says so once every
+        refusal is cleared, since that does not bring the email.
         """
         data = read_detail(message_id, request.GET, actor=actor.identity)
         window = data["window"]
@@ -895,12 +899,19 @@ def delivery_detail(request, message_id):
         recipients = with_user_links(
             email_recipients(message_id, actor.identity, delivery["state"])
         )
+        bounce = bounce_panel(
+            delivery, recipients, can_change="note" in data["actions"]
+        )
+        nobody = bounce and unreached(
+            delivery, recipients, bounce["reported"], actor.identity
+        )
+        if nobody:
+            data |= {"outcome": "needs_resolution"}
         return dict(
             delivery=delivery,
             recipients=recipients,
-            bounce=bounce_panel(
-                delivery, recipients, can_change="note" in data["actions"]
-            ),
+            bounce=bounce,
+            unreached=nobody,
             refused=data["refused"],
             events=data["events"],
             task=data["task"],
@@ -949,7 +960,9 @@ def refusal_detail(request, refusal_id):
 
     def load(actor):
         """Capture retained evidence and the generation the Admin must verify,
-        with the Family's name from the latest ParishSoft data (#935)."""
+        with the Family's name from the latest ParishSoft data (#935).
+        ``unreached`` says that no address of the Family has the email that
+        recorded the refusal (``delivery_reach``, #3743), or is None."""
         data = read_refusal(refusal_id, request.GET)
         duid = data["refusal"].family_duid
         named = link_families(
@@ -962,6 +975,7 @@ def refusal_detail(request, refusal_id):
         return data | {
             "family_name": named[0]["family_name"],
             "family_id": named[0]["family_id"],
+            "unreached": refusal_unreached(data["message_id"], actor.identity),
         }, 1
 
     return _page(request, "stewardship/delivery-refusal.html", load, subject=refusal_id)

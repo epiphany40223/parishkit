@@ -59,11 +59,12 @@ Not sent), and Still sending those still on their way.
 - Not sent (cancelled): cancelled before it was sent.
 
 A mark such as "1 address refused" means the mail service refused one of the
-Family's addresses for good. The email can still show Delivered, because
-another address took it. The mark opens the Family's
-[refused addresses](page:delivery_refusals). The Review refused addresses
-link under the heading counts the ones not yet resolved.
-[How campaign mail works](help:how-campaign-mail-works#results) says more.
+Family's addresses for good, or that one was reported bounced. The email can
+still show Delivered: usually another address took it.
+
+The mark opens the Family's [refused addresses](page:delivery_refusals). The
+Review refused addresses link under the heading counts the ones not yet
+resolved. [How campaign mail works](help:how-campaign-mail-works#results) says more.
 
 ## Notes above the list {#waiting}
 
@@ -115,6 +116,14 @@ listed on [Refused addresses](page:delivery_refusals).
 Reporting sends nothing and doesn't change the Family's code or link. The
 report shows in that panel at once, and in the page's Refused addresses line
 the next time you open the page.
+
+If every address bounced, nobody in the Family has the email, and it isn't
+sent again, even once an address is corrected or cleared. When you next open
+the page, its top says so, what comes next, and whether to give the Family
+its code, for example by phone.
+
+Report a bounce once, on any email to that address. The Family's other emails
+to it may not have arrived either, and their pages say so.
 
 ## Related {#related}
 
