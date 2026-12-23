@@ -26,11 +26,10 @@ from parishkit.stewardship.responses.comparison import (
     value_key,
 )
 
+from .census_decisions import decide, fresh, mark_automatic
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
-from .test_census_pipeline_review_postgresql import decide
-from .test_census_review_postgresql import fresh
 from .test_census_taken_back_postgresql import CASES, Case, begin
 from .test_refresh_checks_postgresql import (
     checks,
@@ -159,6 +158,26 @@ def test_a_gender_an_earlier_release_called_wrong_is_marked_again(
     case.refresh("F")
     assert checks(proposal=change) == ["entered_incorrectly"]
     assert case.row(change)["stage"] == Stage.ENTERED_BY_HAND
+
+
+@pytest.mark.parametrize(
+    ("field", "new"), [("nickname", "Bobby"), ("email", "new@example.org")]
+)
+def test_an_automatic_change_entered_by_hand_is_checked(response_service, field, new):
+    """The refresh's guard reads an Automatic change that Staff marked (#3713) as
+    any other: not seen while the old value stands, wrong, then confirmed."""
+    _, old, third = SOURCES[field]
+    case = MemberCase(response_service, field, old, new, third)
+    begin(response_service, case)
+    change = case.answer(new)
+    decide(case.harness, case.staff, [change], "accept")
+    change = mark_automatic(case.staff, fresh(change))
+    assert change.handling == "api"
+    case.refresh(case.old)
+    assert checks(proposal=change) == []
+    case.refresh(case.third)
+    case.refresh(new)
+    assert checks(proposal=change) == ["entered_incorrectly", "confirmed"]
 
 
 def test_a_testing_answer_is_confirmed(response_service):

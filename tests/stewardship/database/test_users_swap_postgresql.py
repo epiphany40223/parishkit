@@ -788,9 +788,11 @@ ACTIVE_ROLE_READS = (
 LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0260 (#3553) creates nothing: it replaces the incident kinds check, the safe
 # context and the alert content, which 0248's, 0251's and 0255's reruns bring
-# back older, so it runs again whole, last of all.
+# back older, so it runs again whole, after 0259.
 # 0261 (#3590) creates the update notice table (in CLOSURE_TABLES) and its
 # guard (``CLOSURE_CREATED``), and replaces nothing.
+# 0262 (#3713) creates nothing: it replaces the census resolution guard, which
+# 0235's rerun brings back older, so it runs again whole, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3271,9 +3273,10 @@ def swap_pending():
             # (#3472), which replaces 0240's submission guard, 0257 (#3490),
             # which replaces 0251's packet and 0253's reports, 0258 (#3495),
             # which replaces 0238's rule of when a decision holds, 0259
-            # (#3497), which replaces 0238's Limitations list and guard, and
-            # 0260 (#3553) last, which replaces 0248's incident kinds, 0251's
-            # safe context and 0255's alert content.
+            # (#3497), which replaces 0238's Limitations list and guard, 0260
+            # (#3553), which replaces 0248's incident kinds, 0251's safe
+            # context and 0255's alert content, and 0262 (#3713) last, which
+            # replaces 0235's census resolution guard.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3309,6 +3312,7 @@ def swap_pending():
                 ("stewardship_responses", "0048_keep_limitation_decision"),
                 ("stewardship_responses", "0049_limitation_answers_kept"),
                 ("stewardship_jobs", "0052_update_alerts"),
+                ("stewardship_responses", "0050_automatic_by_hand"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

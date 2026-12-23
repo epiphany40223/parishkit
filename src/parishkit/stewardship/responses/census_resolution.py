@@ -8,7 +8,9 @@ proposal's resulting state, written under the shared work order. SQL independent
 checks the actor, the campaign, the version, the starting state and the
 pairing with the proposal and the audit event
 (``schema/migrations/0060_census_resolution.sql``), so a forged or stale
-request is refused even if this code were bypassed.
+request is refused even if this code were bypassed. One rule is held here only:
+whether an accepted, pending Automatic change may be marked, because SQL cannot
+see whether the ParishSoft update is on (#3713, frozen 0262).
 
 Since the review pipeline (#1683) the Census changes worklist records
 **Entered by hand** here (``census_review.decide_census_changes``), only on

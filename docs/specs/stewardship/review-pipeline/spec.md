@@ -2113,7 +2113,11 @@ in one step.
 hand is offered and admitted only on an accepted By hand change (To enter by
 hand, and Entered incorrectly for Entered by hand again), never on a To
 review or Conflict one, and forward migration 0159 (provisional number)
-narrows the census resolution guard to match. Staff working through a list
+narrows the census resolution guard to match. Since forward migration 0262
+([#3713](https://github.com/epiphany40223/parishkit/issues/3713)) that guard
+also admits the mark on an accepted, pending Automatic change, so for such a
+change only the service decides whether to admit it.
+Staff working through a list
 Accept (in bulk if they like), then mark Entered by hand (in bulk too).
 Changes already marked in one step keep their history and are shown
 Accepted.

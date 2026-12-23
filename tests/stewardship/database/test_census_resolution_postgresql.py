@@ -33,8 +33,11 @@ from parishkit.stewardship.responses.models import ProposalResolution, ProposedC
 
 from ..policy_factory import address as rule
 from .campaign_builders import change
+from .census_decisions import decide, fresh, mark_automatic
+from .earlier_guards import definition_before
 from .response_builders import activate_response_service, start, submit_live
 from .task_logins import task_login
+from .test_hide_gone_members_postgresql import definition
 from .test_policy_postgresql import user
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -190,12 +193,15 @@ def forge(harness, proposal, actor, action, *, version=None):
         )
 
 
-@pytest.mark.parametrize("case", ["automatic", "stale", "staff_reopen", "unknown"])
+# The guard's own refusal, not its result and audit check's.
+REFUSED = "lacks current authority, version or state"
+
+
+@pytest.mark.parametrize("case", ["stale", "staff_reopen", "unknown"])
 def test_sql_refuses_a_forged_resolution(response_service, case):
     """The resolution guard holds even when the service is bypassed."""
-    harness, admin, staff, home, name = prepared(response_service)
+    harness, _, staff, home, _ = prepared(response_service)
     target, actor, action, version = {
-        "automatic": (name, admin, "entered", None),
         "stale": (home, staff, "entered", home.version + 1),
         "staff_reopen": (home, staff, "reopened", None),
         "unknown": (home, uuid4(), "ignored", None),
@@ -203,8 +209,69 @@ def test_sql_refuses_a_forged_resolution(response_service, case):
     if case == "staff_reopen":
         resolve(harness, staff, home, "ignored")
         target = ProposedChange.objects.get(pk=home.pk)
-    with pytest.raises((IntegrityError, DatabaseError)):
+    with pytest.raises(DatabaseError, match=REFUSED):
         forge(harness, target, actor, action, version=version)
+
+
+@pytest.mark.parametrize(
+    ("decision", "execution", "action"),
+    [
+        ("unreviewed", "pending", "entered"),
+        ("ignored", "pending", "entered"),
+        ("approved", "conflict", "entered"),
+        ("approved", "failed", "entered"),
+        ("approved", "queued", "entered"),
+        ("approved", "published", "entered"),
+        ("approved", "resolved_external", "entered"),
+        ("unreviewed", "pending", "ignored"),
+        ("approved", "pending", "ignored"),
+        ("approved", "conflict", "ignored"),
+    ],
+)
+def test_sql_refuses_an_automatic_change_not_accepted_and_pending(
+    response_service, decision, execution, action
+):
+    """The guard takes Entered by hand on an Automatic change only once it is
+    accepted, out of conflict, in no update run and not already written or marked,
+    and never an Ignore, whose record is a review (#3713)."""
+    from .test_publication_plans_postgresql import owner
+
+    harness, admin, _, _, name = prepared(response_service)
+    assert name.handling == "api"
+    owner(
+        "UPDATE stewardship_proposed_change SET decision=%s, execution=%s WHERE id=%s",
+        [decision, execution, name.pk],
+    )
+    with pytest.raises(DatabaseError, match=REFUSED):
+        forge(harness, name, admin, action)
+    assert not ProposalResolution.objects.exists()
+
+
+def test_sql_takes_an_accepted_automatic_change_entered_by_hand(response_service):
+    """Accepted and pending, an Automatic change takes the mark with its result
+    and audit, from Staff too, and Back to review undoes it (#3713). Without
+    them it cannot commit, and the service still refuses the mark."""
+    harness, _, staff, _, name = prepared(response_service)
+    decide(harness, staff, [name], "accept")
+    name = fresh(name)
+    assert (name.handling, name.decision, name.execution) == (
+        "api",
+        "approved",
+        "pending",
+    )
+    with pytest.raises(ValueError):
+        resolve(harness, staff, name, "entered")
+    with pytest.raises(DatabaseError, match="result and audit"):
+        forge(harness, name, staff, "entered")
+    marked = mark_automatic(staff, name)
+    assert (marked.decision, marked.execution, marked.version) == (
+        "approved",
+        "resolved_external",
+        name.version + 1,
+    )
+    decide(harness, staff, [marked], "back_to_review", note="Not typed yet")
+    undone = fresh(marked)
+    assert (undone.decision, undone.execution) == ("approved", "pending")
 
 
 def test_sql_refuses_a_resolution_without_its_result_or_audit(response_service):
@@ -490,3 +557,100 @@ def test_reopen_takes_an_optional_note(response_service):
     resolve(harness, admin, home, "reopened", note="   ")
     home.refresh_from_db()
     assert (home.decision, home.execution) == ("unreviewed", "pending")
+
+
+# --- An Automatic change Entered by hand (#3713, frozen 0262) --------------------
+
+RULE = "stewardship_proposal_resolution_guard_v1"
+MIGRATION = FROZEN.with_name("0262_automatic_by_hand.sql").read_text(encoding="utf-8")
+CHECK = MIGRATION[MIGRATION.index("DO $check$") :]
+ACL = re.search(r"^SELECT set_config\(.*?\), true\);", MIGRATION, re.M | re.S)[0]
+EARLIER = definition_before("0262", RULE)
+CONDITION = """\
+       -- An open Automatic change takes no Ignore here (its Ignore is a
+       -- review). It takes Entered by hand since #3713, under the rule after
+       -- this one: whether a person or the ParishSoft update carries it
+       -- depends on whether that update is on, which only the service can
+       -- know.
+       OR (open_state AND NEW.action='ignored'
+"""
+
+
+def installed(cursor):
+    """The guard as installed: its whole text, owner and grants."""
+    cursor.execute(
+        "SELECT pg_get_functiondef(oid), proowner::regrole::text, proacl::text "
+        "FROM pg_proc WHERE proname=%s",
+        [RULE],
+    )
+    return cursor.fetchall()
+
+
+def test_only_one_condition_of_0262_is_new():
+    """The frozen body is the newest earlier one with that condition changed."""
+    new = definition(MIGRATION, RULE)
+    assert new.count(CONDITION) == 1
+    earlier = "       OR (open_state AND NEW.action IN ('entered','ignored')\n"
+    assert new.replace(CONDITION, earlier).strip() == EARLIER.strip()
+
+
+def test_0262_upgrades_to_what_a_fresh_install_has():
+    """On the earlier body, the whole file installs exactly what migrating an empty
+    database installed."""
+    with transaction.atomic(), connection.cursor() as cursor:
+        new = installed(cursor)
+        cursor.execute(EARLIER)
+        assert len(new) == 1 and installed(cursor) != new
+        cursor.execute(MIGRATION)
+        assert installed(cursor) == new
+        transaction.set_rollback(True)
+
+
+def test_a_change_accepted_before_0262_takes_the_mark_after_it(response_service):
+    """The upgrade needs no stored change rewritten: one accepted under the earlier
+    guard, which refused its mark, takes it once the file has run."""
+    harness, _, staff, _, name = prepared(response_service)
+    with connection.cursor() as cursor:
+        cursor.execute(EARLIER)
+    try:
+        decide(harness, staff, [name], "accept")
+        name = fresh(name)
+        with pytest.raises(DatabaseError, match=REFUSED):
+            mark_automatic(staff, name)
+    finally:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(MIGRATION)
+    assert fresh(name).version == name.version
+    assert mark_automatic(staff, name).execution == "resolved_external"
+
+
+SIGNATURE = f"public.{RULE}()"
+BODY = "the census resolution guard is not installed as declared"
+KEPT = "the replaced function lost or changed"
+CHANGES = {
+    "earlier": (EARLIER, BODY),
+    "definer": (f"ALTER FUNCTION {SIGNATURE} SECURITY DEFINER", BODY),
+    "search path": (f"ALTER FUNCTION {SIGNATURE} SET search_path TO public", BODY),
+    "gone": (f"ALTER FUNCTION {SIGNATURE} RENAME TO stewardship_other", BODY),
+    "setting": (f"ALTER FUNCTION {SIGNATURE} SET jit TO off", KEPT),
+    "grant": (f"GRANT EXECUTE ON FUNCTION {SIGNATURE} TO other_3713", KEPT),
+    "revoke": (f"REVOKE EXECUTE ON FUNCTION {SIGNATURE} FROM PUBLIC", KEPT),
+    "owner": (f"ALTER FUNCTION {SIGNATURE} OWNER TO other_3713", KEPT),
+}
+
+
+@pytest.mark.parametrize("altered", CHANGES)
+def test_the_closing_check_of_0262_refuses(altered):
+    """The check passes as installed, and refuses each other state."""
+    statement, message = CHANGES[altered]
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("CREATE ROLE other_3713")
+        cursor.execute(ACL)
+        cursor.execute(CHECK)
+        cursor.execute(statement)
+        with (
+            pytest.raises(DatabaseError, match=f"Migration 0262: {message}"),
+            transaction.atomic(),
+        ):
+            cursor.execute(CHECK)
+        transaction.set_rollback(True)
