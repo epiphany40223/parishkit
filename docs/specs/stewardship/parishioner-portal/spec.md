@@ -1106,7 +1106,7 @@ the same component as the census card
 "Ministry participation", it lists "Ministries": the Member's
 current Ministries in this campaign, or "Not in any ministry yet" (so also
 for a Member whose only Ministries are closed, which the form never learns
-of). Then it lists, each marked Updated, "Stopping:" and "Joining:" with the
+of). Then it lists, each marked Updated, "Stopping" and "Joining" with the
 Ministries being stopped and joined. The
 ["cannot participate" box](#cannot-participate-in-ministries) sits between
 the heading and these facts, and while it is checked the rest of the card is
@@ -1311,10 +1311,14 @@ divides evenly ($6,000 monthly) it is stated plainly ("$500 per month");
 otherwise it is "Approximately" a two-decimal amount, the annual total remains
 authoritative, and the page notes the final payment may differ slightly.
 
-Review shows the financial answer as "Your *year* pledge: *amount*", followed in
-parentheses by the payment amount under the same exact-or-approximate rule, and,
-for a positive pledge, "This pledge starts on **start date**" ("began on" once
-the period has started) with the date in bold. The *year* names the
+Review shows the financial answer in its "Your answer" box, a row for each
+fact: "Your *year* pledge" with the amount, followed in parentheses by the
+payment amount under the same exact-or-approximate rule; for a positive pledge,
+"Starts" ("Began" once the period has started) with the period's start date;
+and "How you will give" with each chosen share method and its note ("No share
+methods selected" when the campaign offers none). A Family that cannot
+contribute sees only "Cannot contribute financially at this time" in the pledge
+row. The *year* names the
 commitment period ("2027", or "2027–2028" for a period that spans two
 years), never the campaign's Stewardship year label, so it always agrees with
 the start date; the giving history's "towards your *year* pledge" names the
@@ -1532,7 +1536,17 @@ A definite refusal, such as a temporary server outage, says the answers were
 not submitted and remain in the tab; only a lost reply is reported as
 uncertain.
 If eligibility/campaign closes before submit, no answers save and an
-appropriate status page appears.
+appropriate status page appears. Today that page is the ended screen with its
+"the server ended it first" reason ([above](#form-state-and-navigation)), at
+the page's next request (a Submit, or the presence check about every 30 seconds
+while it is shown). It does not say why. After a close, its **Sign in again**
+leads to the page that says that the campaign has ended. A Family that is no
+longer eligible finds the ordinary sign-in page there, and its code and link
+are refused without a reason. The form gives no warning beforehand that the
+campaign is about to close
+([#3732](https://github.com/epiphany40223/parishkit/issues/3732)). A Production
+campaign's close does not end a session that Open form started
+([Open form after the campaign closes](../reports/spec.md#open-form-after-the-campaign-closes)).
 
 On success, the response says "Your response was submitted. You are now
 signed out." in a success notice under the "Thank you!" heading, draws the
