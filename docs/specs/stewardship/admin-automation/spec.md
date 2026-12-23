@@ -245,7 +245,7 @@ means one of:
 
 Until it expires (at most 30 days) or is revoked, a full-scope session in such
 hands can do, without the Administrator present, everything that Administrator
-can do in the portal except the first-Admin setup wizard and campaign purge:
+can do in the portal except the first-Admin setup wizard:
 
 - confirm Production, which starts email to every Family, and withdraw before
   start;
@@ -274,7 +274,7 @@ the same changes through a Django shell, without any notice at all.
 
 Host access already exposes the installed credentials themselves, so replacing
 them adds little an intruder lacked (decision 15). It cannot run the setup
-wizard, purge a campaign, act as anyone but its Administrator, extend its own
+wizard, act as anyone but its Administrator, extend its own
 lifetime, approve a new session (approval needs a Google sign-in in the
 browser), revoke automation sessions or acknowledge automation notices
 (see [excluded pages](#excluded-pages)), or print credentials. What a
@@ -2152,9 +2152,10 @@ Every new event type is registered in code: types written through
 enforces. Contexts use the `action` context schema with only `outcome`, one
 of `succeeded`, `denied` or `failed`. The retired commands' names
 mapped to event types by lowercasing and replacing hyphens and spaces with
-`_`, so `go-live confirm-preview` became
-`admin_cmd_go_live_confirm_preview`; those types stay
-registered after #2780 so older audit events keep their descriptions.
+`_`, so `refresh start` became `admin_cmd_refresh_start`; those types stay
+registered after #2780 so older audit events keep their descriptions. A
+command that recorded no such event, such as `go-live confirm-preview`, has
+no type.
 
 The logs page shows "via automation session *label*" on every event that
 carries an automation session UUID as subject or shares a correlation ID with
@@ -2445,9 +2446,6 @@ reason (`AUTO-R-002`):
 - **Each page's form without its trailing slash** (#525, every
   `…_slashless` name in `admin_urls/slashless.py`), which only redirects to
   its page.
-- **Campaign purge**, when it lands: it stays a guarded Admin web workflow
-  with no console equivalent, as the
-  [architecture](../architecture/spec.md#public-interfaces) requires.
 - **Any route that answers with a secret or token** (`AUTO-R-019`), with
   no exception (the Administrator's decision of 2026-12-06 in the
   top-level [decided points](../../automation/spec.md#decided-points)):

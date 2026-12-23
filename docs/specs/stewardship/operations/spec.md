@@ -130,8 +130,10 @@ development storage; no intermediate export file may use permissive defaults.
 
 Credential files/directories use the shared restrictive modes. Compose mounts
 each secret read-only only into services that need it; mounting the whole
-credentials directory into an application service is prohibited. In
-particular, token public keys are available to `web`/general workers, while
+credentials directory into an application service is prohibited, with one
+exception: the one-shot `backup-worker` profile mounts it read-only, to seal
+it into each backup set, on a network with no route out. Apart from that
+profile, token public keys are available to `web`/general workers, while
 token private keys are mounted only into `mail-dispatch` or the explicit
 `token-key-rotation` profile, except for initial provisioning by the
 [offline bootstrap profile](#offline-bootstrap-profile), and Google mail-provider credentials only into
@@ -172,61 +174,43 @@ outside the runtime root and the one Docker may make the source of
 ([the status directory](../../host-tooling/spec.md#stewardship)). Compose and
 runtime tests inspect these mounts and service identities.
 
-The application backup container receives only its target credential and active
-data-backup encryption key as individual read-only mounts. It receives no OAuth,
-ParishSoft, mail, Slack, Django, general-encryption, or token-key secret. The
-backup manifest records credential/key fingerprints and key IDs only. All
-credential files, including every retained data-backup decryption key version,
-are protected by the separately authorized operator secret-escrow process below;
-copying them into an application database, report, or ordinary backup task is
-prohibited. No key needs a collision-only copy any more, but collision-only
-MAC keys already escrowed are kept until every retained backup that still
-holds [retired rehearsal reservations](../architecture/spec.md#retired-rehearsal-credentials)
-has aged out.
+The application backup container mounts the configuration, credentials and
+media trees read-only, and each backup set holds a copy of them, sealed to a
+key whose private half a person keeps off the host
+([Secret escrow recovery verification](#secret-escrow-recovery-verification)).
+The plaintext backup manifest never holds a credential value, and copying
+credential files into an application database or report is prohibited. No key
+needs a collision-only copy any more; the copies of collision-only MAC keys
+in backup sets that still hold
+[retired rehearsal reservations](../architecture/spec.md#retired-rehearsal-credentials)
+age out with those sets.
 
-Scheduled and operator-requested application backups are
-claimed only by `backup-worker` through its dedicated queue. The web and general
-worker may create an authorized durable backup TaskRun but never receive target
-credentials or the data-backup key. The backup worker cannot claim source,
-mail, publication, export, purge, or configuration-installer tasks.
-
-`pk-stewardship backup-secrets` runs only in an explicit operator profile with
-the credential files mounted read-only and no application database access. It
-creates a versioned manifest and encrypted secret bundle at a distinct off-host
-escrow target. The bundle is encrypted to one or more operator-controlled
-recovery public keys or an equivalent external recovery service; the
-corresponding private recovery material is never stored on the application VM
-and the bundle is never encrypted solely by a key contained within itself.
-Restore drills verify that an authorized operator can combine a data-backup
-manifest with the matching secret bundle without exposing secret values in
-logs. Normal application services cannot invoke this profile.
+Only the `backup-worker` profile makes a backup: the host's cron runs it, and
+its request mode, also run by cron, takes the requests an Administrator makes
+in the portal. The web service only records such a request and never receives
+the backup-target credential. Routing backups through a dedicated queue is
+deferred ([Backup](#backup)).
 
 ### Secret escrow recovery verification
 
-To verify escrow, an authorized operator uses an isolated
-off-host recovery environment to retrieve and verify the selected data backup
-and matching escrow bundle. Using independently held recovery private material,
-the operator verifies that the bundle decrypts, contains every credential/key
-version required by the backup manifest, matches their fingerprints, and
-provides the key that successfully decrypts and verifies the selected data
-backup. Merely possessing a recovery public key or uploading an encrypted
-bundle is insufficient. Verification must not connect to production providers
-or write to ParishSoft; this check is not a production restore or release.
+There is no separate secret escrow, and no command makes or verifies one: the
+[v1 launch scope](../../../plans/stewardship/v1-launch.md#reduced-for-v1)
+defers it. The credentials are in each backup set instead, sealed to the
+[backup encryption key](#backup-encryption-key), as the
+[backup guide](../../../guides/stewardship-backup.md) explains. A set holds
+only what is under the credentials tree: a deployment that overrides a
+credential or password file to a path outside it must copy that file off the
+host itself
+([known limitations](../../../guides/stewardship-backup-runbook.md#known-v1-limitations)).
+The operator proves that the credentials can be recovered by
+[checking the kept keys](../../../guides/stewardship-backup-runbook.md#checking-the-kept-keys)
+and by the
+[restore drill](../../../guides/stewardship-backup-runbook.md#restore-drill).
 
-The operator-only verification tooling produces a strict, non-secret summary
-of backup/bundle references and manifest digests, required credential/key and
-recovery-key fingerprints, completion time, and pass/fail. It never prints key
-values, decrypted records, or credentials; temporary plaintext follows the
-isolated recovery environment's restrictive storage and cleanup procedure.
-The retired campaign purge design had the Admin record this evidence in the
-portal; with one campaign per installation and no purge
-([One campaign per installation](../spec.md#one-campaign-per-installation)),
-the summary stays with the operator.
-Normal web/worker/backup services receive neither recovery private material nor
-permission to invoke the escrow profile. The application checks manifest
-binding and freshness, while trusting the named operator's attestation of the
-off-host check. The runbook requires reporting lost escrow/recovery access so
-pending evidence can be invalidated before deletion.
+No service ever receives the private key. A check or drill never prints a
+key, a credential or a decrypted record, keeps decrypted files in a private
+directory and deletes them afterwards. A drill on a disposable host never
+reaches a production provider, writes to ParishSoft or releases the site.
 
 ## Production ingress and TLS
 
@@ -2233,18 +2217,18 @@ Validate these relationships when overriding any deadline or scaling services.
 The [v1 launch scope](../../../plans/stewardship/v1-launch.md#reduced-for-v1)
 reduces this section for the first live campaign: the
 [v1 backup](../../../guides/stewardship-backup.md) is an operator-run
-one-shot profile that seals a `pg_dump` and the configuration and credentials
-trees to a human-held key, records each completed run, raises the overdue
-incident below, and admits configured upgrades behind a recent run; the
+one-shot profile that seals a `pg_dump` and the configuration, credentials
+and media trees to a human-held key, records each completed run, raises the
+overdue incident below, and admits configured upgrades behind a recent run; the
 off-host copy is the operator's own job or the optional
 [copy to Google Drive](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)
 an Administrator configures in the portal (made by the dedicated off-site
 uploader since its contract release, #235, so the backup profile, which
 reads the whole credentials tree and all database data, no longer has the
 application egress v1 accepted for it), and the
-consistent manifests, isolated
-backup-worker routing, revalidation, escrow workflow
-and key rotation described here are deferred past the launch. In their
+consistent manifests, isolated backup-worker routing and revalidation
+described here, a [separate secret escrow](#secret-escrow-recovery-verification)
+and staged key rotation are deferred past the launch. In their
 place, an Administrator may replace the public key new backups are sealed to,
 after proving they hold its private key, as the
 [Admin portal specification](../admin-portal/spec.md#parish-and-integration-configuration)
@@ -2266,8 +2250,8 @@ creates one consistent backup set containing:
   the same media tree;
 - deployment configuration plus every retained Stewardship YAML version and
   active manifest needed to match database configuration snapshots; and
-- an explicit credential/key manifest and fingerprint list, never credential
-  values or files.
+- the credentials tree. The plaintext manifest names the key the set is
+  sealed to, never a credential value.
 
 Backups are encrypted before leaving the VM and transferred to an
 operator-configured off-host target. Defaults retain 30 daily and 12 monthly
@@ -2282,12 +2266,10 @@ keeping the newest for a day for inspection; the runbook's
 states the rules
 ([#2704](https://github.com/epiphany40223/parishkit/issues/2704)).
 
-Each data-backup manifest records its encryption-key ID. Rotation stages a new
-data-backup key, successfully escrows and verifies the updated credential set,
-then activates the key for new backups. Every old decryption key remains in
-verified off-host escrow until all backups using it expire or are re-encrypted;
-retirement is blocked otherwise. The data-backup key never encrypts its own
-secret-escrow bundle.
+Each manifest records the fingerprint of the key its set is sealed to. The
+operator keeps every old private key, and its copies, until every set sealed
+to it has left retention on the host and in every off-host copy
+([replacing the key](../../../guides/stewardship-backup-runbook.md#replacing-the-key)).
 
 Backup creation uses PostgreSQL-supported consistency; copying a live data
 directory is prohibited. A manifest has application version, schema migration,
@@ -3218,8 +3200,8 @@ assigned when it merges.
 In v1 the restore itself is the backup runbook's operator procedure,
 [restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real):
 the operator opens and checks the set and restores the database and files
-by hand, so the two restore modes, their automated precondition checks and
-the secret-escrow step below are not application commands, and the
+by hand, so the two restore modes and their automated precondition checks
+below are not application commands, and the
 restricted maintenance queues are named and consumed (`jobs/queues.py`), but
 nothing routes work to them yet (v1 launch scope,
 [cut item 2](../../../plans/stewardship/v1-launch.md#cut-from-v1)). What
@@ -3235,10 +3217,12 @@ explicit replace-existing option, exact target identity and backup selection,
 and a separate destructive confirmation; it never infers permission from a
 non-empty target.
 
-Before either restore mode begins, the operator restores the manifest-matching
-credential set from independently held secret escrow and verifies fingerprints
-without printing values. Missing escrow, recovery material, or a required
-historical data-backup key blocks restore with a sanitized diagnostic.
+The credentials come from the backup set itself, and the database,
+configuration, credentials and media are always restored from one set. Before
+restoring anything, the operator compares the manifest's digest with the one
+recorded when the backup was made, then opens the set with the private key it
+was sealed to and checks each file's digest. Without that key the set cannot
+be restored.
 
 In v1 the application/schema compatibility check is the read-only
 `pk-stewardship restore-check`, run in the target image with no database
@@ -3358,7 +3342,7 @@ services claim the following dedicated queues:
 
 | Service | Restore queue | Allowed maintenance work |
 | --- | --- | --- |
-| `worker` | `restore-general` | Tenant validation, read-only full refresh, public-key-only restore token preparation and stale-credential scrubbing, provider-independent integration checks and mail rendering, hold inventory, integrity diagnostics, non-mail operational notifications, and explicitly authorized interrupted-purge recovery |
+| `worker` | `restore-general` | Tenant validation, read-only full refresh, public-key-only restore token preparation and stale-credential scrubbing, provider-independent integration checks and mail rendering, hold inventory, integrity diagnostics, and non-mail operational notifications |
 | `mail-dispatch` | `restore-mail` | Provider checks, Testing-recipient mail, and operational email using the normal private-key/provider boundary |
 | `backup-worker` | `restore-backup` | Backup verification using only its existing backup credentials/keys |
 
@@ -4316,31 +4300,22 @@ Required suites include:
   explicit retry deduplication, linked attempts with unchanged occurrence/
   delivery identity, and immutable prior failure/uncertainty history;
 - MAC-key tests that collision-only keys never enter authentication lookup;
-- purge-reader tests that pause a report between queries and a download between
-  chunks, claim purge concurrently, and prove no deletion starts until their
-  shared guards release. Verify new readers are denied after claim, first-batch
-  prerequisites are rechecked after drainage, stale deadlines never substitute
-  for the exclusive guard, timeouts leave all rows/files intact, and crashes
-  before the first checkpoint repeat drainage. Cover lazy queries, streaming
-  transaction scope, guard-connection loss, multi-campaign lock order, slow
-  transfers, cancellation, and post-deletion retry with admission still closed;
+- campaign read-guard tests that hold a report or a download open and prove
+  that export-file removal (expired files and Testing cleanup) waits for its
+  shared guard, and that new readers are refused while the exclusive guard is
+  held. A lock timeout leaves the files intact for a later retry. Cover lazy
+  queries, streaming transaction scope, response deadlines, guard-connection
+  loss, multi-campaign lock order, cancellation, and refusal of a `purging`,
+  `purge_cleanup_failed` or `purged` campaign while the database admits those
+  states ([#145](https://github.com/epiphany40223/parishkit/issues/145));
 - download-capacity tests across multiple web processes, restart/rollout
   overlap, and slow clients. Saturate the download limit while running the
   reference Family workload and background jobs; verify interactive response
   targets, reserved connection/web execution capacity, prompt retryable busy
   responses without file bytes, and no pool spillover. Exercise disconnects,
-  timeout/connection loss, stale admission leases, and purge drainage to prove
-  slot recovery never precedes guard/stream closure. Reject conflicting pool
-  and timeout configurations, including overridden deadlines;
-- purge-recovery evidence tests for missing/wrong escrow, unavailable recovery
-  private material, missing historical keys, failed backup decryption, manifest
-  mismatch, future timestamps, and exact 60-minute expiry. Verify new evidence
-  does not overwrite history, replacing a backup or relevant key reference
-  invalidates dependent evidence, expiry at queued worker claim prevents all
-  deletion, and expiry after committed deletion does not prevent safe resume.
-  Exercise manifest-change/claim races, operator attestation authorization,
-  strict non-secret fields, redacted verification output, and unchanged service
-  secret mounts using synthetic keys/backups only;
+  timeout/connection loss, stale admission leases, and export-cleanup
+  drainage to prove slot recovery never precedes guard/stream closure. Reject
+  conflicting pool and timeout configurations, including overridden deadlines;
 - pure unit tests for validation, normalization, dates/DST including
   midnight-gap/fold campaign boundaries, money, percentages, role precedence,
   state machines, merge/diff, report calculations, and export escaping;

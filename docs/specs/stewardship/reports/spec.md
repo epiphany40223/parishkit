@@ -3,8 +3,7 @@
 Reports use an explicitly selected campaign and make their data-as-of source
 snapshot/time explicit. The selector is per user/request and never written to
 the global current-campaign pointer. It lists every retained campaign for
-which that user has report scope; purging/purged campaigns expose only
-permitted status/tombstone views. The default is the current pointer when
+which that user has report scope. The default is the current pointer when
 authorized/reportable, otherwise the most recent authorized retained campaign.
 Exports persist their campaign, so creating a successor cannot silently change
 a historical report. Admin inherits every report permission. Staff sees all
@@ -58,27 +57,27 @@ where the page lets the reader view times in UTC (the
 is audited with report, filters, requester, campaign, source snapshot, and row
 count, but not a duplicate of every exported value.
 
-The campaign purge gate rejects every new export and any report action that
-would mutate or create campaign-owned records. The UI identifies purge
-preparation as the reason and links Admins to its status; disabling controls is
-not the authorization boundary. Existing read-only report views and completed
-downloads may continue during preparation, protected for their entire response
-lifetime by the [campaign read guards](../data/spec.md#campaign-read-guards).
-Purge execution closes new admission and drains those readers/downloads before
-any deletion. All data loading, deferred queries, and file streaming use the
-guard; a check performed only when the view starts is insufficient. During the
-gate, each view writes a parish-owned,
-indefinitely retained security audit containing actor, time, action, and the
-campaign UUID/tombstone reference but no report data or campaign-owned foreign
-key. That access audit neither enters nor invalidates the campaign purge
-inventory.
+While other campaign work holds changes (a restore review, a cleanup or a
+go-live step), every new export and any report action that would change or
+create campaign-owned records is refused, and the page says why; disabling
+controls is not the authorization boundary. A restore review refuses report
+views and downloads too. During a cleanup or a go-live step, read-only report
+views and downloads of finished exports continue, except that an export of
+Testing answers can no longer be downloaded once its rehearsal has ended. The
+[campaign read guards](../data/spec.md#campaign-read-guards) protect them for
+their entire response lifetime. All data loading, deferred queries and file
+streaming use the guard; a check performed only when the view starts is
+insufficient. The same check still reads the retired campaign purge's work
+gate, which nothing holds
+([One campaign per installation](../spec.md#one-campaign-per-installation)),
+until [#145](https://github.com/epiphany40223/parishkit/issues/145) is done.
 
 Downloads of stored export files also use the deployment-wide bounded
 admission and dedicated pool defined by
 [campaign read guards](../data/spec.md#campaign-read-guards), which also
 defines how a small download rendered on request in memory is read.
 When capacity is busy, show the retryable response without discarding the
-generated export; a retry performs fresh authorization and purge checks.
+generated export; a retry performs fresh authorization and admission checks.
 A background export whose render reaches its read guard's deadline stops the
 general worker (the guard's hard stop, logged first as a `read_guard`
 timeout entry), and recovery retries it like any abandoned export, up to five

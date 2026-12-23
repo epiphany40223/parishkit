@@ -1,6 +1,6 @@
 # Stewardship background processing
 
-All external calls, scheduled mail, large exports, publication, purge, backup,
+All external calls, scheduled mail, large exports, publication, cleanup, backup,
 and source refreshes execute outside web request processes. Interactive actions
 create durable work and return a status link. The web application remains
 responsive while workers run.
@@ -3528,9 +3528,9 @@ same limits, under the leader email owner:
 Large CSV/XLSX/PDF/PNG requests create export jobs. The request stores report,
 filters, sort, selected IDs, source snapshot, browser timezone, requester, and
 authorization scope. The worker rechecks scope before querying and again when
-the file is downloaded. Creation and worker claim also use the campaign-work
-admission gate; an archived campaign in purge preparation cannot start or
-resume an export that could make the verified purge inventory stale.
+the file is downloaded. Creation and worker claim also use the export
+admission check, which refuses an export while
+[other campaign work](../reports/spec.md#shared-report-behavior) holds changes.
 
 An export job is requester-scoped report work, not Admin-only operational
 background work. Staff and Ministry leaders may view, cancel at a safe point,
@@ -3553,9 +3553,9 @@ Files are served only through an authorized application response. A short-lived
 single-use download grant authorizes that application response, never proxy
 file access or an internal-redirect handoff. Caddy has no export-storage mount.
 The application holds the [campaign read guard](../data/spec.md#campaign-read-guards)
-through the complete download response, including streaming, so purge file
-cleanup cannot race an admitted download. Worker deletion admission and
-pre-first-batch drainage use that same service.
+through the complete download response, including streaming, so export file
+cleanup cannot race an admitted download: before it removes a file, it waits
+for that guard's readers to finish.
 
 ### Export cleanup recovery
 
