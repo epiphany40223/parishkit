@@ -212,9 +212,9 @@ a few minutes, the local checks for the failures that most often sank trains:
   each add the same `const` or helper function to one file.
 - `ruff check` and `ruff format --check` on the whole tree.
 - pymarkdown on changed Markdown files and shellcheck on changed shell scripts.
-- One pytest run of the traceability, wording, retired page-name, help,
-  content-default and migration-file tests, listed in the script's
-  `GUARD_TESTS`.
+- One pytest run of the traceability, spec-inventory, wording, retired
+  page-name, help, content-default and migration-file tests, listed in the
+  script's `GUARD_TESTS`.
 - With `--browsers`, the changed browser test files for Firefox and WebKit in
   the Linux Playwright container. See
   [Local Linux Firefox and WebKit runs](../guides/stewardship-browser-ci.md#local-linux-firefox-and-webkit-runs-1156).
