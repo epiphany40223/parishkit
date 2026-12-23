@@ -93,8 +93,7 @@ written, the run is otherwise unchanged.
    `expires_at` (ten minutes from now).
 2. The Administrator opens the link
    (`/admin/users/automation/approval/`) in a browser signed in to the
-   portal, confirms their sign-in with Google if the page asks, and enters
-   the user code.
+   portal, and enters the user code. A sign-in of any age will do.
    The page shows the label, the address and the requested scope and
    lifetime, which they may lower but not raise, and **Approve**. A code
    meant for another address gets the same reply as a wrong code.
@@ -137,6 +136,8 @@ and exits 2. Each command prints exactly one JSON document (schema
 72 hours left, and structured logs go to standard error. The document's
 fields, the exit codes and the error codes are in the specification's
 [running a command](../specs/stewardship/admin-automation/spec.md#running-a-command).
+Exit 3 means that nothing changed, so run it again; after exit 6 a change
+may have been made, so read the page before you send anything again.
 On exit 3 or 6, keep the `startup_rejected` or
 `task_failed` line from standard error and its `correlation_id` when you
 report the failure (see
@@ -271,9 +272,10 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
 
 ## Notices and alerts
 
-Every Administrator's dashboard shows an **Automation notices** panel for
-each approval, refused use and ending, until that Administrator
-acknowledges it. Approvals and refused uses also go out by email and, when
+Automation access lists **Automation notices**, one for each approval,
+refused use, ending and privileged action, until each Administrator
+acknowledges it, and Home shows each Administrator how many are waiting.
+Approvals and refused uses also go out by email and, when
 configured, Slack, as the fixed-text alerts `automation_approved` and
 `automation_refused` (see the
 [operational alerts guide](stewardship-operational-alerts.md#automation-incident-kinds)).
@@ -296,6 +298,11 @@ case, so stop every online service first, and every session, including
 ones still in use, must then be paired again. It is part of the
 [real restore](stewardship-backup-runbook.md#restore-for-real) and the
 v1 [manual restore](../plans/stewardship/v1-launch.md#manual-restore-for-v1-replaces-item-2).
+
+While the Restore review is open `pk-admin` cannot be used: every session
+has ended and the approval page is closed. Review and release the site in a
+browser, then pair again. Held emails that nobody decided can then be
+decided with `pk-admin`.
 
 ## Status commands
 
@@ -339,12 +346,12 @@ pk-admin get family_email_sends --out sends.json
 
 Background work's filters, sorting and paging are its page's query
 (`state`, `task_type`, `page`, `size`, `sort`); a value the page refuses is
-exit 1 (`invalid`). Neither Background work page shows personal data, so a
-read-only session reads them. The Mail queue and the Family email sends
-show Family data, so they are read with `--out`, from a full-scope
-session; the queue's polled status region, `mail_queue_status`, holds its
-counts and the Family send's progress without them, and any session reads
-it.
+exit 1 (`denied`, as for any `get` a page refuses). Neither Background
+work page shows personal data, so a read-only session reads them. The Mail
+queue and the Family email sends show Family data, so they are read with
+`--out`, from a full-scope session; the queue's polled status region,
+`mail_queue_status`, holds its counts and the Family send's progress
+without them, and any session reads it.
 
 A task's page shows its task running while it is queued, running or
 waiting to retry, and the Mail queue while email is queued, sending or
@@ -607,10 +614,11 @@ pk-admin post --from review.json --form confirm --yes --out sent.json
 ```
 
 The review names each Family and whether it is Ready or can't be tried,
-and, when fewer than ten remain, how many more tests may start. Sending it again sends nothing more. The dashboard
-shows an automation notice and System logs show `automation_fresh_gate`. An
-old review, a Family that can no longer be tested, or too many tests in
-progress is refused (`stale_version`): check again.
+and, when fewer than ten remain, how many more tests may start. Sending it
+again sends nothing more. Automation access shows an automation notice and
+System logs show `automation_fresh_gate`. An old review, a Family that can
+no longer be tested, or too many tests in progress is refused
+(`stale_version`): check again.
 
 ## Family portal maintenance
 
@@ -634,7 +642,7 @@ refusal at the field (exit 1, `invalid`). Leave out personal details: the
 message is also kept in System logs. Wait about 10 seconds after closing
 before changing data, and remember that closing does not stop email, as
 the page says. Each switch is a privileged action, so it needs `--yes`:
-the dashboard shows an automation notice, and System logs show
+Automation access shows an automation notice, and System logs show
 `automation_fresh_gate` beside the page's own `family_maintenance_started`
 or `family_maintenance_ended`. Asking for the state the portal is already
 in changes nothing and is the page's refusal: read the page again.
@@ -895,7 +903,7 @@ otherwise reading it is the page's refusal.
 pk-admin get share_settings > shares.json
 pk-admin post --from shares.json --form FORM_ID \
     "options-0-label=Weekly gift" > review.json
-pk-admin post --from review.json --form share-options-review-apply
+pk-admin post --from review.json --form share-review-apply
 ```
 
 Its form lists every option as the page's rows: `ORDER` (its position),
@@ -904,7 +912,7 @@ Its form lists every option as the page's rows: `ORDER` (its position),
 its new `ORDER`, since two with one position keep their old order. The last
 row is blank: fill in its `label` to add an option, and its `ORDER` to place
 it anywhere but last. Its Save is the review, whose Apply form is
-`share-options-review-apply`, and inside the campaign wizard a Testing
+`share-review-apply`, and inside the campaign wizard a Testing
 draft's Save records the change directly. A label or short label the page
 refuses is the page's refusal at that field.
 
@@ -920,7 +928,7 @@ or a backup folder check runs. To follow one, watch the settings page or
 its status line (`--watch 5`): the watch ends once the change or check
 is no longer running (#2830). A settings
 page's form carries the applied configuration's version in its hidden
-`base_digest` field, which `--expected-version` below takes. Off-site
+`base_digest` field, which `post` sends back as it is. Off-site
 backups' **Test access** is that page's form with `--submit action=test`, a
 key change line's **Dismiss** its own form, a ParishSoft refresh schedule
 change the settings form's Save (with `--yes` on its review's Apply), and
@@ -995,7 +1003,8 @@ audit trail, and never in the wrapper's work directory.
   anything runs. Delete the file once the change is done, and keep it in a
   directory only you can write to (your home directory, or one made with
   `mkdir -m 700`): the shell cannot refuse a symbolic link swapped in at the
-  instant between the wrapper's checks and its open.
+  instant between the wrapper's checks and its open. An empty key, or only
+  spaces and line ends, is refused (exit 2) and nothing is sent.
 - `--secret candidate=-` at a terminal turns echo off, so the key is not
   shown, and reads until you press Ctrl-D at the start of a line (twice in
   the middle of one). If the command ends before it reads the key (Staff is
@@ -1181,8 +1190,8 @@ When a session runs one of the privileged actions that once needed one
 (pausing or resuming mail, a chosen-Family test, an export of codes or
 financial data, the Family portal switch, confirming Production,
 withdrawal, key changes), System logs record an
-`automation_fresh_gate` event beside the action, and the dashboard shows an
-automation notice; confirming Production and withdrawal are marked
+`automation_fresh_gate` event beside the action, and Automation access
+shows an automation notice; confirming Production and withdrawal are marked
 irreversible and also email and post to Slack.
 
 ## Sent mail
@@ -1269,8 +1278,9 @@ pk-admin post --from failures.json --form table-export --submit format=jsonl \
   command's effects, filter on the `correlation_id` its document printed.
   Search text stays in your shell's history, so use `text` only when the
   other filters cannot find what you need. A filter the page refuses is
-  its refusal (exit 1, `invalid`); a read stopped by the page's time limit
-  is exit 3 (`unavailable`), recorded as a timeout: narrow the filters.
+  its refusal (exit 1, `invalid`; `denied` when it was given to `get`); a
+  read stopped by the page's time limit is exit 3 (`unavailable`), recorded
+  as a timeout: narrow the filters.
 - **Pages.** The table's pager and sort forms post the page's `through`, so
   later pages read the same snapshot and entries written meanwhile never
   shift them.
@@ -1420,13 +1430,13 @@ pk-admin post --from rerun.json --form rerun-review-apply --out started.json
 repeat return the same check. The page drawn again shows the plan's table
 and offers **Update N changes** (`update-offer`) or **Run again**
 (`rerun-offer`). Each offer's answer is its review, with its Apply form:
-`update-review-apply` is privileged, so it needs `--yes` and a recent
-browser sign-in (see [Confirmations](#confirmations)); `rerun-review-apply`
-needs neither. Apply answers in place with the "started" line, read as
-`saved`; the same Apply again returns the same run. A plan that is not the
-newest check, more than an hour old, or changed since it was shown is
-refused with the page's reason, as are Testing mode, an update already
-running and other campaign work holding the campaign. System logs show
+`update-review-apply` is privileged, so it needs `--yes` (see
+[Confirmations](#confirmations)); `rerun-review-apply` does not. Apply
+answers in place with the "started" line, read as `saved`; the same Apply
+again returns the same run. A plan that is not the newest check, more than
+an hour old, or changed since it was shown is refused with the page's
+reason, as are Testing mode, an update already running and other campaign
+work holding the campaign. System logs show
 `census_publication_preflight_requested`, `census_publication_confirmed`
 with the `automation_fresh_gate` event, and
 `census_publication_rerun_requested`.
@@ -1819,6 +1829,17 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3754): a change of meaning, kept on version 1. A `post`
+  that meets an outage inside the page's view is exit 6
+  (`outcome_unknown`), where it was exit 3, unless nothing can have
+  changed, as in a report's filters or download; an out-of-date page that
+  draws its refusal in place is `stale_version`, where it was `denied`; and
+  an empty `--secret` is exit 2. On `stale_version`, read the page again and
+  check that the form is still offered; do not repeat the step blindly.
+  Held emails' forms for each send have ids of their own
+  (`restore-group-assume-ID` and `restore-group-resend-ID`, named with
+  `--row`), and its decisions can be made. After a restore, pair again once
+  an Administrator has released the site in a browser.
 - `pk-admin/1` (#2548): a deliberate change of meaning, kept on version 1.
   `integration backup-key challenge` takes an ML-KEM-1024 public key (the
   PEM `openssl` wrote), its `challenge` is an encapsulation to that key,
