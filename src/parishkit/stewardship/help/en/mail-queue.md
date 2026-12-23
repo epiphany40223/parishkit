@@ -64,6 +64,10 @@ then asks you to confirm. Emails already being handed to the mail service
 finish, and nothing is sent twice. If you then fix the email's text, the send
 stays stopped.
 
+If you go live after the campaign's start, you can't stop a send until the mail
+already due is prepared. None of it goes out before then; [pause
+mail](page:delivery_control) to keep it held afterwards.
+
 **Send to the rest**, on the line below the panel, then sends the stopped
 email, with its newest text, to the Families the stop skipped: it moves the
 email's send time to now, so it goes out as a new send. It first shows how

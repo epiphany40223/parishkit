@@ -2675,6 +2675,13 @@ the campaign and work-order locks. It also requires:
 A second stop of the same send is refused. The row stays as history; it is
 never changed or removed while its campaign exists.
 
+While the campaign's [activation catch-up](#activation-catch-up) is
+unfinished, the web service refuses a Production stop, under those same
+locks, because the catch-up's checkpoint guard requires an occurrence of
+every due invitation and reminder for each Family, so the catch-up could then
+never finish
+([#3722](https://github.com/epiphany40223/parishkit/issues/3722)).
+
 **A Testing stop belongs to its rehearsal.** A Testing stop is in force only
 while the rehearsal it was made in is the campaign's current one, as a
 Testing preparation is (`RehearsalEpoch`; see

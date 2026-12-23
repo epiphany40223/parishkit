@@ -9,14 +9,21 @@ what it shows, when it keeps polling and what screen readers hear.
 
 import math
 import re
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError
 from django.template.loader import render_to_string
+from django.urls import reverse
 
+from parishkit.automation.extract import extract
+from parishkit.stewardship.accounts import family_send_stop_commands as stops
+from parishkit.stewardship.admin_automation import MARKUP
+from parishkit.stewardship.campaigns import family_send_stop
 from parishkit.stewardship.jobs.delivery_metadata import LISTED_PURPOSES, other_mode
 from parishkit.stewardship.jobs.mail_queue import (
     QUEUE_PURPOSES,
@@ -37,6 +44,7 @@ from parishkit.stewardship.jobs.send_progress import (
     SendCounts,
     progress,
 )
+from parishkit.stewardship.storage import StaleRecordError
 
 NOW = datetime(2026, 10, 3, 14, tzinfo=UTC)
 
@@ -553,3 +561,147 @@ def test_only_the_stop_guards_ended_sign_in_is_signed_out(sqlstate, message, exp
     error = DatabaseError(message)
     error.__cause__ = cause
     assert _guard_refusal(error) == expected
+
+
+def offer_region(send, **extra):
+    """The Mail queue's Stop this send region, as the page draws it."""
+    return render_to_string("stewardship/mail-queue-stop.html", {"send": send} | extra)
+
+
+def test_stop_this_send_is_greyed_in_place_while_go_live_prepares_mail():
+    """While go-live's catch-up is unfinished (#3722) the button keeps its
+    form and place, unavailable with the refusal's own words, which take no
+    room of their own; the polled copy then makes it available, so nothing
+    is reloaded and nothing moves (UI-R-011, UI-R-013)."""
+    send = progress(counts(remaining=1100))
+    waits, ready = offer_region(send, stop_waits=True), offer_region(send)
+    [form] = re.findall(r'<form class="send-stop-offer".*?</form>', waits, re.S)
+    assert 'aria-disabled="true"' in form and 'type="submit"' not in form
+    assert 'aria-describedby="send-stop-reason"' in form
+    # The reason is inside the space the page reserves in every state.
+    slot = waits.split("data-rest-slot>")[1].split("</div>")[0]
+    reason = re.search(r'<p id="send-stop-reason">(.*?)</p>', slot, re.S)[1]
+    assert re.sub(r"<[^>]+>", "", reason) == str(stops.STILL_PREPARING)
+    for name, label in (
+        ("production_progress", "Production activation"),
+        ("delivery_control", "Pause and resume mail"),
+    ):
+        assert f'<a href="{reverse(f"admin:{name}")}">{label}</a>' in reason
+    # Available: the same form, a submit button and the empty space.
+    assert "send-stop-reason" not in ready and "data-rest-slot></div>" in ready
+    assert 'type="submit"' in ready and "aria-disabled" not in ready
+    # The polled region carries the same state for the page to take.
+    polled = render(send, stop_waits=True).split('data-live-mirror="send-stop-offer"')
+    assert 'id="send-stop-reason"' in polled[1]
+    assert "send-stop-reason" not in render(send)
+    # A send with nothing to stop has neither the button nor the reason.
+    done = offer_region(progress(counts(sent=5)), stop_waits=True)
+    assert "send-stop-reason" not in done and "stop_preview" not in done
+
+
+def test_pk_admin_reads_the_greyed_stop_as_unavailable_with_its_reason():
+    """``pk-admin get mail_queue`` lists the form unavailable, with the
+    page's reason, while the catch-up is unfinished (#3722)."""
+    send = progress(counts(remaining=1100))
+
+    def stop_form(**extra):
+        """The stop_preview form as the command line's document lists it."""
+        document = extract(
+            f"<main><h1>Mail queue</h1>{offer_region(send, **extra)}</main>",
+            markup=MARKUP,
+            resolve_link=lambda href: {"url": href},
+        )
+        [form] = [item for item in document["forms"] if item["id"] == "stop_preview"]
+        return form
+
+    waits = stop_form(stop_waits=True)
+    assert not waits["available"]
+    assert waits["reason"] == str(stops.STILL_PREPARING)
+    assert stop_form()["available"]
+
+
+@pytest.fixture
+def stop_service(monkeypatch):
+    """The stop commands over an in-progress Production send, no database.
+
+    Returns the campaign; a test sets ``stops.stop_waits`` itself.
+    """
+    campaign = SimpleNamespace(pk=uuid4(), production_cycle=0)
+    runtime = SimpleNamespace(
+        mode="production",
+        version=1,
+        current_campaign=campaign,
+        current_campaign_id=campaign.pk,
+    )
+    send = counts(remaining=3, mode="production", revision_id=uuid4())
+    actor = SimpleNamespace(identity=uuid4())
+    monkeypatch.setattr(stops, "work_transaction", nullcontext)
+    monkeypatch.setattr(
+        stops, "campaign_transaction", lambda *a, **k: nullcontext((campaign, runtime))
+    )
+    monkeypatch.setattr(stops, "principal", lambda *a: actor)
+    monkeypatch.setattr(stops, "editable_configuration", lambda *a: runtime)
+    monkeypatch.setattr(stops, "current_correlation", uuid4)
+    monkeypatch.setattr(stops, "current_epoch", lambda *a: None)
+    monkeypatch.setattr(stops, "load_preview", lambda *a, **k: None)
+    monkeypatch.setattr(stops, "return_link", lambda *a: None)
+    monkeypatch.setattr(stops, "_now", lambda: NOW)
+    monkeypatch.setattr(stops, "read_send", lambda *a: send)
+    # No stop is recorded yet, and none may be: only ``filter`` answers.
+    none = SimpleNamespace(first=lambda: None, exists=lambda: False)
+    monkeypatch.setattr(
+        stops,
+        "FamilySendStop",
+        SimpleNamespace(objects=SimpleNamespace(filter=lambda **k: none)),
+    )
+    definition = SimpleNamespace(
+        pk=uuid4(), campaign_id=campaign.pk, current_revision_id=send.revision_id
+    )
+    monkeypatch.setattr(
+        stops,
+        "ScheduleDefinition",
+        SimpleNamespace(objects=SimpleNamespace(get=lambda **k: definition)),
+    )
+    value = {
+        "key": str(uuid4()),
+        "actor": str(actor.identity),
+        "campaign": str(campaign.pk),
+        "definition": str(definition.pk),
+        "revision": str(send.revision_id),
+        "kind": "initial",
+        "mode": "production",
+        "cycle": 0,
+        "runtime_version": 1,
+        "observed": NOW.isoformat(),
+        "expires": (NOW + timedelta(minutes=5)).isoformat(),
+        "impact": dict.fromkeys(stops.IMPACT_KEYS, 0),
+    }
+    monkeypatch.setattr(stops, "binding", lambda token: value)
+    return campaign
+
+
+def test_a_stop_is_refused_while_go_live_prepares_mail(stop_service, monkeypatch):
+    """Both steps are refused with the reason, for the campaign and mode of
+    the send: the preview, and a confirmation of one made earlier (#3722)."""
+    asked = []
+
+    def unfinished(campaign_id, mode):
+        """An unfinished catch-up, noting what was asked."""
+        asked.append((campaign_id, mode))
+        return True
+
+    monkeypatch.setattr(stops, "stop_waits", unfinished)
+    for step in (
+        lambda: stops.preview(None, None),
+        lambda: stops.confirm(None, None, token="signed"),
+    ):
+        with pytest.raises(StaleRecordError) as refused:
+            step()
+        assert str(refused.value) == str(stops.STILL_PREPARING)
+    assert asked == [(stop_service.pk, "production")] * 2
+
+
+def test_a_testing_stop_never_waits_for_go_live():
+    """Only Production has a catch-up to wait for, so Testing reads nothing
+    (a query here would fail: this test has no database)."""
+    assert family_send_stop.stop_waits(uuid4(), "testing") is False
