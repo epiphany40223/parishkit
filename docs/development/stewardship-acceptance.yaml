@@ -17,6 +17,7 @@ sections:
     "Package boundary": [ARC-01]
     "Public interfaces": [ARC-03]
     "Configuration and secrets": [ARC-02, ARC-06]
+    "Replacing a stored key": [ARC-06]
     "Identity and session security": [ARC-04]
     "Family credential security": [ARC-05]
     "Real Family credentials in Testing": [ARC-05]

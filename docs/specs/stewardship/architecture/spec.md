@@ -56,8 +56,9 @@ Production Compose contains:
   credential, from its own network plus `application-egress`
   ([operations](../operations/spec.md#logins-and-their-sources));
 - `mail-dispatch`: a dedicated Celery worker for provider submission;
-- `token-key-rotation`: an explicitly invoked maintenance profile that alone
-  performs link-token private-key migration/rotation;
+- `token-key-rotation`: a planned maintenance profile, not rendered yet, that
+  alone will replace link-token private keys
+  ([replacing a stored key](#replacing-a-stored-key));
 - `scheduler`: exactly one scheduler process that materializes due work;
 - `postgres`: PostgreSQL with a durable volume, accepting each SQL login only
   from the network identity of the service that uses it (planned, see
@@ -211,66 +212,84 @@ configuration.
 General application encryption uses a versioned symmetric keyring for manual
 Family codes and other reversible values intentionally stored in PostgreSQL;
 integration secret values remain in credential files. Every ciphertext envelope
-records its algorithm/version and key ID; one
-key is active for writes and older keys are decrypt-only during rotation.
-Rotation installs and validates the new key, makes it active, re-encrypts
-retained values in idempotent transactional batches, verifies that no online
-ciphertext references the old key, and only then permits retirement. Failure
-leaves both keys usable and the migration retryable. A key remains recoverable
-for any retained backup that needs it, or that backup must be re-encrypted
-before retirement. Signing-key rotation keeps the prior verification key only
-for the maximum lifetime of credentials issued under it, then removes it after
-audit confirms the transition window ended.
+records its algorithm/version and key ID; exactly one key is active, and only
+it writes, while a `decrypt-only` key may still decrypt. The signing keyring
+likewise signs with its one active key, and a `verify-only` key only verifies.
 
 Reusable email-link tokens and credential-bearing mail substitutions use a
 separate versioned public/private sealed-box keyring from a maintained
 cryptographic library. Ciphertexts carry format version and recipient key ID.
 `web` and general workers receive only active public encryption keys; they may
 generate and seal a new random token but cannot recover any retained plaintext.
-Only `mail-dispatch` and the explicitly invoked `token-key-rotation` profile
-receive the private decryption-key ring. The `backup-worker` profile also
+Only `mail-dispatch` receives the private decryption-key ring, as the planned
+`token-key-rotation` profile will. The `backup-worker` profile also
 reads it, only to seal it into each backup set
-([runtime storage](../operations/spec.md#runtime-storage)). Rotation first
-distributes a new public key, makes it active for encryption, re-encrypts
-retained ciphertext in idempotent batches inside `token-key-rotation`,
-verifies migration, and retires an old private key only after retained backups
-no longer require it. This keyring is independent of the general application
-and Family-code MAC keyrings.
+([runtime storage](../operations/spec.md#runtime-storage)). This keyring is
+independent of the general application and Family-code MAC keyrings.
 
 Family-code lookup uses a distinct versioned MAC keyring. Every fingerprint row
 records its MAC algorithm/version and key ID; one key is active for new rows and
-older keys may be lookup-only during migration. A lookup computes the
+older keys may be lookup-only. A lookup computes the
 domain-separated HMAC of the canonical candidate under every accepted key and
 matches any corresponding row.
 
 Key usage distinguishes `active` (new fingerprints and authentication),
-`lookup-only` (authentication during migration), and `collision-only`
+`lookup-only` (authentication only), and `collision-only`
 (never authentication). Nothing needs a collision-only key any more: the
 rehearsal reservations that did are
 [retired](#retired-rehearsal-credentials).
 
-MAC-key rotation installs the new key, makes it active, and idempotently
-backfills new-version fingerprint rows by decrypting each retained display code.
 Bulk code generation runs inside its surrounding atomic `READ COMMITTED`
 population/promotion transaction. It locks the campaign's code-generation row,
-holds the accepted MAC-key set stable against rotation, and generates bounded
-candidate batches in memory. One set-based query rejects any candidate whose
-digest under any accepted key already exists and bulk-inserts every fingerprint
+holds the accepted MAC-key set stable (the shared key-set lock), and
+generates bounded candidate batches in memory. One set-based query rejects
+any candidate whose digest under any accepted key already exists and bulk-inserts every fingerprint
 row for the remaining candidates. The unique `(campaign, key ID, digest)`
 indexes remain a final safety constraint. A batch-level savepoint/retry handles
 an unexpected constraint race; the number of subtransactions is bounded by
 retry rounds, never Families, and accepted existing codes never change. This
 also prevents duplication of a code indexed only under an older accepted key.
-The prior key and rows may be retired only after all online Families have a new-
-version row and every retained backup containing old-only rows either remains
-paired with the prior key or has been re-encrypted/migrated. Failure leaves both
-versions accepted and the migration retryable.
 
 Public code lookup iterates only active/lookup-only keys. A collision-only
-key kept from before the [#205 upgrade](#real-credential-lifecycle) leaves
-the operational keyring under the same retirement checks as any other old
-key; its copies in backup sets age out with the sets that need it
+key kept from before the [#205 upgrade](#real-credential-lifecycle) stays in
+the operational keyring until a key can be retired (below); its copies in
+backup sets age out with the sets that need it
 ([runtime storage](../operations/spec.md#runtime-storage)).
+
+### Replacing a stored key
+
+No command, page or profile replaces a site's stored keys yet
+([#3711](https://github.com/epiphany40223/parishkit/issues/3711)): the
+general-encryption, email-link token, Family-code MAC and signing keyrings
+stay as initial provisioning made them. Changing a keyring file by hand is
+no way round it: the database records which keys each ring holds, and the
+work that uses the general, MAC or token ring (such as sign-in by
+Family code, population and mail) refuses one that does not match the record
+(`key_set_lock`). No such check covers the signing ring.
+
+The building blocks exist and are tested (`campaigns/credential_keys.py`,
+`key_retirement.py`, `cipher_rotation.py` and `mac_rotation.py`), but
+nothing in the product calls them. A future command must keep these rules:
+
+- **Adding.** The new key is validated and given to every service that needs
+  it, `mail-dispatch` included for a link-token key, before it becomes the
+  active one; every earlier key and its material stays in the ring.
+- **Migrating.** Retained ciphertext is re-encrypted, and every retained
+  Family code gets a fingerprint under the new MAC key, in batches that are
+  each one transaction and can be repeated. A failure leaves every key
+  usable and the migration retryable. Link tokens are re-encrypted only
+  inside `token-key-rotation`, since only it and `mail-dispatch` may read
+  the private keys.
+- **Retiring.** Only an inactive key may go, once every service has stopped
+  issuing under it, a complete check of the retained ciphertext finds none
+  that needs it, and no message still holds a value sealed to it (one whose
+  delivery is uncertain counts); and, for a MAC key, once every retained
+  code has a fingerprint under the active key and the old key is
+  `collision-only`. Every retained backup that needs the key must keep a
+  copy of it, or be re-encrypted first.
+- **Signing.** A replaced signing key stays `verify-only` for the longest
+  lifetime of the credentials issued under it, and goes once audit confirms
+  that window has ended.
 
 ## Identity and session security
 
@@ -548,8 +567,9 @@ decryption scans. Email links contain an independent 256-bit random token. The
 reusable token is stored in a versioned sealed-box ciphertext
 envelope alongside an unkeyed SHA-256 lookup digest over a domain-separation
 prefix and the token bytes; its entropy makes a rotatable lookup MAC
-unnecessary. Incoming exchange uses only the digest. Only `mail-dispatch` and
-`token-key-rotation` may decrypt the token ciphertext; Admin pages,
+unnecessary. Incoming exchange uses only the digest. Only `mail-dispatch` (and
+the planned [`token-key-rotation`](#replacing-a-stored-key)) may decrypt the
+token ciphertext; Admin pages,
 reports, exports, logs, and general workers cannot. `mail-dispatch` has no
 read grant on the ciphertext columns: a database function gives it one
 message's own token only while it holds that unsent message's delivery task

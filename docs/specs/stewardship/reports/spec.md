@@ -3890,9 +3890,7 @@ An added change is a row of the worklist like any other: Who, What changed,
 the Reviewer's value (the added value) and no Family's answer, Submitted
 when it was added, and Last decision its creator, time and note. Its stage
 is *To enter by hand*, with *Added by the parish* under it and its Accept
-drawn selected, and *How it reaches ParishSoft* is *By hand*: until the
-update run is rebuilt
-([#1688](https://github.com/epiphany40223/parishkit/issues/1688)) nothing
+drawn selected, and *How it reaches ParishSoft* is *By hand*: nothing
 writes an addition to ParishSoft, whatever the handling registry says of its
 field. Its actions are named for what they do, not Back to review, which
 would read as if it had been in review
@@ -4722,13 +4720,14 @@ section is the page.
   required note, which returns it to the stage before its mark, To enter by
   hand
   ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage));
-  Entered by hand again on Entered incorrectly waits for
-  [#1737](https://github.com/epiphany40223/parishkit/issues/1737). Entered
-  by hand is never offered on a To review or Conflict row. A To review or To
-  enter by hand row whose amount ParishSoft already holds keeps its stage
-  and says "ParishSoft already holds this value." under it, or "Nothing to
-  enter: ParishSoft holds no pledge." when both the amount to enter and
-  ParishSoft are $0.00 (such as a Family that cannot contribute); the words
+  Entered by hand again is not offered on Entered incorrectly
+  ([#1737](https://github.com/epiphany40223/parishkit/issues/1737) built it
+  for census only): once ParishSoft is corrected, the next refresh confirms
+  the pledge. Entered by hand is never offered on a To review or Conflict
+  row. A To review or To enter by hand row whose amount ParishSoft already
+  holds keeps its stage and says "ParishSoft already holds this value."
+  under it, or "Nothing to enter: ParishSoft holds no pledge." when both the
+  amount to enter and ParishSoft are $0.00 (such as a Family that cannot contribute); the words
   stay through Accept or an Edit to the same amount, from the pledge's
   latest check, until the next refresh checks the decided pledge; it is
   Accepted, then Entered by hand, then Confirmed by the next refresh
