@@ -86,6 +86,7 @@ BROWSER_TIMEOUT_BOUNDS = (60, 7200)
 # (#1156). They share one pytest process, so Django starts up only once.
 GUARD_TESTS = (
     "tests/stewardship/test_traceability.py",
+    "tests/stewardship/test_spec_inventory.py",
     "tests/stewardship/test_admin_wording.py",
     "tests/stewardship/test_task_wording.py",
     "tests/stewardship/test_local_hint_wording.py",
