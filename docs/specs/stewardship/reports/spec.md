@@ -3536,7 +3536,9 @@ badge), with its Family DUID on the line under it, then:
   mark), then the row's action icons, sharing cells as the
   [review work tables](../ui-conventions/spec.md#review-work-tables) do.
   Values appear in full (a long one under Show all): Staff need them
-  to type into ParishSoft, and every view and download is audited. An
+  to type into ParishSoft, and every view and download is audited. Several
+  email addresses are separated by ";", as they must be in ParishSoft
+  ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). An
   address names its country, as
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
@@ -3600,6 +3602,8 @@ living Member of its Family; blank otherwise,
 DUID worded as on the page (the DUID, "New Member", or blank for a
 household change), What
 changed, ParishSoft now (blank where ParishSoft's value is not known, also on
+a Family's gender change once it is entered, which
+[no refresh checks](../review-pipeline/spec.md#what-is-confirmable), and on
 a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),

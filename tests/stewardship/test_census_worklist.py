@@ -36,6 +36,7 @@ from parishkit.stewardship.reports.census_worklist import (
 )
 from parishkit.stewardship.responses.census import address_editor
 from parishkit.stewardship.responses.census_additions import AddRefusal, parse_add
+from parishkit.stewardship.responses.census_review import edited_value
 from parishkit.stewardship.responses.comparison import ADDRESS_COMPONENTS, phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import (
@@ -437,6 +438,33 @@ def test_the_editor_starts_with_the_value_carried_forward(values, expected):
     assert {key: found[key] for key in expected} == expected
 
 
+@pytest.mark.parametrize("handling", ["api", "manual"])
+def test_an_email_editor_saved_unchanged_is_no_change(handling):
+    """Edit shows several addresses with ";", as the row does (#3717). Saved as
+    it opened, or with commas, it is the stored value again."""
+    stored = "a@example.org, b@example.org"
+    found = editor(row(field="email", submitted_value=stored, handling=handling))
+    assert found["value"] == "a@example.org; b@example.org"
+    for typed in (found["value"], stored):
+        saved = edited_value("email", typed, today=SUBMITTED.date(), handling=handling)
+        assert saved == stored
+    assert editor(row(field="email", submitted_value=""))["value"] == ""
+
+
+def test_an_added_email_shows_what_to_type():
+    """The parish's own change, and the line that names it on another row."""
+    addition = added(
+        field="email",
+        value='"a@example.org, b@example.org"',
+        baseline=None,
+        in_place_of="9",
+    )
+    typed = "a@example.org; b@example.org"
+    _, html = page([addition])
+    assert addition["edited"] == typed and typed in html
+    assert link_additions([], [addition]) == {"9": [f"Email address: {typed}"]}
+
+
 def test_an_address_editor_has_its_parts():
     """A Family address is edited part by part, with the country choices."""
     answer = {
@@ -755,6 +783,16 @@ def test_an_added_gender_compares_with_parishsofts_code(code, now, held):
     assert addition["parishsoft_now"] == now
     _, html = page([addition])
     assert ("ParishSoft already holds this value" in html) is held
+    # Once marked too: its value is the current data's, not frozen (#3717).
+    entered = added(
+        field="gender",
+        value='"Male"',
+        baseline=None,
+        current=json.dumps({"available": True, "value": code}),
+        step="entered",
+        step_at=SUBMITTED,
+    )
+    assert entered["parishsoft_read"] and entered["parishsoft_now"] == now
 
 
 def test_a_withdrawn_addition_asks_for_no_comparison():

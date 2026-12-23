@@ -49,9 +49,9 @@ by hand still doesn't show in ParishSoft after several
 
 That card can't show every missed entry, because a refresh doesn't check some
 of them, such as
-[a New Member's Ministry requests](help:ministry-requests#enter) and
-[census changes the parish added](help:census-changes#check-added). Check
-those yourself.
+[a New Member's Ministry requests](help:ministry-requests#enter),
+[census changes the parish added](help:census-changes#check-added) and
+[a gender](help:census-changes#mismatch). Check those yourself.
 
 ## Start on Home {#home roles=administrator}
 

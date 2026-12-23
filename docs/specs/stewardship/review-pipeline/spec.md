@@ -1966,7 +1966,7 @@ only when a value was recorded and ParishSoft holds another one.
 A hand-entered item is confirmable when some ParishSoft read returns its
 field:
 
-- **Confirmable**: Member names, prefix, suffix, birth date, gender, marital
+- **Confirmable**: Member names, prefix, suffix, birth date, marital
   status, email, phones, language, deceased status and date, a Member
   leaving the household, a new Member appearing (by the ParishSoft Member
   ID recorded at its mark, [above](#refresh-checks)), Ministry joins and
@@ -1977,7 +1977,10 @@ field:
   methods, the Family's
   mailing address, a New Member marked without its ParishSoft Member DUID
   (until one is given, [above](#refresh-checks)),
-  the pledge frequency until its mapping is verified (below), and the
+  the pledge frequency until its mapping is verified (below), a gender
+  (ParishSoft gives a code and the change holds a word, so a refresh makes no
+  check until both sides compare the word,
+  [#3717](https://github.com/epiphany40223/parishkit/issues/3717)), and the
   non-ParishSoft streams.
 
 The census email opt-out answer corresponds to the Family's ParishSoft
@@ -3760,7 +3763,8 @@ Each stream's report:
   the Family's `sendNoMail` flag), so their entries are confirmed.
 - **Gender**: the PUT returns success but the value is not applied
   ([#1616](https://github.com/epiphany40223/parishkit/issues/1616)). It is
-  readable, so a by-hand entry is confirmed.
+  readable, but only as a code, so a refresh
+  [doesn't check a by-hand entry yet](#what-is-confirmable).
 - **Family addresses**: a different case from gender, set out below.
 - **Cannot participate, cannot attend, Additional information**: not
   ParishSoft data; they end at Handled.
