@@ -281,6 +281,17 @@ PINNED = {
             *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "upgrade"),
         ),
     ),
+    # Its last checks alone (#3664).
+    "host checks": (
+        {
+            **{"image": NEXT, "root": "/srv/app", "project": "parish"},
+            **{"yaml": "/srv/d.yaml", "uuid": UUID, "schema": "1"},
+        },
+        (
+            *("/usr/bin/bash", f"{WORK}/target-stewardship-upgrade-host.sh", "-"),
+            *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "check"),
+        ),
+    ),
     "credentials": (
         {"root": "/srv/app"},
         ("/usr/bin/jq", "-er", ".deployment.paths.credentials", TELL[-1]),
@@ -361,7 +372,7 @@ def test_each_call_is_exactly_this_and_is_one_the_holder_accepts(name):
     fields, expected = PINNED[name]
     assert docker.argv(name, **fields) == expected
     assert docker.holds(expected)
-    ours = {"env": ENV, "silent": True} if name == "host half" else {}
+    ours = {"env": ENV, "silent": True} if name.startswith("host ") else {}
     docker.check(Call("x", expected, 5, 1, **ours))
     # Neither without what goes with it, nor with anything else.
     others = ({"env": ENV[:1]}, {"silent": True}, {"env": ENV}, {})

@@ -293,16 +293,11 @@ def pull(run, reference):
         )
 
 
-def check_serving(context, release_of):
-    """See that the site serves as ``release_of`` (a ``hooks.Release``),
-    as far as Docker can tell (HT-R-047, "The scheduler after an
-    abandonment"; *Proposed, #3577*): one container runs of each service
-    made from the product's image (``SERVING``), each of the release's own
-    image and healthy, the scheduler without debug logging, and the
-    database takes the scheduler's logins. ``HookFailed`` says what is not
-    so."""
+def check_running(context, release_of, services):
+    """See that one container of each of ``services`` runs, of the image of
+    ``release_of`` and healthy; return their IDs by service."""
     run = context.run
-    found = {name: container(context, name) for name in SERVING}
+    found = {name: container(context, name) for name in services}
     for service, one in found.items():
         what = f"reading {service}'s image"
         runs_now = docker.answer(run, "image of", what, container=one).strip()
@@ -312,7 +307,19 @@ def check_serving(context, release_of):
         health = docker.answer(run, "health of", what, container=one).strip()
         if health != "healthy":
             raise HookFailed(f"{service} is not healthy: {shown(health)}")
-    scheduler = found["scheduler"]
+    return found
+
+
+def check_serving(context, release_of):
+    """See that the site serves as ``release_of`` (a ``hooks.Release``),
+    as far as Docker can tell (HT-R-047, "The scheduler after an
+    abandonment"; *Proposed, #3577*): one container runs of each service
+    made from the product's image (``SERVING``), each of the release's own
+    image and healthy, the scheduler without debug logging, and the
+    database takes the scheduler's logins. ``HookFailed`` says what is not
+    so."""
+    run = context.run
+    scheduler = check_running(context, release_of, SERVING)["scheduler"]
     what = "reading the scheduler's debug setting"
     said = docker.answer(run, "debug", what, container=scheduler).strip()
     if said not in ("", f"{docker.DEBUG}=0"):

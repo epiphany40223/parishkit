@@ -14,6 +14,7 @@ silent call no output in tier P
 (``tests/sync/host/process/test_locks.py``).
 """
 
+import contextlib
 import datetime
 import errno
 import hashlib
@@ -48,7 +49,7 @@ from parishkit.stewardship.host import (
 from ..test_update_health import DAY, watched
 from ..test_update_health import FAILED as UPDATE_FAILED
 from ..test_update_health import STOPPED as UPDATE_CHECKS_STOPPED
-from .fakedocker import FAILED, GOOD, PROJECT, SCRIPTS, Image
+from .fakedocker import CHECKED, FAILED, GOOD, PROJECT, SCRIPTS, Image
 from .test_before import (
     NEXT,
     OWN,
@@ -809,6 +810,232 @@ def test_a_resume_cut_short_before_the_change_names_the_command_to_start_all(hos
     assert read(host, paths.FILES.changing)["failed"] is True
 
 
+# All but the last checks was done, and one of those failed (#3664).
+ONLY_CHECKS = (*GOOD[:-1], "outcome=failed")
+# What changes the site, by the fake's names.
+ACTS = {"compose stop", "compose up", "compose up all", "host half", "prune", "pull"}
+
+
+def acts(host):
+    """The calls since the last look that change the site."""
+    return [kind for kind in host.docker.done if kind in ACTS]
+
+
+def test_a_resume_after_only_the_last_checks_failed_makes_those_alone_again(host):
+    kept = failed_once(host, ONLY_CHECKS)
+    report = host.read(paths.PROGRESS)
+    # Also while the site is busy: nothing is interrupted.
+    host.docker.blocking = "predeploy: blocking=3\n"
+    status, out, errors = started(host, "--resume")
+    assert (status, errors, ended(host)["outcome"]) == (0, "", "done")
+    # Nothing is stopped; the scheduler starts, once the checks passed.
+    done = host.docker.done
+    assert acts(host) == ["compose up"] and "busy" not in done
+    assert done.index("check") < done.index("host checks") < done.index("compose up")
+    assert done[done.index("compose up") + 1 :] == list(SERVED)
+    assert change.AGAIN in out and change.PASSED in out
+    argv, call = host.docker.given
+    assert (argv[-1], call.env[1][1]) == ("check", str(paths.CHECKS_PROGRESS))
+    assert (call.silent, call.limit) == (True, docker.HOST_CHECKS_LIMIT)
+    # Recorded as after any update.
+    state = read(host, paths.FILES.state)
+    assert (state["release"], state["stewardship_image"]) == (TARGET.tag, NEXT)
+    assert "failed" not in state and host.read(paths.FILES.changing) is None
+    assert {host.docker.running[name] for name in SITE_UP} == {NEXT}
+    found = read(host, paths.FILES.status)
+    assert (found["running"], found["held_for_person"]) == (TARGET.tag, False)
+    assert found["last_update"]["from"] == kept["from_release"]
+    assert host.read(paths.PROGRESS) == report
+
+
+def test_last_checks_that_fail_again_change_nothing_and_may_be_tried_again(host):
+    kept = failed_once(host, ONLY_CHECKS)
+    before = dict(host.docker.running), host.read(paths.PROGRESS)
+    host.docker.checks = (*CHECKED[:-1], "outcome=abandoned")
+    status, out, _ = started(host, "--resume")
+    message = ended(host)["message"]
+    assert (status, ended(host)["outcome"]) == (1, "refused")
+    assert acts(host) == [] and change.PASSED not in out
+    assert (host.docker.running, host.read(paths.PROGRESS)) == before
+    assert read(host, paths.FILES.changing) == kept
+    said_first = "recheck: the last checks failed, nothing was changed. "
+    assert message.startswith(said_first + change.WAITS)
+    assert message.endswith(engine.HELD_NEXT)
+    found = read(host, paths.FILES.status)
+    assert (found["running"], found["held_for_person"]) == (None, True)
+    # The timer still goes no further, and the next resume is the short one.
+    host.docker.checks, host.docker.done = CHECKED, []
+    assert started(host, "--now")[0] == 1 and acts(host) == []
+    assert started(host, "--resume")[0] == 0 and acts(host) == ["compose up"]
+
+
+def gone(host):
+    """The change's report is not there."""
+    host.durable().remove(paths.PROGRESS)
+
+
+def reported(*lines):
+    """The change's report is these lines, whatever else holds."""
+
+    def write(host):
+        text = "".join(f"{line}\n" for line in lines)
+        host.place(paths.PROGRESS, text.encode(), truncate=True)
+
+    return write
+
+
+def scheduler_runs(host):
+    host.docker.running["scheduler"] = NEXT
+
+
+def worker_gone(host):
+    # The host half starts what is down.
+    host.docker.down["worker"] = host.docker.running.pop("worker")
+
+
+def worker_old(host):
+    host.docker.running["worker"] = OWN
+
+
+def web_unhealthy(host):
+    # Until the host half makes it anew.
+    host.docker.health["web"] = "unhealthy"
+    real = host.docker.host_half
+
+    def host_half(argv, call):
+        host.docker.health = {}
+        return real(argv, call)
+
+    host.docker.host_half = host_half
+
+
+def database_differs(host):
+    host.docker.checked = "f\n"
+
+
+def report_too_large(host):
+    host.place(paths.PROGRESS, b"x" * (change.PROGRESS_LIMIT + 1), truncate=True)
+
+
+def database_silent(host):
+    host.docker.ends["render"] = Outcome(1, b"no\n")
+
+
+def files_changed(host):
+    host.docker.checks = (*GOOD[:2], f"{change.WHOLE}={'b' * 64}", "outcome=done")
+
+
+def checks_refused(host):
+    # Caddy down or files unread: no digest, and no checks after it.
+    host.docker.checks = (*GOOD[:2], "outcome=abandoned")
+
+
+@pytest.mark.parametrize(
+    ("doubt", "why"),
+    [
+        (gone, "did not report that all before them was done"),
+        # An older release's host half, a failure before the last checks,
+        # and a damaged file.
+        (reported(*GOOD[:9], "outcome=failed"), "did not report"),
+        (reported(*GOOD[:6], "outcome=failed"), "did not report"),
+        (reported(*GOOD[:-1], "what is this"), "did not report"),
+        (report_too_large, "holds more than 65536 bytes"),
+        (scheduler_runs, "a scheduler runs"),
+        (worker_gone, "0 containers of worker run"),
+        (worker_old, "worker runs "),
+        (web_unhealthy, "web is not healthy: unhealthy"),
+        (database_differs, "the database is not as stewardship-v1.61.0 expects"),
+        (database_silent, "check failed"),
+        (files_changed, "the files the upgrade put in place have changed since"),
+        (checks_refused, "stopped before its checks; its transcript says why"),
+    ],
+)
+def test_any_doubt_has_a_resume_run_the_whole_upgrade_again(host, doubt, why):
+    failed_once(host, ONLY_CHECKS)
+    doubt(host)
+    host.docker.done = []
+    status, out, _ = started(host, "--resume")
+    assert status == 0, out
+    (said_why,) = [t for t in said(host, "check") if "alone are not enough" in t]
+    assert why in said_why and said_why.endswith("the whole upgrade runs again.")
+    # The scheduler is started once, by the whole upgrade.
+    done = [kind for kind in acts(host) if kind in ("host half", "compose up")]
+    assert done == ["host half", "compose up"]
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
+
+
+def test_a_resume_to_a_named_release_always_runs_the_whole_upgrade(host):
+    failed_once(host, ONLY_CHECKS)
+    assert started(host, "--resume", "--to", TARGET.tag)[0] == 0
+    assert "host half" in host.docker.done and "host checks" not in host.docker.done
+
+
+def test_a_report_with_the_line_but_no_outcome_is_proof_enough(host):
+    # Killed during its last checks: every line before is on disk.
+    failed_once(host, GOOD[:-1])
+    host.docker.one_offs = ["c" * 64]
+    assert started(host, "--resume")[0] == 0
+    done = host.docker.done
+    assert acts(host) == ["compose up"]
+    assert done.index("wait") < done.index("host checks")
+
+
+def test_a_new_scheduler_that_fails_after_the_last_checks_is_said_to(host):
+    failed_once(host, ONLY_CHECKS)
+    host.docker.ends["sources"] = FAILED
+    status, _, _ = started(host, "--resume")
+    message = ended(host)["message"]
+    assert (status, ended(host)["outcome"]) == (2, "failed")
+    said_first = "recheck: the last checks passed, but checking the scheduler's"
+    assert message.startswith(said_first) and "is stopped" not in message
+    assert read(host, paths.FILES.changing)["failed"] is True
+    # It runs, so nothing proves the short way: the next resume is whole.
+    host.docker.ends, host.docker.done = {}, []
+    assert started(host, "--resume")[0] == 0
+    assert acts(host).count("host half") == 1
+
+
+CUTS = ("one-offs", "check", "create", "host checks", "compose up", "sources")
+
+
+@pytest.mark.parametrize("raises", [Interrupted(2), SystemExit(9)])
+@pytest.mark.parametrize("kind", CUTS)
+def test_a_short_resume_cut_at_any_call_leaves_one_that_resume_takes(
+    host, kind, raises
+):
+    # Stopped by a signal, or killed: there nothing of the run goes on.
+    failed_once(host, ONLY_CHECKS)
+    kept = host.read(paths.FILES.changing)
+    host.docker.ends[kind] = Outcome(raises=raises)
+    with contextlib.suppress(SystemExit):
+        started(host, "--resume")
+    assert acts(host) == (["compose up"] if kind in CUTS[-2:] else [])
+    assert host.read(paths.FILES.changing) == kept
+    assert read(host, paths.FILES.state)["release"] == RUNNING.tag
+    host.docker.ends, host.docker.done = {}, []
+    host.docker.one_off = None
+    assert started(host, "--resume")[0] == 0
+    # The short way again, but once the scheduler was started.
+    assert ("host half" in host.docker.done) is (kind == "sources")
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
+    assert host.read(paths.FILES.changing) is None
+
+
+def test_a_short_resume_cut_once_it_had_recorded_the_release_is_over(host):
+    # Between ``state.json`` and the record's removal, as in any resume.
+    failed_once(host, ONLY_CHECKS)
+    kept = host.read(paths.FILES.changing)
+    assert started(host, "--resume")[0] == 0
+    host.place(paths.FILES.changing, kept, fresh=True)
+    three(host)  # a newer release, which this resume was not asked for
+    host.docker.done = []
+    status, out, _ = started(host, "--resume")
+    assert status == 0 and f"{TARGET.tag} already runs; nothing to do." in out
+    assert "finished and was recorded: its record is removed." in out
+    assert acts(host) == [] and host.read(paths.FILES.changing) is None
+    assert read(host, paths.FILES.status)["held_for_person"] is False
+
+
 def test_a_resume_to_a_release_that_needs_a_newer_updater_is_refused(host):
     failed_once(host)
     three(host)
@@ -1090,8 +1317,10 @@ def test_every_run_to_a_newer_updaters_release_hands_over_before_anything_stops(
 ):
     # #3584: the target's updater comes out of its image, is tried (a call
     # Stewardship's check lets by) and swapped in, and the run handed to it.
+    # Also where the last checks alone would do: named by its tag, the new
+    # updater then runs the upgrade whole (#3664).
     if arguments == ("--resume",):
-        failed_once(host)
+        failed_once(host, ONLY_CHECKS)
     taken = names_its_updater(host)
     host.plant(INSTALLED, b"PK the running updater", mode=0o755)
     self_tests(host)
@@ -1101,7 +1330,8 @@ def test_every_run_to_a_newer_updaters_release_hands_over_before_anything_stops(
     with pytest.raises(Execed):
         started(host, *arguments, running=OLDER)
     assert taken == [ZIPAPP] and host.read(INSTALLED) == ZIPAPP
-    assert not {"compose stop", "host half"} & set(host.docker.done)
+    changing = {"compose stop", "compose up", "host half", "host checks"}
+    assert not changing & set(host.docker.done)
     found = read(host, paths.FILES.handoff)
     assert found["options"]["arguments"] == list(arguments)
     assert found["target"]["release"] == TARGET.tag
@@ -1837,6 +2067,10 @@ def test_the_real_host_half_takes_the_arguments_and_variables_it_is_given():
     assert usage == "REPO IMAGE ROOT PROJECT YAML UUID SCHEMA_CHANGE MODE"
     names = ("-", "<image>", "<root>", "<project>", "<yaml>", "<uuid>", "<schema>")
     assert docker.CALLS["host half"][2:] == (*names, "upgrade")
+    # Its last checks alone, which it makes for the updater only (#3664).
+    assert docker.CALLS["host checks"][2:] == (*names, "check")
+    refused = '= check ]; then\n    [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ] ||'
+    assert refused in TEXT
     (order,) = re.findall(r"^repo=\$1 (.*)$", TEXT, re.MULTILINE)
     assert order == (
         "image=$2 root=$3 project=$4 yaml=$5 uuid=$6 schema_change=$7 mode=$8"
@@ -1856,6 +2090,8 @@ def test_the_real_host_half_writes_only_lines_this_updater_knows():
         )
     )
     written -= {"contract=$progress_contract", "outcome=$outcome"}
+    # #3664: a sha256, only compared.
+    written.remove(f"{change.WHOLE}=$files")
     known = {f"{name}={v}" for name, values in change.VALUES.items() for v in values}
     given = {f"outcome={v}" for v in change.VALUES["outcome"]} | {"contract=1"}
     assert written == known - given
@@ -1903,8 +2139,8 @@ CODE = "\n".join(
 # windows are shared by several calls, each of which may run past the
 # window by its own grace (OVERRUN).
 MEETS = {
-    "query_limit": 90,
-    "check_limit": 4,
+    "query_limit": 93,
+    "check_limit": 5,
     "render_limit": 5,
     "stop_limit": 3,
     "up_limit": 5,
@@ -2044,7 +2280,7 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     for (wrapper, seconds, what), (_, times) in LITERALS.items():
         after = int(what.partition("=")[2]) if wrapper == "timeout" else kill[wrapper]
         whole += (seconds + after) * times
-    assert whole == 58520
+    assert whole == 59120
     # The limit is that sum rounded up to whole hours: only a script that
     # hangs reaches it.
     hours = math.ceil(whole / 3600)
@@ -2060,6 +2296,18 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     waits = 2 * (docker.ONE_OFF_WAIT + docker.QUERY)
     starts = docker.LIMITS["start all"] + docker.LIMITS["start new"]
     assert rest >= waits + starts + (1 + len(SERVED)) * docker.QUERY
+    # Its last checks alone (#3664): every question, source check and try of
+    # the whole counted above, and its files read.
+    parts = own["query_limit"] * 63 + own["check_limit"] + 4 * own["progress_limit"]
+    parts += grace * 68 + (120 + kill["oneoff"]) * 16 + (30 + grace) * 6
+    assert parts <= docker.HOST_CHECKS_LIMIT < docker.HOST_HALF_LIMIT
+    # The hook's own limit has time for them and for all around them: the
+    # wait for one-offs, the scheduler's start, the target's upgrade check
+    # and the questions.
+    rest = change.LIMITS["recheck"] - docker.HOST_CHECKS_LIMIT - docker.HOST_HALF_GRACE
+    around = docker.ONE_OFF_WAIT + docker.LIMITS["start new"]
+    around += docker.LIMITS["render"] + docker.LIMITS["query"]
+    assert rest >= around + (12 + len(SERVED)) * docker.QUERY
     # The next run's undo: a wait, a start of all, and its questions.
     undo = docker.ONE_OFF_WAIT + docker.LIMITS["start all"] + 3 * docker.QUERY
     assert change.LIMITS["undo"] >= undo

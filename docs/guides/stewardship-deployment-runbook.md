@@ -1414,7 +1414,8 @@ A line `... does not serve the sign-in page ...` comes after six tries. Open
 site is up again. If it does not, mend what the line names first (the
 certificate, port 443, `caddy` or `web`). By itself it is no reason to roll
 back. Under the [updater](#on-a-server-with-the-updater), the site stays held with its
-scheduler stopped, so scheduled work waits, until `--resume` has run.
+scheduler stopped, so scheduled work waits, until `--resume` has run
+(which then usually needs no downtime, *Proposed, #3664*).
 
 ### Service images (#3126)
 
@@ -2542,6 +2543,18 @@ site for a person. It ends in one of these ways:
     waits for a send in progress as `--now` does; a failure leaves the site
     held again. It refuses, changing nothing, if another release runs than
     the one the change went from or to.
+    *(Proposed, #3664)* If only the last checks had failed, and what the
+    upgrade left is still in place, `--resume` makes those checks again and
+    then starts the scheduler, with the site up throughout. It says so
+    ("only those checks are made again"), or why it runs the whole upgrade
+    instead ("The last checks alone are not enough"). If the checks fail
+    again, nothing was changed: mend what the transcript names, then
+    `--resume` again. If they keep failing with nothing left to mend, have
+    the whole upgrade run again, with the site down for part of it, by
+    naming the same release: `--resume --to stewardship-vX.Y.Z`.
+    Once such a run has started the scheduler, even if it then failed or was
+    stopped, the next `--resume` is a whole one, with downtime. If the site
+    serves, `--record-running` records the release without it.
   - **Go back:** wait until `sudo docker ps` shows no one-off container of
     the project (one named `PROJECT-upgrade-…`, or with `run` in its name),
     since one may still be working. Then follow steps 1 to 6, with the
@@ -2564,7 +2577,9 @@ site for a person. It ends in one of these ways:
     failed, so `--resume` and the scripts take it.
   - **Neither:** the run stopped before the upgrade began, and the
     scheduler may be stopped. The next run, or `--record-running`, starts
-    it again, as above.
+    it again, as above. *(Proposed, #3664)* But after a `--resume` whose log
+    says `Interrupted at recheck`, the new release serves, and its scheduler
+    may be stopped: run `--resume` again.
 
 1. **Keep the updater from starting by itself.** Otherwise its timer could
    update the site between the steps below, or after a tool that failed
