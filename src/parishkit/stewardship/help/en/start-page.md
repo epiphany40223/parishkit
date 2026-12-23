@@ -47,6 +47,12 @@ The Not seen in ParishSoft card appears only while something marked Entered
 by hand still doesn't show in ParishSoft after several
 [refreshes](help:glossary#parishsoft-refresh).
 
+That card can't show every missed entry, because a refresh doesn't check some
+of them, such as
+[a New Member's Ministry requests](help:ministry-requests#enter) and
+[census changes the parish added](help:census-changes#check-added). Check
+those yourself.
+
 ## Start on Home {#home roles=administrator}
 
 Home shows what needs attention first. Below that come the campaign, then

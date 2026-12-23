@@ -3948,12 +3948,17 @@ Family's own change of this field was accepted.", and its own audit
 event. Ignoring the Family's change leaves the addition standing. An
 Entered by hand addition is left as it is (it waits for nothing; the
 Family's newer change is the one its form shows). Its Baseline is ParishSoft's value of the field when it
-was added (blank where it cannot be read, as for every Family address),
-which the database records with the snapshot it came from: the baseline the
-refresh rules re-evaluate an open addition against once
-[#1689](https://github.com/epiphany40223/parishkit/issues/1689) ships. Until
-then a refresh leaves additions as they are. The downloads
-include additions.
+was added (blank where it cannot be read, as for a mailing address),
+which the database records with the snapshot it came from. No refresh checks
+an addition: a marked one stays at Entered by hand, never Confirmed,
+Entered incorrectly or Not seen in ParishSoft
+([#3714](https://github.com/epiphany40223/parishkit/issues/3714) holds what
+a full check needs). So that Staff can compare by eye, ParishSoft now is
+filled from the current data, on the page until the addition is withdrawn
+and in the downloads, blank where the value cannot be read or the Family
+turned the addition down after it was entered; an open addition
+whose value ParishSoft has says that ParishSoft already holds it. The
+downloads include additions.
 
 An addition is not a proposed change: proposals belong to the Family submit
 path. The Family's reviewed form draws a standing addition in its field,

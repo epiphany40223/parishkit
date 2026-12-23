@@ -77,12 +77,16 @@ If a row says “ParishSoft already holds this value”, there is nothing to typ
 Just mark it.
 
 For a Member who died, mark both Deceased and Death date. They are entered
-together. For a New Member, you can add the ParishSoft Member DUID as you
-mark it.
+together.
+
+For a New Member, type the ParishSoft Member DUID as you mark it, or add it
+later on the same row. A refresh can check the person only if you do. It
+doesn't check [their Ministry requests](help:ministry-requests#enter).
 
 ## When ParishSoft doesn't match {#mismatch}
 
-A refresh looks for what you entered.
+A refresh looks for what you entered, but it doesn't check a
+[change the parish added](help:census-changes#check-added).
 
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again.
@@ -218,6 +222,21 @@ mark and takes the change back. Both need a note that says why.
   instead of adding one.
 
 [Stages, in short](help:review-work#stages) explains the stages.
+
+## Check the changes the parish added {#check-added}
+
+A refresh doesn't check a change the parish added. Once marked, it stays at
+Entered by hand, even if it was mistyped. To check these yourself:
+
+1. Set **Stage** to **Entered by hand**, and choose **Apply filters**.
+2. Look for “Added by the parish” in the rows.
+3. Compare the Reviewer's value with ParishSoft now. If they differ, or the row
+   has no ParishSoft now, look in ParishSoft itself. Skip a row that says
+   “Turned down by the Family after it was entered”.
+
+ParishSoft now is the value at the latest
+[ParishSoft refresh](help:glossary#parishsoft-refresh), so it can still be the
+old one just after you type the new one.
 
 ## What the Family sees {#family}
 

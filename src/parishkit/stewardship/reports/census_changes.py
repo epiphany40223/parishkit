@@ -54,11 +54,16 @@ from parishkit.stewardship.responses.census_review import (
 from parishkit.stewardship.responses.comparison import (
     ADDRESS_COMPONENTS,
     ValueKind,
+    phone_record,
     value_key,
 )
 from parishkit.stewardship.responses.effective import ORDINARY_KINDS
 from parishkit.stewardship.responses.home_address import holds_answer
-from parishkit.stewardship.responses.member_census import MEMBER_FIELDS, browser_value
+from parishkit.stewardship.responses.member_census import (
+    MEMBER_FIELDS,
+    browser_value,
+    gender_word,
+)
 from parishkit.stewardship.responses.member_requests import REQUEST_FIELDS
 from parishkit.stewardship.responses.merge import KnownValue
 from parishkit.stewardship.responses.refresh_checks import (
@@ -430,7 +435,9 @@ ORDER BY f.family_duid, s.submitted_at, p.entity_kind,
 # ParishSoft source (an addition has no Family answer to take a name from).
 # Its creator, the note and its latest later step (Entered by hand,
 # withdrawn, or reopened by Back to review, #1840) with that step's
-# sequence come with it. Takes the unnamed-Family words, the campaign, the
+# sequence come with it, and last ParishSoft's value of the field now, read
+# from the current data as the refresh checks read a change's (#3714), since an
+# addition stores none. Takes the unnamed-Family words, the campaign, the
 # Family (or NULL) twice and the rehearsal epoch (NULL for live ones).
 ADDITION_ROWS = """
 SELECT a.id::text, a.entity_kind, a.entity_key, a.field, a.value::text,
@@ -442,7 +449,9 @@ SELECT a.id::text, a.entity_kind, a.entity_key, a.field, a.value::text,
         nullif(btrim(sm.canonical::jsonb->>'lastName'),''))),'') AS member_name,
     sc.snapshot_id, u.email, a.note, r.action, r.note, r.created_at, ru.email,
     r.sequence, sm.canonical::jsonb->>'memberType',
-    sm.canonical::jsonb->>'birthdate'
+    sm.canonical::jsonb->>'birthdate',
+    stewardship_refresh_census_source_v1(
+        sc.snapshot_id, a.family_id, a.entity_kind, a.entity_key, a.field)::text
 FROM stewardship_census_addition a
 JOIN stewardship_family_campaign f ON f.id=a.family_id
 LEFT JOIN stewardship_source_current sc ON sc.singleton
@@ -482,6 +491,7 @@ ADDITION_COLUMNS = (
     "step_sequence",
     "member_type",
     "member_birthdate",
+    "current",
 )
 # How an addition's state reads as a proposal's execution, so the shared
 # shaping words it (``status``: To do, Entered by hand, Cancelled).
@@ -772,6 +782,9 @@ def link_additions(changes, added):
     for row in added:
         if row["id"].removeprefix(ADDED_PREFIX) in turned_down:
             row["entry_note"] = f"{TURNED_DOWN_ENTERED}."
+            # Blank, as on an entered change the Family withdrew (``shape``).
+            row |= {"parishsoft_read": False, "parishsoft_now": ""}
+            row["now_in_question"] = False
         if row["in_place_of"] and row["stage"] != Stage.HISTORY.value:
             replacements.setdefault(row["in_place_of"], []).append(
                 f"{row['label']}: {row['edited']}"
@@ -932,7 +945,9 @@ def shape_addition(raw):
     before any later step, then its latest step's sequence plus one. Its
     last decision is that step, else the Add itself (who, when, the
     note). Its Submitted time is when it was added, and its Baseline
-    ParishSoft's value then, where the source could read it.
+    ParishSoft's value then, where the source could read it. ParishSoft now
+    is the current data's value, shown until the addition is withdrawn: no
+    refresh checks an addition, so Staff compare the two by eye (#3714).
     """
     step = raw["step"]
     state = addition_state(step)
@@ -940,6 +955,16 @@ def shape_addition(raw):
     # ParishSoft's value when the change was added, where it could be read.
     baseline = json.loads(raw["baseline"]) if raw["baseline"] else {}
     known = baseline.get("available") is True
+    current = json.loads(raw["current"]) if raw["current"] else {}
+    read = current.get("available") is True
+    now = current.get("value") if read else None
+    if raw["field"] == "gender":
+        # ParishSoft gives a code (M), and the addition stores the word (#1621).
+        now = gender_word(now)
+    elif isinstance(now, dict) and "display" in now:
+        # SQL built this phone's record. The compare rules refuse one that
+        # differs from Python's own, which must not stop the whole list.
+        now = phone_record(now["display"])
     shown = shape(
         {
             "id": ADDED_PREFIX + raw["id"],
@@ -949,8 +974,8 @@ def shape_addition(raw):
             "baseline_available": known,
             "baseline_value": baseline.get("value") if known else None,
             "submitted_value": None,
-            "current_available": False,
-            "current_value": None,
+            "current_available": read,
+            "current_value": now,
             "admin_value_set": True,
             "admin_value": value,
             "handling": "manual",
@@ -981,6 +1006,7 @@ def shape_addition(raw):
         "stage_label": placement.stage.label,
         # No Family's answer here is no report taken back (#3292).
         "label": field_label(raw["field"]),
+        "now_in_question": read and placement.stage is not Stage.HISTORY,
         # Nothing but its own later step: no review, edit or conflict.
         "family_answer": "",
         "editor": None,
