@@ -351,6 +351,7 @@ def test_glossary_terms_say_which_topics_use_them():
     )
     assert everything["Testing recipient"] == (
         "Before the campaign",
+        "Dates and mail schedules",
         "How Stewardship works",
         "How campaign mail works",
         "Pages and emails",
@@ -373,7 +374,9 @@ def test_glossary_terms_say_which_topics_use_them():
     assert used(LEADER)["Commitment period"] == ()
     # Staff read the concept topic, not the Administrators' WorkGroup page.
     assert used(STAFF)["WorkGroup"] == ("How campaign mail works",)
-    assert "Used in Before the campaign, How Stewardship works" in page(ADMINISTRATOR)
+    assert "Used in Before the campaign, Dates and mail schedules" in page(
+        ADMINISTRATOR
+    )
     entry = page(LEADER).split('id="help-glossary-commitment-period"')[1]
     assert "Used in" not in entry.partition("</div>")[0]
 

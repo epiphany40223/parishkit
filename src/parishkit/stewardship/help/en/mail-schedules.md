@@ -33,6 +33,14 @@ show a review, and nothing changes until you choose Apply and it says
 Applied. You then return to the list, or to the calendar if you came from
 it.
 
+A send time that has already passed is allowed: it is the way to send a missed
+email now. The review then says when the email goes out. While the campaign is
+sending, that is right after you apply the change, to every Family still owed
+it, and it cannot be recalled.
+
+While you set up the campaign in Testing, New and Edit save without a review;
+the email then goes only to the Testing recipient.
+
 **Delete selected** asks first, then cancels the sends that have not started.
 Email already sent is never recalled.
 

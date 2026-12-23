@@ -1543,7 +1543,11 @@ made are not recalled; planned sends not started are cancelled; sends in
 progress or uncertain block the change, and then no Apply is offered and
 Sent mail is named; a new report has no sends yet, so its review says
 instead "Nothing is sent until its first send time.",
-[#1976](https://github.com/epiphany40223/parishkit/issues/1976)), and the
+[#1976](https://github.com/epiphany40223/parishkit/issues/1976), or, when a
+repeating report starts in the past, the irreversible caution "Send times of
+this report have already passed. One email for them goes out right after this
+change is applied, and cannot be recalled.",
+[#3740](https://github.com/epiphany40223/parishkit/issues/3740)), and the
 [after-the-campaign confirmation](#sends-after-the-campaign-ends) when it
 applies. **Apply** records the change with the signed preview, the
 blocking-work recheck under the work lock, the stale and two-tab checks,

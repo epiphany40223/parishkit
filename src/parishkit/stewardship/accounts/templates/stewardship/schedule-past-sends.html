@@ -1,0 +1,7 @@
+{% comment %}
+When the emails a schedule change leaves with a passed send time go out
+(#3740; ``past`` is past_sends.past_sends's answer), first in the review
+(schedule-review.html), whose dialog it describes. The notice of an email
+that cannot be recalled is the family's irreversible caution (UI-R-024);
+one that waits for somebody, or does not go out, is a plain notice.
+{% endcomment %}<div id="schedule-review-past">{% for item in past.notices %}{% if item.caution %}{% include "parishkit/irreversible-caution.html" with caution=item.text only %}{% else %}<p class="notice">{{ item.text }}</p>{% endif %}{% endfor %}</div>
