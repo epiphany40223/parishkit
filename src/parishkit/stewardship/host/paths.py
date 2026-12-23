@@ -39,6 +39,9 @@ STATUS_GID = 10001
 # makes: on disk, since a power cut is when it matters most, and never in
 # the working directory, which goes with the run.
 PROGRESS = STATE_DIR / "change-progress"
+# The same of a run of its last checks alone (#3664), beside the report of the
+# change itself, which stays the proof of how far that got.
+CHECKS_PROGRESS = STATE_DIR / "checks-progress"
 # What the notice of a failed update is given (``notice``, #3590): its
 # facts, and the one-off's image and mount. They are written for each try
 # and mean nothing after it, so they are in /run, where a full disk, which

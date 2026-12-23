@@ -281,6 +281,17 @@ PINNED = {
             *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "upgrade"),
         ),
     ),
+    # Its last checks alone (#3664).
+    "host checks": (
+        {
+            **{"image": NEXT, "root": "/srv/app", "project": "parish"},
+            **{"yaml": "/srv/d.yaml", "uuid": UUID, "schema": "1"},
+        },
+        (
+            *("/usr/bin/bash", f"{WORK}/target-stewardship-upgrade-host.sh", "-"),
+            *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "check"),
+        ),
+    ),
     "credentials": (
         {"root": "/srv/app"},
         ("/usr/bin/jq", "-er", ".deployment.paths.credentials", TELL[-1]),
@@ -322,7 +333,10 @@ ENV = (
     ("PARISHKIT_UPDATE_RUN_ID", "run-1"),
     ("PARISHKIT_UPDATE_PROGRESS_FILE", "/x"),
 )
-GIVEN = {"host half": {"env": ENV, "silent": True}, "prune": {"env": ENV[:1]}}
+GIVEN = {
+    **dict.fromkeys(("host half", "host checks"), {"env": ENV, "silent": True}),
+    "prune": {"env": ENV[:1]},
+}
 
 
 def test_every_call_is_pinned_here():
