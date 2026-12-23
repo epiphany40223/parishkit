@@ -90,8 +90,14 @@ FINAL_EXECUTIONS = ("published", "resolved_external")
 # The confirmable Member fields: the ones the Member contact read carries,
 # and a move and a death, each read its own way (``census_source``, #1738).
 DEFINITIONS = {field.name: field for field in (*MEMBER_FIELDS, *REQUEST_FIELDS)}
+# Not a gender (#3717): ParishSoft gives a code ("F") and a change holds the
+# word ("Female"), which neither ``value_key`` nor its SQL twin decodes, so every
+# right entry would be Entered incorrectly. It stays at Entered by hand until
+# both sides compare it as a word.
 CHECKED_FIELDS = frozenset(
-    name for name in DEFINITIONS if CENSUS_CONFIRMABLE.get(("member", name))
+    name
+    for name in DEFINITIONS
+    if name != "gender" and CENSUS_CONFIRMABLE.get(("member", name))
 )
 # The Family fields a refresh confirms: the email opt-out, against the
 # Family's sendNoMail flag (Administrator, 2026-10-18, #1680), and the home

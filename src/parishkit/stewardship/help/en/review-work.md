@@ -38,6 +38,7 @@ campaign leaves out.
 
 The next [ParishSoft refresh](help:glossary#parishsoft-refresh) then looks for
 what you entered. It can't check a mailing address,
+[a gender](help:census-changes#mismatch),
 [a New Member's Ministry requests](help:ministry-requests#enter) or
 [a census change the parish added](help:census-changes#check-added). These stay
 at Entered by hand, so check them yourself.

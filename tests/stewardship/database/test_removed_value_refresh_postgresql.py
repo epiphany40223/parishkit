@@ -5,7 +5,7 @@ Entered by hand. The change asks for an empty text and the refresh reads no
 value (null), or an empty text: both are the removed value. Every step is a
 real one (``test_census_taken_back_postgresql.Case``): submits and decisions
 on the web login, refreshes on the worker login, whose checks the guard reads
-for itself.
+for itself. A gender, which gets no check (#3717), is tested here too.
 """
 
 import json
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.db.models import Q
 
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.responses import refresh_checks
@@ -28,8 +29,13 @@ from parishkit.stewardship.responses.comparison import (
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
+from .test_census_pipeline_review_postgresql import decide
+from .test_census_review_postgresql import fresh
 from .test_census_taken_back_postgresql import CASES, Case, begin
-from .test_refresh_checks_postgresql import checks
+from .test_refresh_checks_postgresql import (
+    checks,
+    started,  # noqa: F401 (a fixture)
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -56,6 +62,8 @@ SOURCES = {
 }
 # The same for a birth date, whose removed value is "unknown", stored as null.
 BIRTH = ("birthdate", date(1960, 1, 1), date(1961, 1, 1))
+# A gender, which ParishSoft gives as a code.
+GENDER = ("sex", "M", "U")
 
 
 @dataclass
@@ -67,7 +75,7 @@ class MemberCase(Case):
     def read(self, value):
         """Start a full refresh that has read ``value``."""
         data = ministry_source()
-        source = (SOURCES | {"birth_date": BIRTH})[self.field][0]
+        source = (SOURCES | {"birth_date": BIRTH, "gender": GENDER})[self.field][0]
         data.members[3][source] = value
         return prepare(data)
 
@@ -105,6 +113,52 @@ def test_a_value_not_removed_is_not_confirmed(response_service, field):
     assert case.row(change)["stage"] == Stage.ENTERED_INCORRECTLY
     case.refresh(None)
     assert checks(proposal=change) == ["entered_incorrectly", "confirmed"]
+
+
+def entered_gender(harness):
+    """Staff mark the Family's Female, where ParishSoft had M; case and change."""
+    case = MemberCase(harness, "gender", GENDER[1], "Female", GENDER[2])
+    begin(harness, case)
+    change = case.answer("Female")
+    case.enter(change)
+    return case, change
+
+
+@pytest.mark.usefixtures("started")
+@pytest.mark.parametrize("read", ["F", "M"], ids=["typed", "not typed"])
+def test_an_entered_gender_is_never_checked(response_service, read):
+    """The guard compares ParishSoft's code with our word, so it would call a
+    right entry wrong (#3717). The refresh goes through with no check, and the
+    change stays at Entered by hand, never Not seen."""
+    case, change = entered_gender(response_service)
+    for _ in range(3):
+        case.refresh(read)
+    assert checks(proposal=change) == []
+    row = case.row(change)
+    assert row["stage"] == Stage.ENTERED_BY_HAND and not row["not_seen"]
+    # The value stored at the mark is not ParishSoft's now.
+    assert not row["parishsoft_read"] and row["parishsoft_now"] == ""
+
+
+@pytest.mark.usefixtures("started")
+def test_a_gender_an_earlier_release_called_wrong_is_marked_again(
+    response_service, monkeypatch
+):
+    """Its check stays, so the row does too, until Staff mark it Entered by hand
+    again: no later refresh calls it wrong (#3717)."""
+    case, change = entered_gender(response_service)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            refresh_checks, "CHECKED", Q(entity_kind="member", field="gender")
+        )
+        case.refresh("F")
+    case.refresh("F")
+    assert checks(proposal=change) == ["entered_incorrectly"]
+    assert case.row(change)["stage"] == Stage.ENTERED_INCORRECTLY
+    decide(case.harness, case.staff, [fresh(change)], "entered_by_hand")
+    case.refresh("F")
+    assert checks(proposal=change) == ["entered_incorrectly"]
+    assert case.row(change)["stage"] == Stage.ENTERED_BY_HAND
 
 
 def test_a_testing_answer_is_confirmed(response_service):

@@ -28,8 +28,13 @@ from parishkit.stewardship.reports.census_changes import (
     status,
 )
 from parishkit.stewardship.reports.census_worklist import notice_name, worklist_rows
+from parishkit.stewardship.responses.refresh_checks import CheckState
 
 from .census_factory import SUBMITTED, address, row
+
+# Two email addresses as they are stored, and as Staff must type them.
+STORED = "a@example.org, b@example.org"
+TYPED = "a@example.org; b@example.org"
 
 
 def workbook(result, zone):
@@ -95,6 +100,75 @@ def test_display_words_each_value_shape():
     assert display(None) == ""
     member = {"first_name": "Lee", "last_name": "Sample", "email": "lee@example.org"}
     assert display(member) == "Lee Sample; Email address: lee@example.org"
+    # Several addresses as ParishSoft takes them (#3717).
+    member["email"] = STORED
+    assert display(member) == f"Lee Sample; Email address: {TYPED}"
+
+
+def test_several_email_addresses_read_as_parishsoft_takes_them():
+    """Stored with commas, shown and downloaded with ";" (#3717): typed with
+    commas, ParishSoft would hold one address that is not valid. Text with a
+    comma in any other field is left alone."""
+    values = {
+        "field": "email",
+        "baseline_value": STORED,
+        "submitted_value": STORED,
+        "current_value": STORED,
+        "admin_value_set": True,
+        "admin_value": STORED,
+    }
+    shown = shape(row(**values))
+    for name in ("baseline", "family_answer", "parishsoft_now", "edited"):
+        assert shown[name] == TYPED
+    # Only what is shown changes.
+    assert shown["submitted_value"] == shown["admin_value"] == STORED
+    (exported,) = export_rows({"rows": [shown]}, UTC)
+    for heading in ("ParishSoft now", "Family's answer", "Reviewer's value"):
+        assert exported[HEADINGS.index(heading)] == TYPED
+    checked = CheckState("entered_incorrectly", {"available": True, "value": STORED})
+    assert shape(row(**values, check=checked))["parishsoft_now"] == TYPED
+    taken = shape(
+        row(
+            field="email",
+            taken_change="0",
+            taken_value=STORED,
+            refreshed_since=False,
+        )
+    )
+    assert f": {TYPED}." in taken["entry_note"]
+    assert family_answer({"field": "suffix", "submitted_value": "Jr., Esq."}) == (
+        "Jr., Esq."
+    )
+
+
+def test_an_entered_gender_claims_no_parishsoft_value():
+    """Its stored value is from before the mark, and no refresh check reads it
+    again (#3717), so a right entry must not show the old one. A change not yet
+    entered, another field and a check from an earlier release keep theirs."""
+    gender = {
+        "field": "gender",
+        "handling": "manual",
+        "baseline_value": "M",
+        "current_value": "M",
+        "submitted_value": "Female",
+        "decision": "approved",
+    }
+    entered = gender | {"execution": "resolved_external"}
+    earlier = CheckState("entered_incorrectly", {"available": True, "value": "F"})
+    rows = [
+        shape(row(**values))
+        for values in (
+            entered,
+            entered | {"check": CheckState()},
+            entered | {"check": earlier},
+            entered | {"field": "suffix"},
+            gender,
+        )
+    ]
+    now = HEADINGS.index("ParishSoft now")
+    lines = list(export_rows({"rows": rows}, UTC))
+    assert [line[now] for line in lines] == ["", "", "F", "M", "M"]
+    assert [shown["parishsoft_read"] for shown in rows] == [False, False] + [True] * 3
 
 
 def test_family_answer_words_an_unknown_birth_date():

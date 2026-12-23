@@ -135,6 +135,26 @@ def test_a_member_tab_shows_its_change_stage_and_reviewers_value():
     assert members[4].changed == () and len(members[4].unchanged) == len(MEMBER_FIELDS)
 
 
+def test_a_member_tab_shows_several_emails_as_parishsoft_takes_them():
+    """With ";", as Census changes does (#3717), changed or not."""
+    stored = "a@example.org, b@example.org"
+    typed = "a@example.org; b@example.org"
+    answers = ANSWERS | {"members": {"3": member("Ann", "Adams", email=stored)}}
+    edited = change(
+        "member",
+        "3",
+        "email",
+        stored,
+        stored,
+        admin_value_set=True,
+        admin_value=stored,
+    )
+    (found,) = shape(answers, NAMES, [edited]).members[0].changed
+    assert (found.baseline, found.answer, found.reviewer) == (typed, typed, typed)
+    unchanged = shape(answers, NAMES, []).members[0].unchanged
+    assert ("Email address", typed) in [(row.label, row.answer) for row in unchanged]
+
+
 def test_moved_deceased_and_kept_members_show_only_their_requests():
     """The form asked nothing else about them; each request has its stage."""
     members = shape(ANSWERS, NAMES, ROWS).members

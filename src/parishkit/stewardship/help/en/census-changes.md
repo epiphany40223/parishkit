@@ -71,6 +71,7 @@ While ParishSoft's value isn't known, **Accept** and **Edit** wait for a
 
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Type the value into ParishSoft. If the Family removed it, remove it there.
+   Put a semicolon between several email addresses.
 3. Choose **Entered by hand** on its row.
 
 If a row says “ParishSoft already holds this value”, there is nothing to type.
@@ -86,7 +87,9 @@ doesn't check [their Ministry requests](help:ministry-requests#enter).
 ## When ParishSoft doesn't match {#mismatch}
 
 A refresh looks for what you entered, but it doesn't check a
-[change the parish added](help:census-changes#check-added).
+[change the parish added](help:census-changes#check-added) or a gender.
+Compare a gender by eye in ParishSoft. M means Male, F means Female and U means
+Unspecified.
 
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again.

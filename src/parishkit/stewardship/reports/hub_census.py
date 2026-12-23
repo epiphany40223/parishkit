@@ -39,7 +39,7 @@ from parishkit.stewardship.source.source_status import (
     NOT_IN_PARISHSOFT,
 )
 
-from .census_changes import LABELS, change_label, display, family_answer
+from .census_changes import LABELS, change_label, family_answer, field_text
 from .response_metrics import ResponseScope
 
 # The request fields that survive a later response which no longer shows
@@ -603,9 +603,17 @@ def changed_row(row, placement):
         label=change_label(row["entity_kind"], row["field"], row["submitted_value"]),
         answer=family_answer(row),
         changed=True,
-        baseline=display(row["baseline_value"]) if row["baseline_available"] else "",
+        baseline=(
+            field_text(row["field"], row["baseline_value"])
+            if row["baseline_available"]
+            else ""
+        ),
         baseline_read=bool(row["baseline_available"]),
-        reviewer=display(row["admin_value"]) if row["admin_value_set"] else "",
+        reviewer=(
+            field_text(row["field"], row["admin_value"])
+            if row["admin_value_set"]
+            else ""
+        ),
         placement=placement,
         item_id=row.get("id", ""),
     )

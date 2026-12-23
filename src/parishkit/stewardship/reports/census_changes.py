@@ -66,6 +66,7 @@ from parishkit.stewardship.responses.member_census import (
 )
 from parishkit.stewardship.responses.member_requests import REQUEST_FIELDS
 from parishkit.stewardship.responses.merge import KnownValue
+from parishkit.stewardship.responses.publication import encode_member_value
 from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
@@ -995,11 +996,11 @@ def shape_addition(raw):
             "resolution_at": raw["step_at"] if raw["step"] else raw["created_at"],
             "resolution_by": raw["step_by"] if raw["step"] else raw["added_by"],
             "reopened": False,
+            "added": True,
         }
     )
     placement = census_addition_placement(state)
     return shown | {
-        "added": True,
         "in_place_of": raw["in_place_of"],
         "placement": placement,
         "stage": placement.stage.value,
@@ -1086,12 +1087,23 @@ def display(value):
             if value.get(part)
         )
         details = [
-            f"{MEMBER_LABELS[key]}: {display(item)}"
+            f"{MEMBER_LABELS[key]}: {field_text(key, item)}"
             for key, item in value.items()
             if key not in {"first_name", "last_name"} and display(item)
         ]
         return "; ".join(part for part in (name, *details) if part)
     return "; ".join(f"{key}: {display(item)}" for key, item in value.items())
+
+
+def field_text(field, value):
+    """``display`` of a value of ``field``, as Staff type it into ParishSoft.
+
+    Several email addresses are stored with commas, but ParishSoft separates them
+    only by ";": typed with commas they are one address that is not valid (#3717).
+    """
+    if field == "email":
+        value = encode_member_value(field, value)
+    return display(value)
 
 
 def member_duid(row):
@@ -1112,7 +1124,8 @@ def editor(row):
     """What a row's Edit draws on the review worklist (#1683), or None.
 
     The editor starts with the value carried forward (the reviewer's value,
-    else the Family's answer), in the form the Family form shows it. A
+    else the Family's answer), in the form the Family form shows it, but
+    several email addresses as ``field_text`` words them. A
     Family address is ``census.address_editor``'s (its parts, the country
     shown and both State controls' values); a Member field is a date, a
     choice or text no longer than the field takes (for an Automatic change,
@@ -1131,7 +1144,9 @@ def editor(row):
         return None
     return {
         "kind": "date" if definition.kind is ValueKind.DATE else "text",
-        "value": browser_value(definition, KnownValue(True, value)) or "",
+        "value": field_text(
+            row["field"], browser_value(definition, KnownValue(True, value))
+        ),
         "choices": definition.choices,
         "maxlength": edit_limit(row["field"], row["handling"]),
     }
@@ -1272,7 +1287,7 @@ def _answer(row, value):
         return "Unknown"
     if value is None and row["field"] == "new_member":
         return REMOVED_BY_FAMILY
-    return display(value)
+    return field_text(row["field"], value)
 
 
 def field_label(field, taken_back=False):
@@ -1331,14 +1346,22 @@ def shape(row):
         "kind": kind(row),
         "label": change_label(row["entity_kind"], row["field"], row["submitted_value"]),
         "family_answer": family_answer(row),
-        "edited": display(row["admin_value"]) if row["admin_value_set"] else "",
+        "edited": (
+            field_text(row["field"], row["admin_value"])
+            if row["admin_value_set"]
+            else ""
+        ),
         # Blank where no verified ParishSoft read exists rather than a value
         # that is not there. A home address shows no country (#3257):
         # ParishSoft gives none.
         "parishsoft_read": read,
-        "parishsoft_now": display(row["current_value"]) if read else "",
+        "parishsoft_now": (
+            field_text(row["field"], row["current_value"]) if read else ""
+        ),
         "baseline": (
-            display(row["baseline_value"]) if row["baseline_available"] else ""
+            field_text(row["field"], row["baseline_value"])
+            if row["baseline_available"]
+            else ""
         ),
     }
     # ParishSoft's stored value says nothing about a change that takes an
@@ -1378,7 +1401,15 @@ def shape(row):
     check = row.get("check")
     if check is not None and check.observed:
         shown["parishsoft_read"] = bool(check.observed.get("available"))
-        shown["parishsoft_now"] = display(check.observed.get("value"))
+        shown["parishsoft_now"] = field_text(row["field"], check.observed.get("value"))
+    elif (
+        row["field"] == "gender"
+        and row["execution"] in FINAL_EXECUTIONS
+        and not row.get("added")
+    ):
+        # Frozen at the mark, and no refresh check reads it since (#3717). An
+        # addition's is the current data's, so it stays.
+        shown |= {"parishsoft_read": False, "parishsoft_now": ""}
     shown["not_seen"] = bool(
         check is not None
         and check.not_seen(shown["placement"].stage is Stage.ENTERED_BY_HAND)

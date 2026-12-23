@@ -9,7 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from parishkit.stewardship.pipeline import RefreshOutcome, Stage, refresh_outcome
+from parishkit.stewardship.pipeline import (
+    CENSUS_CONFIRMABLE,
+    RefreshOutcome,
+    Stage,
+    refresh_outcome,
+)
 from parishkit.stewardship.responses.comparison import ValueKind
 from parishkit.stewardship.responses.home_address import address_key
 from parishkit.stewardship.responses.merge import KnownValue
@@ -116,6 +121,20 @@ def test_checked_fields_are_the_confirmable_member_fields():
     assert {"moved_household", "deceased_status"} <= CHECKED_FIELDS
     assert "new_member" not in CHECKED_FIELDS
     assert {"email_opt_out", "home_address"} == CHECKED_FAMILY_FIELDS
+
+
+def test_a_gender_is_not_checked_while_its_code_is_compared_with_a_word():
+    """ParishSoft's "F" never equals the change's "Female", so a check would call
+    every right entry wrong (#3717). Every other confirmable field is checked."""
+    same = _same("gender", ValueKind.ENUM)
+    assert not same(KnownValue(True, "F"), KnownValue(True, "Female"))
+    ministries = {"ministry_join", "ministry_leave"}
+    confirmable = {
+        field
+        for (kind, field), found in CENSUS_CONFIRMABLE.items()
+        if kind == "member" and found
+    }
+    assert confirmable - ministries - CHECKED_FIELDS == {"gender"}
 
 
 def member(*, family="1", status="Active", **values):
