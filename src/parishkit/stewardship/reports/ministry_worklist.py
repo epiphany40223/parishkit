@@ -69,10 +69,12 @@ from parishkit.stewardship.web.tables import (
 )
 from parishkit.stewardship.workflows.models import MinistryRequest
 from parishkit.stewardship.workflows.review import (
+    ACCEPTED,
     SILENT,
     leads,
     ministry_placement_of,
     reader_roles,
+    reader_stage,
 )
 from parishkit.stewardship.workflows.roster import eligible, mark, roster_marks
 
@@ -98,7 +100,6 @@ STAFF_STAGES = (
     Stage.IGNORED,
     Stage.CONFIRMED,
 )
-ACCEPTED = "accepted"
 LEADER_STAGES = (Stage.TO_REVIEW.value, ACCEPTED, Stage.IGNORED.value, "confirmed")
 EVERY = "all"
 # History (#2180): the superseded and cancelled requests, read-only, for
@@ -260,13 +261,6 @@ class WorklistQuery:
     def open_query(self):
         """The same view's open requests (To review), for Save and next."""
         return replace(self.selection(), state="unresolved")
-
-
-def stage_of(placement, leader):
-    """The Stage choice a row is counted and filtered under, for its reader."""
-    if leader and placement.stage in (Stage.TO_ENTER_BY_HAND, Stage.ENTERED_BY_HAND):
-        return ACCEPTED
-    return placement.stage.value
 
 
 def is_leader(principal):
@@ -492,7 +486,8 @@ def place(result, principal, *, marks=None, checks=None):
             placement = Placement(Stage.HISTORY)
         check = checks.get(str(row["id"]))
         row["placement"] = placement
-        row["stage"] = stage_of(placement, leader)
+        # The Stage choice it is counted and filtered under, for its reader.
+        row["stage"] = reader_stage(placement, leader)
         row["not_seen"] = bool(
             not leader
             and check
@@ -995,6 +990,10 @@ def decorate(
             {
                 "id": key,
                 "version": row["version"],
+                # Staff's mark leaves the version alone, so each decision says
+                # which stage its reader saw (``workflows.review``, #3752). A
+                # leader's is their Accepted: no form names the update phase.
+                "seen_stage": row["stage"],
                 "name": names[key],
                 # Nothing is recorded for a Member no longer in ParishSoft
                 # (#1217), so such a row is drawn with no actions at all.

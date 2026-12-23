@@ -498,6 +498,8 @@ def test_each_row_s_decisions_are_complete_server_drawn_forms():
     assert 'value="edit"' not in own
     edit = html.split('<form id="census-edit-0"')[1].split("</form>")[0]
     assert 'name="decide" value="edit"' in edit and 'name="item" value="0"' in edit
+    # Only a row that gives the stage its reader sees sends one (#3752).
+    assert "seen_stage" not in html
     bulk = html.split('<form id="census-bulk"')[1].split("</form>")[0]
     assert '<select id="census-bulk-choice" name="bulk"><option value="">' in bulk
     assert 'data-pk-outcome="saved"' in html
@@ -645,12 +647,58 @@ def test_read_decision_reads_a_row_add_and_bulk_post():
     }
     decided = read_decision(bulk)
     assert decided.bulk and decided.versions == {"1": 4, "2": 5}
+    assert decided.seen == {}
     assert read_decision({"stage": ["all"]}) is None
+
+
+def test_read_decision_reads_the_stage_a_row_was_seen_at():
+    """A row's form, and each ticked box, may say the stage its reader saw
+    (#3752); a page drawn before they did says none (the test above)."""
+    row = {
+        "decide": ["back_to_review"],
+        "item": ["7"],
+        "version": ["2"],
+        "request_key": [KEY],
+        "note": [""],
+        "seen_stage": ["to_enter_by_hand"],
+        "stage": ["all"],
+    }
+    assert read_decision(row).seen == {"7": "to_enter_by_hand"}
+    assert row == {"stage": ["all"]}
+    bulk = {
+        "bulk": ["back_to_review"],
+        "bulk_key": [KEY],
+        "bulk_note": [""],
+        "item": ["1:4:accepted", "2:5"],
+    }
+    decided = read_decision(bulk)
+    assert decided.versions == {"1": 4, "2": 5}
+    assert decided.seen == {"1": "accepted"}
 
 
 @pytest.mark.parametrize(
     "parameters",
     [
+        {
+            "decide": ["accept"],
+            "item": ["1"],
+            "version": ["1"],
+            "request_key": [KEY],
+            "note": [""],
+            "seen_stage": ["elsewhere"],
+        },
+        {
+            "decide": ["add"],
+            "request_key": [KEY],
+            "note": [""],
+            "seen_stage": ["to_review"],
+        },
+        {
+            "bulk": ["accept"],
+            "bulk_key": [KEY],
+            "bulk_note": [""],
+            "item": ["1:1:"],
+        },
         {"item": ["1"]},
         {
             "decide": ["start_update"],

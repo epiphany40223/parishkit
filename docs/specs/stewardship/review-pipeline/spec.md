@@ -2810,6 +2810,29 @@ version also advances with every refresh check of it
 ([Financial stream](#financial-stream)), so a decision is never applied over
 a Confirmed or Conflict the reader was not shown.
 
+A Ministry request's version does not advance when Staff mark it Entered by
+hand or a refresh Confirms it: each is a row of its own. So each of its
+decisions, single or bulk, on Ministry requests, a Family hub or through
+`pk-admin post`, also carries the stage its reader saw
+([#3752](https://github.com/epiphany40223/parishkit/issues/3752)). The check
+runs beside the version's, in the same transaction and under the same lock,
+and a request at another stage now is changed by someone else, as above.
+Otherwise a Back to review meant to undo an Accept would remove a
+colleague's mark made since. A Ministry leader's form carries Accepted for
+both stages of the update phase, never which one
+([Role-specific actions](#role-specific-actions)). A post without a stage,
+from a page drawn before the forms held one, is checked by its version
+alone, so every action of a page left open over an update keeps working; the
+page sends the stage once it is loaded or redrawn.
+
+The Entered by hand toggle on a request's own page is checked by the mark's
+sequence, and also by what else can move without it: marking carries the
+request's version, since a request sent back and accepted again, perhaps for
+another Ministry, keeps its sequence; undoing carries the stage shown, since
+a refresh may have Confirmed the request. If either changed, nothing is
+recorded and the page answers as for a stale follow-up save. A page drawn
+before the forms held them is checked by the sequence alone.
+
 **Live while open** (Administrator, 2026-10-25,
 [#2174](https://github.com/epiphany40223/parishkit/issues/2174)). Two
 reviewers, such as two Ministry leaders of one Ministry, or a leader and

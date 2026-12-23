@@ -703,6 +703,8 @@ def test_back_to_review_undoes_entered_by_hand_with_a_note(page, component_origi
     body = QueryDict(sent[0])
     assert body["decide"] == "back_to_review" and body["note"] == "Not typed yet"
     assert body.getlist("item") == [str(entered)]
+    # What this page showed, so a mark made since is not undone (#3752).
+    assert body.getlist("seen_stage") == ["entered_by_hand"]
     assert page.evaluate("window.notReloaded") is True
 
 

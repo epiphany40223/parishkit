@@ -119,14 +119,15 @@ def _valid_sequence(sequence):
     return type(sequence) is int and 1 <= sequence < 2**63 - 1
 
 
-def _record(actor_id, target, *, sequence, entered, request_key, system):
+def _record(actor_id, target, *, sequence, entered, request_key, system, version=None):
     """Write one tick on a locked, admitted request, with its audit event.
 
     The caller holds the work order, the request's row lock and the
     campaign's admission. A replay (the same actor and ``request_key``)
     returns the first row, or is refused when it meant something else. A
     request that does not take the tick, or a tick that already says so, is
-    a ValueError; a sequence other than the current one plus one is stale.
+    a ValueError; a sequence other than the current one plus one is stale,
+    and so is a request no longer at ``version``, where that is given.
     """
     intent = dict(request_id=target.pk, sequence=sequence, entered=entered)
     previous = MinistryRosterEntry.objects.filter(
@@ -136,6 +137,8 @@ def _record(actor_id, target, *, sequence, entered, request_key, system):
         if any(getattr(previous, key) != value for key, value in intent.items()):
             raise ValueError("This request key is already bound.")
         return previous
+    if version is not None and target.version != version:
+        raise StaleRecordError("The Ministry request changed.")
     if not eligible(target):
         raise ValueError("This request does not take the roster tick.")
     current = (
@@ -174,12 +177,18 @@ def _system():
     ).get()
 
 
-def set_roster_entered(store, actor_id, request_id, *, sequence, entered, request_key):
+def set_roster_entered(
+    store, actor_id, request_id, *, sequence, entered, request_key, version=None
+):
     """Set one request's tick, replay-safe, under the work order.
 
     ``sequence`` is the tick's next sequence as the page saw it (its current
     sequence plus one), so a page drawn before someone else's change is
-    refused as stale rather than undoing it. The same ``request_key`` with the
+    refused as stale rather than undoing it. ``version`` is the request's as
+    the page saw it: a request sent back and accepted again since, perhaps
+    for another Ministry, has the same sequence but is stale too (#3752). It
+    is None from a page drawn before its form held one, which is checked by
+    its sequence alone. The same ``request_key`` with the
     same intent returns the first row; with another intent it is refused.
     Clearing it is Back to review, with a note (``review.undo_entered``,
     #1840), so ``entered`` false is refused here.
@@ -209,4 +218,5 @@ def set_roster_entered(store, actor_id, request_id, *, sequence, entered, reques
             entered=entered,
             request_key=request_key,
             system=_system(),
+            version=version,
         )

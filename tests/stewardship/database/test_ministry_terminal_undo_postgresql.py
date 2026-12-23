@@ -19,10 +19,13 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Decision, Stage
 from parishkit.stewardship.reports.timeline_reviews import BACK_TO_REVIEW, steps
+from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.review_worklist import StaleDecision
 from parishkit.stewardship.workflows.models import (
     MinistryRosterEntry,
     MinistryWorkflowRevision,
 )
+from parishkit.stewardship.workflows.review import undo_entered
 
 from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
@@ -89,6 +92,137 @@ def test_back_to_review_undoes_entered_by_hand_keeping_the_accept(response_servi
     )
     decide(harness, staff, "back_to_review", join)
     assert (join.state, join.outcome) == ("in_progress", None)
+
+
+@pytest.mark.parametrize("note", ["", "Wrong Ministry"])
+def test_a_stale_back_to_review_keeps_a_colleagues_mark(response_service, note):
+    """One Staff member marks the request while another's page still shows To
+    enter by hand. The other's Back to review, meant for the Accept, is
+    stale, with a note or without, and the mark and the decision stay; from
+    the page drawn again it is the mark's undo (#3752)."""
+    harness, staff, join = accepted(response_service)
+    decide(harness, staff, "entered_by_hand", join, seen="to_enter_by_hand")
+    version = join.version
+    with pytest.raises(StaleDecision) as raised:
+        decide(
+            harness,
+            staff,
+            "back_to_review",
+            join,
+            note=note,
+            seen="to_enter_by_hand",
+        )
+    assert raised.value.name == f"request {join.pk}"
+    join.refresh_from_db()
+    assert (join.state, join.outcome, join.version) == ("resolved", "joined", version)
+    assert stage(harness, staff, join).stage is Stage.ENTERED_BY_HAND
+    assert MinistryRosterEntry.objects.filter(request=join).count() == 1
+    decide(harness, staff, "back_to_review", join, note="Typo", seen="entered_by_hand")
+    assert stage(harness, staff, join).stage is Stage.TO_ENTER_BY_HAND
+
+
+def test_a_refresh_confirmed_since_the_page_is_stale_too(response_service):
+    """A refresh Confirms a marked request without advancing its version: a
+    Back to review from a page that still shows Entered by hand is stale."""
+    harness, staff, join = accepted(response_service)
+    decide(harness, staff, "entered_by_hand", join)
+    refresh(harness, joins=(9,))
+    with pytest.raises(StaleDecision):
+        decide(
+            harness, staff, "back_to_review", join, note="No", seen="entered_by_hand"
+        )
+    assert stage(harness, staff, join).stage is Stage.CONFIRMED
+
+
+def test_a_bulk_undo_is_all_or_none_when_one_row_was_marked(response_service):
+    """Two rows ticked at To enter by hand, one marked since: the bulk Back
+    to review names that one and changes neither (#3752)."""
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ())
+    join, leave = requests()
+    decide(harness, staff, "accept", join, leave, seen="to_review")
+    decide(harness, staff, "entered_by_hand", join, seen="to_enter_by_hand")
+    versions = join.version, leave.version
+    with pytest.raises(StaleDecision) as raised:
+        decide(
+            harness,
+            staff,
+            "back_to_review",
+            join,
+            leave,
+            note="No",
+            seen="to_enter_by_hand",
+        )
+    assert raised.value.name == f"request {join.pk}"
+    join.refresh_from_db()
+    leave.refresh_from_db()
+    assert (join.version, leave.version) == versions
+    assert (join.outcome, leave.outcome) == ("joined", "leave_confirmed")
+    assert stage(harness, staff, join).stage is Stage.ENTERED_BY_HAND
+    assert stage(harness, staff, leave).stage is Stage.TO_ENTER_BY_HAND
+
+
+def test_the_request_pages_undo_is_stale_once_a_refresh_confirmed(response_service):
+    """A refresh Confirms a marked request without moving its version or its
+    mark's sequence, so the request page's undo carries the stage shown: from
+    a page that says Entered by hand it is stale, and from one that says
+    Confirmed it is recorded (#3752)."""
+    harness, staff, join = accepted(response_service)
+    decide(harness, staff, "entered_by_hand", join)
+    refresh(harness, joins=(9,))
+
+    def undo(seen):
+        """Back to review from a request page that showed ``seen``."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            return undo_entered(
+                harness.service.store,
+                staff.identity,
+                join.pk,
+                sequence=2,
+                note="Typo",
+                request_key=uuid4(),
+                seen=seen,
+            )
+
+    with pytest.raises(StaleRecordError):
+        undo("entered_by_hand")
+    assert stage(harness, staff, join).stage is Stage.CONFIRMED
+    assert not undo("confirmed").entered
+    assert stage(harness, staff, join).stage is Stage.TO_ENTER_BY_HAND
+
+
+def test_an_older_page_and_a_replay_still_record(response_service):
+    """A page drawn before its rows sent their stage decides as it did, and
+    a decision sent twice is recorded once, whatever the stage is now."""
+    harness, staff, join = accepted(response_service)
+    decide(harness, staff, "entered_by_hand", join)
+    key, version = uuid4(), join.version
+    decide(harness, staff, "back_to_review", join, note="Typo", key=key)
+    assert join.version == version + 1
+    assert stage(harness, staff, join).stage is Stage.TO_ENTER_BY_HAND
+    # The same post again: the version and the stage its page showed.
+    join.version = version
+    again = dict(note="Typo", key=key, seen="entered_by_hand")
+    decide(harness, staff, "back_to_review", join, **again)
+    assert join.version == version + 1
+
+
+def test_a_leaders_own_undo_works_from_the_accepted_they_see(response_service):
+    """A Ministry leader's rows say Accepted for the update phase's stages
+    (#1160), so that is what their form sends. It undoes their Accept, and
+    once Staff entered the request it is stale and Staff's mark stays."""
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ())
+    pantry = actor(harness, {"ministry_leader"}, (9,))
+    join, _ = requests()
+    decide(harness, pantry, "accept", join, seen="to_review")
+    decide(harness, pantry, "back_to_review", join, seen="accepted")
+    assert (join.state, join.outcome) == ("in_progress", None)
+    decide(harness, pantry, "accept", join, seen="to_review")
+    decide(harness, staff, "entered_by_hand", join, seen="to_enter_by_hand")
+    with pytest.raises(StaleDecision):
+        decide(harness, pantry, "back_to_review", join, seen="accepted")
+    assert stage(harness, staff, join).stage is Stage.ENTERED_BY_HAND
 
 
 def test_back_to_review_undoes_confirmed_and_the_next_refresh_confirms_again(

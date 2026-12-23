@@ -354,6 +354,31 @@ def test_ministry_requests_their_follow_up_and_roster_tick(
     assert not latest.first().entered
 
 
+def test_a_saved_page_does_not_undo_a_colleagues_mark(
+    response_service, google, monkeypatch, tmp_path
+):
+    """A page saved at To enter by hand holds that stage in its row's form
+    (#3752). Once a colleague marked the request, its Back to review records
+    nothing, with a note or without."""
+    harness = setup(response_service)
+    signed_in()
+    run, secret = from_browser(monkeypatch, tmp_path)
+    staff = actor(harness, {"staff"}, ())
+    join, _ = requests()
+    decide(harness, staff, "accept", join)
+    page = read(run, secret, "ministry_report")
+    _, page, _ = posted(run, secret, page, "table-filters", "stage=to_enter_by_hand")
+    row = form(page, f"requests-decide-{join.pk}")
+    assert row["hidden"]["seen_stage"] == "to_enter_by_hand"
+    decide(harness, staff, "entered_by_hand", join)
+    undo = ("--submit", "decide=back_to_review")
+    for note in ((), ("note=Wrong Ministry",)):
+        _, _, summary = posted(run, secret, page, row["id"], *undo, *note)
+        assert summary["outcome"]["result"] != "saved", summary
+    assert MinistryRosterEntry.objects.filter(request=join).count() == 1
+    assert MinistryWorkflowRevision.objects.filter(request=join).count() == 1
+
+
 def test_an_edited_request_is_read_under_its_edit(
     response_service, google, monkeypatch, tmp_path
 ):

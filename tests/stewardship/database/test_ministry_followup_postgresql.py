@@ -1673,7 +1673,8 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
     }
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert option not in before
-        assert f'value="{join.pk}:1" form="requests-bulk"'.encode() in before
+        box = f'value="{join.pk}:1:to_review" form="requests-bulk"'
+        assert box.encode() in before
         # The leader: nothing listed, nothing to choose, nothing to open.
         _, body = search(browser, route, {"stage": "all"})
         assert str(join.pk).encode() not in body and option not in body

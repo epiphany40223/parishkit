@@ -1243,7 +1243,10 @@ def roster(request, campaign_id, request_id):
 
     The answer is the request's own page, Post/Redirect/Get, keeping its
     queue token, so it refreshes in place. A tick someone else changed first
-    is a conflict (409), as a stale follow-up save is. Roster changes to
+    is a conflict (409), as a stale follow-up save is, and so is a request
+    that moved without its tick: the mark's form holds the request's
+    ``version`` and the undo's the stage shown, ``seen_stage`` (#3752; a
+    page drawn before they did sends neither). Roster changes to
     enter records its marks through its own worklist since #1687; clearing
     a mistaken mark is this page's, and is Back to review of Entered by
     hand (#1840): its dialog posts the required note, and it is recorded
@@ -1262,6 +1265,8 @@ def roster(request, campaign_id, request_id):
             parameters,
             allowed={
                 "sequence",
+                "version",
+                "seen_stage",
                 "entered",
                 "request_key",
                 "return_to",
@@ -1288,6 +1293,9 @@ def roster(request, campaign_id, request_id):
                 sequence=sequence,
                 entered=True,
                 request_key=key,
+                version=(
+                    expected_version(values["version"]) if "version" in values else None
+                ),
             )
         else:
             undo_entered(
@@ -1297,6 +1305,7 @@ def roster(request, campaign_id, request_id):
                 sequence=sequence,
                 note=notes[0] if notes else "",
                 request_key=key,
+                seen=values.get("seen_stage"),
             )
         return with_queue(
             reverse("admin:ministry_followup_item", args=[request_id]), token
@@ -1331,6 +1340,7 @@ def undo_words(name, placement):
     the pressed Entered by hand toggle's tooltip, which says choosing it
     again undoes the tick (#2131), and Back to review's dialog title,
     dialog body and done line (``review_worklist.WORDS``, ``undo_body``).
+    ``stage`` is the stage shown, which the undo's form sends back (#3752).
     """
     words = WORDS[pipeline.Action.BACK_TO_REVIEW]
     entered = WORDS[pipeline.Action.ENTERED_BY_HAND].selected
@@ -1340,6 +1350,7 @@ def undo_words(name, placement):
         "dialog_title": words.title_one.format(name=name),
         "body": undo_body(pipeline.Stream.MINISTRY, placement),
         "done": f"{name} {words.done}",
+        "stage": placement.stage.value,
     }
 
 

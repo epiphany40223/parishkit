@@ -96,6 +96,32 @@ def test_queue_status_cell_says_one_short_line():
     assert "staff@example.org" not in cell()
 
 
+def test_the_request_pages_forms_hold_what_the_page_showed():
+    """The mark sends the request's version and the undo the stage shown, so
+    a request that moved since without its tick is refused (#3752)."""
+    from parishkit.stewardship.reports.ministry_followup_views import undo_words
+
+    row = roster_row(
+        id=UUID(int=1),
+        version=4,
+        roster_eligible=True,
+        source_resolved=False,
+        roster_entered=False,
+        roster_sequence=2,
+    )
+    mark = tick_html(row, can_tick=True, mutable=True)
+    assert '<input type="hidden" name="version" value="4">' in mark
+    assert '<input type="hidden" name="sequence" value="3">' in mark
+    for stage in (Stage.ENTERED_BY_HAND, Stage.CONFIRMED):
+        undo = tick_html(
+            row | {"roster_entered": True},
+            can_tick=True,
+            mutable=True,
+            roster_undo=undo_words("Pat", Placement(stage, Decision.ACCEPTED)),
+        )
+        assert f'<input type="hidden" name="seen_stage" value="{stage.value}">' in undo
+
+
 def test_a_leader_sees_no_tick_at_all():
     """A Ministry leader (no can_tick) gets nothing: no state, who, when or
     form, on the request page or in the queue (#1160)."""
@@ -302,3 +328,74 @@ def test_an_entered_row_says_who_marked_it_and_a_leader_sees_accepted():
     (row,) = leader.rows
     assert "Entered by" not in str(row["decision_label"])
     assert all(icon["action"] != "entered_by_hand" for icon in row["icons"])
+
+
+def drawn(worklist):
+    """The shared worklist template rendered for ``worklist``, on one page."""
+    from django.template.loader import render_to_string
+
+    from parishkit.stewardship.reports.ministry_worklist import WORKLIST_SORTING
+    from parishkit.stewardship.web.tables import report_table
+
+    table = report_table(
+        worklist.rows,
+        number=1,
+        size=50,
+        total=len(worklist.rows),
+        carry=[],
+        sorting=WORKLIST_SORTING,
+        sort=WORKLIST_SORTING.default,
+        action="/admin/reports/ministries/",
+    )
+    return render_to_string(
+        "stewardship/components/review-worklist.html",
+        {"worklist": worklist, "table": table, "csrf_token": "x"},
+    )
+
+
+def test_every_control_of_a_request_sends_the_stage_its_reader_sees():
+    """Each icon, form and tick box of a request holds the stage shown
+    (#3752): Staff's mark does not advance its version. A Ministry leader's
+    say Accepted, before and after the mark, never the update phase (#1160)."""
+    key = str(UUID(int=1))
+    marks = {key: {"entered": True, "sequence": 1, "by": "", "at": None}}
+    shown = [
+        (STAFF, "to_enter_by_hand", {}, "to_enter_by_hand"),
+        (STAFF, "entered_by_hand", marks, "entered_by_hand"),
+        (LEADER, "accepted", {}, "accepted"),
+        (LEADER, "accepted", marks, "accepted"),
+    ]
+    for principal, stage, marked, seen in shown:
+        worklist = requests_worklist(
+            [request_row()], principal=principal, stage=stage, marks=marked
+        )
+        (row,) = worklist.rows
+        active = [icon["post"] for icon in row["icons"] if icon["active"]]
+        assert all(f"seen_stage={seen}" in post for post in active)
+        html = drawn(worklist)
+        if active:
+            field = f'<input type="hidden" name="seen_stage" value="{seen}">'
+            assert field in html
+            assert f'value="{key}:2:{seen}" form=' in html
+        if principal is LEADER:
+            assert "to_enter_by_hand" not in html
+            assert "entered_by_hand" not in html
+
+
+def test_a_request_moved_since_its_page_is_changed():
+    """The check beside the version (``workflows.review``, #3752): the stage
+    the reader saw against the locked request's, as that reader sees it; a
+    page that sent none is checked by its version alone, as before."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.workflows.review import _changed
+
+    request = SimpleNamespace(version=2)
+    entry = Placement(Stage.TO_ENTER_BY_HAND, Decision.ACCEPTED)
+    marked = Placement(Stage.ENTERED_BY_HAND, Decision.ACCEPTED)
+    assert not _changed(request, 2, "to_enter_by_hand", entry, STAFF)
+    assert _changed(request, 2, "to_enter_by_hand", marked, STAFF)
+    assert _changed(request, 2, "entered_by_hand", entry, STAFF)
+    assert not _changed(request, 2, "accepted", marked, LEADER)
+    assert not _changed(request, 2, None, marked, STAFF)
+    assert _changed(request, 1, None, marked, STAFF)

@@ -174,6 +174,50 @@ def test_service_refuses_leaders_open_requests_stale_and_noop(response_service, 
         tick(harness, admin, leave, True)  # not a roster change
 
 
+def test_a_stale_request_page_cannot_mark_a_request_accepted_again(
+    response_service, google
+):
+    """The request page's mark holds the request's version (#3752): once the
+    request was sent back, and once it was accepted again, which leaves the
+    mark's sequence as it was, the old page's mark is a conflict and records
+    nothing; the page drawn again marks it."""
+    from .test_ministry_reports_postgresql import actor
+    from .test_ministry_review_postgresql import decide
+
+    harness, _, join, _ = resolved(response_service)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    staff = actor(harness, {"staff"}, ())
+    item = f"/admin/reports/ministries/follow-up/{join.pk}/"
+
+    def drawn():
+        """The mark's hidden fields, as the page draws them now."""
+        page = get(browser, item)[1].decode()
+        form = page.split('<form id="followup-roster-mark"')[1].split("</form>")[0]
+        fields = dict(
+            re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', form)
+        )
+        fields.pop("csrfmiddlewaretoken", None)
+        return fields
+
+    def post(fields):
+        """The status that posting the mark answers, on the web login."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            return search(browser, item + "roster/", fields)[0].status_code
+
+    old = drawn()
+    assert (old["version"], old["sequence"]) == (str(join.version), "1")
+    decide(harness, staff, "back_to_review", join)
+    assert post(old) == 409
+    decide(harness, staff, "accept", join)
+    assert post(old) == 409
+    assert not MinistryRosterEntry.objects.exists()
+    new = drawn()
+    assert (new["version"], new["sequence"]) == (str(join.version), "1")
+    assert post(new) == 302
+    assert MinistryRosterEntry.objects.get().entered
+
+
 def forge(target, actor, *, sequence=1, entered=True):
     """Insert a tick row directly as the web login, with no audit."""
     with (
@@ -626,12 +670,13 @@ def test_bulk_marks_several_changes_all_or_none(response_service, google):
     assert login.status_code == 302
     route = ROUTE
     _, body = get(browser, route + "?stage=to_enter_by_hand")
-    for target in (join, leave):
-        assert (
-            f'value="{target.pk}:{target.version}" form="requests-bulk"'.encode()
-            in body
-        )
-    form = bulk_form(f"{join.pk}:{join.version}", f"{leave.pk}:{leave.version}")
+    # Each box holds the stage its reader sees, too (#3752).
+    boxes = [
+        f"{target.pk}:{target.version}:to_enter_by_hand" for target in (join, leave)
+    ]
+    for box in boxes:
+        assert f'value="{box}" form="requests-bulk"'.encode() in body
+    form = bulk_form(*boxes)
 
     def entries():
         """Every tick row, as (request, sequence, entered), in a fixed order."""
@@ -706,7 +751,8 @@ def test_staff_bulk_mark_a_gone_members_change_as_a_single_tick_does(
     join.refresh_from_db()
     leave.refresh_from_db()
     _, body = get(browser, ROUTE + "?stage=to_enter_by_hand")
-    assert f'value="{join.pk}:{join.version}" form="requests-bulk"'.encode() in body
+    box = f"{join.pk}:{join.version}:to_enter_by_hand"
+    assert f'value="{box}" form="requests-bulk"'.encode() in body
     form = bulk_form(f"{join.pk}:{join.version}", f"{leave.pk}:{leave.version}")
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert search(browser, ROUTE, form)[0].status_code == 200

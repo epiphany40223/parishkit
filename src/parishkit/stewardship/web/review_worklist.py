@@ -748,13 +748,7 @@ def remark_icon(words, row, prefix, *, name):
         "text": words.button,
         "focus": Action.ENTERED_BY_HAND.value,
         "pressed": None,
-        "post": urlencode(
-            {
-                "decide": Action.ENTERED_BY_HAND.value,
-                "version": row["version"],
-                "request_key": key,
-            }
-        ),
+        "post": _posted(row, Action.ENTERED_BY_HAND, key),
         # Its own key, which the row's Entered by hand form then holds too.
         "key": key,
         "dialog": f"{prefix}-entered-dialog-{row['id']}",
@@ -764,6 +758,16 @@ def remark_icon(words, row, prefix, *, name):
         "body": words.body,
         "remark": True,
     }
+
+
+def _posted(row, action, key):
+    """A row icon's own fields, as its dialog posts them: the decision, the
+    version, the request key and, on a row that gives it (``seen_stage``),
+    the stage its reader sees (``WorklistDecision.seen``)."""
+    fields = {"decide": action.value, "version": row["version"], "request_key": key}
+    if row.get("seen_stage"):
+        fields["seen_stage"] = row["seen_stage"]
+    return urlencode(fields)
 
 
 def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
@@ -816,9 +820,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
         action = Action.BACK_TO_REVIEW if icon["undo"] else Action(icon["action"])
         icon["decide"] = action.value
         words = words_for(action, placement.stage)
-        icon["post"] = urlencode(
-            {"decide": action.value, "version": row["version"], "request_key": key}
-        )
+        icon["post"] = _posted(row, action, key)
         icon["dialog"] = (
             f"{prefix}-edit-dialog-{row['id']}"
             if action is Action.EDIT
@@ -1150,7 +1152,9 @@ def build(
     ``note``); ``items`` is the plural the bulk dialogs count ("changes")
     and ``caption`` the table's name; optionally ``leads`` (the reader
     leads its Ministry), ``by_hand`` (a By hand census change),
-    ``not_seen`` (the Not seen in ParishSoft flag), ``now_matches``
+    ``not_seen`` (the Not seen in ParishSoft flag), ``seen_stage`` (the stage
+    its reader sees, sent back with each decision, for a stream whose version
+    does not advance with every step, #3752), ``now_matches``
     (ParishSoft now holds an Ignored item's Family answer),
     ``now_in_question`` (show ParishSoft's value whatever the stage), ``stage_note``
     (the stream's own line under the stage), ``ignore_note`` (what its Ignore
@@ -1252,7 +1256,10 @@ class WorklistDecision:
     ``versions`` maps each item's id to the version the reader saw (empty
     for Add); ``key`` makes a repeated post a replay (a row's or Add's
     request key, the page's bulk key); ``fields`` are the stream editor's
-    own fields (Edit's and Add's value), which the service checks.
+    own fields (Edit's and Add's value), which the service checks. ``seen``
+    maps an item's id to the stage its reader saw, for each item whose row
+    sent one: only Ministry requests' rows do (#3752), and a page drawn
+    before they did sends none.
     """
 
     action: Action
@@ -1261,14 +1268,18 @@ class WorklistDecision:
     key: UUID
     bulk: bool = False
     fields: dict = field(default_factory=dict)
+    seen: dict = field(default_factory=dict)
 
 
-ROW_FIELDS = ("decide", "version", "request_key", "note")
+ROW_FIELDS = ("decide", "version", "request_key", "note", "seen_stage")
 BULK_FIELDS = ("bulk", "bulk_key", "bulk_note")
 # A worklist post with none of these decides nothing (``read_decision``): it
 # is the page's filters or table, so its view only reads (#3754).
 DECISION_FIELDS = (*ROW_FIELDS, *BULK_FIELDS)
 DECIDED = frozenset(ROW_ORDER) | {Action.ADD}
+# The stages a row may say its reader saw: the pipeline's, and a Ministry
+# leader's Accepted (``workflows.review.reader_stage``).
+SEEN_STAGES = frozenset(stage.value for stage in Stage) | {Decision.ACCEPTED.value}
 
 
 def _one(found, name):
@@ -1301,15 +1312,23 @@ def _version(text):
     return int(text)
 
 
+def _seen(text):
+    """The stage a page says its reader saw (``SEEN_STAGES``)."""
+    if text not in SEEN_STAGES:
+        raise ValueError("Invalid worklist stage.")
+    return text
+
+
 def read_decision(parameters):
     """Pop a decision's fields from a POST's ``parameters`` (a dict of lists).
 
     Returns None when there is none (the filters or a table control
     posted), leaving the page's own fields for the view. A row's icon
-    sends ``decide``, ``item``, ``version``, ``request_key`` and ``note``;
-    Add sends ``decide=add`` with no item; the bulk bar sends ``bulk``,
-    ``bulk_key``, ``bulk_note`` and each ticked ``item`` as
-    ``<id>:<version>``. Edit's and Add's editor fields (``value``,
+    sends ``decide``, ``item``, ``version``, ``request_key`` and ``note``,
+    and ``seen_stage`` where its row gives one; Add sends ``decide=add``
+    with no item; the bulk bar sends ``bulk``, ``bulk_key``, ``bulk_note``
+    and each ticked ``item`` as ``<id>:<version>``, with ``:<seen stage>``
+    after it where its row gives one. Edit's and Add's editor fields (``value``,
     ``value_<part>``) are the decision's ``fields``. Anything malformed
     raises ValueError (a 400).
     """
@@ -1326,12 +1345,15 @@ def read_decision(parameters):
         action = Action(_one(bulk, "bulk"))
         if action not in BULK or not items or len(items) > MAX_BULK:
             raise ValueError("Invalid bulk worklist decision.")
-        versions = {}
+        versions, seen = {}, {}
         for value in items:
-            identity, separator, version = value.partition(":")
+            identity, separator, rest = value.partition(":")
             if not separator:
                 raise ValueError("Invalid worklist selection.")
+            version, staged, stage = rest.partition(":")
             versions[_item(identity)] = _version(version)
+            if staged:
+                seen[identity] = _seen(stage)
         if len(versions) != len(items):
             raise ValueError("A worklist item was chosen twice.")
         return WorklistDecision(
@@ -1340,18 +1362,22 @@ def read_decision(parameters):
             _note(_one(bulk, "bulk_note")),
             UUID(_one(bulk, "bulk_key")),
             bulk=True,
+            seen=seen,
         )
     action = Action(_one(row, "decide"))
     if action not in DECIDED:
         raise ValueError("Invalid worklist decision.")
     if action is Action.ADD:
-        if items is not None or "version" in row:
+        if items is not None or "version" in row or "seen_stage" in row:
             raise ValueError("Add names no item.")
-        versions = {}
+        versions, seen = {}, {}
     else:
         if items is None or len(items) != 1:
             raise ValueError("A worklist decision names one item.")
         versions = {_item(items[0]): _version(_one(row, "version"))}
+        seen = {}
+        if "seen_stage" in row:
+            seen[items[0]] = _seen(_one(row, "seen_stage"))
     # The editor's own fields are named value or value_<part> (a pledge's
     # amount and frequency); every other field is the page's view.
     fields = {
@@ -1365,6 +1391,7 @@ def read_decision(parameters):
         _note(_one(row, "note")),
         UUID(_one(row, "request_key")),
         fields=fields,
+        seen=seen,
     )
 
 
