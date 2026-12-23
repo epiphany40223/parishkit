@@ -20,8 +20,7 @@ image-retargeting command is the only way its image changes afterward (see
 GHCR image digest, never a host
 checkout. It includes web, general worker, dedicated mail-dispatch worker,
 scheduler, dedicated backup worker, configuration installer, target-specific
-credential installers, the explicit token-key-rotation profile, PostgreSQL,
-Valkey, and Caddy services from the
+credential installers, PostgreSQL, Valkey, and Caddy services from the
 [architecture](../architecture/spec.md#technology-and-component-model). Only
 Caddy publishes host ports. PostgreSQL/Valkey are on an internal network;
 workers/scheduler have no inbound public ports. Development Compose preserves
@@ -134,8 +133,9 @@ credentials directory into an application service is prohibited, with one
 exception: the one-shot `backup-worker` profile mounts it read-only, to seal
 it into each backup set, on a network with no route out. Apart from that
 profile, token public keys are available to `web`/general workers, while
-token private keys are mounted only into `mail-dispatch` or the explicit
-`token-key-rotation` profile, except for initial provisioning by the
+token private keys are mounted only into `mail-dispatch` (and the
+`token-key-rotation` profile, once it exists), except for initial
+provisioning by the
 [offline bootstrap profile](#offline-bootstrap-profile), and Google mail-provider credentials only into
 `mail-dispatch`. The scheduler, web, general
 worker, report/export jobs, and ordinary maintenance commands cannot read the
@@ -396,8 +396,10 @@ backup worker connect as their own logins (rows above), and `pk-restore`,
 the upgrade check and the runbook's commands reach the operator through the
 socket by `docker exec`. No other profile may use the operator over TCP.
 
-**`token-key-rotation`.** It is a `ServiceRole` and an architecture-spec
-profile, but `render_runtime` does not render it and it has no SQL login in
+**`token-key-rotation`.** It is a `ServiceRole` and a planned profile
+([replacing a stored key](../architecture/spec.md#replacing-a-stored-key),
+[#3711](https://github.com/epiphany40223/parishkit/issues/3711)), but
+`render_runtime` does not render it and it has no SQL login in
 `database_identities()`, so it gets no rule today. When it is rendered it
 gets its own login (an inventory and grant change in its own release) and
 its own one-shot network like the rows above; the renderer refuses an
