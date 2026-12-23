@@ -10,6 +10,7 @@ from django.db.models import F
 from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import campaign_family_test as intake
+from parishkit.stewardship.accounts.go_live_views import code_emails_sent
 from parishkit.stewardship.accounts.key_files import file_fingerprint
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.campaigns.cleanup_catalog import (
@@ -191,7 +192,7 @@ def prepare_tests(harness):
     )
 
 
-def deliver(harness, message, status=Status.ACCEPTED):
+def deliver(harness, message, status=Status.ACCEPTED, *, origin=ORIGIN):
     """Submit through the restricted MAIL role with a synthetic provider outcome."""
     from parishkit.stewardship.campaigns.credential_keys import (
         initialize_key_inventories,
@@ -204,7 +205,7 @@ def deliver(harness, message, status=Status.ACCEPTED):
             message.pk,
             execution.claim,
             private=harness.rings.private,
-            public_origin=ORIGIN,
+            public_origin=origin,
         )
         if prepared is None:
             message.refresh_from_db()
@@ -1594,3 +1595,113 @@ def test_a_review_made_before_a_readiness_change_is_refused_at_send(family_test)
     assert refused.status_code == 409, refused.content
     assert not FamilyMailTest.objects.exists()
     assert TaskRun.objects.count() == tasks
+
+
+def go_live_count(browser):
+    """Go live's Check step: its count of delivered emails with a real
+    Family's sign-in code, and the problems it lists."""
+    with web_login():
+        page = browser.get(reverse("admin:go_live"))
+    assert page.status_code == 200, page.content
+    count = page.context["code_emails"]
+    assert (b"data-go-live-code-emails" in page.content) is bool(count)
+    if count:
+        notice = page.content.split(b"data-go-live-code-emails")[1]
+        assert b"test@example.org" in notice.split(b"</div>")[0]
+    return count, page.context["preview"].problems
+
+
+def test_go_live_counts_the_delivered_emails_with_real_codes(family_test):
+    """Check counts each delivered email of this campaign, the same Family's
+    again too, and going live has no more to fix for it (#3234)."""
+    harness, browser, path, _ = family_test
+    none, before = go_live_count(browser)
+    assert none == 0
+    request_tickets(browser, path, [1])
+    (first,) = prepare_tests(harness)
+    # Still on its way: not sent yet, so not counted.
+    assert go_live_count(browser)[0] == 0
+    deliver(harness, first)
+    assert first.state == "delivered"
+    assert go_live_count(browser) == (1, before)
+    request_tickets(browser, path, [1])
+    deliver(harness, prepare_tests(harness)[-1])
+    assert go_live_count(browser) == (2, before)
+    # Another campaign's Check doesn't count them.
+    assert code_emails_sent(harness.campaign.pk) == 2
+    assert code_emails_sent(uuid4()) == 0
+
+
+def test_go_live_leaves_out_failed_and_cancelled_real_family_emails(family_test):
+    """Neither reached an inbox, so there is nothing to delete (#3234)."""
+    from .response_builders import response_source
+    from .test_recipient_suppressions_postgresql import refresh
+
+    harness, browser, path, _ = family_test
+    request_tickets(browser, path, [1])
+    request_tickets(browser, path, [1])
+    failed, cancelled = prepare_tests(harness)
+    deliver(harness, failed, Status.PERMANENT)
+    assert failed.state == "permanent_failure"
+    # The Family lost its address, so its test is cancelled unsent.
+    data = response_source()
+    data.members[3]["emailAddress"] = ""
+    refresh(harness, data)
+    assert deliver(harness, cancelled) is None
+    assert cancelled.state == "cancelled"
+    assert go_live_count(browser)[0] == 0
+
+
+def test_go_live_counts_a_scheduled_testing_email(family_test):
+    """A scheduled invitation delivered in Testing carries the Family's real
+    code too, so it counts (#3234). The same email sent in Production, or
+    recorded before #205 with a code that no longer works, does not."""
+    from .test_family_mail_dispatch_postgresql import prepare
+
+    harness, browser, _, _ = family_test
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        message = prepare(harness)
+        # The origin ``prepare`` rendered it with.
+        deliver(harness, message, origin="http://localhost:8000")
+    assert message.purpose == "initial" and message.state == "delivered"
+    assert go_live_count(browser)[0] == 1
+    # The guards refuse to reclassify a message, so they are off for this.
+    row = OutboxMessage.objects.filter(pk=message.pk)
+    epoch = message.rehearsal_epoch_id
+    with unguarded():
+        row.update(mode="production", routing="production", rehearsal_epoch_id=None)
+    assert code_emails_sent(harness.campaign.pk) == 0
+    with unguarded():
+        row.update(
+            mode="testing",
+            routing="testing_override",
+            rehearsal_epoch_id=epoch,
+            credential_namespace="rehearsal",
+            token_generation_id=None,
+            credential_epoch_id=None,
+        )
+    assert code_emails_sent(harness.campaign.pk) == 0
+
+
+def test_go_live_leaves_out_a_receipt(family_test):
+    """A receipt delivered in Testing carries no code (#3234)."""
+    from .test_receipt_dispatch_postgresql import receipt
+
+    harness, browser, _, _ = family_test
+    message = receipt(harness)
+    deliver(harness, message)
+    assert (message.mode, message.state) == ("testing", "delivered")
+    assert go_live_count(browser)[0] == 0
+
+
+def test_go_live_leaves_out_a_report_email(family_test):
+    """A report email, which replaced the digests, carries no code (#3234)."""
+    from .report_builders import DAILY_INSTANT, allocated, settle_messages
+
+    harness, *_ = family_test
+    with campaign_clock(DAILY_INSTANT):
+        allocated(harness)
+        settle_messages()
+    message = OutboxMessage.objects.get(purpose="admin_report")
+    assert (message.mode, message.state) == ("testing", "delivered")
+    assert code_emails_sent(harness.campaign.pk) == 0

@@ -28,6 +28,7 @@ from parishkit.stewardship.campaigns.production_models import (
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.admission import _scope
 from parishkit.stewardship.jobs.campaign_mail_values import document_parish
+from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.source.readiness import source_readiness
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
@@ -317,6 +318,9 @@ def _check_context(request, service, campaign_id):
             "inventory": sorted(preview.cleanup.inventory.counts.items()),
             "origin_verified": verified,
             "warnings": _warnings(),
+            # Information only (#3234): read here, never in collect_inputs,
+            # so it is no problem.
+            "code_emails": code_emails_sent(campaign_id),
         }
     else:
         state = stage.state
@@ -335,6 +339,26 @@ def _check_context(request, service, campaign_id):
         "live_limit": _WATCH_MS,
     }
     return context
+
+
+def code_emails_sent(campaign_id):
+    """How many Testing emails with a real Family's sign-in code were delivered.
+
+    Check reminds the Administrator to delete them, since the codes keep
+    working after go-live (#3234). Every way of sending counts: the
+    ``production`` namespace marks a message with a real, working code, so
+    receipts and report emails (``none``) and mail recorded before #205
+    (``rehearsal``, whose codes no longer work) are left out. An undelivered
+    message reached no inbox. All of them went to the Testing recipient the
+    page shows, which cannot change once setup is complete
+    (``stewardship_setup_testing_recipient_v1``).
+    """
+    return OutboxMessage.objects.filter(
+        campaign_id=campaign_id,
+        state="delivered",
+        mode="testing",
+        credential_namespace="production",
+    ).count()
 
 
 def _warnings():
