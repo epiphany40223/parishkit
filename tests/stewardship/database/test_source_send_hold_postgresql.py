@@ -411,7 +411,8 @@ def shadow_work(mode="production", paused=False):
         cursor.execute(
             "CREATE TEMP TABLE stewardship_task_run "
             "(id uuid PRIMARY KEY, task_type text, state text, "
-            "not_before timestamptz DEFAULT statement_timestamp())"
+            "not_before timestamptz DEFAULT statement_timestamp(), "
+            "root_id uuid, retry_sequence integer DEFAULT 0)"
         )
     try:
         yield
@@ -424,7 +425,7 @@ def shadow_work(mode="production", paused=False):
             cursor.execute("DROP TABLE pg_temp.stewardship_campaign")
 
 
-def add(table, rows, retry_in=timedelta(0), deferred=None):
+def add(table, rows, retry_in=timedelta(0), deferred=None, runs=None):
     """Insert ``rows`` of (second column, state[, paused[, due]]) into a shadow table.
 
     A message's occurrence fell due a minute ago, or with ``due`` False
@@ -432,6 +433,8 @@ def add(table, rows, retry_in=timedelta(0), deferred=None):
     retry time (``not_before``) is ``retry_in`` from now. Each message gets
     its delivery Task, waiting to retry with it; with ``deferred`` a sending
     limit put that Task off for that long while the message stays as it is.
+    ``runs`` gives the states of the Task's chain instead, oldest first: the
+    root and each later run.
     """
     with connection.cursor() as cursor:
         for row in rows:
@@ -450,11 +453,19 @@ def add(table, rows, retry_in=timedelta(0), deferred=None):
                 )
                 task = uuid4()
                 held = deferred is not None or state == "retry_wait"
-                cursor.execute(
-                    "INSERT INTO pg_temp.stewardship_task_run "
-                    "VALUES (%s,'outbox_delivery',%s,statement_timestamp()+%s)",
-                    [task, "retry_wait" if held else "queued", deferred or retry_in],
-                )
+                chain = runs or ["retry_wait" if held else "queued"]
+                for sequence, run in enumerate(chain):
+                    cursor.execute(
+                        "INSERT INTO pg_temp.stewardship_task_run VALUES "
+                        "(%s,'outbox_delivery',%s,statement_timestamp()+%s,%s,%s)",
+                        [
+                            uuid4() if sequence else task,
+                            run,
+                            deferred or retry_in,
+                            task,
+                            sequence,
+                        ],
+                    )
                 cursor.execute(
                     "INSERT INTO pg_temp.stewardship_outbox_message "
                     "VALUES (gen_random_uuid(),%s,%s,%s,%s,"
@@ -555,6 +566,39 @@ def test_a_send_stopped_by_a_sending_limit_does_not_hold_daytime_refreshes():
             [("initial", "pending", False)] * 10,
             deferred=timedelta(minutes=5),
         )
+        assert send_hold.family_send_active()
+
+
+@pytest.mark.parametrize("state", ["pending", "retry_wait"])
+def test_emails_only_a_person_sends_again_are_not_a_send(state):
+    """Their delivery task failed for good, so nothing is being sent (#3734).
+
+    Any number of them leaves refreshes and a requested backup unheld; an
+    Administrator's Try again now, which adds a newer run, counts again.
+    """
+    with transaction.atomic(), shadow_work():
+        add("message", [("initial", state, False)] * 30, runs=["failed"])
+        add("message", [("reminder", state, False)] * 30, runs=["failed", "failed"])
+        assert not send_hold.family_send_active(minimum=1)
+        add("message", [("initial", state, False)] * 10, runs=["failed", "queued"])
+        assert send_hold.family_send_active()
+
+
+@pytest.mark.parametrize("run", ["queued", "running", "retry_wait", "abandoned"])
+def test_emails_still_sent_by_themselves_are_a_send(run):
+    """Ten whose task will still send them hold, beside many that failed."""
+    with transaction.atomic(), shadow_work():
+        add("message", [("initial", "pending", False)] * 30, runs=["failed"])
+        add("message", [("initial", "pending", False)] * 10, runs=[run])
+        assert send_hold.family_send_active()
+
+
+def test_the_start_of_a_large_send_is_held():
+    """Most Families still wait for their email to be prepared; the few made
+    so far, some failed already, change nothing."""
+    with transaction.atomic(), shadow_work():
+        add("message", [("initial", "pending", False)] * 5, runs=["failed"])
+        add("task", [(PREPARE, "queued")] * 10)
         assert send_hold.family_send_active()
 
 

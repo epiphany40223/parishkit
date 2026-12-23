@@ -33,6 +33,7 @@ from .send_hold import (
     ACTIVE_PREPARATION_STATES,
     PREPARATION_TASK_TYPE,
     SEND_ALLOWANCE,
+    self_sending,
     working,
     working_messages,
 )
@@ -219,7 +220,8 @@ def _active(definition_id, due_at, production_cycle=None, minimum=None):
     for this email alone: its Family messages pending (not paused), waiting
     to retry or being submitted, plus its preparation tasks queued, running
     or waiting to retry; a retry, or a delivery put off by a sending limit,
-    counts only once it is near (``working``, ``working_messages``).
+    counts only once it is near, and a message that nothing sends without a
+    person not at all (``working``, ``working_messages``).
     """
     from parishkit.stewardship.jobs.family_mail_models import FamilyMailPreparation
     from parishkit.stewardship.jobs.models import TaskRun
@@ -256,8 +258,10 @@ def _estimates(campaign_id, now):
 
     The most recent completed Production send of the same kind, else of the
     other kind: from its due time until its last Family message reached a
-    final state (``send_length``). A send is completed when it has messages
-    and none is still active. Before any send has run, ``MINIMUM_ESTIMATE``.
+    final state (``send_length``). A send is completed when a message of it
+    reached one and none still active is sent without a person
+    (``send_hold.self_sending``). Before any send has run,
+    ``MINIMUM_ESTIMATE``.
     """
     measured = {kind: _last_length(campaign_id, kind, now) for kind in KINDS}
     return {
@@ -287,12 +291,13 @@ def _last_length(campaign_id, kind, now, candidates=5):
         messages = OutboxMessage.objects.filter(
             semantic_key__in=_occurrences(pk, due), mode="production", purpose=kind
         )
+        finished = messages.exclude(state__in=ACTIVE_MESSAGE_STATES)
         if (
-            not messages.exists()
-            or messages.filter(state__in=ACTIVE_MESSAGE_STATES).exists()
+            not finished.exists()
+            or self_sending(messages.filter(state__in=ACTIVE_MESSAGE_STATES)).exists()
         ):
             continue
-        return send_length(due, last_final(messages, due))
+        return send_length(due, last_final(finished, due))
     return None
 
 
