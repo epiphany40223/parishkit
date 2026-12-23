@@ -1183,8 +1183,10 @@ DESCRIPTIONS = {
     "runtime_transition": _("The system changed mode (for example, Testing to live)."),
     "weekly_manual_requested": _("A weekly report was requested by hand."),
     "report_email_manual_requested": _("A report email was sent by hand."),
-    "rehearsal_invalidated": _("A test run no longer counts after a change."),
-    "rehearsal_gate_released": _("A required test run was completed."),
+    "rehearsal_invalidated": _(
+        "Go-live started, so what was entered in Testing no longer counts."
+    ),
+    "rehearsal_gate_released": _("Go-live was cancelled, so Testing can start again."),
 }
 
 # Audit types some owners write directly rather than through ``Action``: Python
