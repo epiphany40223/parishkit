@@ -5,9 +5,11 @@ the Ministry module off, so Ministry follow-up is greyed out with the menu's
 reason, Additional information carries an open count and two emails may not
 have arrived. ``PHONE_PATH`` is the same page; the test reads it at 320 px.
 ``CLOSED_PATH`` is an Administrator's Home on a closed campaign with the
-Ministry module and the census (#1590): the campaign-end lists, each with
-its count. Home is only the Administrator's (#1726); Staff and Ministry
-leaders sign in to My review work (``review_work_components``).
+Ministry module and the census (#1590): Memberships to renew, the campaign-end
+lists, each with its count, then what else is left (#527).
+``CLOSED_PAUSED_PATH`` is the same campaign closed while mail was paused. Home
+is only the Administrator's (#1726); Staff and Ministry leaders sign in to My
+review work (``review_work_components``).
 """
 
 from types import SimpleNamespace
@@ -47,6 +49,7 @@ CAMPAIGN = SimpleNamespace(
 )
 COUNTS = {"information_queue": 3}
 CLOSED_PATH = "/home-next-steps-closed"
+CLOSED_PAUSED_PATH = "/home-next-steps-closed-paused"
 CLOSED = SimpleNamespace(
     **(
         vars(CAMPAIGN)
@@ -109,12 +112,19 @@ def components(context, admin):
     return (
         {PATH: ("text/html", html)}
         | health_components(context, admin, chrome, actor, configuration)
-        | closed_components(context, admin)
+        | {
+            CLOSED_PATH: closed_home(context, admin, CLOSED),
+            CLOSED_PAUSED_PATH: closed_home(
+                context,
+                admin,
+                SimpleNamespace(**vars(CLOSED) | {"delivery_paused": True}),
+            ),
+        }
     )
 
 
-def closed_components(context, admin):
-    """An Administrator's Home on a closed campaign (#1590).
+def closed_home(context, admin, campaign):
+    """An Administrator's Home on the closed ``campaign`` (#1590).
 
     The menu is the real one, with the counts the chrome would read,
     Ministry requests' To enter by hand count among them (R39 finding 2).
@@ -122,7 +132,7 @@ def closed_components(context, admin):
     configuration = SimpleNamespace(mode="production")
     actor = Principal(UUID(int=2), frozenset({"administrator"}))
     items = admin_context._navigation_items(
-        actor, True, CLOSED, configuration, parishsoft_data=True
+        actor, True, campaign, configuration, parishsoft_data=True
     )
     sections, _breadcrumbs = admin_navigation.build(
         SimpleNamespace(
@@ -139,10 +149,10 @@ def closed_components(context, admin):
             "admin_chrome": chrome,
             "principal": actor,
             "configuration": configuration,
-            "dashboard": {"campaign": CLOSED, "refreshed_at": None},
+            "dashboard": {"campaign": campaign, "refreshed_at": None},
         },
     )
-    return {CLOSED_PATH: ("text/html", html)}
+    return ("text/html", html)
 
 
 # Home with System health problems and a critical-problems banner (#1214):

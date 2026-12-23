@@ -31,11 +31,12 @@ from .admin_navigation import PAGES
 # closed keeps the list sensible if one ever does.
 _CLOSED = frozenset({"closed", "archived", "purging", "purge_cleanup_failed"})
 
-# The spec's table, by state: menu entry names in order. Two names
+# The spec's table, by state: menu entry names in order. Some names
 # are not plain menu entries: ``campaign_mail`` is Preview and test email
 # for the initial invitation's current revision, offered while Pages and
-# emails is, and ``mail_problems`` is Sent mail filtered to emails that may
-# not have arrived, with their count.
+# emails is; ``mail_problems`` is Sent mail filtered to emails that may
+# not have arrived, with their count; and ``_SECTIONS`` holds the steps
+# named for one section of a menu entry's page.
 # The four lists Staff work through at campaign end (#1590), each with its
 # count, while the campaign runs and after it closes. ``ministry_entry`` is
 # Ministry requests at its To enter by hand Stage, the roster changes to
@@ -49,6 +50,31 @@ _WORK = (
     "ministry_report",
 )
 _ACTIVE = (*_WORK, "mail_queue", "mail_problems")
+# What is left once the campaign has closed (#527). The memberships to renew
+# come first, before anything else: only they have a deadline, their end
+# dates, after which ParishSoft stops sending them. Then the review work, the
+# email to settle, the report emails still scheduled, and last the archive,
+# which a late answer changes again. Memberships to renew shows no number:
+# counting it reads whole rosters.
+_RENEW = "memberships_to_renew"
+_CLOSED_STEPS = (
+    *_WORK,
+    "mail_problems",
+    "report_emails",
+    "campaign_archive",
+)
+# Steps named for the section of a page where the work is done, in that
+# page's own words: (menu entry, label, fragment). Resolve held messages
+# opens the page's top, because the sender check above that section may have
+# to pass first.
+_SECTIONS = {
+    "resolve_held": ("delivery_control", _("Resolve held messages"), ""),
+    "campaign_archive": (
+        "past_campaigns",
+        _("This campaign's archive"),
+        "#campaign-archive-heading",
+    ),
+}
 STEPS = {
     "testing": (
         "campaign_settings",
@@ -67,7 +93,10 @@ STEPS = {
     # Pause and resume mail alone, which ``next_steps`` puts before the
     # whole Testing list for a paused Testing draft (#531).
     "resume": ("delivery_control",),
-    "closed": (*_WORK, "report_emails"),
+    "closed": (_RENEW, *_CLOSED_STEPS),
+    # Closed while mail was paused: Resume is no longer offered, and the
+    # held receipts and report emails wait for Resolve held messages (#527).
+    "closed_paused": (_RENEW, "resolve_held", *_CLOSED_STEPS),
 }
 
 
@@ -120,9 +149,13 @@ def campaign_state(campaign, mode, *, go_live=False):
     mail paused in Production outranks both active and scheduled, because
     resuming is then the Administrator's first job. So does Testing email
     paused on a draft (``testing_paused``, #531), which go-live waits for.
+    A campaign that closed while live mail was paused is ``closed_paused``
+    until its held messages are resolved, which ends the pause (#527).
     """
     if campaign is None:
         return None
+    if campaign.state == "closed" and mode == "production" and campaign.delivery_paused:
+        return "closed_paused"
     if campaign.state in _CLOSED:
         return "closed"
     if mode == "production" and campaign.delivery_paused:
@@ -172,6 +205,9 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
             step = _mail_problems(menu.get("deliveries"), mail_unknown)
         elif name == "ministry_entry":
             step = _ministry_entry(menu.get("ministry_report"))
+        elif name in _SECTIONS:
+            page, label, fragment = _SECTIONS[name]
+            step = _section(menu.get(page), label, fragment)
         else:
             entry = menu.get(name)
             # The menu shows a queue's count only while it is a link.
@@ -201,6 +237,18 @@ def _test_email(catalog, revision):
     if not catalog["url"]:
         return Step(label, None, catalog["reason"])
     return Step(label, reverse("admin:campaign_mail", args=[revision]))
+
+
+def _section(entry, label, fragment):
+    """A step named ``label`` for a section of ``entry``'s page, at ``fragment``.
+
+    It follows the page's menu entry: left out without it, and greyed with
+    its reason while it is greyed.
+    """
+    if entry is None:
+        return None
+    url = entry["url"] and entry["url"] + fragment
+    return Step(str(label), url, entry["reason"])
 
 
 def _ministry_entry(entry):

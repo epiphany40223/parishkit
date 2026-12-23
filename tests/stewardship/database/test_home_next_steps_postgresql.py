@@ -12,9 +12,12 @@ statement; the test email's revision is read only on a Testing draft.
 import json
 import re
 from datetime import timedelta
+from html import unescape
 from uuid import uuid4
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts.admin_dashboard import summary
@@ -28,7 +31,7 @@ from parishkit.stewardship.version import VERSION
 
 from ..content_factory import content
 from .auth_builders import signed_in
-from .campaign_builders import add_draft, change
+from .campaign_builders import add_draft, change, close_campaign
 from .task_logins import task_login
 from .test_ministry_exports_postgresql import leader
 from .test_ministry_reports_postgresql import actor, setup
@@ -44,9 +47,9 @@ def panel(body):
 
 
 def steps(html):
-    """Each step card's text, tags stripped and spaces collapsed, in order."""
+    """Each step card's text as read, without tags or extra spaces, in order."""
     return [
-        " ".join(re.sub(r"<[^>]+>", " ", item).split())
+        " ".join(unescape(re.sub(r"<[^>]+>", " ", item)).split())
         for item in re.findall(r"<li [^>]*data-link-card>(.*?)</li>", html, re.S)
     ]
 
@@ -182,6 +185,90 @@ def test_active_campaign_steps_and_counts(response_service, google):
     assert recent >= 1
     assert recent_tile(body) == str(recent)
     assert "Today:" not in html
+
+
+def names(body):
+    """Each Next steps card's name, before its stages or its count (#2331)."""
+    return [re.sub(r" (\d|To review).*", "", step) for step in steps(panel(body))]
+
+
+CLOSED_STEPS = [
+    "Memberships to renew",
+    "Census changes",
+    "Ministry requests to enter by hand",
+    "Additional information",
+    "Ministry requests",
+    "Sent mail",
+    "Report emails",
+    "This campaign's archive",
+]
+
+
+@pytest.mark.parametrize("role", ["administrator", "staff", "ministry_leader"])
+def test_closed_campaign_lists_what_is_left(
+    response_service, google, monkeypatch, role
+):
+    """After the close an Administrator's Home lists what is left (#527), and
+    the added cards cost no query; Staff and Ministry leaders keep My review
+    work, with none of them."""
+    from parishkit.stewardship.accounts import family_maintenance, home_steps
+
+    # Cached for seconds per process: its expiry would add an unrelated read.
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 3600)
+    harness = setup(response_service)
+    browser, _, _, _ = leader(harness, google, roles=(role,))
+    close_campaign(harness.campaign, uuid4())
+
+    def view():
+        """Home's body, and how many statements it ran on the web login."""
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            CaptureQueriesContext(connection) as queries,
+        ):
+            response, body = read(browser, "/admin/")
+        assert response.status_code == 200
+        return body, len(queries)
+
+    view()  # Fill per-process caches first.
+    body, cost = view()
+    if role != "administrator":
+        assert b"<h1>My review work</h1>" in body and panel(body) is None
+        return
+    assert names(body) == CLOSED_STEPS
+    assert 'href="/admin/reports/memberships-to-renew/"' in panel(body)
+    assert b"data-home-extend" not in body
+    monkeypatch.setitem(home_steps.STEPS, "closed", ("memberships_to_renew",))
+    fewer, before = view()
+    assert names(fewer) == CLOSED_STEPS[:1]
+    assert cost == before
+
+
+def test_the_last_week_costs_home_no_query(response_service):
+    """The last week's line (#527) comes from the campaign's own dates and the
+    snapshot's clock: Home reads as much in that week as the week before."""
+    harness = setup(response_service)
+    principal = actor(harness, ("administrator",), ())
+    configuration = SystemConfiguration.objects.select_related(
+        "active_configuration"
+    ).get()
+    configuration.current_campaign = harness.campaign
+    ends_at = harness.campaign.active_configuration.ends_at
+
+    def home(moment):
+        """Home's facts at ``moment``, and its number of statements."""
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            CaptureQueriesContext(connection) as queries,
+        ):
+            found = summary(principal, configuration, moment)
+        return found["campaign_facts"], len(queries)
+
+    home(ends_at - timedelta(days=8))  # Fill per-process caches first.
+    earlier, before = home(ends_at - timedelta(days=8))
+    facts, cost = home(ends_at - timedelta(hours=1))
+    assert "extend_until" not in earlier
+    assert facts["extend_until"] == harness.campaign.active_configuration.end_date
+    assert cost == before
 
 
 def test_campaign_families_with_a_response_leave_out_a_family_that_left(

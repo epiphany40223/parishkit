@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from .home_steps_components import CLOSED_PATH, PATH
+from .home_steps_components import CLOSED_PATH, CLOSED_PAUSED_PATH, PATH
 from .test_family_response import expect
 from .waits import same_place
 
@@ -88,28 +88,41 @@ def test_next_steps_link_their_pages_and_never_shift(
         assert same_place(page.evaluate(BOXES), before)
 
 
+@pytest.mark.parametrize("path", [CLOSED_PATH, CLOSED_PAUSED_PATH])
 @pytest.mark.parametrize("width", [320, 1280])
 def test_closed_campaign_lists_the_campaign_end_work_with_counts(
-    page, component_origin, axe_source, width
+    page, component_origin, axe_source, width, path
 ):
-    """At campaign end Home has a card for each work list with its count,
-    linking its page, then Report emails, and nothing moves on hover or
-    focus (#1590, #1673)."""
+    """At campaign end Home links Memberships to renew first (#527), then
+    Resolve held messages when mail was paused at the close, then a card for
+    each work list with its count and what else is left; nothing moves on
+    hover or focus (#1590, #1673)."""
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + CLOSED_PATH)
+    page.goto(component_origin + path)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
     panel = page.get_by_role("region", name="Next steps")
     expect(panel.locator("[data-link-card]")).to_have_text(
-        [
+        ["Memberships to renew"]
+        + ["Resolve held messages"] * (path == CLOSED_PAUSED_PATH)
+        + [
             "Census changes To review and Conflict 4",
             "Ministry requests to enter by hand 5",
             "Additional information To review 3",
             "Ministry requests To review 2",
+            "Sent mail",
             "Report emails",
+            "This campaign's archive",
         ]
     )
+    expect(panel.get_by_role("link", name="This campaign's archive")).to_have_attribute(
+        "href", "/admin/parish/past-campaigns/#campaign-archive-heading"
+    )
+    if path == CLOSED_PAUSED_PATH:
+        expect(
+            panel.get_by_role("link", name="Resolve held messages")
+        ).to_have_attribute("href", "/admin/mail/controls/")
     for name, href in {
         "Census changes": "/admin/reports/census/",
         "Ministry requests to enter by hand": ROSTER,

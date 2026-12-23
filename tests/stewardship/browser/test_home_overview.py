@@ -17,6 +17,8 @@ import pytest
 from .campaign_work_components import HOME_HELD
 from .conftest import NOW
 from .home_overview_components import (
+    CLOSED_OVERVIEW_PATH,
+    LAST_WEEK_PATH,
     LEADERLESS_PATH,
     MISSING_PATH,
     PATH,
@@ -54,7 +56,14 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
 
 
 @pytest.mark.parametrize(
-    ("path", "lines"), [(PATH, 3), (LEADERLESS_PATH, 3), (MISSING_PATH, 4)]
+    ("path", "lines"),
+    [
+        (PATH, 3),
+        (LEADERLESS_PATH, 3),
+        (MISSING_PATH, 4),
+        (LAST_WEEK_PATH, 4),
+        (CLOSED_OVERVIEW_PATH, 3),
+    ],
 )
 def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path, lines):
     """Every overview region ends above the fold at 1366 x 768, menu open,
@@ -62,7 +71,8 @@ def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path,
     started, before it (#2994), is one compact row (#3028). So it does with
     the no-leader fact (#3801), which may stay all campaign, and with a
     fourth line of Needs attention, campaign Ministries gone from ParishSoft
-    (#3885)."""
+    (#3885); in the campaign's last week, with both and its own line; and
+    after the close, with its eight cards (#527)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + path)
     assert page.locator(".admin-nav, nav").first.is_visible()
@@ -73,6 +83,24 @@ def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path,
     assert cards and max(cards) <= 768, cards
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
+
+
+def test_the_last_week_line_makes_the_panel_no_taller(page, component_origin):
+    """The line on extending the end date (#527) takes its room from the
+    panel's own spacing in a laptop window, and links Campaign settings; on a
+    phone it wraps, with no sideways scroll."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + PATH)
+    usual = page.locator("[data-home-campaign]").bounding_box()["height"]
+    page.goto(component_origin + LAST_WEEK_PATH)
+    line = page.locator("[data-home-extend]")
+    expect(line.get_by_role("link", name="Campaign settings")).to_have_attribute(
+        "href", "/admin/campaign/settings/"
+    )
+    now = page.locator("[data-home-campaign]").bounding_box()["height"]
+    assert now <= usual + 0.5, (usual, now)
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_overview_counts_link_their_pages(page, component_origin):

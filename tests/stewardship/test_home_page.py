@@ -7,15 +7,16 @@ help centre's guide only while the build has one.
 """
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import home_steps
-from parishkit.stewardship.accounts.admin_dashboard import family_tiles
+from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
 
@@ -182,6 +183,77 @@ def test_the_countdown_agrees_with_its_words(facts, words):
     """The campaign panel's countdown: a day, days, or the last day."""
     html = home({"campaign": campaign(), "campaign_facts": facts})
     assert text(html, "data-days-left") == words
+
+
+EASTERN = ZoneInfo("America/New_York")
+
+
+def ending(end, state="active"):
+    """A campaign in ``state`` whose last day is ``end``, from two months before."""
+    row = campaign(state)
+    row.active_configuration.start_date = end - timedelta(days=60)
+    row.active_configuration.end_date = end
+    return row
+
+
+# An ordinary end, one whose last week holds the autumn change (November 1,
+# 2054) and one whose last week holds the spring change (March 14, 2055),
+# and one that ends on the day of each change.
+@pytest.mark.parametrize(
+    "end",
+    [
+        date(2055, 2, 7),
+        date(2054, 11, 3),
+        date(2054, 11, 1),
+        date(2055, 3, 17),
+        date(2055, 3, 14),
+    ],
+)
+def test_the_last_week_starts_and_ends_at_the_campaigns_midnight(end):
+    """The line on extending the end date (#527) shows for seven calendar
+    days, from midnight in the campaign's time zone to the close, whichever
+    way the clocks change within them."""
+    first = datetime.combine(end - timedelta(days=6), datetime.min.time(), EASTERN)
+    close = datetime.combine(end + timedelta(days=1), datetime.min.time(), EASTERN)
+    second = timedelta(seconds=1)
+    row = ending(end)
+
+    def until(moment):
+        """The fact at ``moment``, read in UTC as the database clock is."""
+        return campaign_facts(row, moment).get("extend_until")
+
+    first, close = first.astimezone(UTC), close.astimezone(UTC)
+    assert until(first - second) is None
+    assert until(first) == until(close - second) == end
+    # From the close on there is nothing, even while the close job is late.
+    assert campaign_facts(row, close) == {}
+
+
+@pytest.mark.parametrize("state", ["draft", "scheduled", "closed", "archived"])
+def test_only_a_running_campaign_says_until_when_it_can_be_extended(state):
+    """No line in any other state, whatever the date (#527)."""
+    end = date(2055, 2, 7)
+    now = datetime(2055, 2, 7, 12, tzinfo=UTC)
+    assert "extend_until" not in campaign_facts(ending(end, state), now)
+
+
+def test_the_last_week_line_names_the_close_and_links_campaign_settings():
+    """The panel's line (#527): the day whose end is the close, that the close
+    is final, and where to extend; without the fact nothing is drawn."""
+    end = date(2055, 2, 7)
+    facts = campaign_facts(ending(end), datetime(2055, 2, 5, 12, tzinfo=UTC))
+    html = home({"campaign": ending(end), "campaign_facts": facts})
+    assert text(html, "data-home-extend") == (
+        "The campaign closes when February 7, 2055 ends and can't be reopened. "
+        "Until then, you can extend it in Campaign settings ."
+    )
+    line = re.search(r"<p [^>]*data-home-extend>.*?</p>", html, re.S)[0]
+    assert '<a href="/admin/campaign/settings/">Campaign settings</a>.' in line
+    # Inside the campaign panel, after its facts.
+    panel = re.search(r"<section [^>]*data-home-campaign>.*?</section>", html, re.S)[0]
+    assert panel.index("</dl>") < panel.index("data-home-extend")
+    earlier = home({"campaign": ending(end), "campaign_facts": {"days_left": 7}})
+    assert "data-home-extend" not in earlier
 
 
 @pytest.mark.parametrize(

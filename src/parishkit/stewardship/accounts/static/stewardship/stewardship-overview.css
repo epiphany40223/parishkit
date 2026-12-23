@@ -54,6 +54,13 @@
 .home-facts dt a { padding-block: var(--s2) .125rem; }
 .home-participation { margin-top: var(--s4); }
 .home-campaign .panel-body > * + :is(p, dl) { margin-top: var(--s3); }
+/* The last week's line on extending the end date (#527). A busy Home fills a
+   laptop window, so the line takes its room from the panel's own padding
+   and the gap above the tiles: on one line the panel is no taller than
+   without it. It wraps on a phone. */
+.home-campaign > .panel-body:has(> .home-extend) { padding-block: var(--s2); }
+.home-campaign > .panel-body > .home-extend { max-width: none; margin: var(--s1) 0 0; font-size: var(--text-sm); line-height: 1.35; }
+.home-campaign > .panel-body > .home-extend + .home-participation { margin-top: var(--s2); }
 
 .home-events { margin: var(--s3) 0 0; padding-inline-start: var(--s5); }
 .home-events > li + li { margin-top: var(--s4); }
@@ -66,6 +73,11 @@
    Home's end, each with its words on one line, wrapping on a phone. */
 .home-updates { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
 .home-updates :is(dt, dd) { display: inline; margin: 0; font-weight: 400; }
+
+/* A closed campaign's eight or nine Next steps cards (#527) stand four to a
+   row in a laptop window, so eight take the two rows an active campaign's
+   six do. A shorter list keeps the shared width. */
+.home-next-steps .link-cards:has(> :nth-child(8)) { grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
 
 /* Getting started (compact since #3028): one heading row, so every Next
    steps card fits above a laptop's fold. The row holds the heading, Hide,

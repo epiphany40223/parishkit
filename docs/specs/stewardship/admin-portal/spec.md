@@ -2099,7 +2099,15 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    Ministries with no leader (below); and, for viewers who may read campaign
    reports, the **Responses** stat tiles for one population, the campaign
    Families (below). With no current campaign the
-   panel says so, or offers Create the campaign.
+   panel says so, or offers Create the campaign. In an active campaign's
+   last seven days, its last day included
+   ([#527](https://github.com/epiphany40223/parishkit/issues/527)), one
+   line under the strip says "The campaign closes when October 31, 2027 ends
+   and can't be reopened. Until then, you can extend it in Campaign
+   settings.", the last words linking that page. The day is the campaign's
+   calendar date, so the line names no time zone and is not shifted to
+   the browser's zone. The line is page-load state: it is never added to an
+   open page, and on one line the panel is no taller for it.
 5. **Getting started**, one compact heading row
    ([#3028](https://github.com/epiphany40223/parishkit/issues/3028)): the
    heading; the part of the campaign year the current campaign is in by
@@ -2238,8 +2246,24 @@ instead, so it is not repeated here):
 | Production being activated | Production activation, Sent mail (while the campaign is still a draft, Go live leads) |
 | Active | Census changes, Ministry requests to enter by hand, Additional information and Ministry requests (each with its count), Mail queue, Sent mail problems (with count) |
 | Mail paused | Pause and resume mail first, then the Active list (for a paused Testing draft, the Draft in Testing list) |
-| Closed or archived | Census changes, Ministry requests to enter by hand, Additional information, Ministry requests (each with its count), Report emails |
+| Closed or archived | Memberships to renew, Census changes, Ministry requests to enter by hand, Additional information, Ministry requests (each with its count), Sent mail problems (with count), Report emails, This campaign's archive |
+| Closed while mail is paused | Memberships to renew, Resolve held messages, then the rest of the Closed list |
 | No current campaign | Create the campaign when the deployment has never had one; otherwise says so, with no next steps |
+
+The closed list
+([#527](https://github.com/epiphany40223/parishkit/issues/527)) starts with
+the memberships to renew, the only work in it with a deadline: once a
+membership's end date passes, ParishSoft stops sending it. Then come the
+review work, the email to settle, the report emails still scheduled and the
+archive, which a late answer changes again. Memberships to renew
+shows no number, because counting it reads whole rosters. Two cards are named
+for the section of the page where the work is done, and follow that page's
+menu entry: Resolve held messages opens Pause and resume mail, where Resume
+is no longer offered after the close
+([live delivery pause](#live-delivery-pause)), and This campaign's archive
+opens that section of Past campaigns. At 1366 px wide the eight cards stand
+four to a row, so they take the two rows an active campaign's do; a ninth
+(Resolve held messages) starts a third row, which may pass the fold.
 
 At 1366 × 768 with the menu open, an Administrator's Home on an active
 campaign with problems, failed tasks, a campaign Ministry gone from
@@ -2317,12 +2341,13 @@ before Review work. Home has no Today line
 past 24 hours are the Responses tiles' third tile (#1673).
 
 Each next step is a link card for the viewer's own menu entry: a card
-linking the page while the menu offers it, the page's name and the menu's
-reason as muted plain text while the menu greys it out, and left out when
-the menu has no such entry. A card with a count shows it large
-at the card's end, with what it means beneath the page's name ("4", "to
-do"), and its start bar is the warning colour while the count is above
-zero and the accent at zero; a card without a count has the plain edge.
+linking the page while the menu offers it, the page's name (or, for the two
+cards above, its section's name) and the menu's reason as muted plain text
+while the menu greys it out, and left out when the menu has no such entry.
+A card with a count shows it large at the card's end, with what it means
+beneath the page's name ("4", "to do"), and its start bar is the warning
+colour while the count is above zero and the accent at zero; a card without
+a count has the plain edge.
 "Production being activated" is a scheduled campaign, or Production
 preparation in progress; "Mail paused" is
 Production with live mail paused, in any state not closed, or a Testing

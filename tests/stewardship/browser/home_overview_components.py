@@ -35,6 +35,9 @@ LEADERLESS_PATH = "/home-leaderless"
 # The same again with campaign Ministries gone from ParishSoft (#3885): a
 # fourth line of Needs attention, its number at its widest, and the panel.
 MISSING_PATH = "/home-missing-ministries"
+# A busy Home in the campaign's last week (#527), and once it has closed.
+LAST_WEEK_PATH = "/home-overview-last-week"
+CLOSED_OVERVIEW_PATH = "/home-overview-closed"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1673),
     state="active",
@@ -164,28 +167,44 @@ def components(context, admin):
         "automation_pending": 2,
         "installed": "1.61.0",
     }
-    return {
-        path: (
+
+    def home(updates, shell=chrome, **changes):
+        """One Home, with ``changes`` to the dashboard's values."""
+        return (
             "text/html",
             render_to_string(
                 "stewardship/home.html",
                 context
                 | {
-                    "admin_chrome": chrome,
+                    "admin_chrome": shell,
                     "principal": actor,
                     "configuration": configuration,
-                    "dashboard": dashboard
-                    | {
-                        "updates": updates,
-                        "leaderless": 2
-                        if path in {LEADERLESS_PATH, MISSING_PATH}
-                        else 0,
-                        "ministry_catalog": missing_ministries(now)
-                        if path == MISSING_PATH
-                        else None,
-                    },
+                    "dashboard": dashboard | {"updates": updates} | changes,
                 },
             ),
         )
-        for path, updates in updates_states(now).items()
+
+    states = updates_states(now)
+    leaderless = {"leaderless": 2}
+    missing = leaderless | {"ministry_catalog": missing_ministries(now)}
+    changes = {LEADERLESS_PATH: leaderless, MISSING_PATH: missing}
+    # The last week's date is the longest an American style writes; a closed
+    # campaign has no days left and no next mailing.
+    last_week = {"days_left": 6, "extend_until": date(2026, 9, 16)}
+    closed = SimpleNamespace(**vars(CAMPAIGN) | {"state": "closed"})
+    # Testing email is long settled by then, so Sent mail has its one count: at
+    # four cards to a row its second link would take a line of its own.
+    settled = chrome | {"delivery_unknown": mode_split({"production": 2}, "production")}
+    return {
+        path: home(updates, **changes.get(path, {})) for path, updates in states.items()
+    } | {
+        LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
+        CLOSED_OVERVIEW_PATH: home(
+            states[PATH],
+            settled,
+            campaign=closed,
+            campaign_facts={},
+            next_mail=None,
+            **leaderless,
+        ),
     }
