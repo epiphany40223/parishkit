@@ -686,6 +686,8 @@ pk-admin post --from stop.json --form stop_confirm --yes --out stopped.json
 ```
 
 The queue offers `stop_preview` only while the send shown can be stopped.
+While mail is still being prepared after going live, the form is listed as
+not available, with the reason, and posting it is refused.
 The preview shows the page's counts (emails cancelled now, being handed to
 the mail service, not sure they arrived, being prepared, and Families not
 reached yet) and offers `stop_confirm`, a privileged action that needs

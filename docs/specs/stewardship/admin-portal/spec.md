@@ -8483,7 +8483,11 @@ while any message is still being handed to the mail service or not sure it
 arrived (resolve those first, as above), while a Family group is blocked or a
 report is still being prepared, and, after a direct activation, until the
 [activation catch-up](../background-processing/spec.md#activation-catch-up)
-has finished. Resuming before the campaign starts has no recovery plan,
+has finished. Until then Preview resume is shown unavailable, with that
+reason and a link to Production activation, which shows the catch-up's
+progress and offers its Retry
+([#3722](https://github.com/epiphany40223/parishkit/issues/3722)). Resuming
+before the campaign starts has no recovery plan,
 because no campaign email is due yet. Under Campaign and
 affected-work locks, it applies the normal overdue Family-mail/report-email coalescing
 plan, cancels redundant pending outbox rows, records semantic coverage, clears
@@ -8950,7 +8954,13 @@ the send it shows has work left and is not stopped: while it is in
 progress, held or paused. It appears and goes with the send as the panel
 updates. It is not offered for a finished send or to anyone else. The panel
 of a stopped send says **Stopped**, with the time and the Administrator who
-stopped it, and shows its Stopped count.
+stopped it, and shows its Stopped count. While go-live's
+[catch-up](../background-processing/spec.md#activation-catch-up) is
+unfinished, the button stays in its place, unavailable, with the reason
+(linking Production activation and Pause and resume mail) in the space
+reserved below it, and becomes available by itself once the
+catch-up is done; the preview and the confirmation refuse with the same
+words ([#3722](https://github.com/epiphany40223/parishkit/issues/3722)).
 
 **Preview, then confirm, in place.** The button asks for a preview and
 changes nothing. The preview opens in its own region just below the panel,

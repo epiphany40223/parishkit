@@ -12,7 +12,8 @@ from parishkit.stewardship.campaigns.credential_models import CampaignCredential
 from parishkit.stewardship.campaigns.delivery_control_models import (
     DeliveryControlCommand,
 )
-from parishkit.stewardship.campaigns.models import ActivationCatchUpDemand, Campaign
+from parishkit.stewardship.campaigns.family_send_stop import stop_waits
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.observability import current_correlation
@@ -180,17 +181,34 @@ def _prestart_resume(campaign):
     )
 
 
-def _family_resume(campaign):
-    """Ordinary overdue recovery never substitutes for post-close resolution."""
+def _paused_while_open(campaign):
+    """A pause between the start and the end, which an ordinary Resume ends."""
     return (
         campaign.delivery_paused
         and campaign.state in {"scheduled", "active"}
         and campaign.active_configuration.starts_at
         <= _now()
         < campaign.active_configuration.ends_at
-        and not ActivationCatchUpDemand.objects.filter(
-            campaign=campaign, completed_at__isnull=True
-        ).exists()
+    )
+
+
+def _family_resume(campaign):
+    """Ordinary overdue recovery never substitutes for post-close resolution.
+
+    It waits, as a stop does (``stop_waits``), for go-live's catch-up.
+    """
+    return _paused_while_open(campaign) and not stop_waits(campaign.pk, "production")
+
+
+def _resume_waits(campaign):
+    """Whether only go-live's unfinished catch-up keeps Resume from being offered.
+
+    The page then draws Resume unavailable with that reason (UI-R-013, #3722).
+    """
+    return (
+        not _testing(campaign)
+        and _paused_while_open(campaign)
+        and stop_waits(campaign.pk, "production")
     )
 
 
@@ -399,6 +417,7 @@ def controls(campaign, runtime):
         "available": _available(campaign, runtime),
         "testing": testing,
         "resume_available": _resume_available(campaign),
+        "resume_waits": _resume_waits(campaign),
         "resolve_available": _action_available(campaign, "resolve"),
         "inventory": current,
         "resolution": resolution_choices(current, proof),

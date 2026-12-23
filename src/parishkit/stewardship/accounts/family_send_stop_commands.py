@@ -26,7 +26,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
-from parishkit.stewardship.campaigns.family_send_stop import current_epoch
+from parishkit.stewardship.campaigns.family_send_stop import current_epoch, stop_waits
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -69,6 +69,14 @@ SEND_CHANGED = _(
     "edited or the mode changed). Review it again."
 )
 ALREADY_STOPPED = _("This send was already stopped.")
+# While go-live's catch-up is unfinished (``stop_waits``, #3722). The page's
+# greyed button gives the same words as its reason (mail-queue-stop-offer.html),
+# true too when the preparation failed and waits for its Retry.
+STILL_PREPARING = _(
+    "No invitation, reminder or report email goes out until all are prepared "
+    "after going live. Stop this send is available then. Production activation "
+    "shows progress. To hold mail after that, use Pause and resume mail."
+)
 # The binding's fields and the impact's counts.
 _FIELDS = {
     "key",
@@ -151,6 +159,8 @@ def _send(runtime, campaign, now):
         raise StaleRecordError(NOTHING_TO_STOP)
     if not counts.in_progress:
         raise StaleRecordError(NOTHING_TO_STOP)
+    if stop_waits(campaign.pk, mode):
+        raise StaleRecordError(STILL_PREPARING)
     return counts
 
 
@@ -159,7 +169,8 @@ def preview(caller, service):
 
     Who may stop a send is who may pause live delivery (``principal``'s
     ``configure``). Refused (``StaleRecordError``) when no send can be
-    stopped: none in progress, or the one shown already stopped.
+    stopped: none in progress, the one shown already stopped, or go-live's
+    catch-up still unfinished (``STILL_PREPARING``).
     """
     with work_transaction():
         actor = principal(caller, service)
@@ -250,8 +261,10 @@ def confirm(caller, service, *, token):
     the preview's while the send moves). An exact replay of the same
     preview returns the stop it made (``created`` False). Refused with
     ``StaleRecordError`` when the preview expired, the send changed or
-    finished, or it was already stopped; ``ForeignPreview`` when the
-    preview is another Administrator's.
+    finished, it was already stopped, or go-live's catch-up is unfinished
+    (``stop_waits``, read under those same locks, which go-live also takes to
+    create one); ``ForeignPreview`` when the preview is another
+    Administrator's.
     """
     value = binding(token)
     campaign_id = UUID(value["campaign"])
@@ -303,6 +316,8 @@ def confirm(caller, service, *, token):
             or now >= expires
         ):
             raise StaleRecordError(SEND_CHANGED)
+        if stop_waits(campaign.pk, mode):
+            raise StaleRecordError(STILL_PREPARING)
         counts = count_send(
             campaign.pk, definition.pk, revision, value["kind"], mode, cycle, now
         )

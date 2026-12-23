@@ -11,6 +11,7 @@ one. See the background-processing spec, "Stopping a Family send".
 
 import json
 import re
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from threading import Event, Thread
@@ -20,11 +21,13 @@ from uuid import UUID, uuid4
 import pytest
 from django.db import DatabaseError, connection, connections, transaction
 from django.db.models import F
+from django.urls import reverse
 from django.utils.html import escape
 
 from parishkit.stewardship.accounts import family_send_stop_commands as stops
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.campaigns.catchup_preparation import prepare_batch
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     RehearsalEpoch,
@@ -32,10 +35,15 @@ from parishkit.stewardship.campaigns.credential_models import (
 from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
 from parishkit.stewardship.campaigns.family_send_stop import current_epoch
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
+from parishkit.stewardship.campaigns.runtime_models import (
+    ActivationCatchUpDemand,
+    CatchUpCheckpoint,
+)
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleOccurrence,
 )
+from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import (
     delivery_bulk,
@@ -44,8 +52,10 @@ from parishkit.stewardship.jobs import (
     mail_queue_views,
 )
 from parishkit.stewardship.jobs.delivery_reads import SEND_STOPPED_TEXT
+from parishkit.stewardship.jobs.dispatch import claim_hint
 from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
 from parishkit.stewardship.jobs.family_mail_tasks import TASK_TYPE as PREPARE
+from parishkit.stewardship.jobs.lifetime import maintain_execution
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
@@ -55,6 +65,8 @@ from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
 from .response_builders import activate_response_service
+from .task_logins import task_login
+from .test_catchup_preparation_postgresql import execution_arguments
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -1227,3 +1239,104 @@ def test_the_inspection_login_reads_the_resume_plan_with_a_stop(
     # it, so the plan leaves it unchanged, as stopped.
     assert rows and set(rows) == {(STOPPED, "unchanged")}
     assert summaries == 1
+
+
+@contextmanager
+def catching_up(harness):
+    """Go live at the invitation's due time, its catch-up one Family in.
+
+    Yields ``finish``, which runs the rest of the same claimed catch-up as
+    the real worker login does.
+    """
+    activate_response_service(harness)
+    demand = ActivationCatchUpDemand.objects.get(completed_at__isnull=True)
+    execution = claim_hint(**execution_arguments(demand))
+
+    def finish():
+        """Prepare every other Family, then complete the catch-up."""
+        with task_login(ServiceRole.WORKER, exact=True):
+            execution.handler.execute(execution)
+        demand.refresh_from_db()
+        assert demand.completed_at is not None
+
+    with maintain_execution(execution):
+        with execution.effect():
+            prepare_batch(demand, execution.claim)
+        assert CatchUpCheckpoint.objects.count() == 1
+        yield finish
+
+
+def test_a_stop_waits_for_go_lives_catch_up(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Half way through go-live's catch-up a stop is refused, on the page and
+    for a preview already made; once the catch-up completes, the button is
+    offered and the stop is recorded (#3722)."""
+    harness, _ = families
+    with campaign_clock(due()), catching_up(harness) as finish:
+        admin, _ = signed_in()
+        page = admin.get(PAGE).content.decode()
+        # In its place, greyed, with the reason.
+        assert 'value="stop_preview"' in page and 'id="send-stop-reason"' in page
+        refused = post(admin, action="stop_preview")
+        assert refused.status_code == 409
+        assert escape(str(stops.STILL_PREPARING)) in refused.content.decode()
+        # The confirmation checks it too, whatever preview it is given.
+        with monkeypatch.context() as patch:
+            patch.setattr(stops, "stop_waits", lambda *args: False)
+            token = token_of(post(admin, action="stop_preview"))
+        refused = post(admin, action="stop_confirm", token=token)
+        assert refused.status_code == 409
+        assert escape(str(stops.STILL_PREPARING)) in refused.content.decode()
+        assert not FamilySendStop.objects.exists()
+        finish()
+        fragment = admin.get(PAGE + "status/").content.decode()
+        assert "send-stop-reason" not in fragment
+        assert 'value="stop_preview"' in fragment
+        planned = ScheduleOccurrence.objects.filter(state="pending").count()
+        assert planned
+        token = token_of(post(admin, action="stop_preview"))
+        done = post(admin, action="stop_confirm", token=token)
+        assert done.status_code == 200
+        recorded = FamilySendStop.objects.get()
+        assert recorded.mode == "production"
+        assert recorded.impact["skipped"] == planned
+        assert not ScheduleOccurrence.objects.filter(state="pending").exists()
+
+
+def test_live_delivery_can_be_paused_during_go_lives_catch_up(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+):
+    """What the refused stop points to works meanwhile: a pause is recorded
+    half way through the catch-up, which still completes; Resume is offered
+    only then (#3722)."""
+    harness, _ = families
+    path = reverse("admin:delivery_control")
+    with campaign_clock(due()), catching_up(harness) as finish:
+        admin, _ = signed_in()
+
+        def step(**fields):
+            """Post one step to Pause and resume mail."""
+            token = admin.cookies["pk_admin_csrf"].value
+            return admin.post(path, {"csrfmiddlewaretoken": token, **fields})
+
+        preview = step(action="preview_pause", reason="Wrong content")
+        assert preview.status_code == 200
+        [token] = re.findall(
+            r'name="preview" value="([^"]+)"', preview.content.decode()
+        )
+        assert step(action="confirm", preview=token).status_code in {200, 302, 303}
+        harness.campaign.refresh_from_db()
+        assert harness.campaign.delivery_paused
+        # Resume waits too, drawn unavailable with its reason until then.
+        page = admin.get(path)
+        assert page.context["resume_waits"] and not page.context["resume_available"]
+        assert 'id="resume-unavailable-reason"' in page.content.decode()
+        finish()
+        page = admin.get(path)
+        assert page.context["resume_available"] and not page.context["resume_waits"]

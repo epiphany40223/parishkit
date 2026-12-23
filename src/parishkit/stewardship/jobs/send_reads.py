@@ -14,6 +14,7 @@ from dataclasses import replace
 
 from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.campaigns.family_send_stop import stop_waits
 from parishkit.stewardship.campaigns.runtime import _now as campaign_now
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.web.tables import WINDOW_SIZES, paginate
@@ -90,11 +91,13 @@ def read_mail_queue():
 
     Returns ``read_progress``'s values plus ``queue`` (a
     ``mail_queue.QueueCounts`` for the operating mode), ``rest`` (Send to
-    the rest's offer line, a ``send_rest_offer.RestOffer``, or None; #2546)
-    and ``rest_by`` (its stop's and its pending request's Administrators,
-    each an ``actor_names.Actor``), or None when the system is
-    unavailable. The nested snapshot is the outer one, so the queue, the
-    Family send and the offer are counted at the same instant.
+    the rest's offer line, a ``send_rest_offer.RestOffer``, or None; #2546),
+    ``stop_waits`` (Stop this send is drawn unavailable, because go-live's
+    catch-up is unfinished; #3722) and ``rest_by`` (the offer's stop's and
+    its pending request's Administrators, each an ``actor_names.Actor``), or
+    None when the system is unavailable. The nested snapshot is the outer
+    one, so the queue, the Family send and the offer are counted at the same
+    instant.
     """
     with read_transaction():
         data = read_progress()
@@ -102,10 +105,12 @@ def read_mail_queue():
             return None
         mode = "testing" if data["testing"] else "production"
         campaign = data["campaign"]
-        rest, by = None, {}
+        rest, by, waits = None, {}, False
         if campaign is not None:
             cycle = campaign.production_cycle if mode == "production" else 0
             shown = data["send"].counts if data["send"] else None
+            # Read only while the button is drawn.
+            waits = bool(shown and shown.stoppable) and stop_waits(campaign.pk, mode)
             # The campaign clock, as Send to the rest's preview reads it: the
             # new send time and the reminder rule are campaign times.
             rest = read_offer(campaign, mode, cycle, campaign_now(), shown)
@@ -115,7 +120,12 @@ def read_mail_queue():
                 "stopped": actor_of(names, rest.stopped_by),
                 "requested": actor_of(names, rest.requested_by),
             }
-        return data | {"queue": read_queue(mode), "rest": rest, "rest_by": by}
+        return data | {
+            "queue": read_queue(mode),
+            "rest": rest,
+            "rest_by": by,
+            "stop_waits": waits,
+        }
 
 
 def audited_count(queue):

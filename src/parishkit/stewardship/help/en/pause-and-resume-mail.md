@@ -30,6 +30,10 @@ email marked Not sure it arrived on [Sent mail](page:deliveries). If the page
 asks for a sender check, send a test email first: once it is accepted, you
 have 30 minutes to resume.
 
+If you go live after the campaign's start, you can't resume until the mail
+already due is prepared. [Production activation](page:production_progress)
+shows progress.
+
 ## After the campaign closes {#closed}
 
 Held invitations and reminders are no longer sent. Under

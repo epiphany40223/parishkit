@@ -21,6 +21,7 @@ from django.db.models import F
 
 from .credential_models import CampaignCredentialState
 from .delivery_control_models import FamilySendStop
+from .runtime_models import ActivationCatchUpDemand
 from .schedule_models import ScheduleSelection
 
 # The reason a stopped send's occurrences are skipped and its unsent email
@@ -109,6 +110,30 @@ def current_epoch(campaign_id, mode):
         .order_by("pk")
         .values_list("rehearsal_epoch_id", flat=True)
         .first()
+    )
+
+
+def stop_waits(campaign_id, mode):
+    """Whether a stop must wait for go-live's unfinished catch-up (#3722).
+
+    Go-live after the campaign's start plans every message due by then, one
+    Family at a time. Its checkpoint guard (``stewardship_checkpoint_guard_v1``)
+    requires an occurrence of each due invitation and reminder for each
+    Family and knows nothing of stops, while planning creates none for a
+    stopped send. So a stop made meanwhile would keep the catch-up from ever
+    finishing, and all campaign mail held with it.
+
+    A caller that records a stop holds the work-order lock: go-live creates
+    the catch-up, and its last checkpoint finishes it, only under that lock.
+    A stop never stands before its own cycle's catch-up starts: it names the
+    current Production cycle, a campaign is activated at most once in a cycle,
+    and only that activation, after the start, creates a catch-up.
+    """
+    return (
+        mode == "production"
+        and ActivationCatchUpDemand.objects.filter(
+            campaign_id=campaign_id, completed_at__isnull=True
+        ).exists()
     )
 
 

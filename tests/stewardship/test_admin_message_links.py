@@ -7,7 +7,8 @@ the link, since the sidebar links the same pages. A link that names a page
 the menu can grey out uses menu_link, so it is greyed the same way.
 """
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
+from parishkit.stewardship.accounts import delivery_control_commands as commands
 
 NOW = datetime(2054, 10, 1, tzinfo=UTC)
 OUTGOING = f'<a href="{reverse("admin:deliveries")}">Sent mail</a>'
@@ -178,3 +180,63 @@ def test_pause_and_resume_mail_links_outgoing_mail(context, words):
     context = {"campaign": campaign, "inventory": inventory, "next_due": {}} | context
     html = render_to_string("stewardship/delivery-control.html", context)
     assert words in html
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_resume_is_greyed_with_its_reason_while_go_live_prepares_mail(ready):
+    """While go-live's catch-up is unfinished (#3722), Preview resume is drawn
+    unavailable, whatever the sender check says, with the reason and a link to
+    Production activation (UI-R-013); otherwise the page draws neither."""
+    campaign = SimpleNamespace(
+        active_configuration=None, delivery_paused=True, paused_at=NOW, pause_reason=""
+    )
+    context = {
+        "campaign": campaign,
+        "available": True,
+        "inventory": dict.fromkeys(("queued", "held", "submitting", "unknown"), 0),
+        "next_due": {},
+        "health": {"ready": ready},
+    }
+    name = "stewardship/delivery-control.html"
+    html = render_to_string(name, context | {"resume_waits": True})
+    [button] = re.findall(r"<button[^>]*>\s*Preview resume\s*</button>", html)
+    assert 'type="button"' in button and 'aria-disabled="true"' in button
+    assert 'aria-describedby="resume-unavailable-reason"' in button
+    assert 'value="preview_resume"' not in html
+    link = f'<a href="{reverse("admin:production_progress")}">Production activation</a>'
+    assert (
+        '<p class="mail-reason" id="resume-unavailable-reason">Resume is available '
+        f"once all mail is prepared after going live. {link} shows progress.</p>"
+    ) in html
+    assert "Preview resume" not in render_to_string(name, context)
+
+
+@pytest.mark.parametrize(
+    "state, paused, unfinished, waits, available",
+    [
+        ("active", True, True, True, False),
+        ("active", True, False, False, True),
+        ("active", False, True, False, False),
+        # Held mail of a closed campaign is resolved, not resumed.
+        ("closed", True, True, False, False),
+        # A Testing pause never waits for go-live.
+        ("draft", True, True, False, True),
+    ],
+)
+def test_resume_waits_only_for_an_unfinished_catch_up(
+    monkeypatch, state, paused, unfinished, waits, available
+):
+    """Resume waits only in a live, paused campaign whose catch-up is
+    unfinished, and is never both waiting and available (#3722)."""
+    monkeypatch.setattr(commands, "stop_waits", lambda *args: unfinished)
+    monkeypatch.setattr(commands, "_now", lambda: NOW)
+    campaign = SimpleNamespace(
+        pk=uuid4(),
+        state=state,
+        delivery_paused=paused,
+        active_configuration=SimpleNamespace(
+            starts_at=NOW - timedelta(days=1), ends_at=NOW + timedelta(days=1)
+        ),
+    )
+    assert commands._resume_waits(campaign) is waits
+    assert commands._resume_available(campaign) is available
