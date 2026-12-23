@@ -53,8 +53,12 @@
   // form's, #3115): the paragraphs family.html names in its "About this
   // form" region, which it draws only when one shows. The first heading
   // focusTop focuses is described by them (hearNotices); heardBy is that
-  // heading until focus leaves it.
-  const notices = [...document.querySelectorAll("#family-notices p[id]")].map((words) => words.id);
+  // heading until focus leaves it. So is the closing notice (#3732), which
+  // may also join later (focusTop).
+  const closing = document.querySelector("[data-campaign-closing]");
+  const CLOSING_WORDS = "family-closing-text";
+  let notices = [...document.querySelectorAll("#family-notices p[id]")].map((words) => words.id);
+  if (closing.hasAttribute("data-closing")) notices.push(CLOSING_WORDS);
   let noticesHeard = !notices.length, heardBy = null;
   function showTitle(shown, kind = null) {
     // Show or hide the screen's h1; shown, it has ``kind``'s words (ended,
@@ -459,15 +463,21 @@
     screen.dataset.expired = "";
     screen.hidden = false;
     document.getElementById("session-warning").hidden = true;
-    showTitle(true, "ended");
+    // A closed campaign (#3732) has its own title, and the parish's text.
+    demoteHeadings(screen.querySelector("[data-closed-content]"));
+    showTitle(true, "closed" in screen.dataset ? "closed" : "ended");
   }
-  function refusedByServer() {
+  // A refusal's answer, or null for one that is not the form's own JSON.
+  const answerOf = (response) => response.json().catch(() => null);
+  function refusedByServer(reply) {
     // The server refused one of this tab's requests (403): the session has
     // ended, or another sign-in in this browser has taken its place (#3207).
+    // ``reply`` is its answer, which says when the campaign has closed (#3732).
     // family-session-v1.js marks why and announces the end (calling
-    // expired() once); expired() then words the screen for this request.
-    submissionAttempted = uncertainSubmission;
-    document.dispatchEvent(new Event("stewardship:family-refused"));
+    // expired() once); expired() then words the screen. Only a refused form
+    // load or Submit settles a Submit (send()): one still on its way when a
+    // sign-out's check is refused may have been accepted.
+    document.dispatchEvent(new CustomEvent("stewardship:family-refused", {detail: reply}));
     expired();
   }
   // Set when the server says an Administrator closed the portal for maintenance.
@@ -480,7 +490,9 @@
         "Accept": "application/json"}, body: JSON.stringify(body)
     });
     if (response.status === 403) {
-      refusedByServer();
+      const reply = await answerOf(response);
+      submissionAttempted = uncertainSubmission;
+      refusedByServer(reply);
       return null;
     }
     if (response.status === 503 && response.headers.get("Content-Type")?.includes("application/json")) {
@@ -575,6 +587,16 @@
     edit();
   }
   function focusTop(element) {
+    // The closing notice comes and goes here, where the page is drawn anew and
+    // nothing of it is under the pointer yet (#3732). One that comes is heard
+    // with this heading.
+    const shown = closing.hasAttribute("data-closing");
+    if (shown && closing.hidden) {
+      forgetNotices();
+      notices = noticesHeard ? [CLOSING_WORDS] : [...notices, CLOSING_WORDS];
+      noticesHeard = false;
+    }
+    closing.hidden = !shown;
     // Show the whole page (the parish and campaign, the Family name and step,
     // the step bar) and still move keyboard/screen-reader focus to the new
     // heading: focusing alone would scroll the heading to the top and hide
@@ -595,8 +617,8 @@
     // The description goes when the next heading takes focus, so neither a
     // later page nor a return to this one repeats it; a window switch back
     // to the same heading still hears it, which helps. No live region is
-    // added: the notices never change while the page is open (each keeps
-    // its role="status", which says nothing on load), and a new one would
+    // added: the notices hardly change while the page is open (the standing
+    // ones keep role="status", which says nothing on load), and a new one would
     // be silent on load in some screen readers and repeated in others.
     forgetNotices();
     if (noticesHeard || !element) return;
@@ -3591,9 +3613,10 @@
     working.textContent = "Working…";
   }
   const CHECK_MS = 10000;
-  async function stillThisTabsSession() {
+  async function sessionRefusal() {
     // Whether the browser's Family session is still the one this page was
-    // drawn for (#3207), asked with the answer-free keepalive and this
+    // drawn for (#3207): null when it is, else {reply} with the refusal's
+    // answer (answerOf). Asked with the answer-free keepalive and this
     // page's CSRF token. Every Family sign-in replaces that token, so a tab
     // that a later sign-in has replaced (another Family's Open form,
     // another household's link) gets a 403, as does a session the server
@@ -3610,9 +3633,9 @@
         headers: {"X-CSRFToken": csrf, "Accept": "application/json"},
         signal: stop.signal
       });
-      return response.status !== 403;
+      return response.status === 403 ? {reply: await answerOf(response)} : null;
     } catch {
-      return true;
+      return null;
     } finally {
       clearTimeout(timer);
     }
@@ -3639,12 +3662,12 @@
       if (finished || !form || !leave) return;
     }
     signOutBusy(event.submitter);
-    const current = await stillThisTabsSession();
+    const refusal = await sessionRefusal();
     // The session may have ended (its timer) while the check was out.
     if (finished) return;
-    if (!current) {
+    if (refusal) {
       working.textContent = "";
-      refusedByServer();
+      refusedByServer(refusal.reply);
       return;
     }
     finished = true; clear();

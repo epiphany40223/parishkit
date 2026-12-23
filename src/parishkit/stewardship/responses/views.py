@@ -10,7 +10,10 @@ from django.views.decorators.http import require_POST
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.cryptography import CryptographicError
-from parishkit.stewardship.accounts.family_authentication import runtime
+from parishkit.stewardship.accounts.family_authentication import (
+    campaign_closed,
+    runtime,
+)
 from parishkit.stewardship.accounts.limiting import LimiterUnavailable
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 
@@ -59,8 +62,12 @@ def _body(request, *, maximum):
         raise InvalidAnswers({"form": "Reload the form and try again."}) from None
 
 
-def _failure(error):
-    """Use closed status shapes, not exception text or submitted field values."""
+def _failure(request, error):
+    """Use closed status shapes, not exception text or submitted field values.
+
+    An ended session's answer says so when the campaign has closed (#3732),
+    read after the refused transaction has unwound.
+    """
     if isinstance(error, MemberSourceUnavailable):
         # The failed form transaction has unwound; otherwise this diagnostic
         # would disappear along with the intentionally unissued baseline.
@@ -70,7 +77,8 @@ def _failure(error):
     if isinstance(error, BaselineUnavailable):
         return _json({"error": "reload_required"}, status=409)
     if isinstance(error, FamilyAdmissionDenied):
-        return _json({"error": "session_ended"}, status=403)
+        closed = campaign_closed(request, runtime())
+        return _json(closed or {"error": "session_ended"}, status=403)
     return _json({"error": "temporarily_unavailable"}, status=503)
 
 
@@ -93,7 +101,7 @@ def start(request):
         InvalidAnswers,
         FamilyAdmissionDenied,
     ) as error:
-        return _failure(error)
+        return _failure(request, error)
 
 
 @require_POST
@@ -109,7 +117,7 @@ def submit(request):
         return _submit(request)
     except UNAVAILABLE as error:
         record_submit_failure(request, error)
-        return _failure(error)
+        return _failure(request, error)
     except Exception as error:
         record_submit_failure(request, error)
         raise
@@ -171,4 +179,4 @@ def _submit(request):
             reply |= {"unsaved": "ministry", "told": told}
         return _json(reply)
     except (InvalidAnswers, FamilyAdmissionDenied, BaselineUnavailable) as error:
-        return _failure(error)
+        return _failure(request, error)

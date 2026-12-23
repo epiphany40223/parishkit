@@ -101,6 +101,10 @@
 /* The standing notices' region (#3115) is a plain block, so its notices keep
    the spacing they had as the flow's own children. */
 .fam-form .flow > .notice, .fam-form .family-notices > .notice, .family-submitted { margin-bottom: var(--s4); }
+/* The closing notice (#3732): once cleared it keeps its room until the next
+   page is drawn, so nothing moves under the pointer (UI-R-011). */
+.family-closing { margin-bottom: var(--s4); }
+.family-closing:not([data-closing]) { visibility: hidden; }
 /* The refused fields under the flow's message, one link each. */
 .fam-form .notice-body ul { margin: var(--s2) 0 0; padding-inline-start: var(--s5); }
 .fam-form .content-block { margin: 0 0 var(--s4); }

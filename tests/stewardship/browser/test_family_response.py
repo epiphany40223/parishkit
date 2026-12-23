@@ -212,7 +212,7 @@ CHANGED = (
     "had the form open. Please fill in the form again and submit."
 )
 # The ended screen's line for what this page had (#3086, #3371).
-UNSENT = "Your answers on this page were not saved."
+UNSENT = "Answers you had not submitted were not saved."
 
 
 def member_field(form, name):
@@ -305,14 +305,23 @@ def form_payload(*, testing=False):
 
 
 def prepare(
-    page, origin, *, testing=False, assisted=False, submit=None, form=None, load=None
+    page,
+    origin,
+    *,
+    testing=False,
+    assisted=False,
+    submit=None,
+    form=None,
+    load=None,
+    presence=None,
 ):
     """Capture boundary traffic; presence is explicitly answer-free and separate.
 
     The page loads the form as soon as it opens (#466), so every route must be
     in place before ``goto``: pass a fixed ``form`` or a ``load`` handler here
     rather than routing ``/family/form`` afterwards. ``assisted`` opens the
-    page of a session Open form started (#3096).
+    page of a session Open form started (#3096), and ``presence`` is more of
+    each beat's answer.
     """
     page.clock.install(time=NOW)
     attempts = []
@@ -326,9 +335,8 @@ def prepare(
             route.fulfill(json={"form": form or form_payload(testing=testing)})
 
     page.route("**/family/form", begin)
-    page.route(
-        "**/family/presence", lambda route: route.fulfill(json={"recorded": True})
-    )
+    beat = {"recorded": True} | (presence or {})
+    page.route("**/family/presence", lambda route: route.fulfill(json=beat))
     if submit:
         page.route("**/family/submit", submit)
     page.goto(

@@ -74,20 +74,21 @@ def test_optional_help_sql_failure_preserves_session_revocation(
     assert response.status_code == 302
     calls = []
 
-    def fail(service, slot):
+    def fail(configuration, definition, slot, fallback, **flags):
         """Abort PostgreSQL's current transaction, not just raise a Python error."""
         calls.append(slot)
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1 / 0")
 
-    monkeypatch.setattr(availability, "public_help", fail)
+    monkeypatch.setattr(availability, "_page", fail)
     before = AuditEvent.objects.filter(event_type="family_session_ended").count()
     with campaign_clock(family_service.campaign.active_configuration.ends_at):
         denied = beat(browser)
     assert denied.status_code == 403
     assert denied["Cache-Control"] == "no-store"
     assert b"division by zero" not in denied.content
-    assert calls == ["access_denied"]
+    # The closed campaign's own words fail first, so the answer is general.
+    assert calls == ["post_end", "access_denied"]
     assert FamilySession.objects.get().revoked_at is not None
     assert (
         AuditEvent.objects.filter(event_type="family_session_ended").count()

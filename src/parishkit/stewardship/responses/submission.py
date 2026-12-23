@@ -26,6 +26,7 @@ from parishkit.stewardship.source.pins import pin_snapshot
 
 from .answers import InvalidAnswers, validate_answers
 from .baselines import (
+    FamilyAdmissionDenied,
     FormBaseline,
     _pin_admission,
     admitted_family,
@@ -306,6 +307,10 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             or 0
         )
         now = _now()
+        # Admitted just before the campaign's end and stored just after it: the
+        # insert guard would refuse it as an internal error, so say why (#3732).
+        if request.family_ends_at is not None and now >= request.family_ends_at:
+            raise FamilyAdmissionDenied("The campaign has closed.")
         financial = "financial" in answers
         submission = Submission.objects.create(
             family=family,

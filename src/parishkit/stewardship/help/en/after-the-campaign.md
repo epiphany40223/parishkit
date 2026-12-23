@@ -38,6 +38,12 @@ reminders. Ministry leaders can still decide requests. If mail is paused,
 receipts and report emails wait until an Administrator
 [releases or cancels them](help:pause-and-resume-mail#closed).
 
+A form opened in the last hours says until when it can be submitted. A Family
+still filling it in at the end is told that the campaign has closed and that
+answers it had not submitted were not saved. It also sees the "After the
+campaign" text from [Pages and emails](page:content_catalog), so keep the
+parish's contact details there.
+
 ## Enter late answers {#late}
 
 An Administrator, or Staff designated to see pledges, chooses **Open form**

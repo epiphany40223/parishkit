@@ -41,7 +41,7 @@ LIMIT_WORDS = (
     "You'll be signed out in 4 minutes, when your session reaches its "
     "four-hour limit. Your answers aren't sent until you submit."
 )
-UNSENT = "Your answers on this page were not saved."
+UNSENT = "Answers you had not submitted were not saved."
 REASONS = {
     "idle": "You were signed out after an hour without activity.",
     "limit": "Your session reached its four-hour limit, so you were signed out.",

@@ -117,5 +117,5 @@ def test_a_session_ending_after_a_maintenance_refusal_says_nothing_was_submitted
     button.click()
     notice = page.locator("#session-expired")
     expect(notice).to_be_visible()
-    expect(notice).to_contain_text("Your answers on this page were not saved.")
+    expect(notice).to_contain_text("Answers you had not submitted were not saved.")
     expect(notice.get_by_text("If you just submitted")).to_be_hidden()

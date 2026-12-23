@@ -42,7 +42,9 @@ from .authentication import runtime as admin_runtime
 from .cryptography import CryptographicError
 from .family_authentication import (
     authenticated_family,
+    closing_at,
     denied,
+    session_refused,
 )
 from .family_authentication import (
     runtime as family_runtime,
@@ -76,6 +78,27 @@ PRESENCE_SORTING = Sorting.by_column(
 )
 
 
+def _record(row, section):
+    """Record one admitted beat, at most every 30 seconds (``INTERVAL``)."""
+    now = database_now()
+    if row.presence_at is not None and now < row.presence_at + INTERVAL:
+        return
+    FamilySession.objects.filter(pk=row.pk, version=row.version).update(
+        presence_at=now, presence_section=section, version=F("version") + 1
+    )
+    # The furthest step reached, durably (#477): the session's presence column
+    # is only the current step and the row itself is deleted after an hour.
+    record_engagement(
+        family_id=row.family_id,
+        mode=engagement_mode(row.mode),
+        rehearsal_epoch_id=row.rehearsal_epoch_id,
+        actor_id=row.family_id,
+        seen_at=now,
+        section=section,
+        section_at=now,
+    )
+
+
 @require_POST
 def heartbeat(request):
     """Accept one closed section name, never answers, timestamps or credentials."""
@@ -87,31 +110,23 @@ def heartbeat(request):
         service = family_runtime()
         with transaction.atomic():
             actor = authenticated_family(request, service=service, activity=False)
-            if actor is None:
-                return denied()
-            row = request.family_session
-            now = database_now()
-            if row.presence_at is None or now >= row.presence_at + INTERVAL:
-                FamilySession.objects.filter(pk=row.pk, version=row.version).update(
-                    presence_at=now, presence_section=section, version=F("version") + 1
-                )
-                # The furthest step reached, durably (#477): the session's
-                # presence column is only the current step and the row itself
-                # is deleted after an hour. Same 30-second bound as above.
-                record_engagement(
-                    family_id=row.family_id,
-                    mode=engagement_mode(row.mode),
-                    rehearsal_epoch_id=row.rehearsal_epoch_id,
-                    actor_id=row.family_id,
-                    seen_at=now,
-                    section=section,
-                    section_at=now,
-                )
-            # The second admission catches an eligibility/epoch transition while
-            # preparing the response, without extending idle or absolute expiry.
-            if authenticated_family(request, service=service, read_only=True) is None:
-                return denied()
-        response = JsonResponse({"recorded": True})
+            if actor is not None:
+                _record(request.family_session, section)
+                # The second admission catches an eligibility/epoch transition
+                # while preparing the response, without extending idle or
+                # absolute expiry.
+                actor = authenticated_family(request, service=service, read_only=True)
+        # A refusal's reason is read once the revocation is committed and its
+        # row lock is gone, which the campaign's own close may wait for (#3732).
+        if actor is None:
+            return session_refused(request, service)
+        # The end, while this form can live into the campaign's last hour, is
+        # what keeps its closing notice; without it the notice goes (#3732).
+        closes = closing_at(request)
+        reply = {"recorded": True}
+        if closes is not None:
+            reply["closes_at"] = closes.isoformat()
+        response = JsonResponse(reply)
         response["Cache-Control"] = "no-store"
         return response
     except ValueError:

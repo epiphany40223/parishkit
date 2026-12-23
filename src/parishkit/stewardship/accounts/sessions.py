@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import timedelta
 from importlib import import_module
 
 from django.conf import global_settings, settings
@@ -49,6 +50,12 @@ from .session_policy import (
 from .session_policy import (
     FAMILY_IDLE as FAMILY_IDLE,
 )
+
+# How long the cleanup leaves a session that the campaign's close has just
+# ended (#3732). A campaign ends at midnight, when an hourly cleanup is due too,
+# and an open form learns why it was refused only from its row, at its next
+# beat, within about 30 seconds. The session is revoked, so it admits nothing.
+CLOSED_KEPT = timedelta(minutes=15)
 
 
 class NamespacedSessionMiddleware:
@@ -901,7 +908,8 @@ def cleanup_family_sessions(*, batch_size=500):
     count. A session that simply lapsed (idle or past its deadline) is
     deleted without a revocation or a ``family_session_ended`` event: that
     event would be dated at cleanup, not when the session ended. A revoked
-    session already has its event. Returns how many rows went.
+    session already has its event. A session that the campaign's close ended
+    stays for ``CLOSED_KEPT`` first (#3732). Returns how many rows went.
     """
     from parishkit.stewardship.campaigns.credential_models import FamilySession
     from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -922,6 +930,7 @@ def cleanup_family_sessions(*, batch_size=500):
             .exclude(
                 mode="testing", family__campaign__credential_state__go_live_gate=True
             )
+            .exclude(revoked_at__gt=now - CLOSED_KEPT, family__campaign__state="closed")
             .order_by("expires_at", "pk")
             .values_list("pk", flat=True)[:batch_size]
         )
