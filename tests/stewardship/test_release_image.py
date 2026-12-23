@@ -1285,3 +1285,139 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
     assert result.returncode == 0, result.stdout + result.stderr
     written = tmp_path / "release-record" / "schema-fingerprint.json"
     assert written.read_bytes() == content
+
+
+# Stand in for gh and curl after a release (#3689): record each call, answer
+# with ASSETS (none: as for a release that is not there), and "download" the
+# installer, changed if CHANGED is set, with the checksums of a whole release.
+FAKE_FETCH = """
+gh() {
+    echo "gh $*" >>"$CALLS"
+    case "$1" in
+        release) [ -n "$ASSETS" ] && echo "$ASSETS" ;;
+        attestation) [ -z "${FORGED-}" ] ;;
+    esac
+}
+curl() {
+    echo "curl $*" >>"$CALLS"
+    printf 'the installer%s' "${CHANGED-}" >"$INSTALLER"
+    printf '%s  %s\\n' "$SHA256" "$INSTALLER" "$SHA256" release.json >SHA256SUMS
+}
+"""
+
+
+def install_workflow():
+    """The whole-install test's workflow (#3688) and its one job."""
+    path = ROOT / ".github/workflows/stewardship-install.yml"
+    workflow = yaml.safe_load(path.read_text())
+    return workflow, workflow["jobs"]["install"]
+
+
+def fetch_published(tmp_path, tag=TAG, **env):
+    """Run the step that fetches a release's installer; return its result,
+    the calls it made and its outputs."""
+    step = steps_of(install_workflow()[1])[
+        "Fetch the installer that the release published"
+    ]
+    assert "${{" not in step["run"]  # a typed tag comes only as RELEASE
+    calls, output = tmp_path / "calls", tmp_path / "output"
+    calls.touch()
+    output.touch()
+    result = run_step(
+        tmp_path,
+        {"run": FAKE_FETCH + step["run"]},
+        RELEASE=tag,
+        GITHUB_REPOSITORY="o/r",
+        GITHUB_OUTPUT=str(output),
+        CALLS=str(calls),
+        INSTALLER=INSTALLER,
+        SHA256=hashlib.sha256(b"the installer").hexdigest(),
+        **{"ASSETS": f"release.json\n{INSTALLER}", **env},
+    )
+    return result, calls.read_text().splitlines(), output.read_text()
+
+
+def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_path):
+    """With the guide's own commands, quotes aside, so that neither changes
+    without the other (#3689)."""
+    result, calls, output = fetch_published(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{INSTALLER}: OK" in result.stdout
+    assert (tmp_path / "install.pyz").read_text() == "the installer"
+    assert output == f"tag={TAG}\n"
+    assert [call.split()[:2] for call in calls] == [
+        ["gh", "release"],
+        ["curl", "-fsSL"],
+        ["gh", "attestation"],
+    ]
+    guide = (ROOT / "docs/guides/stewardship-install.md").read_text()
+    version = TAG.removeprefix("stewardship-v")
+    typed = [line.strip().replace("X.Y.Z", version) for line in guide.splitlines()]
+    url = f"https://github.com/epiphany40223/parishkit/releases/download/{TAG}"
+    assert f"U={url.replace(version, '$V')}" in typed
+    assert calls[1].replace(url, "$U").replace(version, "$V") in typed
+    assert calls[2] in typed
+    step = steps_of(install_workflow()[1])[
+        "Fetch the installer that the release published"
+    ]
+    (check,) = [line for line in step["run"].splitlines() if "sha256sum" in line]
+    assert check in typed
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made", "said"),
+    [
+        ({"tag": ""}, 0, "must have the form stewardship-vX.Y.Z"),
+        ({"tag": "sync-v1.2.3"}, 0, "must have the form"),
+        ({"tag": f"{TAG}-rc1"}, 0, "must have the form"),
+        ({"tag": f"{TAG}\n::notice::x"}, 0, "must have the form"),
+        ({"tag": "stewardship-v1.2.3$(id)"}, 0, "must have the form"),
+        ({"ASSETS": ""}, 1, "no published release"),
+        ({"ASSETS": "withheld"}, 1, "is a prerelease"),
+        ({"ASSETS": "release.json\nSHA256SUMS"}, 1, "before releases published one"),
+        ({"CHANGED": "!"}, 2, f"{INSTALLER}: FAILED"),
+        ({"FORGED": "1"}, 3, f"{INSTALLER}: OK"),
+    ],
+)
+def test_no_other_installer_is_tested(tmp_path, env, calls_made, said):
+    """A tag of another form reaches no command and is not repeated; every
+    other failure leaves nothing for the later steps."""
+    result, calls, output = fetch_published(tmp_path, **env)
+    assert result.returncode != 0 and output == ""
+    assert said in result.stdout and "::notice::" not in result.stdout
+    assert len(calls) == calls_made
+    assert not (tmp_path / "install.pyz").exists()
+
+
+def test_the_end_of_a_release_starts_the_whole_install_test():
+    """GitHub starts nothing for a release that its own token published, so
+    the end of release.yml's run does (#3689): a successful one that a push
+    started. It has read-only rights, and runs the release's own cases. The
+    event, not the name, chooses the published file, so that a lost name
+    fails instead of testing a branch's installer."""
+    workflow, job = install_workflow()
+    after = workflow[True]["workflow_run"]
+    assert after == {"workflows": [release()["name"]], "types": ["completed"]}
+    names = [
+        yaml.safe_load(path.read_text())["name"]
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+    ]
+    assert names.count(release()["name"]) == 1
+    assert list(release()[True]) == ["push"]
+    for fact in ("event == 'push'", "conclusion == 'success'"):
+        assert f"github.event.workflow_run.{fact}" in job["if"]
+    assert set(workflow["permissions"].values()) == {"read"}
+    assert "permissions" not in job
+    steps = steps_of(job)
+    fetch = steps["Fetch the installer that the release published"]
+    build = steps["Build the installer for the newest release"]
+    assert (fetch["if"], build["if"]) == (
+        "${{ github.event_name == 'workflow_run' || inputs.tag }}",
+        "${{ steps.published.outcome == 'skipped' }}",
+    )
+    name = "${{ inputs.tag || github.event.workflow_run.head_branch }}"
+    assert fetch["env"]["RELEASE"] == name
+    order = list(steps)
+    checkout = "Check out repository"
+    assert order.index(fetch["name"]) < order.index(checkout)
+    assert "steps.published.outputs.tag" in steps[checkout]["with"]["ref"]

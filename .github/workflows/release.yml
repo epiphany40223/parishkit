@@ -1126,7 +1126,7 @@ jobs:
           - Its notes end with "Application image:" and a digest.
           - That image's provenance verifies: \`gh attestation verify oci://IMAGE@DIGEST --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref refs/tags/${GITHUB_REF_NAME}\`.
 
-          If either is wrong, fix forward: release the next version.
+          If either is wrong, fix forward: release the next version. If both are right, test the published installer, which a failed run does not start: \`gh workflow run stewardship-install.yml -f tag=${GITHUB_REF_NAME}\`.
           EOF
             exit 0
           fi
