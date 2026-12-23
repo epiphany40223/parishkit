@@ -3432,7 +3432,8 @@ earlier unfinished runs in the campaign, and finished ones stay:
   a refresh or the Family's resubmission left. A Family that answered again
   shows its new items in place of the replaced ones.
 - **Stale actions refused as today.** Every action posts the item's
-  version as the page drew it to the stream's own decision path
+  version (and a Ministry request's stage) as the page drew it to the
+  stream's own decision path
   (`review_worklist.record`), so a decision over a change someone else made
   first is refused with the stream's notice
   ([concurrency](#concurrency)), and the section is redrawn in place from
