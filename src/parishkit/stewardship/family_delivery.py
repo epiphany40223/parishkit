@@ -41,6 +41,7 @@ from .sender_name import apply_sender_name, clean_sender_name
 from .smtp_relay import admitted_ehlo_name, open_relay
 from .smtp_replies import (
     SENDING_LIMITS,
+    message_refusal,
     permanent_refusal,
     relay_refused,
     sending_limit,
@@ -118,6 +119,35 @@ def send_stats(value):
     return dict(value)
 
 
+# The code of a refusal that speaks of the email or its sender (#3744;
+# smtp_replies.message_refusal), such as "550 5.7.1" or "554". It is stored as
+# two of the numbers above, so it needs no schema change and holds no prose.
+_REFUSED = re.compile(r"(5[0-9]{2})(?: 5\.([0-9]{1,3})\.([0-9]{1,3}))?")
+
+
+def refusal_stats(refused):
+    """A refusal's code as the two stored numbers; ``stored_refusal`` reads them.
+
+    ``refused_status`` is 5.7.1 as 5007001, or 0 for a reply without one.
+    """
+    code, subject, detail = _REFUSED.fullmatch(refused).groups()
+    status = 0 if subject is None else 5_000_000 + int(subject) * 1000 + int(detail)
+    return {"refused_reply": int(code), "refused_status": status}
+
+
+def stored_refusal(stats):
+    """The refusal's code in stored statistics, or None when they hold none."""
+    if type(stats) is not dict:
+        return None
+    code, status = stats.get("refused_reply"), stats.get("refused_status")
+    if type(code) is not int or type(status) is not int:
+        return None
+    value = str(code)
+    if status:
+        value += f" {status // 1_000_000}.{status // 1000 % 1000}.{status % 1000}"
+    return value if _REFUSED.fullmatch(value) else None
+
+
 def usable_stats(value):
     """``value`` validated, or None (with a warning) when it is not.
 
@@ -190,6 +220,11 @@ class FamilyDeliveryResult:
     # never part of the outcome: equal outcomes compare equal without them,
     # and invalid ones are dropped rather than rejecting the result.
     stats: dict | None = field(default=None, compare=False, repr=False)
+    # The code of a definite refusal that speaks of the email or its sender
+    # (#3744), such as "550 5.7.1", when no address took the email. It crosses
+    # the pipe; of it only the numbers of ``refusal_stats`` are stored.
+    # jobs/refused_row.py halts a send that keeps getting them.
+    refused: str | None = None
 
     def __post_init__(self):
         """Reject malformed or contradictory outcomes at the process boundary."""
@@ -204,6 +239,20 @@ class FamilyDeliveryResult:
             raise ValueError("Invalid Family sending-limit outcome.")
         if type(self.by_policy) is not bool or (self.by_policy and not self.transient):
             raise ValueError("Invalid Family policy outcome.")
+        if self.refused is not None and (
+            type(self.refused) is not str
+            or not _REFUSED.fullmatch(self.refused)
+            or self.limit is not None
+            or self.status
+            not in (
+                FamilyDeliveryStatus.PERMANENT,
+                FamilyDeliveryStatus.TRANSIENT,
+                FamilyDeliveryStatus.SYSTEMIC,
+            )
+            or self.health
+            not in (None, ProviderHealth.HEALTHY, ProviderHealth.SYSTEMIC)
+        ):
+            raise ValueError("Invalid Family refusal outcome.")
         if (
             not isinstance(self.status, FamilyDeliveryStatus)
             or type(self.recipient_count) is not int
@@ -251,6 +300,7 @@ class FamilyDeliveryResult:
             self.payload()
             | ({"limit": self.limit} if self.limit else {})
             | ({"by_policy": True} if self.by_policy else {})
+            | ({"refused": self.refused} if self.refused else {})
             | ({"stats": self.stats} if self.stats is not None else {})
         )
 
@@ -258,18 +308,19 @@ class FamilyDeliveryResult:
     def from_payload(cls, value, *, recipient_count, wire=False):
         """Bind a closed helper result to the parent's exact envelope size.
 
-        ``wire`` admits the optional helper-only ``limit``, ``by_policy`` and
-        ``stats`` keys; stored core evidence never carries them. Invalid
+        ``wire`` admits the optional helper-only ``limit``, ``by_policy``,
+        ``refused`` and ``stats`` keys; stored core evidence never carries them. Invalid
         statistics are dropped (see usable_stats), never a reason to reject
         the result.
         """
         keys = {"status", "recipient_count", "permanent", "transient", "health"}
-        limit = stats = None
+        limit = stats = refused = None
         by_policy = False
         if wire and type(value) is dict:
             value = dict(value)
             by_policy = value.pop("by_policy", False)
             limit = value.pop("limit", None)
+            refused = value.pop("refused", None)
             stats = value.pop("stats", None)
             if limit is not None and type(limit) is not str:
                 raise ValueError("Invalid Family delivery result payload.")
@@ -292,6 +343,7 @@ class FamilyDeliveryResult:
             limit,
             by_policy,
             stats,
+            refused,
         )
 
 
@@ -441,14 +493,18 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
     ``permanent_refusal``). Any other is ``transient``, exactly as a 4xx:
     the Family's other addresses still get this email, and the refused one
     is tried again on the bounded schedule for addresses refused for now.
+
+    When no address took the email, a refusal that speaks of the email or its
+    sender, here or at DATA, is also named by its code (``refused``, #3744):
+    the caller halts a send that gets it for one Family after another.
     """
     count = len(mail.recipients)
     to = mail.recipients if to is None else tuple(to)
     if len(to) != count:
         raise ValueError("The envelope differs from the mail's recipients.")
-    permanent, transient, by_policy = [], [], []
+    permanent, transient, by_policy, refusals = [], [], [], []
 
-    def result(status, health=None):
+    def result(status, health=None, refused=None):
         return FamilyDeliveryResult(
             status,
             count,
@@ -456,6 +512,7 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             tuple(transient),
             health,
             by_policy=bool(transient and by_policy),
+            refused=refused,
         )
 
     def limited(kind):
@@ -519,13 +576,16 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
                 transient.append(index)
                 if refusal == "message":
                     by_policy.append(index)
+                    if named := message_refusal(reply, stage="rcpt"):
+                        refusals.append(named)
             else:
                 return result(FamilyDeliveryStatus.TRANSIENT)
         if len(permanent) + len(transient) == count:
             return result(
                 FamilyDeliveryStatus.TRANSIENT
                 if transient
-                else FamilyDeliveryStatus.PERMANENT
+                else FamilyDeliveryStatus.PERMANENT,
+                refused=refusals[0] if refusals else None,
             )
         uncertain = True
         if marks is not None:
@@ -559,7 +619,10 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             if 400 <= code <= 499:
                 return result(FamilyDeliveryStatus.TRANSIENT)
             if 500 <= code <= 599:
-                return result(FamilyDeliveryStatus.PERMANENT)
+                return result(
+                    FamilyDeliveryStatus.PERMANENT,
+                    refused=message_refusal(reply, stage="data"),
+                )
         return result(FamilyDeliveryStatus.UNKNOWN, ProviderHealth.SYSTEMIC)
     except Exception as error:
         if uncertain:

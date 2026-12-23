@@ -14013,8 +14013,9 @@ from its [service status record](#service-status-records):
 - **Held at Gmail's limit**, until the time shown.
 - **Waiting for the daily limit.**
 - **Halted:** a fault that waiting cannot fix stopped all sending. Its help
-  names two examples in plain words: a mail password that no longer works,
-  and a Google Workspace SMTP relay rule that doesn't allow this server
+  names examples in plain words: a mail password that no longer works, a mail
+  service that refuses one email after another, and a Google Workspace SMTP
+  relay rule that doesn't allow this server
   (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
   refuses mail only once it is offered, so a mailbox check can pass while
   the rule is wrong). The panel
@@ -14531,6 +14532,19 @@ The other consumer may have had one message in flight, so a halt can affect
 up to two messages, each of either kind (see the
 [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#two-mail-consumers)).
 
+**A halt because the emails were refused**
+([#3744](https://github.com/epiphany40223/parishkit/issues/3744)). The mail
+service can also refuse the emails themselves,
+[one Family's after another](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails).
+That is the first kind, since a refusal, also one of the data, is definite.
+The Clear the halt section and its preview then say how many Families' emails
+were refused in a row and with which code, that the email's text or the
+sender's settings may be the cause, to change that before clearing, and which
+emails go out by themselves afterwards. The section's toggletip leaves out
+what other halts say about failed emails, since those go out again by
+themselves with a changed text. The Mail tile's problem points to that
+section; Home counts the problem and links System health, as for any other.
+
 **How it works.** Before ADM-13 PR 4 the halt lived only inside the
 container: a marker file that only a restart removes. Now:
 
@@ -14545,7 +14559,12 @@ container: a marker file that only a restart removes. Now:
    identity in the marker, so both consumers share one halt. The identity
    is not written into the delivery attempt's stored outcome: that would
    change the guarded delivery journal on the send path, and the halt
-   record below carries everything the page needs.
+   record below carries everything the page needs. The identity of a halt
+   for refused emails also carries why: it is a version 8 UUID
+   ([RFC 9562](https://www.rfc-editor.org/rfc/rfc9562)) holding the number
+   of Families and the reply's code beside random bits
+   (`mail_halt.refusal_halt_id`). The record has no column for them, and the
+   web login may not read delivery evidence.
 2. **The halt record.** From its idle loop, on a short connection of its
    own and never inside a send's transaction, each halted consumer records
    its halt (a `stewardship_mail_halt` row: the identity, the kind and when
@@ -14586,13 +14605,17 @@ container: a marker file that only a restart removes. Now:
    clear. A consumer that is not halted, or whose halt is newer than the
    signal, ignores it.
 5. If the fault is still there, the probe meets it again, and the sender
-   halts again under a new identity.
+   halts again under a new identity. After a halt for refused emails it takes
+   [three more Families](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails),
+   not one probe.
 6. Clearing never resends, re-plans or re-issues anything, and changes no
    Family's link or code. The messages that met the fault keep their
    outcome: a failed one stays failed until an Administrator uses **Retry
    failed delivery** on Sent mail, and a `delivery_unknown` one is
    settled through the
    [delivery workflow](../background-processing/spec.md#family-invitations-and-reminders).
+   A changed text does plan the Families that have not got the email again,
+   as at any time; that is the change's doing, not the clear's.
 
 **Mailbox check.** The web process holds no Google Workspace credential, so
 the check runs in `mail-dispatch`. Opening the preview records a mailbox

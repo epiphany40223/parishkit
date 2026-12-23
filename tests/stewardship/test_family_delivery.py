@@ -19,6 +19,7 @@ from parishkit.stewardship.family_delivery import (
 from parishkit.stewardship.family_delivery import (
     FamilyDeliveryStatus as Status,
 )
+from parishkit.stewardship.smtp_replies import message_refusal
 
 from .test_smtp_replies import (
     CUSTOMER_DAILY,
@@ -220,6 +221,7 @@ def test_data_reply_preserves_refusals_and_survives_quit(monkeypatch, code, stat
         health=ProviderHealth.SYSTEMIC
         if status is Status.UNKNOWN
         else ProviderHealth.HEALTHY,
+        refused="554" if code == 554 else None,
     )
     assert "private" not in repr(result)
 
@@ -513,8 +515,8 @@ def test_only_a_refusal_of_the_address_sets_it_aside(
 def test_a_refusal_at_the_other_steps_blames_no_address(
     monkeypatch, reply, speaks_of, raised
 ):
-    """MAIL halts and DATA fails the email alone, as before (#3744 is about
-    DATA), except that a daily limit is a limit at every step."""
+    """MAIL halts and DATA fails the email alone, naming a refusal of the email
+    by its code (#3744), except that a daily limit is a limit at every step."""
     limit = FamilyDeliveryResult(Status.TRANSIENT, 2, limit="daily")
     at_mail, _ = delivery(monkeypatch, replies={"mail": reply})
     assert at_mail == (
@@ -530,20 +532,29 @@ def test_a_refusal_at_the_other_steps_blames_no_address(
     elif speaks_of == "sender" and reply is not SENDING_DENIED:
         assert at_data == FamilyDeliveryResult(Status.SYSTEMIC, 2)
     else:
-        assert at_data == FamilyDeliveryResult(Status.PERMANENT, 2)
+        assert at_data == FamilyDeliveryResult(
+            Status.PERMANENT, 2, refused=message_refusal(reply, stage="data")
+        )
 
 
 @pytest.mark.parametrize(
     "first,second,expected",
     [
-        (POLICY, POLICY, dict(transient=(0, 1), by_policy=True)),
+        # No address took it, and a policy is why: named by its code (#3744).
+        (POLICY, POLICY, dict(transient=(0, 1), by_policy=True, refused="550 5.7.1")),
         (
             (550, b"5.1.1 No"),
             POLICY,
-            dict(permanent=(0,), transient=(1,), by_policy=True),
+            dict(permanent=(0,), transient=(1,), by_policy=True, refused="550 5.7.1"),
         ),
         (
             POLICY,
+            (450, b"4.2.1 Busy"),
+            dict(transient=(0, 1), by_policy=True, refused="550 5.7.1"),
+        ),
+        # Held for a reason that may be the recipient's own: not named.
+        (
+            (550, b"5.4.1 No answer from host"),
             (450, b"4.2.1 Busy"),
             dict(transient=(0, 1), by_policy=True),
         ),
@@ -614,6 +625,30 @@ def test_a_policy_refusal_crosses_only_the_wire():
         FamilyDeliveryResult(Status.TRANSIENT, 1, by_policy=True)
     plain = FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,))
     assert plain.wire_payload() == plain.payload()
+
+
+def test_a_refusals_code_crosses_the_wire_and_nothing_else_does():
+    """The helper names a refusal of the email by its code alone (#3744): the
+    evidence form has no place for it, prose is refused, and an email that was
+    accepted, or may have been, or met a limit has none."""
+    refused = FamilyDeliveryResult(Status.PERMANENT, 1, refused="550 5.7.1")
+    wire = refused.wire_payload()
+    assert wire["refused"] == "550 5.7.1" and "refused" not in refused.payload()
+    read = FamilyDeliveryResult.from_payload
+    assert read(wire, recipient_count=1, wire=True) == refused
+    with pytest.raises(ValueError):
+        read(wire, recipient_count=1)
+    for value in ("550 5.7.1 Blocked", "450", "550 4.7.1", "", 550, True):
+        with pytest.raises(ValueError):
+            read(wire | {"refused": value}, recipient_count=1, wire=True)
+    for values in (
+        {"status": Status.ACCEPTED},
+        {"status": Status.UNKNOWN},
+        {"status": Status.UNAVAILABLE},
+        {"status": Status.TRANSIENT, "limit": "rate"},
+    ):
+        with pytest.raises(ValueError):
+            FamilyDeliveryResult(recipient_count=1, refused="550", **values)
 
 
 def test_a_login_rate_limit_is_not_an_outage(monkeypatch):

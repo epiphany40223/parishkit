@@ -88,6 +88,14 @@ class Halt:
     kind: str
     began_at: datetime
 
+    @property
+    def refusal(self):
+        """How many Families' emails were refused and with which code, when
+        that is what halted sending (#3744), else None."""
+        from .jobs.mail_halt import halt_refusal
+
+        return halt_refusal(self.halt_id)
+
 
 @dataclass(frozen=True)
 class MailboxCheckStatus:

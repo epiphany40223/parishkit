@@ -7,13 +7,16 @@ so a new one is added beside the others and to the one table of examples in
 - ``sending_limit``: a limit, which holds mail and blames nothing;
 - ``relay_refused``: the relay will not relay for this server or sender;
 - ``permanent_refusal``: what a 5xx in answer to a recipient's address
-  speaks of (#3747).
+  speaks of (#3747);
+- ``message_refusal``: the code of a 5xx that refuses the email or its
+  sender, which halts a send when it keeps coming (#3744).
 
 The codes decide. Wording is read only where the provider shares one code
 between two meanings, or gives no code. A reply can be anything, so a
 malformed one is read, never raised on. Nothing from a reply is kept or
-logged. This module imports no Django and reads no configuration, so the
-environment-free helper processes can use it.
+logged but the code ``message_refusal`` returns. This module imports no Django
+and reads no configuration, so the environment-free helper processes can use
+it.
 """
 
 import re
@@ -131,6 +134,9 @@ _POLICY_WORDS = re.compile(
 # trying to contact is receiving email at a rate that prevents additional
 # messages from being delivered", which is a good address.
 _BUSY_MAILBOX = re.compile(rb"(?i)receiving e?mail (?:at a rate|too quickly)")
+# Codes about the recipient: the address (5.1.x, but not 5.1.7 and 5.1.8, the
+# sender's), the mailbox (5.2.x) and the way to its server (5.4.x).
+_RECIPIENT_CODE = re.compile(rb"5\.(?:1\.(?![78]$)|2\.|4\.)")
 
 
 def _parts(reply):
@@ -240,3 +246,37 @@ def permanent_refusal(reply):
     ):
         return "address"
     return "message"
+
+
+def message_refusal(reply, *, stage):
+    """The code of a 5xx that refuses the email or its sender, or None (#3744).
+
+    The code is what is kept of the reply: "550 5.7.1", or "550" when it has
+    no enhanced code. ``stage`` is "rcpt" or "data". Such refusals, coming
+    for one Family after another, halt a send, so a reply that may speak of
+    this one recipient is left out: any code about the address, the mailbox
+    or the way there, words for an unknown recipient or a busy mailbox, and
+    at RCPT a plain 550, 551, 552 or 553 with no word of spam or a policy.
+    So are a limit and a relay refusal, which stop sending in their own way.
+    """
+    parts = _parts(reply)
+    if parts is None or not 500 <= parts[0] <= 599:
+        return None
+    code, text, prose = parts
+    if (
+        sending_limit(reply, stage=stage)
+        or relay_refused(reply)
+        or _BUSY_MAILBOX.search(prose)
+    ):
+        return None
+    policy = _POLICY_WORDS.search(prose)
+    if _UNKNOWN_RECIPIENT.search(prose) and not policy:
+        return None
+    codes = _STATUS_CODE.findall(text) or _LATER_CODE.findall(text)
+    if any(_RECIPIENT_CODE.match(item) or not item.startswith(b"5.") for item in codes):
+        return None
+    if codes:
+        return f"{code} {codes[0].decode('ascii')}"
+    if stage == "rcpt" and not policy and code in _ADDRESS_REPLIES | {552}:
+        return None
+    return str(code)

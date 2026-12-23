@@ -11,7 +11,11 @@ from pathlib import Path
 from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.accounts.integration_candidates import _object
-from parishkit.stewardship.family_delivery import FamilyDeliveryResult, send_stats
+from parishkit.stewardship.family_delivery import (
+    FamilyDeliveryResult,
+    refusal_stats,
+    send_stats,
+)
 
 from .outbox_validation import DeliveryEvidence
 
@@ -138,13 +142,19 @@ def result_evidence(result, *, semantic_key, stored_stats=None, with_stats=True)
     to fail a settlement, when the database does not admit them yet or the
     note would exceed its bound. ``stored_stats`` re-derives an existing
     note exactly (see event_result) without consulting the database;
-    ``with_stats=False`` leaves them out (see settle_with_stats).
+    ``with_stats=False`` leaves them out (see settle_with_stats). A refusal
+    of the email or its sender adds its code to them as two numbers (#3744),
+    which jobs/refused_row.py counts and nothing else decides by.
     """
     if not isinstance(result, FamilyDeliveryResult):
         raise TypeError("An explicit Family provider result is required.")
     stats = stored_stats
-    if stats is None and with_stats and result.stats and stats_admitted():
-        stats = result.stats
+    if stats is None and with_stats:
+        observed = dict(result.stats or {})
+        if result.refused:
+            observed |= refusal_stats(result.refused)
+        if observed and stats_admitted():
+            stats = observed
     note = _note(result, stats)
     if len(note) > MAX_NOTE and stored_stats is None:
         note = _note(result, None)

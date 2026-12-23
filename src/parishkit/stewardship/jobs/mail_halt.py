@@ -26,7 +26,10 @@ its own short SQL limits, and a write they stop is recorded as a timeout.
 
 import json
 import logging
+import re
+import secrets
 from time import monotonic
+from typing import NamedTuple
 from uuid import UUID
 
 LOG = logging.getLogger(__name__)
@@ -41,6 +44,53 @@ OLDEST_HALT = 3540.0
 # The SQL limits of each short statement here, in seconds.
 STATEMENT_SECONDS = 2
 LOCK_SECONDS = 1
+
+
+class HaltRefusal(NamedTuple):
+    """Why a halt for refused emails began: how many Families, and the code."""
+
+    families: int
+    code: str
+
+
+# A refusal's code, "550" or "550 5.7.1" (family_delivery._REFUSED's shape).
+_CODE = re.compile(r"(5[0-9]{2})(?: 5\.([0-9]{1,3})\.([0-9]{1,3}))?")
+# Where a refusal halt's identity holds its facts, as bit offsets, below the
+# version (76) and variant (62) that RFC 9562 fixes; every other bit is random.
+_REPLY, _FAMILIES, _NAMED, _SUBJECT, _DETAIL = 64, 54, 53, 43, 33
+
+
+def refusal_halt_id(families, code):
+    """A new halt identity that says ``families`` refused emails halted it (#3744).
+
+    The halt record has no column for a reason, and the web login may not read
+    delivery evidence. So the reason travels in the identity, which both
+    senders, the record and the page already share: a version 8 UUID (RFC
+    9562's version for an application's own content) with the number of
+    Families, at most 255, and the provider's code. Any other halt's identity
+    is a random version 4. ``halt_refusal`` reads it.
+    """
+    reply, subject, detail = _CODE.fullmatch(code).groups()
+    value = secrets.randbits(128)
+    # Clear the 12 bits of the reply and the 29 under the variant, then set
+    # them, the version and the variant.
+    value &= ~(0xFFFF << _REPLY) & ~(((1 << 31) - 1) << _DETAIL)
+    value |= int(reply) << _REPLY | min(families, 255) << _FAMILIES
+    if subject is not None:
+        value |= 1 << _NAMED | int(subject) << _SUBJECT | int(detail) << _DETAIL
+    return UUID(int=value | 8 << 76 | 2 << 62)
+
+
+def halt_refusal(halt_id):
+    """The ``HaltRefusal`` a halt identity names, or None for any other halt."""
+    if halt_id.version != 8:
+        return None
+    value = halt_id.int
+    code = str(value >> _REPLY & 0xFFF)
+    if value >> _NAMED & 1:
+        code += f" 5.{value >> _SUBJECT & 0x3FF}.{value >> _DETAIL & 0x3FF}"
+    families = value >> _FAMILIES & 0xFF
+    return HaltRefusal(families, code) if _CODE.fullmatch(code) else None
 
 
 def halt_marker(halt_id, kind, at):

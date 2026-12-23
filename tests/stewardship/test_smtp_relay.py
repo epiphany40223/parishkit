@@ -180,12 +180,14 @@ def test_a_relay_refusal_raised_at_data_halts(monkeypatch):
 )
 def test_other_data_refusals_keep_their_meaning(monkeypatch, code, text, status):
     """Only the relay's wording on a 5xx reply halts; others stay per message,
-    whether DATA answers with a reply or smtplib raises."""
+    whether DATA answers with a reply or smtplib raises. A 5xx is named by its
+    code, since a row of them halts too (#3744)."""
     raised, _ = delivery(
         monkeypatch, failure="data", stage_error=smtplib.SMTPDataError(code, text)
     )
     answered, _ = delivery(monkeypatch, replies={"data": (code, text)})
-    assert raised == answered == FamilyDeliveryResult(status, 2)
+    refused = "550 5.7.1" if code == 550 else None
+    assert raised == answered == FamilyDeliveryResult(status, 2, refused=refused)
 
 
 RELAY_SIGN_IN_TROUBLE = (

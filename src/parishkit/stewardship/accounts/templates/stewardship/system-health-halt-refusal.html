@@ -1,0 +1,13 @@
+{% load i18n %}{% comment %}
+  Why sending halted, when the mail service refused the emails themselves
+  (#3744), and what becomes of them: shared by the Clear the halt section and
+  its preview, so both say the same. ``refusal`` is a mail_halt.HaltRefusal
+  (``families``, always several, and the reply's ``code``); the mail
+  service's own words are never stored. What happens after the clear is
+  proven by database/test_refused_row_postgresql.py.
+{% endcomment %}<p data-halt-refusal>{% blocktranslate with families=refusal.families code=refusal.code trimmed %}The mail service refused the emails to {{ families }} Families in a row, with the code {{ code }}, and accepted none in between. None of them was sent. The text of the email or the sender's settings may be the cause.{% endblocktranslate %}</p>
+<p>{% translate "Change what is wrong before you clear the halt. Otherwise the emails to a few more Families are refused before sending halts again." %}</p>
+<ul>
+<li>{% blocktranslate trimmed %}If you change the text of an invitation or a reminder on Pages and emails, every Family that is still due it gets it with the new text by itself, also those whose email failed.{% endblocktranslate %}</li>
+<li>{% blocktranslate trimmed %}If you do not change the text, the waiting emails go out by themselves, but those that failed must be sent again on Sent mail.{% endblocktranslate %}</li>
+</ul>

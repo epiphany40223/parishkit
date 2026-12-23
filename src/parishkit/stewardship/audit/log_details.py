@@ -118,8 +118,8 @@ FAILURE_TEXT = {
     "security_mail": gettext_lazy("A security notice email could not be sent."),
     "slack_alert": gettext_lazy("A Slack alert could not be sent."),
     "smtp_systemic": gettext_lazy(
-        "The mail provider refused mail for the whole account; "
-        "check the email settings and the provider's status."
+        "The mail provider refused mail for the whole account, or one email "
+        "after another; System health says what to do."
     ),
     "smtp_unavailable": gettext_lazy(
         "The mail provider was unavailable for several emails in a row."
@@ -225,7 +225,7 @@ REASON_TEXT = {
     "smtp_transient": gettext_lazy("a temporary refusal"),
     "smtp_unavailable": gettext_lazy("the provider was unavailable"),
     "smtp_permanent": gettext_lazy("a permanent refusal"),
-    "smtp_systemic": gettext_lazy("a refusal for the whole account"),
+    "smtp_systemic": gettext_lazy("a refusal that stopped all sending"),
     "smtp_delivery_unknown": gettext_lazy("no confirmation either way"),
     "preparation_failed": gettext_lazy("the email could not be prepared"),
     "slack_not_sent": gettext_lazy("Slack did not accept it"),

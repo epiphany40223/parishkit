@@ -289,10 +289,19 @@ the critical-events banner; Family or staff mail stops arriving; the
 **Sent mail** page (`/admin/mail/sent/`) shows messages in
 `retry_wait`.
 
+**Start at System health.** The alert always says "Email provider
+unavailable", also when the provider works but Family mail has halted. System
+health's Mail tile says which it is. If it says that the mail service keeps
+refusing the emails themselves, follow
+[when the emails themselves are refused](#when-the-emails-themselves-are-refused)
+instead of the steps below. That alert's email does usually arrive, since its
+text is another one.
+
 **The system does:** it opens the incident on a systemic failure or on three
 consecutive unavailable results for the same provider configuration, and
 resolves the incident by itself only after a real healthy SMTP observation
-newer than the last failure, as the
+newer than the last failure (after a halt because the emails themselves were
+refused, only once a Family or report email is accepted), as the
 [mail health guide](stewardship-mail-health.md) explains. The same failure
 also pauses campaign sending in the running `mail-dispatch` process:
 invitations, reminders, receipts and reports stay queued (`pending` or
@@ -311,6 +320,10 @@ failed task; one the provider may have accepted without confirming, including
 one that met a systemic failure after `DATA` was sent (an unexpected reply
 to `DATA`, for example), becomes
 `delivery_unknown` (below). None of these is retried automatically.
+
+The mail service refusing the emails themselves, for three Families in a row,
+halts sending too; its
+[own steps](#when-the-emails-themselves-are-refused) are below.
 
 **You do:**
 
@@ -387,7 +400,48 @@ portal, and do not resolve a `delivery_unknown` message without evidence. The
 [gate round 3 ledger](stewardship-gate-round3-fixes-reviews.md) records how
 this procedure was checked against the code.
 
-**Not an outage: a message waiting hours to retry.** If one Family's message
+### When the emails themselves are refused
+
+The mail service
+[halted Family mail](../specs/stewardship/background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
+by refusing the emails to three Families in a row. System health's Mail tile
+says so with the code, under **Clear the halt**. The mail worker's log has it
+too. With this cause, one line gives the number of Families and the code; with
+any other fault, nothing is found:
+
+```sh
+docker compose ... logs mail-dispatch | grep mail_refused
+```
+
+The mailbox smoke check and a new key don't help, since signing in works.
+
+1. Look the code up in Google's
+   [Gmail SMTP errors and codes](https://support.google.com/a/answer/3726730).
+   A code such as `550 5.7.1` can mean that the text is taken for spam, or a
+   policy against the sender. `550 5.7.26`, `5.7.27` and `5.7.30` mean that
+   the email didn't pass the sending domain's DMARC, SPF or DKIM.
+2. Change what is wrong **before** you clear the halt: the email's text on
+   Pages and emails, or the sender's settings and domain records. Otherwise
+   the emails to three to six more Families are refused before sending halts
+   again. If fewer than three waiting emails were never tried, nothing halts
+   again, so look at Sent mail and Mail queue afterwards.
+3. Settle every **Not sure it arrived** message, then choose **Clear the
+   halt** in the Mail tile
+   ([step 5 above](#mail-provider-outage) describes both ways).
+4. If you changed the text of an invitation or reminder, every Family that is
+   still due it gets it with the new text by itself, the failed ones included.
+   If you didn't, the waiting emails go by themselves, each at its next try,
+   and the failed ones need **Send again** on Sent mail (step 6 above). Nobody
+   gets the email twice, since a refused one was never accepted.
+
+**It is over when** the incident has resolved: a "RESOLVED" notice comes only
+after a Family or report email sent after the halt was accepted. The alert's
+own email, leader emails and security notices don't count. If nothing is left
+to send, use **Send a test to me** on a report email.
+
+### A message waiting hours to retry
+
+This is not an outage. If one Family's message
 sits in `retry_wait` for hours while other mail is delivered, the receiving
 mailbox is probably throttling it (every address refused with a temporary
 code such as `450 4.2.1`), or its mail service refuses the email by a policy

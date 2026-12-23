@@ -74,17 +74,53 @@ def needs_mail_observation():
     ).exists()
 
 
+def family_mail_still_refused():
+    """Whether the last halt for refused emails (#3744) has had no Family or
+    report email accepted since.
+
+    Such a halt says nothing about other mail: the alert about it, a leader
+    email or a security notice has another text and a sender of its own, so
+    the mail service takes it while Family mail stays halted. Neither that
+    nor another refusal may end the incident. Results of every provider
+    identity are read, since changing the sender's settings doesn't clear the
+    halt. Only ``refused_row.judge`` stores SYSTEMIC with a refusal's code.
+    """
+    from .refused_row import PURPOSES
+
+    results = OutboxEvent.objects.filter(previous_state="submitting")
+    halted = (
+        results.filter(
+            reason="smtp_systemic", evidence_note__contains='"refused_reply":'
+        )
+        .order_by("-created_at")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    return (
+        halted is not None
+        and not results.filter(
+            reason="smtp_accepted",
+            message__purpose__in=PURPOSES,
+            created_at__gte=halted,
+            submitted_at__gte=halted,
+        ).exists()
+    )
+
+
 def observe_mail_health():
     """Recover only from actual current-provider proof after every failed read.
 
     Outcome settlement and this sampler share the work-order lock. Operational
     delivery failures can veto recovery, but cannot originate another alert.
     Delayed critical intake must finish before resolving the corresponding episode.
+    After a halt for refused emails, only Family mail proves anything.
     """
     require_work_order()
     if not OperationalIncident.objects.filter(
         kind=IncidentKind.MAIL_PROVIDER_UNAVAILABLE, resolved_at__isnull=True
     ).exists():
+        return
+    if family_mail_still_refused():
         return
     configuration = SystemConfiguration.objects.values_list(
         "active_configuration_id", flat=True

@@ -835,8 +835,9 @@ DESCRIPTIONS = {
     ),
     "mail_provider_failed": _(
         "The mail provider could not be reached or refused a request. Check "
-        "the email settings and the provider's status page; sending resumes "
-        "on its own once the provider accepts mail again."
+        "the email settings and the provider's status page. After an outage, "
+        "sending resumes on its own once the provider accepts mail again; "
+        "when a mail sender is halted, System health says what to do."
     ),
     "installer_request_failed": _("A settings or key installation step failed."),
     "consumer_readmission": _(

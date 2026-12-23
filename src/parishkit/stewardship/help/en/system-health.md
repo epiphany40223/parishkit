@@ -56,14 +56,44 @@ Family invitations and reminders stop at 9,550 and continue by themselves as
 the count falls.
 
 The server runs two mail senders by default, on one line while they are in
-the same state. Running means sending, or ready with nothing due. Halted
-means a fault that waiting can't fix, such as a mail password that no longer
-works, or an SMTP relay rule that doesn't allow this server.
+the same state. Running means sending, or ready with nothing due.
+
+Halted means a fault that waiting can't fix, such as a mail password that no
+longer works, an SMTP relay rule that doesn't allow this server, or a mail
+service that [refuses one email after
+another](help:system-health#emails-refused).
 
 Once it is fixed, **Clear the halt** starts sending again, after a mailbox
 check passes and every email that may have arrived is settled. Restarting the
 mail sender on the server clears it too. Not running means a sender has not
 reported for more than three minutes.
+
+## The mail service refuses the emails {#emails-refused}
+
+When the mail service refuses the emails to three Families in a row and
+accepts none in between, all Family email halts and an alert goes out. The
+alert says "Email provider unavailable", although the provider works. The Mail
+tile shows the mail service's code. None of the refused emails was sent.
+
+1. Find the cause. It may be the email's text, which can look like spam, or the
+   sender's settings. Your IT person can look up the code.
+2. Change it before you clear the halt. Otherwise the emails to a few more
+   Families are refused before sending halts again.
+3. Choose **Clear the halt**.
+
+If you changed the text of an invitation or a reminder on [Pages and
+emails](page:content_catalog), every Family that is still due it gets it with
+the new text by itself, also those whose email failed.
+
+If you didn't change the text, the waiting emails go out by themselves, each at
+its next try. Those that failed must be [sent again](help:sent-mail#bulk) on
+Sent mail. Until its invitation is sent again, a Family gets no reminder.
+
+A confirmation that failed must be sent again too. A test that failed isn't
+sent again: send another. Leader emails and alerts don't wait for this halt.
+
+The alert is resolved once the mail service accepts a Family or report email
+again. A leader email or the alert's own email doesn't resolve it.
 
 ## ParishSoft refresh {#refresh}
 
