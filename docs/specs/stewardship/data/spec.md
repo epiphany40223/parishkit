@@ -31,13 +31,17 @@ retained as ordinary rendered content.
 `AppliedConfigurationVersion` is the immutable database snapshot of one
 schema-versioned authoritative Stewardship YAML document. It records YAML
 version ID and digest, schema version, predecessor, canonical non-secret
-document, normalized-materialization status/digest, activation instant, actor/
-request, and validation evidence. At most one version is active. The active row
+document, the digest of its normalized rows, and the schema that validated
+it. The immutable `ConfigurationActivation` ledger records when, in what order
+and by which request (none for the first) a version was activated, each
+version at most once;
+`SystemConfiguration` points at the one active version. The active row
 must match the atomically selected YAML manifest digest; runtime code cannot
 edit a normalized configuration row directly.
 
-`ConfigurationChangeRequest` records requested patch, base digest, actor,
-validation/errors, candidate digest, installer checkpoints, and state:
+`ConfigurationChangeRequest` is the immutable request: patch, base digest,
+candidate digest and actor. Its state is that of its latest append-only
+`ConfigurationRequestCheckpoint`:
 `staged`, `validating`, `prepared`, `yaml_activated`, `applied`, `failed`, or
 `cancelled`. The installer state machine is idempotent. A stale base fails
 without changing YAML; a crash after YAML activation leaves the application
@@ -89,9 +93,15 @@ ordinary forward recovery, and cleanup cannot finish until selected YAML and
 the applied bootstrap digest agree. Safe journal/checkpoint history is retained;
 wizard-only values/files are scrubbed by their owning cleanup services.
 
-Configuration requests identify their authority as authenticated Admin or the
-explicit [offline operator-recovery workflow](../operations/spec.md#offline-admin-access-recovery).
-The latter stores a named operator, reason, confirmed deployment/target, and
+Configuration requests identify their authority as authenticated Admin
+(`admin`), the explicit
+[offline operator-recovery workflow](../operations/spec.md#offline-admin-access-recovery)
+(`operator_recovery`), or an offline conversion made by a release upgrade
+(`operator_upgrade`: the
+[users upgrade](../operations/spec.md#users-upgrade-from-sign-in-rules) and
+the report email conversion). An upgrade request stores its operator, reason
+and confirmed deployment, and no portal actor or recovery target.
+Operator recovery stores a named operator, reason, confirmed deployment/target, and
 stable recovery-operation ID rather than fabricating a PortalUser. Enforce
 operation-ID uniqueness and the permitted Administrator-user-only patch in
 that dedicated service; web/caller-supplied authority fields cannot select it.
@@ -147,20 +157,28 @@ setting is cleared (see
 [background processing](../background-processing/spec.md#family-invitations-and-reminders)).
 
 One versioned `SystemConfiguration` holds the global `testing` or `production`
-mode, single valid Testing recipient, current campaign pointer, durable
-`restore_review_required` gate, and mode-change history. The system starts in
-Testing. Mode is not historical campaign data: deliveries/submissions snapshot
+mode, single valid Testing recipient, current campaign pointer and durable
+`restore_review_required` gate. Each change of mode, campaign pointer or
+restore gate is one immutable `RuntimeTransition`, audited as
+`runtime_transition` (a restore review's start and release have audit types of
+their own, `restore_review_started` and `restore_review_released`). The system
+starts in Testing. Mode is not historical campaign data: deliveries/submissions snapshot
 the mode in which they occurred so old records retain their meaning after a
 later global transition. The restore gate is an independent fail-closed state;
 Testing-mode Family access does not override it. The gate also carries restore
-ID, backup snapshot instant, activation time, and release state/proposed-state
-evidence. It is cleared only by the state-aware release transaction defined in
+ID, backup snapshot instant, and activation and release times. It is cleared
+only by the state-aware release transaction defined in
 operations, which updates current Campaign state and global mode atomically.
 
 Applied integration records materialize non-secret YAML settings and credential
-fingerprints: ParishSoft expected organization, Google OAuth/Workspace delegated
-identity, outgoing sender/reply address, optional Slack channel, backup
-target, and backup encryption key. Secret values remain in credential files.
+fingerprints: the expected ParishSoft organization
+(`parishsoft.organization_id`), the Google sign-in client
+(`google_oauth.client_id`) and Workspace delegated identity
+(`google_workspace.delegated_email`), the outgoing sender, reply address and
+optional sender name (`email.sender`, `email.reply_to`, `email.sender_name`),
+the optional Slack channel (`slack.channel_id`), the backup's Google Drive
+folder link (`backup.target`), and the public backup encryption key
+(`backup_key.public_key`). Secret values remain in credential files.
 
 `SecretReplacementRequest` records target type, sealed-staging reference and
 expiry, actor and the acting session's sign-in instant, expected prior fingerprint, validation/test and
@@ -215,7 +233,10 @@ A `Campaign` includes:
   post-close resolution metadata;
 - initial/reminder mail schedules and template versions;
 - campaign-owned content versions;
-- the selected set of Ministry DUIDs;
+- the selected set of Ministry DUIDs, the
+  [Ministry leader](#ministry-leaders) roles (`ministry_leader_roles`) and the
+  roles that are not [active](#active-ministry-roles)
+  (`ministry_inactive_roles`);
 - the [Families rule](#campaign-families) (`campaign_families`), fixed at
   creation;
 - [commitment period](#commitment-period), comparison period, and mapped
@@ -244,8 +265,8 @@ PostgreSQL-authoritative and are not written back into YAML. A configuration
 change creates a new applied version and normalized Campaign configuration while
 preserving prior versions for submissions, messages, reports, and audit.
 
-Database constraints prevent overlapping active/scheduled intervals where both
-campaigns could become active, and ensure at least one module is enabled. The
+Database constraints allow one campaign at a time that is not archived, and
+ensure at least one module is enabled. The
 commitment period has an inclusive end equal to the day before its first
 anniversary. The immediately preceding equivalent period is the default
 comparison period, but fund mappings are explicit.
@@ -383,9 +404,12 @@ cancelled, and its request keeps the one who made it, whom the
 cancellation's audit context names as `author_id` (#2919).
 
 `CampaignBoundaryOccurrence` stores campaign, kind (`start` or `close`),
-resolved UTC boundary, immutable execution revision, state, attempts/lease,
-intended and actual transition times, before/after lifecycle states, and
-audit/task correlation. Execution revisions are positive, monotonically
+resolved UTC boundary, immutable execution revision, state (`pending`,
+`succeeded` or `skipped`), completion time, reason, and its `campaign_boundary`
+task and fence; attempts and leases are that task's. A successful one links to
+the immutable `CampaignTransition` that holds the states before and after. Its
+end is audited as `campaign_boundary_completed` or
+`campaign_boundary_skipped`. Execution revisions are positive, monotonically
 increasing integers per campaign and boundary kind, allocated under the
 Campaign/global locks. A unique constraint on campaign, kind, and execution
 revision makes scheduler insertion and recovery idempotent: repeated scans
@@ -660,10 +684,11 @@ which chooses a preset or Advanced rule at creation.
 `ActivationCatchUpDemand` is campaign-owned and unique by its activating
 `CampaignTransition`, which the Production confirmation creates only when it
 moves the campaign straight to `active`. It records activation/due cutoff, the
-applied configuration and pinned source snapshot, linked TaskRun/retry chain,
-current phase, cursor, counts, completion time, and a coded failure; its
-append-only `CatchUpCheckpoint` rows hold the per-group checkpoints and
-`CatchUpFailure` rows the failed attempts. Completion is independent of the current task's
+applied configuration and pinned source snapshot, linked `activation_catchup`
+TaskRun/retry chain, current phase, cursor, counts, completion time, and a coded
+failure; its append-only `CatchUpCheckpoint` rows hold the per-group checkpoints
+and `CatchUpFailure` rows the failed attempts, each audited as
+`catchup_failed`. Completion is independent of the current task's
 terminal state. Its existence without completion supplies the durable
 scheduled-mail preparation hold; no rows need to be allocated per Family in
 the activation transaction. The
@@ -813,6 +838,9 @@ it as the users form: the projection and completeness checks handle it as
 they handle `users-v10`. A configuration with series follows only a users-form
 configuration and never returns to sign-in rules or to `users-v10`: SQL's
 users-form activation guard holds the schema as sticky as its selection is.
+A configuration that holds a [report email](../report-emails/spec.md#report-send-records)
+uses `campaign-series-v12` instead: every rule of `campaign-series-v11`, with
+the series section still optional, and no daily or weekly digest schedule.
 The users request formats
 ([operations](../operations/spec.md#users-upgrade-from-sign-in-rules)) build
 its candidates. An ordinary schedule edit keeps each series valid in the same
@@ -845,8 +873,8 @@ A snapshot's cursor may also carry display-only comparisons with its base: the
 changed-record counts and the Ministry catalog differences described in
 [ParishSoft Ministry catalog changes](../admin-portal/spec.md#parishsoft-ministry-catalog-changes).
 
-Normalized versioned tables store canonical Family, Member, Ministry, roster,
-fund, pledge, and contribution payloads, and the
+Normalized versioned tables store canonical Family, Member, contact, address,
+Ministry, roster, fund, pledge, and contribution payloads, and the
 [giving attached to no current Family](#giving-attached-to-no-current-family),
 by content digest. Content-addressed
 deduplication is mandatory: a snapshot-to-version membership map reuses the
@@ -1224,12 +1252,14 @@ and exact-input request behavior is authoritative in
 
 `CampaignDailyFactSet` records one immutable, complete graph-calculation
 generation for a Campaign, population scope, promoted-source generation cutoff,
-submission-version cutoff, pledge-review watermark, and campaign-timezone
-version. It also stores the pledge Edits in force that the database recorded
+submission-version cutoff, pledge-review watermark, campaign-timezone
+version, and the last campaign-local date it covers (so midnight calls for a
+new generation). It also stores the pledge Edits in force that the database recorded
 when it was created
 ([pledge values in the participation facts](../reports/spec.md#pledge-values-in-the-participation-facts));
 a verification request names its generation by id, so it records no
-watermark of its own. Its state is
+watermark of its own (its `report_fact_verification` task audits the result as
+`facts_verified`). A fact set's state is
 `building`, `ready`, or `failed`; at most one generation for an exact input key
 may become ready. Child `CampaignDailyFact` rows hold one campaign-local date's
 first-response count, cumulative response count, cohort denominator, percentage
@@ -1253,9 +1283,15 @@ verify the expected fencing token.
 #### Derived fact retention
 
 Superseded, unpinned ready fact generations are disposable derived data, not
-indefinitely retained campaign answers. A dedicated fact-compaction job removes
-their `CampaignDailyFact` rows and unreferenced `CampaignDailyFactSet` records
-in bounded, idempotent batches. A ready generation becomes eligible when a
+indefinitely retained campaign answers. There is no separate compaction job:
+each ParishSoft refresh first removes their `CampaignDailyFact` rows and
+unreferenced `CampaignDailyFactSet` records, then superseded source snapshots,
+in bounded, idempotent batches. The order, time limits, restore hold and
+failure handling are in
+[housekeeping](../operations/spec.md#temporary-retention-and-housekeeping).
+The immutable `FactCompactionRecord` and
+`SourceCompactionBatch` rows say what was removed, audited as
+`facts_compacted` and `source_compacted`. A ready generation becomes eligible when a
 newer complete generation replaces it for the same campaign/population scope
 and all protections below have ended; no additional age-based retention is
 required. Preserve existing task/audit history and its generation-key metadata,
@@ -1282,7 +1318,7 @@ rebuild only when its required inputs remain available. It never substitutes
 another cutoff for a pinned request or exposes a partial generation. A mere
 expired reader heartbeat is not proof that its protection has ended.
 
-This job obeys campaign restore work gates and deletes no submissions,
+Fact compaction obeys campaign restore work gates and deletes no submissions,
 source snapshots, provenance, audit records, or protected inputs. Only the
 separate source-compaction policy may reclaim source inputs after their final
 protection ends. Historical inputs that are no longer protected may cease to
@@ -1339,7 +1375,8 @@ change it. A non-null access-token lookup digest is unique within its campaign
 and backed by a database unique index; close-time destruction sets both token
 ciphertext and digest null without weakening retained audit metadata.
 
-`FamilyAccessTokenGeneration` stores Production-token Campaign, initiating operation/Admin,
+`FamilyAccessTokenGeneration` groups a Campaign's Family links, the same ones
+in Testing and Production. It stores the Campaign, initiating operation/Admin,
 TaskRun, deployment Family-link credential epoch, optional restore-instance
 reference, preparation revision, pinned source snapshot and eligibility coverage
 digest/count, proposed-end/configuration version, encryption-key ID,
@@ -1387,6 +1424,8 @@ confirmation transaction. Failed or cancelled preparation is never selected;
 its ciphertext/digests are scrubbed asynchronously and cannot be resurrected
 by a stale task. Retry uses the same preparation revision/checkpoints only
 while its pinned inputs remain valid; replacement supersedes the old revision.
+Preparation is audited as `family_tokens_preparing`, `family_tokens_ready` and
+`family_tokens_cancelled`.
 
 `RehearsalEpoch` stores campaign, random immutable epoch ID, creation/invalidation
 times, and state; the Campaign has at most one current rehearsal pointer. It
@@ -1400,9 +1439,11 @@ mail records its epoch beside the link generation and credential epoch that
 Production mail also records.
 
 Testing Family sessions store their epoch and mode. Gate acquisition clears
-the current pointer and invalidates the epoch transactionally; cleanup deletes
+the current pointer and invalidates the epoch transactionally (audited as
+`rehearsal_invalidated`); cleanup deletes
 its sessions in bounded batches while retaining only non-sensitive
-invalidation evidence. A fresh epoch never reuses a prior ID.
+invalidation evidence. Cancelling the go-live request releases the gate
+(`rehearsal_gate_released`). A fresh epoch never reuses a prior ID.
 
 `FamilyCodeFingerprint` stores FamilyCampaign, campaign, MAC key ID/algorithm,
 and the canonical digest. Constraints allow at most one row per Family/key and
@@ -1472,7 +1513,8 @@ A one-time backfill, `pk-stewardship engagement-backfill`, fills
 `first_link_at` from the retained `family_login` audit events since Production
 activation (skipping Open form sign-ins, whose session is also the subject of
 a `family_assisted_login` event) and `first_form_at` from live form baselines through the same
-upsert, in bounded batches, writing one audit event with its counts; repeating
+upsert, in bounded batches, writing one audit event
+(`family_engagement_backfilled`) with its counts; repeating
 it writes nothing but that event. Progress before the record existed is not
 recoverable and is not invented.
 
@@ -1519,9 +1561,9 @@ only entries of the form `{kind: "user", id, email, name, role}`:
 
 Activation materializes each user as one row of the `AddressRule` projection
 (`stewardship_address_rule`), which gains `name` and `role` columns. Its
-`roles` jsonb column holds the **cumulative** set: `administrator` is
-`["administrator", "staff", "ministry_leader"]`, `staff` is
-`["staff", "ministry_leader"]` and `ministry_leader` is
+`roles` jsonb column holds the **cumulative** set, sorted by name:
+`administrator` is `["administrator", "ministry_leader", "staff"]`, `staff` is
+`["ministry_leader", "staff"]` and `ministry_leader` is
 `["ministry_leader"]`. A check constraint ties `roles` to `role`, so the two
 never disagree, and every SQL check that tests `roles` with `?` or `?|` keeps
 its meaning without restating the ladder. A `pledges` boolean column
@@ -1633,8 +1675,7 @@ other caller. A new installation starts that way, and those tables change
 rarely, so autovacuum may leave them unanalyzed for a long time.
 `stewardship_ministry_leader_scope_v1(user)`, also a definer, returns one
 portal user's Ministries, empty unless the user's role is Ministry leader or
-higher (until #952 lands, the interim code reads the current login rule's
-roles instead); database-grants lets the web, worker and download logins
+higher; database-grants lets the web, worker and download logins
 execute it. `stewardship_address_leader_scope_v1(address, actor)` (frozen
 migration 0167, [#1925](https://github.com/epiphany40223/parishkit/issues/1925))
 returns the same answer for an address, compared in lower case, so a
@@ -1648,10 +1689,8 @@ refusing anything else with SQLSTATE 42501 and a malformed address with
 login execute it. `stewardship_ministry_scope_v1` and Python's
 `current_principal()` read the per-user scope, so Python never restates the
 rule and can never grant more than SQL. The Admin session guard (#306) admits by the
-user's role alone (by login rule in the interim code). Every role comes only
-from users (until #952 lands, from login rules in the interim code), never
-from ParishSoft; Staff and Administrators see every
-Ministry. Scope is recomputed on every request,
+user's role alone. Every role comes only from users, never from ParishSoft;
+Staff and Administrators see every Ministry. Scope is recomputed on every request,
 so a full refresh that removes a role or an address takes effect on the next
 request. Nothing is cached
 between requests: the web opens a new database connection for each request,
@@ -2111,7 +2150,8 @@ additive forward migration; no existing row or value changes):
 request resolved as joined or leave confirmed, never its own Ministry, and
 cleared by Back to review), which every revision also records;
 `parish_added`, true for a request Staff added with no Family answer behind
-it, attached to the Family's latest live response; and
+it, attached to the Family's latest live response (in Testing, its latest in
+the current rehearsal); and
 `added_in_place_of`, the Ignored request of the same Member it was added
 in place of. Each revision also keeps its decision's note
 (`decision_note`). The SQL guards admit, besides today's edits: a revision
@@ -2131,7 +2171,13 @@ Member of that Family's response and a campaign Ministry. Which requests a
 Family's response makes and ends is the application's rule alone
 ([Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)).
 Authority for a request is checked against its current Ministry: the edited one
-once edited.
+once edited. Each Entered in ParishSoft tick, set or cleared, is an immutable
+`MinistryRosterEntry` audited as `ministry_roster_entered`. `RefreshCheckStart`
+is one row, written once by migration 0132: the instant from which full
+refreshes count toward Not seen in ParishSoft, and how many it takes
+([refresh checks](../review-pipeline/spec.md#refresh-checks)). An upgrade of a
+database that already held live responses audited it as
+`refresh_checks_started`; a fresh install writes no event.
 
 Manual census work uses proposed-change execution state rather than a separate
 workflow; each resolution's note, actor and time are an immutable resolution
@@ -2144,11 +2190,12 @@ mark By hand items resolved externally; only an Administrator publishes
 
 ### Content and email templates
 
-Named campaign content slots have immutable versions. Required slots include
+Named campaign content slots have immutable versions. The page slots are the
+Welcome page,
 Family sign-in help, pre-start, post-end, Family census introduction, Member
-census introduction, Ministry introduction, financial introduction,
-additional-information prompt, review/attestation introduction, Thank You page,
-access-denied contact help, and submission-confirmation text. Empty optional
+census introduction, Ministry introduction, financial introduction, closing,
+additional-information prompt, review/attestation introduction, Thank You page
+and access-denied contact help. Empty optional
 slots render nothing. The optional `closing` slot is a content-only Family page
 between Financial stewardship and Additional information; a campaign without
 closing content, or whose closing content has no visible text, has no closing
@@ -2374,12 +2421,18 @@ readiness evidence, activation result, and sanitized failure. Its states are
 `cleanup_queued`, `cleanup_running`, `cleanup_retry_wait`, `cleanup_complete`,
 `cleanup_failed`, `activated`, and `cancelled`. `cleanup_failed` means automatic
 retries were exhausted; it retains checkpoints and the go-live gate and exposes
-explicit retry/cancel recovery with CRITICAL escalation. Every state except the
+explicit retry/cancel recovery with CRITICAL escalation. An Administrator's
+cancellation is first recorded (`production_cancel_requested`). It takes effect
+at once unless a cleanup run is in progress: that run stops between batches,
+or its recovery ends it if its worker was lost. Every state except the
 last two owns the Campaign's go-live gate; a constraint permits at most one
 gate-owning request. Cleanup
 checkpoints and deletions commit together, while final campaign/mode activation
 and gate release commit together. No transition restores a deleted Testing row.
-`OutboxMessage` stores exact intended/routed recipients, redacted rendered
+
+`OutboxMessage` stores its purpose (such as `initial`, `receipt` for a Family's
+confirmation, or `security_event` for a security alert to Administrators),
+exact intended/routed recipients, redacted rendered
 content, template version, reason, campaign/Family links, mode, immutable routing
 class (`testing_override`, `production`, or `operational`), delivery attempts,
 credential namespace and rehearsal epoch when credential-bearing,
@@ -2718,16 +2771,15 @@ each check that the other has not happened.
 
 ## Effective-value merge
 
-The value displayed on a repeat Family visit is computed from the immutable
-Family-submitted value, never an Admin review edit, until the release
-with [#1705](https://github.com/epiphany40223/parishkit/issues/1705)'s last
-slice deploys. From then on a live form (and, since
-[#3151](https://github.com/epiphany40223/parishkit/issues/3151), a Testing
-form, from its own rehearsal's items) shows the
+On a repeat Family visit, every form issued now, live or Testing (from its own
+rehearsal's items), shows the
 [reviewed Family form](../review-pipeline/spec.md#reviewed-family-form)
-instead ([Families see reviewed changes](../review-pipeline/spec.md#families-see-reviewed-changes)),
-drawn by the rules after this list; a form drawn before that keeps these
-rules:
+([Families see reviewed changes](../review-pipeline/spec.md#families-see-reviewed-changes)),
+drawn by the rules after this list. The numbered rules compute a value from
+the immutable Family-submitted value, never an Admin review edit. The reviewed
+form uses them for the Family's own answers; a form issued before
+[#1705](https://github.com/epiphany40223/parishkit/issues/1705) turned it on
+uses them for every field:
 
 1. Start with the current ParishSoft value.
 2. If there is no prior effective response change, use current.
@@ -2744,8 +2796,8 @@ rules:
    say only that the Family's previously supplied value remains new; never show
    or attribute the Admin edit and never mention ParishSoft.
 
-A live form drawn as the reviewed form draws each census field from the
-item its baseline's [shown items](../review-pipeline/spec.md#shown-items)
+A form drawn as the reviewed form, live or Testing, draws each census field
+from the item its baseline's [shown items](../review-pipeline/spec.md#shown-items)
 name instead: the Family's own answer by the rules above (so its change
 and conflict markers are these), a reviewer's value marked changed when it
 differs from the current ParishSoft value, and an Ignored item's current
@@ -3288,7 +3340,6 @@ as a manual refresh attributed to the Administrator who confirmed the plan,
 carrying the run's correlation id and audited as following an update
 (`census_publication_refresh_requested`), which coalesces with a full
 refresh already waiting; it reconciles the
-
 promoted snapshot under a new lease claim. A failed request leaves the
 run's outcomes as they are and logs a WARNING, and the next scheduled
 refresh catches up. Publication ships switched off;
