@@ -42,6 +42,15 @@
   the check never stops the step from updating itself. Where there is no
   primary (stopping), focus goes to the state's heading.
 
+  After the lines that don't block, an information notice counts the
+  delivered Testing emails that carry a real Family's sign-in code
+  (``code_emails``, #3234): the codes keep working after go-live, so it
+  says to delete them. The site can't see that inbox, so the notice stays,
+  worded to be true once they are deleted. As a notice, pk-admin reads it
+  too; it has no role, since nothing in it is news (UI-R-022's info icon).
+  The address has .contact-email's wrapping, so a long one never widens
+  the page.
+
   Then the page says what going live does now, and that it ends Testing:
   until a scheduled campaign starts, Cancel go-live on Production activation
   brings Testing back (#3226). For a campaign that starts at once nothing
@@ -87,6 +96,7 @@
 {% with summary=admin_chrome.campaign_wizard.summary %}{% if summary %}<h3 id="go-live-summary-heading">{% translate "Campaign setup" %}</h3>
 <ul class="go-live-summary" aria-labelledby="go-live-summary-heading" data-go-live-summary>{% for line in summary %}<li>{% if line.url %}<a href="{{ line.url }}">{{ line.label }}</a>{% else %}{{ line.label }}{% endif %}: {% if line.key == 'mail_test' and mail_test_summary %}{{ mail_test_summary }}{% else %}{{ line.text }}{% endif %}</li>{% endfor %}</ul>{% endif %}{% endwith %}
 <ul class="go-live-warnings">{% if warnings.backup_at %}<li>{% translate "Last backup completed" %} <time data-local-instant datetime="{{ warnings.backup_at|instant }}">{{ warnings.backup_at|instant }}</time>. {% menu_link "system_health" _("System health") %}</li>{% else %}<li>{% translate "No backup has completed yet." %} {% menu_link "system_health" _("System health") %}</li>{% endif %}{% if warnings.debug %}<li>{% translate "Debug logging is on. Turn it off before going live." %} {% menu_link "system_health" _("System health") %}</li>{% endif %}</ul>
+{% if code_emails %}<div class="notice notice-info" data-go-live-code-emails><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% blocktranslate trimmed with count_text=code_emails|number address=admin_chrome.testing_recipient count counter=code_emails %}{{ count_text }} test email with a real Family's sign-in code was sent to <span class="contact-email">{{ address }}</span>. The code keeps working after you go live, so delete that email from that inbox if you haven't yet.{% plural %}{{ count_text }} test emails with real Families' sign-in codes were sent to <span class="contact-email">{{ address }}</span>. The codes keep working after you go live, so delete those emails from that inbox if you haven't yet.{% endblocktranslate %}</p></div></div>{% endif %}
 <p data-go-live-impact>{% if preview.target_state == 'scheduled' %}{% translate "The campaign is scheduled to start" %} <time data-local-instant datetime="{{ campaign.active_configuration.starts_at|instant }}">{{ campaign.active_configuration.starts_at|instant }}</time>{% translate "; nothing is sent until then." %}{% else %}{% blocktranslate trimmed with count_text=counts.messages|number count counter=counts.messages %}The campaign becomes active at once and about {{ count_text }} Family email is sent.{% plural %}The campaign becomes active at once and about {{ count_text }} Family emails are sent.{% endblocktranslate %}{% endif %}</p>
 {% if preview.target_state == 'scheduled' %}<p data-go-live-ends-testing>{% translate "Going live ends Testing. Until the campaign starts, Cancel go-live on Production activation brings Testing back." %}</p>{% else %}{% translate "Going live ends Testing for good: the campaign starts at once, so Testing cannot come back." as caution %}<div data-go-live-ends-testing>{% include "parishkit/irreversible-caution.html" with caution=caution %}</div>{% endif %}
 <details class="disclosure go-live-counts" data-keep-open><summary>{% translate "Mail and Testing data counts" %}</summary>

@@ -7808,7 +7808,19 @@ outcome.
      address and test email checks listed at the top of this section, each
      test email named by the email's name, not a number. Warnings that do
      not block follow: when the last backup completed and whether debug
-     logging is on. Below them, one line says what going live now would do
+     logging is on. When any Testing email of this campaign that carries a
+     real Family's sign-in code was delivered, an information notice follows
+     them: "3 test emails with real Families' sign-in codes were sent to
+     _address_. The codes keep working after you go live, so delete those
+     emails from that inbox if you haven't yet." It counts scheduled
+     invitations and reminders as well as emails tried as real Families,
+     each delivered email once, and names the Testing recipient, which
+     cannot change after setup. The count comes from the existing Sent mail
+     records, so it goes once Testing cleanup deletes them; it is no
+     readiness problem and Start go-live never asks about it, since the
+     site cannot see that inbox
+     ([#3234](https://github.com/epiphany40223/parishkit/issues/3234)).
+     Below them, one line says what going live now would do
      ("The campaign becomes active at once and about 1,031 Family emails are
      sent." or "The campaign is scheduled to start Sat, Nov 7, 9:00 AM;
      nothing is sent until then."), and the next says that going live ends

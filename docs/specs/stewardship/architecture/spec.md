@@ -850,9 +850,11 @@ and no page, command or task replaces a code or link on request.
   deleted at go-live. The hand-off records the mode it was made in and
   opens nothing in the other one.
 - **After go-live.** A code or link in a Testing email opens that Family's
-  live form, because it is the Family's real credential. The Start go-live
-  dialog says so ([Go live page](../admin-portal/spec.md#go-live-page));
-  nothing else marks Testing links.
+  live form, because it is the Family's real credential. Go live's Check
+  step counts the delivered Testing emails that carry one and says to delete
+  them, and the Start go-live dialog says what such a code or link opens
+  ([Go live page](../admin-portal/spec.md#go-live-page)); nothing else marks
+  Testing links.
 - **Real Families before go-live.** A real Family that has its code before
   go-live (for example, from Staff) can sign in, weeks before the start too,
   into a Testing session whose answers go-live deletes; it then answers

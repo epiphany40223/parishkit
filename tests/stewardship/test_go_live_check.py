@@ -281,7 +281,9 @@ def test_resave_groups_take_scheduled_from_the_readiness_check():
     assert groups and not go_live_check.resave_groups((), ())
 
 
-def drawn(state, verified=None, resave=(), unsendable=(), target="active"):
+def drawn(
+    state, verified=None, resave=(), unsendable=(), target="active", code_emails=0
+):
     """The Check step as the template draws it, with readiness counts of 0."""
     from collections import defaultdict
     from datetime import UTC, datetime
@@ -320,8 +322,58 @@ def drawn(state, verified=None, resave=(), unsendable=(), target="active"):
             "no_email": Percentage(0, 0),
             "origin_verified": verified,
             "warnings": {"backup_at": None, "debug": False},
+            "code_emails": code_emails,
+            "admin_chrome": {"testing_recipient": "test@example.org"}
+            | dict.fromkeys(
+                ("server_now", "idle_deadline", "absolute_deadline"),
+                datetime(2054, 9, 1, tzinfo=UTC),
+            ),
         },
     )
+
+
+def code_email_notice(body):
+    """The Check step's notice about test emails with real sign-in codes
+    (#3234), None without one, as pk-admin reads it too."""
+    from parishkit.automation.extract import extract
+    from parishkit.stewardship.admin_automation import MARKUP
+
+    if "data-go-live-code-emails" not in body:
+        return None
+    document = extract(body, markup=MARKUP, resolve_link=lambda url: {"href": url})
+    (notice,) = [row for row in document["notices"] if "sign-in code" in row["text"]]
+    assert notice["level"] == "info"
+    # A long address wraps instead of widening a phone's page.
+    assert '<span class="contact-email">test@example.org</span>' in body
+    return notice["text"]
+
+
+def test_no_notice_when_no_email_carried_a_real_code():
+    """Nothing to delete, so nothing is said (#3234)."""
+    body = drawn("passed", verified=True)
+    assert code_email_notice(body) is None and "sign-in code" not in body
+
+
+def test_one_email_with_a_real_code_is_said_in_the_singular():
+    """One email, its code and the inbox to delete it from (#3234)."""
+    assert code_email_notice(drawn("unchecked", code_emails=1)) == (
+        "1 test email with a real Family's sign-in code was sent to "
+        "test@example.org. The code keeps working after you go live, so delete "
+        "that email from that inbox if you haven't yet."
+    )
+
+
+def test_several_emails_with_real_codes_are_counted_and_block_nothing():
+    """The plural, and everything is still ready with Start go-live offered
+    (#3234)."""
+    body = drawn("passed", verified=True, code_emails=1200)
+    assert code_email_notice(body) == (
+        "1,200 test emails with real Families' sign-in codes were sent to "
+        "test@example.org. The codes keep working after you go live, so delete "
+        "those emails from that inbox if you haven't yet."
+    )
+    assert "Everything is ready." in body
+    assert 'data-review-open="go-live-start-review"' in body
 
 
 UNSCHEDULED = "Not scheduled: fix before you use them"
