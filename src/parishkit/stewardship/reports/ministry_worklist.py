@@ -82,6 +82,7 @@ from .information import parse_page
 from .ministries import NOT_IN_CAMPAIGN, outcome_label
 from .ministry_contacts import current_ministry, row_contacts, scoped
 from .ministry_followup import (
+    KEPT_UNDO,
     NOT_IN_SOURCE,
     PAGE_SIZE,
     SORTING,
@@ -604,12 +605,14 @@ def _labels(identities):
     return actor_names(identities)
 
 
-def _last_decisions(rows):
+def _last_decisions(rows, leader):
     """Each row's latest revision (who, when, its note), across its chain.
 
     One statement for the rows shown, through the same same-intent chain the
     request page's history reads, so a Family's resubmission keeps the
-    reviewer's last word.
+    reviewer's last word. A Ministry ``leader``'s leaves out Staff's undo of
+    an entry, as that history does (``KEPT_UNDO``): it is the decision that
+    the undo kept.
     """
     ids = [row["id"] for row in rows]
     if not ids:
@@ -620,8 +623,9 @@ def _last_decisions(rows):
             "v.decision_note FROM unnest(%s::uuid[]) t(id) "
             "CROSS JOIN LATERAL stewardship_ministry_workflow_chain_v1(t.id) c "
             "JOIN stewardship_ministry_revision v ON v.request_id=c.request_id "
+            f"WHERE NOT (%s AND {KEPT_UNDO}) "
             "ORDER BY t.id,c.depth,v.expected_version DESC",
-            [ids],
+            [ids, leader],
         )
         found = cursor.fetchall()
     labels = _labels(identity for _key, identity, _at, _note in found)
@@ -968,7 +972,7 @@ def decorate(
     if families is None:
         hub = allows(principal, Capability.CAMPAIGN_REPORT)
         families = _family_ids(rows) if hub else {}
-    decisions = _last_decisions(rows) if decisions is None else decisions
+    decisions = _last_decisions(rows, leader) if decisions is None else decisions
     asked = _asked_again(rows) if asked is None else asked
     contacts = contacts or {}
     replacements = {}

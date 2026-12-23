@@ -19,8 +19,13 @@ from .test_table_sorting import MARK, MARKED
 from .timeline_components import (
     HUB_ACCEPTED,
     HUB_ACTIONS,
+    HUB_CONFLICT,
     HUB_PLEDGE,
     HUB_PLEDGE_FRESH,
+    HUB_SHORT,
+    HUB_SHORT_ACCEPTED,
+    LONG_NOTE,
+    SHORT_ID,
 )
 from .waits import focused, has_attribute, has_text, hidden, visible
 
@@ -46,9 +51,9 @@ def home(page):
     )
 
 
-def answer_decisions(page, origin):
+def answer_decisions(page, origin, accepted=HUB_ACCEPTED):
     """Answer a POST to Census changes as its page does (a notice), and the
-    tab's own address, which the dialog redraws from, with the accepted
+    tab's own address, which the dialog redraws from, with the ``accepted``
     tab. Returns the POST bodies sent."""
     sent = []
 
@@ -65,7 +70,7 @@ def answer_decisions(page, origin):
 
     def tab(route):
         """The tab's address after the decision: the accepted tab."""
-        route.fulfill(response=route.fetch(url=origin + HUB_ACCEPTED, method="GET"))
+        route.fulfill(response=route.fetch(url=origin + accepted, method="GET"))
 
     page.route("**" + CENSUS, census)
     page.route(lambda url: url.endswith("?tab=family"), tab)
@@ -119,6 +124,56 @@ def test_accept_from_the_family_tab_redraws_it_in_place(page, component_origin):
     # Nothing was typed, so no "not kept" line: the dialog's note going back
     # to empty as it opened is no edit, though the redraw drew its form anew.
     assert page.locator("[data-edits-lost]").count() == 0
+    assert_clean(page, errors)
+
+
+def test_a_conflicts_facts_come_and_go_without_moving_its_buttons(
+    page, component_origin
+):
+    """A Conflict says why and what ParishSoft holds now under its stage, as
+    Census changes does (#3751). Once it is accepted the tab says neither,
+    and the row's buttons are where they were (UI-R-011)."""
+    errors = watch(page)
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.goto(component_origin + HUB_CONFLICT)
+    answer_decisions(page, component_origin)
+    row = home(page)
+    facts = row.locator(".stage-facts")
+    visible(facts.get_by_text("ParishSoft no longer holds the update."))
+    visible(facts.get_by_text("ParishSoft now", exact=True))
+    # The block's words wrap inside the Stage cell, a long address too.
+    visible(facts.get_by_text(LONG_NOTE))
+    assert facts.evaluate("node => node.scrollWidth <= node.clientWidth")
+    accept = row.locator("[data-row-action='accept']")
+    before = accept.bounding_box()["y"]
+    accept.click()
+    dialog = page.locator("#hub-family-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    row = home(page)
+    has_text(row.locator(".stage-chip .status-word"), "To enter by hand")
+    assert row.get_by_text("ParishSoft now", exact=True).count() == 0
+    accept = row.locator("[data-row-action='accept']")
+    assert accept.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert_clean(page, errors)
+
+
+def test_a_decision_that_adds_one_line_keeps_its_rows_height(page, component_origin):
+    """Accept adds "Accepted." under the stage. The row, whose values are one
+    line each, kept room for it, so it grows no taller and no row below it
+    moves (UI-R-011, #3751)."""
+    errors = watch(page)
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.goto(component_origin + HUB_SHORT)
+    answer_decisions(page, component_origin, HUB_SHORT_ACCEPTED)
+    row = page.locator(f"#hub-family-census-row-{SHORT_ID}")
+    before = row.bounding_box()["height"]
+    row.locator("[data-row-action='accept']").click()
+    dialog = page.locator("#hub-family-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    visible(row.locator(".stage-facts").get_by_text("Accepted.", exact=True))
+    assert row.bounding_box()["height"] == pytest.approx(before, abs=1)
     assert_clean(page, errors)
 
 

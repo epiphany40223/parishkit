@@ -528,11 +528,28 @@ def followup_page(
     return result
 
 
-def followup_history(request_id, page):
+# Whether revision ``v`` is Back to review of a step after the decision
+# (Entered by hand, or a refresh's Confirmed) that kept the decision: it is
+# resolved with the outcome of the revision before it, as migration 0148's
+# guard has it. A Ministry leader never sees the update phase (#1160), so
+# neither this step nor its note (#3751): their request reads Accepted, and
+# its last decision is the one that the step kept. One that sent the request
+# back to In progress is theirs to see, since it is open again.
+KEPT_UNDO = (
+    "((v.state='resolved' AND (v.state,v.outcome)=(SELECT b.state,b.outcome "
+    "FROM stewardship_ministry_revision b WHERE b.request_id=v.request_id "
+    "AND b.expected_version<v.expected_version "
+    "ORDER BY b.expected_version DESC LIMIT 1)) IS TRUE)"
+)
+
+
+def followup_history(request_id, page, *, leader=False):
     """Bounded Staff history across same-intent Family resubmissions, newest first.
 
-    A raw queryset cannot be sliced without loading every row, so the window and
-    its one has-next sentinel row are bound in SQL. Each revision's ``bulk``
+    A Ministry ``leader``'s leaves out ``KEPT_UNDO``, in SQL, so that each
+    page is full and none is empty. A raw queryset cannot be sliced without
+    loading every row, so the window and its one has-next sentinel row are
+    bound in SQL. Each revision's ``bulk``
     says whether a bulk outcome on the queue recorded it (#1131): that action
     records one ministry_followup_bulk_applied event sharing its revisions'
     correlation id, read here for the shown revisions in one query.
@@ -540,10 +557,11 @@ def followup_history(request_id, page):
     window = PageWindow(page=page)
     rows = list(
         MinistryWorkflowRevision.objects.raw(
-            "SELECT r.* FROM stewardship_ministry_workflow_chain_v1(%s) c "
-            "JOIN stewardship_ministry_revision r ON r.request_id=c.request_id "
-            "ORDER BY c.depth,r.expected_version DESC LIMIT %s OFFSET %s",
-            [request_id, window.size + 1, (page - 1) * window.size],
+            "SELECT v.* FROM stewardship_ministry_workflow_chain_v1(%s) c "
+            "JOIN stewardship_ministry_revision v ON v.request_id=c.request_id "
+            f"WHERE NOT (%s AND {KEPT_UNDO}) "
+            "ORDER BY c.depth,v.expected_version DESC LIMIT %s OFFSET %s",
+            [request_id, leader, window.size + 1, (page - 1) * window.size],
         )
     )
     shown = rows[: window.size]

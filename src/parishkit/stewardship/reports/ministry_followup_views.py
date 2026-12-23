@@ -743,7 +743,9 @@ def _page_response(
                 .active_configuration.values["timezone"]
             )
             error = _refusal_error(refusal, request.POST) if refusal is not None else {}
-            history, more_history = followup_history(request_id, history_page)
+            history, more_history = followup_history(
+                request_id, history_page, leader=is_leader(principal)
+            )
             # Past edits keep showing an assignment they recorded before
             # follow-up assignment was removed (#552); new edits record none.
             labels = _labels(

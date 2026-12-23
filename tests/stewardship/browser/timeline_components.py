@@ -66,6 +66,7 @@ from ..hub_samples import (
     REQUESTS,
     ROWS,
     census_worklist,
+    change,
     family_tab,
     hub_rows,
     other,
@@ -303,6 +304,19 @@ JOINED = shape(ANSWERS, NAMES, ROWS, [("3", "Ann", "Adams"), ("9", "Ida", "Cole"
 # tab redraws from after Accept; a test serves it at the tab's address).
 HUB_ACTIONS = "/hub-actions"
 HUB_ACCEPTED = "/hub-actions-accepted"
+# The same change put in Conflict by a refresh, with ParishSoft's value now and
+# Census changes' line under its stage (#3751).
+HUB_CONFLICT = "/hub-actions-conflict"
+# Its line names an entered address wider than the Stage column.
+LONG_NOTE = (
+    "Withdrawn by the Family after it was entered: "
+    "maximilian.featherstonehaugh.longname@parish-office.example.org."
+)
+# The Family tab with a second change, whose values are one short line each
+# (the parish emails opt-out), acting: To review, then once accepted.
+HUB_SHORT = "/hub-actions-short"
+HUB_SHORT_ACCEPTED = "/hub-actions-short-accepted"
+SHORT_ID = "11111111-0000-4000-8000-000000000009"
 # The Financial tab with its pledge's row actions, the pledge edited (its
 # Reviewer's value in the pledge table's column, R46 Part J).
 HUB_PLEDGE = "/hub-pledge"
@@ -352,6 +366,16 @@ NEW_MEMBER_CHANGE = {
 def acting(**values):
     """The hub's census with the Family tab's home address change acting."""
     return family_tab(census_worklist(HOME_CHANGE | values))
+
+
+def short_change(**values):
+    """The hub's census with its Family tab's opt-out change acting too."""
+    fields = change("family", "1234", "email_opt_out", True, False, id=SHORT_ID)
+    family = ANSWERS["family"] | {"email_opt_out": True}
+    census = shape(ANSWERS | {"family": family}, NAMES, [*hub_rows(), fields])
+    source = {"current_available": True, "current_value": False, "member_name": None}
+    worklist = census_worklist(HOME_CHANGE, fields | source | values)
+    return replace(census, family=census_subject(census.family, worklist))
 
 
 def new_member_tab():
@@ -448,6 +472,15 @@ def components(context, admin):
         for path, census in (
             (HUB_ACTIONS, acting()),
             (HUB_ACCEPTED, acting(decision="approved")),
+            (
+                HUB_CONFLICT,
+                acting(
+                    execution="conflict",
+                    shaped={"refresh_conflict": True, "entry_note": LONG_NOTE},
+                ),
+            ),
+            (HUB_SHORT, short_change()),
+            (HUB_SHORT_ACCEPTED, short_change(decision="approved")),
         )
     }
     pages[HUB_JOINED] = (

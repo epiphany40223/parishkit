@@ -38,7 +38,8 @@ FIXES = "Data to fix in ParishSoft"
 # as an Administrator, a leader of its Ministry and Staff see it; refused
 # for its fields; with follow-up edits unavailable (a warning); a Testing
 # rehearsal's request as its leader sees it (a warning); a Member
-# ParishSoft no longer lists as current (information); one set aside with
+# ParishSoft no longer lists as current (information), and one of them
+# accepted, whose Entered by hand mark may be changed; one set aside with
 # its ignored New Member (information); a request since replaced, for a
 # Ministry since removed from the campaign (two); a Member no longer in
 # ParishSoft, for a Ministry since removed (two, next to each other in the
@@ -54,6 +55,7 @@ PAGES = {
     "/followup-item-gated": (REQUEST, 1),
     followup.TESTING_ITEM: (REQUEST, 1),
     followup.GONE_ITEM: (REQUEST, 1),
+    followup.GONE_ENTRY_ITEM: (REQUEST, 1),
     followup.SET_ASIDE_ITEM: (REQUEST, 1),
     followup.REPLACED_ITEM: (REQUEST, 2),
     followup.GONE_REMOVED_ITEM: (REQUEST, 2),
@@ -77,6 +79,7 @@ SAYS = {
     "/followup-item-gated": "follow-up edits are unavailable",
     followup.TESTING_ITEM: "Contact details the Member hasn't published",
     followup.GONE_ITEM: "There is nothing to record for this request",
+    followup.GONE_ENTRY_ITEM: "Only its Entered by hand mark can be changed here",
     followup.SET_ASIDE_ITEM: "this request is set aside with them",
     followup.REPLACED_ITEM: "It is shown for history only.",
     followup.GONE_REMOVED_ITEM: "An Administrator removed this Ministry",

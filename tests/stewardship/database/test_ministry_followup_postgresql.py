@@ -1490,8 +1490,8 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
 ):
     """A Member ParishSoft drops, moves, deactivates or marks deceased takes
     their requests out of a leader's queue, request pages, counts and My
-    Ministries; Staff list them only with Status set to Members no longer
-    in ParishSoft, marked; no edit, single or bulk, records anything; and
+    Ministries; Staff list them only with Members set to No longer in
+    ParishSoft, marked; no edit, single or bulk, records anything; and
     when the Member is current again every request is back unchanged
     (#1217)."""
     from parishkit.stewardship.accounts import admin_context

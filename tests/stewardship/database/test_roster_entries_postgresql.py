@@ -439,6 +439,76 @@ def test_a_leader_never_sees_the_tick_nor_the_list(response_service, google):
     assert b'<span class="status-word">Entered by hand</span>' in shown
 
 
+def test_a_leader_never_reads_staffs_undo_of_an_entry(response_service, google):
+    """Staff mark a request and undo the mark, with a note (#3751). A leader's
+    Last decision stays the decision it kept, and their history leaves the
+    undo out, with no empty place; Staff keep both. An undo that reopens the
+    request is still the leader's to read, and so is the leader's own second
+    Accept, with the outcome of the first; no later undo of a mark, nor one
+    of Confirmed, takes its place."""
+    from parishkit.stewardship.reports.ministry_followup import followup_history
+    from parishkit.stewardship.reports.ministry_worklist import _last_decisions
+
+    from .test_ministry_reports_postgresql import actor
+    from .test_ministry_review_postgresql import decide
+    from .test_refresh_checks_postgresql import checks, refresh
+
+    harness, admin, join, _ = resolved(response_service)
+    tick(harness, admin, join, True)
+    tick(harness, admin, join, False)
+    rows = [{"id": str(join.pk)}]
+
+    def read():
+        """Each reader's (history states and notes, last decision's note)."""
+        found = {}
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            for reader in (True, False):
+                history, more = followup_history(join.pk, 1, leader=reader)
+                assert not more
+                found[reader] = (
+                    [(row.state, row.decision_note) for row in history],
+                    _last_decisions(rows, reader)[str(join.pk)][2],
+                )
+        return found[True], found[False]
+
+    theirs, staffs = read()
+    assert theirs == ([("resolved", "")], "")
+    assert staffs == ([("resolved", "Typo"), ("resolved", "")], "Typo")
+    # The pages say the same.
+    browser, _, _, _ = leader(harness, google)
+    _, body = get(browser, f"/admin/reports/ministries/follow-up/{join.pk}/")
+    assert b"Asked to join" in body and b"Typo" not in body
+    _, body = search(browser, "/admin/reports/ministries/", {"stage": "all"})
+    assert f"{join.pk}/".encode() in body and b"Typo" not in body
+    # Sent back to review: the request is open again, for the leader too.
+    join.refresh_from_db()
+    decide(harness, actor(harness, {"staff"}, ()), "back_to_review", join)
+    theirs, staffs = read()
+    assert [state for state, _ in theirs[0]] == ["in_progress", "resolved"]
+    assert len(staffs[0]) == 3
+    # The leader accepts it again: the same outcome as before, but a decision.
+    pantry = actor(harness, {"ministry_leader"}, (9,))
+    decide(harness, pantry, "accept", join, note="Called them")
+    kept = (
+        [("resolved", "Called them"), ("in_progress", ""), ("resolved", "")],
+        "Called them",
+    )
+    assert read()[0] == kept
+    # Marked and undone twice, then undone once Confirmed: Staff's alone.
+    for _ in range(2):
+        tick(harness, admin, join, True)
+        tick(harness, admin, join, False)
+    theirs, staffs = read()
+    assert theirs == kept and len(staffs[0]) == 6
+    tick(harness, admin, join, True)
+    refresh(harness, joins=(9,))
+    assert checks(request=join) == ["confirmed"]
+    tick(harness, admin, join, False, note="Wrong person")
+    theirs, staffs = read()
+    assert theirs == kept
+    assert len(staffs[0]) == 7 and staffs[1] == "Wrong person"
+
+
 class Rollback(Exception):
     """Ends a check that must leave the database as it found it."""
 
@@ -754,6 +824,11 @@ def test_staff_bulk_mark_a_gone_members_change_as_a_single_tick_does(
     box = f"{join.pk}:{join.version}:to_enter_by_hand"
     assert f'value="{box}" form="requests-bulk"'.encode() in body
     form = bulk_form(f"{join.pk}:{join.version}", f"{leave.pk}:{leave.version}")
+    # Its own page offers the mark, and says so rather than that there is
+    # nothing to record (#3751).
+    _, page = get(browser, f"/admin/reports/ministries/follow-up/{join.pk}/")
+    assert b"Only its Entered by hand mark can be changed here" in page
+    assert b"There is nothing to record" not in page
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert search(browser, ROUTE, form)[0].status_code == 200
     marked = MinistryRosterEntry.objects.filter(entered=True)

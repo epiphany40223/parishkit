@@ -24,6 +24,7 @@ from parishkit.stewardship.reports.hub_streams import (
     ministry_rows,
     other_tab,
 )
+from parishkit.stewardship.reports.ministry_worklist import MEMBERS
 from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.timeline_views import page_context
 from parishkit.stewardship.web.dates import using
@@ -93,8 +94,11 @@ def test_a_member_no_longer_current_keeps_its_stage_with_a_note():
         NAMES_BY_DUID,
     )
     assert row.stage_label == "To enter by hand"
-    assert "Members no longer in ParishSoft" in row.note
-    assert row.note.startswith("Not in ParishSoft: ")
+    # By the filter's and the choice's own names (#3751).
+    assert row.note == (
+        "Not in ParishSoft: to find this request on Ministry requests, set "
+        f"Members to {MEMBERS['gone']} and Stage to Every stage"
+    )
     # A current Member, or one the Family added, has no such note.
     for status in ("current", None):
         (row,) = ministry_rows([request(9) | {"member_status": status}], NAMES_BY_DUID)
@@ -257,7 +261,7 @@ def test_the_financial_panel_draws_the_pledge():
     )
     assert page.count("data-tab-loaded") == 1
     drawn = panel(page, "financial")
-    assert '<td rowspan="3"><span class="stage-chip">' in drawn
+    assert '<td class="hub-stage" rowspan="3"><span class="stage-chip">' in drawn
     assert 'id="hub-financial-caption"' in drawn
     assert '<span class="cell-blank">(not read)</span>' in drawn
     assert "ParishSoft contributions for 2026: $900.00." in drawn

@@ -11960,6 +11960,11 @@ Notes on the sections:
   worklist is the largest and least urgent: it is entered at any time and
   published after the campaign closes
   ([#528](https://github.com/epiphany40223/parishkit/issues/528)).
+- **Census changes** says to decide each change first, then to enter the
+  accepted ones that are at To enter by hand and mark them. It does not say
+  that ParishSoft can be updated from there, which only the
+  [automatic update](../review-pipeline/spec.md#updated-in-parishsoft-stage)
+  can do ([#3751](https://github.com/epiphany40223/parishkit/issues/3751)).
 - **Families no mail can reach** uses the directory's "neither" definition, not "no
   deliverable email": a Family with a usable mailing address still gets a
   postal invitation, and many Families have no email by choice, so their
@@ -12512,7 +12517,10 @@ form is never one. One SQL function decides this
   Entered by hand on an accepted join or leave still to enter. A
   request page opened from it gives the specific reason (no longer in
   ParishSoft, now in another Family, inactive or deceased) and has no
-  follow-up form.
+  follow-up form. It says that there is nothing to record or, on an accepted
+  join or leave, whose Entered by hand toggle it still has, that only that
+  mark can be changed
+  ([#3751](https://github.com/epiphany40223/parishkit/issues/3751)).
 - Staff's To enter by hand and Entered by hand Stages still list such a
   Member's accepted joins and leaves under the default Members choice too,
   marked with the badge and with the same words in the file's ParishSoft
@@ -12624,7 +12632,12 @@ never see the tick
 ([#1160](https://github.com/epiphany40223/parishkit/issues/1160)): no mark,
 who, when or form on their request pages, the stage Accepted in their
 worklist, and the server refuses their set or clear (the view, the service
-and the SQL guard each check). Their page help and the Status field's help
+and the SQL guard each check). Staff's Back to review of a tick or of
+Confirmed, which keeps the decision, and its note are left out of a leader's
+Last decision, which stays the decision it kept, and of the request's
+history, whose pages stay full
+([#3751](https://github.com/epiphany40223/parishkit/issues/3751)); one that
+opens the request again is shown. Their page help and the Status field's help
 say Staff enter roster changes in ParishSoft, where Staff and Admin read
 "enter the change in ParishSoft by hand". Ministry leaders never see the roster rows
 either. A Family's response never ends a ticked request
@@ -13071,8 +13084,23 @@ held none, "(blank)" for an empty one), **Family's answer**, **Reviewer's
 value** (drawn only when a change on the tab has one) and **Stage**, the
 stage's chip with its word ([pipeline vocabulary](../review-pipeline/spec.md#pipeline-vocabulary));
 an Entered incorrectly chip takes the Error look
-([status indicators](../ui-conventions/spec.md#status-indicators)), and a
-failed update attempt adds "Last update failed". A change whose stored
+([status indicators](../ui-conventions/spec.md#status-indicators)). Under
+the chip a change says what
+[Census changes](../reports/spec.md#pending-census-changes) says of it, so
+that it can be decided here with the same facts
+([#3751](https://github.com/epiphany40223/parishkit/issues/3751)): the Not
+seen in ParishSoft flag; the line under its stage (its decision, an earlier
+one not in force, that its last update failed, why a refresh put it in
+Conflict, that ParishSoft already holds the value); and **ParishSoft now**,
+at the stages Census changes shows it and when the value is known. They
+come from the row that gives its actions, through the shared includes
+(`review-stage.html`, `review-now.html`), and are never computed again. The
+line and the value take no width of the column and, on a New Member's
+addition line, follow its actions, so the row's own buttons don't move on a
+click ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A row with
+actions keeps room for one line, so a decision that adds one line doesn't move the
+rows below it; one that adds or drops more, as deciding a Conflict does, still
+can, as on Census changes. A change whose stored
 state has no stage (one the SQL guards never store) shows no chip and is
 logged, so one bad row never takes down the page. Unchanged fields follow in
 a closed **Show unchanged** disclosure with **Field** and **Value**. A blank
@@ -13080,9 +13108,7 @@ mailing address is left out, since no form asks for one
 ([#3274](https://github.com/epiphany40223/parishkit/issues/3274)); one given
 before shows. A New
 Member's tab shows the addition's stage once, above a table of **Field** and
-**Family's answer**. The Not seen in ParishSoft flag is shown once the
-census stream records it
-([#1683](https://github.com/epiphany40223/parishkit/issues/1683)). Each
+**Family's answer**. Each
 change offers the row actions it has on
 [Census changes](../reports/spec.md#pending-census-changes)
 ([hub row actions](#hub-row-actions)), in a last **Actions** column.
@@ -13126,9 +13152,9 @@ did not show the Member) is read, and has the Ministry part only with a request
 to show. A No census answers yet tab (a response from before census joined)
 still shows its Ministry joins and leaves after the mark. Ministry
 requests leaves out, by default, a request whose Member ParishSoft no longer
-lists as current in the Family (#1217) and lists it only with Status set to Members no longer in
-ParishSoft; the hub still shows such a request on the Member's tab, with its
-stage, and its note says so (the Member's standing is read as Ministry
+lists as current in the Family (#1217), and lists it with Members set to No
+longer in ParishSoft, at the chosen Stage; the hub still shows such a request on the Member's
+tab, with its stage, and its note says how to find it there (the Member's standing is read as Ministry
 requests reads it, `stewardship_ministry_request_member_status_v1`).
 
 **Columns.** One table, **Ministry joins and leaves**: **Ministry** (its name
@@ -13138,7 +13164,8 @@ join: the roster the Family answered from), **Family's answer** (**Join** or
 **Leave**) and **Stage**, the stage's chip and word as on the other tabs,
 followed for a decided request by its outcome in the words Ministry requests
 uses (for example "Stayed in the Ministry"), or by the note above for a
-Member no longer current in ParishSoft. The table lists only the
+Member no longer current in ParishSoft. The Not seen in ParishSoft flag and
+**ParishSoft now** show under the stage where Ministry requests shows them. The table lists only the
 changes the Family asked for: the Ministries a Member stays in are not
 requests, so there is no Show unchanged list (each Ministry's roster is on
 the Ministry pages). A Member with no request says "No Ministry joins or
@@ -13177,7 +13204,9 @@ once. The pledge's fields are drawn as the census tabs' Changed table, with
 the same columns: **Field**, **Baseline**, **Family's answer**, a
 **Reviewer's value** column while a reviewer's Edit is in force, **Stage**
 and, when the pledge offers its row actions, **Actions**; the Stage and
-Actions cells are drawn once, spanning the pledge's rows:
+Actions cells are drawn once, spanning the pledge's rows. The Not seen in
+ParishSoft flag and **ParishSoft now** show under the stage where Pledges shows
+them:
 
 - **Annual pledge**: the Baseline is the Family's pledges recorded in
   ParishSoft for the campaign's comparison period (the report's ParishSoft

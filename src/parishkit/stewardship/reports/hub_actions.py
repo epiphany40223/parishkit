@@ -102,18 +102,20 @@ def items_of(*worklists):
     return found
 
 
-def attach(row, items):
+def attach(row, items, *, line="entry_note"):
     """``row`` with its item's decorated worklist row, if the worklist has it.
 
     The stage is then the worklist row's, so a hub row's chip always names
-    the stage its icons act on (a refresh check's Conflict, for one). So is
-    the line about an entered value the Family withdrew (#3281). A Member
-    without a tab gets the name the worklist shows (#3497).
+    the stage its icons act on (a refresh check's Conflict, for one). So are
+    the Not seen in ParishSoft flag and ParishSoft's value now, which the
+    templates draw from the item (#3751), and the words under the stage,
+    unless the hub row has its own: the item's ``line``. A Member without a
+    tab gets the name the worklist shows (#3497).
     """
     item = items.get(row.item_id) if row and row.item_id else None
     if item is None:
         return row
-    note = row.note or item.get("entry_note", "")
+    note = row.note or item.get(line, "")
     label = participate_label(item["member_name"]) if row.unnamed else row.label
     return replace(row, label=label, item=item, placement=item["placement"], note=note)
 
@@ -129,14 +131,21 @@ def shown(worklist, rows):
 
 
 def census_subject(subject, worklist):
-    """``subject`` (a ``hub_census.Subject``) with its changes' row actions."""
+    """``subject`` (a ``hub_census.Subject``) with its changes' row actions.
+
+    Each says under its stage exactly what Census changes says under it
+    (``decision_label``): the decision behind it, why a refresh put it in
+    Conflict, that ParishSoft already holds the value, or what became of an
+    entered one (#3281, #3751).
+    """
     if subject is None or worklist is None:
         return subject
     items = items_of(worklist)
+    line = "decision_label"
     return replace(
         subject,
-        rows=tuple(attach(row, items) for row in subject.rows),
-        addition=attach(subject.addition, items),
+        rows=tuple(attach(row, items, line=line) for row in subject.rows),
+        addition=attach(subject.addition, items, line=line),
         actions=shown(worklist, (*subject.rows, subject.addition)),
     )
 

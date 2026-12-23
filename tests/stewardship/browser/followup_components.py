@@ -132,6 +132,8 @@ ADDED_ACCEPTED, ADDED_TO_REVIEW, ADDED_IGNORED = (
 )
 # Staff's view of requests for Members no longer in ParishSoft (#1217).
 GONE_QUEUE, GONE_ITEM = "/followup-gone", "/followup-gone-item"
+# An accepted one, whose Entered by hand mark Staff may still change (#3751).
+GONE_ENTRY_ITEM = "/followup-gone-entry-item"
 EDITED_ITEM = "/followup-edited-item"
 # Ministry requests (#1133): the page at its real address, the answer to its
 # "51 join requests" count, and a leader of one Ministry.
@@ -948,6 +950,19 @@ def components(context, admin):
             | dict(id=str(TICK_REQUEST), roster_eligible=True, roster_sequence=0),
             can_tick=True,
             roster_key=UUID(int=102),
+            history=[],
+        ),
+        GONE_ENTRY_ITEM: values
+        | dict(
+            item=closed
+            | dict(
+                roster_eligible=True,
+                roster_sequence=0,
+                member_status="deceased",
+                source_mark=MEMBER_STATUS_MARKS["deceased"],
+            ),
+            can_tick=True,
+            roster_key=UUID(int=105),
             history=[],
         ),
         TICKED: values

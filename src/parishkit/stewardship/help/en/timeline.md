@@ -71,6 +71,9 @@ then children, oldest first. Each changed field shows the
 [Baseline](help:glossary#baseline), the Family's answer, any Reviewer's value
 and its stage. Unchanged fields are under Show unchanged.
 
+Under a change's stage is what [Census changes](page:census_changes) says of
+it, such as why it is in Conflict and what ParishSoft holds now.
+
 A mark at the top of a Member's tab says what is unusual about the Member,
 such as New Member, No longer in this household, Deceased, Not in
 ParishSoft or No submission yet. Joined in ParishSoft after the Family opened
