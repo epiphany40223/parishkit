@@ -157,7 +157,7 @@ def _send(runtime, campaign, now):
     counts = read_send(campaign.pk, mode, cycle, now)
     if counts is None or counts.stopped_at is not None:
         raise StaleRecordError(NOTHING_TO_STOP)
-    if not counts.in_progress:
+    if not counts.unsettled:
         raise StaleRecordError(NOTHING_TO_STOP)
     if stop_waits(campaign.pk, mode):
         raise StaleRecordError(STILL_PREPARING)
@@ -321,7 +321,7 @@ def confirm(caller, service, *, token):
         counts = count_send(
             campaign.pk, definition.pk, revision, value["kind"], mode, cycle, now
         )
-        if not counts.in_progress:
+        if not counts.unsettled:
             raise StaleRecordError(SEND_CHANGED)
         impact = _impact(definition.pk, revision, mode, cycle, counts.unplanned)
         stop = FamilySendStop.objects.create(

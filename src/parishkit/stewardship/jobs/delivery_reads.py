@@ -35,6 +35,7 @@ from .delivery_metadata import (
     messages,
     with_name_keys,
 )
+from .stuck_mail import STUCK, WAITING_STATES, is_stuck, stuck
 
 # Every Refused addresses column but Email sorts on the server; the default
 # keeps the old Family DUID, then address, order. Family (name) sorts as
@@ -812,7 +813,7 @@ def offered_actions(
         elif can_retry:
             if state == "permanent_failure":
                 actions.append("retry_failed")
-            elif state in {"pending", "retry_wait"}:
+            elif is_stuck(state, task_state):
                 actions.append("retry_unsent")
     return actions
 
@@ -821,8 +822,8 @@ def offered_actions(
 # action) pairs in the page's order: each answer is exactly one existing
 # resolution action. Not sure it arrived asks "What did you find?" ("It
 # was sent", "It was not sent" then "Send it again?" Yes or No, "I can't
-# tell yet"); Failed asks "Send it again?"; a still-sending email whose
-# background task failed offers only "Try again now".
+# tell yet"); Failed asks "Send it again?"; an email that failed before it
+# was sent (stuck_mail, #3734) offers only "Try again now".
 QUESTIONS = {
     "delivery_unknown": (
         ("sent", "accept"),
@@ -920,8 +921,11 @@ def email_outcome(state, refused):
 
     ``refused`` says the email's delivery recorded unresolved refused
     addresses: a delivered email with one still needs the Administrator,
-    who checks and clears it.
+    who checks and clears it. ``state`` is the state the email reads as, so
+    ``STUCK`` for one nothing will send without a person (``stuck_mail``).
     """
+    if state == STUCK:
+        return STUCK
     if state == "delivered":
         return "needs_resolution" if refused else "delivered"
     if state == "cancelled":
@@ -952,7 +956,7 @@ def question_choices(
     an answer of one is unavailable only as ``notice_held`` (its ``blocked``)
     or ``notice_task_running``, never for a campaign's reason.
     """
-    if state in {"pending", "retry_wait"} and task_state != "failed":
+    if state in WAITING_STATES and not is_stuck(state, task_state):
         return []
     if state == "cancelled" and not countable:
         return []
@@ -1128,6 +1132,34 @@ def waiting_emails(actor_id):
     )
 
 
+def awaited_email(message):
+    """The Family's other email that ``message`` waits for, or None (#3734).
+
+    A Family's invitation, reminder or confirmation is held while another
+    email to the same Family, in its campaign and mode, may or may not have
+    arrived (``receipt_dispatch`` and ``family_mail_dispatch``); only an
+    Administrator settles that one, so the waiting email's page links it.
+    The oldest one's ``id`` and ``purpose``: one query by the Family's index,
+    and none for any other email.
+    """
+    from .outbox_models import OutboxMessage
+
+    if message["purpose"] not in {"initial", "reminder", "receipt"}:
+        return None
+    return (
+        OutboxMessage.objects.filter(
+            family_id=message["family_id"],
+            campaign_id=message["campaign_id"],
+            mode=message["mode"],
+            state="delivery_unknown",
+        )
+        .exclude(pk=message["id"])
+        .order_by("created_at", "id")
+        .values("id", "purpose")
+        .first()
+    )
+
+
 def read_detail(message_id, parameters, actor=None):
     """One delivery: its metadata, history, latest task, notes and actions.
 
@@ -1145,7 +1177,10 @@ def read_detail(message_id, parameters, actor=None):
     refused send is named by ``retry_refusal``. ``paused`` says campaign
     email is paused and ``last_attempt_at`` is when the provider was last
     asked to send it (None before any attempt). Raises
-    ``OutboxMessage.DoesNotExist`` for an unknown message.
+    ``OutboxMessage.DoesNotExist`` for an unknown message. The delivery's
+    ``shown_state`` is the state it reads as (``STUCK`` for one that nothing
+    will send without a person, #3734), and ``awaited`` the other email of
+    its Family that a still-waiting one waits for (``awaited_email``).
 
     ``actor`` is the admitted Administrator, for whom ``report_waiting``
     (the report sends waiting on this email, #1872) is read; without one it
@@ -1231,6 +1266,7 @@ def read_detail(message_id, parameters, actor=None):
     )
     refused = email_refusals(message_id)
     task_state = task and task["state"]
+    shown = STUCK if is_stuck(message["state"], task_state) else message["state"]
     retry_unavailable = bool(
         resolvable
         and task
@@ -1264,7 +1300,8 @@ def read_detail(message_id, parameters, actor=None):
         else None
     )
     return dict(
-        delivery=message,
+        delivery=message | {"shown_state": shown},
+        awaited=awaited_email(message) if shown in WAITING_STATES else None,
         events=events,
         task=task,
         notes=with_coverage_decisions(message, notes),
@@ -1276,7 +1313,7 @@ def read_detail(message_id, parameters, actor=None):
         # The outcome panel (#1563): which one, its answers, whether
         # campaign email is paused (a still-sending email waits for
         # resume) and when the provider was last asked to send it.
-        outcome=email_outcome(message["state"], bool(refused)),
+        outcome=email_outcome(shown, bool(refused)),
         choices=question_choices(
             message["state"],
             task_state,
@@ -1400,6 +1437,8 @@ def read_sending_holds(now):
             family_id__isnull=False,
             not_before__gt=F("updated_at") + _long_retry(),
         )
+        # An email whose tries ended waits for a person, not for the limit.
+        .filter(~stuck())
         .filter(
             Exists(
                 OutboxEvent.objects.filter(

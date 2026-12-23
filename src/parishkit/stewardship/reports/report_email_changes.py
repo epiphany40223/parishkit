@@ -25,7 +25,9 @@ inside their own work transaction.
 
 While a send of the report is in progress or its result is uncertain the
 work summary counts it as blocking, and the review then carries no signed
-preview (the caller refuses it, naming Sent mail).
+preview (the caller refuses it, naming Sent mail). An email that failed
+before it was sent (``stuck_mail``, #3734) does not hold Edit or Delete,
+which cancel it; it holds every other change (``open_send``).
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -49,7 +51,14 @@ from parishkit.stewardship.web.refusals import (
     unexpected_fields,
 )
 
-from .report_email_list import plan, report_records
+from .report_email_list import (
+    IN_FLIGHT,
+    RELEASABLE,
+    UNRELEASABLE,
+    open_sends,
+    plan,
+    report_records,
+)
 
 OPERATIONS = ("create", "edit", "pause", "resume", "delete", "skip", "unskip")
 # A change document names at most one entry per report, and a campaign has
@@ -87,6 +96,19 @@ BLOCKED = _(
     "so it can't be changed yet."
 )
 BLOCKED_FIX = _("Wait for it to finish, or resolve it on the Sent mail page.")
+# A send whose email failed before it was sent (#3734), for the changes that
+# would not settle it.
+STUCK_SEND = _(
+    "An email of this report failed before it was sent, so this change can't "
+    "be made yet."
+)
+STUCK_SEND_FIX = _(
+    "Find it on Sent mail under Needs attention and choose Try again now on its page."
+)
+# The changes that cancel a send's stuck emails as they are applied, under
+# the work lock (``stewardship_schedule_reconcile_v1``), so none of them can
+# go out afterwards.
+RELEASING = frozenset({"edit", "delete"})
 
 
 def preview_salt(campaign_id):
@@ -611,8 +633,10 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
     transaction, ``campaign`` the campaign it names and ``entries`` the
     parsed entries (``parse_entries``). A ``base_digest`` other than the
     applied configuration's is the stale page's refusal. Returns ``{"changes",
-    "blocking", "preview", "after_campaign"}``: ``blocking`` counts the
-    affected reports' work in progress or uncertain, ``preview`` is the
+    "blocking", "releases", "preview", "after_campaign"}``: ``blocking``
+    counts the affected reports' work in progress or uncertain, ``releases``
+    says that applying the change cancels an email that failed before it was
+    sent (#3734), which the review says in words, ``preview`` is the
     signed change, None while anything blocks it, and ``after_campaign``
     whether a report would send after the campaign's last day, which Apply
     then needs confirmed (decision 9); the signed change records that, so
@@ -632,9 +656,13 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
     # included, refuses the change, as the page's row does: the work
     # summary counts queued work as cancellable, and a change would leave
     # that send on a revision no longer current.
+    releases = False
     for entry in entries:
-        if entry.get("id") and open_send(entry["id"], configuration.mode):
-            raise blocked()
+        if entry.get("id"):
+            found = open_send(entry["id"], configuration.mode)
+            if found and not (found == RELEASABLE and entry["operation"] in RELEASING):
+                raise blocked(found)
+            releases = releases or found == RELEASABLE
     now = database_now()
     patch, due, changes = change_rows(
         entries,
@@ -662,6 +690,7 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
     return {
         "changes": changes,
         "blocking": blocking,
+        "releases": releases,
         "after_campaign": late,
         "preview": None
         if blocking
@@ -678,23 +707,13 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
 
 
 def open_send(identifier, mode):
-    """Whether a send of the report is being prepared, or its email delivered."""
-    from .report_email_models import ReportEmailPreparation, ReportEmailRecipient
+    """What a send of the report still open holds a change for, or None.
 
-    preparing = (
-        ReportEmailPreparation.objects.filter(definition_id=identifier, mode=mode)
-        .exclude(phase__in=("complete", "cancelled"))
-        .exists()
-    )
-    return preparing or (
-        ReportEmailRecipient.objects.filter(
-            snapshot__preparation__definition_id=identifier,
-            snapshot__preparation__mode=mode,
-            outbox_id__isnull=False,
-        )
-        .exclude(outbox__state__in=("delivered", "permanent_failure", "cancelled"))
-        .exists()
-    )
+    ``report_email_list.open_sends`` for one report, so the server refuses
+    what the page greys: ``RELEASABLE`` lets Edit and Delete go ahead, which
+    cancel the emails that failed before they were sent (#3734).
+    """
+    return open_sends(mode, definition_id=identifier).get(str(identifier))
 
 
 AFTER_CAMPAIGN = _(
@@ -719,6 +738,8 @@ def needs_after_campaign(token, campaign_id):
     return bool((intent.get("extra") or {}).get("after_campaign"))
 
 
-def blocked():
-    """The refusal of a change that work in progress or uncertain blocks."""
+def blocked(found=IN_FLIGHT):
+    """The refusal of a change that an open send (``open_send``) blocks."""
+    if found in (RELEASABLE, UNRELEASABLE):
+        return UserFacingDenied(STUCK_SEND, fix=STUCK_SEND_FIX)
     return UserFacingDenied(BLOCKED, fix=BLOCKED_FIX)

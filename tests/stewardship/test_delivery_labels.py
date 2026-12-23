@@ -31,6 +31,7 @@ from parishkit.stewardship.jobs.delivery_metadata import (
 )
 from parishkit.stewardship.jobs.models import TASK_STATES
 from parishkit.stewardship.jobs.outbox_models import DELIVERY_PURPOSES
+from parishkit.stewardship.jobs.stuck_mail import STUCK
 from parishkit.stewardship.reports import timelines
 
 TEMPLATES = Path(accounts.__file__).parent / "templates" / "stewardship"
@@ -89,6 +90,10 @@ def test_delivery_states_use_the_family_timeline_words():
         "Delivered",
         "Not sent (cancelled)",
     ]
+    # An email nothing will send without a person (#3734) reads as Failed,
+    # but is no Delivery choice of its own: Failed lists it.
+    assert STUCK not in STATES and str(OUTCOMES[STUCK]) == "Failed"
+    assert str(delivery_label(STUCK)) == "Failed (before it was sent)"
 
 
 def test_task_states_keep_their_own_words():
@@ -179,6 +184,11 @@ def test_test_email_results_use_the_shared_words():
     """
     status = campaign_family_test_views._status
     for state, word in OUTCOMES.items():
+        if state == STUCK:
+            # Never a stored state. A test whose preparation fails for good is
+            # cancelled; one whose delivery task failed is still shown by its
+            # stored state on this page (#3734).
+            continue
         item = {"state": "prepared", "message_state": state, "behind_unknown": False}
         assert str(status(item)[1]) == str(word), state
     words = {str(label) for label in STATE_LABELS.values()}

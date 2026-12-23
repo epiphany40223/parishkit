@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from django.db import connection
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts.cryptography import (
     GeneralKeyring,
@@ -73,6 +74,43 @@ class InvitationAfterReminder(SendStopped):
         UserFacingStale.__init__(
             self, INVITATION_AFTER_REMINDER_TEXT, reason="invitation_after_reminder"
         )
+
+
+CHANGE_PENDING_TEXT = _(
+    "A settings change is being applied, and it may cancel this email, so the "
+    "email was not tried again. Wait until the change is applied, then open "
+    "this page again."
+)
+
+
+class ChangePending(SendStopped):
+    """A report email tried again while a settings change is being applied.
+
+    An edit or deletion of the report cancels its emails that failed before
+    they were sent when the change is applied, a moment after Apply records
+    it (#3734). An email set going in between could go out with the old
+    content, or be cancelled although the Administrator was told that it is
+    being sent. A subclass of ``SendStopped``, so its own words are shown
+    (HTTP 409).
+    """
+
+    def __init__(self):
+        """The one refusal; it has no closed reason of its own."""
+        UserFacingStale.__init__(self, CHANGE_PENDING_TEXT)
+
+
+def _change_pending():
+    """Whether a change to the applied configuration waits to be applied.
+
+    Read under the work lock, which recording a change and applying it both
+    take, so the answer holds until the caller commits.
+    """
+    from parishkit.stewardship.accounts.go_live_inputs import _configuration_pending
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+
+    return _configuration_pending(
+        SystemConfiguration.objects.get().active_configuration_id
+    )
 
 
 def _identity(message):
@@ -352,6 +390,10 @@ def resolve_delivery(
         # a stopped reminder's time (#2563).
         if retry and message_invitation_after_reminder(message.pk):
             raise InvitationAfterReminder()
+        # Nor a report email while a change that may cancel it is being
+        # applied (#3734). Settling one from evidence stays possible.
+        if retry and message.purpose == "admin_report" and _change_pending():
+            raise ChangePending()
         correlation_id = command_id
         if retry:
             inputs = (

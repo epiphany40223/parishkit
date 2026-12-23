@@ -82,6 +82,18 @@ def test_a_running_send_rates_the_recent_window_and_estimates_its_finish():
     assert sent.finished_at is None
 
 
+def test_a_send_left_with_a_stuck_email_is_finished_but_may_be_stopped():
+    """An email that failed before it was sent (#3734) is Failed, so nothing
+    is in progress, and Sent mail lists it; a stop still cancels it."""
+    stuck = counts(sent=3, failed=1, stuck=1)
+    assert (progress(stuck).active, stuck.outbox_failed) == (False, 1)
+    assert stuck.unsettled and stuck.stoppable
+    settled = counts(sent=3, failed=1)
+    assert not settled.unsettled and not settled.stoppable
+    stopped = counts(sent=3, failed=1, stuck=1, stopped_at=NOW)
+    assert stopped.unsettled and not stopped.stoppable
+
+
 def test_a_young_send_is_measured_from_its_own_start():
     """Two minutes in, 60 settled is 30 a minute, not 12 over five minutes."""
     sent = progress(

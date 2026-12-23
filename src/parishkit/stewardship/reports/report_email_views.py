@@ -99,7 +99,9 @@ SEND_REFUSED = _(
     "or another send of it is still being prepared or delivered."
 )
 SEND_REFUSED_FIX = _(
-    "Wait for the other send to finish, then reload the page and try again."
+    "Wait for the other send to finish, then reload the page and try again. If "
+    "one of its emails failed, choose Try again now on that email's Sent mail "
+    "page first."
 )
 
 

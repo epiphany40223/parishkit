@@ -36,6 +36,7 @@ from parishkit.stewardship.jobs.delivery_views import (
     REFUSAL_SORTING,
     outcome_context,
 )
+from parishkit.stewardship.jobs.stuck_mail import STUCK, is_stuck
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.filter_errors import FilterError, error_context
 from parishkit.stewardship.web.tables import window_table
@@ -152,7 +153,9 @@ def panel(
     return outcome_context(
         data
         | dict(
-            outcome=email_outcome(state, bool(data["refused"])),
+            outcome=email_outcome(
+                STUCK if is_stuck(state, task) else state, bool(data["refused"])
+            ),
             actions=list(actions),
             notice=notice,
             choices=question_choices(
@@ -181,7 +184,26 @@ def refused_recipient(context, typed):
     )
 
 
+def with_shown_state(row, outcome=None):
+    """An email row as the reads give it: with the state it reads as (#3734),
+    its own unless the row, or its page's ``outcome``, says it is stuck."""
+    return {"shown_state": STUCK if outcome == STUCK else row["state"]} | row
+
+
 def components(now):
+    """Every Sent mail fixture, its emails with the state they read as."""
+    for path, template, context in email_components(now):
+        if template == "deliveries":
+            table = context["table"]
+            rows = [with_shown_state(row) for row in table.rows]
+            context = context | dict(table=replace(table, rows=rows))
+        elif template == "delivery":
+            shown = with_shown_state(context["delivery"], context["outcome"])
+            context = context | dict(delivery=shown)
+        yield path, template, context
+
+
+def email_components(now):
     """Keep each operational state visible without browser provider credentials."""
     message = dict(
         id=uuid4(),
@@ -359,6 +381,42 @@ def components(now):
             ),
         ),
     )
+    # Emails that failed before they were sent (#3734): a Family's, with
+    # what to do, and a notice, which is never sent again.
+    yield (
+        "/deliveries-stuck",
+        "deliveries",
+        dict(
+            table=sent_table(
+                PageWindow(1, 25),
+                [
+                    message
+                    | dict(state="pending", shown_state=STUCK, campaign_id=uuid4()),
+                    message
+                    | dict(
+                        id=uuid4(),
+                        state="pending",
+                        shown_state=STUCK,
+                        campaign_id=None,
+                        purpose="operational",
+                        family_id=None,
+                        family__family_duid=None,
+                        family_name=None,
+                        recipient_name="Morgan Administrator",
+                        recipient_address="admin@example.org",
+                        recipient_fields=[("recipient", "admin@example.org")],
+                    ),
+                ],
+                False,
+                total=(2, False),
+                sorting=DELIVERY_SORTING,
+                sort=DELIVERY_SORTING.default,
+            ),
+            states=STATES,
+            selected_state="all",
+            **LIST_FILTERS,
+        ),
+    )
     # Family email waiting on a sending limit (#382 M3a): the note above
     # the list, with a Gmail hold's end and the next throttled retry.
     yield (
@@ -525,7 +583,8 @@ def components(now):
     # again, so It was not sent records it at once (/delivery-notice). One
     # whose answers can't be given yet shows only why: its task is still
     # running (its note waits in the closed form) or its answers are not
-    # admitted. A Failed one says a notice is never sent again. A Ministry
+    # admitted. A Failed one says a notice is never sent again, and so does
+    # one that failed before it was sent (#3734). A Ministry
     # leader email (#2300) asks the same question and says what it is and
     # how a new one is sent (/delivery-leader, /delivery-leader-failed).
     for path, state, actions, extra, purpose, address in (
@@ -560,6 +619,22 @@ def components(now):
             {},
             "operational",
             "admin@example.org",
+        ),
+        (
+            "/delivery-notice-stuck",
+            "pending",
+            ("note",),
+            {},
+            "operational",
+            "admin@example.org",
+        ),
+        (
+            "/delivery-leader-stuck",
+            "pending",
+            ("note",),
+            {},
+            "leader_email",
+            "leader@example.org",
         ),
         (
             "/delivery-leader",
@@ -788,8 +863,23 @@ def components(now):
         ),
         # Not sure it arrived while mail is paused: a resend waits.
         ("/delivery-unknown-paused", "delivery_unknown", UNKNOWN_ACTIONS, {}),
-        # Waiting to retry after its task failed: Try again now.
+        # Waiting to retry after its task failed (#3734): it reads as Failed,
+        # with Try again now.
         ("/delivery-sending", "retry_wait", ("note", "retry_unsent"), {}),
+        # The same while the Family has responded: Try again now, unavailable.
+        (
+            "/delivery-stuck-responded",
+            "pending",
+            ("note",),
+            dict(refusal="family_responded"),
+        ),
+        # Held by another email of the Family whose outcome is uncertain.
+        (
+            "/delivery-awaiting",
+            "pending",
+            ("note",),
+            dict(task="running", awaited=dict(id=DELIVERED_ID, purpose="initial")),
+        ),
         # Waiting to retry on its own: the next attempt's time.
         ("/delivery-waiting", "retry_wait", ("note",), dict(task="running")),
         # Queued while its task still runs: nothing to answer.

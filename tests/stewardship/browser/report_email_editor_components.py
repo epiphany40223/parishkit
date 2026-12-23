@@ -250,7 +250,7 @@ def _page(context, admin, saved, data=None, campaign=CAMPAIGN, start=None):
             "visual": values["intro_html"],
             "date_time_error": _date_time_error(form),
             "sent": False,
-            "busy": False,
+            "open_send": None,
             "editor_mode": form["editor_mode"].value() or "basic",
             "past": None,
             # The view's error summary for a refused Review, linking each

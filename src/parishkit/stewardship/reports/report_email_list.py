@@ -22,7 +22,16 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from django.db.models import OuterRef, Subquery
+from django.db.models import (
+    Case,
+    CharField,
+    Exists,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+    When,
+)
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
@@ -34,6 +43,8 @@ from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleOccurrence,
 )
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.outbox_models import OutboxEvent
+from parishkit.stewardship.jobs.stuck_mail import STUCK, shown_state, stuck
 from parishkit.stewardship.wall_clock import WEEKDAYS
 from parishkit.stewardship.web.tables import paginate
 
@@ -67,10 +78,11 @@ STATUS_LABELS = {
     ATTENTION: _("Needs attention"),
 }
 # A past send's result, in the spec's words.
-SENT, NOTHING, NOBODY, FAILED, UNCERTAIN, IN_PROGRESS = (
+SENT, NOTHING, NOBODY, CANCELLED, FAILED, UNCERTAIN, IN_PROGRESS = (
     "sent",
     "nothing",
     "nobody",
+    "cancelled",
     "failed",
     "uncertain",
     "sending",
@@ -79,6 +91,7 @@ RESULT_LABELS = {
     SENT: _("Sent"),
     NOTHING: _("Not sent: nothing to report"),
     NOBODY: _("Not sent: no current recipients"),
+    CANCELLED: _("Not sent: cancelled"),
     FAILED: _("Failed"),
     UNCERTAIN: _("Uncertain: check Sent mail"),
     IN_PROGRESS: _("Sending"),
@@ -92,6 +105,10 @@ HOW_LABELS = {
 # Why an action of the matrix is unavailable, said beside the greyed icon.
 IN_PROGRESS_REASON = _("A send of this report is in progress")
 ATTENTION_REASON = _("A send needs attention on Sent mail first")
+STUCK_REASON = _(
+    "An email of one of its sends failed: choose Try again now on its Sent mail "
+    "page first"
+)
 NOTHING_AHEAD = _("No send is ahead to pause")
 ARCHIVED_REASON = _("The campaign is archived")
 
@@ -99,6 +116,19 @@ ARCHIVED_REASON = _("The campaign is archived")
 _ACTIVE_TASKS = frozenset({"queued", "running", "retry_wait"})
 _STOPPED_TASKS = frozenset({"abandoned", "failed"})
 _FINAL_MESSAGES = frozenset({"delivered", "permanent_failure", "cancelled"})
+# What a report's stuck emails (``stuck_mail``, #3734: nothing sends them
+# without a person) let a change do (``open_sends``). RELEASABLE: the mail
+# service certainly has none of them, so Edit and Delete may cancel them for
+# good (``stewardship_schedule_cancel_v1``). UNRELEASABLE: a try of one may
+# have reached the mail service, so it must be tried again or settled first.
+RELEASABLE, UNRELEASABLE = "releasable", "unreleasable"
+# ``open_sends``: a send is being prepared, on its way or uncertain.
+IN_FLIGHT = "in_flight"
+# What an email cancelled for its send's sake reads as here, in place of
+# ``cancelled``: a change to its report, a recovery or the campaign's close
+# cancelled it. The one other reason is the recipient's own: a user who no
+# longer receives the report (``recipient_revoked``).
+WITHDRAWN = "withdrawn"
 _OPEN_PHASES = frozenset({"dates", "cover", "inputs", "capture", "fanout"})
 
 GROUP_LABELS = {
@@ -311,18 +341,107 @@ def _result(phase, task_state, skipped, messages):
 
     ``skipped`` says the send completed with nothing to report (no block
     had content and the report sends only then); a completed send that
-    made no message otherwise had no current recipient.
+    made no message otherwise had no current recipient. ``messages`` are the
+    states its emails read as (``sent_messages``): a stuck one is Failed,
+    and a send of which none went out is cancelled, not without recipients,
+    when one was cancelled for the send's sake (``WITHDRAWN``, #3734).
     """
     if phase in _OPEN_PHASES:
         return FAILED if task_state in _STOPPED_TASKS else IN_PROGRESS
     if not messages:
         return NOTHING if skipped else NOBODY
     states = set(messages)
-    if states - _FINAL_MESSAGES:
+    if states - _FINAL_MESSAGES - {STUCK, WITHDRAWN}:
         return UNCERTAIN if "delivery_unknown" in states else IN_PROGRESS
-    if "permanent_failure" in states:
+    if states & {"permanent_failure", STUCK}:
         return FAILED
-    return SENT if "delivered" in states else NOBODY
+    if "delivered" in states:
+        return SENT
+    return CANCELLED if WITHDRAWN in states else NOBODY
+
+
+def sent_messages(recipients):
+    """Annotate a report's recipient rows with how their emails stand (#3734).
+
+    ``shown`` is the state each email reads as (``stuck_mail.shown_state``,
+    or ``WITHDRAWN`` when it was cancelled for its send's sake; the reason is
+    read from its journal, as the Web login may not read it on the message) and
+    ``releasable`` whether a stuck one may be cancelled for good, because
+    the mail service certainly never took it.
+
+    An email handed to the mail service (``submitting``) leaves that state
+    only as accepted, refused, uncertain (``delivery_unknown``) or, for an
+    idempotent provider, tried again though the answer was lost
+    (``retry_idempotent``); each step is journalled. So a waiting email with
+    neither of the last two in its journal was never taken, however often it
+    was tried. One that was ever uncertain stays held even after an
+    Administrator resent it: the earlier try may have arrived, and
+    cancelling the email would leave later sends waiting for a decision on
+    it (#1872).
+    """
+    journal = OutboxEvent.objects.filter(message_id=OuterRef("outbox_id"))
+    doubtful = journal.filter(
+        Q(state="delivery_unknown") | Q(action="retry_idempotent")
+    )
+    withdrawn = journal.filter(action="cancel_unsent").exclude(
+        reason="recipient_revoked"
+    )
+    return recipients.annotate(
+        shown=Case(
+            When(
+                Q(outbox__state="cancelled") & Exists(withdrawn), then=Value(WITHDRAWN)
+            ),
+            default=shown_state("outbox__"),
+            output_field=CharField(),
+        ),
+        releasable=Case(
+            When(stuck("outbox__") & ~Exists(doubtful), then=Value(True)),
+            default=Value(False),
+        ),
+    )
+
+
+def stuck_kind(messages):
+    """``RELEASABLE``, ``UNRELEASABLE`` or None (none stuck) for some emails.
+
+    ``messages`` are ``(shown, releasable)`` pairs (``sent_messages``).
+    """
+    kinds = [releasable for shown, releasable in messages if shown == STUCK]
+    if not kinds:
+        return None
+    return RELEASABLE if all(kinds) else UNRELEASABLE
+
+
+def open_sends(mode, **reports):
+    """What each report's open sends hold a change for, by definition id (text).
+
+    ``reports`` filters the preparations read: ``definition_id`` for one
+    report, ``campaign_id`` for the campaign's. A report without an open send
+    is absent. ``IN_FLIGHT`` while a send is being prepared, or an email of
+    one is on its way or uncertain; else, when emails failed before they were
+    sent and nothing sends them without a person (#3734), their
+    ``stuck_kind``. Every send of a report counts, not only its last. Two
+    queries, whatever the number of reports.
+    """
+    found = {
+        str(definition): IN_FLIGHT
+        for definition in ReportEmailPreparation.objects.filter(mode=mode, **reports)
+        .exclude(phase__in=("complete", "cancelled"))
+        .values_list("definition_id", flat=True)
+    }
+    unsettled = {}
+    for definition, *message in sent_messages(
+        ReportEmailRecipient.objects.filter(
+            snapshot__preparation__mode=mode,
+            outbox_id__isnull=False,
+            **{f"snapshot__preparation__{key}": reports[key] for key in reports},
+        ).exclude(outbox__state__in=_FINAL_MESSAGES)
+    ).values_list("snapshot__preparation__definition_id", "shown", "releasable"):
+        unsettled.setdefault(str(definition), []).append(tuple(message))
+    for definition, emails in unsettled.items():
+        moving = any(shown != STUCK for shown, _releasable in emails)
+        found.setdefault(definition, IN_FLIGHT if moving else stuck_kind(emails))
+    return found
 
 
 def report_sends(campaign_id, mode, definition_ids=None, *, limit=SENDS_SHOWN):
@@ -494,12 +613,12 @@ def _hydrated(chosen):
         )
     }
     messages = {}
-    for row in ReportEmailRecipient.objects.filter(
-        snapshot__preparation_id__in=ids, outbox_id__isnull=False
-    ).values("snapshot__preparation_id", "outbox__state"):
-        messages.setdefault(row["snapshot__preparation_id"], []).append(
-            row["outbox__state"]
+    for preparation, shown in sent_messages(
+        ReportEmailRecipient.objects.filter(
+            snapshot__preparation_id__in=ids, outbox_id__isnull=False
         )
+    ).values_list("snapshot__preparation_id", "shown"):
+        messages.setdefault(preparation, []).append(shown)
     return {
         definition: [
             row
@@ -512,7 +631,10 @@ def _hydrated(chosen):
 
 
 def _send(row, snapshot, states):
-    """One report email send's row (``report_sends``)."""
+    """One report email send's row (``report_sends``).
+
+    ``states`` are what its emails read as (``sent_messages``' ``shown``).
+    """
     return {
         "id": row["id"],
         "kind": "report",
@@ -624,33 +746,43 @@ def _open_send(sends):
     return None
 
 
-def status(values, sends, upcoming):
+def status(values, sends, upcoming, *, stuck=None):
     """A report's status (spec, "Report list"), most pressing first.
 
     ``sends`` are its past sends (``report_sends``), newest first, and
-    ``upcoming`` its next send or None.
+    ``upcoming`` its next send or None. ``stuck`` is what its emails that
+    failed before they were sent let a change do (``open_sends``): with one
+    in any of its sends, however old, the report needs attention.
     """
     pressing = _open_send(sends)
     if pressing is not None:
         return pressing
+    if stuck:
+        return ATTENTION
     if paused_since(values) is not None:
         return PAUSED
     return UPCOMING if upcoming is not None else DONE
 
 
-def actions(row_status, *, archived, editable):
+def actions(row_status, *, archived, editable, stuck=None):
     """Each row action's availability: ``{action: None or why not}``.
 
     The spec's action matrix. ``editable`` says whether the row offers
     Edit (every report does since the report editor, delivery plan item
     6). An absent key is an action the row does not offer at all.
+    ``stuck`` is the ``stuck_kind`` of the report's emails when only those
+    hold a change (``open_sends``, #3734): Edit and Delete cancel a ``RELEASABLE`` email
+    for good, so they are offered; Send now is refused by its database guard
+    while the email waits, and Pause would make the missed send again at
+    once, so both ask for Try again now first.
     """
     if archived:
         return {}
     blocked = {
         SENDING: IN_PROGRESS_REASON,
-        ATTENTION: ATTENTION_REASON,
+        ATTENTION: STUCK_REASON if stuck else ATTENTION_REASON,
     }.get(row_status)
+    changed = None if stuck == RELEASABLE and row_status == ATTENTION else blocked
     offered = {
         # Preview reads only, so it is offered in every status (#2035), and
         # Send a test to me sends only to the Administrator, never counting
@@ -660,10 +792,10 @@ def actions(row_status, *, archived, editable):
         "send_now": blocked,
         "resume" if row_status == PAUSED else "pause": blocked
         or (NOTHING_AHEAD if row_status == DONE else None),
-        "delete": blocked,
+        "delete": changed,
     }
     if editable:
-        offered["edit"] = blocked
+        offered["edit"] = changed
     return offered
 
 
@@ -716,7 +848,7 @@ def _dialog_text(values, revision, recipients, resumes):
     return text
 
 
-def report_rows(configuration, campaign, now, sends, *, administrator):
+def report_rows(configuration, campaign, now, sends, opened, *, administrator):
     """The page's rows for ``campaign`` in its order: next send, then name.
 
     Each row holds the report's id, name, values, schedule words, recipients
@@ -724,7 +856,8 @@ def report_rows(configuration, campaign, now, sends, *, administrator):
     instant, the next send a Resume would make, its past sends (``past``,
     the page of them shown, and ``sends``, that page's rows) and its
     actions (Administrators only). Reports with no send ahead come last.
-    ``sends`` are the campaign's past sends by report (``paged_sends``).
+    ``sends`` are the campaign's past sends by report (``paged_sends``) and
+    ``opened`` what its open sends hold a change for (``open_sends``).
     """
     values_of = campaign.active_configuration.values
     archived = campaign.state == "archived"
@@ -750,7 +883,10 @@ def report_rows(configuration, campaign, now, sends, *, administrator):
         upcoming = next_send(values, values_of, now)
         paged = sends.get(record["id"])
         newest = paged["newest"] if paged else None
-        row_status = status(values, [newest] if newest else [], upcoming)
+        # An email on its way, uncertain or being prepared is settled first.
+        held = opened.get(record["id"])
+        stuck = None if held == IN_FLIGHT else held
+        row_status = status(values, [newest] if newest else [], upcoming, stuck=stuck)
         resumes = resumed_send(values, values_of, now) if row_status == PAUSED else None
         dialogs = (
             _dialog_text(
@@ -783,7 +919,12 @@ def report_rows(configuration, campaign, now, sends, *, administrator):
                 "has_list_block": any(
                     REGISTRY[entry["block"]].kind == LIST for entry in values["blocks"]
                 ),
-                "actions": actions(row_status, archived=archived, editable=True)
+                "actions": actions(
+                    row_status,
+                    archived=archived,
+                    editable=True,
+                    stuck=stuck,
+                )
                 if administrator
                 else {},
             }
@@ -830,7 +971,14 @@ def listing(configuration, campaign, mode, now, *, administrator, parameters=Non
     (``paged_sends``); without them every report shows its first page.
     """
     sends = paged_sends(campaign.pk, mode, parameters or {})
-    rows = report_rows(configuration, campaign, now, sends, administrator=administrator)
+    rows = report_rows(
+        configuration,
+        campaign,
+        now,
+        sends,
+        open_sends(mode, campaign_id=campaign.pk),
+        administrator=administrator,
+    )
     return {
         "rows": rows,
         "deleted": deleted_reports(sends, {row["id"] for row in rows}),

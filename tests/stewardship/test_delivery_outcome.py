@@ -25,8 +25,9 @@ from parishkit.stewardship.jobs.delivery_reads import (
     offered_actions,
     question_choices,
 )
+from parishkit.stewardship.jobs.stuck_mail import STUCK
 
-from .browser.delivery_components import components
+from .browser.delivery_components import DELIVERED, components
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
 STATES = (
@@ -51,6 +52,9 @@ STATES = (
         ("retry_wait", False, "still_sending"),
         ("submitting", False, "still_sending"),
         ("cancelled", False, "cancelled"),
+        # Nothing sends it without a person (#3734).
+        (STUCK, False, STUCK),
+        (STUCK, True, STUCK),
     ],
 )
 def test_each_state_has_one_outcome_panel(state, refused, outcome):
@@ -374,11 +378,59 @@ def test_a_still_sending_email_says_when_it_tries_next():
         r'Next attempt: <time datetime="[^"]+" data-local-instant>', waiting
     )
     assert "<form" not in waiting
-    stopped = panel(fixture_page("/delivery-sending"))
-    assert "Try again now" in stopped and "<form" in stopped
-    assert "Next attempt" not in stopped
+    assert "Still sending" in waiting and "Failed" not in waiting
     queued = panel(fixture_page("/delivery-queued"))
     assert 'href="/admin/mail/controls/"' in queued
+
+
+def test_an_email_that_failed_before_it_was_sent_reads_as_failed():
+    """Its delivery task failed for good, so its page says Failed and that
+    only Try again now sends it, never Still sending (#3734)."""
+    html = fixture_page("/delivery-sending")
+    stuck = panel(html)
+    assert "Failed</h2>" in stuck and "Still sending" not in html
+    assert "Nothing sends it unless an Administrator chooses Try again now." in stuck
+    assert '<input type="hidden" name="action" value="retry_unsent">' in stuck
+    assert "Next attempt" not in stuck
+    assert "Initial invitation · Production · Failed (before it was sent)" in html
+
+
+def test_a_stuck_email_that_may_not_be_sent_again_says_why():
+    """Try again now stays in place, unavailable, with its reason (UI-R-013)."""
+    stuck = panel(fixture_page("/delivery-stuck-responded"))
+    assert "The Family has already responded" in stuck
+    assert 'aria-describedby="reason-try_again"' in stuck and "<form" not in stuck
+
+
+@pytest.mark.parametrize(
+    ("path", "words"),
+    [
+        ("/delivery-notice-stuck", "A notice is never sent again."),
+        ("/delivery-leader-stuck", "It is not sent again from here; to send a new one"),
+    ],
+)
+def test_a_stuck_notice_or_leader_email_offers_no_try(path, words):
+    """Nothing resends a notice or Ministry leader email: its page says so and
+    never names a control that it does not have (#3734)."""
+    stuck = panel(fixture_page(path))
+    assert "Failed</h2>" in stuck and words in stuck
+    assert "Try again now" not in stuck and "<form" not in stuck
+
+
+def test_a_held_email_links_the_one_it_waits_for():
+    """An uncertain email holds its Family's next ones, so their pages link
+    it, as only settling it lets them go (#3734)."""
+    waiting = panel(fixture_page("/delivery-awaiting"))
+    assert "Still sending</h2>" in waiting
+    assert f'<a href="{DELIVERED}">Initial invitation</a>' in waiting
+    assert "It is queued, waiting its turn" not in waiting
+
+
+def test_sent_mail_says_what_to_do_about_a_stuck_email():
+    """The list says to open it, except a notice, which can't be sent again."""
+    html = fixture_page("/deliveries-stuck")
+    assert html.count("<td>Failed (before it was sent)") == 2
+    assert html.count("Open it to see what to do") == 1
 
 
 class Answer:

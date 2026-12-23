@@ -87,6 +87,8 @@ PAGES = {
     "/delivery-bounce-unavailable": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-cancelled": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-sending": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-awaiting": "Initial invitation to Castellanos, Maximiliana",
+    "/deliveries-stuck": "Sent mail",
     "/delivery-delivered-refused": "Initial invitation to Castellanos, Maximiliana",
     "/delivery-refusals": "Refused addresses",
     "/delivery-refusal": "Refused address",

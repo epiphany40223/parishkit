@@ -90,13 +90,17 @@ def test_delivery_resolutions_post_in_place():
     # changes sit in #delivery-state, so none keeps a stale label.
     start = page.index('<div id="delivery-state" data-in-place-region>')
     state = page[start : page.index("</div>", start)]
-    for line in ("delivery.state|delivery_label", "email-recipients", "email-routed"):
+    for line in (
+        "delivery.shown_state|delivery_label",
+        "email-recipients",
+        "email-routed",
+    ):
         assert line in state, line
     # How many addresses it reached is in the outcome panel (#1563).
     assert "email-reached" not in state
     # The outcome heading takes focus after an answer, whichever it is.
     assert (
-        page.count('<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>') == 6
+        page.count('<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>') == 7
     )
     for message in (
         "Marked as delivered.",

@@ -26,6 +26,7 @@ from django.db.models import Count, Q
 from .delivery_metadata import LISTED_PURPOSES
 from .delivery_states import DeliveryState
 from .outbox_models import OutboxMessage
+from .stuck_mail import stuck
 
 QUEUED_STATES = (
     DeliveryState.PENDING.value,
@@ -109,11 +110,15 @@ def queued_rows():
 
     Each row also counts how many of its messages carry a pause hold. The
     state filter lets ``outbox_due (state, not_before)`` find the few
-    unsettled messages without reading the settled rest.
+    unsettled messages without reading the settled rest. A stuck message
+    (``stuck_mail``, #3734) is not queued: it is Failed, and nothing sends it
+    until an Administrator tries it again. Telling them apart is one index
+    probe per waiting message.
     """
     return (
         OutboxMessage.objects.filter(purpose__in=QUEUE_PURPOSES)
         .filter(state__in=QUEUED_STATES)
+        .filter(~stuck())
         .values("mode", "purpose", "state")
         .annotate(
             held=Count("id", filter=Q(pause_hold_id__isnull=False)),

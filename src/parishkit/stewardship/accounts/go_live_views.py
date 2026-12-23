@@ -95,7 +95,9 @@ PROBLEMS = {
         "again on the Prepare step."
     ),
     "testing_delivery_unresolved": _(
-        "Wait for or resolve all unfinished and uncertain Testing deliveries."
+        "Wait for or resolve all unfinished and uncertain Testing deliveries. "
+        "Waiting doesn't send one that failed before it was sent: open it on "
+        "Sent mail."
     ),
     "testing_export_removal": _(
         "Wait a few minutes: the file of an ended Testing export is being deleted."

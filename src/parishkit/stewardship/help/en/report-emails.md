@@ -37,6 +37,14 @@ a report:
   Testing, to the Testing recipient). It isn't a send of the report.
 
 When a report's Status is Needs attention, choose **Check it on Sent mail**.
+If its email failed before it was sent, open that email and
+[try it again](help:sent-mail#delivery). You can often edit or delete the
+report instead, which cancels that email.
+
+After such an edit, the report is sent again at once, with your changes, if
+that send is still in its schedule: don't choose Send now as well. A failed
+Send now isn't sent again by itself.
+
 Once the campaign is archived, its report emails stop sending and can't
 change.
 

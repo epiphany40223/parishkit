@@ -154,6 +154,8 @@ def components(context, admin):
         index = (RESOLUTIONS + ("note_only", "stale")).index(action)
         email = base["delivery"] | {"id": UUID(int=5200 + index)}
         email |= changes.pop("delivery", {})
+        # No fixture here is stuck, so each reads as its own state (#3734).
+        email["shown_state"] = email["state"]
         values = base | {"delivery": email} | changes
         return render_to_string(
             "stewardship/delivery.html",

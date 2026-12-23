@@ -53,6 +53,7 @@ from parishkit.stewardship.campaigns.engagement_models import FamilyEngagement
 from parishkit.stewardship.campaigns.runtime_models import RuntimeTransition
 from parishkit.stewardship.jobs.delivery_metadata import OUTCOMES
 from parishkit.stewardship.jobs.send_history import reminder_numbers
+from parishkit.stewardship.jobs.stuck_mail import SHOWN_STATE_SQL
 from parishkit.stewardship.responses.models import FamilyFormBaseline
 from parishkit.stewardship.web.tables import Sorting
 
@@ -117,10 +118,12 @@ SESSION_EVENTS = ("family_login", "family_logout", "family_session_ended")
 # its occurrence and the schedule it belongs to (an invitation or reminder's
 # outbox identity is its occurrence), plus the receipts of the Family's
 # submissions in the mode, found through the submissions (a receipt carries
-# no epoch). Read by the outbox's and the submissions' family_id indexes.
-_EMAILS = """
-SELECT m.id, m.purpose, m.state, m.created_at, m.finished_at, o.definition_id,
-    o.id
+# no epoch). Read by the outbox's and the submissions' family_id indexes. The
+# state is the one the email reads as: Failed for one that nothing will send
+# without a person (``stuck_mail``, #3734).
+_EMAILS = f"""
+SELECT m.id, m.purpose, {SHOWN_STATE_SQL.format(m="m")}, m.created_at,
+    m.finished_at, o.definition_id, o.id
 FROM stewardship_outbox_message m
 LEFT JOIN stewardship_schedule_occurrence o
     ON o.id=m.semantic_key AND m.purpose IN ('initial','reminder')
@@ -128,7 +131,8 @@ WHERE m.family_id=%(family)s AND m.campaign_id=%(campaign)s
   AND m.mode=%(mail_mode)s AND m.purpose IN ('initial','reminder','family_test')
   AND m.rehearsal_epoch_id IS NOT DISTINCT FROM %(epoch)s
 UNION ALL
-SELECT m.id, m.purpose, m.state, m.created_at, m.finished_at, NULL, NULL
+SELECT m.id, m.purpose, {SHOWN_STATE_SQL.format(m="m")}, m.created_at,
+    m.finished_at, NULL, NULL
 FROM stewardship_submission s
 JOIN stewardship_submission_receipt r ON r.submission_id=s.id
 JOIN stewardship_outbox_message m ON m.id=r.outbox_id

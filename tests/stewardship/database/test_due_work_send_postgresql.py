@@ -153,6 +153,29 @@ def test_a_stalled_send_raises_with_its_context(backlog, in_progress):
     assert context["task_type"] == DELIVERY
 
 
+def test_an_email_only_a_person_sends_again_is_not_left_to_send(backlog):
+    """Its delivery task failed for good, so the send no longer waits for it
+    (#3734); the scheduler's login may read what says so."""
+    from parishkit.stewardship.jobs import due_work_health
+    from parishkit.stewardship.jobs.models import TaskRun
+    from parishkit.stewardship.jobs.storage import _status
+
+    from .taskrun_builders import act
+
+    failed, *_rest = messages = list(OutboxMessage.objects.order_by("id"))
+    run = _status(TaskRun.objects.get(pk=failed.task_id))
+    act(act(run, "claim"), "permanent_failure")
+    with (
+        campaign_clock(due()),
+        task_login(ServiceRole.SCHEDULER, exact=True),
+        transaction.atomic(),
+    ):
+        ids = [message.pk for message in messages]
+        (send,) = set(due_work_health.family_sends(ids).values())
+        evidence = due_work_health.send_evidence(*send)
+    assert (evidence.remaining, evidence.done) == (FAMILIES - 1, 0)
+
+
 def test_without_a_send_in_progress_the_per_task_rule_applies(backlog):
     """Fewer than ten messages left is a send's tail: each task is judged alone."""
     assert scan().signal == "late"

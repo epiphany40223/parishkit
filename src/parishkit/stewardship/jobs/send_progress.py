@@ -30,7 +30,8 @@ invitation, or holds it until the invitation's schedule is edited, so it
 waits in a bucket of its own instead of keeping the send in progress. A
 preparation that failed for good also leaves its occurrence pending with no
 email; its failed preparation task (``_PREPARATION_FAILED``) makes it count
-as failed instead (#482).
+as failed instead (#482). So does an email whose own delivery task failed
+before it was sent (``stuck_mail``, #3734).
 
 The scheduler plans Families a few at a time, so early in a send most
 Families have no occurrence yet. Those planning still owes are counted from
@@ -66,6 +67,8 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     INVITED_BEFORE_SQL,
     RESEND_CUTOFF_SQL,
 )
+
+from .stuck_mail import SHOWN_STATE_SQL
 
 FAMILY_KINDS = ("initial", "reminder")
 # The current rate counts emails settled within this recent window.
@@ -117,9 +120,12 @@ _DUE_SENDS = (
 )
 # An occurrence's email, read by primary key. The LIMIT keeps it a per-row
 # index lookup: as the outbox grows (it is never purged), a plain join may be
-# planned as a scan of every message ever sent instead.
+# planned as a scan of every message ever sent instead. Its state is the one
+# it reads as: ``stuck`` for a waiting email that nothing will send without a
+# person (``stuck_mail``, #3734), at one index probe per waiting email.
 _EMAIL = (
-    "SELECT m.id, m.state, m.created_at, m.updated_at "
+    "SELECT m.id, " + SHOWN_STATE_SQL.format(m="m") + " AS state, "
+    "m.created_at, m.updated_at "
     "FROM stewardship_outbox_message m WHERE m.id={}.outbox_id LIMIT 1"
 )
 # Each Family's newest occurrence of the send.
@@ -161,7 +167,9 @@ _PREPARATION_FAILED = (
 # Counts one send. The message state, when there is a message, decides the
 # bucket, and otherwise the occurrence state does (not yet prepared, failed
 # preparation, or not emailed, by its skip or cancel reason). A preparation
-# that failed for good counts as failed although its occurrence is pending.
+# that failed for good counts as failed although its occurrence is pending,
+# and so does a stuck email, which never settled, so it has no settled time
+# and changes neither the rate nor when the send finished.
 _COUNTS = (
     "WITH latest AS (" + _LATEST + "), emails AS ("
     "SELECT CASE "
@@ -177,14 +185,15 @@ _COUNTS = (
     "WHEN f.failed THEN 'failed' "
     "ELSE 'remaining' END "
     "WHEN m.state='delivered' THEN 'sent' "
-    "WHEN m.state='permanent_failure' THEN 'failed' "
+    "WHEN m.state IN ('permanent_failure','stuck') THEN 'failed' "
     "WHEN m.state='delivery_unknown' THEN 'uncertain' "
     "WHEN m.state='cancelled' AND l.reason=ANY(%(unreachable)s) THEN 'unreachable' "
     "WHEN m.state='cancelled' AND l.reason='workgroup_excluded' THEN 'workgroup' "
     "WHEN m.state='cancelled' AND l.reason='send_stopped' THEN 'stopped' "
     "WHEN m.state='cancelled' THEN 'not_needed' "
     "ELSE 'remaining' END AS bucket, "
-    "m.id IS NULL AS unprepared, m.created_at, m.updated_at "
+    "m.id IS NULL AS unprepared, m.state='stuck' AS stuck, m.created_at, "
+    "CASE WHEN m.state<>'stuck' THEN m.updated_at END AS updated_at "
     "FROM latest l LEFT JOIN LATERAL (" + _EMAIL.format("l") + ") m ON true "
     "LEFT JOIN LATERAL (" + _PREPARATION_FAILED + ") f ON true"
     ") SELECT "
@@ -201,7 +210,8 @@ _COUNTS = (
     "min(created_at), "
     "max(updated_at) FILTER (WHERE bucket IN ('sent','failed','uncertain')), "
     "count(*) FILTER (WHERE bucket IN ('sent','failed','uncertain') "
-    "AND updated_at>=%(since)s) "
+    "AND updated_at>=%(since)s), "
+    "count(*) FILTER (WHERE stuck) "
     "FROM emails"
 )
 # A Family's invitation was delivered (or a restore review assumed so), as
@@ -490,6 +500,10 @@ class SendCounts:
     itself, or, for a stop carried across a change to the send's email
     (#2553), the revision the stop was first made on (None while not
     stopped).
+
+    ``stuck`` is the part of ``failed`` whose email waits to be sent but
+    that nothing will send without a person (``stuck_mail``, #3734). Such an
+    email exists, so Sent mail lists it among the failed ones.
     """
 
     kind: str
@@ -518,6 +532,7 @@ class SendCounts:
     stopped_at: datetime | None = None
     stopped_by: UUID | None = None
     stopped_revision: UUID | None = None
+    stuck: int = 0
 
     @property
     def outbox_failed(self):
@@ -536,9 +551,19 @@ class SendCounts:
         return self.unreachable + self.not_needed + self.workgroup + self.stopped
 
     @property
+    def unsettled(self):
+        """Whether a stop would still find email of the send to cancel.
+
+        Work left to do, or an email stuck before it was sent (#3734): no
+        work goes on for it, but a stop cancels it, and Send to the rest
+        then emails its Family.
+        """
+        return self.in_progress or self.stuck > 0
+
+    @property
     def stoppable(self):
-        """Whether Stop this send applies: work left and not stopped (#531)."""
-        return self.in_progress and self.stopped_at is None
+        """Whether Stop this send applies: ``unsettled``, not stopped (#531)."""
+        return self.unsettled and self.stopped_at is None
 
 
 def read_send(campaign_id, mode, cycle, now):
@@ -650,6 +675,7 @@ def _count(cursor, values, kind, now):
         started_at,
         last_settled_at,
         recent,
+        stuck,
     ) = cursor.fetchone()
     waiting = 0
     if kind == "reminder" and unprepared:
@@ -685,6 +711,7 @@ def _count(cursor, values, kind, now):
         stopped_at=stop[0],
         stopped_by=stop[1],
         stopped_revision=stop[2],
+        stuck=stuck,
     )
 
 

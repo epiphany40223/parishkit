@@ -860,6 +860,8 @@ def outcome_context(data):
         choices=choices,
         choice_rows=list(choices.values()),
         paused=data["paused"],
+        # The other email a still-waiting one waits for, if any (#3734).
+        awaited=data.get("awaited"),
         last_attempt_at=data["last_attempt_at"],
         note_command=uuid4() if "note" in data["actions"] and not asks_note else None,
         report_waiting=bool(data.get("report_waiting")),

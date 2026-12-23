@@ -1486,7 +1486,9 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   Submission receipt or a chosen-Family test email), planned last among those
   not cancelled (a cancelled email was never sent), with its time and outcome
   in plain words: Delivered (the mail service accepted it, which does not
-  prove it reached the inbox), Failed, Not sure it arrived, or Still sending.
+  prove it reached the inbox), Failed (also for an
+  [email that failed before it was sent](../admin-portal/spec.md#emails-that-failed-before-they-were-sent)),
+  Not sure it arrived, or Still sending.
   No email content is shown. Sent mail, its state filter and the Mail
   message page name each email's state in the same words, from one shared
   table, adding where a Still sending email is (queued, waiting to retry, or
