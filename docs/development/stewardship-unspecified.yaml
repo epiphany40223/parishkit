@@ -161,17 +161,9 @@ not_yet_specified:
     - valkey.password_file
     - valkey.password_files
     - valkey.port
-  integration_settings:
-    - backup.target
-    - email.reply_to
-    - email.sender
-    - email.sender_name
-    - google_oauth.client_id
-    - slack.channel_id
+  integration_settings: []
   task_kinds:
-    - activation_catchup
     - branding_cleanup
-    - campaign_boundary
     - campaign_mail_test
     - operational_collect
     - operational_prepare
@@ -182,7 +174,6 @@ not_yet_specified:
     - production_tokens
     - report_exact_export
     - report_export_cleanup
-    - report_fact_verification
     - security_prepare
     - setup_finalize
     - setup_mail_test
@@ -245,9 +236,6 @@ not_yet_specified:
     - admin_cmd_users_email_leaders
     - automation_notices_acknowledged
     - background_viewed
-    - campaign_boundary_completed
-    - campaign_boundary_skipped
-    - catchup_failed
     - census_changes_exported
     - census_changes_viewed
     - chair_review_decided
@@ -255,26 +243,15 @@ not_yet_specified:
     - daily_digest_viewed
     - dashboard_viewed
     - destructive_confirmation
-    - facts_compacted
-    - facts_verified
     - family_codes_viewed
     - family_directory_viewed
-    - family_engagement_backfilled
     - family_mac_backfilled
     - family_mac_migration_verified
     - family_presence_viewed
-    - family_tokens_cancelled
-    - family_tokens_preparing
-    - family_tokens_ready
     - financial_report_viewed
-    - ministry_roster_entered
     - portal_users_viewed
     - postal_outreach_viewed
     - privileged_reauthentication
-    - production_cancel_requested
-    - refresh_checks_started
-    - rehearsal_gate_released
-    - rehearsal_invalidated
     - response_data_quality_list_exported
     - response_data_quality_list_viewed
     - response_not_opened_list_exported
@@ -285,15 +262,10 @@ not_yet_specified:
     - response_started_list_viewed
     - response_submitted_list_exported
     - response_submitted_list_viewed
-    - restore_review_released
     - roster_changes_exported
     - roster_changes_viewed
-    - runtime_transition
-    - source_compacted
     - system_logs_exported
     - user_names_looked_up
     - weekly_digest_viewed
-  email_kinds:
-    - receipt
-    - security_event
+  email_kinds: []
 exceptions: {}
