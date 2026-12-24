@@ -911,25 +911,32 @@ def partition(
 # 50197945606 and 50236742026), and added the cases of 15 s or more in files
 # without a rate: test_quality_select.py's newest real-tree case took 214 s
 # at a weight of 1/32 s, and its part was the slowest in most of those runs.
+# #3856 refitted them by the same rule from the carrier logs of ten full
+# runs of 2026-12-24 (51511096748, 51590276634, 51601093798, 51605705142,
+# 51608774431, 51617674677, 51628014038, 51637213750, 51642163228 and
+# 51653052184), and took out five that no part's slowest 20 named any more:
+# test_quality_select.py weighed 503 s and took 258.
 BASELINE_CASE_SECONDS = {
-    "test_real_tree_src_change_narrows_unless_beside_the_helper": 214,
-    "test_real_tree_measured_qualifying_diff_runs_only_the_carriers": 48,
-    "test_real_tree_fake_gmail_helper_keeps_every_shard_job": 58,
-    "test_real_tree_help_topic_keeps_every_shard_job": 49,
-    "test_real_test_parishsoft_source_change_selects_its_database_tests": 74,
+    "test_real_tree_src_change_narrows_unless_beside_the_helper": 87,
+    "test_real_tree_fake_gmail_helper_keeps_every_shard_job": 14,
+    "test_real_test_parishsoft_source_change_selects_its_database_tests": 25,
     "test_real_suite_import_graph_traces_shared_test_helpers": 47,
-    "test_real_tree_template_rule_with_a_synthetic_map": 29,
-    "test_real_database_test_modules_stay_out_of_shared_test_code": 40,
-    "test_real_tree_module_rule_with_a_synthetic_map": 29,
-    "test_real_source_test_modules_stay_out_of_shared_test_code": 44,
+    "test_real_tree_template_rule_with_a_synthetic_map": 9,
+    "test_real_tree_module_rule_with_a_synthetic_map": 16,
+    "test_nothing_outside_the_package_and_its_tests_imports_it": 40,
+    "test_nothing_but_the_host_packages_and_their_tests_imports_the_shared": 37,
+    "test_checks_turned_off_and_on_again_alert_nobody[daily]": 23,
+    "test_checks_turned_off_and_on_again_alert_nobody[weekly]": 23,
+    "test_a_run_killed_at_any_moment_is_finished_by_the_next": 19,
+    "test_a_run_killed_before_any_call_is_finished_by_the_next": 17,
+    "test_package_code_starts_children_only_through_start_child": 17,
     "test_the_scan_reads_every_kind_of_admin_text": 16,
     # #2794 stopped laying out every row of its 306-page PDF (95 s before).
     "test_annual_and_multi_year_documents_render_all_observations[3653]": 25,
     "test_no_product_imports_another_and_shared_code_imports_neither": 31,
     "test_reference_volume_preserves_latest_pledges_and_first_responses"
     "[historical]": 21,
-    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 18,
-    "test_release_refuses_a_tree_that_needs_an_earlier_release": 16,
+    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 13,
     "test_stewardship_python_starts_no_ssh": 16,
     "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 15,
     "test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows": 15,
@@ -947,13 +954,20 @@ BASELINE_CASE_SECONDS = {
 # own entry. #3334 refitted the rates off by 30% or 15 s in all and gave one
 # to every other file whose weight was off by 15 s or more, from the eleven
 # runs above (its affinity group's setup counted, in proportion to the
-# files' seconds, where it has one).
+# files' seconds, where it has one). #3856 refitted them alike from its ten
+# runs above.
 # docs/guides/stewardship-test-efficiency.md says how to measure again.
 BASELINE_FILE_CASE_SECONDS = {
     f"tests/{name}.py": Fraction(seconds)
     for name, seconds in {
-        "stewardship/test_backup": "2.2",
+        "hosttools/test_guard": "0.52",
+        "hosttools/test_policy": "0.14",
+        "stewardship/host/test_install_start": "0.068",
+        "stewardship/host/test_notice": "0.29",
+        "stewardship/host/test_status_mount": "1.9",
+        "stewardship/test_backup": "2.6",
         "stewardship/test_browser_ci": "0.2",
+        "stewardship/test_converted_sheet_rules": "0.35",
         "stewardship/test_daily_digest_content": "0.22",
         "stewardship/test_database_gate": "0.96",
         "stewardship/test_export_columns": "1.1",
@@ -966,30 +980,32 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_ministry_submit_rule": "2.5",
         "stewardship/test_offline_boundaries": "1.2",
         "stewardship/test_ops_pid_checks": "0.06",
-        "stewardship/test_ops_scripts": "1.5",
+        "stewardship/test_ops_scripts": "1.4",
         "stewardship/test_participation_rendering": "0.3",
         "stewardship/test_pk_admin": "0.4",
-        "stewardship/test_pk_restore": "0.7",
-        "stewardship/test_quality_ci": "0.57",
-        "stewardship/test_quality_paths": "0.83",
+        "stewardship/test_pk_restore": "0.6",
+        "stewardship/test_quality_ci": "0.46",
+        "stewardship/test_quality_paths": "0.88",
         "stewardship/test_quality_select": "0.08",
         "stewardship/test_refusal_levels": "0.12",
-        "stewardship/test_runtime_provisioning": "4.5",
-        "stewardship/test_runtime_retarget": "6.1",
+        "stewardship/test_runtime_provisioning": "3.5",
+        "stewardship/test_runtime_retarget": "5",
         "stewardship/test_runtime_topology": "0.51",
         "stewardship/test_source_cadence": "0.5",
         "stewardship/test_updater_recovery": "0.7",
-        "stewardship/test_upgrade_host_progress": "1.1",
-        "stewardship/test_upgrade_script": "1.1",
-        "test_ci_affected": "1",
+        "stewardship/test_upgrade_host_progress": "0.99",
+        "stewardship/test_upgrade_script": "0.93",
+        # With the import closure it scans again when test_quality_paths.py,
+        # which computes the same one, runs in another part (below).
+        "test_ci_affected": "1.4",
     }.items()
 }
 # Every other baseline node: the same runs' average, with the database tests
 # it only skips (about 5 ms each) counted in. It was 1/16 s before #3133 took
 # the slow files out, and 1/32 s until #3334 measured 1/44 s: at 1/32 s the
 # files of many quick cases (the browser page files, the Admin table and help
-# guards) weighed up to twice their time.
-BASELINE_DEFAULT_SECONDS = Fraction(1, 44)
+# guards) weighed up to twice their time. #3856 measured 1/46 s.
+BASELINE_DEFAULT_SECONDS = Fraction(1, 46)
 
 # Baseline tests that share one expensive setup per process (#2801). Each
 # baseline part is its own pytest process, so a setup shared through
@@ -1023,14 +1039,12 @@ BASELINE_AFFINITY = {
     # 11.8 s of setup in the two parts of that run that showed it; the file
     # took 25 s more than its cases' weight in #3334's runs.
     "task creator sources": (25, ("tests/stewardship/test_task_creators.py",)),
-    # test_quality_paths.reachable(), the browser tests' import closure, which
-    # test_ci_affected reuses: in #2739's runs the first test in a part to
-    # need it took 14 to 52 s (median 32 s), and when the two files were in
-    # different parts both paid it.
-    "browser closure": (
-        32,
-        ("tests/stewardship/test_quality_paths.py", "tests/test_ci_affected.py"),
-    ),
+    # Not a group: test_quality_paths.py and test_ci_affected.py, which share
+    # test_quality_paths.reachable(), the browser tests' import closure (a
+    # median 32 s in #2739's runs). Kept together to pay it once, they had
+    # grown to a unit of 910 s, more than any even share, so their part was
+    # each run's slowest whatever the weights or the number of parts, and
+    # took up to 1,805 s (#3856). Apart, they cost the scan once more.
 }
 
 
@@ -1068,7 +1082,8 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     least-loaded part, ties dealt by the stable file-name digest, whatever
     order pytest collected them in. A file that outgrows an even share fills
     its part alone, as test_upgrade_script.py briefly did (#3139); only
-    cheaper cases or splitting the file makes such a part shorter.
+    cheaper cases or splitting the file makes such a part shorter. A group
+    that does so (below) can be taken apart instead (#3856).
 
     Each BASELINE_AFFINITY group's files travel as one unit (#2801), named
     by its first file and weighed as the shared setup once plus its files'

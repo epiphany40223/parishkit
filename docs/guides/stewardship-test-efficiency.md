@@ -2394,6 +2394,31 @@ aren't enough, split the file along a natural line. `test_upgrade_script.py`'s
 part would pass 70% of the deadline on a runner 1.45 times slower at about
 580 cases.
 
+### Baseline parts at their limit again
+
+On 2026-12-24 baseline part 1 took 949 to 1,755 s in ten full runs and was
+stopped at its 1,800 s limit in an eleventh, in its last tests
+([#3856](https://github.com/epiphany40223/parishkit/issues/3856)). It was the
+slowest part of its carrier in all eleven, though it held the fewest tests.
+The runner decides most: the same baseline files took 0.82 to 1.44 times
+their median there. But the split was also uneven, for two reasons:
+
+- **A group that could not be split.** `test_quality_paths.py` and
+  `test_ci_affected.py` share one import-closure scan of about 32 s, so
+  `BASELINE_AFFINITY` kept them in one part. Together they had grown to about
+  910 s on a median runner, near a whole part, and more parts would not have
+  shortened the one that held them. They are no longer a group; the scan runs
+  once more.
+- **Stale hints.** `test_quality_select.py` weighed 503 s and took 258, and
+  some new files of slow cases weighed next to nothing. The baseline hints are
+  refitted from those ten runs' carrier logs
+  ([Refitting the hints](#refitting-the-hints)).
+
+Replayed on the ten runs' medians, the six parts go from 785 to 1,146 s to 925
+to 1,008 s. `test_ci_affected.py`, at about 670 s, is now the largest file: no
+number of parts makes the slowest one shorter than that, so split the file, or
+make its cases cheaper, before adding parts beyond nine.
+
 ### Cheaper database tests
 
 [#3367](https://github.com/epiphany40223/parishkit/issues/3367) took the
