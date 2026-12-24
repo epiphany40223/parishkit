@@ -276,7 +276,9 @@ data with `deploy`, not by seeding again (see
 campaign in progress with realistic Family activity, as the
 [specification](../specs/stewardship/local-environment/spec.md#seeded-campaign-and-responses)
 describes: it refuses unless the clock-mode marker says `fake` (an unseeded
-deployment) and the wizard has completed, clears Mailpit, and runs the
+deployment) and the wizard has completed, and while the deployment reads the
+real ParishSoft or has a mail redirect. It clears Mailpit's earlier messages
+once `prepare` has finished, and runs the
 seeder's phases as one-shot containers under the web identity (`prepare`:
 the real dates and schedules, readiness and the real go-live; `drive`: every
 event before now, with the clock stepped forward and the real scheduler,
@@ -937,6 +939,13 @@ only to the one redirect address (Administrator decision, 2026-10-17).
 6. Check it from a mail sender:
    `limactl shell parishkit-local -- sudo docker exec parishkit-local-worker-1 pk-stewardship smoke --target google_workspace --config /opt/parishkit/config/services/worker.yaml --delegated-email <test mailbox> --send-to you@example.org`.
    The one fixed smoke message reaches the redirect address.
+
+While the redirect is set, `rehearse`, `spike`, `seed` and
+`seed --testing` refuse, since each would send its mail as real email. The
+script never reads the key, so they refuse with the mail-catcher document
+installed too, until the redirect is `off`. `reseed` looks at the post-setup
+snapshot instead, since it replaces the running deployment, its redirect and
+key included: it refuses only when that snapshot has a redirect.
 
 The modeled latency (`--smtp-latency-ms`) applies only to Mailpit; the
 real relay has its own. With the redirect and the key in place, **Off-site

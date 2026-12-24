@@ -586,9 +586,9 @@ case "$command" in
         esac
         require_running
         run_remote has-snapshot post-setup || refuse "No post-setup snapshot to restore; run: $0 snapshot"
-        run_remote reset post-setup
         mkdir -p "$state"
-        run_remote seed "$scale" 2>&1 | tee -a "$state/seed.log" ;;
+        # One VM-half run, so the seed lock is held from before the reset.
+        run_remote reseed "$scale" 2>&1 | tee -a "$state/seed.log" ;;
     wizard)
         [ $# -eq 0 ] || usage
         require_running

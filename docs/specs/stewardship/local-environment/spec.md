@@ -1762,13 +1762,21 @@ deployment's mode) with its services running, and exits non-zero; a failure
 after the switch (the finish phase) leaves a seeded deployment in normal mode
 whose late-added Family may not be promoted, and `reseed` is the recovery
 either way. `reseed [--response-scale m]` restores the post-setup snapshot
-(which also restores the fake configuration) and then runs `seed`. The
+(which also restores the fake configuration) and then runs `seed`. It takes
+the seed's lock and checks that snapshot's settings before it replaces the
+running data, and that it holds a draft campaign, and keeps the lock until
+the seed ends (#3757). The
 post-setup snapshot is taken once the campaign exists with its Family codes
 (after Create the campaign and its refresh, #142), so it always holds the
 unseeded campaign the seeder requires. A
 deployment set up in normal mode cannot be seeded: its rows are stamped at
 real time and the seed's clock would have to start before them; `seed`
-refuses when the clock-mode marker says `normal`.
+refuses when the clock-mode marker says `normal`. `seed` and
+`seed --testing` also refuse, before they change anything, on a deployment
+that reads the real ParishSoft, since their answers are invented, or that
+[may send real mail](#operator-script). `seed` deletes only the messages that
+Mailpit held before it began, and only once `prepare`, which can still
+refuse, has finished.
 
 **`seed --testing`.** A seeded campaign is live, and no supported path
 returns a live campaign to Testing: Cancel go-live is offered only while the
@@ -2101,6 +2109,11 @@ the faster bulk Family send's
 (BG-12); the [developer guide](../../../guides/stewardship-local-environment.md#rehearsing-a-bulk-send)
 is the how-to. The contract:
 
+- it refuses while mail may be real (#3757): when `worker`'s or
+  `mail-dispatch`'s service document names a
+  [mail redirect](#safety-guarantees), without which a real key is refused,
+  or can't be read. It never reads the installed key, so it also refuses
+  with a redirect beside the mail-catcher document;
 - it refuses unless the deployment is seeded (normal clock mode), set up,
   and runs an image with rehearsal support;
 - its only write is one Reminder schedule, added through the seeder's
@@ -2145,8 +2158,10 @@ seeded data. The
 [developer guide](../../../guides/stewardship-local-environment.md#checking-the-launch-day-spike)
 is the how-to. The contract:
 
-- `spike` refuses unless the deployment is seeded (normal clock mode) and
-  set up, and Caddy has written its local root certificate. `local-spike`
+- `spike` refuses while mail may be real, as `rehearse` does, with or without
+  `--during-send`, since every submission sends a receipt email. It also
+  refuses unless the deployment is seeded (normal clock mode) and set up,
+  and Caddy has written its local root certificate. `local-spike`
   refuses unless given `--profile local`. It talks only to its fixed
   endpoints: Caddy by its Compose name with the TLS server name `localhost`,
   verified against that certificate, and Mailpit.

@@ -27,6 +27,7 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
         "(a test container or CI; PS-R-018, tests/conftest.py)"
     )
 
+import fcntl
 import json
 import re
 import shutil
@@ -891,11 +892,9 @@ def test_the_simple_commands_reach_the_vm_half(tmp_path):
     _, calls, _ = run_local(
         tmp_path / "reseed", "reseed", env={"FAKE_HAS_SNAPSHOT": "1"}
     )
-    assert vm_commands(calls) == [
-        "has-snapshot post-setup",
-        "reset post-setup",
-        "seed 1",
-    ]
+    # One VM-half run holds the seed lock from before the reset (#3757).
+    assert vm_commands(calls) == ["has-snapshot post-setup", "reseed 1"]
+    assert (tmp_path / "reseed" / "home" / ".parishkit-local" / "seed.log").exists()
 
 
 def test_ca_saves_the_certificate_and_prints_the_trust_command(tmp_path):
@@ -944,7 +943,7 @@ def test_vm_create_uses_the_tracked_lima_configuration(tmp_path):
 # `down`; FAKE_KILLED reports the worker as killed by the stop timeout.
 # The wizard and credentials seeder steps answer FAKE_SEED_RESULT (default:
 # a frozen attempt with PS_ID and GW_ID), and setup completes once both are
-# acknowledged.
+# acknowledged. FAKE_SEED_FAIL names a web seeder step that refuses.
 FAKE_DOCKER = r"""
 case "$*" in
     # The image's openssl (#2548), logged and answered by its own stand-in.
@@ -975,6 +974,7 @@ case "$*" in
         fi
         printf "constant-%s" "$name" ;;
     *" local-seed") echo "invalid command; choose ..." >&2; exit 2 ;;
+    *" local-seed --step ${FAKE_SEED_FAIL:-none} "*) exit 2 ;;
     *"SELECT EXISTS"*)
         # Acknowledging both credentials by hand completes setup, and so do
         # the consumers themselves (#2228): FAKE_COMPLETES_AFTER answers f
@@ -1176,10 +1176,14 @@ def run_vm(tmp_path, *args, status=0, prepare=None, env=None):
         'while [ "${1#-}" != "$1" ]; do shift; done; shift; exec "$@"',
     )
     # The application's pre-wizard answer through Caddy: a 503 from gunicorn.
+    # Mailpit's list holds one message, and a body given on stdin is logged.
     executable_stub(
         bin_dir,
         "curl",
         'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_CURL_FAIL" ] || exit 7; '
+        'case "$*" in *"/api/v1/messages?limit=10000") '
+        """echo '{"messages": [{"ID": "m1"}]}'; exit 0 ;; """
+        '*"--data-binary @-"*) echo "body $(cat)" >>"$FAKE_LOG" ;; esac; '
         'printf "HTTP/2 503\\r\\nserver: %s\\r\\n" "${FAKE_ORIGIN_SERVER:-gunicorn}"; '
         '[ -z "$FAKE_CURL_CUT" ] || exit 28',
     )
@@ -1230,11 +1234,19 @@ def first(calls, fragment):
     return next(i for i, call in enumerate(calls) if fragment in call)
 
 
+def service_documents(services, **settings):
+    """The two mail senders' rendered documents, with any deployment SETTINGS."""
+    document = json.dumps({"deployment": {"profile": "local"} | settings})
+    for role in ("worker", "mail-dispatch"):
+        (services / f"{role}.yaml").write_text(document)
+
+
 def installed(root, etc, snapshots, *, mode="normal", completed=False):
     """A root as `up` leaves it: marker, services, record and clock marker."""
     (root / "config" / "services").mkdir(parents=True)
     for f in ("compose-initial.json", "compose.json"):
         (root / "config" / "services" / f).write_text("{}")
+    service_documents(root / "config" / "services")
     (root / ".parishkit-local").write_text("parishkit-local deployment x\n")
     clock = root / "run" / "local" / "clock"
     clock.mkdir(parents=True)
@@ -1440,6 +1452,7 @@ def test_start_waits_for_the_application_not_caddy_or_a_failed_curl(tmp_path, an
         ("reset", "post-setup"),
         ("wipe",),
         ("seed", "1"),
+        ("reseed", "1"),
         ("sign-in", "a@example.test"),
         ("ca",),
         ("start",),
@@ -2442,6 +2455,45 @@ def test_spike_refuses_without_postgres_or_the_certificate(tmp_path):
     )  # fmt: skip
     assert "local root certificate" in output
     assert not any("local-spike" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("rehearse", "5", "0", "60", "run"),
+        ("spike", "4", "2", "0", "1", "t6"),
+        ("spike", "4", "2", "1", "1", "t6"),
+    ],
+)
+def test_rehearse_and_spike_refuse_while_mail_may_be_real(tmp_path, args):
+    """A mail redirect, or a setting that can't be read, starts nothing (#3757)."""
+    redirect = '{"deployment": {"mail_redirect": "dev@example.org"}}'
+    cases = [
+        ("mail-dispatch", redirect),
+        ("worker", redirect),
+        ("mail-dispatch", "not: [json\n"),
+        ("mail-dispatch", ""),
+        ("mail-dispatch", "{}"),
+        ("mail-dispatch", None),
+    ]
+    for n, (role, text) in enumerate(cases):
+
+        def prepare(root, etc, snapshots, role=role, text=text):
+            spike_ready(root, etc, snapshots)
+            document = root / "config" / "services" / f"{role}.yaml"
+            if text is None:
+                document.unlink()
+            else:
+                document.write_text(text)
+
+        calls, output, _ = run_vm(
+            tmp_path / str(n), *args, status=1, prepare=prepare,
+            env={"FAKE_COMPLETED": "t"},
+        )  # fmt: skip
+        assert "Mail may leave this deployment as real email" in output, (role, text)
+        assert "deploy --mail-redirect off" in output
+        assert "dev@example.org" not in output
+        assert calls == [], (role, text)
 
 
 # ---------------------------------------------------------------------------
@@ -3557,6 +3609,126 @@ def test_fake_parishsoft_refuses_a_deployment_reading_the_real_parishsoft(
         env={"FAKE_COMPLETED": "t"},
     )
     assert "reads the real ParishSoft" in output
+    assert calls == []
+
+
+def needs_flock():
+    """Skip where the VM half's seed lock cannot run."""
+    if shutil.which("flock") is None:
+        pytest.skip("the seed lock needs flock (Linux)")
+
+
+REAL_SERVICES = [
+    ({"parishsoft_base_url": DEFAULT_API_BASE_URL}, "reads the real ParishSoft"),
+    ({"mail_redirect": "dev@example.org"}, "Mail may leave this deployment"),
+]
+
+
+@pytest.mark.parametrize("settings, reason", REAL_SERVICES)
+def test_seeding_refuses_real_parishsoft_or_real_mail(tmp_path, settings, reason):
+    """seed and seed --testing refuse before any call, so nothing changes (#3757)."""
+    needs_flock()
+
+    def seed_ready(root, etc, snapshots):
+        fake_parishsoft_root(root, etc, snapshots)
+        service_documents(root / "config" / "services", **settings)
+
+    def testing_ready(root, etc, snapshots):
+        post_setup_ready(root, etc, snapshots)
+        service_documents(root / "config" / "services", **settings)
+
+    for args, prepare in (
+        (("seed", "1"), seed_ready),
+        (("seed-testing", "/x/host.sh"), testing_ready),
+    ):
+        calls, output, _ = run_vm(
+            tmp_path / args[0], *args, status=1, prepare=prepare,
+            env={"FAKE_COMPLETED": "t"},
+        )  # fmt: skip
+        assert reason in output, args
+        assert calls == [], args
+
+
+@pytest.mark.parametrize("failing", ["prepare", "drive"])
+def test_seed_deletes_only_the_earlier_mail_and_only_after_prepare(tmp_path, failing):
+    """A refusing `prepare` leaves Mailpit whole; afterwards the old mail goes."""
+    needs_flock()
+    calls, _, _ = run_vm(
+        tmp_path, "seed", "1", status=2, prepare=fake_parishsoft_root,
+        env={"FAKE_COMPLETED": "t", "FAKE_SEED_FAIL": failing},
+    )  # fmt: skip
+    prepare = first(calls, "local-seed --step prepare ")
+    assert first(calls, "/api/v1/messages?limit=10000") < prepare
+    if failing == "prepare":
+        assert not any("-X DELETE" in call for call in calls)
+        assert not any("local-seed --step drive " in call for call in calls)
+    else:
+        # By ID: the message that `prepare` itself sent stays.
+        drive = first(calls, "local-seed --step drive ")
+        assert prepare < first(calls, "-X DELETE") < drive
+        assert 'body {"IDs": ["m1"]}' in calls
+
+
+def reseed_ready(root, etc, snapshots):
+    """A running deployment whose post-setup snapshot can be seeded."""
+    post_setup_ready(root, etc, snapshots)
+    service_documents(snapshots / "post-setup" / "root" / "config" / "services")
+
+
+def test_reseed_resets_then_seeds(tmp_path):
+    """The snapshot is restored first; the seed keeps the lock reseed took."""
+    needs_flock()
+    calls, output, _ = run_vm(
+        tmp_path, "reseed", "1", status=2, prepare=reseed_ready,
+        env={
+            "FAKE_COMPLETED": "t", "FAKE_IMAGE_EXISTS": "1",
+            "FAKE_SEED_FAIL": "prepare",
+        },
+    )  # fmt: skip
+    assert first(calls, "rsync ") < first(calls, "local-seed --step prepare ")
+    assert "Another seed is running" not in output
+
+
+def test_reseed_during_a_seed_changes_nothing(tmp_path):
+    """The lock is asked for before the reset replaces the data (#3757)."""
+    needs_flock()
+    held = []
+
+    def prepare(root, etc, snapshots):
+        reseed_ready(root, etc, snapshots)
+        held.append((snapshots / ".seed.lock").open("w"))
+        fcntl.flock(held[0], fcntl.LOCK_EX)
+
+    calls, output, _ = run_vm(tmp_path, "reseed", "1", status=1, prepare=prepare)
+    held[0].close()
+    assert "Another seed is running" in output and "nothing was changed" in output
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "settings, clock, campaign, reason",
+    [
+        (REAL_SERVICES[0][0], "fake", "draft", "reads the real ParishSoft or has a"),
+        (REAL_SERVICES[1][0], "fake", "draft", "reads the real ParishSoft or has a"),
+        ({}, "normal", "draft", "not in fake-clock mode"),
+        ({}, "fake", "none", "has no draft campaign to seed (it records: none)"),
+    ],
+)
+def test_reseed_refuses_an_unseedable_snapshot_before_the_reset(
+    tmp_path, settings, clock, campaign, reason
+):
+    """What the seed would refuse is found while the running data is still there."""
+    needs_flock()
+
+    def prepare(root, etc, snapshots):
+        reseed_ready(root, etc, snapshots)
+        saved = snapshots / "post-setup" / "root"
+        service_documents(saved / "config" / "services", **settings)
+        (saved / "run" / "local" / "clock" / "mode").write_text(clock + "\n")
+        (snapshots / "post-setup" / "meta").write_text(f"campaign={campaign}\n")
+
+    calls, output, _ = run_vm(tmp_path, "reseed", "1", status=1, prepare=prepare)
+    assert reason in output
     assert calls == []
 
 
