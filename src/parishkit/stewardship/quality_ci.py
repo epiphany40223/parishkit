@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from pathlib import Path
 
 from coverage import Coverage, CoverageData
@@ -73,8 +73,14 @@ BASELINE_TESTS = "tests"
 BASELINE_PARTS = 6
 # Collecting the whole baseline took about 35 s locally for 27,677 tests,
 # and about 53 s for 48,893 from a fresh checkout in December 2026. In CI,
-# 73 to 112 s for about 65,400 in fourteen runs of 2026-12-16 and 17.
+# 73 to 112 s for about 65,400 in fourteen runs of 2026-12-16 and 17, and
+# 82 to 147 s for about 81,000 in twelve runs of 2026-12-24.
 BASELINE_COLLECTION_SECONDS = 5 * 60
+# What a carrier collects in processes of their own, beside one for the rest
+# of the baseline (carrier_collection, #3856). Collecting is nearly all
+# compiling and importing test files, on one CPU while a carrier's other
+# three are almost idle.
+BASELINE_APART = (DATABASE_TESTS, "tests/stewardship/browser")
 # The split a carrier computes for itself when not given one (#2789).
 BASELINE_SPLIT = "baseline-split.json"
 # Each pytest child's deadline: a partition's database run, and each
@@ -174,13 +180,16 @@ def outside(root, path):
     return result
 
 
-def collection(root, target, *options, timeout):
+def collection(root, target, *options, timeout, apart=(), on_start=None):
     """Independently collect ``target``'s node IDs without starting services.
 
     ``options`` are extra pytest options, such as ``--require-no-skips``.
     The IDs come back sorted, and a duplicate or empty collection fails.
     So does one that left out a ``container_only`` file under ``target``
-    which the manifest names (``missing_container_only``).
+    which the manifest names (``missing_container_only``). ``apart`` names
+    directories under ``target`` to leave out, because the caller collects
+    them separately, and ``on_start`` gets the collector's ``Popen``
+    (``carrier_collection``).
     """
     started = time.monotonic()
     try:
@@ -196,6 +205,7 @@ def collection(root, target, *options, timeout):
                 "--ds=parishkit.stewardship.settings.test",
                 "--collect-only",
                 *options,
+                *(f"--ignore={directory}" for directory in apart),
                 "--collection-manifest",
                 "-q",
                 target,
@@ -205,6 +215,7 @@ def collection(root, target, *options, timeout):
             capture_output=True,
             text=True,
             timeout=timeout,
+            on_start=on_start,
         )
     except subprocess.TimeoutExpired as error:
         # Say what was stopped, its limit and how long it ran, with the end
@@ -227,6 +238,12 @@ def collection(root, target, *options, timeout):
         # This is the credential-free test collector, not runtime/provider I/O.
         # Keep its import/collection failure visible without dumping full logs.
         print((result.stdout + result.stderr)[-12000:], file=sys.stderr)
+        # A carrier runs three at once; those it then stops end here as well.
+        print(
+            f"ERROR: collecting {target} ended with status {result.returncode}",
+            file=sys.stderr,
+            flush=True,
+        )
         result.check_returncode()
     prefix = "PARISHKIT_TEST_NODEIDS="
     manifests = [
@@ -244,7 +261,7 @@ def collection(root, target, *options, timeout):
     ):
         raise ValueError("Invalid test collection")
     partition(nodes, 1, 1)
-    if missing := missing_container_only(result.stdout, target, nodes):
+    if missing := missing_container_only(result.stdout, target, nodes, apart):
         raise ValueError(
             "The collection left out container_only test files, or held "
             "none of their tests: "
@@ -255,9 +272,10 @@ def collection(root, target, *options, timeout):
     return sorted(nodes)
 
 
-def missing_container_only(output, target, nodes):
+def missing_container_only(output, target, nodes, apart=()):
     """The listed ``container_only`` files under ``target`` that a
-    collection's ``nodes`` hold no test of (PS-R-018, #2890).
+    collection's ``nodes`` hold no test of (PS-R-018, #2890), but for those
+    under ``apart``, whose own collection answers for them.
 
     tests/conftest.py's ``--collection-manifest`` prints the listed files
     of the run's product as one ``PARISHKIT_CONTAINER_ONLY_FILES=`` line.
@@ -281,6 +299,7 @@ def missing_container_only(output, target, nodes):
         name
         for name in files
         if (name == target or name.startswith(target.rstrip("/") + "/"))
+        and not any(name.startswith(directory + "/") for directory in apart)
         and name not in held
     ]
 
@@ -298,21 +317,70 @@ def baseline_collection(root):
     return collection(root, BASELINE_TESTS, timeout=BASELINE_COLLECTION_SECONDS)
 
 
-def collect_baseline_split(root):
+def carrier_collection(root):
+    """The node IDs of ``baseline_collection``, collected side by side.
+
+    One pytest process each for the BASELINE_APART directories, and one for
+    everything else: that one collects the same whole suite and is told to
+    ignore exactly those directories, so no test file is in none of them.
+    One in two would be a duplicate, which ``split_baseline`` refuses. Each
+    has the whole collection's limit. An interrupt, or the first collector
+    to fail, stops those still running.
+
+    Only carriers use it. The split they make is compared with validate's,
+    from one collection of the unsplit suite (the stewardship-postgresql
+    gate, and ``combine``), so a difference between the two ways of
+    collecting fails the run rather than leaving a test out.
+    """
+    apart = [name for name in BASELINE_APART if (root / name).is_dir()]
+    running, cancel, guard = [], threading.Event(), threading.Lock()
+
+    def started(process):
+        """Record a collector; stop it at once if already cancelled."""
+        with guard:
+            running.append(process)
+            late = cancel.is_set()
+        if late:
+            quality_process.stop_groups([process])
+
+    with ThreadPoolExecutor(max_workers=1 + len(apart)) as pool:
+        try:
+            futures = [
+                pool.submit(
+                    collection,
+                    root,
+                    target,
+                    timeout=BASELINE_COLLECTION_SECONDS,
+                    apart=left,
+                    on_start=started,
+                )
+                for target, left in [(BASELINE_TESTS, apart), *((n, ()) for n in apart)]
+            ]
+            return sorted(n for done in as_completed(futures) for n in done.result())
+        except BaseException:
+            with guard:
+                cancel.set()
+                late = list(running)
+            quality_process.stop_groups(late)
+            raise
+
+
+def collect_baseline_split(root, *, carrier=False):
     """Collect the whole baseline once and return its part split.
 
     ``quality_sharding.split_baseline``'s document, bound to this tree's
-    digest.
+    digest. A ``carrier`` collects it side by side (``carrier_collection``),
+    every other caller in one process, as the reference for the carriers'.
     """
     digest = tree_digest(root)
-    nodes = baseline_collection(root)
+    nodes = carrier_collection(root) if carrier else baseline_collection(root)
     split = {"tree": digest, **split_baseline(nodes, BASELINE_PARTS)}
     if tree_digest(root) != digest:
         raise ValueError("Repository changed during the baseline split")
     return split
 
 
-def write_baseline_split(root, path):
+def write_baseline_split(root, path, *, carrier=False):
     """Write ``collect_baseline_split``'s document to ``path``.
 
     With the new file ``path`` (outside the checkout) each baseline part
@@ -321,7 +389,7 @@ def write_baseline_split(root, path):
     (#3334), writes its own. Return the number of tests split.
     """
     path = outside(root, path)
-    split = collect_baseline_split(root)
+    split = collect_baseline_split(root, carrier=carrier)
     with path.open("x", encoding="utf-8") as stream:
         json.dump(split, stream)
     return split["universe"]["count"]
@@ -599,7 +667,7 @@ def run_shard(
             # before the children start, instead of one in each part.
             split = output / BASELINE_SPLIT
             begun = time.monotonic()
-            total = write_baseline_split(root, split)
+            total = write_baseline_split(root, split, carrier=True)
             print(
                 f"Split {total:,} baseline tests into {BASELINE_PARTS} parts in "
                 f"{time.monotonic() - begun:.0f}s "

@@ -190,6 +190,25 @@ def test_run_isolates_the_child_and_returns_its_result(monkeypatch, events):
     assert events == [("communicate", 9)]
 
 
+def test_run_hands_over_the_started_child(monkeypatch, events):
+    """``on_start`` gets the child before the wait, and an error in it stops
+    the child, as one while waiting does."""
+    started = launch(monkeypatch, events)
+    seen = []
+    qp.run(["git"], timeout=9, on_start=lambda child: seen.append((child, *events)))
+    assert seen == [(started[0],)]
+    events.clear()
+
+    def refuse(child):
+        """The caller could not record the child."""
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        qp.run(["git"], timeout=9, on_start=refuse)
+    assert events[-1] == ("wait", PID, qp.KILL_WAIT_SECONDS)
+    assert ("communicate", 9) not in events
+
+
 @pytest.mark.parametrize(
     "problem", [subprocess.TimeoutExpired("git", 9), KeyboardInterrupt()]
 )

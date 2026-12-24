@@ -67,8 +67,10 @@ REAL_BASELINE_COLLECTION = ci.baseline_collection
 @pytest.fixture(autouse=True)
 def fake_baseline_collection(monkeypatch):
     """A carrier given no split collects the baseline itself; here it finds
-    BASELINE instead of running pytest on the stand-in checkout."""
+    BASELINE instead of running pytest on the stand-in checkout.
+    (test_carrier_collection.py tests a carrier's own collection.)"""
     monkeypatch.setattr(ci, "baseline_collection", lambda root: list(BASELINE))
+    monkeypatch.setattr(ci, "carrier_collection", lambda root: list(BASELINE))
 
 
 def write_baseline(directory, nodes=BASELINE, parts=None):
@@ -2338,9 +2340,8 @@ def test_carrier_uses_a_given_split_and_refuses_a_stale_one(
     before any child starts (#2789)."""
     split = tmp_path / "split.json"
     assert ci.write_baseline_split(repository, split) == len(BASELINE)
-    monkeypatch.setattr(
-        ci, "baseline_collection", Mock(side_effect=AssertionError("collected"))
-    )
+    for collect in ("baseline_collection", "carrier_collection"):
+        monkeypatch.setattr(ci, collect, Mock(side_effect=AssertionError("collected")))
     run = Mock(return_value=subprocess.CompletedProcess([], 1))
     monkeypatch.setattr(ci, "run_child", run)
     assert ci.run_shard(repository, tmp_path / "shard", 1, 8, split=split) == 1

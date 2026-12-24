@@ -135,7 +135,15 @@ def stop_groups(processes, *, grace=GRACE_SECONDS, first=signal.SIGTERM):
     return kill_and_reap(running)
 
 
-def run(arguments, *, timeout, grace=GRACE_SECONDS, first=signal.SIGTERM, **options):
+def run(
+    arguments,
+    *,
+    timeout,
+    grace=GRACE_SECONDS,
+    first=signal.SIGTERM,
+    on_start=None,
+    **options,
+):
     """Run ``arguments`` like ``subprocess.run(timeout=..., check=False)``.
 
     ``options`` are ``Popen``'s, plus ``capture_output``. The child gets a
@@ -145,12 +153,17 @@ def run(arguments, *, timeout, grace=GRACE_SECONDS, first=signal.SIGTERM, **opti
     group is stopped (``stop_groups`` with ``grace`` and ``first``) and the
     exception is raised again, ``TimeoutExpired`` for a timeout. The caller
     logs a timeout with what, the limit and the elapsed time (PS-R-014).
+    ``on_start``, if given, is called with the started ``Popen``, so that a
+    caller running several of these in threads can stop them all when it is
+    interrupted itself.
     """
     if options.pop("capture_output", False):
         options |= {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     options.setdefault("stdin", subprocess.DEVNULL)
     process = start_child(arguments, start_new_session=True, **options)
     try:
+        if on_start is not None:
+            on_start(process)
         stdout, stderr = process.communicate(timeout=timeout)
     except BaseException:
         stop_groups([process], grace=grace, first=first)

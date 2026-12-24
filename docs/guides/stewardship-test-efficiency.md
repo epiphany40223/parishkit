@@ -2419,6 +2419,19 @@ to 1,008 s. `test_ci_affected.py`, at about 670 s, is now the largest file: no
 number of parts makes the slowest one shorter than that, so split the file, or
 make its cases cheaper, before adding parts beyond nine.
 
+The split itself had grown too: 89 to 147 s on each carrier, before any part
+starts. Weighing the files takes about 3 s of it. The rest is one pytest
+process compiling and importing 1,900 test files from a fresh checkout, while
+the carrier's other CPUs are almost idle. So a carrier now collects the
+database tests, the browser tests and everything else in three processes at
+once (`quality_ci.carrier_collection`). On a developer's machine that took
+33 s instead of 66 for the 71,520 tests under `tests/stewardship`, with the
+same node IDs; CI's time shows in each carrier's `Split ... baseline tests`
+line. `validate`'s split, and those of the two jobs that run the suite when the
+shards skip, still come from one collection of the whole suite. The
+`stewardship-postgresql` gate and `combine` compare the carriers' with
+`validate`'s, so a test that only one way of collecting finds fails the run.
+
 ### Cheaper database tests
 
 [#3367](https://github.com/epiphany40223/parishkit/issues/3367) took the
