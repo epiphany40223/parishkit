@@ -2626,7 +2626,9 @@ site for a person. It ends in one of these ways:
    release all the same: open the site in a browser, and mend what the
    line names. Last, it removes a failed change's record. After a
    rollback, go on to the release with the fix once there is one:
-   `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
+   `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`. If
+   that is refused at `prune`, the release you went back to may be too old
+   for it: see **"prune: removing old release images failed"** below.
 6. **Let the updater start by itself again,** only if the answer you wrote
    down in step 1 was `enabled`. Do it once step 5 has worked, or, if you
    decided not to go back, once the site works. If the answer was `disabled`,
@@ -2741,6 +2743,26 @@ When a tool refuses because of the updater, it has changed nothing:
      and removes the `handoff` record. Its own refusals are listed below.
   4. `sudo rm /root/parishkit-stewardship-update`, then
      `sudo parishkit-stewardship-update --now`.
+- **"prune: removing old release images failed",** and the newest
+  `/var/log/stewardship-prune-*.log` says "waiting for the updater's lock":
+  the release that runs, or the updater, is older than the fix that lets an
+  update run its own image clean-up
+  ([#3828](https://github.com/epiphany40223/parishkit/issues/3828)). Nothing
+  was stopped, and every update is refused the same way. Move once to a
+  release with the fix:
+  1. Go to the numbered steps above that begin with **"Keep the updater
+     from starting by itself"**, and do its steps 1, 2 and 5. At step 2, run
+     the [scripted upgrade](#scripted-upgrade) to that release, with
+     `STEWARDSHIP_BESIDE_UPDATER=1` set for that one command. Steps 3 and 4
+     are for a restore and a rollback: leave them out.
+  2. Install that release's updater by hand, as **"could not update
+     itself"** above says, but only its steps 1 to 3 and the `sudo rm` of
+     its step 4.
+  3. Do step 6 of the same steps as in 1, **"Let the updater start by
+     itself again"**.
+
+  If the log also says "PARISHKIT_UPDATE_RUN_ID is set, but", neither is too
+  old, and this does not help: report it as a defect.
 - **"names no updater to update itself to", "does not accept this one's
   hand-off number" or "names another updater of this release":** the
   newer release's record is not one the updater can update itself from.
@@ -2821,15 +2843,17 @@ When a tool refuses because of the updater, it has changed nothing:
   run `sudo systemctl daemon-reload`.
 - **The [scripted upgrade](#scripted-upgrade) refuses,** since the updater
   upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
-  updater cannot (it says a release "needs a newer updater"), set
-  `STEWARDSHIP_BESIDE_UPDATER=1` for that one command, and follow steps 1, 2,
-  5 and 6 for the upgrade too.
+  updater cannot (it says a release "needs a newer updater", or is refused
+  at `prune` as **"prune: removing old release images failed"** above says),
+  set `STEWARDSHIP_BESIDE_UPDATER=1` for that one command, and follow steps
+  1, 2, 5 and 6 for the upgrade too.
 
 The image clean-up (`tools/stewardship-prune-images.sh`) and the
 [development deploy](#pre-launch-fast-deploys) take the same locks and refuse
 for the same reasons, with nothing removed, built or stopped.
 
-- **The clean-up** must run as root there. If it refuses, leave it until the
+- **The clean-up** must run as root there. (An update runs it too, under
+  the locks it already holds.) If it refuses, leave it until the
   update has ended or is settled; never set the updater's files aside for it.
   Its `--dry-run` takes no lock.
 - **If one was killed outright,** the call it was waiting for goes on and

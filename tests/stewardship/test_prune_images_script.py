@@ -61,6 +61,8 @@ FAKE_DOCKER = textwrap.dedent(
         state = json.load(f)
     with open(os.environ["FAKE_DOCKER_CALLS"], "a") as f:
         f.write(" ".join(sys.argv[1:]) + "\\n")
+    with open(os.environ["FAKE_DOCKER_CALLS"] + ".groups", "a") as f:
+        f.write(f"{os.getpgrp()}\\n")
     args = sys.argv[1:]
 
     def refs(image):
@@ -154,10 +156,14 @@ def ids(images):
     return {i["id"] for i in images}
 
 
-def run_prune(tmp_path, images, *args, containers=(), env=None, **extra):
+def run_prune(tmp_path, images, *args, containers=(), env=None, command=None, **extra):
     """Run the prune script with the stand-in docker.
 
-    `env` adds environment variables; `extra` goes into the fake's state.
+    `env` adds environment variables; `command` is a whole command to run in
+    place of the script with `args`, with nothing of this process's
+    environment but its PATH, as the updater runs one
+    (`hosttools.syscalls.BASE_ENVIRONMENT`); `extra` goes into the fake's
+    state. The process group of each docker call is in `docker.calls.groups`.
     Returns (result, docker calls, the image IDs left on the fake host).
     """
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -183,7 +189,7 @@ def run_prune(tmp_path, images, *args, containers=(), env=None, **extra):
         )
     )
     env = {
-        **os.environ,
+        **({"LC_ALL": "C.UTF-8"} if command else os.environ),
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "FAKE_DOCKER_STATE": str(state),
         "FAKE_DOCKER_CALLS": str(calls),
@@ -191,7 +197,7 @@ def run_prune(tmp_path, images, *args, containers=(), env=None, **extra):
         **(env or {}),
     }
     result = subprocess.run(
-        ["bash", str(PRUNE), "--repo", REPO, *args],
+        command or ["bash", str(PRUNE), "--repo", REPO, *args],
         env=env,
         text=True,
         capture_output=True,

@@ -473,10 +473,12 @@ class Before:
         """Remove old release images with the running release's own script
         (P-15): every image a container uses, the running and target
         releases' and two more stay, and so does Docker's build cache,
-        which may be another application's."""
+        which may be another application's. The run's ID tells the script
+        that this run holds the locks it would take (HT-R-033, #3828)."""
         self.own_files(context)
         docker.answer(
             *(context.run, "prune", "removing old release images"),
+            env=((docker.RUN_ID, context.run_id),),
             image=running.image,
             other=target.image,
         )

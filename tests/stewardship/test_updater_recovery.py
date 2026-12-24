@@ -813,6 +813,27 @@ def test_both_tools_refuse_beside_the_updater(beside, tool, failed, flock, why):
         assert why in log.read_text()
 
 
+def test_the_updaters_run_id_alone_spares_the_clean_up_no_lock(beside, monkeypatch):
+    """Left in a person's shell, the variable changes nothing (#3828): the
+    process that starts the script has not the updater's locks open. Its own
+    run in an update is in `test_upgrade_host_progress.py`."""
+    updater(beside)
+    monkeypatch.setenv("PARISHKIT_UPDATE_RUN_ID", "run-1")
+    path = beside / "run" / f"parishkit-{LOCKS[1]}"
+    path.touch(mode=0o600)
+    with path.open("rb") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        calls, output = clean_up(beside, status=1)
+    assert calls == [] and BUSY in output
+    assert "PARISHKIT_UPDATE_RUN_ID is set, but" in output
+    notes = watch_both(beside, monkeypatch)
+    clean_up(beside)
+    assert {note.split(": ")[0] for note in notes.read_text().splitlines()} == {"held"}
+    # As ever, each call's `timeout` leads a group of its own.
+    groups = (beside / "docker.calls.groups").read_text().split()
+    assert groups and str(os.getpgrp()) not in groups
+
+
 def test_a_dry_run_of_the_clean_up_asks_nothing(beside):
     """It removes nothing, so an unfinished change is no reason to refuse."""
     updater(beside, failed=False)

@@ -9,12 +9,13 @@ change on either side fails; the scripts run in
 
 import json
 import re
+from types import SimpleNamespace
 
 from hosttools.fakeproduct import FILES, Machine
 from hosttools.neutral import EXAMPLE
 
 from parishkit.hosttools import engine, layout, locks, records, statefiles
-from parishkit.stewardship.host import paths
+from parishkit.stewardship.host import docker, paths
 
 from .. import updater_state
 from ..updater_state import HOST, PRUNE, RESTORE, block
@@ -27,6 +28,48 @@ def test_the_scripts_carry_the_same_block_and_use_it():
     for script in (HOST, RESTORE, PRUNE):
         rest = script.read_text().split(updater_state.END)[1]
         assert "updater_here; then\n" in rest and "    updater_hold " in rest
+
+
+def test_each_script_the_updater_starts_is_told_that_the_locks_are_held():
+    """A script that took them in an update would wait for the very run that
+    started it, and every update would be refused (#3828). What the updater
+    has bash run besides is short, and takes no lock. All of it runs beside
+    held locks in `tests/stewardship/test_upgrade_host_progress.py`."""
+    started = [
+        argv[1:3] for argv in docker.CALLS.values() if argv[0] == str(paths.BASH)
+    ]
+    scripts = {first for first, _ in started if first != "-c"}
+    assert scripts == set(docker.SCRIPT_ENV)
+    for path in scripts:
+        assert docker.RUN_ID in docker.SCRIPT_ENV[path]
+        script = updater_state.TOOLS / path.rpartition("/")[2].partition("-")[2]
+        assert f"${{{docker.RUN_ID}" in script.read_text()
+    for first, program in started:
+        assert first != "-c" or not re.search("flock|updater_|/run/", program)
+
+
+def test_the_clean_up_knows_the_updater_by_the_locks_its_holder_keeps():
+    """The run ID alone, in a person's shell, spares it no lock (#3828): its
+    parent must have open the two that a held call's holder is given."""
+    text = PRUNE.read_text()
+    assert '\n    for path in "${updater_locks[0]}" "${updater_locks[2]}"; do\n' in text
+    assert (
+        'if [ "$dry_run" = 0 ] && under_updater; then\n'
+        "    in_group=(--foreground)\n"
+        'elif [ "$dry_run" = 0 ] && updater_here; then\n'
+    ) in text
+    # Only then do the calls stay in the holder's group, which it waits for.
+    assert re.findall(r"^ *in_group=.*$", text, re.M) == [
+        "in_group=()",
+        "    in_group=(--foreground)",
+    ]
+    assert '"$timeout_cmd" ${in_group[@]+"${in_group[@]}"} --kill-after=10 ' in text
+    named = re.search(r"^updater_locks=\(([^)]*)\)$", block(PRUNE), re.M)[1].split()
+
+    files = paths.LAYOUT.locks
+    held = (layout.SERVER_LOCK, files.intent, files.deployment)
+    kept = engine.Update.holder_keeps(SimpleNamespace(held=held))
+    assert {str(path) for path in kept} == {named[0], named[2]}
 
 
 def test_every_timed_call_leaves_the_locks_with_its_timeout():

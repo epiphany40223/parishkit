@@ -303,11 +303,13 @@ PINNED = {
         ),
     ),
 }
-# What goes with the host half's call, and with no other.
+# What goes with the host half's call; the clean-up is given the first alone
+# (#3828), and no other call any.
 ENV = (
     ("PARISHKIT_UPDATE_RUN_ID", "run-1"),
     ("PARISHKIT_UPDATE_PROGRESS_FILE", "/x"),
 )
+GIVEN = {"host half": {"env": ENV, "silent": True}, "prune": {"env": ENV[:1]}}
 
 
 def test_every_call_is_pinned_here():
@@ -361,7 +363,7 @@ def test_each_call_is_exactly_this_and_is_one_the_holder_accepts(name):
     fields, expected = PINNED[name]
     assert docker.argv(name, **fields) == expected
     assert docker.holds(expected)
-    ours = {"env": ENV, "silent": True} if name == "host half" else {}
+    ours = GIVEN.get(name, {})
     docker.check(Call("x", expected, 5, 1, **ours))
     # Neither without what goes with it, nor with anything else.
     others = ({"env": ENV[:1]}, {"silent": True}, {"env": ENV}, {})
