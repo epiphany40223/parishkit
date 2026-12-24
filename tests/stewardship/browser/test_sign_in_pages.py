@@ -37,7 +37,7 @@ STATES = (
         pages.PLAIN: (pages.SIGN_IN, []),
         pages.ENDED: (pages.SIGN_IN, [INFO]),
         pages.CANCELLED: (pages.SIGN_IN, [INFO]),
-        pages.FINISHING: (pages.SIGN_IN, [INFO, WARNING, WARNING]),
+        pages.FINISHING: (pages.SIGN_IN, [INFO, WARNING]),
         pages.LAPTOP: (pages.SIGN_IN, []),
         pages.LAPTOP_GOOGLE: (pages.SIGN_IN, []),
         pages.LOCAL_LINK: (pages.LOCAL, [WARNING]),

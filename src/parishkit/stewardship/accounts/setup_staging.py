@@ -7,14 +7,17 @@ already finished; target-specific owners retain that responsibility.
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db.models import F
+from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.observability import current_correlation
-from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.refusals import UserFacingUnavailable
 
 from .bootstrap_schema import BOOTSTRAP_SCHEMAS
 from .configuration_installation import coherent_configuration
@@ -34,6 +37,26 @@ class SetupStatus:
     attempt_id: UUID
     version: int
     state: SetupState
+
+
+@dataclass(frozen=True)
+class SetupElsewhere:
+    """Another sign-in's live attempt, as the start page may describe it.
+
+    Two times and whether it is finishing: no person, attempt id or saved
+    setting (#3778). ``ends_at`` is the attempt's end rounded up to a whole
+    minute, since the page draws no seconds: Start setup works by then.
+    """
+
+    used_at: datetime
+    ends_at: datetime
+    finishing: bool = False
+
+
+def _whole_minute(moment):
+    """``moment``, or the next whole minute when it falls inside one."""
+    start = moment.replace(second=0, microsecond=0)
+    return start if start == moment else start + timedelta(minutes=1)
 
 
 def _status(row):
@@ -134,7 +157,13 @@ def begin_setup(request, service):
         if pending is not None:
             reason = _expiry(pending, database_now())
             if reason is None:
-                raise StaleRecordError("Initial setup is already in progress.")
+                raise UserFacingUnavailable(
+                    _("Setup is already in progress in another sign-in."),
+                    title=_("Setup can't be started right now"),
+                    fix=_("The setup overview says when it can be started again."),
+                    link=reverse("admin:setup"),
+                    link_label=_("Open the setup overview"),
+                )
             _expire(pending, actor_id=None, reason=reason)
         row = SetupAttempt.objects.create(
             session_id=session_id,
@@ -143,6 +172,34 @@ def begin_setup(request, service):
             base_id=configuration.active_configuration_id,
         )
         return _status(row)
+
+
+def setup_elsewhere(request, service):
+    """The live attempt of another sign-in that ``begin_setup`` would refuse for.
+
+    None when Start setup would succeed, which includes an abandoned attempt
+    the scheduler hasn't expired yet. A passive read: it changes no attempt
+    and renews no session, and only an Administrator of this unconfigured
+    site gets an answer (#3778).
+    """
+    with work_transaction():
+        _admit(request, service, activity=False)
+        row = (
+            SetupAttempt.objects.select_related("source_task")
+            .filter(state__in=EXPIRABLE)
+            .exclude(session_id=request.portal_session.pk)
+            .first()
+        )
+        if row is None or _expiry(row, database_now()) is not None:
+            return None
+        session = PortalSession.objects.only("last_activity_at", "expires_at").get(
+            pk=row.session_id
+        )
+        return SetupElsewhere(
+            used_at=session.last_activity_at,
+            ends_at=_whole_minute(_window(row, session).ends_at),
+            finishing=row.state == SetupState.FROZEN,
+        )
 
 
 def cancel_setup(request, service, attempt_id):

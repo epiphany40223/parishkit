@@ -2,6 +2,7 @@
 
 import html
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 
@@ -183,6 +184,61 @@ def test_another_login_cannot_view_or_restart_a_live_attempt(setup_http, google)
     assert SetupAttempt.objects.count() == 2
 
 
+def test_the_start_page_tells_another_sign_in_when_setup_frees_itself(
+    setup_http, google
+):
+    """It gives the owning sign-in's times and no saved value or person, as the
+    web login may read them, and changes neither the attempt nor a session;
+    once the attempt has run out, Start setup is offered before any sweep
+    (#3778)."""
+    first = started()
+    post(first, "/admin/setup/parish", VALUES["parish"] | {"version": "1"})
+    owner = PortalSession.objects.get()
+    before = SetupAttempt.objects.values().get()
+    second, _ = signed_in()
+    with web_login():
+        page = second.get("/admin/setup")
+        elsewhere = page.context["elsewhere"]
+        assert elsewhere.used_at == owner.last_activity_at
+        # The hour's end, rounded up to the whole minute the page draws.
+        exact = owner.last_activity_at + timedelta(hours=1)
+        assert exact <= elsewhere.ends_at < exact + timedelta(minutes=1)
+        assert elsewhere.ends_at.second == elsewhere.ends_at.microsecond == 0
+        assert elsewhere.finishing is False
+        assert b"Setup is in progress in another sign-in." in page.content
+        assert b"Sample Parish" not in page.content
+        assert str(before["id"]).encode() not in page.content
+        refused = post(second, "/admin/setup", {"action": "start"})
+        assert refused.status_code == 409
+        assert b"already in progress in another sign-in" in refused.content
+        # The owner's own page says nothing of another sign-in.
+        assert b"another sign-in" not in first.get("/admin/setup").content
+    assert SetupAttempt.objects.values().get() == before
+    owner.refresh_from_db()
+    assert owner.last_activity_at == elsewhere.used_at
+    assert post(first, "/admin/logout", {}).status_code == 302
+    assert SetupAttempt.objects.get().state == "collecting"
+    with web_login():
+        page = second.get("/admin/setup")
+        assert page.context["elsewhere"] is None
+        assert post(second, "/admin/setup", {"action": "start"}).status_code == 302
+
+
+def test_signing_in_again_in_the_same_browser_can_start_setup_at_once(
+    setup_http, google
+):
+    """The new sign-in ends the old one, so its attempt holds nothing back."""
+    browser = started()
+    signed_in(browser)
+    with web_login():
+        page = browser.get("/admin/setup")
+        assert page.status_code == 200
+        assert page.context["elsewhere"] is None
+        assert post(browser, "/admin/setup", {"action": "start"}).status_code == 302
+    assert SetupAttempt.objects.filter(state="collecting").count() == 1
+    assert SetupAttempt.objects.count() == 2
+
+
 def test_unrecognized_setup_step_and_query_have_no_side_effects(setup_http, google):
     """The namespace allowlist cannot expose arbitrary configuration editors."""
     browser = started()
@@ -216,7 +272,7 @@ def test_sign_out_and_cancel_expires_the_attempt_now_with_reason_cancelled(
     assert sweep() == 0
     login_page = browser.get(response["Location"]).content
     assert b"Setup was cancelled." in login_page
-    assert b"original keys" not in login_page
+    assert b"Background cleanup" not in login_page
 
 
 def test_plain_sign_out_still_expires_with_reason_session(setup_http, google):

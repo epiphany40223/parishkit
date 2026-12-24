@@ -97,7 +97,8 @@ Collect, outside the runtime root and outside the repository:
 - The **Google Workspace mail account**: a service account with a JSON key,
   authorized for domain-wide delegation with the scope
   `https://mail.google.com/`, and the real mailbox it sends as (the
-  delegated address). The
+  delegated address). Google can take up to 24 hours to apply the
+  delegation, so authorize it a day before the setup wizard. The
   [README's Google setup](../../README.md#google-cloud-and-google-workspace)
   walks through the Cloud project, the service account, the delegation and
   the delegated user; stewardship needs only the Gmail scope above, plus

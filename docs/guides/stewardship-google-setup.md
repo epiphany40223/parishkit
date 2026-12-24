@@ -323,9 +323,10 @@ with these differences:
   wizard, never copied onto the host.
 - The downloaded file is the only copy of this key: Google keeps only its
   public half and cannot download it again. A lost key means creating a
-  new one. Once the setup wizard accepts the key, delete the download and
-  any other copies (the README's Part 2 makes the same point for the Sync
-  key).
+  new one. Keep the download until setup has finished, since a setup that
+  ends early and is started again asks for the key again. Then delete the
+  download and any other copies (the README's Part 2 makes the same point
+  for the Sync key).
 - Copy the service account's **Unique ID** (its OAuth 2 client ID, a long
   number on its **Details** tab) for the next step.
 
@@ -387,7 +388,7 @@ as a super administrator, entering:
 To add the Drive scope later (only for a service account in a dedicated
 project, step 1), open the same entry under **Manage Domain Wide
 Delegation**, select **Edit**, add the scope, and select **Authorize**. Google says a change can take up to 24 hours but usually
-takes effect sooner, so do it well before the setup wizard's tests.
+takes effect sooner, so do it at least a day before the setup wizard.
 `https://mail.google.com/` is a restricted, high-risk scope, and with Drive
 the key can reach every user's Drive: read the
 [README's scope reference](../../README.md#scope-reference) and the
@@ -549,7 +550,9 @@ The usual causes, in the order to check them:
 - **The sender is not a registered user:** the delegated mailbox must be a
   real, licensed user in one of the parish's domains, and the rule must
   allow **Only registered Apps users in my domains**.
-- **The change has not applied yet:** Google can take up to 24 hours.
+- **The change has not applied yet:** Google can take up to 24 hours. A
+  setup may end before then: start a new one the next day and enter the
+  settings and the key again.
 - **The relay doesn't accept Stewardship's sign-in** for **Require SMTP
   Authentication** (step 5). Suspect this only when all of the above are
   right and the first Test email is still refused. If the server's public

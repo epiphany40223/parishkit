@@ -219,15 +219,17 @@ def test_the_sign_in_page_reads_only_the_fixed_setup_flags(
     assert context["setup_finishing"] is finishing
 
 
-def test_the_setup_cancelled_notice_adds_operator_advice_only_when_finishing():
-    """Cancel's advice about the original keys applies to a finishing attempt."""
+def test_the_setup_cancelled_notice_mentions_cleanup_only_when_finishing():
+    """A finishing attempt's cleanup is named; nothing is asked of the operator,
+    since the services let go of the keys by themselves (#2228, #3778)."""
     plain = render_to_string("stewardship/login.html", {"setup_cancelled": True})
     assert "Setup was cancelled." in plain
-    assert "original keys" not in plain
+    assert "Background cleanup" not in plain
     finishing = render_to_string(
         "stewardship/login.html", {"setup_cancelled": True, "setup_finishing": True}
     )
-    assert "original keys are restored" in finishing
+    assert "Background cleanup" in finishing
+    assert "recreate" not in finishing and "containers" not in finishing
 
 
 def test_the_notice_and_next_show_only_when_given():

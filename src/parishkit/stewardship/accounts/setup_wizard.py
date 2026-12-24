@@ -297,6 +297,11 @@ def build(draft, current=None, *, credentials=None, tests=frozenset()):
             )
         elif not page.required:
             state, status = "todo", _("Optional")
+        elif page.key == "slack" and "slack" not in draft.sections:
+            # Slack is optional, but Finish setup waits until this step is
+            # saved with it on or off, so neither "Optional" nor "Not done
+            # yet" is the whole truth (#3778).
+            state, status = "todo", _("Choose whether to use Slack")
         else:
             state, status = "todo", _("Not done yet")
         steps.append(

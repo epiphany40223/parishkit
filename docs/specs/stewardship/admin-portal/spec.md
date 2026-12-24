@@ -334,7 +334,9 @@ conventional: completed steps and the first unfinished required step are
 links; later unfinished steps wait for every earlier required step. Only
 Off-site backups never holds later steps back. Slack notifications is
 optional in what it turns on, but the step itself must be saved, with Slack
-on or off, so once it can open it reads "Not done yet" until it is saved.
+on or off, so once it can open it reads "Choose whether to use Slack" until
+its first save
+([#3778](https://github.com/epiphany40223/parishkit/issues/3778)).
 A step counts as completed only after its own explicit save, credential, current
 [parish data check](#checking-the-parish-data-during-setup) or accepted
 test; defaults seeded by another page never complete a step. The stepper
@@ -365,8 +367,19 @@ Integrations. A page whose prerequisites are unmet explains what is missing
 and links the step that fixes it, keeping the HTTP status of the underlying
 refusal; closed JSON errors remain for polling and command endpoints.
 
-The setup Parish logos page previews the logo before the Administrator
-advances (#2270). Above the file field
+The setup start page lists, before what to have ready, the two Google
+changes to make at least a day ahead: domain-wide delegation and the SMTP
+relay service
+([#3778](https://github.com/epiphany40223/parishkit/issues/3778)). It also
+says to keep the service account key's file until setup has finished, since
+starting again asks for the key.
+
+The setup Parish logos step requires a logo. Until one is saved it says that
+another still picture will do for now, with the limits the upload enforces
+(PNG, JPEG or WebP, at least 256 pixels on the longer side, up to 16
+megapixels and 5 MB), and that an Administrator can replace it after setup
+(#3778). It previews the logo
+before the Administrator advances (#2270). Above the file field
 ([image previews](../ui-conventions/spec.md#image-previews), #2279) a
 preview box of fixed height holds the logo the field would save. Choosing
 a file draws it at once from the browser's own copy of the file (an object
@@ -434,7 +447,9 @@ same advice about a rejected key as the provider's
 Workspace that advice also names the likely relay causes: the relay is not
 turned on, the server's public IP address is not listed, the delegated
 mailbox is not a registered user, or a change has not applied yet, which
-can take up to 24 hours), and links the
+can take up to 24 hours; the email test's notice adds that Google may need
+that long for domain-wide delegation too, that this setup may end before
+then, and that starting a new one tomorrow is fine if it has), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -612,7 +627,8 @@ timezone that load fixed, and changing it still requires cancelling and
 starting a new setup attempt.
 Wizard progress may be kept in the authenticated session and temporary staging
 tables/files, but no staged configuration is active until installer
-finalization. Wizard pages do not list the time limits. The shared
+finalization. Wizard pages do not list the time limits; the start page names
+one time, when another sign-in's setup ends (below). The shared
 [inactivity dialog](../architecture/spec.md#identity-and-session-security)
 warns five minutes before sign-out and lets the Admin stay signed in, which
 also keeps the setup attempt.
@@ -623,8 +639,39 @@ settings, source rows, files, and credentials idempotently.
 Wizard staging is not resumable under a new login in the first release.
 Only one attempt can be live. While it is, Start setup from any other
 sign-in, the same Administrator's in another browser included, is refused
-until that attempt is cancelled or expires. The pages do not say so yet
-([#3778](https://github.com/epiphany40223/parishkit/issues/3778)).
+until that attempt is cancelled or expires.
+
+**Setup in another sign-in.** While another sign-in holds a live attempt, the
+start page says so to an Administrator of the site
+([#3778](https://github.com/epiphany40223/parishkit/issues/3778)): when that
+sign-in was last used, and from when a new setup can be started if it isn't
+used again (its idle or absolute expiry, whichever is first, rounded up to a
+whole minute so that Start setup works at the time shown), both in the
+browser's time zone. It says to go on in the browser where setup was started,
+where whoever started it can finish or cancel it, and that what was entered
+there is lost once it ends. While that attempt is finishing, which completes
+without its browser, the page says instead that setup can finish by itself in
+a few minutes, and from about when a new setup can be started if it doesn't
+finish. In both cases the page re-reads itself in place every 30 seconds, a
+passive read, so Start setup becomes available once that attempt has ended
+([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)). It names no
+person and shows no saved setting, and offers no way to take the attempt
+over: the attempt holds keys that were typed in.
+
+Start setup is unavailable meanwhile, and keeps keyboard focus with its
+reason beside it as its description
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), and the
+server still refuses it (HTTP 409, "Setup is already in progress in another
+sign-in."). An attempt that has run out of time, or whose sign-in has ended,
+holds nothing back, even before the scheduler expires it. While a prepared
+configuration is selected but not yet applied, the start page itself is
+closed to every other sign-in ("The system is not configured yet").
+
+Opening Finishing setup from a sign-in with no finishing setup of its own is
+refused (HTTP 404) with the words "This sign-in has no setup that is
+finishing." It advises going back to the browser that started setup if that
+was another one, and otherwise, after signing in again, opening the setup
+overview, which it links.
 
 **Sign out while setup is owned.** While the signed-in Administrator owns a
 setup attempt (collecting, loading or finishing), Sign out, wherever it is
@@ -647,15 +694,11 @@ dialog or a script) keeps that behavior: the scheduler then expires the
 attempt with reason `session` within about 30 seconds. Session expiry, idle
 or absolute, is unchanged. After a cancelling sign-out the sign-in page
 carries the fixed flag `setup=cancelled` (or `setup=cancelled-finishing` when
-the attempt was finishing) and shows an information notice, "Setup was
-cancelled."
-([#2272](https://github.com/epiphany40223/parishkit/issues/2272)). For a
-finishing attempt it also says that background cleanup must finish before a
-new attempt can finish. It asks nothing of the operator, for the reason the
-Finishing setup page's own notice (below) does not. The page does not meet
-this rule yet: after a finishing attempt it still shows older advice about
-recreating the worker and mail containers
-([#3778](https://github.com/epiphany40223/parishkit/issues/3778)).
+the attempt was finishing) and shows one information notice, "Setup was
+cancelled."; for a finishing attempt it also says that background cleanup
+must finish before a new attempt can finish
+([#2272](https://github.com/epiphany40223/parishkit/issues/2272)). Like
+Finishing setup, it asks nothing of the server operator (#3778).
 Only pages drawn with the setup menu ask: the restore review and the
 failure pages keep a plain Sign out, and so does a setup attempt that has
 already ended.

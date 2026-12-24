@@ -9,8 +9,12 @@ an applied successor, or an arbitrary mismatched manifest.
 from dataclasses import dataclass
 from uuid import UUID
 
+from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
+
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.web.refusals import UserFacingMissing
 
 from .admin_session_store import stored_key
 from .bootstrap_schema import BOOTSTRAP_SCHEMAS
@@ -79,7 +83,20 @@ def _owned(request, service, attempt_id=None, *, activity=False):
         rows = rows.filter(attempt_id=attempt_id)
     intent = rows.first()
     if intent is None:
-        raise LookupError("Setup finalization is unavailable.")
+        # Read from another browser, after signing in again in the same one,
+        # or before this sign-in's own setup is finishing, so the advice must
+        # hold for all three. It says nothing about an attempt.
+        raise UserFacingMissing(
+            _("This sign-in has no setup that is finishing."),
+            fix=_(
+                "Only the sign-in that started a setup can watch or cancel it "
+                "while it finishes. If that was another browser, go back to it. "
+                "If you have signed in again since, open the setup overview to "
+                "see where setup stands."
+            ),
+            link=reverse("admin:setup"),
+            link_label=_("Open the setup overview"),
+        )
     runtime = SystemConfiguration.objects.get()
     if (
         runtime.mode != "testing"

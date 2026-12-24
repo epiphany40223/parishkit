@@ -14,7 +14,7 @@ from parishkit.stewardship.accounts.setup_models import (
 from .role_grants import web_login
 from .setup_builders import login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
-from .test_setup_configuration_postgresql import selected
+from .test_setup_configuration_postgresql import frozen, selected
 from .test_setup_views_postgresql import post, setup_http  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -82,11 +82,29 @@ def test_anonymous_and_another_admin_session_cannot_use_cancellation_exception(
             assert Client().get(address).status_code == 403
             response = client_for(another).get(address)
             assert response.status_code == 404
+            assert b"This sign-in has no setup that is finishing" in response.content
+            assert b"If you have signed in again since" in response.content
             assert str(attempt.pk).encode() not in response.content
         assert SetupAttempt.objects.get(pk=attempt.pk).state == "frozen"
 
 
-def test_sign_out_and_cancel_cancels_a_finishing_attempt_with_operator_advice(
+def test_the_start_page_says_another_sign_ins_setup_is_finishing(setup_http):
+    """Before the new configuration is selected the start page still opens
+    for another sign-in, and says setup may finish by itself (#3778)."""
+    another = client_for(login(setup_http))
+    _, attempt = frozen(setup_http)
+    with web_login():
+        page = another.get("/admin/setup")
+        assert page.status_code == 200, page.content
+        assert page.context["elsewhere"].finishing is True
+        assert b"Setup is finishing in another sign-in." in page.content
+        assert str(attempt.pk).encode() not in page.content
+        refused = post(another, "/admin/setup", {"action": "start"})
+        assert refused.status_code == 409
+    assert SetupAttempt.objects.get().state == "frozen"
+
+
+def test_sign_out_and_cancel_cancels_a_finishing_attempt(
     setup_http,
 ):
     """The finishing attempt's cancelling Sign out (#2272) is Cancel setup, then out."""
@@ -107,4 +125,5 @@ def test_sign_out_and_cancel_cancels_a_finishing_attempt_with_operator_advice(
         assert row.state == "expired" and row.expiry_reason == "cancelled"
         login_page = browser.get(response["Location"]).content
         assert b"Setup was cancelled." in login_page
-        assert b"original keys are restored" in login_page
+        assert b"Background cleanup" in login_page
+        assert b"recreate" not in login_page

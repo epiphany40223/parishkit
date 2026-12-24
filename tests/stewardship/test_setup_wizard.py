@@ -485,6 +485,25 @@ def test_the_slack_step_is_linked_from_every_step_once_saved(credentials, checke
         assert step.url == "/admin/setup/slack", page.key
 
 
+def test_an_unsaved_slack_step_asks_for_a_choice():
+    """Slack is optional but its step must be saved, so until then its status
+    asks for the choice; a saved step whose token went stale still reads Not
+    done yet, and one saved off is Completed (#3778)."""
+    before = {key: VALUES[key] for key in ("parish", "mail", "testing")}
+    keys = {"google_workspace": True}
+
+    def slack(sections, **credentials):
+        """The Slack step's state and status words."""
+        step = build(
+            draft(sections), credentials=keys | credentials, tests={"mail_test"}
+        ).step("slack")
+        return step.state, str(step.status)
+
+    assert slack(before) == ("todo", "Choose whether to use Slack")
+    assert slack(before | {"slack": SLACK_ON}, slack=False) == ("todo", "Not done yet")
+    assert slack(before | {"slack": VALUES["slack"]}) == ("done", "Completed")
+
+
 def test_turning_slack_off_drops_its_test_and_finish_needs_no_slack_test():
     """With Slack off Test Slack is gone; the email test stays accepted, since
     turning Slack off changes none of its inputs (#1578), so the save opens

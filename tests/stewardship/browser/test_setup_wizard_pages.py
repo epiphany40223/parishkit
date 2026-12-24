@@ -21,6 +21,7 @@ import pytest
 from parishkit.stewardship.accounts.setup_forms import BACKUP_FIELD_MISSING
 from parishkit.stewardship.backup_drive import FOLDER_LINK_REFUSALS
 
+from .conftest import NOW
 from .setup_backup_components import SAVED as BACKUP_SAVED
 from .setup_backup_components import STEP as BACKUP
 from .setup_check_components import (
@@ -40,7 +41,8 @@ from .setup_order_components import (
 )
 from .test_admin_notices import open_page
 from .test_components import axe_violations
-from .waits import styled
+from .test_live_status_in_place import answer_reads
+from .waits import focused, has_attribute, has_count, styled
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -48,11 +50,15 @@ pytestmark = pytest.mark.parametrize(
 
 BARE = "/refusal-setup-unavailable"
 BEFORE_START = "/setup-before-start"
+ELSEWHERE = "/setup-elsewhere"
+ELSEWHERE_FINISHING = "/setup-elsewhere-finishing"
 EXPIRED = "/setup-expired"
 # Each step page, by its template, in the states that draw something of
 # their own: a saved value, a wait, a result, a refusal.
 PAGES = [
     BEFORE_START,
+    ELSEWHERE,
+    ELSEWHERE_FINISHING,
     "/setup",
     EXPIRED,
     "/setup-parish",
@@ -97,6 +103,8 @@ INSIDE_FORM = "/setup-parish"
 NO_BAR = {
     # No draft yet, or none left: the overview draws no bar.
     BEFORE_START,
+    ELSEWHERE,
+    ELSEWHERE_FINISHING,
     EXPIRED,
     "/setup-credential-slack",
     "/setup-credential-blocked",
@@ -171,6 +179,48 @@ def test_each_step_page_fits_and_passes_axe_on_the_family_base(
     assert page.evaluate(LAYOUT) == FITS | ({"bar": False} if path in NO_BAR else {})
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+def test_the_start_page_shows_another_sign_ins_times_and_holds_start(
+    page, component_origin
+):
+    """Setup in another sign-in (#3778): both times are drawn in the browser's
+    own words, never the server's, and Start setup is unavailable but takes
+    focus, described by its reason (UI-R-013, UI-R-018)."""
+    from playwright.sync_api import expect
+
+    open_page(page, component_origin, ELSEWHERE, width=1366)
+    times = page.locator("[data-setup-elsewhere] time")
+    has_count(times, 2)
+    for time in times.all():
+        # Waits for the page's script to rewrite the server's text.
+        expect(time).not_to_have_text(time.get_attribute("datetime"))
+        assert "2026" in time.inner_text() and "UTC" not in time.inner_text()
+    start = page.get_by_role("button", name="Start setup")
+    has_attribute(start, "aria-disabled", "true")
+    start.focus()
+    focused(start)
+    reason = page.locator("#" + start.get_attribute("aria-describedby"))
+    assert "in progress in another sign-in" in reason.inner_text()
+
+
+def test_the_start_page_offers_start_once_the_other_setup_ends(page, component_origin):
+    """The page re-reads itself (UI-R-012, #3778): when the other sign-in's
+    setup has ended, its notice goes and Start setup is available, with the
+    reader's focus kept on it and no page load."""
+    page.clock.install(time=NOW)
+    open_page(page, component_origin, ELSEWHERE, width=1366)
+    page.evaluate("() => { window.stayed = true; }")
+    start = page.get_by_role("button", name="Start setup")
+    start.focus()
+    reads = answer_reads(page, component_origin, ELSEWHERE, BEFORE_START)
+    page.clock.fast_forward(31 * 1000)
+    has_count(page.locator("[data-setup-elsewhere]"), 0)
+    has_attribute(start, "type", "submit")
+    assert start.get_attribute("aria-disabled") is None
+    focused(start)
+    assert page.evaluate("() => window.stayed") is True
+    assert len(reads) == 1
 
 
 # The folder link's reserved error line: its height empty, then holding

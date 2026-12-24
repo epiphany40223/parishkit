@@ -4,7 +4,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' with stepper_open=True %}{% endblock %}
 {% block heading %}{% translate "Initial setup" %}{% endblock %}
 {% block content %}
-<div class="setup-page form-fields">
+{% comment %}One in-place region in every state: while another sign-in holds setup, the hidden link at its end re-reads the page every 30 seconds, passively, so the notice and Start setup follow that setup (UI-R-012, #3778).{% endcomment %}<div id="setup-overview" data-in-place-region class="setup-page form-fields">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. Settings saved here are temporary and are not active configuration. No campaign is open to parishioners." %}</span></p>
 {% if expired %}
 <h2>{% translate "This setup attempt has ended" %}</h2>
@@ -24,19 +24,35 @@
 </form>
 {% endif %}
 {% else %}
+{% if elsewhere %}{% comment %}Another sign-in's attempt holds setup (setup_staging.setup_elsewhere, #3778). The notice names no person. A finishing setup usually completes by itself, so it has its own words.{% endcomment %}<div class="notice notice-warning" data-setup-elsewhere><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body">
+{% if elsewhere.finishing %}<p><strong>{% translate "Setup is finishing in another sign-in." %}</strong> {% translate "That sign-in was last used on" %} <time datetime="{{ elsewhere.used_at|instant }}" data-local-instant>{{ elsewhere.used_at|instant }}</time>.</p>
+<p>{% translate "It can finish by itself in a few minutes. This page updates itself until then." %}</p>
+<p>{% translate "If it doesn't finish, you can start a new setup from about" %} <time datetime="{{ elsewhere.ends_at|instant }}" data-local-instant>{{ elsewhere.ends_at|instant }}</time>. {% translate "What was entered in the other sign-in will then be lost." %}</p>
+{% else %}<p><strong>{% translate "Setup is in progress in another sign-in." %}</strong> {% translate "That sign-in was last used on" %} <time datetime="{{ elsewhere.used_at|instant }}" data-local-instant>{{ elsewhere.used_at|instant }}</time>.</p>
+<p>{% translate "To go on with it, use the browser where it was started. Whoever started it can finish it there, or cancel it so that you can start sooner." %}</p>
+<p>{% translate "If that sign-in isn't used again, you can start a new setup from" %} <time datetime="{{ elsewhere.ends_at|instant }}" data-local-instant>{{ elsewhere.ends_at|instant }}</time>. {% translate "What was entered in the other sign-in will be lost. This page updates itself." %}</p>
+{% endif %}</div></div>
+{% endif %}<h2>{% translate "At least a day before you start" %}</h2>
+<p>{% translate "A Google Workspace super admin makes these two changes in the Admin console. Google can take up to 24 hours to apply each one, and setup can't finish until Google accepts a test email." %}</p>
+<ul class="setup-checklist">
+<li>{% translate "Domain-wide delegation: authorize the Google Cloud service account that will send the email, with the scope https://mail.google.com/." %}</li>
+<li>{% translate "SMTP relay service: turn it on for this server's public IP address." %}</li>
+</ul>
 <h2>{% translate "Have these ready before you start" %}</h2>
 <ul class="setup-checklist">
-<li>{% translate "A Google Workspace mailbox to send from, and the JSON key of a Google Cloud service account authorized for domain-wide delegation with the scope https://mail.google.com/." %} {% translate "The Google Workspace SMTP relay service must also be turned on for this server's public IP address, at least a day ahead: Google can take up to 24 hours to apply it." %}</li>
+<li>{% translate "A Google Workspace mailbox to send from, and that service account's JSON key. Keep the key's file until setup has finished: starting again asks for it. Then delete it." %}</li>
 <li>{% translate "A trusted parish mailbox for Testing mode." %}</li>
 <li>{% translate "Optionally, a Slack app bot token (xoxb-…) and the ID of the alert channel." %}</li>
-<li>{% translate "The parish logo image." %}</li>
+<li>{% translate "The parish logo image, or for now another still picture (PNG, JPEG or WebP)." %}</li>
 <li>{% translate "Your parish's ParishSoft API key." %}</li>
 </ul>
 <p>{% translate "Finish setup before you sign out: a new sign-in cannot resume your temporary settings." %}</p>
-<form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">{% button type="submit" %}{% translate "Start setup" %}{% endbutton %}</form>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">{% if elsewhere %}{% comment %}Unavailable, but it keeps its place in the tab order with its reason (UI-R-013); type="button", so it can't submit.{% endcomment %}{% button type="button" id="setup-start" aria-disabled=True aria-describedby="setup-elsewhere-reason" %}{% translate "Start setup" %}{% endbutton %}
+<p class="help" id="setup-elsewhere-reason">{% translate "Not available while setup is in progress in another sign-in." %}</p>{% else %}{% button type="submit" id="setup-start" %}{% translate "Start setup" %}{% endbutton %}{% endif %}</form>
 {% endif %}
 <form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}
 {% if draft and not expired %}<p>{% translate "Signing out cancels this setup attempt and clears its temporary settings." %}</p>{% endif %}
 {% comment %}Sign out sits beside Start setup or Cancel setup, so it is secondary (UX conventions, Button emphasis, #1713).{% endcomment %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
-</div>
+{% if elsewhere %}<a hidden data-in-place data-in-place-quiet data-reread-every="30000" href="{% url 'admin:setup' %}#setup-overview">{% translate "Check for updates" %}</a>
+{% endif %}</div>
 {% endblock %}

@@ -7,6 +7,8 @@
   It repeats the provider's rejected-key advice and links each step that
   fixes the test; saving a fix there opens the next step not done yet,
   never Finish setup first.
+  An email test's notice adds that Google may need a day, longer than one
+  setup lasts, and that starting again tomorrow is fine (#3778).
   A Slack test's notice first says to use a real bot token or turn Slack
   off, with Turn off Slack notifications beside it (#1499).
   It is the family's error notice with its icon (UI-R-022).
@@ -14,7 +16,8 @@
 {% if failure.provider == 'slack' %}<p>{% translate "The latest test was not sent. Use a real Slack bot token on the Slack notifications step, or turn Slack notifications off: Slack is optional, and setup then goes on without it." %}</p>
 {% include 'stewardship/setup-slack-off.html' %}
 <p>{% translate "A common cause:" %} {{ failure.advice }}</p>
-{% else %}<p>{% translate "The latest test was not sent." %} {% translate "A common cause:" %} {{ failure.advice }}</p>{% endif %}
+{% else %}<p>{% translate "The latest test was not sent." %} {% translate "A common cause:" %} {{ failure.advice }}</p>
+<p>{% translate "If you changed domain-wide delegation or the SMTP relay service today, Google can take up to 24 hours to apply it. This setup may end before then. That is fine: if it has ended, start a new setup tomorrow, and enter the settings and the key again." %}</p>{% endif %}
 <p>{% translate "What to do: check the steps below and correct what is wrong. After you save a change, setup takes you through any step it affects and back to the tests, to send new ones." %}</p>
 {% for step in failure.steps %}<p><a href="{{ step.url }}">{% blocktranslate trimmed with step=step.label %}Go to “{{ step }}”{% endblocktranslate %}</a></p>{% endfor %}
 </div></div>{% endif %}
