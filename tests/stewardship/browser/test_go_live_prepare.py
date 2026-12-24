@@ -183,7 +183,7 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
         (
             "/go-live-prepare-again",
             "Going live needs a new ParishSoft refresh.",
-            "the pause has ended",
+            "the hold has ended",
         ),
     ],
 )

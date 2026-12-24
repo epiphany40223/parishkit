@@ -44,6 +44,34 @@ def test_visible_deadlines_are_independent_and_never_extended_by_progress():
 
 
 @pytest.mark.parametrize(
+    ("changes", "minutes"),
+    [
+        # Idle an hour after its last use, or at the session's own end.
+        ({"state": SetupState.COLLECTING}, 60),
+        ({"state": SetupState.FROZEN}, 60),
+        (
+            {
+                "state": SetupState.COLLECTING,
+                "absolute_at": NOW + timedelta(minutes=20),
+            },
+            20,
+        ),
+        # A load's watchdog may come first, or the idle limit.
+        ({"task_created_at": NOW - timedelta(minutes=90)}, 30),
+        ({}, 60),
+    ],
+)
+def test_ends_at_is_the_moment_an_unused_attempt_expires(changes, minutes):
+    """The time the start page gives another sign-in (#3778) is exactly when
+    expiry begins, so Start setup then succeeds and not a second sooner."""
+    observed = window(**changes)
+    assert observed.ends_at == NOW + timedelta(minutes=minutes)
+    second = timedelta(seconds=1)
+    assert observed.expiry(observed.ends_at - second, session_live=True) is None
+    assert observed.expiry(observed.ends_at, session_live=True) is not None
+
+
+@pytest.mark.parametrize(
     "elapsed,allowed",
     [(0, False), (299, False), (300, True), (3599, True), (3600, False)],
 )

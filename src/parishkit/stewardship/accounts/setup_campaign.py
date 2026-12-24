@@ -2,7 +2,7 @@
 
 Before #142 this module also offered the first campaign's Ministry and fund
 choices from the staged load; setup collects no campaign any more. Since
-#2201 Review and the final confirmation need the quick parish data check
+#2201 the final confirmation needs the quick parish data check
 (``setup_checks.checked_source``), not a staged load: the final load at
 Finish setup is the only full ParishSoft load.
 """
@@ -22,7 +22,7 @@ from .setup_staging import _expiry
 def require_source_check(request, service, attempt_id):
     """Refuse unless the original owner's attempt has its current parish data check.
 
-    The system-only review (#142) needs the check but no campaign catalog,
+    Finish setup (#142) needs the check but no campaign catalog,
     so its refusal names Check parish data (#2201).
     """
     with work_transaction():
@@ -34,7 +34,7 @@ def require_source_check(request, service, attempt_id):
             raise PermissionError("Setup review is unavailable.")
         if checked_source(attempt) is None:
             raise UserFacingMissing(
-                _("Check the parish data before reviewing setup."),
+                _("Check the parish data before you finish setup."),
                 link=reverse("admin:setup_source"),
                 link_label=_("Go to “Check parish data”"),
             )

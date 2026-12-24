@@ -524,7 +524,7 @@ def test_hold_ended_shows_nothing_in_progress(prepare_page, monkeypatch):
     assert (stage.state, stage.reason) == ("again", "hold_ended")
     assert boxes(stage) == ["done", "done", "done"]
     assert b'data-stage-state="active"' not in page.content
-    assert b"the pause has ended" in page.content
+    assert b"the hold has ended" in page.content
     assert page.content.count(b"data-go-live-primary") == 1
 
 

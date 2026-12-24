@@ -22,7 +22,7 @@ from .setup_checks import start_check
 from .setup_drafts import save_section, view_draft
 from .setup_forms import STEP_FORMS, form_values, initial_values
 from .setup_policy import SetupState
-from .setup_staging import _admit, begin_setup, cancel_setup
+from .setup_staging import _admit, begin_setup, cancel_setup, setup_elsewhere
 from .setup_wizard import BY_KEY, PAGES, continue_after, wizard_for
 
 ERRORS = (
@@ -192,7 +192,11 @@ def setup(request):
             return _checked(
                 request, service, HttpResponseRedirect("/admin/setup/finishing")
             )
-        response = render(request, "stewardship/setup.html", _context(draft))
+        context = _context(draft)
+        if draft is None:
+            # Another sign-in's attempt would refuse Start setup: say so first.
+            context["elsewhere"] = setup_elsewhere(request, service)
+        response = render(request, "stewardship/setup.html", context)
         return _checked(request, service, response, draft)
     except ConfigError:
         # An absent marker on a non-bootstrap deployment is not permission to

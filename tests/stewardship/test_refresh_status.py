@@ -3,7 +3,7 @@
 import re
 from contextlib import contextmanager
 from dataclasses import fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -41,7 +41,7 @@ def no_data_age(monkeypatch):
     monkeypatch.setattr(go_live_sequencing, "last_hold_end", lambda instant: None)
 
 
-def status_from(monkeypatch, row, schedule=None, now=None):
+def status_from(monkeypatch, row, schedule=None, now=None, **options):
     """Run full_refresh_status against one canned database row."""
 
     class Cursor:
@@ -57,7 +57,7 @@ def status_from(monkeypatch, row, schedule=None, now=None):
             yield Cursor()
 
     monkeypatch.setattr(refresh_status, "connection", Connection())
-    return refresh_status.full_refresh_status(schedule, now)
+    return refresh_status.full_refresh_status(schedule, now, **options)
 
 
 def test_later_success_clears_the_failure_and_its_link(monkeypatch):
@@ -435,6 +435,8 @@ def test_the_status_row_halves_keep_their_column_counts():
     without updating its reader fails here instead of showing wrong data.
     """
     assert select_columns(OUTCOMES_SQL) == 4
+    # Whether a go-live is open (#3793), read just after the outcomes.
+    assert select_columns(go_live_sequencing.MAY_HOLD_SQL) == 1
     assert select_columns(FACTS_SQL) == FACTS_COLUMNS
     assert len(fields(SourceFacts)) == FACTS_COLUMNS
     # System health's derived row (ADM-13), joined between the halves for
@@ -454,3 +456,134 @@ def test_facts_come_from_the_end_of_the_combined_row():
     outcomes = (LATE, None, False, None)
     facts = (EARLY, LATE, LATE, True, EARLY, NOW)
     assert real_facts(outcomes + facts) == SourceFacts(*facts)
+
+
+HOURLY = SCHEDULE | {"frequency": "hourly"}
+# The daily schedule's next time after NOW: 02:00 in New York.
+NIGHTLY = datetime(2026, 9, 29, 6, 0, tzinfo=UTC)
+
+
+def held_status(monkeypatch, hold, *, may_hold=True, running=False, **reading):
+    """The pages' status while ``current_hold`` answers ``hold``, and the
+    instants it was asked about."""
+    asked = []
+    monkeypatch.setattr(
+        go_live_sequencing,
+        "current_hold",
+        lambda instant: asked.append(instant) or hold,
+    )
+    row = (EARLY, None, running, None, may_hold)
+    values = {"schedule": HOURLY, "now": NOW} | reading
+    return status_from(monkeypatch, row, notice=True, **values), asked
+
+
+@pytest.mark.parametrize(
+    ("may_hold", "holds"), [(True, True), (True, False), (False, True)]
+)
+def test_a_go_live_hold_is_asked_only_while_a_go_live_is_open(
+    monkeypatch, may_hold, holds
+):
+    """``current_hold`` alone decides, and is asked (at the cost of its
+    queries) only when the page's statement says a go-live is open (#3793).
+    Once its hold has ended the next time is told again."""
+    until = NOW + timedelta(hours=1)
+    hold = (NOW - timedelta(minutes=2), until) if holds else None
+    status, asked = held_status(monkeypatch, hold, may_hold=may_hold)
+    held = may_hold and holds
+    assert status.go_live_hold_end == (until if held else None)
+    assert asked == ([NOW] if may_hold else [])
+    assert ("held while the site goes live" in page(status)) is held
+    assert ("Next scheduled full refresh: <time" in page(status)) is not held
+
+
+@pytest.mark.parametrize(
+    ("past_due", "held"),
+    [
+        (timedelta(minutes=-1), False),
+        (timedelta(0), False),
+        (timedelta(minutes=1), True),
+    ],
+)
+def test_a_next_time_the_hold_does_not_reach_is_still_told(monkeypatch, past_due, held):
+    """The nightly refresh is held only when the go-live's hold ends after it
+    falls due; at the hold's end the scheduler holds nothing (#3793)."""
+    until = NIGHTLY + past_due
+    now = NIGHTLY - timedelta(minutes=30)
+    status, _ = held_status(
+        monkeypatch, (now - timedelta(hours=1), until), schedule=SCHEDULE, now=now
+    )
+    assert status.next_full_at == NIGHTLY
+    assert status.go_live_hold_end == (until if held else None)
+    assert (NIGHTLY.isoformat() in page(status)) is not held
+
+
+def test_a_refresh_that_fell_due_during_the_hold_is_the_next_one(monkeypatch):
+    """The 02:00 refresh fell due after the go-live began and waits: it runs
+    when the hold ends, so tomorrow's 02:00 is not the next (#3793)."""
+    now, until = NIGHTLY + timedelta(minutes=30), NIGHTLY + timedelta(hours=2)
+    status, _ = held_status(
+        monkeypatch, (NIGHTLY - timedelta(hours=1), until), schedule=SCHEDULE, now=now
+    )
+    assert status.next_full_at == NIGHTLY + timedelta(days=1)
+    assert status.go_live_hold_end == until
+    assert status.next_full_at.isoformat() not in page(status)
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_a_refresh_held_for_a_send_then_waits_for_the_go_live(monkeypatch, running):
+    """One a send held before the go-live began waits for the go-live, so the
+    page doesn't say that it runs when the send ends; a catch-up already
+    running is not held (#3793)."""
+    overdue = NOW - timedelta(hours=1)
+    monkeypatch.setattr(refresh_status, "overdue_full_slot", lambda now, **_: overdue)
+    monkeypatch.setattr(send_hold, "allowance_applies", lambda *args, **kw: True)
+    monkeypatch.setattr(send_hold, "family_send_active", lambda: True)
+    facts = SourceFacts(full_started_at=EARLY, success_at=NOW, answered_at=NOW)
+    monkeypatch.setattr(refresh_status, "_facts", lambda row: facts)
+    until = NOW + timedelta(hours=1)
+    status, _ = held_status(
+        monkeypatch,
+        (NOW - timedelta(minutes=2), until),
+        schedule=SCHEDULE,
+        running=running,
+    )
+    assert status.held_for_send and status.out_of_date
+    assert status.go_live_hold_end == (None if running else until)
+    html = page(status)
+    assert ("held while the site goes live" in html) is not running
+    assert ("Family emails are being sent" in html) is running
+    assert "late" not in html.replace("at the latest", "")
+
+
+def test_home_does_not_ask_for_a_go_live_hold(monkeypatch):
+    """Home shows no next refresh time, so it never reads the hold (#3793)."""
+    monkeypatch.setattr(
+        go_live_sequencing, "current_hold", lambda instant: pytest.fail("asked")
+    )
+    status = status_from(monkeypatch, (EARLY, None, False, None), SCHEDULE, NOW)
+    assert status.go_live_hold_end is None
+
+
+@pytest.mark.parametrize("failed_listed", [False, True])
+def test_no_next_time_is_told_while_a_go_live_holds_refreshes(failed_listed):
+    """ "Held", with the latest end as a browser-local time, stands in every
+    place of the next time, the failure notice and its shortened line
+    included; a running refresh is still said (#3793)."""
+    values = {"frequency": "daily", "next_full_at": NOW}
+    until = NOW + timedelta(hours=3)
+    free = FullRefreshStatus(EARLY, LATE, True, **values)
+    held = FullRefreshStatus(EARLY, LATE, True, **values, go_live_hold_end=until)
+    stamp = NOW.isoformat()
+    assert page(free, failed_listed=failed_listed).count(f'datetime="{stamp}"') == 2
+    html = page(held, failed_listed=failed_listed)
+    assert stamp not in html
+    end = until.isoformat()
+    shown = f'<time datetime="{end}" data-local-instant>{end}</time>'
+    assert (
+        "A full refresh is running now. Next scheduled full refresh: held "
+        f"while the site goes live, until {shown} at the latest." in html
+    )
+    assert (
+        "appear after the next one (held while the site goes live, until "
+        f"{shown} at the latest)." in html
+    )

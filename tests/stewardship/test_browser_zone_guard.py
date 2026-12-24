@@ -118,10 +118,9 @@ SERVER_INSTANTS = {
     "web/presentation.py": "shared helper",
     # Report files in the zone the reader chose (browser_timezone).
     "reports/participation.py": "export in the chosen zone",
-    # The participation chart buckets by campaign time until its slice
-    # (ui-conventions, "the participation chart still buckets by campaign
-    # time").
-    "reports/chart_specs.py": "#558 participation chart",
+    # The participation chart counts by the campaign's own day, a definition
+    # rather than a time to convert (ui-conventions "Dates and times", #558).
+    "reports/chart_specs.py": "campaign-day definition",
     # Export stamps ("Downloaded …") in the zone the reader chose.
     "reports/census_changes.py": "export in the chosen zone",
     "reports/limitations.py": "export in the chosen zone",

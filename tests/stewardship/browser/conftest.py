@@ -70,6 +70,7 @@ from parishkit.stewardship.accounts.setup_notification_views import (
     SetupNotificationForm,
 )
 from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
+from parishkit.stewardship.accounts.setup_staging import SetupElsewhere
 from parishkit.stewardship.accounts.setup_views import check_page
 from parishkit.stewardship.accounts.setup_wizard import BY_KEY as SETUP_STEPS
 from parishkit.stewardship.accounts.setup_wizard import build as setup_wizard
@@ -1539,6 +1540,28 @@ def component_responses():
         # The overview before setup starts (its checklist and Start setup),
         # and once an attempt has expired: no draft, so no step bar (#3075).
         ("/setup-before-start", "setup", {"draft": None, "wizard": None}),
+        # The same while another sign-in holds setup, and while that setup is
+        # finishing (#3778).
+        (
+            "/setup-elsewhere",
+            "setup",
+            {
+                "draft": None,
+                "wizard": None,
+                "elsewhere": SetupElsewhere(NOW, NOW + timedelta(hours=1)),
+            },
+        ),
+        (
+            "/setup-elsewhere-finishing",
+            "setup",
+            {
+                "draft": None,
+                "wizard": None,
+                "elsewhere": SetupElsewhere(
+                    NOW, NOW + timedelta(hours=1), finishing=True
+                ),
+            },
+        ),
         (
             "/setup-expired",
             "setup",

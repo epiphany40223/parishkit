@@ -51,6 +51,19 @@ cancels it and clears what was saved.
 The sign-in's inactivity and time limits apply, and a page that updates
 itself doesn't count as activity.
 
+While setup is in progress in another sign-in, **Start setup** isn't
+available. The page says when that sign-in was last used and from when you
+can start a new setup if it isn't used again. To start sooner, cancel setup
+in the browser where it was started. The page updates itself.
+
+If the page says that setup is finishing in another sign-in, wait: it can
+finish by itself in a few minutes. The page also says from about when you
+can start a new setup if that one doesn't finish.
+
+Make two Google changes at least a day before you start, since Google can
+take up to 24 hours to apply each: domain-wide delegation and the SMTP
+relay service. Google Workspace connection, below, describes both.
+
 **Continue setup** opens the next step that still needs work, and the list
 of steps opens any step that is done. A step that can't open yet says what
 to save first.
@@ -98,8 +111,12 @@ can't be changed after setup.
 Paste the whole JSON key of a Google Cloud service account that has no IAM
 roles. A Google Workspace super admin authorizes its client ID for
 domain-wide delegation with the scope `https://mail.google.com/`, and turns
-on the SMTP relay service for this server's public IP address. A relay
-change can take up to 24 hours to apply.
+on the SMTP relay service for this server's public IP address. Google can
+take up to 24 hours to apply either change.
+
+Keep the key's downloaded file until setup has finished. Starting setup
+again asks for the key, and Google can't download the same one twice. Then
+delete the file and any other copies.
 
 The ParishKit README's
 [Google Cloud and Google Workspace](https://github.com/epiphany40223/parishkit#google-cloud-and-google-workspace)
@@ -120,12 +137,19 @@ no result is never sent again by itself. The page updates itself while a
 test is on its way. Once Google accepts one, **Continue** opens the next
 step.
 
+If a test fails because Google hasn't applied a change yet, this setup may
+end before it does. That is fine: if it has ended, start a new setup
+tomorrow and enter the settings and the key again.
+
 ## Slack notifications (optional) {#slack}
 
 Slack can carry alerts about problems that need an Administrator. Tick
 **Enable Slack notifications**, then enter the **Slack channel ID** (not its
 name) and your Slack app's bot token, which starts with `xoxb-`. The app
 needs the `chat:write` permission and must be invited to the channel.
+
+Without Slack, leave the box unticked and save the step: setup can finish
+only once you have chosen.
 
 A token is saved with its channel, so a new channel ID needs the token
 again. This step checks only that the token looks like a bot token, and
@@ -144,6 +168,11 @@ Upload the parish logo: a PNG, JPEG or WebP image of up to 5 MB, best on a
 plain or transparent background. Family pages show it in their header and
 as the browser tab's icon, so Families know the site is the parish's. Until
 setup finishes, only this sign-in sees it.
+
+Setup needs a picture here. Without a logo at hand, another still picture
+will do for now: a PNG, JPEG or WebP of at least 256 pixels on its longer
+side, up to 16 megapixels and 5 MB. An Administrator can replace it later on
+the Parish logos page.
 
 ## Administrative access {#access}
 

@@ -341,18 +341,24 @@ def test_zero_sections_keep_their_blocks_and_say_what_zero_means():
     assert "None: every campaign Family can open the form." in html
     assert "No refused addresses: campaign email reaches every address" in html
     assert "None: every campaign Family can be reached by email or postal mail." in html
-    assert "None: every census change Families reported has been handled." in html
+    # Only undecided census changes are counted, so zero never says that the
+    # accepted ones are entered.
+    assert (
+        "None to decide: every census change Families reported has been reviewed. "
+        "Accepted ones may still wait at To enter by hand in Census changes." in html
+    )
+    assert "has been handled" not in html and "this rehearsal" not in html
     assert "None: every accepted Ministry request has been entered in ParishSoft." in (
         html
     )
-    assert "Nothing to fix right now." in html
+    assert "Nothing counted here right now." in html
     assert html.count('<a href="/x/">Open ') == 5
     assert "Stewardship 2027." in html and "ParishSoft data: not yet loaded." in html
 
 
 def test_counts_and_unavailable_sections_are_worded():
     """Plural counts in plain words; a reason replaces the count and greys
-    out the link with that reason as its tip; no "Nothing to fix" line."""
+    out the link with that reason as its tip; no "Nothing counted" line."""
     html = render(
         [
             _row("form_cannot_open", count=1),
@@ -364,7 +370,7 @@ def test_counts_and_unavailable_sections_are_worded():
     )
     assert "1 Family cannot open the Family form" in html
     assert "3 refused email addresses are not cleared yet, from 2 Families." in html
-    assert "12 census changes that Families reported are still to be handled." in html
+    assert "12 census changes that Families reported are still to be decided." in html
     assert (
         "1 accepted Ministry request is still to be entered in its ParishSoft "
         "roster by hand." in html
@@ -372,7 +378,7 @@ def test_counts_and_unavailable_sections_are_worded():
     assert "Open Ministry requests" in html
     assert 'aria-disabled="true"' in html and "Open Campaign Family directory" in html
     assert 'id="data-to-fix-open-unreachable_families-tip"' in html
-    assert "Nothing to fix right now." not in html
+    assert "Nothing counted here right now." not in html
 
 
 def test_testing_answers_are_not_to_be_entered_in_parishsoft():
@@ -386,6 +392,19 @@ def test_testing_answers_are_not_to_be_entered_in_parishsoft():
     live = render([_row(key, count=2, testing=False) for key in keys])
     assert live.count("Fix: enter each change") == 2
     assert "Testing answers" not in live
+
+
+def test_a_rehearsal_with_no_census_change_to_decide_sends_nobody_to_enter():
+    """The census count is of undecided changes; at zero in Testing its words
+    say only that the rehearsal's are reviewed."""
+    one = render([_row("census_changes", count=1, testing=True)])
+    assert "1 census change that Families reported is still to be decided." in one
+    none = render([_row("census_changes", count=0, testing=True)])
+    assert (
+        "None to decide: every census change in this rehearsal has been reviewed."
+        in none
+    )
+    assert "To enter by hand" not in none
 
 
 def test_staff_never_read_about_refused_addresses():
@@ -504,7 +523,7 @@ def test_the_counts_region_polls_the_passive_fragment():
     assert (
         f'<div data-live-status="data-to-fix" data-live-url="{status}" '
         'data-live-interval="60000" data-live-pending '
-        'data-live-announce="Nothing to fix right now.">'
+        'data-live-announce="Nothing counted here right now.">'
     ) in html
     region = html[html.index('data-live-status="data-to-fix"') :]
     assert 'id="data-to-fix-data"' in region

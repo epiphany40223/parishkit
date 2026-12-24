@@ -7,7 +7,7 @@
   Inside the Campaign setup wizard (admin_chrome.campaign_wizard) it draws
   nothing: the wizard's stepper is the page's one step indicator, and
   leaving this out changes nothing the page does (Stewardship UI
-  conventions, "One step indicator", #2976). Both Admin bases include this
-  file, so this one condition covers classic and converted wizard pages
-  alike.
+  conventions, "One step indicator", #2976). The one Admin base,
+  admin-page.html, includes this file, so this one condition covers every
+  wizard page.
 {% endcomment %}{% if admin_chrome.flow_steps and not admin_chrome.campaign_wizard %}<ol id="flow-steps" data-in-place-region class="flow-steps" aria-label="{% translate 'Steps' %}">{% for step in admin_chrome.flow_steps %}<li class="flow-step flow-step-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}><span class="flow-step-number" aria-hidden="true">{{ forloop.counter }}</span> <span class="flow-step-label">{{ step.label }}</span>{% if step.state == 'done' %}<span class="visually-hidden"> ({% translate "done" %})</span>{% elif step.state == 'current' %}<span class="visually-hidden"> ({% translate "current step" %})</span>{% endif %}</li>{% endfor %}</ol>{% endif %}

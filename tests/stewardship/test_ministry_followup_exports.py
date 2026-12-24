@@ -581,13 +581,20 @@ def test_the_csv_is_exactly_the_table():
         # The Staff-only Status choice for Members no longer in ParishSoft
         # (#1217) is never exported (Administrator, 2026-10-13).
         {"format": "csv", "timezone": "UTC", "state": "not_in_parishsoft"},
-        {"timezone": "UTC"},
+        # An empty format is not a missing one.
+        {"format": "", "timezone": "UTC"},
     ],
 )
 def test_the_form_grammar_is_closed(values):
     """Only the queue's own filters, a format and a zone are accepted."""
     with pytest.raises(ValueError):
         _choices(RequestFactory().post("/", values).POST)
+
+
+def test_a_request_without_a_format_gives_xlsx():
+    """As every other page download does (#3780)."""
+    _query, fmt, _zone = _choices(RequestFactory().post("/", {"timezone": "UTC"}).POST)
+    assert fmt == "xlsx"
 
 
 def test_the_form_carries_the_worklist_view():

@@ -89,6 +89,13 @@ class SetupWindow:
         """The source Task's creation time is never reset by a retry or heartbeat."""
         return self.task_created_at + SOURCE_WATCHDOG if self.task_created_at else None
 
+    @property
+    def ends_at(self):
+        """When the attempt ends by itself if its sign-in isn't used again."""
+        if self.state is SetupState.LOADING:
+            return min(self.idle_at, self.watchdog_at)
+        return self.idle_at
+
     def expiry(self, now, *, session_live):
         """Return the cleanup reason without granting access or changing any state."""
         _instant(now)

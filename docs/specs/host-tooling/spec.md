@@ -23,7 +23,9 @@ decision (2026-12-14 to 2026-12-22, on #3214, #3215, #3216, #3523,
 issues that [Decisions](#decisions) names; each gives its date and
 source) or an existing Stewardship policy they reaffirmed, and covers
 only what the decision says. *Proposed* marks a detail awaiting the
-Administrator. Everything else is the draft's design. On 2026-12-19 the
+Administrator, and says nothing about the code: most such details are
+built, the issue beside the marker closed, and one that is not built says
+so. Everything else is the draft's design. On 2026-12-19 the
 Administrator accepted the Proposed items then in this draft, as the
 updater plan's corrections change them (#3216);
 each marker becomes *Decided* in the pull request that writes its
@@ -429,8 +431,16 @@ this section leaves a detail open, the layer takes the simplest reading:
   would hide its line saying so (dnf 4's behaviour). Neither removes a
   package, so a conflict refuses, and neither empties its package cache
   afterwards. A failure names the command, quotes its last five lines,
-  and says what to do; a stopped `apt-get update`, which runs no dpkg,
-  does not send the operator to `dpkg --configure -a`.
+  and says what to do. *Decided (2026-12-21, #3216):* after a
+  stopped call, only a package install sends the operator to
+  `dpkg --configure -a`; a stopped `apt-get update`, which runs no dpkg,
+  only asks for another run. As built, an install that fails without
+  being stopped gives that advice too, in case dpkg had started.
+  *Decided (2026-12-21,
+  [#3611](https://github.com/epiphany40223/parishkit/issues/3611)):* a
+  package that apt's layer finds installed for a second CPU architecture
+  too stops the install, since the tools are tested only on a narrow set of
+  platforms. *(Proposed, #3611)* The refusal says how to put it right.
 - **A package source** *(Proposed, #3665)*, for apt alone: one file in
   `/etc/apt/sources.list.d`, root's and readable by all, that holds the
   address, the suite, the component, `amd64` and the signing key itself
@@ -473,10 +483,12 @@ this section leaves a detail open, the layer takes the simplest reading:
   since it may still stop the ports. The layer lists the chains
   (`nft --json list chains`), never the whole ruleset, whose sets can be
   large, then reads only each chosen chain for the comment, all before
-  any change. The rule is added to the running rules only, since the
-  service's file is the operator's, so the report names that file and
-  asks for the same rule there, or it is gone at the next reboot. An
-  active nftables with no such chain is reported and left as it is.
+  any change. *Decided (2026-12-21, #3611):* the rule is added to the
+  running rules only, the installer writes no boot-time rule file of its
+  own, and the report names the file to add the rule to, or it is gone at
+  the next reboot. *(Proposed, #3611)* That file is the service's, which is
+  the operator's; and an active nftables with no such chain is reported and
+  left as it is.
 - **To confirm on a real image (P-2e):** dnf 4's line for a lock it
   waits for; apt 3's and dpkg's words for a lock and an unknown
   package, on Debian 13 and Ubuntu 26.04; and nft's JSON, which the
@@ -1172,17 +1184,18 @@ that do it, in the order a host meets them:
 2. **The installer and cosign** are checked against the bootstrap's
    stamped sha256 values, and the installer's provenance against the
    exact release identity ([HT-R-008](#the-one-command)).
-3. **`release.json`** is checked against `SHA256SUMS`, and its
-   provenance bundle with the pinned cosign against the exact release
-   identity, before any field of it is used; the images it names are
-   still verified on their own (step 4).
-   *(Proposed, #3526: in place of the first clause, `release.json` is
-   checked by its provenance bundle alone, with the pinned cosign
-   against the exact release identity. The bundle binds the file's own
-   sha256 to that identity, and `SHA256SUMS` would add nothing unless
-   its own bundle were verified too, so the host does not read it;
-   `SHA256SUMS` stays a release asset for people and other tools. See
-   [Rejected approaches](#rejected-approaches).)*
+3. **`release.json`** is checked by its provenance bundle alone, with
+   the pinned cosign against the exact release identity, before any
+   field of it is used; the images it names are still verified on their
+   own (step 4). The bundle binds the file's own sha256 to that
+   identity, and `SHA256SUMS` would add nothing unless its own bundle
+   were verified too, so the host does not read it; `SHA256SUMS` stays
+   a release asset for people and other tools. *Decided (2026-12-20,
+   [#3526](https://github.com/epiphany40223/parishkit/issues/3526)):*
+   the updater's `--check` may skip `SHA256SUMS` and rely on the
+   record's own signature. *(Proposed, #3526)* Every other run, the
+   installer's too, reads the record the same way. See
+   [Rejected approaches](#rejected-approaches).
 4. **The images** are verified with cosign, then pulled and run by
    digest only (HT-R-017, below).
 5. **The updater and Stewardship's host half** come out of that
@@ -1190,8 +1203,9 @@ that do it, in the order a host meets them:
    is also checked against `release.json`'s sha256 and tried before it
    replaces the running one ([HT-R-049](#updating-itself-first)).
 6. **The schema fingerprint** is checked as `release.json` is (step 3)
-   ([HT-R-045](#the-schema-fingerprint)). *(Proposed, #3526, with step
-   3: by its provenance bundle alone, not against `SHA256SUMS`.)*
+   ([HT-R-045](#the-schema-fingerprint)). *(Proposed, #3526: as step
+   3 reads the record, by its provenance bundle alone, not against
+   `SHA256SUMS`.)*
 
 A failed check stops the run with nothing installed or run. The same
 chain applies to the timer's runs and to a hand-run `update --now`.
@@ -2100,7 +2114,8 @@ steps:
    deferred at step `busy`, as stage 4's first `busy` does, so its
    notice, turn and last check are as HT-R-031 says of that one, and a
    `--now` stops with the reason (HT-R-040). Stage 4's two checks stay
-   (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A cheap
+   (HT-R-023): stage 3 can take an hour. *Decided (2026-12-21,
+   [#3616](https://github.com/epiphany40223/parishkit/issues/3616)):* a cheap
    `busy` that fails or gives no answer does not defer: it is logged,
    naming why, and the run goes on, since stage 4's checks put the
    firing off at no answer before anything stops (HT-R-022's **When it
@@ -2118,9 +2133,10 @@ steps:
    that refusal is notified once while it repeats, as every failure of
    a hook of stages 2 and 3 is
    ([HT-R-031](#logging-and-status)'s **The refusal notified**).
-   *(Proposed, #3619)* The cheap `busy`'s own failure is only logged,
-   since it ends nothing; when stage 4's first `busy` fails too, that
-   deferral names a cause of `busy`'s (HT-R-031's **Busy**). A call
+   *Decided (2026-12-21, #3616):* the cheap `busy`'s own failure is only
+   logged. *(Proposed, #3619)* It ends nothing; when stage 4's first
+   `busy` fails too, that deferral names a cause of `busy`'s
+   (HT-R-031's **Busy**). A call
    that could not be stopped, or a signal, still ends the run
    ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
    *(Proposed, #3574)* A `preflight` refusal is notified once while it
@@ -5282,10 +5298,14 @@ from the timer or by hand with `update --now`
   the hook's whole limit: the command needs most of it, and one cut short
   may already have sent.
   - **What is told.** The site held for a person, or a change that a timer
-    run could not undo: a `changing` record that is still there says so. A
+    run could not undo: a `changing` record that is still there says so.
+    *Decided (2026-12-20,
+    [#3590](https://github.com/epiphany40223/parishkit/issues/3590)):* a
     run refused, put off or abandoned that left no record left the site as it
-    was, so the server sends nothing, also when the engine calls `notify`
-    for it, as for a failure of stages 2 and 3 (HT-R-031: a hook's, #3619,
+    was, so the server sends nothing. That holds also when the engine calls
+    `notify` for it, as for a failure of stages 2 and 3 (HT-R-031: a hook's,
+    *Decided (2026-12-21,
+    [#3619](https://github.com/epiphany40223/parishkit/issues/3619))*,
     or one of the engine's own checks, #3623), such as a running release
     too old for the updater or an image that is not signed. *Decided
     (2026-12-21, #3635):* nor does it for a hand-off cut short that a run
@@ -5329,12 +5349,13 @@ from the timer or by hand with `update --now`
     inside it, with `docker exec`, and no one-off is made: Docker gives the
     service's fixed address to one container at a time, and PostgreSQL
     takes this login from that address alone. No other image can then be
-    asked, and Slack is left out, since its credential is not there.
-    Without this, a site whose scheduler alone stayed stopped would be told
-    of by the portal 20 hours later. One in Docker's restart loop, as a
-    release whose `mail-dispatch` does not start leaves it, is not running:
-    Docker refuses `docker exec` into it, and a one-off gets the address
-    between its restarts (both seen on a real Docker).
+    asked. Without this, a site whose scheduler alone stayed stopped would
+    be told of by the portal 20 hours later. *Decided (2026-12-20, #3590):*
+    such a notice goes by email and not to Slack, since `mail-dispatch` is
+    not given Slack's credential. A `mail-dispatch` in Docker's restart
+    loop, as a release whose `mail-dispatch` does not start leaves it, is
+    not running: Docker refuses `docker exec` into it, and a one-off gets
+    the address between its restarts (both seen on a real Docker).
   - **How the one-off is given its image and Slack's credential.** Compose
     has no option for either, so a second Compose file names them,
     `/run/parishkit-stewardship-notice-service.json`. The facts are in
@@ -5950,9 +5971,11 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-23 | Decided | Turn on GitHub's immutable releases once both workflows publish from drafts (joint with Sync) | [The one command](#the-one-command) |
 | P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and (2026-12-19, replacing their update of `state.json`) name `--record-running` at their end | [Host state and locks](#host-state-and-locks) |
 
-The Administrator's directions and decisions beyond the P-items, all
-on #3216 (with #3230 for 2026-12-15) but those of 2026-12-20, which
-are on #3523:
+The Administrator's directions and decisions beyond the P-items. Each is
+recorded on #3216 (with #3230 for 2026-12-15), except those of #3523, #3526,
+and of #3574, #3584, #3590, #3611, #3616, #3619, #3622, #3623 and #3635, each
+recorded on its own issue; #3653's is on both. Any other issue that a row
+names is the work it belongs to:
 
 | Date | Decision | Section |
 |---|---|---|
@@ -5965,6 +5988,13 @@ are on #3523:
 | 2026-12-19 | The draft's Proposed items of that date accepted, as the updater plan's corrections change them; each becomes Decided in the pull request that writes its correction in (HT-R-047 and P-7's start order first) | The status note at the top, [HT-R-047](#the-host-half-under-the-updater) |
 | 2026-12-19 | A release record's `min_from_version` is the floor, from the first signed release (1.52.0) on, and a new major version declares its manual prerequisites, even "none" (#3517) | [Resolution](#resolution) |
 | 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
+| 2026-12-20 | The updater's `--check` may skip `SHA256SUMS` and rely on the release record's own signature (#3526) | [Verification](#verification) |
+| 2026-12-20 | An update that starts and is then given up uses the night's turn; a night when nothing could start uses none (#3574) | [Timer and policy](#timer-and-policy) |
+| 2026-12-20 | The server sends no notice of an update refused, put off or abandoned that left the site as it was; the portal tells of those that last. A notice that runs inside the running `mail-dispatch` goes by email only (#3590) | [Stewardship](#stewardship) |
+| 2026-12-21 | nftables is opened in the running rules only, and the report names the file to add the rule to; a package installed for a second CPU architecture still blocks the install (#3611) | [Distribution layer](#distribution-layer) |
+| 2026-12-21 | Only a stopped package install advises `dpkg --configure -a`; a stopped `apt-get update` advises running the tool again; Sync's own advice follows when it moves to the shared core | [Distribution layer](#distribution-layer) |
+| 2026-12-21 | A cheap `busy` in stage 2 that gets no answer is logged and the run goes on (#3616) | [A run](#a-run) |
+| 2026-12-21 | A failure of any hook of stages 2 and 3 (the cheap `busy` excepted, #3616) is notified once while it repeats, and again when it changes; Stewardship's server need send no message of its own for a refusal that left no `changing` record (#3619) | [HT-R-031](#logging-and-status), [Stewardship](#stewardship) |
 | 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | Only the backup that would hold the startup interlock at the offline step is fixed: Stewardship's host half holds the upgrade lock from just after its own backup and tests the interlock before `phase=offline`, so any collision ends before the point of no return; no update intent, holds, owed backups, refresh hold-back or greyed button, and the core's extra-lock tests are dropped (#3622) | [Stewardship](#stewardship), [Checks before and after a change](#checks-before-and-after-a-change) |
 | 2026-12-21 | #3622's answers 2 and 3: an update put off three nights in a row because the site was busy is told by an alert and on Home, holding back no other work ("a"); a busy check with no answer means no update that firing before the barrier, the next one tries again, and an alert comes if it still cannot tell a day later (built in #3628) | [HT-R-022](#maintenance-barrier), [HT-R-031](#logging-and-status) |
@@ -5984,8 +6014,9 @@ are on #3523:
 - **Two installers or two updaters,** one per product: rejected by the
   Administrator (2026-12-14, #3216).
 - **Checking `release.json` against `SHA256SUMS` on the host**
-  *(proposed rejection, #3526)*: its provenance bundle already binds the
-  file's sha256 to the release's exact identity, and a `SHA256SUMS`
+  (for the updater's `--check`, the Administrator, 2026-12-20; for every
+  other run *a proposed rejection*; #3526): its provenance bundle already
+  binds the file's sha256 to the release's exact identity, and a `SHA256SUMS`
   check adds nothing unless `SHA256SUMS`'s own bundle is verified too,
   a second cosign call per release for the same assurance.
 - **A shared core of helpers under each product's own run,** each

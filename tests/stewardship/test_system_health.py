@@ -2203,8 +2203,9 @@ def source_said(model, **context):
 def test_the_source_summary_names_the_first_that_holds():
     """Each Working summary in SOURCE_SUMMARIES's order: an accepted refusal
     outranks a hold, a hold catching up after its send outranks one still
-    held, a hold a running refresh, and the data's age with the
-    connection comes only when nothing else holds."""
+    held, a hold a running refresh, a running refresh a go-live's hold
+    (#3793), and the data's age with the connection comes only when nothing
+    else holds."""
     before = NOW - timedelta(hours=2)
     until = NOW + timedelta(hours=1)
     working = Connection("working", NOW)
@@ -2255,7 +2256,29 @@ def test_the_source_summary_names_the_first_that_holds():
             "catching_up",
             "Catching up after the email send",
         ),
-        (health(refresh=status(running=True)), "running", "Full refresh running"),
+        (
+            health(refresh=status(running=True, go_live_hold_end=until)),
+            "running",
+            "Full refresh running",
+        ),
+        (
+            # A send holds the refresh too; the go-live's hold is named.
+            health(
+                refresh=status(
+                    held_for_send=True, resume_at=until, go_live_hold_end=until
+                )
+            ),
+            "go_live",
+            f"Data as of {before.isoformat()}; scheduled refreshes held while "
+            "the site goes live",
+        ),
+        (
+            health(
+                refresh=FullRefreshStatus(None, None, False, go_live_hold_end=until)
+            ),
+            "go_live",
+            "Scheduled refreshes held while the site goes live",
+        ),
         (
             health(refresh=status()),
             "data",

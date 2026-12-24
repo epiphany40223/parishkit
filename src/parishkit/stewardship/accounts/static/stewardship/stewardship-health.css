@@ -111,9 +111,8 @@
 .health-band .notice { margin-bottom: var(--s3); }
 .health-problems > .notice:last-child { margin-bottom: 0; }
 /* A shared partial's one-sentence notice (parishsoft-organizations.html) is
-   a paragraph with no icon or body: as wide as the notices beside it, and
-   text, not a row of flex items. */
-.health-band p.notice { display: block; max-width: none; }
+   a paragraph: as wide as the notices beside it. */
+.health-band p.notice { max-width: none; }
 /* A notice with several parts (two sentences, a list, the refused counts),
    which stewardship-parts.css spaces a step apart; a one-sentence body is a
    paragraph, whose link and "i" stay in its line. */

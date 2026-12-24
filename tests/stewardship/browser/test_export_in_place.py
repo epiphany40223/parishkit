@@ -81,6 +81,14 @@ def _button(page, group, name):
     return scope.get_by_role("button", name=name, exact=True)
 
 
+def _said_at_level(line, level):
+    """The export line has the class and the icon of ``level`` (UI-R-022)."""
+    assert level in line.get_attribute("class").split()
+    icon = line.locator("svg.icon use")
+    has_count(icon, 1)
+    assert icon.get_attribute("href").endswith(f"#i-{level}")
+
+
 def _serve_status(page, component_origin, states, busy_downloads=0):
     """Serve STATUS as the status page in each of ``states`` in turn (the
     last one repeats; "unavailable" is a 503 and "gone" a 410), and
@@ -275,8 +283,9 @@ def test_a_status_read_whose_answer_never_ends_is_read_again(page, component_ori
 def test_a_queued_export_that_cannot_finish_says_so_in_place(
     page, component_origin, states, said
 ):
-    """A failed or ended export is said in the row's line, and the buttons
-    are released for another try, on the same page."""
+    """A failed or ended export is said in the row's line, with the error
+    icon and colour, and the buttons are released for another try, on the
+    same page."""
     page.goto(component_origin + "/family-directory")
     button = _button(page, "Export complete results", "Export XLSX")
     visible(button)
@@ -288,6 +297,7 @@ def test_a_queued_export_that_cannot_finish_says_so_in_place(
     from playwright.sync_api import expect
 
     expect(line).to_contain_text(said, timeout=15_000)
+    _said_at_level(line, "error")
     assert ("download", "POST") not in seen
     assert button.get_attribute("aria-disabled") is None
     assert page.url == where
@@ -297,8 +307,9 @@ def test_a_refused_export_is_said_in_place_and_a_new_key_is_sent(
     page, component_origin
 ):
     """The server's refusal page (other work holds exports) is said in the
-    line, not shown as the page, and the next click sends a fresh one-time
-    request key."""
+    line, not shown as the page, as a warning with its icon since waiting
+    clears it (UI-R-025, #3780), and the line keeps its height; the next
+    click sends a fresh one-time request key."""
     page.goto(component_origin + "/financial-report")
     button = _button(page, "Export complete results", "Export XLSX")
     visible(button)
@@ -311,11 +322,14 @@ def test_a_refused_export_is_said_in_place_and_a_new_key_is_sent(
         page, component_origin, _action(button), queued=True, status=503, body=refusal
     )
     where = page.url
-    button.click()
     line = page.locator("#financial-export-status")
+    height = line.bounding_box()["height"]
+    button.click()
     from playwright.sync_api import expect
 
     expect(line).to_contain_text("Export processing is temporarily unavailable.")
+    _said_at_level(line, "warning")
+    assert line.bounding_box()["height"] == height
     assert page.url == where
     button.click()
     expect(line).to_contain_text("Export processing is temporarily unavailable.")

@@ -39,6 +39,8 @@
 #   rollback HOST_SCRIPT                its image-only rollback to the image deploy replaced
 #   seed RESPONSE_SCALE                 seed the campaign through the local seeder's
 #                                       phases under the fake clock (OPS-10.07)
+#   reseed RESPONSE_SCALE               reset to the post-setup snapshot, then seed,
+#                                       under one hold of the seed lock
 #   rehearse DUE_IN SEND_ONLY TIMEOUT LABEL
 #                                       add a Reminder due in DUE_IN minutes, measure its
 #                                       send (BG-12 rehearsal) and print the report
@@ -1472,6 +1474,19 @@ fake_now() {
     date -u -d "now $(cat "$clock_dir/offset") seconds" +%FT%TZ 2>/dev/null || cat "$clock_dir/offset"
 }
 
+mailpit_ids() {
+    # The ID of every message the catcher holds now, as a JSON array.
+    curl -fsS --max-time 20 "$mailpit/api/v1/messages?limit=10000" | jq -c '[.messages[].ID]'
+}
+
+mailpit_delete() {
+    # mailpit_delete IDS: delete these messages only. Mailpit takes an empty
+    # list as "every message", so that is never sent.
+    [ "$1" != "[]" ] || return 0
+    printf '{"IDs": %s}' "$1" | curl -fsS -X DELETE --max-time 20 -H 'Content-Type: application/json' \
+        --data-binary @- "$mailpit/api/v1/messages" >/dev/null
+}
+
 mailpit_clear() {
     curl -fsS -X DELETE --max-time 20 "$mailpit/api/v1/messages" >/dev/null
 }
@@ -1480,7 +1495,7 @@ mailpit_tag_all() {
     # Tag every message the catcher holds now: after a seed, that is the
     # seed's mail history (specification, "Mail history").
     local ids
-    ids=$(curl -fsS --max-time 20 "$mailpit/api/v1/messages?limit=10000" | jq -c '[.messages[].ID]')
+    ids=$(mailpit_ids)
     if [ "$ids" = "[]" ]; then
         echo "    no messages to tag"
         return 0
@@ -1530,26 +1545,91 @@ trap_note() {
     printf '%s\n' "$*" >>"${log:-/dev/null}" 2>/dev/null || true
 }
 
+mail_stays_local() {
+    # mail_stays_local [SERVICES]: succeeds only when no mail can leave
+    # through a real provider (#3757). LOCAL admits a real Workspace key only
+    # beside a mail redirect (mail_catcher.admit_real_workspace), so without
+    # one all mail goes to Mailpit or is refused. The installed key is never
+    # read, so a redirect beside the mail-catcher document counts as real
+    # too. Read from the documents the two mail senders start with, in the
+    # running root or a snapshot's (SERVICES); one that is missing or that jq
+    # cannot read fails closed (explicit returns, as in reads_fake_parishsoft).
+    local dir=${1:-$services} role value
+    for role in worker mail-dispatch; do
+        value=$(jq -er '.deployment | objects | .mail_redirect // "off"' "$dir/$role.yaml" 2>/dev/null) || return 1
+        [ "$value" = off ] || return 1
+    done
+}
+
+refuse_real_mail() {
+    # For a command that sends, or causes, many messages.
+    mail_stays_local ||
+        refuse "Mail may leave this deployment as real email: it has a mail redirect, or its mail settings can't be read. Refusing; nothing was changed or sent. Put the mail-catcher document back (Integrations), run 'deploy --mail-redirect off', then run this again (guide: Sending real mail to one address)."
+}
+
+refuse_real_services() {
+    # For a command that writes invented answers and sends mail for them.
+    reads_fake_parishsoft ||
+        refuse "This deployment reads the real ParishSoft, or a service document is unreadable, and seeding writes invented answers for its Families. Refusing; nothing was changed. Run 'deploy --parishsoft fake' first, and put back the fake key and organization (Integrations)."
+    refuse_real_mail
+}
+
+seed_locked=""
+lock_seed() {
+    # One seed at a time: the lock is held until this run ends. `reseed`
+    # takes it before its reset, and its seed then keeps it.
+    local lock="$snapshots/.seed.lock"
+    [ -z "$seed_locked" ] || return 0
+    install -d -m 0700 "$snapshots"
+    exec 9>"$lock"
+    flock -n 9 || refuse "Another seed is running (lock $lock). Refusing; nothing was changed. Wait until it ends, then run this again."
+    seed_locked=1
+}
+
+cmd_reseed() {
+    # reseed RESPONSE_SCALE: reset to the post-setup snapshot, then seed.
+    # What would refuse the seed is asked of the snapshot before the reset
+    # replaces the running data (#3757).
+    local from="$snapshots/post-setup/root" campaign
+    require_marker
+    lock_seed
+    cmd_has_snapshot post-setup || refuse "No post-setup snapshot to restore; take one with 'snapshot' on a set-up, unseeded deployment."
+    [ "$(cat "$from/run/local/clock/mode" 2>/dev/null)" = fake ] ||
+        refuse "The post-setup snapshot is not in fake-clock mode, so it can't be seeded. Refusing; nothing was changed."
+    # A snapshot without this record, or whose campaign could not be read,
+    # passes; the seed then asks.
+    campaign=$(record_value "$snapshots/post-setup/meta" campaign)
+    [ -z "$campaign" ] || [ "$campaign" = unknown ] || [ "$campaign" = draft ] ||
+        refuse "The post-setup snapshot has no draft campaign to seed (it records: $campaign). Refusing; nothing was changed. Take it again after the setup wizard and Create the campaign."
+    if ! reads_fake_parishsoft "$from/config/services" || ! mail_stays_local "$from/config/services"; then
+        refuse "The post-setup snapshot reads the real ParishSoft or has a mail redirect, or its settings can't be read. Refusing; nothing was changed. To make it seedable: 'reset' (it replaces the running data), 'deploy --parishsoft fake --mail-redirect off', then 'snapshot'."
+    fi
+    cmd_reset post-setup
+    cmd_seed "$1"
+}
+
 cmd_seed() {
-    local lock="$snapshots/.seed.lock" mode completed seeded_now leader_user
+    local mode completed seeded_now leader_user earlier
     seed_scale=$1
     require_marker
     load_env
-    install -d -m 0700 "$snapshots"
-    exec 9>"$lock"
-    flock -n 9 || refuse "Another seed is running (lock $lock); refusing."
-    select_compose
+    lock_seed
     mode=$(clock_mode)
     [ "$mode" = fake ] || refuse "The deployment is in normal clock mode; it is seeded already (reseed restores the post-setup snapshot first)."
+    refuse_real_services
+    select_compose
     completed=$(setup_completed)
     [ "$completed" = t ] || refuse "The setup wizard has not completed; run it (or 'wizard') first."
     trap 'seed_failed $?' EXIT
     seed_now=$(date -u +%FT%TZ)
     step "Seeding at $seed_now (response scale $seed_scale, $FAMILIES Families, seed $SEED)"
     echo "    fake now: $(fake_now)"
-    step "Clearing the mail catcher"
-    mailpit_clear
+    # `prepare` can still refuse, and it sends the seed's first message: only
+    # the messages from before it go, and only once it has finished.
+    earlier=$(mailpit_ids)
     seed_step 1800 prepare web web.yaml
+    step "Clearing the earlier mail from the catcher"
+    mailpit_delete "$earlier"
     seed_step 3600 drive web web.yaml
     step "Stopping the services for the invariant check and the clock-mode switch"
     stop_services
@@ -1610,6 +1690,8 @@ cmd_seed_testing() {
     if [ -n "$mode" ] && { [ "$mode" != testing ] || [ "$campaign" != draft ]; }; then
         refuse "The post-setup snapshot is in $mode mode with a $campaign campaign, not a Testing draft; refusing."
     fi
+    # The switch keeps the running deployment's choices, so ask those.
+    refuse_real_services
     switch_to post-setup "$host_script"
     select_compose
     [ "$(clock_mode)" = fake ] ||
@@ -1789,6 +1871,7 @@ cmd_rehearse() {
     load_env
     [ "$(clock_mode)" = normal ] ||
         refuse "Rehearsals run on a seeded deployment (normal clock mode); seed it first, or 'reset --seeded'."
+    refuse_real_mail
     select_compose
     [ "$(setup_completed)" = t ] || refuse "The setup wizard has not completed; refusing."
     pg_container=$("${dc[@]}" ps -q postgres)
@@ -2041,14 +2124,15 @@ cmd_finish_setup() {
 }
 
 reads_fake_parishsoft() {
-    # Succeeds only when every service document can be read and none names
+    # reads_fake_parishsoft [SERVICES]: succeeds only when every service
+    # document (the running root's, or a snapshot's) can be read and none names
     # a ParishSoft base URL (#1399's default: the fake). After `deploy
     # --parishsoft real` the worker reads the real API, which a fake edit
     # cannot change and a refresh must never be aimed at from here. A
     # document jq cannot read fails closed: callers run this under `||`,
     # where errexit does not apply, so each failure returns explicitly.
-    local file value found=0
-    for file in "$services"/*.yaml; do
+    local dir=${1:-$services} file value found=0
+    for file in "$dir"/*.yaml; do
         [ -f "$file" ] || continue
         found=1
         value=$(jq -r '.deployment.parishsoft_base_url // empty' "$file") || return 1
@@ -2200,6 +2284,8 @@ cmd_spike() {
     load_env
     [ "$(clock_mode)" = normal ] ||
         refuse "The spike check runs on a seeded deployment (normal clock mode); seed it first, or 'reset --seeded'."
+    # Always, not only for DURING_SEND: every submission sends a receipt email.
+    refuse_real_mail
     select_compose
     [ "$(setup_completed)" = t ] || refuse "The setup wizard has not completed; refusing."
     # psql_query (the deadlock counter) runs in this container, as rehearse's do.
@@ -2278,7 +2364,7 @@ cmd_spike() {
 # Long-running commands keep their whole log on the VM under /var/log, as
 # the upgrade script does; the short ones print only their answer.
 case "$command" in
-    build|up|snapshot|snapshot-delete|snapshot-restore|reset|wipe|seed|seed-testing|wizard|finish-setup|start|down|deploy|rollback|rehearse|spike|fake-parishsoft)
+    build|up|snapshot|snapshot-delete|snapshot-restore|reset|wipe|seed|reseed|seed-testing|wizard|finish-setup|start|down|deploy|rollback|rehearse|spike|fake-parishsoft)
         # STEWARDSHIP_LOG_DIR lets the tests run this half without /var/log.
         log=${STEWARDSHIP_LOG_DIR:-/var/log}/stewardship-local-$command-$(date -u +%Y%m%dT%H%M%SZ).log
         exec > >(tee -a "$log") 2>&1
@@ -2309,6 +2395,7 @@ case "$command" in
     spike) [ $# -eq 5 ] || refuse "spike needs FAMILIES SOURCES DURING_SEND WAIT LABEL"; cmd_spike "$@" ;;
     rollback) cmd_rollback "${1:?rollback needs HOST_SCRIPT}" ;;
     seed) cmd_seed "${1:-1}" ;;
+    reseed) cmd_reseed "${1:-1}" ;;
     wizard) cmd_wizard ;;
     finish-setup) cmd_finish_setup ;;
     sign-in) cmd_sign_in "${1:?sign-in needs EMAIL}" ;;

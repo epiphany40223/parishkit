@@ -38,7 +38,7 @@
   session's own record of its opener; a Family's page never has it.{% endcomment %}
   {% if assisted %}<div class="notice notice-info" role="status" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p id="family-assisted-text">{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p></div></div>{% endif %}
   </section>{% endif %}
-  <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in a current or previous major version of Chrome, Edge, Firefox or Safari." %}</p></div></div></noscript>
+  <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in your browser’s settings, then reload this page." %}</p></div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
   screens, with the words for each (#3086, the parishioner-portal spec), and

@@ -200,8 +200,9 @@ def test_refusal_without_the_region_is_shown_whole_and_stops_old_timers(
 
 def test_post_form_network_failure_says_so_without_resending(page, component_origin):
     """A POST that got no answer may have been saved, so it is not replayed:
-    the form says the server could not be reached, the page stays, and the
-    next submission clears the note."""
+    a warning after the button says the server could not be reached, the
+    live region says it politely, the button stays put (UI-R-011), the page
+    stays, and the next submission clears the note (#3780)."""
     page.set_viewport_size(VIEWPORT)
     page.goto(component_origin + FORM)
     page.evaluate(MARK)
@@ -212,9 +213,20 @@ def test_post_form_network_failure_says_so_without_resending(page, component_ori
         route.abort()
 
     page.route("**/in-place-form/save", fail)
+    # Scrolled to first, or the click itself would scroll and move the box.
+    scroll_below(page, "#save")
+    before = page.locator("#save").bounding_box()
     page.locator("#save").click()
-    alert = page.get_by_role("alert").filter(has_text="could not be reached")
-    visible(alert)
+    note = page.locator("[data-in-place-error]")
+    visible(note)
+    has_text(note, UNREACHABLE)
+    assert note.get_attribute("class") == "notice notice-warning"
+    assert note.get_attribute("role") is None
+    assert note.locator("svg.icon use").get_attribute("href").endswith("#i-warning")
+    after = page.locator("#save").bounding_box()
+    assert after == before
+    assert note.bounding_box()["y"] >= after["y"] + after["height"]
+    has_text(page.get_by_role("status").filter(has_text=UNREACHABLE), UNREACHABLE)
     assert attempts == ["POST"]
     assert page.evaluate(MARKED) == "kept"
     assert page.locator("#saved-count").inner_text() == "Saved 0 times"
@@ -225,6 +237,12 @@ def test_post_form_network_failure_says_so_without_resending(page, component_ori
     assert page.locator("[data-in-place-error]").count() == 0
 
 
+# The sentence for a save that got no answer (ui-v1.js).
+UNREACHABLE = (
+    "The server could not be reached, so this page was not updated. "
+    "Your change may or may not have been saved: reload the page to check "
+    "before trying again."
+)
 # Tells the page the reader is leaving it, as a navigation or a download
 # link does before the browser cuts its requests off.
 LEAVING = "window.dispatchEvent(new Event('beforeunload'))"
@@ -250,7 +268,7 @@ def test_leaving_the_page_keeps_a_save_note_but_skips_a_read_fallback(
     page.route("**/in-place-form/save", lambda route: route.abort())
     page.evaluate(LEAVING)
     page.locator("#save").click()
-    visible(page.get_by_role("alert").filter(has_text="could not be reached"))
+    visible(page.locator("[data-in-place-error]"))
     assert page.evaluate(MARKED) == "kept"
 
 
@@ -280,7 +298,7 @@ def test_external_submitter_save_is_never_resent(page, component_origin):
 
     page.route("**/in-place-form/save", fail)
     page.locator("#outside-save").click()
-    visible(page.locator("#outside-form [data-in-place-error][role=alert]"))
+    visible(page.locator("#outside-save + [data-in-place-error]"))
     assert attempts == ["POST"]
     assert page.evaluate(MARKED) == "kept"
     assert page.url == component_origin + FORM

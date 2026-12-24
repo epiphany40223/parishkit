@@ -297,6 +297,8 @@ def test_the_familys_accept_says_it_withdraws_the_addition(page, component_origi
     has_text(warning, "This also withdraws the parish's added Mobile phone (555-0123).")
     visible(warning)
     assert "notice-error" in warning.get_attribute("class").split()
+    # Its icon stays when the script fills the words (#3780, UI-R-022).
+    visible(warning.locator("svg.icon"))
     assert dialog.get_attribute("aria-describedby").split() == [
         "census-decide-dialog-body",
         "census-decide-dialog-warning",

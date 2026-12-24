@@ -24,9 +24,9 @@ that the rule stops being sure of fails by name, not as a jump in weight.
 
 Caddy sends phones the gzip copies that collect-static writes (#3095), so
 each page's compressed weight, counted with the same ``gzip_sidecar`` rule
-(the raw file where it writes none), has a budget too. Ordinary growth
-reaches the raw budget first, so the compressed one is a backstop against
-losing compression.
+(the raw file where it writes none), has a budget too, a backstop
+against losing compression. The Family form's is close to what it ships, so
+ordinary growth can reach it before the raw one.
 """
 
 import re

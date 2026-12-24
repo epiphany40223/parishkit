@@ -76,7 +76,6 @@ not_yet_specified:
     - /admin/system/logs/export/
     - /admin/users/automation/notices/
   family_routes:
-    - /branding/<>.png
     - /family/form
     - /family/keepalive
     - /family/logout

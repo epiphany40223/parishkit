@@ -75,8 +75,8 @@ has one fixed page; the reason within a kind is never shown:
    per-identity counter, says "Too many sign-in attempts. Try again later."
    It shows no minute count; `Retry-After` is unchanged.
 4. An outage (`503`: the limiter is unavailable or the provider is
-   misconfigured) keeps "Sign-in temporarily unavailable. Please try again
-   later."
+   misconfigured) keeps the heading "Sign-in temporarily unavailable" and
+   "Sign-in is temporarily unavailable. Please try again later."
 
 The usual rule of not revealing whether an account exists does not apply
 here, because Google does the authentication and the portal only does
@@ -209,20 +209,25 @@ security event; subsequent role edits retain the ordinary Admin policy.
 
 The `pk-stewardship bootstrap` command runs once against an empty deployment
 through the operator-only [offline bootstrap profile](../operations/spec.md#offline-bootstrap-profile),
-which defines its limited provisioning mounts and startup exclusion.
-It interactively or non-interactively obtains:
+which defines its limited provisioning mounts and startup exclusion. It asks
+no questions. Its options are the bootstrap configuration file (which holds
+the public origin and the trusted proxy hops), the deployment identifier,
+the initial Admin email and the phase: `prepare` before the database
+migration and `import` after it, in the order of the
+[runtime guide](../../../guides/stewardship-runtime.md#first-database-and-application-startup).
 
-- public origin and deployment identifier;
-- initial Admin email;
-- Google OAuth client ID and client-secret file;
-- Django signing/general-encryption, Family-code MAC, and email-link sealed-box
-  keyring files;
-- database readiness and optional restore intent; and
-- enough proxy/trust configuration for the Google callback.
+- The operator provides the Google OAuth client file and the database
+  password file, which `prepare` checks and never changes.
+- `prepare` makes the rest: the Django signing/general-encryption,
+  Family-code MAC and email-link sealed-box keyrings, the `/metrics`
+  credential and the installers' handoff keys.
 
 It never collects campaign answers, prints secrets, or stores parish-specific
-values in the image. It is idempotent when given identical values and refuses
-to replace a configured deployment without a separate restore process.
+values in the image. Repeating an interrupted phase with identical values
+completes it. A different identifier or email is refused, and `prepare` also
+refuses a different configuration; once the import has finished, every
+repeat is refused. A configured deployment is replaced only by a separate
+restore process.
 Bootstrap writes the deployment YAML and a minimal schema-valid Stewardship
 bootstrap YAML version containing only the initial Administrator user (its
 Name is the email's local part until it is renamed on the Users page). The
@@ -295,8 +300,8 @@ staged with the outgoing mail and Testing settings as its public scope), then
 Test email; then the one Slack notifications (optional) step, which takes the
 channel and the Slack bot token together, then Test Slack while Slack is on;
 then Parish logos and Administrative access. ParishSoft connection and Check
-parish data come next, then Off-site backups (optional), the last optional
-step, just before Finish setup
+parish data come next, then Off-site backups (optional), just before Finish
+setup
 ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
 ParishSoft connection and Check parish data sit next to each other
 ([#1353](https://github.com/epiphany40223/parishkit/issues/1353),
@@ -326,9 +331,13 @@ full ordered list (each
 applicable step named as completed, current, not done, optional or not yet
 available with the reason), open on a wide screen and a collapsed disclosure on a narrow one ([step bars](../ui-conventions/spec.md#step-bars)). Navigation is
 conventional: completed steps and the first unfinished required step are
-links; later unfinished steps wait for every earlier required step, and
-optional steps never hold later ones back. A step counts as completed only
-after its own explicit save, credential, current
+links; later unfinished steps wait for every earlier required step. Only
+Off-site backups never holds later steps back. Slack notifications is
+optional in what it turns on, but the step itself must be saved, with Slack
+on or off, so once it can open it reads "Choose whether to use Slack" until
+its first save
+([#3778](https://github.com/epiphany40223/parishkit/issues/3778)).
+A step counts as completed only after its own explicit save, credential, current
 [parish data check](#checking-the-parish-data-during-setup) or accepted
 test; defaults seeded by another page never complete a step. The stepper
 is presentation only;
@@ -338,7 +347,8 @@ continue validates, saves and opens the next applicable page not done yet,
 or the next page when every later one is done
 ([wizard rule 8](../ui-conventions/spec.md#wizards)), or redisplays
 the page with its errors; on the Parish, Parish logos, Administrative access,
-Outgoing email, Slack, Testing and Off-site backups pages it is unavailable
+Outgoing email, Slack, Testing and Off-site backups pages and the two
+connection pages it is unavailable
 until every shown
 required field is valid, with a short hint after the row saying what is
 missing, as [prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)
@@ -357,8 +367,19 @@ Integrations. A page whose prerequisites are unmet explains what is missing
 and links the step that fixes it, keeping the HTTP status of the underlying
 refusal; closed JSON errors remain for polling and command endpoints.
 
-The setup Parish logos page previews the logo before the Administrator
-advances (#2270). Above the file field
+The setup start page lists, before what to have ready, the two Google
+changes to make at least a day ahead: domain-wide delegation and the SMTP
+relay service
+([#3778](https://github.com/epiphany40223/parishkit/issues/3778)). It also
+says to keep the service account key's file until setup has finished, since
+starting again asks for the key.
+
+The setup Parish logos step requires a logo. Until one is saved it says that
+another still picture will do for now, with the limits the upload enforces
+(PNG, JPEG or WebP, at least 256 pixels on the longer side, up to 16
+megapixels and 5 MB), and that an Administrator can replace it after setup
+(#3778). It previews the logo
+before the Administrator advances (#2270). Above the file field
 ([image previews](../ui-conventions/spec.md#image-previews), #2279) a
 preview box of fixed height holds the logo the field would save. Choosing
 a file draws it at once from the browser's own copy of the file (an object
@@ -426,7 +447,9 @@ same advice about a rejected key as the provider's
 Workspace that advice also names the likely relay causes: the relay is not
 turned on, the server's public IP address is not listed, the delegated
 mailbox is not a registered user, or a change has not applied yet, which
-can take up to 24 hours), and links the
+can take up to 24 hours; the email test's notice adds that Google may need
+that long for domain-wide delegation too, that this setup may end before
+then, and that starting a new one tomorrow is fine if it has), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -604,7 +627,8 @@ timezone that load fixed, and changing it still requires cancelling and
 starting a new setup attempt.
 Wizard progress may be kept in the authenticated session and temporary staging
 tables/files, but no staged configuration is active until installer
-finalization. Wizard pages do not list the time limits. The shared
+finalization. Wizard pages do not list the time limits; the start page names
+one time, when another sign-in's setup ends (below). The shared
 [inactivity dialog](../architecture/spec.md#identity-and-session-security)
 warns five minutes before sign-out and lets the Admin stay signed in, which
 also keeps the setup attempt.
@@ -613,6 +637,41 @@ Cancel, idle expiry or absolute expiry marks the staging set expired,
 discards a parish data check still waiting for its answer, and removes staged
 settings, source rows, files, and credentials idempotently.
 Wizard staging is not resumable under a new login in the first release.
+Only one attempt can be live. While it is, Start setup from any other
+sign-in, the same Administrator's in another browser included, is refused
+until that attempt is cancelled or expires.
+
+**Setup in another sign-in.** While another sign-in holds a live attempt, the
+start page says so to an Administrator of the site
+([#3778](https://github.com/epiphany40223/parishkit/issues/3778)): when that
+sign-in was last used, and from when a new setup can be started if it isn't
+used again (its idle or absolute expiry, whichever is first, rounded up to a
+whole minute so that Start setup works at the time shown), both in the
+browser's time zone. It says to go on in the browser where setup was started,
+where whoever started it can finish or cancel it, and that what was entered
+there is lost once it ends. While that attempt is finishing, which completes
+without its browser, the page says instead that setup can finish by itself in
+a few minutes, and from about when a new setup can be started if it doesn't
+finish. In both cases the page re-reads itself in place every 30 seconds, a
+passive read, so Start setup becomes available once that attempt has ended
+([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)). It names no
+person and shows no saved setting, and offers no way to take the attempt
+over: the attempt holds keys that were typed in.
+
+Start setup is unavailable meanwhile, and keeps keyboard focus with its
+reason beside it as its description
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), and the
+server still refuses it (HTTP 409, "Setup is already in progress in another
+sign-in."). An attempt that has run out of time, or whose sign-in has ended,
+holds nothing back, even before the scheduler expires it. While a prepared
+configuration is selected but not yet applied, the start page itself is
+closed to every other sign-in ("The system is not configured yet").
+
+Opening Finishing setup from a sign-in with no finishing setup of its own is
+refused (HTTP 404) with the words "This sign-in has no setup that is
+finishing." It advises going back to the browser that started setup if that
+was another one, and otherwise, after signing in again, opening the setup
+overview, which it links.
 
 **Sign out while setup is owned.** While the signed-in Administrator owns a
 setup attempt (collecting, loading or finishing), Sign out, wherever it is
@@ -636,10 +695,10 @@ attempt with reason `session` within about 30 seconds. Session expiry, idle
 or absolute, is unchanged. After a cancelling sign-out the sign-in page
 carries the fixed flag `setup=cancelled` (or `setup=cancelled-finishing` when
 the attempt was finishing) and shows one information notice, "Setup was
-cancelled."; for a finishing attempt it also repeats Cancel's operator
-advice about restoring the original keys if the worker and mail containers
-were already recreated with the new ones
-([#2272](https://github.com/epiphany40223/parishkit/issues/2272)).
+cancelled."; for a finishing attempt it also says that background cleanup
+must finish before a new attempt can finish
+([#2272](https://github.com/epiphany40223/parishkit/issues/2272)). Like
+Finishing setup, it asks nothing of the server operator (#3778).
 Only pages drawn with the setup menu ask: the restore review and the
 failure pages keep a plain Sign out, and so does a setup attempt that has
 already ended.
@@ -887,7 +946,8 @@ and [A final load that fails](#a-final-load-that-fails) says what to do.
 
 **After setup.** The organization cannot change after setup
 (changing it is outside #1554). The Integrations page's ParishSoft settings
-show it as text, not a field, and a replacement key must reach it, as
+show it as text, not a field, and refuse a posted organization as
+unexpected input. A replacement key must reach it, as
 [Parish and integration configuration](#parish-and-integration-configuration)
 describes.
 
@@ -898,60 +958,25 @@ organization's name appears once its next full load records it; until then
 pages name the organization by its ID alone
 ([ParishSoft organization names](../ui-conventions/spec.md#parishsoft-organization-names)).
 
-**Schema.** The lookup needs a forward migration, under the
-[post-launch schema policy](../operations/spec.md#post-launch-schema-policy):
-the sealed setup credential guard today admits a staged ParishSoft key only
-with exactly an `organization_id` setting, so it must also admit a key
-staged with no organization while its lookup is pending; a new setup row
+**Schema.** The sealed setup credential guard admits a ParishSoft key with
+no `organization_id` setting while its lookup is pending. One setup row
 holds the lookup (its state, its error code, the bounded list with each
 organization's Families result until it is scrubbed, and the chosen ID and
 name), which the web changes only for the attempt's Administrator while
 their setup sign-in is live, as the credential guard requires to stage a
-key; and the setup load must refuse to
-start for a key with no chosen organization. The organization name
-recorded by loads needs no schema change.
+key.
 
 **Testing locally.** The fake ParishSoft's
 [multi-organization mode](../local-environment/spec.md#fake-configuration)
-(`fake-parishsoft organizations N`) gives the fixed key one, two or three
-organizations, so both the confirmation and the list can be walked in the
-local environment. Today the fake answers another organization's Family
-search with 404; the implementation changes it to answer the one-row Family
-search for odd-numbered other organizations with their one Family and for
-even-numbered ones with an empty array, so `organizations 2` shows one
-selectable and one greyed other organization, and the local-environment
-spec says so. Unit tests cover the unknown result (an error, a timeout, a
-malformed row) with a stubbed transport.
+(`fake-parishsoft organizations N`) lets both the confirmation and the list
+be walked in the local environment. Unit tests cover the unknown result (an
+error, a timeout, a malformed row) with a stubbed transport.
 
-**Wording to change.** Every place the organization ID is entered or named
-today, to change to the choice above or to the
-[organization name rule](../ui-conventions/spec.md#parishsoft-organization-names):
-
-| Where | Today | Becomes |
-| --- | --- | --- |
-| Setup start page (`setup.html`) | "Your parish's ParishSoft API key and ParishSoft organization ID." | "Your parish's ParishSoft API key." |
-| ParishSoft connection about text (`setup-credential.html`) | "…the API key ParishSoft issued to your parish and your parish's ParishSoft organization ID." | "…the API key ParishSoft issued to your parish. The system then asks ParishSoft which parish organization to use." |
-| ParishSoft connection saved notice (`setup-credential.html`) | "A ParishSoft API key is saved (organization 1234)." | "A ParishSoft API key is saved for Name (1234)." |
-| ParishSoft connection form (`setup_credential_views.py`) | "Expected ParishSoft organization ID" field, its whole-number error and "To change the organization ID, enter the ParishSoft API key again as well." | removed (the choice above) |
-| Field help (`setup_help.py`) | `organization_id` help and its "For example 1234." hint | removed; the key's help says the organization is chosen next |
-| ParishSoft settings form (`integration_forms.py`) | "Expected ParishSoft organization ID" field, locked, with "Locked: ParishSoft data for this organization is loaded." and its tip | the text line "ParishSoft organization: Name (1234)", with no field, lock or tip |
-| ParishSoft settings refusal (`integration_forms.py`) | "The organization ID can't change after ParishSoft data has been loaded … Keep 1234 here." | removed with the field; a posted organization is refused as unexpected input |
-| ParishSoft key help (`integration_forms.py`) | "It must be a key for the organization above; a key for another organization is refused." | "It must be a key that reaches Name (1234); any other key is refused." |
-| Key refused notice (`integration_credentials.py`) | "ParishSoft did not accept the new API key for this organization ID. Check the key and the organization ID, then try again." | "ParishSoft did not accept the new API key. Check the key, then try again." |
-| Key mismatch notice ([Parish and integration configuration](#parish-and-integration-configuration)) | "This key does not reach the ParishSoft organization whose data is already loaded. Paste a key that reaches the loaded organization." | "This key does not reach Name (1234), whose data is loaded. Paste a key that reaches it." (the before-the-first-load variant is removed: the organization now comes from the key's own list) |
-| Reachable-organizations line (`parishsoft-organizations.html`) | "Only the configured organization's data is loaded" | "Only the data of Name (1234) is loaded" (still counts only for the others) |
-| System health problem title (`system_health.py`) | "ParishSoft organization does not match" | "The ParishSoft key does not reach Name (1234)"; the critical-problems banner keeps the old words, which name no organization (see [Banner events and problems](#system-health)) |
-| System health problem text (`system-health-problem.html`) | "The ParishSoft key reaches a different organization than before" | "The ParishSoft key no longer reaches Name (1234)" |
-| Admin automation (`admin_integration_keys.py`, `pk-admin integration`) | `ORGANIZATION_LOCKED`: "This key was saved with a different ParishSoft organization ID…" at `organization_id` | the settings page (read with `pk-admin get integration_settings target=parishsoft`, #2780) shows `organization_name` beside `organization_id` (both read-only); a posted different `organization_id` is refused as "The ParishSoft organization is Name (1234) and can't change after setup." |
-| Page script (`ui-v1.js`) | the rule that requires the key again once the organization ID differs from the saved one | removed with the field |
-| Specs and guides | this spec's setup and Integrations text; [UX conventions](../ui-conventions/spec.md#conditional-fields) (the locked organization ID as a precedent); the credential installers, Admin automation and launch runbooks guides, where they say the organization ID is entered or cannot change | reworded to the choice and the name rule; the guides change in the implementation PR, with the code (Administrator decision of 2026-10-24) |
-
-Unchanged: the host-only smoke check keeps its `--organization-id` option
-(an operator tool, not portal wording), structured log fields and audit
-rows keep the integer `organization_id`, and the shared non-Stewardship
-tools keep their `organization_id` and `expected_organization` settings
-(their log line already reads "Validated ParishSoft organization Name
-(1234)"). No email names the organization.
+**Where the ID stays.** The host-only smoke check has an
+`--organization-id` option (an operator tool, not portal wording),
+structured log fields and audit rows hold the integer `organization_id`, and
+the shared non-Stewardship tools have `organization_id` and
+`expected_organization` settings. No email names the organization.
 
 ### Checking the parish data during setup
 
@@ -1000,11 +1025,10 @@ the parish data in ParishSoft…"; it usually takes a few seconds. A
 successful check says "ParishSoft answered for St. Example Parish (1234):
 812 Families and 2,034 Members." (named as the
 [organization name rule](../ui-conventions/spec.md#parishsoft-organization-names)
-writes it) and that Finish setup loads all of the parish data, which takes
-several minutes, about ten for a parish of a few thousand Families. The
-totals are ParishSoft's own and the final load's counts can differ a
-little. The step is done once a check of the current key and organization
-has succeeded. A check counts only while the staged key keeps the version,
+writes it), that Finish setup loads all of the parish data, which takes
+several minutes, and that its counts can differ a little if ParishSoft
+changes meanwhile. The totals are ParishSoft's own. The step is done once a
+check of the current key and organization has succeeded. A check counts only while the staged key keeps the version,
 fingerprint and organization it checked; otherwise the page says the parish
 data needs checking again because the ParishSoft connection changed, and the
 step is not done.
@@ -1086,8 +1110,7 @@ successful check of the current connection into the setup readiness record
 instead of a staged load, and the SQL readiness guard admits that binding
 and no other; SQL also lets a setup attempt be confirmed (frozen) only with
 that check. Ending setup also disposes of a final load's staging when no
-earlier load ran. Like the lookup, the check needs a forward migration under the
-[post-launch schema policy](../operations/spec.md#post-launch-schema-policy).
+earlier load ran.
 
 #### A failed step
 
@@ -1358,7 +1381,7 @@ owner, while the attempt is collecting and its saved Slack step is off; the
 scrubbed row stays as the audit's tombstone, so at most one unscrubbed staged
 credential per target is kept. Slack notifications (optional) itself has no
 prerequisite: once saved it stays a link in the step bar from every step,
-whatever the state of the other steps, except while the parish data load runs.
+whatever the state of the other steps.
 
 ### Off-site backups during setup
 
@@ -1372,18 +1395,16 @@ the private-key checkbox is required while copies are on, one Test access
 check is queued when setup completes, and a skipped step is remembered only
 in the existing places.
 
-**Where it goes.** Off-site backups (optional) is the last optional step,
-just before Finish setup, after Check parish data (Administrator, 2026-10-26).
+**Where it goes.** Off-site backups (optional) comes just before Finish
+setup, after Check parish data (Administrator, 2026-10-26).
 Its copies use the Google Workspace mail settings and key, as the
 [Off-site backups (Google Drive)](#parish-and-integration-configuration)
-integration does, and those steps come much earlier. Like Slack it is
-optional: the stepper marks it Optional until it is completed, and Finish
-setup does not need it. It has no prerequisite of its own, so, by the
-wizard's ordering rule, it can be opened once every required step before it
-is done, and it stays a link afterwards, except while a parish data load
-bound before [#2201](https://github.com/epiphany40223/parishkit/issues/2201)
-runs. Saving Check parish data opens it while it is not done yet; saving it
-opens Finish setup. Back from it goes to Check parish data, and Back from
+integration does, and those steps come much earlier. It is the one step
+setup can finish without saving: the stepper marks it Optional until it is
+completed, and Finish setup does not need it. It has no prerequisite of its
+own, so, by the wizard's ordering rule, it can be opened once every required
+step before it is done, and it stays a link afterwards. Saving Check parish
+data opens it while it is not done yet; saving it opens Finish setup. Back from it goes to Check parish data, and Back from
 Finish setup to it, or to Check parish data while it cannot open yet. A
 save never opens it while an earlier required step still needs work: that
 step opens instead. The wizard gains no test step for it (see **Checking the
@@ -1511,9 +1532,9 @@ fails and raises `backup_offsite_failed`, which System health and Home's
 count report as today.
 
 **Interactions.** Whatever answers Test access answers the queued check,
-so moving uploads and checks to the
+so the
 [dedicated uploader](https://github.com/epiphany40223/parishkit/issues/235)
-changes nothing here, and the step stores the same folder link the Off-site
+changed nothing here, and the step stores the same folder link the Off-site
 backups page does, so the
 [`drive.file` evaluation](https://github.com/epiphany40223/parishkit/pull/2093)
 applies to both alike. With
@@ -1525,12 +1546,9 @@ acknowledged.
 step is installed shows it as Optional and not done; nothing else about the
 attempt changes, and it can finish without it.
 
-**Schema.** The setup draft section's `setup_public_step` check gains
-`backup`, and the definer routine that queues the check is new: one forward
-migration under the
-[post-launch schema policy](../operations/spec.md#post-launch-schema-policy),
-with its frozen SQL file. The probe table and its insert guard (only the
-applied delegated mailbox user) are unchanged.
+**Schema.** The setup draft section's `setup_public_step` check admits
+`backup`, and the queued check goes through the probe table's ordinary
+insert guard (only the applied delegated mailbox user).
 
 **Testing.**
 
@@ -1557,10 +1575,6 @@ applied delegated mailbox user) are unchanged.
   environment's unavailable switch. The setup wizard does not yet ask
   before Back discards changes (wizard rule 6, its
   [Status](../ui-conventions/spec.md#wizards)), so neither does this step.
-- pk-local: the Administrator walks setup once skipping the step (the
-  System health Backups panel and Integrations then offer Set up off-site
-  backups) and once turning it on with the mail redirect, then checks the
-  queued result on Off-site backups.
 
 ## Navigation and home
 
@@ -1570,7 +1584,7 @@ entry. An entry the role may open but that the campaign's state or the mode
 does not allow right now stays in place, disabled, with its reason. Admins see
 campaign setup, mail and the Family portal, reports, parish data, users and
 system pages. Staff see permitted reports and workflows. Ministry leaders see
-assigned-Ministry reports and workflow queues.
+the review pages for the Ministries they lead.
 
 The home page is the Admin's starting point, an overview dashboard: it
 counts what needs attention, shows campaign state and dates, ParishSoft data
@@ -1683,39 +1697,21 @@ Every Admin page follows the general
 [navigation rules](../ui-conventions/spec.md#navigation-rules) of the UX
 conventions; this section places the pages against them.
 
-This section is the target structure from issue #522, written from a walk
-through every Admin page (109 pages) and settled by the Administrator's
-[navigation decisions](#navigation-decisions) of 2026-10-04. The sidebar is
-moved to it, and the page names, links and URLs fixed against it, by the
-follow-up issues #520 (one name per page), #521 (every page reachable, every
-flow with a way back) and #525 (one URL scheme). Every page already uses the
-table's name (NAV-4, NAV-5a and NAV-5b), except Portal users, which becomes
-Users with the Users revamp (#952), which replaced the planned split into
-Sign-in rules, Ministry assignments and Chairpersons (Emailed reports existed
-from NAV-14 until Report emails replaced it, #1786). The System pages already have their new
-addresses (NAV-6), and so do the Parish data pages and a change's status page
-(NAV-7), the Mail and Family portal pages (NAV-8) and the Campaign setup
-pages (NAV-9: settings, content and its history, images,
-schedules, Share options and Member talents; NAV-10: the test email pages,
-the go-live chain, Production activation and Cancel go-live, and Campaign
-Ministries under Ministries) and the report pages (NAV-11: every report, the
-response lists (since removed, #933) and the Timeline, with the
-campaign choosers and the old Ministry reports root retired); the Campaign
-setup, Mail and Family portal and Parish data group roots open their first
-entry, and `/admin/reports/` keeps its meaning. Exports and the reports sent
-by email follow (NAV-12): every export shares
-`/admin/reports/exports/<request>/`, a latest-data export included, and the
-daily and weekly reports sit under `/admin/reports/emailed/` (since #1786
-only the saved copies made before the conversion stay there; new saved
-copies are under Report emails). No old address
-is kept ([#864](https://github.com/epiphany40223/parishkit/issues/864)), so
-a link in a report email sent before the move no longer opens. The Users
-and access pages moved with the Users revamp
-([#952](https://github.com/epiphany40223/parishkit/issues/952)). The
+This section came from issue #522, written from a walk through every Admin
+page and settled by the Administrator's
+[navigation decisions](#navigation-decisions) of 2026-10-04. The sidebar,
+page names, links and URLs all follow it: every ADM-12 pull request has
+landed or been dropped (see the
+[ADM-12 checklist](../../../tasks/stewardship/admin-portal.md#adm-12-admin-navigation-overhaul)).
+Every export shares `/admin/reports/exports/<request>/`, a latest-data
+export included. The saved copies of the daily and weekly reports made
+before Report emails replaced them (#1786) stay under
+`/admin/reports/emailed/`; new saved copies are under Report emails. No old
+address is kept
+([#864](https://github.com/epiphany40223/parishkit/issues/864)), so
+a link in a report email sent before the move no longer opens. The
 sign-in, setup wizard and maintenance pages keep their addresses
-(decision 27). Every ADM-12 pull request has landed or been dropped; see
-the
-[ADM-12 checklist](../../../tasks/stewardship/admin-portal.md#adm-12-admin-navigation-overhaul).
+(decision 27).
 
 The Admin portal serves one current campaign and offers no control for more
 than one campaign: see [single campaign](../ui-conventions/spec.md#single-campaign)
@@ -1753,7 +1749,7 @@ these groups, each listing the entries the viewer's role may open:
 | Review work | Review one at a time | `/admin/reports/review/` | Administrator, Staff, Ministry leader (a stream they may open) | Every stream is unavailable |
 | Review work | Census changes | `/admin/reports/census/` | Administrator, Staff | The campaign does not include the census |
 | Review work | Ministry requests (a Ministry leader: Review in bulk) | `/admin/reports/ministries/` | Administrator, Staff, Ministry leader | The campaign has no Ministry module |
-| Review work | Pledges | `/admin/reports/financial/pledges/` | Administrator, Staff | The campaign has no financial module |
+| Review work | Pledges | `/admin/reports/financial/pledges/` | Administrator, Staff with the Family pledges designation | The campaign has no financial module |
 | Review work | Additional information | `/admin/reports/information/` | Administrator, Staff | No current campaign, or ParishSoft data has not been downloaded yet |
 | Review work | Limitations | `/admin/reports/limitations/` | Administrator, Staff | The campaign has no Ministry module |
 | Reports and queries | Response dashboard | `/admin/reports/responses/` | Administrator, Staff | No current campaign |
@@ -1778,14 +1774,6 @@ these groups, each listing the entries the viewer's role may open:
 
 Notes on the groups:
 
-- **Review work** comes before **Reports and queries** (the Administrator,
-  R39 findings 1 and 4, 2026-10-19): one group holds the
-  [review pipeline](../review-pipeline/spec.md)'s worklists, the daily work
-  while a campaign runs, in the order Census changes, Ministry requests,
-  Additional information, Limitations; the other holds the read-only reports
-  and queries. Until the split this was one group, Responses and reports.
-  Both groups' pages keep their `/admin/reports/` addresses (see
-  [URL scheme](#url-scheme)), so no address changed.
 - For Staff and Ministry leaders who are not Administrators, `/admin/` is
   [My review work](../review-pipeline/spec.md#role-views), and it is the
   first entry of Review work, ahead of [Review one at a time](../review-pipeline/spec.md#wizard-entry-points), instead of a Home entry above the groups (R39
@@ -1816,7 +1804,9 @@ Notes on the groups:
   `/admin/reports/participation/` address is gone, with no redirect),
   [Financial stewardship](../reports/spec.md#financial-stewardship-detail),
   [Pledges](../reports/spec.md#pledges) (the financial
-  stream's review, Administrators and Staff only),
+  stream's review, only for Administrators and for Staff with the Family
+  pledges designation,
+  [#3018](https://github.com/epiphany40223/parishkit/issues/3018)),
   [Limitations](../reports/spec.md#limitations),
   [Census changes](../reports/spec.md#pending-census-changes),
   [Additional information](../reports/spec.md#additional-information),
@@ -1919,7 +1909,9 @@ form with the Admin CSRF token to the logout route, because logout is
 CSRF-protected. While the Administrator owns a
 setup attempt it first asks, as the
 [Bootstrap and first-Admin wizard](#bootstrap-and-first-admin-wizard)
-section says; Sign out stays in the menu. Pages carry no product footer.
+section says; Sign out stays in the menu. Pages, except the review
+wizard's, end with the
+[site footer](../ui-conventions/spec.md#site-footer).
 
 Every signed-in Admin page, setup included, has the **Appearance** switch at
 the sidebar's foot, which chooses the portal's light or dark scheme for this
@@ -2025,7 +2017,7 @@ in every mode and campaign state. Only the role hides an entry. An entry the
 role may open but that is unavailable right now is greyed out: an `<a>`
 without `href`, with `role="link"`, `aria-disabled="true"` and
 `tabindex="0"`, so keyboard users reach it in tab order and activating it
-does nothing. Its reason (for example "Available in Production mode" or "No
+does nothing. Its reason (for example "The campaign is archived" or "No
 current campaign") shows in view under its name, in smaller grey text
 ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving);
 [#2662](https://github.com/epiphany40223/parishkit/issues/2662)). The reason
@@ -2085,7 +2077,7 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    strip: status, dates, days left (or days until it opens), the next
    planned Family mailing and "ParishSoft data as of"; and, for viewers who
    may read campaign reports, the **Responses** stat tiles for one
-   population, all active Families (below). With no current campaign the
+   population, the campaign Families (below). With no current campaign the
    panel says so, or offers Create the campaign.
 5. **Getting started**, one compact heading row
    ([#3028](https://github.com/epiphany40223/parishkit/issues/3028)): the
@@ -2120,17 +2112,18 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
 8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
-9. *(Proposed, [#3553](https://github.com/epiphany40223/parishkit/issues/3553))*
-   The **updates line**: the installed version, the updater's last check
+9. The **updates line**
+   ([#3553](https://github.com/epiphany40223/parishkit/issues/3553)): the
+   installed version, the updater's last check
    for updates and its last update, one muted row of facts, last because
    nobody works from it
    ([HT-R-031](../../host-tooling/spec.md#logging-and-status)). It says
    instead that automatic updates are not set up (no status file), that the
    updater is newer than this site, or that its report cannot be used.
-   *(Proposed, [#3641](https://github.com/epiphany40223/parishkit/issues/3641))*
    While the updater's policy has checks turned off, the row says so in
    place of the last check, with the time the updater last ran, since that
-   is how old the answer is.
+   is how old the answer is
+   ([#3641](https://github.com/epiphany40223/parishkit/issues/3641)).
    Nothing in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
@@ -2138,23 +2131,21 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    person (the danger notice, naming no release, since the status file does
    not say which); then, as warnings, no successful check for more than
    three days, or ten when they are weekly, and never while they are turned
-   off (*Proposed, #3641*; counted as its
+   off (counted as its
    [alert](../background-processing/spec.md#the-servers-updates) says),
    with the time of the last check that worked or, when the file names
-   none or how often the updater checks has changed since (*Proposed,
-   #3641*), the time since which none has; a
+   none or how often the updater checks has changed since, the time since
+   which none has; a
    server that could not install updates when it last looked, whether it
-   could not look, was refused or undid what it began; *(Proposed,
-   [#3628](https://github.com/epiphany40223/parishkit/issues/3628))* an
+   could not look, was refused or undid what it began; an
    update the server has not installed since it could not tell whether the
    site is busy, with the time since when, which comes first since it is
    what holds now; an update put off three nights or more in a row because
-   the site was busy (*Decided 2026-12-21* that Home shows it, the
-   Administrator's answer 2 on
+   the site was busy (the Administrator, 2026-12-21, answer 2 on
    [#3622](https://github.com/epiphany40223/parishkit/issues/3622)); each
    of these two shown from when its
    [alert](../background-processing/spec.md#the-servers-updates) comes
-   (*Proposed, #3628*); and an update that failed, until that release or
+   ([#3628](https://github.com/epiphany40223/parishkit/issues/3628)); and an update that failed, until that release or
    a newer one runs. A report that cannot be used is a warning as well.
    Each says what happened, when if that is known, and what to do. It is
    [alerted](../background-processing/spec.md#the-servers-updates) too, at
@@ -2320,7 +2311,7 @@ availability. With no current campaign there is no Next steps panel: the
 campaign panel offers Create the campaign or says why there is none.
 
 Home adds no query for its overview: every Next steps count is the menu's;
-the 24-hour count and the active Families with a response ride on the
+the 24-hour count and the campaign Families with a response ride on the
 Responses statement; the days left are computed from the campaign's dates
 and the snapshot's clock; the failed-task line is one count where the list
 was one query; and the automation notice line is one count where the panel
@@ -2328,12 +2319,13 @@ was two. Home no longer reads the unreachable-Family count or the off-site
 copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
 
-Problems that need action (failed background tasks, unacknowledged security
-events, out-of-date ParishSoft data as
+Problems that need action (failed background tasks and the
+[System health](#system-health) problems, such as an overdue backup, a halted
+mail sender or out-of-date ParishSoft data as
 [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection)
-defines it, and the [System health](#system-health) problems such as an
-overdue backup or a halted mail sender) are counted in the Needs attention
-row above everything else and link the page that resolves them.
+defines it) are counted in the Needs attention row above everything else and
+link the page that resolves them. Unacknowledged security events come right
+below it, in a panel of their own.
 
 #### A Ministry leader's My review work
 
@@ -2443,18 +2435,20 @@ exceptions in the table ("Object-named"). Setup wizard headings use the
 stepper's label, and a wizard step uses the same name as the page that edits
 the same thing after setup.
 
-The table places every page in today's site map: its name, whether it is a
+The table places every page: its name, whether it is a
 menu entry or which page it is reached from, the roles that may open it, the
-names it replaces, and its current and new URL under the
-[URL scheme](#url-scheme). "Reached from" is also the page's breadcrumb
-parent. Pages "outside the menu" are the sign-in, maintenance and error pages,
+names it replaced, and its URL before and under the
+[URL scheme](#url-scheme). "(same)" means the name or URL did not change, or
+a later page never had another; "(none)" as an earlier URL marks a page added
+since, and "(new, #N)" as an earlier name one that issue #N added.
+"Reached from" is also the page's breadcrumb parent. Pages "outside the menu" are the sign-in, maintenance and error pages,
 which the access gate shows; "setup stepper" pages are the wizard's;
 "retired" pages leave the portal and their old URLs answer 404
 ([#864](https://github.com/epiphany40223/parishkit/issues/864)).
 
-| Page | Name | Reached from | Roles | Current names | Current URL | New URL | Notes |
+| Page | Name | Reached from | Roles | Earlier names | Earlier URL | URL | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
+| `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Its heading is Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
 | `configuration_request` | Change status | Settings page the change came from, when this sign-in confirmed it (else Home); another Administrator's live end-date change: System logs | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) | Also opens another Administrator's live end-date change, from System logs, and its "Return to" is then System logs ([#2874](https://github.com/epiphany40223/parishkit/issues/2874); [cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). The reader's own change opened from System logs still returns to its settings page, else Home. |
 | `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
 | `help` | Help | Menu foot: Help | Administrator, Staff, Ministry leader | (new, [#2614](https://github.com/epiphany40223/parishkit/issues/2614)) | (none) | `/admin/help/` | [The help centre](../ui/spec.md#the-help-centre); no group. |
@@ -2477,7 +2471,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `schedule_email_test` | Send a test of this text | New and Edit scheduled email | Administrator | (new, #446) | `/admin/campaign/schedules/test-email/` (POST only) | (same) | The page script posts the schedule's unsaved email here; nothing is saved. |
 | `schedule_calendar` | Campaign calendar | Dates and mail schedules | Administrator | (new, #469) | `/admin/campaign/schedules/calendar/` | (same) | Read-only; every send by date. `?month=<year-month>` names the month shown; `?view=week&week=<date>` the week shown (#1808). |
 | `schedule_delete` | Delete scheduled emails | Dates and mail schedules | Administrator | (new, #878) | `/admin/campaign/schedules/deletion/` (POST only) | (same) | The table's confirmation dialog posts here; Edit's Delete posts `action=preview` for its review (#1656). |
-| `share_settings` | Share options | Menu: Share options | Administrator | How Families will share | `/admin/campaign/share-options/` | (same) | Gains a Return link. |
+| `share_settings` | Share options | Menu: Share options | Administrator | How Families will share | `/admin/campaign/share-options/` | (same) |  |
 | `reminder_workgroup` | No-reminders WorkGroup | Menu: No-reminders WorkGroup | Administrator | (new, #861) | `/admin/campaign/no-reminders-workgroup/` | (same) | Edit, confirm, apply; stays editable while live. |
 | `go_live` | Go live | Menu: Go live | Administrator | Go live | `/admin/campaign/go-live/` | (same) | The Go live page's Check step (#1585); its POSTs answer in place or in the Start go-live dialog. |
 | `go_live_families` | Testing responses | Go live | Administrator | Testing submissions; Families with Testing submissions; Testing Families | `/admin/campaign/go-live/families/` | (same) |  |
@@ -2511,14 +2505,14 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `financial_report` | Financial stewardship | Menu: Financial stewardship | Administrator, Staff | Financial stewardship detail; Financial report | `/admin/reports/financial/` | (same) |  |
 | `review_wizard` | Review one at a time | Menu: Review one at a time | Administrator, Staff, Ministry leader | (new, [#2123](https://github.com/epiphany40223/parishkit/issues/2123)) | `/admin/reports/review/` | (same) | The [review wizard](../review-pipeline/spec.md#review-wizard)'s start page, an entry of Review work while any stream's page is offered (the first for Administrators; for Staff and Ministry leaders the second, after My review work, [#2391](https://github.com/epiphany40223/parishkit/issues/2391)); Start and Discard post to it. |
 | `review_wizard_page` | _stream and progress_ | Review one at a time | Administrator, Staff, Ministry leader | (new, [#2123](https://github.com/epiphany40223/parishkit/issues/2123)) | `/admin/reports/review/<position>/?run=<run>` | (same) | Object-named (exception): its heading is the Member on a Member page and the Family on a Family page, its title the stream and progress. One page of a [review wizard run](../review-pipeline/spec.md#wizard-pages); Previous, Next and Finish post to it. |
-| `pledges_to_enter` | Pledges | Menu: Pledges | Administrator, Staff | (new, [#1686](https://github.com/epiphany40223/parishkit/issues/1686)) | (none) | `/admin/reports/financial/pledges/` | The financial stream's review worklist and manual report ([Pledges](../reports/spec.md#pledges)); its decisions post to the page itself, and its CSV/XLSX/PDF download (`pledges/exports/`) is a non-page action. |
+| `pledges_to_enter` | Pledges | Menu: Pledges | Administrator, Staff with the Family pledges designation | (new, [#1686](https://github.com/epiphany40223/parishkit/issues/1686)) | (none) | `/admin/reports/financial/pledges/` | The financial stream's review worklist and manual report ([Pledges](../reports/spec.md#pledges)); its decisions post to the page itself, and its CSV/XLSX/PDF download (`pledges/exports/`) is a non-page action. |
 | `limitations_report` | Limitations | Menu: Limitations | Administrator, Staff | Talents and limitations | `/admin/reports/limitations/` | (same) | Renamed when talents were retired (#970); the old address is gone. Its CSV/XLSX/PDF download (`limitations/exports/`) is a non-page action. |
 | `census_changes` | Census changes | Menu: Census changes | Administrator, Staff | (new, #528) Pending census changes | `/admin/reports/census/` | (same) | Its CSV/XLSX/PDF download (`census/exports/`) is a non-page action; a row's Entered in ParishSoft, Ignore and Reopen post to the page itself. |
 | `update_parishsoft` | Update ParishSoft | Census changes | Administrator | Publish to ParishSoft | `/admin/reports/census/update-parishsoft/` | (same) | Built in slices ([ADM-09](../../../plans/stewardship/admin-portal.md#adm-09-census-review-and-parishsoft-publication-ui)); renamed, with its confirmation and run, by [#1688](https://github.com/epiphany40223/parishkit/issues/1688), and the old address is gone with no redirect. See [Update ParishSoft](../reports/spec.md#update-parishsoft). Census changes links to it for Administrators, shown unavailable with its reason while the update is switched off. Check ParishSoft posts to the page itself; Update's review and Apply post to `update-parishsoft/confirmation/` (`update_parishsoft_confirmation`) and Run again's to `update-parishsoft/retries/` (`update_parishsoft_retries`), each naming the plan and answering the review dialog. |
 | `information_queue` | Additional information | Menu: Additional information | Administrator, Staff | Additional information and follow-up | `/admin/reports/information/` | (same) |  |
 | `information_item` | Information request | Additional information | Administrator, Staff | Additional information and follow-up (one request); Information item | `/admin/reports/information/<item>/` | (same) | Its link back opens the worklist. |
 | `ministry_reports` | (retired) | (retired) | Administrator, Staff, Ministry leader | Ministry reports | `/admin/ministry-reports/` | (retired; 404) | Replaced by Ministry requests, which shows the "no campaign" page when there is nothing for the viewer to report. |
-| `ministry_report` | Ministry requests | Menu: Ministry requests | Administrator, Staff, Ministry leader | Ministry report; Ministry follow-up | `/admin/reports/ministries/` | (same) | For a Ministry leader who is neither Staff nor an Administrator its name is Review in bulk ([#2393](https://github.com/epiphany40223/parishkit/issues/2393); [menu groups](#menu-groups)): the menu entry, the heading, the browser title, the trail, every "Return to" it (from a Follow-up request, its error page and an export's status page), the empty-campaign page, the greyed-entry page and the Step 2 choice of a leader's [My review work](#a-ministry-leaders-my-review-work) (#2405). The registry's `LEADER_LABELS` holds the name and `admin_navigation.page_label` applies it, using the leader test the page uses (`ministry_worklist.is_leader`). A leader's export of it is "Review in bulk export", named after the page as every report's export is. The review wizard's stream keeps the name Ministry requests: it names the stream, not this page. One page with the follow-up queue since [#1133](https://github.com/epiphany40223/parishkit/issues/1133): By Ministry (Staff and Administrators only, [#2395](https://github.com/epiphany40223/parishkit/issues/2395)), the queue and Export these requests ([Ministry change summary](../reports/spec.md#ministry-change-summary)). No assignee column, filter or bulk assignment (#552). Like every review table it has no **Review these one at a time** button, for any role ([#2413](https://github.com/epiphany40223/parishkit/issues/2413), widening [#2407](https://github.com/epiphany40223/parishkit/issues/2407)): everyone chooses Review one at a time from the menu or My review work ([wizard entry points](../review-pipeline/spec.md#wizard-entry-points)). Its Export these requests download (`follow-up/exports/`, #1157) and bulk outcome (`follow-up/bulk/`, #1131) are non-page actions. |
+| `ministry_report` | Ministry requests | Menu: Ministry requests | Administrator, Staff, Ministry leader | Ministry report; Ministry follow-up | `/admin/reports/ministries/` | (same) | For a Ministry leader who is neither Staff nor an Administrator its name is Review in bulk ([#2393](https://github.com/epiphany40223/parishkit/issues/2393); [menu groups](#menu-groups)): the menu entry, the heading, the browser title, the trail, every "Return to" it (from a Follow-up request, its error page and an export's status page), the empty-campaign page, the greyed-entry page and the Step 2 choice of a leader's [My review work](#a-ministry-leaders-my-review-work) (#2405). The registry's `LEADER_LABELS` holds the name and `admin_navigation.page_label` applies it, using the leader test the page uses (`ministry_worklist.is_leader`). A leader's export of it is "Review in bulk export", named after the page as every report's export is. The review wizard's stream keeps the name Ministry requests: it names the stream, not this page. One page with the follow-up queue since [#1133](https://github.com/epiphany40223/parishkit/issues/1133): By Ministry (Staff and Administrators only, [#2395](https://github.com/epiphany40223/parishkit/issues/2395)), the queue and Export these requests ([Ministry change summary](../reports/spec.md#ministry-change-summary)). No assignee column, filter or bulk assignment (#552). Like every review table it has no **Review these one at a time** button, for any role ([#2413](https://github.com/epiphany40223/parishkit/issues/2413), widening [#2407](https://github.com/epiphany40223/parishkit/issues/2407)): everyone chooses Review one at a time from the menu or My review work ([wizard entry points](../review-pipeline/spec.md#wizard-entry-points)). Its Export these requests download (`follow-up/exports/`, #1157) is a non-page action; a row's or the bulk bar's decision posts to the page itself. |
 | `ministry_joiners` | (retired) | (retired) | Administrator, Staff, Ministry leader | Ministry requests — Prospective joiners; Joining; Members joining | `/admin/reports/ministries/joining/` | (retired; 404) | Retired with no redirect ([#1157](https://github.com/epiphany40223/parishkit/issues/1157)): each request's contact details are on its Follow-up request page, and its export is Ministry requests' Export these requests. |
 | `ministry_leavers` | (retired) | (retired) | Administrator, Staff, Ministry leader | Ministry requests — Requested leavers; Leaving; Members leaving | `/admin/reports/ministries/leaving/` | (retired; 404) | Retired with no redirect (#1157), as Members joining. |
 | `ministry_followup` | (retired) | (retired) | Administrator, Staff, Ministry leader | Ministry follow-up; Follow-up | `/admin/reports/ministries/follow-up/` | (retired; 404) | Retired with no redirect ([#1133](https://github.com/epiphany40223/parishkit/issues/1133)): the queue is now Ministry requests, at `/admin/reports/ministries/`. |
@@ -2549,11 +2543,11 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `user_name_suggestions` | (not a page) | New user | Administrator | (new, #952) | (none) | `/admin/users/new/names/` (POST only, JSON) | Read-only Name suggestions from ParishSoft. |
 | `user_leader_import` | Import Ministry leaders | Users | Administrator | (new, #952) | (none) | `/admin/users/leaders/import/` (POST only) | Review of the chosen ParishSoft Ministry leaders, shown in the review dialog on Users; applies through Users. |
 | `user_leader_emails` | Email Ministry leaders | Users | Administrator | (new, #1592) | (none) | `/admin/users/leader-emails/` (POST only) | Review of the chosen Ministry leader users' emails, shown in the review dialog on Users; its Apply posts here too and queues the emails. |
-| `user_rules` | Review sign-in rules | Portal users | Administrator | Review login rule change | `/admin/users/rules` (POST only) | (none) | Retired by #952: removed with the rule tables when Users lands; its old address is not kept (#864). |
-| `rule_request` | (not a page) | Portal users | Administrator | Rule change (status) | `/admin/users/rules/requests/<request>` (JSON) | (none) | Retired by #952 with the autosave queue; a user change's status is its Change status page. |
-| `assignments` | Review Ministry assignment | Portal users | Administrator | Assignments | `/admin/users/assignments` (POST only) | (none) | Retired by #922: removed with Ministry assignments. |
-| `chair_confirmations` | Review Chairperson suggestion | Portal users | Administrator | Chair suggestions | `/admin/users/suggestions` (POST only) | (none) | Retired by #922: removed with Chairperson suggestions. |
-| `chair_reviews` | Review Chairperson decision | Portal users | Administrator | Chair reviews | `/admin/users/reviews` (POST only) | (none) | Retired by #922: removed with Chairperson reviews. |
+| `user_rules` | (retired) | (retired) | Administrator | Review sign-in rules; Review login rule change | `/admin/users/rules` (POST only) | (retired; 404) | Retired by #952 with the rule tables. |
+| `rule_request` | (retired) | (retired) | Administrator | Rule change (status) | `/admin/users/rules/requests/<request>` (JSON) | (retired; 404) | Retired by #952 with the autosave queue; a user change's status is its Change status page. |
+| `assignments` | (retired) | (retired) | Administrator | Review Ministry assignment; Assignments | `/admin/users/assignments` (POST only) | (retired; 404) | Retired by #922 with Ministry assignments. |
+| `chair_confirmations` | (retired) | (retired) | Administrator | Review Chairperson suggestion; Chair suggestions | `/admin/users/suggestions` (POST only) | (retired; 404) | Retired by #922 with Chairperson suggestions. |
+| `chair_reviews` | (retired) | (retired) | Administrator | Review Chairperson decision; Chair reviews | `/admin/users/reviews` (POST only) | (retired; 404) | Retired by #922 with Chairperson reviews. |
 | `signed_in_sessions` | Signed-in sessions | Menu: Signed-in sessions | Administrator | (new, #953) | (none) | `/admin/users/sessions/` | New page ([Signed-in sessions](#signed-in-sessions)); its Sign out dialog posts the session to the same address. |
 | `automation_access` | Automation access | Menu: Automation access | Administrator | (same) | `/admin/users/automation/` | (same) | [Admin automation](../admin-automation/spec.md#revocation-and-listing) (ADM-11); the Revoke dialog posts the session to `/admin/users/automation/sessions/` (#879). |
 | `automation_approval` | Approve an automation session | Automation access | Administrator | (same) | `/admin/users/automation/approval/` | (same) | Opened from the command line's link. |
@@ -2587,6 +2581,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `setup_step_access` | Administrative access | Setup stepper | Administrator | (same) | `/admin/setup/access` | (same) |  |
 | `setup_credential_parishsoft` | ParishSoft connection | Setup stepper | Administrator | Setup credential: ParishSoft (stepper: ParishSoft connection) | `/admin/setup/credentials/parishsoft` | (same) |  |
 | `setup_source` | Check parish data | Setup stepper | Administrator | (same) | `/admin/setup/source` | (same) |  |
+| `setup_step_backup` | Off-site backups (optional) | Setup stepper | Administrator | (new, [#2200](https://github.com/epiphany40223/parishkit/issues/2200)) | `/admin/setup/backup` | (same) |  |
 | `setup_confirmation` | Finish setup | Setup stepper | Administrator | Finish initial setup (stepper: Finish setup) | `/admin/setup/confirm` | (same) |  |
 | `setup_finishing` | Finishing setup | Setup stepper | Administrator | (same) | `/admin/setup/finishing` | (same) |  |
 | `setup_unavailable` | Setup step not available | Setup stepper | Administrator | (same) | (any setup step whose prerequisites are missing) | (same) |  |
@@ -2634,7 +2629,7 @@ page, for example Home › Campaign setup › Pages and emails › Initial
 invitation. A view may name the current page more specifically (the email
 being edited, the integration). Ancestor links reuse the current request's
 resolved route arguments. Home shows no trail. Building the menu and trail
-runs no queries.
+runs no queries beyond those of the [stable menu shape](#stable-menu-shape).
 
 A view may place its page more precisely than its route can, so deep steps of
 multi-step flows keep their context: it may name a different parent, supply
@@ -2651,9 +2646,9 @@ never confirmed and only System logs links to, stands under System logs
 ([#2874](https://github.com/epiphany40223/parishkit/issues/2874)). A key change's status and Finish switching are on the settings
 page of the integration the key belongs to (#1568). Some pages are named in
 trails but never linked, and "Return to" skips them: those that only answer a
-POST (the Import Ministry leaders review); and Finish
-switching, which still opens afterward but has nothing left to do. A menu page is linked in a trail or "Return to" only while
-the viewer's menu entry for it is available, so a page whose entry is
+POST (the Import Ministry leaders review), and Create the campaign, which
+refuses once the campaign exists. A menu page is linked in a trail or
+"Return to" only while the viewer's menu entry for it is available, so a page whose entry is
 unavailable because it would now refuse (Campaign images for an archived
 campaign) is named without a link.
 The same holds for a role: a page the viewer's menu does not offer is named
@@ -2665,10 +2660,9 @@ Multi-step flows also show a step indicator under the trail: a numbered list
 with the current step marked `aria-current="step"` and each step's state in
 text. It is orientation only and links nothing, so it cannot skip a review or
 confirmation. The flows are: making a settings change (Make changes, Review,
-Apply) on every settings editor (Copy
-campaign, pages and emails, dates and mail schedules, share options,
-campaign images, Parish settings, Parish logos, each integration,
-Ministries), Campaign settings, New user and Edit user
+Apply) on every settings editor (pages and emails, dates and mail
+schedules, share options, campaign images, No-reminders WorkGroup, Parish
+settings, Parish logos, each integration), Campaign settings, New user and Edit user
 (whose review and Apply are in the
 [review dialog](../ui-conventions/spec.md#review-dialog), so the page
 stays at Make changes) and every change's status
@@ -2736,9 +2730,7 @@ single-campaign for good.
 14. **Should menu groups collapse?** Groups are collapsible, with the state
     remembered per browser. Kept on 2026-12-05 for the shared sidebar shell
     too ([#2685](https://github.com/epiphany40223/parishkit/issues/2685)):
-    once the Admin portal stands in the shell (step 3 of
-    [#2627](https://github.com/epiphany40223/parishkit/issues/2627)), its
-    groups collapse through the shell's shared opt-in
+    the groups collapse through the shell's shared opt-in
     ([UI-R-008](../../ui-conventions/spec.md#pages-and-navigation)).
 15. **How should the campaign appear in Admin URLs?** No campaign identifier in
     Admin URLs: the current campaign is implied. Old URLs with campaign UUIDs
@@ -2848,10 +2840,7 @@ which have precedence for it.
 
 This general rule lives in the [UX conventions](../ui-conventions/spec.md#review-dialog),
 which have precedence for it, including its
-[recorded exceptions](../ui-conventions/spec.md#review-dialog). Where a
-section below says a page reviews on a separate page or in place under its
-form, that is its current state until
-[#750](https://github.com/epiphany40223/parishkit/issues/750) converts it.
+[recorded exceptions](../ui-conventions/spec.md#review-dialog).
 
 ### Page help
 
@@ -2880,7 +2869,9 @@ the fifteen-minute backup-key proof):
   and System health's
   [Accept this change once](#accept-a-large-parishsoft-change-once), whose
   binding names the refusal and its counts as reviewed (an expired one is
-  "This changed since you looked; review it again"). The command line
+  "This changed since you looked; review it again"). System health's
+  [Clear the halt](#clear-a-halted-mail-sender) and Sent mail's
+  [bulk review](#sent-mail-bulk-actions) last as long. The command line
   reaches these previews through the pages, so the same limits hold.
 - **Five minutes** for the delivery-critical actions, whose previews bind a
   live work inventory or a public web address check: the Production
@@ -2888,7 +2879,9 @@ the fifteen-minute backup-key proof):
   ParishSoft data's expiry or the next newly due mail comes first), which
   the [Go live page](#go-live-page)'s Confirm Production dialog mints at
   its Apply so the limit never reaches the Administrator, mail
-  preparation's **Retry** on Production activation, **Cancel go-live** (or sooner, at the campaign start), and
+  preparation's **Retry** on Production activation, **Cancel go-live** (or sooner, at the campaign start),
+  [Stop this send](#stop-this-send) and
+  [Send to the rest](#send-to-the-rest), and
   pausing, resuming and resolving held messages on
   [Pause and resume mail](#live-delivery-pause). For going live, the
   [Go live page](#go-live-page) mints the confirmation token, the mail
@@ -2898,10 +2891,12 @@ the fifteen-minute backup-key proof):
 
 Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
-click starts a fresh review and nothing is saved in between. Today only the
-fifteen-minute previews answer that way; an expired five-minute preview gets
-the generic "Check this value." refusal
-([#398](https://github.com/epiphany40223/parishkit/issues/398)).
+click starts a fresh review and nothing is saved in between. Previews of
+both lifetimes answer that way, except four fifteen-minute reviews that say
+in their own words, where they were opened, that something changed or the
+review expired and to review again: System health's Accept this change once
+and Clear the halt, Sent mail's bulk review, and the past-campaign archive
+Review.
 
 ### Button labels
 
@@ -3270,12 +3265,13 @@ field (the WorkGroup's name as ParishSoft shows it; empty turns it off),
 saved through the [review dialog](../ui-conventions/spec.md#review-dialog)
 (#750) as a confirmation (#1356): **Save** opens "Save the No-reminders
 WorkGroup?", which repeats neither the typed name nor the current one shown
-under "Now" and says only that, from the next ParishSoft refresh, Families
-in this WorkGroup get no Reminder emails (or, when it is cleared, that every
-eligible Family that has not responded gets them again). When the newest
-refresh already read the name, it says instead that the change applies at once
-([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is editable while the campaign is live because staff mark Families
-in ParishSoft during the campaign. Below that, the page says what the
+under "Now" and says that Families in this WorkGroup get no Reminder emails
+(or, when it is cleared, that every eligible Family that has not responded
+gets them again), and when that starts: from the next ParishSoft refresh, or
+at once when the newest refresh already read the name
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is
+editable while the campaign is live because staff mark Families in ParishSoft
+during the campaign. Below that, the page says what the
 newest refresh found: no WorkGroup set, the name not read yet (it takes
 effect at the next refresh; meanwhile the page says how many Families of
 the previous WorkGroup the newest refresh found and still skips, or that no
@@ -3283,7 +3279,10 @@ Family is skipped), no ParishSoft WorkGroup by that name (with how many
 Families skipped before are still skipped until a refresh finds it), or how
 many Families are in it. The review says when the change applies: a clear at
 once, the name the newest refresh read at once, and any other name at the
-next refresh, with the Families still skipped until then (#1305). What the exclusion does and when it
+next refresh, with the Families still skipped until then (#1305). As a known
+fault, the sentence for a WorkGroup that is set always begins "From the next
+ParishSoft refresh", also when the change applies at once
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). What the exclusion does and when it
 applies is in the background-processing specification's
 [No-reminders WorkGroup](../background-processing/spec.md#family-invitations-and-reminders)
 rules; nothing else about those Families changes.
@@ -3296,16 +3295,24 @@ through the shared [row actions and confirmation](#row-actions-and-confirmation)
 The page and its rules are defined by the
 [hosted files specification](../hosted-files/spec.md#admin-page).
 
-Integration pages expose connection status, last check, safe fingerprint, and
-Replace/Test actions. Secret replacement (also from a full-scope
-[automation session](../admin-automation/spec.md#secret-replacement)) and
+The ParishSoft, Google Workspace mail and Slack pages show the integration's
+settings, a field for a new key and, while a key changes and for an hour
+after (below), one status line about that change, never the key in use or any
+key's fingerprint. Outgoing email addresses has settings only. The
+Integrations list (above) shows each integration's state. Of the integration
+pages, only Off-site backups has a test, **Test access**. A changed delegated
+mailbox, From address or Reply-to address should be tried before it is relied
+on; as a known fault, one saved without a new key goes into use untried and
+without a warning
+([#3773](https://github.com/epiphany40223/parishkit/issues/3773)). Secret replacement (also from a
+full-scope [automation session](../admin-automation/spec.md#secret-replacement)) and
 reviewing, confirming or removing a settings change, such as the reply-to
 address, the backup folder or Slack, need an Administrator's current session
 but no recent sign-in
 ([#1547](https://github.com/epiphany40223/parishkit/issues/1547)).
-The UI seals the submitted value to its target-specific installer, shows
-staged/testing/installing/consumer-acknowledged progress, and never redisplays
-it; a typed key or token has the shared
+The UI seals the submitted value to its target-specific installer, says that
+the new key is being checked and installed and then that it is being switched
+to, and never redisplays it; a typed key or token has the shared
 [Show control](../ui-conventions/spec.md#secret-fields). Failure or expiry destroys sealed staging and leaves the old working
 credential installed. Slack is optional; its token and channel must be
 supplied/removed together, so while Slack is not set up its token field is
@@ -4119,8 +4126,9 @@ the same checks on save.
 - A skip that matches no refresh: at that skip row ("This matches no
   refresh"), so a mistyped time is not silently ignored.
 - A rule whose last time is before its start time, or a skip range whose
-  end is not after its start (both would cross midnight): at that row ("Use
-  two ranges: one up to 23:45 and one from 00:00"). A rule whose last time
+  end is not after its start (both would cross midnight): at that row ("A
+  rule can't cross midnight. Use two rules: one up to 23:45 and one from
+  00:00."; a skip's message says to use two skips). A rule whose last time
   equals its start time is allowed and gives that one time.
 - Problems of the schedule as a whole (no full rule, more refreshes a day
   than there is room for, more rows than the cap) have no row: the line
@@ -4610,19 +4618,19 @@ applies to it. The whole panel costs the home page one query, and one more, for
 all of them, while a missing Ministry's removal is older than the changes above.
 
 No System logs entry is written: the closed operational-event list is enforced
-in SQL, so a new event would be a schema change. A durable
-`ministry_catalog_changed` event can be added after the schema freeze.
+in SQL, so a new event would need a migration.
 ParishSoft's own Ministry active/inactive flag is not compared. It is not
 reliable enough to decide visibility (see above), but a Ministry turned
-inactive there may signal retirement; adding it to the notice is tracked in
-[#342](https://github.com/epiphany40223/parishkit/issues/342).
+inactive there may signal retirement. Adding it to the notice, and a System
+logs event for catalog changes, are ideas kept in
+[#3775](https://github.com/epiphany40223/parishkit/issues/3775).
 
 #### Changing a live campaign's Ministries
 
-A live campaign's structural settings are locked (see
-[Campaign configuration](#campaign-configuration)), with one reviewed
-exemption: while the current campaign is scheduled or active, an
-Administrator may change its Ministry selections. The
+A live campaign's structural settings are locked, with the exceptions
+listed in [Campaign configuration](#campaign-configuration). One is its
+Ministry selections: while the current campaign is scheduled or active, an
+Administrator may change them. The
 [Campaign settings page](#campaign-settings-page) leaves a live campaign's
 Ministry list open (#1119; there is no separate Campaign Ministries page or
 address), offering only the current selections and the Ministries that may
@@ -4729,10 +4737,11 @@ the guard in the draft-creation transaction; stale or direct requests cannot
 bypass it.
 
 Every editor in this section reviews and applies through the
-[review dialog](../ui-conventions/spec.md#review-dialog); the
+[review dialog](../ui-conventions/spec.md#review-dialog), except where the
+campaign wizard saves directly ([guided steps](#create-the-campaign)); the
 [Campaign settings page](#campaign-settings-page) says how Campaign
 settings does.
-On a draft, its Review changes button, like Review changes on
+On a draft, its **Save**, like **Create the campaign and continue** on
 [Create the campaign](#create-the-campaign), stays unavailable, with the hint
 described under
 [Bootstrap and first-Admin wizard](#bootstrap-and-first-admin-wizard),
@@ -4751,7 +4760,9 @@ The campaign editor includes:
   (**Commitment period start** and **Commitment period end**, which may
   start before, during or after the campaign) with its explicit **Pledge funds**
   multi-select, and the comparison period with its funds;
-- campaign Ministry multi-select, initially all active Ministries;
+- campaign Ministry multi-select: ticking Ministry stewardship for the first
+  time on Create the campaign selects every Ministry in the ParishSoft
+  catalog; when it is first turned on later, in a draft, none is selected;
 - Ministry leader roles (see [Ministry leader roles](#ministry-leader-roles));
 - the roles that count as active in a Ministry (see
   [Roles that count as active](#roles-that-count-as-active));
@@ -4869,8 +4880,9 @@ The campaign editor includes:
   dialog, validation and audited settings request as any other. A post
   naming any other field (a form drawn before the campaign was locked, or
   one built by hand) is refused in the dialog with "This campaign is locked,
-  so only the short labels can change." The installer's structure lock (`campaigns/admission.py`) and SQL's
-  `stewardship_campaign_pointer_v1` (frozen migration 0166) compare a
+  so only the short labels can change." The installer's structure lock
+  (`campaigns/admission.py`) and SQL's
+  `stewardship_campaign_pointer_v1` (since frozen migration 0166) compare a
   locked campaign's share options without their short labels, so nothing
   else about them can change; since the Family form and its digest leave
   the short label out, the change rewords nothing a Family sees and makes
@@ -4892,8 +4904,9 @@ The campaign editor includes:
   folded into it (see [data](../data/spec.md#content-and-email-templates)).
   Web-only page slots always store plain text generated from their HTML, and
   the editor does not offer it;
-- page/email preview using safe sample data or an explicitly selected Family;
-  and
+- page/email preview using safe sample data (on a Testing draft, a chosen
+  Family's own invitation or reminder can also be sent, to the Testing
+  recipient; see [Production transition](#production-transition)); and
 - Testing/Production controls.
 
 At least one module is required. Census-only configurations do not require
@@ -4904,12 +4917,15 @@ Family mail occurs within the open interval.
 The UI labels structural settings and their Production-readiness lock trigger.
 After a `draft` campaign moves to `scheduled` or directly to `active`, the
 server rejects structural mutations even if a stale browser exposes controls.
-They unlock only through the guarded pre-start withdrawal below; an `active`
-campaign never unlocks them. The exceptions are the Ministry selections
-(see
-[Changing a live campaign's Ministries](#changing-a-live-campaigns-ministries))
-and the Ministry roles: those that [lead](#ministry-leader-roles) and those that
-[count as active](#roles-that-count-as-active). The campaign timezone is chosen
+They unlock only through **Cancel go-live** before the campaign starts
+([Production transition](#production-transition)); an `active`
+campaign never unlocks them. The exceptions are the end date (below), the
+Ministry selections (see
+[Changing a live campaign's Ministries](#changing-a-live-campaigns-ministries)),
+the Ministry roles, those that [lead](#ministry-leader-roles) and those that
+[count as active](#roles-that-count-as-active), and the share options' short
+labels (above). The Ministry roles can still change once the campaign has
+closed. The campaign timezone is chosen
 when the campaign is created
 ([Create the campaign](#create-the-campaign)), is editable in `draft`, and is one of these structural
 settings. Scheduled, active, closed, and archived pages display it read-only.
@@ -4939,7 +4955,7 @@ A live campaign's end date
 two places, both for the current Production campaign while it is scheduled
 or open, before its closing instant and while no background work holds
 campaign changes. On the [Campaign settings page](#campaign-settings-page)
-the end date stays open, reviewed with the page's one **Review changes** in
+the end date stays open, and the page's one **Save** reviews it in
 the review dialog. While background work holds campaign changes, the field
 stays where it is, disabled, its tip saying only that the end date can
 change once that work finishes, and a review posted meanwhile is refused as
@@ -4957,25 +4973,25 @@ the combined date-change review above, on Dates and mail schedules, which
 the live check below links, with the proposed date filled in and only the
 end date open.
 
-The date is checked as it is typed, so **Review changes** is available only when there is something to review and
-it can be reviewed. While the field is empty or holds the saved date,
-Review waits, with the gate's hint after it (to choose the new end date, or
-to change a setting), and no error is shown. Any other date is posted, after a short
-pause, to a no-save live check that applies the Review's own checks,
-including stranded mail, and records nothing. Typing another date takes any
-earlier error away at once, since it was about the earlier date. While the
-check answers, Review waits; when it finds a problem, the field is marked in
-error (`aria-invalid`, described by the message) and the problem's words
-show in a line reserved under the field, so the message never moves Review,
-with the link to the combined review for stranded mail; Review waits with
+The date is checked as it is typed, so **Save** is available only when there
+is something to review and it can be reviewed. While the field is empty or
+holds the saved date, Save waits, with the gate's hint after it (to choose
+the new end date, or to change a setting), and no error is shown. Any other
+date is posted, after a short pause, to a no-save live check that applies the
+Review's own checks, including stranded mail, and records nothing. Typing
+another date takes any earlier error away at once, since it was about the
+earlier date. While the check answers, Save waits; when it finds a problem,
+the field is marked in error (`aria-invalid`, described by the message) and the problem's words
+show in a line reserved under the field, so the message never moves Save,
+with the link to the combined review for stranded mail; Save waits with
 the same words as its hint. A date the check clears takes the error away.
 The reserved line is a polite live region (`role="status"`), so a screen
 reader hears each answer. Calendar dates in these messages are the
 campaign's own and are never shifted into the browser's time zone.
 
-Review is offered only when the change is known to be possible, so a check
+Save is offered only when the change is known to be possible, so a check
 that cannot answer (the network, a page out of date, the service
-unavailable) keeps Review held: the reserved line and the hint say "Couldn't
+unavailable) keeps Save held: the reserved line and the hint say "Couldn't
 check this end date. Check your connection, then change the date or reload
 the page.", or, when the answer is that the sign-in has ended (401 or 403),
 "Your sign-in has ended. Sign in again, then reload the page." The field is
@@ -5101,9 +5117,8 @@ installer moves it, as the installer's log says.
   ([AUTO-R-016](../../automation/spec.md#page-documents)). So the generic
   `post` reaches it like any other page action, as a destructive
   [confirmation](../admin-automation/spec.md#command-line-confirmation)
-  that needs `--yes`, and
-  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) then
-  removes the command.
+  that needs `--yes`. It replaced the command, which
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed.
 
 ### Campaign settings page
 
@@ -5155,8 +5170,10 @@ every campaign state. There is no second, read-only copy of the settings.
   periods and funds or the share options) is a
   [compact review](../ui-conventions/spec.md#review-dialog) instead
   (#1356), titled "Save this change?": one line per changed setting, such
-  as "Campaign name: old → new", with the change's notes (the share
-  options a removed Financial stewardship discards). Every other change,
+  as "Campaign name: old → new", with the change's notes (what a change of
+  the [roles that count](#roles-that-count-as-active) touches). Every other
+  change (such as turning off Financial stewardship, whose review notes the
+  share options it discards),
   including a live end date with its re-planned report emails and a live Ministry
   change, keeps the full review below. Inside the campaign wizard the page
   has no Save of its own: the wizard's Save and continue saves directly
@@ -6425,7 +6442,7 @@ the default roles
 Ministry leader sees the reports and follow-up of each Ministry where they
 hold one of these ParishSoft Ministry roles, matched by an email address
 their ParishSoft Member record lists, and that signing in still needs a
-sign-in rule. At least one role is required. Leaving
+user. At least one role is required. Leaving
 the roles in effect unchanged writes nothing, so a campaign keeps following
 the default until someone changes it.
 
@@ -6476,22 +6493,21 @@ or a page opened before this setting existed, changes nothing it didn't show.
 
 Pages and emails start with built-in, parish-neutral default text.
 [Create the campaign](#create-the-campaign) fills every applicable page and
-email slot in the same versioned save as the campaign, and a later campaign save fills only slots that
-became applicable (for example, a newly enabled module). It never replaces
-text the Admin saved, and it keeps a slot the Admin explicitly cleared empty.
-The content page can also fill every empty applicable slot, including cleared
-ones, and, after an explicit confirmation, reset every applicable slot to its
-default in one versioned save; schedules that send a replaced email follow
-its new revision. A fill result names each slot it kept because it holds the
-Admin's own text, and the content list marks every slot as default,
-edited or empty, and
+email slot in the same versioned save as the campaign. No later save fills a
+slot: a page that applies only since a module or Collect additional
+information was turned on in the draft is Empty until an Administrator
+writes its text or starts from the default text, and a slot the Admin
+cleared stays empty. Nothing fills or resets every slot at once; each
+editor does it for its own text
+([the content editor](#the-content-editor), "The whole text"). The content
+list marks every slot as default, edited or empty, and
 [flags saved text the sanitizer now cleans](../data/spec.md#content-and-email-templates).
 Each default passes the normal content validation described under
 [content and email templates](../data/spec.md#content-and-email-templates).
 
 On Pages and emails, each mail type's emails are a short Admin table shown
 whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
-subject (linking to its editor, with its copy number when an earlier email
+subject (with its copy number when an earlier email
 of that type has the same subject, the name a schedule's **Email to send**
 list uses, [#3421](https://github.com/epiphany40223/parishkit/issues/3421)),
 the start of its plain text, the saved schedules that
@@ -6905,8 +6921,8 @@ no-campaign text instead.
 
 **First page.** It collects the campaign's basics in the ordinary campaign
 form: name, modules, start and end dates, Ministries (from the loaded catalog,
-initially all active ones) and, for Financial stewardship, the commitment
-and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below).
+all selected when Ministry stewardship is first ticked) and, for Financial
+stewardship, the commitment and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below).
 Ticking Financial stewardship the first time fills the two empty period
 starts with suggestions, the next calendar year's January 1 and, for the
 comparison period, this year's (in the Parish zone), and each end follows
@@ -7016,10 +7032,11 @@ Dates and mail schedules, Campaign images, Preview and test email (for the
 initial invitation's current revision), and Go live. Each step is
 named after the page it opens (except Load ParishSoft data, which opens
 Refresh from ParishSoft) and is that existing page, not a separate
-staging page, so every save is that page's ordinary review, confirm and
-apply. Only those pages and their sub-pages draw the stepper; Preview and test
-email draws it only for the revision its step opens. Campaign settings counts
-as completed when the campaign is created. Share options, Pages and emails,
+staging page, so every save is that page's own versioned change, recorded
+directly where this section says so and otherwise through its review. Only
+those pages and their sub-pages draw the stepper; Preview and test email
+draws it only for the revision its step opens. Campaign settings counts as
+completed when the campaign is created. Share options, Pages and emails,
 Dates and mail schedules and Campaign images count as completed once a change
 confirmed on that page has been applied since the campaign was created: a
 change of the share options alone (not the default options Campaign
@@ -7140,14 +7157,14 @@ live.
   the height of the taller of its two labels in every state, even with no
   button, and the region keeps its height (`data-keep-height`), so a change
   of state moves nothing, the action row below included
-  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The About
-  panel says what the load reads, that the page updates by itself while it
-  runs and may be left, what Try again does, and that the scheduled
-  refreshes keep the data up to date afterwards
+  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The
+  `refresh-from-parishsoft` help topic says what the load reads, that the
+  page updates by itself while it runs and may be left, what Try again does,
+  and that the scheduled refreshes keep the data up to date afterwards
   ([page help](../ui-conventions/spec.md#page-help)). The step draws no
-  load notice above the page, since the page is the load. The scheduled
-  full refresh stays the fallback. The load is started by that button,
-  never automatically at creation. Outside the stepper Refresh from
+  load notice above the page, since the page is the load. The load starts by
+  itself after creation (above); the button is for when it did not, or
+  failed. Outside the stepper Refresh from
   ParishSoft is unchanged
   ([manual ParishSoft refresh](#manual-parishsoft-refresh)).
 - **Share options.** The existing page in wizard mode.
@@ -7335,7 +7352,7 @@ Preview changes or Cancel of its own. It saves directly, as Save and
 continue does on a step (the same request key, checks, status line,
 refusals and kept values; [wizard rule 5](../ui-conventions/spec.md#wizards)),
 and once the change is applied it opens the step again, whose status line
-says what was saved and when ("Welcome page saved. Applied at 3:04 PM.",
+says what was saved and when ("Family welcome saved. Applied at 3:04 PM.",
 "Scheduled email saved."). It is unavailable until the form holds a
 change, as the page's own button was, named by the reserved hint inside the
 form ("Change the content to save it." on the editor). Where the editor
@@ -7402,8 +7419,8 @@ modes. It opens in Basic with **Active parishioners** chosen.
 - **Advanced** offers the three conditions, all of which a Family must meet:
   - **Registered to this parish**: a [binary
     choice](../ui-conventions/spec.md#binary-choices), **Required** / **Not
-    required**, with the tip "Not required also includes Families registered
-    to another parish, or to none."
+    required**, with the help line "Not required also includes Families
+    registered to another parish, or to none."
   - **In any of these Family groups**: one checkbox per Family group in the
     latest ParishSoft data's group lookup, by name, including "Inactive"
     (Administrator decision, 2026-10-24), then one **(No Family Group)**
@@ -7413,7 +7430,7 @@ modes. It opens in Basic with **Active parishioners** chosen.
     (No Family Group) appears exactly once.
   - **With at least one Member whose status is**: checkboxes **Active**,
     **ActOther** and **Unknown**, with ParishSoft's own words; at least one is
-    required. Its tip says the campaign's emails go only to a head of the
+    required. Its help line says the campaign's emails go only to a head of the
     Family with one of these statuses.
 
   Each preset maps to the Advanced configuration it equals (registered
@@ -10598,11 +10615,12 @@ and without email addresses.
 While the portal is closed, every Family page (the sign-in page, personal
 links and the form page) returns a self-contained "temporarily unavailable"
 page with HTTP 503 and `Retry-After`, showing the message; its "Try again" link
-repeats the same page for a GET, and goes to the home page otherwise. The form's
-JSON endpoints return a clean 503 that the form script shows without discarding
-the answers on the page; a refused Submit is definitely not submitted. No Family
-answer is saved. The keepalive and sign-out endpoints stay open so a Family can
-keep, or end, their own session: keepalive still refreshes the Family session
+repeats the same page for a GET, and goes to the home page otherwise. Staff's
+[Open form](../reports/spec.md#open-form) uses the same pages, so it is closed
+too. The form's JSON endpoints return a clean 503 that the form script shows
+without discarding the answers on the page; a refused Submit is definitely not
+submitted. No Family answer is saved. The keepalive and sign-out endpoints stay
+open so a Family can keep, or end, their own session: keepalive still refreshes the Family session
 row, but skips the Family's campaign activity update while the portal is
 closed, so it does not contend with an Administrator's data fix; sign-out still
 revokes the session, audits it and cancels the session's baselines. A Family
@@ -11143,11 +11161,6 @@ never contact data.
   campaign and the outcome only), as that page does, so a later review sees
   who looked at which Family whichever page showed it. No address enters a
   URL, a log line or an audit record.
-- **Sent mail and Mail message links.** Linking a user's address on Sent
-  mail's Recipient and on the Mail message page to the user's Timeline
-  follows once Sent mail's Recipient links land
-  ([#1885](https://github.com/epiphany40223/parishkit/issues/1885), after
-  [#1821](https://github.com/epiphany40223/parishkit/issues/1821)).
 
 ### User change checks and alerts
 
@@ -11671,10 +11684,11 @@ the campaign's load in one state instead of this page's panels and
 Refresh now ([Create the campaign](#create-the-campaign), the steps page
 by page).
 
-The refresh page and the "Run a full refresh now" button say that a full
-refresh re-reads everything (including Ministry rosters and giving) and usually
-takes a few minutes; they say nothing of quick updates
-([#1122](https://github.com/epiphany40223/parishkit/issues/1122), see
+The line beside the "Run a full refresh now" button says that a full refresh
+re-reads everything and usually takes a few minutes. The refresh page's help
+topic says both, naming Ministry rosters and giving, and the page itself says
+how long only while a refresh downloads. None of them says anything of quick
+updates ([#1122](https://github.com/epiphany40223/parishkit/issues/1122), see
 [ParishSoft refresh schedule settings](#parishsoft-refresh-schedule-settings)).
 A refresh run's background task page,
 and its row in the background-work list, name the run as a "Full refresh"
@@ -11862,10 +11876,12 @@ rest of this section follows those decisions:
   "Open" plus that page's name. It is a short list of blocks, not an
   [Admin table](../ui-conventions/spec.md#admin-tables): five rows of
   different kinds have nothing to sort, filter or page. Its help topic
-  (`data-to-fix`) explains that each problem is corrected in ParishSoft and
-  shows here after the next refresh (linking Refresh from ParishSoft for
-  Administrators), except a refused address, which an Administrator may
-  also clear once the mailbox is verified.
+  (`data-to-fix`) explains that a problem corrected in ParishSoft leaves
+  the page after the next refresh (linking Refresh from ParishSoft for
+  Administrators); that a refused address may also be cleared by an
+  Administrator once the mailbox is verified; and that a refresh clears
+  neither census nor roster changes, which leave once decided and once
+  marked Entered by hand.
 
 ### Data to fix sections
 
@@ -11938,7 +11954,7 @@ Notes on the sections:
   and never extends the sign-in; only opening the page records
   `data_to_fix_viewed`. The counts are not read out on each check; a
   short sentence is announced only when it changes: how many problems
-  there are, or "Nothing to fix right now.", and, when a section's read
+  there are, or "Nothing counted here right now.", and, when a section's read
   failed, that some could not be counted, so a section that failed is
   never announced as a smaller number. Nothing on the page tells
   the reader to reload it. The page has no controls of its own, and a
@@ -11958,8 +11974,11 @@ Notes on the sections:
   page.
 - **Zero.** A section at zero keeps its block and its link and says what
   that means ("No refused addresses: campaign email reaches every address
-  it has tried"). When every shown section is zero, the data line adds
-  "Nothing to fix right now". An empty section never disappears, so the
+  it has tried"). Census changes counts only undecided changes, so at zero
+  it says that none are to decide and that accepted ones may still wait at
+  To enter by hand (in a Testing rehearsal, only that all are reviewed).
+  When every shown section is zero, the data line adds
+  "Nothing counted here right now". An empty section never disappears, so the
   page keeps one shape for a role.
 - **Audit.** A view records one `data_to_fix_viewed` event (the status
   fragment's checks record none, see above) whose count is
@@ -11974,10 +11993,10 @@ Notes on the sections:
   ([generic interface](../admin-automation/spec.md#generic-interface)),
   with any session scope, and records the page's view event.
 - **No download.** The page offers no export of its own. Each detail page
-  keeps its own downloads (Census changes and the directory offer CSV, XLSX
-  and PDF); Refused addresses and Families the form cannot open offer none,
-  by Administrator decision on #935. A combined file would join five
-  different column sets, which the
+  keeps its own downloads (Census changes, Ministry requests and the
+  directory offer CSV, XLSX and PDF); Refused addresses and Families the
+  form cannot open offer none, by Administrator decision on #935. A combined
+  file would join five different column sets, which the
   [downloaded files](../ui-conventions/spec.md#downloaded-files) rule (one
   column set, matching its page) cannot express.
 
@@ -12180,9 +12199,11 @@ for a leader an accepted request is at the stage **Accepted** (or Accepted
 (edited), or Added by the parish) whether or not Staff have entered it, and
 the leader's Stage filter offers To review, Accepted, Ignored and Confirmed.
 Staff and Administrators get To review, To enter by hand, Entered by hand,
-Ignored and Confirmed. Both then get **History**, as the other review
-tables do: the requests a later Family response replaced (superseded) or
-that were withdrawn (cancelled), those
+Ignored and Confirmed, and, while some request has that flag, **Not seen in
+ParishSoft** ([the refresh check](../review-pipeline/spec.md#baseline-refresh-re-evaluation)),
+whose requests are counted at their own stage too. Both then get
+**History**, as the other review tables do: the requests a later Family
+response replaced (superseded) or that were withdrawn (cancelled), those
 [set aside with an ignored New Member](../review-pipeline/spec.md#requests-of-an-ignored-new-member),
 and an Ignored request the parish added that
 the Family then chose itself, read-only, with no icons. Any other request keeps
@@ -12216,8 +12237,10 @@ Ministry an Edit or an Add carries forward, "Join Adult Choir"), Stage (with
 the decision under it), Submitted, Last decision (who, when and the note)
 and Actions. The worklist has no Baseline column: a Ministry request's
 baseline is only whether the Member is on the roster, which its kind already
-says. The rows are newest first by default, and the table is laid out as
-the [review work tables](../ui-conventions/spec.md#review-work-tables) are.
+says. The rows are in order of the Member's name at first
+([row order](../ui-conventions/spec.md#default-row-order)), and the table is
+laid out as the
+[review work tables](../ui-conventions/spec.md#review-work-tables) are.
 A long Member or Ministry name wraps to two lines, then is cut short, whole
 in its tip (#1136, #2124).
 
@@ -12395,7 +12418,9 @@ Closed: no response (stored `new`, `in_progress`, `resolved` and
 [review pipeline terms](../ui-conventions/spec.md#review-pipeline-terms)
 convention decides ([#2330](https://github.com/epiphany40223/parishkit/issues/2330);
 they were Status: New, In progress and Resolved). Done needs an Outcome, and a
-request the ParishSoft roster already shows reads "Done automatically". A
+request that a refresh resolved, before
+[#1890](https://github.com/epiphany40223/parishkit/issues/1890), reads "Done
+automatically". A
 request recorded as Assigned before this decision reads as Not contacted
 (that state only ever meant "has an assignee") until its next save stores the
 chosen status with no assignee; until then an explicit `new` filter does
@@ -12415,9 +12440,9 @@ form is never one. One SQL function decides this
 [#1216](https://github.com/epiphany40223/parishkit/issues/1216) shares:
 
 - A Ministry leader never sees, counts or acts on such a request: the
-  worklist, its Stage counts and the By Ministry counts on
-  [Ministry requests](../reports/spec.md#ministry-change-summary), Home's My
-  Ministries panel and the menu count leave it out. Its request page reads as an unknown request.
+  worklist, its Stage counts,
+  [My review work](../review-pipeline/spec.md#role-views) and the menu count
+  leave it out. Its request page reads as an unknown request.
 - Staff and Administrators see the same by default, so their counts match.
   Their worklist's Members filter has a second choice, "No longer in
   ParishSoft", which lists only these requests, at the chosen stage. Each is
@@ -12618,14 +12643,6 @@ by a later response, Entered by and Entered at after Reviewer's value
 leaves them blank, as their page never shows them. Its menu entry's count
 stays Ministry requests' own (To review); Home's
 [Next steps](#home-page) give the count of the To enter by hand Stage.
-
-The [Ministry change summary](../reports/spec.md#ministry-change-summary)
-does not show the tick: its stored export cannot carry it without replacing
-the export capture functions, and a page that showed what its downloads do
-not would break the downloaded-files rule. Ministry requests is where the
-tick is read and set; the Administrator may ask for the summary to carry it
-too, as its own forward migration
-([#528](https://github.com/epiphany40223/parishkit/issues/528)).
 
 ## Family information hub
 
@@ -14267,6 +14284,10 @@ might be held back:
   describes. The panel says so and gives the latest time at which they start
   again. Refreshes skipped around a scheduled Family email, which do not run
   later, are listed separately with their window.
+- **Refreshes held during a go-live**: "held while the site goes live, until
+  1:00 PM at the latest" in place of the next refresh's time, as
+  [refreshes wait for go-live](../background-processing/spec.md#refreshes-wait-for-go-live)
+  describes.
 - **A refused large change** (`source_destructive_change`, under the
   [full cycle](../background-processing/spec.md#full-cycle) rules): every
   recorded count with its before and after values (for example "Families
@@ -14346,13 +14367,17 @@ of these that holds:
    about to because its send ended or its resume time passed (no time is
    named, since it may already be past);
 3. "Refreshes held during the email send until about 4:30 PM";
-4. "Full refresh running";
-5. "Data as of 6:02 AM", in the words of
+4. "Full refresh running" (a go-live's own refresh included);
+5. "Data as of 10:04 AM; scheduled refreshes held while the site goes live"
+   (without its first part before any data), while a
+   [go-live](../background-processing/spec.md#refreshes-wait-for-go-live)
+   holds the next refresh; 2 and 3 are not named then;
+6. "Data as of 6:02 AM", in the words of
    [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection),
    followed by the connection line: "; connection working", "; connection
    not checked since 2:00 AM", "; connection failing since 9:15 AM" or
    "; connection not checked yet";
-6. "No ParishSoft data yet".
+7. "No ParishSoft data yet".
 
 Each time is a browser-local clock time, with the full date when it falls
 on another day.

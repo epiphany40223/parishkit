@@ -11,13 +11,11 @@ parts that share one file format:
   campaigns and lines them up with the current campaign day by day.
 
 The importer reads exactly the format the end-of-campaign
-[archive export](#archive-export) writes. That export (#1018 part (a)) is
-roadmap Tier 3: its Download action and command come first, and the campaign
+[archive export](#archive-export) writes. All of it is built: the import
+page, the comparison report and the export's Download action. The campaign
 close-out wizard
-([#527](https://github.com/epiphany40223/parishkit/issues/527)) later uses
-them to produce the final file. The comparison report and its import page
-are roadmap Tier 2 (Administrator decision, 2026-10-11): leadership wants
-updated comparisons before the current campaign ends.
+([#527](https://github.com/epiphany40223/parishkit/issues/527)), not yet
+built, will use that action to produce the final file.
 
 General UX rules come from the [UX conventions](../ui-conventions/spec.md),
 which take precedence over this specification for portal-wide rules, within
@@ -286,7 +284,7 @@ so a hand-edited file cannot slip a column of personal data into storage.
 
 ## Archive export
 
-The archive export (#1018 part (a), roadmap Tier 3) writes the
+The archive export (#1018 part (a)) writes the
 [archive workbook](#archive-workbook-format) of a campaign run in this
 system, so the next comparison needs no conversion. The writer is the
 reader's module: the README, sheet order, headers and conventions all come
@@ -329,7 +327,8 @@ inside one read-only, repeatable-read transaction up to a **cutoff**:
   not in a complete day yet."
 - For a `closed` or `archived` campaign the file is final: `is_final`
   `TRUE`, named `stewardship-<year>.xlsx`. Once the end date has passed,
-  the cutoff is the end of the end date. A campaign closed before its end
+  the cutoff is the end of the report end above: the end date, or the day of
+  the newest response entered after the close. A campaign closed before its end
   date gets its final file cut off at its last full day, rather than
   waiting for the end date (Administrator decision, 2026-10-13, on
   [#1018](https://github.com/epiphany40223/parishkit/issues/1018); it
@@ -402,7 +401,7 @@ keeps as a note.
 | `metadata` | `active_families`, `active_families_provenance` | The cohort denominator of the cutoff day's fact row, with the provenance "ParishKit Stewardship historical cohort: Families Portal-eligible at any time through day N" |
 | `metadata` | `source_system`, `source_files`, `converter`, `converted_at` | "ParishKit Stewardship"; "none (read from the campaign database)"; the program and version; the request's time |
 | `metadata` | `dedup_rule` | "Each Family's latest live submission version counts; earlier versions stay in submissions." |
-| `metadata` | `count.*`, `note.*` | The four known counts, and `count.outside_cohort` when not zero; a note for each condition below that left a day's figure unchecked; no `column_mapping.*` rows, since no source columns were read |
+| `metadata` | `count.*`, `note.*` | The four known counts, and `count.outside_cohort` and `count.late_submissions` when not zero, each with its note; a note for each condition below that left a day's figure unchecked; no `column_mapping.*` rows, since no source columns were read |
 
 The percentage column `cumulative_pct_of_active` divides by the one
 `active_families` count, as the format requires, so it differs from the
@@ -456,17 +455,18 @@ export is.
 Past campaigns gets a section, **This campaign's archive**, below the
 imported table. It names the current campaign, says whether a download now
 would be final or partial and through which day, and offers **Download
-campaign archive**. The `past-campaigns` help topic (the About this page
-panel until [#3196](https://github.com/epiphany40223/parishkit/issues/3196))
-says that the file holds
+campaign archive**. The `past-campaigns` help topic says that the file holds
 Family-level giving, belongs only in the parish's restricted archive folder
 in Google Drive, is imported on the next campaign's own installation, and
 must be downloaded before this one is taken down
 ([one campaign per installation](../spec.md#one-campaign-per-installation)),
 again after a late answer or a corrected pledge. The action is unavailable, with the reason
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
-no current campaign, before day 1 has ended, or while no Family has
-responded by the cutoff (an archive needs at least one Family).
+no current campaign, before day 1 has ended, while no Family has
+responded by the cutoff (an archive needs at least one Family), while the
+campaign's [stewardship year](#validation) cannot be resolved, and in the two
+waits [above](#what-the-export-reads): for the closing day or a late
+response's day to end, and for a fact set that covers every response.
 
 The action queues the shared export lifecycle's `campaign_archive` kind,
 XLSX only, and downloads in place, with the button busy until the file
@@ -484,15 +484,16 @@ the file is [point-in-time](../operations/spec.md#point-in-time-exports): the
 parish keeps no copy, and the Drive
 archive folder is the file's durable home.
 
-The campaign close-out wizard (#527) produces the final file through this
-action and reminds the Administrator to upload it to the archive folder.
+The campaign close-out wizard (#527), once built, will produce the final file
+through this action and remind the Administrator to upload it to the archive
+folder.
 Uploading it straight to Google Drive is a possible later addition with its
 own issue.
 
 ### Open questions
 
-Proposed on #1018; the work follows each default unless the Administrator
-changes it:
+Proposed on #1018. The export was built on each default, as changed by the
+Administrator decisions named below:
 
 1. **Where the action lives:** Past campaigns (default), next to the files
    it produces for later years; alternatively Campaign settings.
@@ -542,9 +543,6 @@ portal. The `past-campaigns` help topic explains the archive files, where
 they come from and the privacy rule, and that a file of the full 20 MiB
 needs about 6 Mbit/s of upload speed (a typical 2 MB file needs well under 1 Mbit/s).
 Several years are added one file at a time.
-The slice that adds this page, and the one that adds the report, add their
-rows to the admin-portal [menu groups](../admin-portal/spec.md#menu-groups)
-table and its page-name placement table.
 
 Adding a file follows the [review dialog](../ui-conventions/spec.md#review-dialog)
 ([#750](https://github.com/epiphany40223/parishkit/issues/750)):
@@ -601,7 +599,7 @@ the bytes in and receives either the validated, typed rows or a list of
 located problems. The helper runs with a 1 GiB address-space limit and is
 killed at 60 seconds; a kill is refused as "too large to check" and leaves a
 `helper_timed_out` [durable timeout
-entry](../operations/spec.md#observability-and-health), under the new
+entry](../operations/spec.md#observability-and-health), under the
 timeout name `archive_check`, naming the limit and the elapsed time. The
 `archive-check` command runs the same helper.
 
@@ -772,15 +770,14 @@ The SHA-256 of the uploaded bytes identifies the file:
 
 ### What is stored
 
-A forward migration adds four tables under the
-[post-launch schema policy](../operations/spec.md#post-launch-schema-policy),
-with one frozen SQL file named by the repository-wide sequence. They are
-parish records, not campaign records: a campaign purge never touches them,
-and they are kept until an Administrator removes the year
+Frozen SQL file 0059 added four tables under the
+[post-launch schema policy](../operations/spec.md#post-launch-schema-policy).
+They are parish records, not campaign records: a campaign purge never touches
+them, and they are kept until an Administrator removes the year
 ([retention and deletion](../data/spec.md#retention-and-deletion)).
 
 - **`stewardship_campaign_archive`**, one row per import: UUID, `version`
-  (for `--expected-version`), SHA-256, cleaned original file name, size,
+  (which Remove checks), SHA-256, cleaned original file name, size,
   schema version, campaign name and year, final flag, `as_of`, time zone,
   day-1 date, last submission date, active count and its provenance,
   source system, `dedup_rule`, the Family id system(s), whether Family rows
@@ -930,14 +927,14 @@ and the average of all imported years:
   that the day's fact generation recorded
   ([#2202](https://github.com/epiphany40223/parishkit/issues/2202)), so they
   agree with the Annual pledges figure taken from its fact row. They come from one
-  new narrow SQL function, returning aggregates only, not from a second
-  implementation in Python. It is added by its own forward migration in the
-  slice that uses it, since the import slice's migration is frozen once it
-  is released.
-- A figure that cannot be computed shows "—" with a toggletip giving the
-  reason (no Family rows for last year, different id systems, financial
-  module off, no responders last year, no active Families on the day, or no
-  figure for the day yet). Every "—" has a reason.
+  narrow SQL function, `stewardship_campaign_comparison_v1`, returning
+  aggregates only, not from a second implementation in Python.
+- A figure that cannot be computed shows "—". On a headline tile a toggletip
+  gives the reason (no Family rows for last year, different id systems,
+  financial module off, no responders last year, no active Families on the
+  day, or no figure for the day yet). Every "—" has a reason, but today only a tile's own
+  value shows it: a "—" in a tile's comparison line or in the Every number
+  table does not.
 
 ### Pledge distribution
 
@@ -1033,8 +1030,7 @@ the file who has no portal access.
 
 The page follows [page help](../ui-conventions/spec.md#page-help): data
 first, explanation in its help topic (`campaign-comparison`), which the
-heading's Help control opens (its About this page panel until
-[#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
+heading's Help control opens.
 
 1. **Heading and data line** (the figures in these examples are invented):
    "Day 12 of Stewardship 2027", with the last-year and average years named
@@ -1062,7 +1058,7 @@ heading's Help control opens (its About this page panel until
 3. **Day-by-day charts**, through the [chart
    engine](../reports/spec.md#chart-engine), one per measure, each with its
    summary and exact-values table: cumulative Families responded, percent of
-   active Families, and cumulative annual pledges. The x-axis is campaign day
+   campaign Families, and cumulative annual pledges. The x-axis is campaign day
    ("Day 1 = first invitation day"). The current campaign is drawn in the
    accent color, thick and solid; last year in the second color, dashed;
    every other year thin and muted grey with its year labeled at the line's
@@ -1143,9 +1139,10 @@ is refused.
 
 Each view reads under the campaign's
 [read guard](../data/spec.md#campaign-read-guards), sends `Cache-Control:
-no-store` (the figures are financial), and records one
-`campaign_comparison_viewed` audit event with the day and outcome, no
-figure; a view the page made by itself to bring newer figures in is marked
+no-store` (the figures are financial), and records two
+`campaign_comparison_viewed` audit events, one when it starts and one with the
+day and outcome when it ends, no figure in either; a view the page made by
+itself to bring newer figures in is marked
 `automatic: true`. If the current fact set is not ready, the page shows the
 last ready one with the participation graph's **Updating** notice, and
 brings the new figures in by itself once they are ready, as the Response
@@ -1196,10 +1193,9 @@ exactly what was sent, whatever is imported or
 removed later; that page draws the stored figures as
 [stat tiles](../ui-conventions/spec.md#stat-tiles), word for word. The
 section applies the [small-count protection](#pledge-distribution) and
-carries no note text. With no imported years the section is left out. It
-is the first task to use the chart engine's server renderer, so its slice
-adds that renderer's timeout name, as the
-[chart engine](../reports/spec.md#chart-engine) requires.
+carries no note text. With no imported years the section is left out. Its
+charts are drawn under the server renderer's timeout name `digest_chart`, as
+the [chart engine](../reports/spec.md#chart-engine) requires.
 
 ## Command line
 
@@ -1232,7 +1228,8 @@ importing them.
 | Situation | Behavior |
 | --- | --- |
 | File not an `.xlsx`, too large, macro-bearing, with a part off the allowlist or an external relationship, or unreadable | Refused at Review with the reason; nothing stored |
-| More than one file, no `Content-Length`, or a body over 21 MiB | Refused before the body is read |
+| No `Content-Length`, or a body over 21 MiB | Refused before the body is read |
+| More than one file | Refused once the body is read; nothing is checked or stored |
 | No role or CSRF header | Refused before the body is read |
 | Another archive Review in progress | Refused at once; try again shortly |
 | Decompression limit, compression ratio, document type or entity declaration | Refused as unsafe to read |
@@ -1250,7 +1247,7 @@ importing them.
 | No last year, no Family rows | The affected figure shows "—" with its reason |
 | Financial module off | Pledge figures, charts and columns are left out |
 | Checking a file exceeds its 60-second limit | Stopped, logged as a durable timeout entry naming the limit and the elapsed time, and refused as too large to check |
-| Archive download with no current campaign, before day 1 has ended, for a closed campaign with a live submission after the cutoff (closed today with a response today), or with no Family responded by the cutoff | Download campaign archive unavailable with the reason; the command refuses |
+| Archive download with no current campaign, before day 1 has ended, for a closed campaign with a live submission after the cutoff (closed today with a response today), or with no Family responded by the cutoff | Download campaign archive unavailable with the reason; a request posted anyway is refused |
 | Archive's derived `daily` disagrees with an available fact figure | The generation fails as a fact failure (retried, then failed with its reason); no file is offered |
 | A fact row's population or pledge total is unavailable | Not a disagreement: that figure is left unchecked for the day, and a `note.*` row counts such days |
 | No ready fact set's watermark yet covers every version submitted before the cutoff | Download campaign archive unavailable with that reason (the facts are recalculated automatically after responses); the worker's own coverage check fails a request rather than write a file without it |
@@ -1306,7 +1303,7 @@ committed.
   year, racing Applies, expired preview cleanup through the trigger's
   allowed delete, Keep Family rows off, the stored Family columns limited to
   the renewal fields, the immutability trigger refusing other updates and
-  deletes, `version` and `--expected-version`, and a campaign purge leaving
+  deletes, a Remove refused at a stale `version`, and a campaign purge leaving
   the tables untouched.
 - **Migration:** the frozen file's digest, its closing `DO` block, the
   migration chain and upgrade parity, per the post-launch schema policy.
@@ -1611,7 +1608,8 @@ Part (a), the [archive export](#archive-export), follows in its own slices
   before it). A final request is admitted by the SQL guard only for a
   closed or archived campaign; the stewardship year in its parameters is
   the Python rule's (`year_from_values`), not bound in SQL.
-- **A3. Close-out.** Built with the #527 close-out wizard. Under the
+- **A3. Close-out.** Not yet built: it comes with the #527 close-out wizard.
+  Under the
   single-campaign model
   ([#145](https://github.com/epiphany40223/parishkit/issues/145)) it has no
   archive step: it ends with the final file.

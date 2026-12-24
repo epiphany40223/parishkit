@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   A ParishSoft key that reaches several organizations (#1554): how many, as
   the last load from ParishSoft found, and how many records of other
   organizations that load left out, shown only while that is more than none.
@@ -10,4 +10,4 @@
   ID or name. A neutral
   information notice (ui-conventions, Notices), drawn with the page, so
   nothing moves when it is read.
-{% endcomment %}<p class="notice notice-info" data-parishsoft-organizations>{% blocktranslate trimmed with reached=organizations.reached|number organization=organizations.organization %}At the last load from ParishSoft, this key reached {{ reached }} organizations. Only the data of {{ organization }} is loaded; the other organizations' data is left out.{% endblocktranslate %}{% if organizations.skipped %} {% blocktranslate trimmed with skipped=organizations.skipped|number %}Records of other organizations left out by that load: {{ skipped }}.{% endblocktranslate %}{% endif %}</p>
+{% endcomment %}<p class="notice notice-info" data-parishsoft-organizations><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% blocktranslate trimmed with reached=organizations.reached|number organization=organizations.organization %}At the last load from ParishSoft, this key reached {{ reached }} organizations. Only the data of {{ organization }} is loaded; the other organizations' data is left out.{% endblocktranslate %}{% if organizations.skipped %} {% blocktranslate trimmed with skipped=organizations.skipped|number %}Records of other organizations left out by that load: {{ skipped }}.{% endblocktranslate %}{% endif %}</span></p>

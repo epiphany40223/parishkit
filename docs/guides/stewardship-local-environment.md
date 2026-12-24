@@ -5,30 +5,15 @@ How to run the production-shaped Stewardship deployment on a laptop with
 [local-environment specification](../specs/stewardship/local-environment/spec.md)
 is the contract (what the environment is, its safety guarantees, the
 [operator script](../specs/stewardship/local-environment/spec.md#operator-script)
-commands and their rules); this guide is the walk-through. The
-[OPS-10 plan](../plans/stewardship/operations.md#ops-10-local-laptop-environment)
-lists the pieces that are still landing; where this guide says "not yet", that
-plan says which pull request brings it.
+commands and their rules); this guide is the walk-through.
 
-**What works today (2026-10-04).** `vm`, `up`, `start`, `down`, `status`,
-`snapshot`, `reset` (including `--reinstall` and `--seeded`), `sign-in`,
-`wizard`, `seed`, `reseed`, `deploy` (with `--schema-change` and
-`--rollback`) and `ca` are complete and were run end to end in the VM: the
-site answers at `https://localhost:8443` with the LOCAL banner, Mailpit
-catches every message at `http://localhost:8025`, the fake ParishSoft serves
-the synthetic parish, an unseeded deployment runs under the fake clock, `seed`
-gives it a campaign in progress in about 17 minutes, and `deploy` upgrades
-the seeded deployment to a pull request's build in about half a minute after
-the image build, with web down for about five seconds. The fake-clock
-(unseeded) deploy path, with its derived-image build, is covered by the
-stand-in tests only; it has not been run in the VM. Likewise `finish-setup`
-automates the post-wizard step that was run by hand in the VM, but the command
-itself is covered by the stand-in tests only. The BG-12 rehearsal
-(`rehearse` and `deploy --smtp-latency-ms`) is covered by
-the stand-in tests and a read-only check of its lock sampler and report in
-the VM; its first full run is the baseline run that the
-[Family mail dispatch guide](stewardship-family-mail-dispatch.md#bulk-send-rehearsal-baselines)
-records.
+**What to expect.** The site answers at `https://localhost:8443` with the
+LOCAL banner, Mailpit catches every message at `http://localhost:8025`, the
+fake ParishSoft serves the synthetic parish, an unseeded deployment runs
+under the fake clock, `seed` gives it a campaign in progress in 20 to 35
+minutes, and `deploy` upgrades the seeded deployment to a pull request's
+build in about half a minute after the image build, with web down for about
+five seconds (measured on 2026-10-04).
 
 ## What you get
 
@@ -56,8 +41,8 @@ reach is Slack, and only with a test token you install yourself.
 ## Prerequisites
 
 - macOS on Apple silicon with [Lima](https://lima-vm.io/): `brew install lima`.
-  The script runs under macOS's own bash 3.2; it needs only Lima, git, tar
-  and ssh on the laptop.
+  The script runs under macOS's own bash 3.2; it needs only Lima, git, tar,
+  ssh, `df` and a `timeout` command on the laptop.
 - About 5 GiB of memory and 40 GiB of disk for the VM. Quit Docker Desktop
   while the VM runs.
 - A checkout of this repository. The script packs the checkout that contains
@@ -89,16 +74,16 @@ never needs a copy of the repository.
 | `deploy --mail-redirect ADDRESS\|off` | The same deploy, rendering the forced mail redirect: every message, whatever its recipients, routing or campaign mode, goes only to `ADDRESS`. A real Google Workspace key is admitted only while it is set ([below](#sending-real-mail-to-one-address)). It carries over to later deploys until changed; `off` removes it, and a `deploy --rollback` drops it (a real key is then refused). |
 | `deploy --parishsoft real\|fake` | The same deploy, reading the real ParishSoft API or the fake (the default). It carries over to later deploys until changed, and a `deploy --rollback` goes back to the fake. With the real API, install a real `parishsoft` key for the real organization (Integrations); the synthetic parish's key and organization belong to the fake. That key can write contact fields; pk-local's code refuses every ParishSoft write, but treat the key as Production's. Use a normal-clock deployment (a seeded one, or after `seed --testing`): under the fake clock the services check ParishSoft's certificate against a date about 17 days ago, and the deploy warns. The key and the real data it reads stay on the laptop, but every `snapshot` copies them, so delete snapshots you no longer need. When you switch back with `--parishsoft fake`, reinstall the fake key and organization `up` printed (Integrations). |
 | `deploy --rollback` | The upgrade's image-only rollback to the image the last `deploy` replaced; refused when the schema or a grant changed in between (then `reset --seeded`). |
-| `snapshot [--seeded]` | Stop the services, copy the runtime root to `/opt/parishkit-snapshots/post-setup` (or `seeded`) with numeric ownership and modes preserved, start again. Replaces the earlier copy. |
+| `snapshot [--seeded]` | Stop the services, copy the runtime root to `/opt/parishkit-snapshots/post-setup` (or `seeded`) with numeric ownership and modes preserved, start again. Replaces the earlier copy without asking, whatever the deployment then holds. |
 | `snapshot save NAME [--replace]` | The same for any name (1–32 of `a-z`, `0-9`, `-`), with a record of its migrations, mode and campaign state. Refused before anything stops when the Mac would keep less than 20 GiB plus twice the copy, the VM less than 5 GiB, or there are already 8 other snapshots (`PARISHKIT_LOCAL_SNAPSHOT_LIMIT`). An existing name needs `--replace`. A failed save starts the services again and leaves no half copy. |
 | `snapshot list` | Each snapshot's time, mode and campaign state, clock mode, commit, what a switch to it would do and size, then the VM's and the Mac's free space. |
 | `snapshot delete NAME` | Type the snapshot's name; it is removed and the VM disk is trimmed so the Mac gets the space back. |
-| `snapshot restore NAME` / `switch NAME` | Keep the deployed code and switch to `NAME`'s data ([below](#switching-between-testing-and-production-data)). |
-| `reset [--seeded \| NAME]` | Stop, restore that snapshot (image and data together) with `rsync --delete`, recreate and start the services. Before anything stops, it builds missing fake-clock images, and refuses when the application image is gone, saying how to make the snapshot again. With no post-setup snapshot: type the instance name, and the root is removed and `up` runs again. |
-| `reset --reinstall` | Type the instance name; the new image is built from this checkout first, then the root is removed and `up` runs again from that image. Snapshots are kept. |
-| `seed [--response-scale M]` | Seed a campaign in progress under the fake clock ([below](#seeding-a-campaign)); refuses on a seeded deployment. Takes a lock and keeps `~/.parishkit-local/seed.log`. |
-| `reseed` | `reset` to the post-setup snapshot, then `seed`. |
-| `seed --testing` | Switch to the post-setup snapshot on the deployed code and move it to real time: a Testing-mode draft campaign ([below](#switching-between-testing-and-production-data)). |
+| `snapshot restore NAME` / `switch NAME` | Keep the deployed code and switch to `NAME`'s data, replacing the running data without asking ([below](#switching-between-testing-and-production-data)). |
+| `reset [--seeded \| NAME]` | Replace the running data without asking: stop, restore that snapshot (image and data together) with `rsync --delete`, recreate and start the services. Save the running data first (`snapshot save NAME`) if you want it. Before anything stops, it builds missing fake-clock images, and refuses when the application image is gone, saying how to make the snapshot again. With no post-setup snapshot: type the instance name, and the root is removed and `up` runs again. |
+| `reset --reinstall` | Type the instance name; the new image is built from this checkout first, then the root is removed and `up` runs again from that image. Its parish size comes from `PARISHKIT_LOCAL_FAMILIES`. Snapshots are kept, but they belong to the old install: `switch` refuses them, and only `reset NAME` restores one, whole. |
+| `seed [--response-scale M]` | Seed a campaign in progress under the fake clock ([below](#seeding-a-campaign)); refuses on a seeded deployment, on one that reads the real ParishSoft, and while mail may be real. Deletes the messages that Mailpit held before. Takes a lock and keeps `~/.parishkit-local/seed.log`. Until it ends, run nothing else that stops the services or replaces the data (`down`, `reset`, `switch`, `seed --testing`, `snapshot`, `deploy`): only `reseed` checks for a running seed first. |
+| `reseed [--response-scale M]` | `reset` to the post-setup snapshot, then `seed`. It replaces the running data without asking, but only after it has checked that no seed is running and that the snapshot can be seeded. |
+| `seed --testing` | Switch to the post-setup snapshot on the deployed code, replacing the running data without asking, move it to real time and make Testing sends and submissions: a Testing-mode draft campaign ([below](#switching-between-testing-and-production-data)). |
 | `rehearse [--due-in MIN] [--send-only] [--timeout MIN] [--label NAME]` | Add a Reminder due in `MIN` minutes (default 5), measure its send and print the report ([below](#rehearsing-a-bulk-send)). Seeded deployments only. Keeps `~/.parishkit-local/rehearse.log`. |
 | `spike [--families N] [--sources S] [--during-send] [--wait MIN] [--label NAME]` | Have `N` Families (default 200) open their emailed links and submit through Caddy from `S` sources (default 8), and print the report ([below](#checking-the-launch-day-spike)). Seeded deployments only. Keeps `~/.parishkit-local/spike.log`. |
 | `status` | The VM, every service's state and health, Docker disk use, VM disk use, and the `snapshot list` summary. |
@@ -263,7 +248,7 @@ The recipe for a seeded environment, from a checkout, is:
    or unattended with `tools/stewardship-local.sh wizard` (about 90 seconds).
 3. `tools/stewardship-local.sh snapshot`: the post-setup snapshot `reseed`
    returns to.
-4. `tools/stewardship-local.sh seed`: about 17 minutes at 100 Families.
+4. `tools/stewardship-local.sh seed`: 20 to 35 minutes at 100 Families.
 5. `tools/stewardship-local.sh snapshot --seeded`: the seeded snapshot
    `reset --seeded` restores in about half a minute.
 
@@ -276,7 +261,9 @@ data with `deploy`, not by seeding again (see
 campaign in progress with realistic Family activity, as the
 [specification](../specs/stewardship/local-environment/spec.md#seeded-campaign-and-responses)
 describes: it refuses unless the clock-mode marker says `fake` (an unseeded
-deployment) and the wizard has completed, clears Mailpit, and runs the
+deployment) and the wizard has completed, and while the deployment reads the
+real ParishSoft or has a mail redirect. It clears Mailpit's earlier messages
+once `prepare` has finished, and runs the
 seeder's phases as one-shot containers under the web identity (`prepare`:
 the real dates and schedules, readiness and the real go-live; `drive`: every
 event before now, with the clock stepped forward and the real scheduler,
@@ -320,10 +307,8 @@ in a few minutes:
 2. The deployed image must contain the code the seeded data was made with,
    plus the change. Make a scratch branch and merge the branch the seeded
    deployment was built from into it, normally `origin/main`
-   (`git switch -c scratch/pr-N && git merge origin/main`); while the OPS-10
-   stack is unmerged, that branch is `pr/stewardship-local-deploy`. `status`
-   shows the running image's tag, which carries the commit it was built
-   from.
+   (`git switch -c scratch/pr-N && git merge origin/main`). `status` shows
+   the running image's tag, which carries the commit it was built from.
 3. Only tracked files are packed: `git add` any new file you are testing.
    Uncommitted edits to tracked files are included (the tag ends in
    `-dirty`).
@@ -392,9 +377,13 @@ snapshot without changing the deployed code:
    image; one too old for that is
    [made again](#an-old-backup-key-on-pk-local)), checks that it is a
    Testing draft with an `@example.test` Testing recipient, clears Mailpit
-   and moves the clock to real time. Add the schedules and make the Testing
-   sends you want to review in the Admin portal, then
-   `tools/stewardship-local.sh snapshot save testing`.
+   and moves the clock to real time. It then sets the campaign's dates from
+   today for four weeks, adds the Initial a week ahead and two Reminders
+   after it, sends the Initial to five chosen Families as Testing mail and
+   submits three Testing responses. Then
+   `tools/stewardship-local.sh snapshot save testing`. That snapshot is good
+   for under a week: when the Initial falls due, the Testing scheduler sends
+   one Testing message per Family. Build it again before then.
 2. Deploy the pull request as above (`deploy`, with `--schema-change` if it
    migrates).
 3. `tools/stewardship-local.sh switch testing` or `switch seeded`: the data
@@ -407,8 +396,15 @@ snapshot without changing the deployed code:
    code is refused before anything stops and the message names its commit.
    So is one from before the openssl backup key, or saved on another image
    before snapshots recorded their migrations:
-   [make it again](#an-old-backup-key-on-pk-local).
+   [make it again](#an-old-backup-key-on-pk-local). One from another install
+   is refused too, and one from before the report email conversion, for which
+   the message gives the steps.
    After a failure the script names the `reset` that recovers.
+   A switch keeps the deployment's ParishSoft choice and mail redirect, but
+   takes the installed keys from the snapshot. After `deploy --parishsoft
+   real`, or with a real Workspace key, check that the two still match.
+   With the redirect on, switching to a snapshot that holds a real Workspace
+   key starts real email to the redirect address, overdue Reminders included.
 4. Sign in again with the link the switch prints (sessions belong to the
    other data); Mailpit shows the snapshot's own mail.
 
@@ -563,7 +559,12 @@ them with your own edits.
 (BG-12) and its rehearsal protocol. It runs on a seeded deployment, which is
 in Production mode like the real one, and changes nothing about how mail is
 sent. It schedules one more Reminder, as an Administrator could, so restore
-the snapshot (`reset --seeded`) before the next run.
+the snapshot (`reset --seeded`) before the next run. With a [mail
+redirect](#sending-real-mail-to-one-address) and a real key installed, that
+Reminder goes as real email, one message per Family, to the redirect
+address. So `rehearse` refuses while a redirect is set; a `reset` can bring
+one back. [Checking where mail goes](#checking-the-launch-day-spike) says how
+to look yourself.
 
 1. Choose the modeled latency with `deploy --smtp-latency-ms 600`, so each
    message waits about as long as Gmail takes; Mailpit itself answers at
@@ -577,7 +578,8 @@ the snapshot (`reset --seeded`) before the next run.
    `deploy` a build older than the rehearsal harness, run
    `deploy --smtp-latency-ms 0` first: an older image refuses the setting,
    and that refusal would come at the retarget, with web already down.
-2. Run `tools/stewardship-local.sh rehearse --label bulk-100`. It:
+2. [Check where mail goes](#checking-the-launch-day-spike), then run
+   `tools/stewardship-local.sh rehearse --label bulk-100`. It:
    - adds one Reminder due a whole minute five minutes ahead (`--due-in`),
      through the seeder's `reminder` step;
    - samples the work-order lock once a second (read-only queries with a
@@ -601,7 +603,7 @@ the snapshot (`reset --seeded`) before the next run.
    `/var/log/stewardship-rehearsal-<label>-<time>/`: `report.txt`,
    `summary.json`, and the inputs `meta.json`, `measure.json`,
    `timings.jsonl` and `locks.tsv`.
-4. `reset --seeded`, then the next build.
+4. `reset --seeded`, check where mail goes again, then the next build.
 
 The report shows:
 
@@ -621,7 +623,8 @@ The report shows:
   preparation batch (BG-12 PR 2), used or dropped;
 - `prebuilt` and `rebuilt` counts: Production preparation items written from
   a build made outside the lock, and those rebuilt under it because an
-  input changed (sending items stay zero until BG-12's PR 3);
+  input changed (sending items stay zero: sends are not built outside the
+  lock);
 - lease renewal waits (from the start of each renewal, so they include
   opening its connection as well as waiting for the lock);
 - the lock samples: the share of seconds the lock was held or waited on, its
@@ -642,12 +645,13 @@ report shows no lock holds or renewal waits. Items a batch leaves to the
 per-task path log no lock holds; for them the lock samples and the send
 statistics are the measurements.
 
-**Not yet supported: the 1,100-Family invitation.** The protocol's larger
+**Not supported: the 1,100-Family invitation.** The protocol's larger
 size (plan steps 3 and 4) measures a 1,100-Family campaign's initial
 invitation end to end, activated to Production with its Initial due a few
 minutes ahead. `rehearse` measures a Reminder on a seeded deployment, and
-the seeder only activates a campaign under the fake clock, so that run is
-deferred to a later BG-12 pull request, before PR 4's acceptance run. The
+the seeder only activates a campaign under the fake clock. That run was not
+built: BG-12 ended without its PR 4
+([#447](https://github.com/epiphany40223/parishkit/issues/447)). The
 Reminder runs work at any parish size `up --families` gave the deployment.
 
 ## Checking the launch-day spike
@@ -659,35 +663,163 @@ dispatch is still sending (#392 M3). The
 is the contract. It writes real submissions, so it runs only on this local
 deployment, never against Production.
 
-1. Start from a seeded deployment (`reset --seeded`, or `seed` then
-   `snapshot --seeded`) with the parish size you want to check (`up
-   --families N`).
-2. Run it beside a send, which is the launch-day case:
+**Install more Families than you ask for.** The email it waits for is a
+Reminder, which goes only to active Families that have an email address and
+have not answered. In the synthetic parish that is about 81% of the
+Families when hardly any have answered (measured: 892 to 895 of 1,100), so
+a check of 1,000 Families needs a parish of about 1,300, seeded with
+`--response-scale 0.05`. On a parish of 1,000 it can only fail.
 
-   ```text
-   tools/stewardship-local.sh spike --families 1000 --during-send --wait 60
+**Check where mail goes.** With a [mail redirect](#sending-real-mail-to-one-address) and a real key,
+the Reminder goes as real email, one message per Family, to the redirect
+address, and Mailpit stays empty. So `spike` refuses while a redirect is set
+or the setting can't be read. To look yourself, before a run and after a
+`reset`, this reads the setting of the service that sends the mail, in the
+VM that the script talks to:
+
+```sh
+limactl shell "${PARISHKIT_LOCAL_VM:-parishkit-local}" -- sudo jq -r '.deployment.mail_redirect // "off"' /opt/parishkit/config/services/mail-dispatch.yaml
+```
+
+- **The last line is `off`:** go on. No real email can go out, since
+  pk-local refuses a real key without a redirect. `up` and `wizard` leave it
+  so, with the mail-catcher document that sends everything to Mailpit. (A
+  line before it about a directory that does not exist in the VM is
+  harmless.)
+- **The last line is anything else:** do not run `spike` or `rehearse`. If
+  it is an address, [put the mail-catcher document back and turn the redirect
+  off](#sending-real-mail-to-one-address), then look again.
+
+A `reset` or `reseed` puts back the redirect and the key that its snapshot
+was saved with, and a Reminder that is overdue in that data may then go out
+at once. So if a redirect was ever set in this VM, look into the snapshot
+before you restore it: run the same command on
+`/opt/parishkit-snapshots/seeded/root/config/services/mail-dispatch.yaml`
+(or with `post-setup` for `seeded`). Unless its last line is `off`, do not
+restore that snapshot for a run; use a new VM, as below.
+
+1. Make a new VM for the check, so that nothing you have is replaced. Run
+   every command from a clean checkout of the version the server will run:
+   `up` and `deploy` build the checkout you stand in. First stop the VM you
+   use now, if it runs, since both need ports 8443 and 8025
+   (`tools/stewardship-local.sh vm stop`). Then name the new one, in every
+   terminal you use:
+
+   ```sh
+   export PARISHKIT_LOCAL_VM=spike-check
    ```
 
-   It adds a Reminder due three minutes ahead, and as each Family's email
-   lands in Mailpit, a shard container opens it. Without `--during-send` it
-   uses the mail already in Mailpit (for example after a `rehearse`).
-3. Read the report: each step's p50, p95 and maximum against its target,
+2. Prepare it once. **Run these commands one at a time, and stop at the
+   first error:** a later command would work on, or save, whatever the VM
+   then holds. Put `tools/stewardship-local.sh` before each:
+
+   | Order | Command | Go on when |
+   | --- | --- | --- |
+   | 1 | `vm create` | It ends without an error. If it says that the instance already exists, stop: that VM may hold data you want. |
+   | 2 | `up --families 1300` | It says "Local deployment is up". |
+   | 3 | `wizard` | It says "Setup and the campaign complete". |
+   | 4 | `snapshot` | It says "copied" and ends without an error. This is the post-setup snapshot, which `reseed` needs. |
+   | 5 | `seed --response-scale 0.05` | It says "Seeded at". If it fails, do not take the next snapshot: run `reseed --response-scale 0.05`, and go on when that says "Seeded at". |
+   | 6 | `snapshot --seeded` | It says "copied" and ends without an error. |
+   | 7 | `deploy --smtp-latency-ms 600` | It says "Deployed" and ends without an error. |
+   | 8 | `snapshot --seeded` | As in 6. **This replaces the snapshot of 6**, on purpose: `reset --seeded` restores the latency that its snapshot holds. |
+
+   **In a VM you already have**, `snapshot` and `snapshot --seeded` replace
+   its post-setup and seeded snapshots without asking, whatever it then
+   holds, and `up` refuses until `reset --reinstall` has deleted the running
+   data. That is why these steps use a new VM.
+
+   Seeding 1,100 Families at that scale took 30 to 53 minutes, of which the
+   `drive` step took 28 to 49. That step is stopped at one hour, which a
+   scale of 2.5 reached. 1,300 Families have not been tried; in proportion
+   the step takes 33 to 58 minutes, so it can come close. Keep the laptop on
+   mains power, with the lid open and nothing else running.
+3. Check where mail goes, as above. Then try the check with five Families,
+   and go on only if it passes:
+
+   ```sh
+   tools/stewardship-local.sh spike --families 5 --sources 1 --during-send --wait 10 --label smoke
+   ```
+
+   Put the data back:
+
+   ```sh
+   tools/stewardship-local.sh reset --seeded
+   ```
+
+4. Check where mail goes again, after that `reset`. Then run it beside the
+   send, which is the launch-day case:
+
+   ```sh
+   tools/stewardship-local.sh spike --families 1000 --during-send --wait 40 --label main
+   ```
+
+   It adds a Reminder due about three minutes ahead, and as each Family's
+   email lands in Mailpit, a shard container opens it. At the roughly 160
+   emails a minute measured on a laptop with that latency, expect 10 to 15
+   minutes. If Mailpit has no new mail five minutes after the start, stop.
+   Ctrl-C may leave the run going in the VM until `--wait`; `vm stop`, then
+   `vm start` and `start`, ends it. Without `--during-send` it uses the mail
+   already in Mailpit (for example after a `rehearse`), and Families without
+   an email still cannot take part.
+5. Read the report: each step's p50, p95 and maximum against its target,
    and any Family that was limited, refused or got no answer. It passes only
    when all `N` Families ran (a Family with two emails counts once), every
-   shard reported, every Family's every step answered as expected and each
-   p95 is within target. Fewer Families than asked before `--wait` fails the
-   run; the log names the shard that waited. The files (each shard's document, the run record and the
-   report) are in `/var/log/stewardship-spike-LABEL-TIME` in the VM.
+   shard reported, every Family's every step answered as expected, the run
+   added no database deadlock and each p95 is within target. With
+   `--during-send`, too few Families means that the run waits until `--wait`
+   and then fails with "only X of N Families ran"; the log names the shard
+   that waited. The files (each shard's document, the run record, the
+   summary and the report) are in `/var/log/stewardship-spike-LABEL-TIME` in
+   the VM.
+6. `reset --seeded` before every further run, then check where mail goes
+   again: Families that answered get no more Reminders. The seeded campaign
+   has its own Reminders on Tuesdays and Thursdays at 09:00. If one of those
+   times has passed since the snapshot, wait after the `reset` until Mailpit
+   stops filling. The campaign ends 16 to 22 days after seeding, so seed
+   again for a later check.
+7. When you are done, run `tools/stewardship-local.sh vm stop`, then
+   `unset PARISHKIT_LOCAL_VM`; `vm start` and `start` bring your other VM
+   back. `limactl delete spike-check` deletes the new VM with all its data
+   and report files.
 
-Each submission is the Family's form returned unchanged, so the seeded
-response pattern changes: take a snapshot first, and `reset --seeded`
-afterwards when you want the seeded data back.
+Each submission is the Family's form returned unchanged, so a run also
+changes the seeded response pattern, which the same `reset --seeded` puts
+back.
+
+**Judging a slower server.** The targets apply to the machine that ran the
+check, so a pass on a laptop is not a pass for a server that is slower.
+Divide them by how many times slower the server is:
+
+| Server slower by | `form` p95 on the laptop, at most | `submit` p95 on the laptop, at most |
+| --- | --- | --- |
+| 1 (the report's own targets) | 2 s | 3 s |
+| 2 | 1 s | 1.5 s |
+| 4 | 0.5 s | 0.75 s |
+
+One server VM ran Python about four times slower than a laptop
+([#447](https://github.com/epiphany40223/parishkit/issues/447)). Your server
+may differ. The [load check](stewardship-load-check.md), which only reads
+and runs only in Testing mode, gives a figure to compare with that of a
+server you know. Without such a figure, use the row for 4 and say that it is
+assumed.
+
+Treat the answer as "comfortable", "tight" or "too slow", not as a
+forecast. If a run takes much longer than the send, distrust its times: each
+address runs at most four Families at once, and a Family's wait for its turn
+is not timed. The answer is harsh in one way: every Family opens its link
+within 20 seconds of its email and submits at once. It is kind in another:
+the VM has four processors, and a server with fewer, or one that is shared,
+does worse. It also assumes that the slower server sends proportionally
+fewer emails a minute.
 
 `--sources` is how many distinct addresses the Families come from (default
 8). The access bucket allows a burst of 30 sign-ins per address and then 2
 a second, so with very few sources the check measures the limiter rather
 than the server; a launch-day crowd behind one parish Wi-Fi network is that
-case.
+case. To try it, add a run with `--sources 2 --label shared`. Do not use 1
+for a full run: a laptop sends about 160 emails a minute, more than the 2
+sign-ins a second that one address may make.
 
 ## Backups and restores
 
@@ -831,8 +963,7 @@ disposable host that a deployment needs. Where pk-local differs:
 only the test sign-in (`sign-in --email E`). To try the real Google sign-in,
 install a Google OAuth client of your own. pk-local signs you in with the
 same code as Production: the Google address must be one of the
-deployment's Admin users, and step-ups work as there. The test sign-in keeps
-working beside it.
+deployment's Admin users. The test sign-in keeps working beside it.
 
 1. In a Google Cloud project you use for testing, configure the OAuth
    consent screen (Internal) first, then create a new OAuth client of type
@@ -937,6 +1068,13 @@ only to the one redirect address (Administrator decision, 2026-10-17).
 6. Check it from a mail sender:
    `limactl shell parishkit-local -- sudo docker exec parishkit-local-worker-1 pk-stewardship smoke --target google_workspace --config /opt/parishkit/config/services/worker.yaml --delegated-email <test mailbox> --send-to you@example.org`.
    The one fixed smoke message reaches the redirect address.
+
+While the redirect is set, `rehearse`, `spike`, `seed` and
+`seed --testing` refuse, since each would send its mail as real email. The
+script never reads the key, so they refuse with the mail-catcher document
+installed too, until the redirect is `off`. `reseed` looks at the post-setup
+snapshot instead, since it replaces the running deployment, its redirect and
+key included: it refuses only when that snapshot has a redirect.
 
 The modeled latency (`--smtp-latency-ms`) applies only to Mailpit; the
 real relay has its own. With the redirect and the key in place, **Off-site

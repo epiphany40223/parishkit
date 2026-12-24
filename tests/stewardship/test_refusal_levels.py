@@ -714,6 +714,52 @@ def test_the_in_place_script_keeps_the_python_mapping():
     assert show.count("announce(") == 1
 
 
+def test_a_save_without_an_answer_is_a_warning_after_its_buttons():
+    """Whether it was saved is not known, so it is a warning (#3780): after
+    the outermost row that holds the pressed control, never above it
+    (UI-R-011), without a role and said once, by the page's polite live
+    region unless the notice stands in one (UI-R-025)."""
+    show = script_function("showUnreachable")
+    assert "drawRefusal(note, REFUSAL_WARNING, [line]);" in show
+    assert 'note.removeAttribute("role");' in show
+    assert "row = row.parentElement?.closest(BUTTON_ROWS)) place = row;" in show
+    assert "place.after(note);" in show
+    assert "prepend" not in show
+    assert show.count("announce(UNREACHABLE);") == 1
+    assert 'closest("[aria-live=polite], [role=status]")) announce(' in show
+    # The boxes that lay a form out beside something are rows too.
+    rows = UI_SCRIPT.read_text(encoding="utf-8").split("const BUTTON_ROWS = ")[1]
+    rows = rows[: rows.index(";")]
+    for row in (".panel-footer", ".notice:has(> .notice-action)", ".campaign-load-ac"):
+        assert row in rows
+
+
+def test_an_exports_refusal_takes_its_level():
+    """The export line has its level's icon and class (#3780): a warning for
+    the texts only waiting clears, else the refused answer's status's."""
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    passing = re.search(r"const EXPORT_PASSING = \[([^\]]*)\];", script)
+    assert re.findall(r"EXPORT_TEXT\.(\w+)", passing[1]) == [
+        "slow",
+        "noAnswer",
+        "unreachable",
+    ]
+    assert "(EXPORT_PASSING.includes(text) ? REFUSAL_WARNING" in script
+    say = script_function("sayExport")
+    assert "levelIcon(level)" in say
+    assert 'classList.toggle("error", level === REFUSAL_ERROR);' in say
+    assert 'classList.toggle("warning", level === REFUSAL_WARNING);' in say
+
+
+def test_a_dialogs_warning_words_are_filled_beside_its_icon():
+    """The script fills the words' own element, so the icon stays."""
+    dialog = (TEMPLATES / "components/confirm-dialog.html").read_text(encoding="utf-8")
+    assert '<span class="notice-body" data-confirm-warning-text></span>' in dialog
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    assert 'querySelector("[data-confirm-warning-text]").textContent = words;' in script
+    assert "warning.textContent" not in script
+
+
 # What a dialog says when no refused answer gives a status (#3198), and the
 # level each takes. An unreachable server and a saved change still waiting to
 # apply are what only waiting clears; a status that can no longer be read and

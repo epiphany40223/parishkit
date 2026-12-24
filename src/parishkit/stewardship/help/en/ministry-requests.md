@@ -129,8 +129,8 @@ To enter by hand and Entered by hand also list requests for Members no longer
 in ParishSoft. These offer only Entered by hand.
 
 A Family can change its mind, so one Member can have two requests about the same
-Ministry. Each stays in the list until you ignore it, the Family withdraws it or a
-refresh confirms it. Ignore the one you don't need.
+Ministry. Each waits until you decide it or the Family withdraws it. Ignore the
+one you don't need.
 
 ## The list and By Ministry {#list roles=administrator,staff}
 
@@ -173,7 +173,8 @@ can. It is read again each time the page or its table is shown.
 - A name too long for its column ends in an ellipsis. Point at it, tab to it
   or tap it to see it whole.
 
-The newest requests come first unless you sort by Member or Ministry.
+The list opens in order of the Member's name. Choose the Member or Ministry
+heading to sort by it. The Submitted column says when each request came in.
 
 ## Members no longer in ParishSoft {#gone roles=administrator,staff}
 
@@ -267,8 +268,9 @@ Each save is listed in the follow-up history. Decisions (Accept, Edit and
 Ignore, each undone by choosing it again) are made on the list, and each is
 listed in the history too, with its note.
 
-When a later [ParishSoft refresh](help:glossary#parishsoft-refresh) shows the
-change, the request can close by itself.
+A [ParishSoft refresh](help:glossary#parishsoft-refresh) never decides a
+request. If ParishSoft already shows the change, the request stays at To review
+and its row in the list says so. Decide it all the same.
 
 ## Contact details {#contact-details}
 

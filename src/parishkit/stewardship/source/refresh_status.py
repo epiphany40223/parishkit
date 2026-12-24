@@ -74,6 +74,12 @@ class FullRefreshStatus:
     # while it was downloaded (#2911; ``failure_notice.ChangedNotice``),
     # read only when the caller asked for it (``notice``).
     failed_notice: object = None
+    # Until when, at the latest, a go-live holds the next scheduled refresh
+    # (#3793): the pages say "held" and this time where the next one's stood.
+    # None when no go-live holds refreshes, or when its hold ends before the
+    # next one falls due, whose time is then right. Read only when the caller
+    # asked for it (``notice``).
+    go_live_hold_end: datetime | None = None
 
     @property
     def offers_late_run(self):
@@ -167,9 +173,20 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
     ``notice`` (the pages that draw full-refresh-status.html) adds
     ``failed_notice`` for a failure since the last success: one more
     query, of the operational log around the time that run ended, so Home,
-    which draws no failure notice, keeps its one statement.
+    which draws no failure notice, keeps its one statement. It also adds
+    ``go_live_hold_end`` (#3793), which joins one column to the statement
+    and costs further queries only while a go-live is open; Home shows no
+    next refresh time, so it does not ask.
     """
+    from parishkit.stewardship.campaigns.go_live_sequencing import (
+        MAY_HOLD_SQL,
+        current_hold,
+    )
+
     parts = [f"({OUTCOMES_SQL}) outcomes"]
+    if notice:
+        # Just after the outcomes, which are read from the row's front.
+        parts.append(f"({MAY_HOLD_SQL}) go_live")
     parameters = facts_params()
     if health:
         from parishkit.stewardship.system_health import HEALTH_SQL, health_params
@@ -183,6 +200,7 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
         cursor.execute("SELECT * FROM " + " CROSS JOIN ".join(parts), parameters)
         row = cursor.fetchone()
     succeeded_at, failed_at, running, failed_task_id = row[:4]
+    may_hold = notice and row[4]
     if failed_at is not None and succeeded_at is not None and failed_at < succeeded_at:
         # A later successful full load supersedes an older failure, so the
         # failure banner disappears after the next success of the same kind.
@@ -197,7 +215,7 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
             row[-FACTS_COLUMNS - HEALTH_COLUMNS : -FACTS_COLUMNS]
         )
     frequency = next_due = times = None
-    found = overdue = late = resumes = None
+    found = overdue = late = resumes = hold_end = None
     out_of_date = held = catching_up = False
     if schedule is not None and now is not None:
         margin = timedelta(seconds=configured_policy().source_stale_seconds)
@@ -240,14 +258,28 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
         )
         frequency = schedule["frequency"]
         times = tuple(schedule["full_refresh_times"])
-        next_due = next_full_at(
-            now=now,
-            timezone=schedule["timezone"],
-            nightly_time=schedule["nightly_time"],
-            frequency=frequency,
-            full_refresh_times=times,
-            rules=schedule.get("rules", False),
-        )
+
+        def next_after(instant):
+            """The first scheduled full refresh due after ``instant``."""
+            return next_full_at(
+                now=instant,
+                timezone=schedule["timezone"],
+                nightly_time=schedule["nightly_time"],
+                frequency=frequency,
+                full_refresh_times=times,
+                rules=schedule.get("rules", False),
+            )
+
+        next_due = next_after(now)
+        if may_hold and (hold := current_hold(now)) is not None:
+            since, until = hold
+            # The go-live holds the next refresh when one falls due before
+            # its hold ends. Counted from the hold's start, not from now: one
+            # that fell due already waits, and runs when the hold ends, ahead
+            # of ``next_due``. So does one that a send held before the go-live
+            # began, unless its catch-up is running.
+            if next_after(since) < until or (held and not running):
+                hold_end = until
     return FullRefreshStatus(
         succeeded_at,
         failed_at,
@@ -271,4 +303,5 @@ def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
         )
         if notice and failed_task_id is not None
         else None,
+        go_live_hold_end=hold_end,
     )
