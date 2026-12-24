@@ -38,12 +38,21 @@
   session's own record of its opener; a Family's page never has it.{% endcomment %}
   {% if assisted %}<div class="notice notice-info" role="status" data-assisted><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p id="family-assisted-text">{% translate "Opened by parish staff with Open form. Responses submitted here are marked as entered by Staff." %}</p></div></div>{% endif %}
   </section>{% endif %}
+  {% comment %}The closing notice (#3732): on a form that can live into the
+  campaign's last hour (``closes_at``) it is here from the start, so nothing
+  moves (UI-R-011). A campaign ends at midnight at the parish;
+  family-session-v1.js says the time in the browser's own zone before the form
+  is drawn, and the presence beat's answer changes or clears it if the end is
+  moved. On any other form it is hidden, and joins at the next page the Family
+  opens if the end was moved near. It is heard with that page's heading, as
+  the notices above are.{% endcomment %}
+  <div class="family-closing" data-campaign-closing data-text="{% translate "You can submit until {time}. Nothing is saved until you submit." %}" data-midnight-text="{% translate "midnight tonight" %}"{% if closes_at %} data-closing data-closes-at="{{ closes_at|instant }}"{% else %} hidden{% endif %}><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><div class="notice-body"><p id="family-closing-text">{% if closes_at %}{% translate "You can submit until midnight tonight. Nothing is saved until you submit." %}{% endif %}</p></div></div></div>
   <noscript><h1 class="fam-subject">{{ portal_title|default:_("Stewardship") }}</h1><div class="notice notice-warning"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "To complete the Family response flow, enable JavaScript in your browser’s settings, then reload this page." %}</p></div></div></noscript>
   {% comment %}The screen's one h1 while the form draws no page of its own (#2648):
   family-v1.js shows it on the session-ended, load-failure and maintenance
   screens, with the words for each (#3086, the parishioner-portal spec), and
   focuses it; it hides it whenever it draws a page, which carries its own h1.{% endcomment %}
-  <h1 class="fam-subject" id="family-title" tabindex="-1" hidden data-ended-text="{% translate "Your session has ended" %}" data-failed-text="{% translate "The form didn't load" %}" data-maintenance-text="{% translate "Sorry, the site is temporarily unavailable" %}">{{ portal_title|default:_("Stewardship") }}</h1>
+  <h1 class="fam-subject" id="family-title" tabindex="-1" hidden data-ended-text="{% translate "Your session has ended" %}" data-closed-text="{% translate "Sorry, the campaign is over" %}" data-failed-text="{% translate "The form didn't load" %}" data-maintenance-text="{% translate "Sorry, the site is temporarily unavailable" %}">{{ portal_title|default:_("Stewardship") }}</h1>
   {% comment %}Revealed by family-support-v1.js only when this browser lacks what
   family-v1.js needs (#384); the form itself is left as it is.{% endcomment %}
   <div id="browser-unsupported" class="notice notice-danger" role="alert" hidden><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This browser is too old to use this form. Please update your device’s software, or use another device or browser." %}</p></div></div>
@@ -53,19 +62,27 @@
   shows one of the two), how to sign in again, and the way there. In an
   Open form session the way back is the Admin portal's, not a Family code
   (#3096); family-v1.js copies its button (data-assisted-return) onto the
-  thank-you page too, Staff's other way out (#3114).{% endcomment %}
+  thank-you page too, Staff's other way out (#3114). When the campaign has
+  closed (#3732) the lines take their data-closed-text words, how to sign in
+  again (data-session-again), which could not work, goes, and the after-close
+  page's own content, which has the parish's contact details, stands there;
+  without any, the line naming the parish office does.{% endcomment %}
   <div id="session-expired" class="family-ended" hidden>
     <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
       <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
       <p data-session-ended="limit" hidden>{% translate "Your session reached its four-hour limit, so you were signed out." %}</p>
       <p data-session-ended="other" hidden>{% if assisted %}{% translate "You are no longer signed in to this form. You may have submitted it, opened this or another Family's form, or signed out, in another tab or window, or you may no longer have access to Open form." %}{% else %}{% translate "You are no longer signed in. A response may have been submitted, or you may have signed out or signed in again, in another tab or window. Sign in again to see what was saved and change it. On a shared computer, another household may still be signed in." %}{% endif %}</p>
-      <p data-session-unsent>{% translate "Your answers on this page were not saved." %}</p>
-      <p data-session-uncertain hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
+      <p data-session-ended="closed" hidden>{% translate "The campaign has closed, so this form can no longer be submitted." %}</p>
+      {% comment %}True of every reader the other line is not for: also one whose
+      form shows the answers of an earlier response.{% endcomment %}<p data-session-unsent>{% translate "Answers you had not submitted were not saved." %}</p>
+      <p data-session-uncertain data-closed-text="{% translate "If you just submitted, your response may have been received. The parish office can check." %}" hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
     </div></div>
-    {% if assisted %}<p>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
+    <div data-closed-content hidden></div>
+    <p data-closed-contact hidden>{% if parish_phone %}{% blocktranslate with number=parish_phone|phone %}If you have questions, call the parish office at {{ number }}.{% endblocktranslate %}{% else %}{% translate "If you have questions, contact the parish office." %}{% endif %}</p>
+    {% if assisted %}<p data-session-again>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
     {% url 'admin:index' as admin_home %}<p data-assisted-return>{% button variant="primary" href=admin_home class="fam-block" %}{% translate "Return to the Admin portal" %}{% endbutton %}</p>
-    {% else %}<p>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
-    <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
+    {% else %}<p data-session-again>{% translate "To continue, use the personal link in your invitation email, or your Family code." %}</p>
+    <p data-session-again>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
   {% comment %}The stops texts are the Ministry card's line under a ticked
@@ -82,8 +99,8 @@
   </div>
   <form method="post" action="{% url 'family:logout' %}" id="family-cancel">{% csrf_token %}<button type="submit" class="btn">{% translate "Cancel and sign out" %}</button></form>
   {% comment %}The shared working spinner (components/spinner.html, #1847), which
-  family-v1.js clones into the pressed sign-out button: scripts write no
-  spinner markup of their own (test_spinner_guard.py).{% endcomment %}
+  family-v1.js clones into the pressed sign-out button and Review's Submit:
+  scripts write no spinner markup of their own (test_spinner_guard.py).{% endcomment %}
   <template data-busy-mark>{% include 'stewardship/components/spinner.html' %}</template>
 </section>
 {% comment %}The bar along the bottom of the screen, main's last child, so it

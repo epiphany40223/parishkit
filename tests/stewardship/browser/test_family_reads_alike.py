@@ -78,7 +78,17 @@ def joinless(make=ministry_form):
     return form
 
 
-def open_page(page, origin, form, key, *, submit=None, width=390, scheme="light"):
+def open_page(
+    page,
+    origin,
+    form,
+    key,
+    *,
+    submit=None,
+    width=390,
+    scheme="light",
+    presence=None,
+):
     """Open ``form`` on page ``key``, its cards unanswered.
 
     Returns what is submitted and the script errors, both live.
@@ -92,7 +102,7 @@ def open_page(page, origin, form, key, *, submit=None, width=390, scheme="light"
 
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 844 if width < 1000 else 900})
-    prepare(page, origin, form=form, submit=submit or accept)
+    prepare(page, origin, form=form, submit=submit or accept, presence=presence)
     expect(page.locator("[data-step-link]").first).to_be_attached()
     while current_page(page) != key:
         advance(page)

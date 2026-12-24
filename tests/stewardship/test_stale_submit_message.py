@@ -283,7 +283,8 @@ def test_the_stale_message_is_shown_in_place_and_takes_focus():
     start = script.index('result.error === "reload_required")')
     branch = script[start : script.index('result.error === "validation"', start)]
     assert re.search(
-        r'accept\(fresh\);\s*say\(result\.error === "review_required" \? '
+        r"accept\(fresh\);\s*refusedSubmit = true;\s*"
+        r'say\(result\.error === "review_required" \? '
         r'CHANGED : RELOADED, "warning"\);\s*showMessage\(\);',
         branch,
     )

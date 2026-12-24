@@ -801,8 +801,13 @@ registry (`runtime_background.py`), `jobs/queue_wait.py`, the task labels in
   `stewardship_family_session_purge_v1`, which also cancels each one's open
   forms, releases those forms' source pins and deletes its Django session;
   a Testing session that a sealed go-live cleanup inventory owns is left to
-  that cleanup. A session that simply lapsed is deleted without a
-  `family_session_ended` audit event, which would be dated at cleanup
+  that cleanup. A session that ended less than 15 minutes ago in a closed
+  campaign is left to the next run, so that a form still open at the close
+  [can learn why](../parishioner-portal/spec.md#form-state-and-navigation) it
+  was refused
+  ([#3732](https://github.com/epiphany40223/parishkit/issues/3732)); it is
+  revoked, so it admits nothing. A session that simply lapsed is deleted
+  without a `family_session_ended` audit event, which would be dated at cleanup
   rather than when it ended. The second deletes expired Django sessions
   that no Admin or Family session names (an unfinished Google sign-in, a
   visit that never signed in, an automation session's lapsed

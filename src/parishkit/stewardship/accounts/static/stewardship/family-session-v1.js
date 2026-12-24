@@ -5,7 +5,8 @@
  *
  * Loaded with defer before family-v1.js, it talks to that script only by
  * document events: "stewardship:family-finished" (from it: submitted),
- * "stewardship:family-refused" (from it: a form load or Submit got a 403)
+ * "stewardship:family-refused" (from it: a form load or Submit got a 403;
+ * its detail is the server's answer, or null)
  * and "stewardship:family-expired" (to it: the session ended; it empties
  * the form and shows the ended screen).
  *
@@ -37,6 +38,9 @@
   const stayWorking = warning.querySelector("[data-session-stay-working]");
   const stayError = warning.querySelector("[data-session-stay-error]");
   const announce = document.querySelector("[data-session-announce]");
+  // The notice of the campaign's end, and its words (#3732).
+  const closing = document.querySelector("[data-campaign-closing]");
+  const closingWords = closing.querySelector("p");
   const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]');
   const offset = Date.parse(session.dataset.serverNow) - Date.now();
   const absolute = Date.parse(session.dataset.absoluteDeadline);
@@ -110,6 +114,7 @@
   document.addEventListener("stewardship:family-finished", () => {
     if (!session.hasAttribute("data-family-session")) return;
     familyFinished = true;
+    showClosing(null);
     showWarning(false);
     expired.hidden = true;
   });
@@ -123,12 +128,53 @@
     return count === 1 ? "1 minute" : `${count} minutes`;
   }
 
-  function ended(cause) {
-    // Show ``cause``'s reason (idle, limit or other) on the ended screen,
-    // then tell family-v1.js once.
+  function showClosing(at) {
+    // Mark the closing notice as shown with the campaign's end, ``at``, in
+    // this browser's zone and the parish's clock style (date-format-v1.js), or
+    // as cleared without one (#3732). The server alone decides, by sending the
+    // end or not. Clearing keeps the words, unseen, for their room;
+    // family-v1.js takes the room away, or shows a notice this page did not
+    // have, when it draws the next page (focusTop). An ended form has none,
+    // whatever a late answer says.
+    const over = familyFinished || expired.hasAttribute("data-expired");
+    const end = new Date(over || !at ? NaN : at);
+    const known = Number.isFinite(end.getTime()) && Boolean(window.ParishDates);
+    if (known) {
+      // The end is midnight at the parish, which "12:00 AM" says less
+      // plainly. It is at most five hours away, so midnight here is tonight's.
+      const midnight = end.getHours() + end.getMinutes() === 0;
+      closingWords.textContent = closing.dataset.text.replace("{time}",
+        midnight ? closing.dataset.midnightText : window.ParishDates.time(end));
+    }
+    closing.toggleAttribute("data-closing", known);
+    if (over) closing.hidden = true;
+  }
+  // The page's own notice, in this browser's zone, before the form is drawn.
+  if (closing.dataset.closesAt) showClosing(closing.dataset.closesAt);
+
+  function campaignClosed(content) {
+    // Word the ended screen for a closed campaign (#3732): its own lines, no
+    // way to sign in again, and the parish's after-close text in its place.
+    expired.dataset.closed = "";
+    expired.querySelectorAll("[data-closed-text]").forEach((line) => { line.textContent = line.dataset.closedText; });
+    expired.querySelectorAll("[data-session-again]").forEach((line) => { line.hidden = true; });
+    const words = expired.querySelector("[data-closed-content]");
+    // The server's own rendered page content, as family-v1.js's block(). It
+    // is a content block only from here on, so any other page has just its own.
+    words.className = "content-block";
+    words.innerHTML = typeof content === "string" ? content : "";
+    words.hidden = !words.innerHTML;
+    expired.querySelector("[data-closed-contact]").hidden = !words.hidden;
+  }
+
+  function ended(cause, content = "") {
+    // Show ``cause``'s reason (idle, limit, closed or other) on the ended
+    // screen, then tell family-v1.js once.
     if (familyFinished) return;
     if (!expired.hasAttribute("data-expired")) {
       expired.dataset.expired = "";
+      if (cause === "closed") campaignClosed(content);
+      showClosing(null);
       for (const reason of expired.querySelectorAll("[data-session-ended]")) {
         reason.hidden = reason.dataset.sessionEnded !== cause;
       }
@@ -147,16 +193,23 @@
   // now. Presence keeps beating after any end: a refused load or Submit
   // records nothing, a refused beat does (reports spec, "Open form").
   // Registered before the deadlines are checked, so unreadable ones still
-  // give a reason: the server's.
-  function refused() {
+  // give a reason: the server's. ``reply`` is its answer, which says when the
+  // campaign has closed (#3732): that is the reason whatever the timers say.
+  function refused(reply) {
     if (familyFinished || expired.hasAttribute("data-expired")) {
       ended(null);
+      return;
+    }
+    if (reply?.error === "campaign_closed") {
+      ended("closed", reply.content);
       return;
     }
     const left = valid ? deadline - now() : Infinity;
     ended(left > GRACE_MS ? "other" : limited() ? "limit" : "idle");
   }
-  document.addEventListener("stewardship:family-refused", refused);
+  // A refusal's answer, or null for one that is not the form's own JSON.
+  const answerOf = (response) => response.json().catch(() => null);
+  document.addEventListener("stewardship:family-refused", (event) => refused(event.detail));
   if (!valid) return;
 
   let familyPresencePending = false;
@@ -170,7 +223,11 @@
         headers: {"X-CSRFToken": csrf.value, "Content-Type": "application/x-www-form-urlencoded"},
         body: new URLSearchParams({section: session.dataset.presenceSection || "welcome"})
       });
-      if (response.status === 403) refused();
+      if (response.status === 403) refused(await answerOf(response));
+      else if (response.ok && !familyFinished && !expired.hasAttribute("data-expired")) {
+        const reply = await answerOf(response);
+        if (reply) showClosing(reply.closes_at);
+      }
     } catch {
       // Presence failure neither renews the session nor replays any form values.
     } finally { familyPresencePending = false; }
@@ -198,7 +255,7 @@
         return true;
       }
       if (response.status === 403) {
-        refused();
+        refused(await answerOf(response));
         return false;
       }
     } catch {

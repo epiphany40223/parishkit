@@ -14,6 +14,7 @@ from .test_family_remaining_pages import at_end
 from .test_family_response import (
     answer,
     expect,
+    form_payload,
     prepare,
     review,
     show,
@@ -151,7 +152,9 @@ def test_cancel_with_changes_asks_in_a_dialog(page, component_origin):
         "button", name="Cancel and sign out"
     )
     cancel.click()
-    dialog = page.get_by_role("dialog", name="Discard your unsubmitted changes")
+    dialog = page.get_by_role(
+        "dialog", name="Discard your unsubmitted answers and sign out?", exact=True
+    )
     expect(dialog).to_be_visible()
     expect(dialog.get_by_role("button", name="Keep working")).to_be_focused()
     page.keyboard.press("Escape")
@@ -209,8 +212,11 @@ def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin)
     """The pressed button is busy, and a second press does nothing (UI-R-023).
 
     Both presses are held while the session check (#3207) is out; the first
-    then signs out as the form's own submission, once."""
-    prepare(page, component_origin)
+    then signs out as the form's own submission, once. The cards start
+    answered, so nothing is unsubmitted and no question comes first (#3733)."""
+    form = form_payload()
+    form["card_answers"].update(members={"3": "ok"}, household="ok")
+    prepare(page, component_origin, form=form)
     review(page)
     sign_outs = []
 
@@ -239,7 +245,7 @@ def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin)
     )
     assert seen == {
         "prevented": [True, True],
-        "busy": ["true", "true", True, "Working…"],
+        "busy": ["true", "true", True, "Signing out…"],
     }
     expect(page.locator("body")).to_have_text("Signed out")
     assert len(sign_outs) == 1

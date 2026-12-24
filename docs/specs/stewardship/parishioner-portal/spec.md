@@ -117,8 +117,16 @@ at the right of the row
 is Review's one emphasized action. On a phone the
 row shows a [short form](../ui-conventions/spec.md#stepper-button-row) of
 each label. When the form
-has unsaved answers it first asks the Family, in a dialog, to confirm
-discarding them ("Keep working" is the safe answer); it then clears client
+has [unsubmitted answers](#form-state-and-navigation) it first asks the
+Family, in a dialog, to confirm discarding them: "Discard your unsubmitted
+answers and sign out?", "Nothing is saved until you submit. If you leave now,
+the parish receives none of these answers." ("Keep working" is the safe
+answer). After a Submit whose answer was lost, the parish may have them, so the
+question is "Sign out before your response is confirmed?", "We could not confirm
+that your response was submitted. If you leave now, the parish may not have your
+answers.", also when the Family changed nothing. While a Submit is
+[on its way](#form-state-and-navigation) the action is unavailable, and while a
+sign-out is, Submit is. It then clears client
 state, revokes the server session, and returns to `/`. In a session
 [Open form](../reports/spec.md#open-form) started it returns instead to the
 Admin portal's [Campaign Family directory](../reports/spec.md#campaign-family-directory),
@@ -190,7 +198,8 @@ the only way past the close: it is bound to the Admin's hand-off and the
 Family session it creates, never to the Family's own code, link or session,
 which keep getting the after-close page above, and no emailed code or link
 is invalidated or changed. A Family's own session that was open at the end
-still ends at its next request, as before; the close revokes it. A session
+still ends at its next request, as before; the close revokes it. Its tab
+[says that the campaign has closed](#form-state-and-navigation). A session
 Open form started stays live through the close, so Staff entering a response
 at that moment keep their unsaved work.
 
@@ -226,6 +235,18 @@ Once the form is dirty, in-application navigation and supported browser
 page-unload hooks warn that unsaved answers will be lost. This warning does not
 create a server or browser draft: preserving the requirement that nothing is
 saved before final Submit is an explicit privacy trade-off.
+
+A card the Family answered in this visit, All correct or Change details,
+makes the form dirty too, until Submit succeeds
+([#3733](https://github.com/epiphany40223/parishkit/issues/3733)): a Family
+that finds everything correct changes nothing else, and could believe that it
+has finished. An answer the page itself gives does not: an
+[earlier visit's](#answering-each-card), or Change details where a field needs
+the Family. Nor does a card put back as the form opened it. A form shown again
+because its Submit [was refused](#review-and-submission) is dirty at once, since
+nothing was saved. So a Family that
+only looks around, that has submitted, or that comes back to a form whose cards
+start answered leaves without a question.
 
 Parish content may link to [hosted files](../hosted-files/spec.md). A hosted
 document is served as a download (`Content-Disposition: attachment`), so
@@ -280,6 +301,28 @@ minutes:
   answers aren't sent until you submit." There is no Stay signed in button,
   since nothing can extend that limit. Only this warning mentions it.
 
+On a form that can live into the campaign's close, a warning notice above the
+form says until when it can be submitted: "You can submit until midnight
+tonight. Nothing is saved until you submit."
+([#3732](https://github.com/epiphany40223/parishkit/issues/3732)). Such a form's
+session has its four-hour limit in the campaign's last hour or later, so it was
+opened within about five hours of the end. The time is the campaign's end in the
+browser's own zone and the parish's clock style ("until 9:00 PM"), or "midnight
+tonight", which it is wherever the browser shares the parish's zone. The server
+alone decides, by sending the end with the page and with each presence beat's
+answer (`closes_at`).
+
+- **Nothing moves** ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  The notice is in the page from the start. When the end is moved away, the next
+  beat clears it, within about 30 seconds, and its room goes with the next page
+  the Family opens. When the end is moved near while another form is open, the
+  notice shows from the next page too.
+- **Heard once,** with the first heading, as the
+  [standing notices](#testing-mode) are.
+- It is not shown where the end does not close the form: in a Production
+  session Open form started. It goes with the form, on the thank-you page and
+  the ended screen.
+
 When the session ends, the form is emptied and the screen says so: its one
 first-level heading is "Your session has ended", which takes keyboard focus;
 in Testing it sits below the Testing banner, which is always the top-most
@@ -296,14 +339,49 @@ bar. A single error notice gives the reason, as far as the tab knows it:
   one browser share one sign-in, so an accepted Submit in another tab ends
   this one's too, as the [data spec](../data/spec.md#last-submit-wins) says.
   Signing in again, even for another household, takes the place of the
-  session open in that browser, so the tab's own sign-out ends nothing.)
+  session open in that browser, so the tab's own sign-out ends nothing.);
+- the campaign has closed: "The campaign has closed, so this form can no
+  longer be submitted.", as below.
 
-The notice then says "Your answers on this page were not saved.", or, after
-an uncertain submission, "If you just submitted, sign in again to check your
-last submission time." A line says how ("To continue, use the personal link in
-your invitation email, or your Family code.") above a full-width
+The notice then says "Answers you had not submitted were not saved.", which is
+also true for a Family whose form shows the answers of an earlier response, or,
+after an uncertain submission, "If you just submitted, sign in again to check
+your last submission time." A line says how ("To continue, use the personal
+link in your invitation email, or your Family code.") above a full-width
 **Sign in again** button to the sign-in page, the Family code page
 ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
+
+**The campaign closes during the form.** A refused presence beat, keepalive
+(Cancel and sign out's included), form load or Submit answers 403 with the
+reason `campaign_closed`, instead of its general answer, once the
+[after-close page](#after-the-campaign-ends) is what `/` shows, so an end moved
+earlier reads the same
+([#3732](https://github.com/epiphany40223/parishkit/issues/3732)). When a
+session is refused does not change, but a Submit admitted just before the end
+and stored just after it is refused this way too, not as an internal error. Only
+a browser holding a session of the current campaign, live or ended, gets the
+reason: without one, with one the end does not close (Open form's in
+Production), or with a stale token, the answer is the general one. So it is once
+the [hourly cleanup](../admin-automation/spec.md#maintenance-task) has deleted
+the session, which for one that the close ended is no sooner than 15 minutes
+later; the way back then leads to the after-close page. The reason carries the after-close
+page's own content and nothing about the Family. While the portal is
+[closed for maintenance](../admin-portal/spec.md#family-portal-maintenance),
+only the keepalive gives it, and during a restore review none does: the others
+answer 503, as for any Family.
+
+The ended screen then has the after-close page's heading, "Sorry, the campaign
+is over", and the reason above, even within a minute of the tab's own deadline.
+A tab that slept past its own deadline as well gives that deadline's reason, as
+its timer needs no answer from the server; **Sign in again** then leads to the
+after-close page. The next line is the same as above, or, after an uncertain
+submission, "If you just submitted, your response may have been received. The
+parish office can check." The parish's "After the campaign"
+content, which holds its contact details, stands in place of how to sign in
+again, which could not work. Without that content the screen says "If you have
+questions, call the parish office at +1 (202) 555-0100.", with the parish's own
+number, or "contact the parish office." without one. A page whose Submit was
+accepted keeps its thank-you page.
 
 In a session [Open form](../reports/spec.md#open-form) started, the reader is
 Staff, whose way back is the Admin portal, not a Family code
@@ -350,11 +428,33 @@ and start, which on a slow phone can be many seconds. A page whose deadlines
 cannot be read gives the server's reason. A question the form was asking
 closes unanswered and changes nothing.
 
+From the press until the answer comes, the page shows that it is working
+([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
+[#3736](https://github.com/epiphany40223/parishkit/issues/3736)). Submit
+itself shows the working spinner and "Submitting…" in place of its label, since
+the button row is always on the screen; it is `aria-busy`, keeps its name and
+the focus, and takes no second press. The button has room for both from the
+start. Back and Review's edit buttons are disabled.
+A polite status, "Submitting your response…", stands under Cancel and sign out,
+which is unavailable with that as its reason
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)): its question
+would say that the parish receives none of the answers, which may be untrue.
+Submit is unavailable in the same way from a sign-out's confirmation on
+("Signing out…"), since leaving would drop the request and its answer.
+Leaving the page while a Submit is on its way or in doubt always brings the
+browser's own warning. Nothing moves (UI-R-011). A Submit without a whole
+answer after 60 seconds is abandoned and is uncertain, as one whose answer was lost: the message below
+says so, the controls work again, and an answer that comes later changes
+nothing on the page. The page never tries again by itself, so that the Family
+sees that the first try is in doubt; trying again cannot save twice.
+
 While the session lasts, a Submit that gets no answer leaves the form open
 with a message: "We could not confirm submission. Keep this tab open and try
 again, or sign in again to check the last submission time." In a session Open
 form started it says "or choose Open form again" instead of "or sign in
 again", since signing in again would lead Staff to the Family code page.
+It stays the message when a later try is refused, because the first may have
+been accepted.
 That message, and the one for a Submit the server definitely refused ("The
 response could not be submitted. Your edits remain in this tab; please try
 again."), ends with whom to tell when trying again does not help: "If it
@@ -1550,19 +1650,20 @@ Opening the form again with the link or code in the same browser is no such
 refusal: it signs the tab out, and the ended screen
 ([above](#form-state-and-navigation)) says why.
 A definite refusal, such as a temporary server outage, says the answers were
-not submitted and remain in the tab; only a lost reply is reported as
-uncertain.
+not submitted and remain in the tab; only a lost reply, or none in
+[60 seconds](#form-state-and-navigation), is reported as uncertain, and stays so when
+a later try is refused. Only a refusal that brings the current form settles it:
+the server then still holds the session, which an accepted Submit would have
+ended.
 If eligibility/campaign closes before submit, no answers save and an
-appropriate status page appears. Today that page is the ended screen with its
-"the server ended it first" reason ([above](#form-state-and-navigation)), at
-the page's next request (a Submit, or the presence check about every 30 seconds
-while it is shown). It does not say why. After a close, its **Sign in again**
-leads to the page that says that the campaign has ended. A Family that is no
-longer eligible finds the ordinary sign-in page there, and its code and link
-are refused without a reason. The form gives no warning beforehand that the
-campaign is about to close
-([#3732](https://github.com/epiphany40223/parishkit/issues/3732)). A Production
-campaign's close does not end a session that Open form started
+appropriate status page appears: the ended screen
+([above](#form-state-and-navigation)), at the page's next request (a Submit, or
+the presence check about every 30 seconds while it is shown). After a close it
+says that the campaign has closed, and a form that can live into the close says
+beforehand until when it can be submitted. A Family that is no longer eligible
+gets the "the server ended it first" reason, which does not say why; its
+**Sign in again** leads to the ordinary sign-in page, and its code and link
+are refused without a reason. A Production campaign's close does not end a session that Open form started
 ([Open form after the campaign closes](../reports/spec.md#open-form-after-the-campaign-closes)).
 
 On success, the response says "Your response was submitted. You are now

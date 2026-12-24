@@ -110,7 +110,7 @@ def test_the_testing_banner_and_session_notices_are_family_notices():
         '    <div class="notice notice-danger" role="alert">',
     ):
         assert notice in html, notice
-    assert html.count('<svg class="icon icon-lg" aria-hidden="true">') == 5
+    assert html.count('<svg class="icon icon-lg" aria-hidden="true">') == 6
 
 
 def test_the_status_screens_words_and_actions():
@@ -123,7 +123,7 @@ def test_the_status_screens_words_and_actions():
         "Your session reached its four-hour limit, so you were signed out.",
         "A response may have been submitted, or you may have signed out or signed in "
         "again, in another tab or window.",
-        "Your answers on this page were not saved.",
+        "Answers you had not submitted were not saved.",
         "check your last submission time",
         "use the personal link in your invitation email, or your Family code.",
         "unless you keep working. Your answers aren't sent until you submit.",
@@ -165,6 +165,48 @@ def test_the_status_screens_words_and_actions():
     )
     assert re.search(r'id="family-start">Try again', html)
     assert 'class="btn btn-primary fam-block" id="family-start"' in html
+
+
+CLOSING_WORDS = "You can submit until {time}. Nothing is saved until you submit."
+
+
+@pytest.mark.parametrize("closes_at", [NOW + timedelta(hours=3), None])
+def test_the_closing_notice_is_in_a_page_that_can_live_into_the_close(closes_at):
+    """#3732, UI-R-011: shown, with its words, from the server's own page on;
+    any other page has it hidden and empty."""
+    html = page(closes_at=closes_at)
+    slot = re.search(r"<div class=\"family-closing\"[^>]*>", html)[0]
+    assert f'data-text="{CLOSING_WORDS}" data-midnight-text="midnight tonight"' in slot
+    marks = ' data-closing data-closes-at="2026-01-01T03:00:00+00:00">'
+    assert slot.endswith(marks if closes_at else ' tonight" hidden>')
+    # The page's words are what the script's template says of midnight.
+    words = CLOSING_WORDS.format(time="midnight tonight") if closes_at else ""
+    assert f'<p id="family-closing-text">{words}</p>' in html
+    # Above the screen's title and the form.
+    assert html.index(slot) < html.index('id="family-title"')
+
+
+@pytest.mark.parametrize("assisted", [False, True])
+@pytest.mark.parametrize("phone", ["+12025550100", ""])
+def test_the_ended_screens_words_when_the_campaign_has_closed(phone, assisted):
+    """#3732: the heading, the reason, what became of the answers, how to
+    reach the parish without after-close content, and what goes away."""
+    html = page(parish_phone=phone, assisted=assisted)
+    contact = "call the parish office at " if phone else "contact the parish office."
+    for words in (
+        'data-closed-text="Sorry, the campaign is over"',
+        '<p data-session-ended="closed" hidden>The campaign has closed, so this '
+        "form can no longer be submitted.</p>",
+        "<p data-session-unsent>Answers you had not submitted were not saved.</p>",
+        'data-closed-text="If you just submitted, your response may have been '
+        'received. The parish office can check."',
+        "<div data-closed-content hidden></div>",
+        "<p data-closed-contact hidden>If you have questions, " + contact,
+    ):
+        assert html.count(words) == 1, words
+    # How to sign in again goes; Staff's way back to the Admin portal stays.
+    assert html.count("<p data-session-again>") == (1 if assisted else 2)
+    assert html.count("<p data-assisted-return>") == int(assisted)
 
 
 # An Open form session's words (#3096), and the Family's they stand in for.
@@ -217,7 +259,7 @@ def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
     assert 'href="/"' not in html
     # Unchanged: the reasons the tab's own timer finds, and the unsent line.
     assert "You were signed out after an hour without activity." in html
-    assert "Your answers on this page were not saved." in html
+    assert "Answers you had not submitted were not saved." in html
     # Below the Testing banner, which is always the top-most bar.
     both = page(assisted=True, testing=True)
     assert both.index("family-testing") < both.index("data-assisted")
@@ -238,7 +280,7 @@ def test_the_standing_notices_share_one_labelled_region():
         html = page(testing=testing, assisted=assisted)
         assert html.count(REGION) == 1
         end = html.index("</section>", html.index(REGION))
-        words = re.findall(r'<p id="(family-[a-z]+-text)">', html)
+        words = re.findall(r'<p id="(family-[a-z]+-text)">', html[:end])
         assert (
             words
             == ["family-testing-text"] * testing + ["family-assisted-text"] * assisted

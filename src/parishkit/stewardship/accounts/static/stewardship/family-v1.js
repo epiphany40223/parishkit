@@ -36,6 +36,17 @@
         `call the parish office at ${parishPhone}.` : "contact the parish office.")), "warning");
     showMessage();
   }
+  function submitUnconfirmed() {
+    // No answer came: the parish may have the response, or not.
+    submitFailed("We could not confirm submission. Keep this tab open and try again, or " +
+      `${assisted ? "choose Open form" : "sign in"} again to check the last submission time.`);
+  }
+  function submitRefused() {
+    // The server refused this Submit. One before it may still have been
+    // accepted, if its answer was lost, so that stays the message (#3736).
+    if (uncertainSubmission) submitUnconfirmed();
+    else submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
+  }
   function showMessage() {
     // The message is at the top of the page and Submit at its foot, so it
     // takes focus, as a validation refusal's does (fieldErrors), and is
@@ -53,8 +64,12 @@
   // form's, #3115): the paragraphs family.html names in its "About this
   // form" region, which it draws only when one shows. The first heading
   // focusTop focuses is described by them (hearNotices); heardBy is that
-  // heading until focus leaves it.
-  const notices = [...document.querySelectorAll("#family-notices p[id]")].map((words) => words.id);
+  // heading until focus leaves it. So is the closing notice (#3732), which
+  // may also join later (focusTop).
+  const closing = document.querySelector("[data-campaign-closing]");
+  const CLOSING_WORDS = "family-closing-text";
+  let notices = [...document.querySelectorAll("#family-notices p[id]")].map((words) => words.id);
+  if (closing.hasAttribute("data-closing")) notices.push(CLOSING_WORDS);
   let noticesHeard = !notices.length, heardBy = null;
   function showTitle(shown, kind = null) {
     // Show or hide the screen's h1; shown, it has ``kind``'s words (ended,
@@ -69,6 +84,13 @@
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
+  // Whether a Submit is on its way (#3736), and how long it may take: a
+  // connection that hangs must not leave the page waiting for ever.
+  let submitting = false;
+  const SUBMIT_MS = 60000;
+  // Whether the page shows the current form after a Submit that saved
+  // nothing (#3371): the parish still has no response from it (#3733).
+  let refusedSubmit = false;
   // Per address: the country shown and both region controls' values, kept
   // outside the answer so a rebuilt form (Review, then Edit) shows the same
   // choice for a blank address and restores the hidden region (#1777).
@@ -87,6 +109,10 @@
   const cardChoices = new Map(), moreOpen = new Map();
   // The cards whose answer is an earlier visit's, until they are drawn.
   const earlierChoices = new Set();
+  // What each card the Family answered here held before, "" for none (#3733).
+  // An answer the page gives (an earlier visit's, or Change details where a
+  // field needs the Family) is not the Family's work, so it is not here.
+  const cardStarts = new Map();
   // Per existing Member (#3051): a household answer chosen but not yet
   // confirmed, kept so a rebuilt form draws it the same, and the date of
   // death of an undone "Has passed away", kept so confirming it again
@@ -393,8 +419,13 @@
       (address) => address.trim()).filter(Boolean).sort().join(",") : result;
   }
   function dirty() {
+    // Whether leaving now would lose something of the Family's: an answer
+    // that differs from the form's, or a card it answered (#3733). A Family
+    // that finds everything correct changes nothing else, yet has not
+    // submitted. Nor has one whose Submit was refused for a newer form.
     if (!answers || !initial) return false;
-    return canonical(answers.family, "family") !== canonical(initial.family, "family") ||
+    return refusedSubmit || [...cardStarts].some(([key, start]) => cardChoices.get(key) !== start) ||
+      canonical(answers.family, "family") !== canonical(initial.family, "family") ||
       canonical(answers.additional_information, "additional") !==
       canonical(initial.additional_information, "additional") ||
       canonical(requests, "requests") !== canonical(initialRequests, "requests") ||
@@ -413,9 +444,11 @@
     // asking code stops at its guard, since the form is gone.
     if (dialog?.open) dialog.close();
     form = answers = initial = null;
+    refusedSubmit = false;
     addressDrafts = {};
     requests = initialRequests = {};
     cardChoices.clear();
+    cardStarts.clear();
     earlierChoices.clear();
     moreOpen.clear();
     householdPending.clear();
@@ -445,28 +478,37 @@
     screen.dataset.expired = "";
     screen.hidden = false;
     document.getElementById("session-warning").hidden = true;
-    showTitle(true, "ended");
+    // A closed campaign (#3732) has its own title, and the parish's text.
+    demoteHeadings(screen.querySelector("[data-closed-content]"));
+    showTitle(true, "closed" in screen.dataset ? "closed" : "ended");
   }
-  function refusedByServer() {
+  // A refusal's answer, or null for one that is not the form's own JSON.
+  const answerOf = (response) => response.json().catch(() => null);
+  function refusedByServer(reply) {
     // The server refused one of this tab's requests (403): the session has
     // ended, or another sign-in in this browser has taken its place (#3207).
+    // ``reply`` is its answer, which says when the campaign has closed (#3732).
     // family-session-v1.js marks why and announces the end (calling
-    // expired() once); expired() then words the screen for this request.
-    submissionAttempted = uncertainSubmission;
-    document.dispatchEvent(new Event("stewardship:family-refused"));
+    // expired() once); expired() then words the screen. Only a refused form
+    // load or Submit settles a Submit (send()): one still on its way when a
+    // sign-out's check is refused may have been accepted.
+    document.dispatchEvent(new CustomEvent("stewardship:family-refused", {detail: reply}));
     expired();
   }
   // Set when the server says an Administrator closed the portal for maintenance.
   let closedForMaintenance = false;
-  async function send(path, body) {
+  async function send(path, body, signal = null) {
+    // ``signal`` may abandon the request: it then throws, as a lost answer does.
     closedForMaintenance = false;
     const response = await fetch(path, {
-      method: "POST", credentials: "same-origin", cache: "no-store",
+      method: "POST", credentials: "same-origin", cache: "no-store", signal,
       headers: {"Content-Type": "application/json", "X-CSRFToken": csrf,
         "Accept": "application/json"}, body: JSON.stringify(body)
     });
     if (response.status === 403) {
-      refusedByServer();
+      const reply = await answerOf(response);
+      submissionAttempted = uncertainSubmission;
+      refusedByServer(reply);
       return null;
     }
     if (response.status === 503 && response.headers.get("Content-Type")?.includes("application/json")) {
@@ -547,7 +589,7 @@
     // (#3319; the server leaves out an All correct whose facts changed
     // since) and More name fields at its default.
     cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
-    earlierChoices.clear();
+    earlierChoices.clear(); cardStarts.clear();
     [["members", ""], ["ministries", "-ministry"]].forEach(([group, suffix]) => {
       Object.entries(next.card_answers?.[group] || {}).forEach(([id, choice]) => {
         cardChoices.set(id + suffix, choice);
@@ -561,6 +603,16 @@
     edit();
   }
   function focusTop(element) {
+    // The closing notice comes and goes here, where the page is drawn anew and
+    // nothing of it is under the pointer yet (#3732). One that comes is heard
+    // with this heading.
+    const shown = closing.hasAttribute("data-closing");
+    if (shown && closing.hidden) {
+      forgetNotices();
+      notices = noticesHeard ? [CLOSING_WORDS] : [...notices, CLOSING_WORDS];
+      noticesHeard = false;
+    }
+    closing.hidden = !shown;
     // Show the whole page (the parish and campaign, the Family name and step,
     // the step bar) and still move keyboard/screen-reader focus to the new
     // heading: focusing alone would scroll the heading to the top and hide
@@ -581,8 +633,8 @@
     // The description goes when the next heading takes focus, so neither a
     // later page nor a return to this one repeats it; a window switch back
     // to the same heading still hears it, which helps. No live region is
-    // added: the notices never change while the page is open (each keeps
-    // its role="status", which says nothing on load), and a new one would
+    // added: the notices hardly change while the page is open (the standing
+    // ones keep role="status", which says nothing on load), and a new one would
     // be silent on load in some screen readers and repeated in others.
     forgetNotices();
     if (noticesHeard || !element) return;
@@ -1347,6 +1399,7 @@
       const closing = anchor && !details.hidden;
       if (closing) root.style.minHeight = root.offsetHeight + innerHeight + "px";
       try {
+        if (anchor && !cardStarts.has(key)) cardStarts.set(key, cardChoices.get(key) || "");
         cardChoices.set(key, value);
         chosen?.(value, Boolean(anchor));
         chooseAnswer(radios, value);
@@ -3420,18 +3473,33 @@
     // Submit is Review's one filled, primary button (#2648).
     const submit = navButton("Submit", submitRest, bar, {type: "submit", form: confirmation.id,
       class: "btn btn-primary", "data-nav-slot": "next"});
+    // What it shows while it works, unseen in the same space until then
+    // (#3736; stewardship-family-form.css), since the row is always on the
+    // screen and the status below may not be. Its name stays the label.
+    const sending = node("span", "Submitting…", submit, {class: "family-nav-working"});
+    const ring = busyMark();
+    if (ring) sending.prepend(ring);
+    // Review opened while a sign-out is already on its way.
+    if (signingOut) holdSubmit(submit);
     confirmation.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (busy || !confirmation.reportValidity()) return;
-      busy = true; submit.disabled = back.disabled = true; say("");
+      // Never beside a sign-out, which would drop the request and its answer.
+      if (busy || signingOut || !confirmation.reportValidity()) return;
+      busy = true; back.disabled = true; say("");
       const sectionEdits = [...root.querySelectorAll("[data-review-edit]")];
       sectionEdits.forEach((button) => { button.disabled = true; });
       submissionAttempted = true;
+      const done = submitBusy(submit);
+      // After SUBMIT_MS the Submit is abandoned: the catch below says that it
+      // is uncertain, and an answer that comes later reaches no one. A window
+      // timer, not AbortSignal.timeout, as for the sign-out's check.
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), SUBMIT_MS);
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
-          card_answers: cardAnswers(payload)});
+          card_answers: cardAnswers(payload)}, stop.signal);
         if (closedForMaintenance) showMessage();
         if (!result) return;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
@@ -3485,27 +3553,33 @@
           // changes are lost (Administrator, 2026-12-20, #3464). A failed
           // fetch is not an uncertain Submit, so it must not reach the catch
           // below.
-          const fresh = result.form || (await send("/family/form", {}).catch(() => null))?.form;
+          const fresh = result.form || (await send("/family/form", {}, stop.signal).catch(() => null))?.form;
           if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;
           if (!fresh) {
-            submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
+            submitRefused();
           } else {
+            // This answer settles an earlier try too: an accepted one would
+            // have ended the session, and the form it sent is out of date.
+            uncertainSubmission = submissionAttempted = false;
             accept(fresh);
+            refusedSubmit = true;
             say(result.error === "review_required" ? CHANGED : RELOADED, "warning");
             showMessage();
           }
         } else if (result.error === "validation") {
           fieldErrors(result.fields);
         } else {
-          submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
+          submitRefused();
         }
       } catch {
         uncertainSubmission = submissionAttempted = true;
         if (finished) expired();
-        else submitFailed(`We could not confirm submission. Keep this tab open and try again, or ${assisted ? "choose Open form" : "sign in"} again to check the last submission time.`);
+        else submitUnconfirmed();
       } finally {
-        busy = false; submit.disabled = back.disabled = false;
+        clearTimeout(timer);
+        done();
+        busy = false; back.disabled = false;
         sectionEdits.forEach((button) => { button.disabled = false; });
       }
     });
@@ -3551,17 +3625,54 @@
   }
   start.addEventListener("click", begin);
   begin();
-  // A status for the sign-out's "Working…", for screen readers (visually
-  // hidden, as ui-v1.js's shared one was).
-  const working = node("span", "", cancel, {class: "visually-hidden", role: "status"});
+  // A status for a sign-out's or a Submit's words. On Review they stand under
+  // Cancel and sign out, as the reason that the other one is unavailable
+  // (#3736); elsewhere only screen readers have them (visually hidden, as
+  // ui-v1.js's shared one was).
+  const working = node("span", "", cancel, {id: "family-cancel-status", class: "visually-hidden", role: "status"});
   let signingOut = false;
+  function busyMark() {
+    // The working mark (UI-R-023), a clone of the shared include that
+    // family.html keeps in a template, so this script writes none.
+    return document.querySelector("template[data-busy-mark]")?.content.cloneNode(true).firstElementChild;
+  }
+  function holdSubmit(submit) {
+    // Review's Submit is unavailable while a sign-out is on its way (#3736),
+    // still focusable and with that as its reason (UI-R-013). It never comes
+    // back: every sign-out leaves the page or ends on the ended screen.
+    submit.setAttribute("aria-disabled", "true");
+    submit.setAttribute("aria-describedby", working.id);
+  }
+  function submitBusy(submit) {
+    // A Submit is on its way (#3736): its button is busy, keeping focus and
+    // showing its working words, and the status says so. Cancel and sign out
+    // is unavailable meanwhile, with that as its reason (UI-R-013): its
+    // question would say that the parish receives nothing, and leaving would
+    // lose the answer. Nothing moves (UI-R-011;
+    // stewardship-family-form.css). Returns what ends it.
+    submitting = true;
+    submit.setAttribute("aria-busy", "true");
+    submit.setAttribute("aria-disabled", "true");
+    cancelButton.setAttribute("aria-disabled", "true");
+    cancelButton.setAttribute("aria-describedby", working.id);
+    working.className = "family-cancel-reason";
+    working.textContent = "Submitting your response…";
+    return () => {
+      submitting = false;
+      submit.removeAttribute("aria-busy");
+      submit.removeAttribute("aria-disabled");
+      cancelButton.removeAttribute("aria-disabled");
+      cancelButton.removeAttribute("aria-describedby");
+      working.textContent = "";
+      working.className = "visually-hidden";
+    };
+  }
   function signOutBusy(submitter) {
     // Cancel and sign out is under way (UI-R-023), as ui-v1.js's shared
     // submit handler showed it before the form left that script (#2648):
     // the form is busy, its buttons take no second press, the pressed one
-    // shows the spinner, and the status says "Working…". The page then
-    // leaves for sign-in. The spinner is a clone of the shared include
-    // that family.html keeps in a template, so this script writes none.
+    // shows the spinner, and the status says "Signing out…", which is also
+    // why Submit is unavailable (#3736). The page then leaves for sign-in.
     signingOut = true;
     cancel.setAttribute("aria-busy", "true");
     [...cancel.elements].forEach((control) => {
@@ -3569,15 +3680,20 @@
     });
     if (submitter?.isConnected) {
       submitter.setAttribute("aria-busy", "true");
-      const mark = document.querySelector("template[data-busy-mark]");
-      if (mark) submitter.append(mark.content.cloneNode(true));
+      submitter.setAttribute("aria-disabled", "true");
+      const mark = busyMark();
+      if (mark) submitter.append(mark);
     }
-    working.textContent = "Working…";
+    const submit = actions.querySelector('.family-nav-review [data-nav-slot="next"]');
+    if (submit) holdSubmit(submit);
+    if (!cancelButton.hidden) working.className = "family-cancel-reason";
+    working.textContent = "Signing out…";
   }
   const CHECK_MS = 10000;
-  async function stillThisTabsSession() {
+  async function sessionRefusal() {
     // Whether the browser's Family session is still the one this page was
-    // drawn for (#3207), asked with the answer-free keepalive and this
+    // drawn for (#3207): null when it is, else {reply} with the refusal's
+    // answer (answerOf). Asked with the answer-free keepalive and this
     // page's CSRF token. Every Family sign-in replaces that token, so a tab
     // that a later sign-in has replaced (another Family's Open form,
     // another household's link) gets a 403, as does a session the server
@@ -3594,44 +3710,51 @@
         headers: {"X-CSRFToken": csrf, "Accept": "application/json"},
         signal: stop.signal
       });
-      return response.status !== 403;
+      return response.status === 403 ? {reply: await answerOf(response)} : null;
     } catch {
-      return true;
+      return null;
     } finally {
       clearTimeout(timer);
     }
   }
   cancel.addEventListener("submit", async (event) => {
-    // With unsubmitted changes, ask first (#2648). Then check that the
-    // session is still this tab's (#3207): a stale tab shows the ended
-    // screen and sends no sign-out, which the server would refuse anyway,
+    // With unsubmitted answers, ask first (#2648); after a Submit whose
+    // answer was lost, the parish may have them, so the question says no
+    // more than that (#3733), also to a Family that changed nothing. Then
+    // check that the session is still this tab's (#3207): a stale tab shows
+    // the ended screen and sends no sign-out, which the server would refuse anyway,
     // so the newer session keeps working. Otherwise the sign-out goes on as
     // the same form's submission, which fires no second submit event. A
-    // second press while it goes on does nothing.
+    // second press while it goes on does nothing, nor does any press while
+    // a Submit is on its way (submitBusy).
     event.preventDefault();
-    if (signingOut) return;
-    if (dirty()) {
-      const leave = await ask({title: "Discard your unsubmitted changes and sign out?",
-        body: "Nothing is saved until you submit. If you leave now, the parish receives none of these changes.",
-        yes: "Discard and sign out", no: "Keep working", danger: true,
-        from: event.submitter});
+    if (signingOut || submitting) return;
+    if (uncertainSubmission || dirty()) {
+      const question = uncertainSubmission ? {title: "Sign out before your response is confirmed?",
+        body: "We could not confirm that your response was submitted. If you leave now, the parish may not have your answers.",
+        yes: "Sign out"} : {title: "Discard your unsubmitted answers and sign out?",
+        body: "Nothing is saved until you submit. If you leave now, the parish receives none of these answers.",
+        yes: "Discard and sign out"};
+      const leave = await ask({...question, no: "Keep working", danger: true, from: event.submitter});
       // The session may have ended while the question was open (clear()).
       if (finished || !form || !leave) return;
     }
     signOutBusy(event.submitter);
-    const current = await stillThisTabsSession();
+    const refusal = await sessionRefusal();
     // The session may have ended (its timer) while the check was out.
     if (finished) return;
-    if (!current) {
+    if (refusal) {
       working.textContent = "";
-      refusedByServer();
+      refusedByServer(refusal.reply);
       return;
     }
     finished = true; clear();
     cancel.submit();
   });
   window.addEventListener("beforeunload", (event) => {
-    if (!finished && dirty()) { event.preventDefault(); event.returnValue = ""; }
+    // Also while a Submit is on its way or in doubt (#3736), when leaving
+    // loses its answer, although a returning Family may have changed nothing.
+    if (!finished && (submitting || uncertainSubmission || dirty())) { event.preventDefault(); event.returnValue = ""; }
   });
   // Page changes scroll to the top themselves (focusTop); stop the browser
   // from restoring an older scroll position on back/forward.

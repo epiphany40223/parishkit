@@ -64,6 +64,10 @@ from .sessions import (
     revoke_family_sessions,
 )
 
+# A form whose session can last to within this long of the campaign's end says
+# when the campaign closes (``closing_at``, #3732).
+CLOSING_NOTICE = timedelta(hours=1)
+
 
 @dataclass(frozen=True)
 class FamilyRuntime:
@@ -211,6 +215,70 @@ def _ended_page(service):
     with suppress(ConfigError, DatabaseError, ValueError), transaction.atomic():
         page = unavailable_page(service)
     return page if page is not None and page.ended else None
+
+
+def _ends_with_campaign(row):
+    """Whether the campaign's end is this session's too (``_scope``).
+
+    Every session but one Open form started in Production, whose admission
+    outlasts the end (``staff_entry_admitted``, #2294).
+    """
+    return row.assisted_by_id is None or row.mode == "testing"
+
+
+def campaign_closed(request, service):
+    """What a refused request of the form answers once its campaign has closed.
+
+    ``{"error": "campaign_closed", "content": html}``, or None for every other
+    refusal, which keeps its general answer (#3732). It is asked only after a
+    refusal and never decides one. Only a browser that holds a session of the
+    current campaign gets it, live or already ended (the close itself ends
+    them), so nobody else learns that a session was one. ``content`` is the
+    after-close page's own campaign-wide text; nothing names the Family. Closed
+    is that page's rule, so an end date moved earlier reads the same. An
+    optional read that fails leaves the general answer.
+    """
+    with suppress(ConfigError, DatabaseError, ValueError), transaction.atomic():
+        row = FamilySession.objects.filter(
+            session_id=request.session.session_key
+        ).first()
+        if row is None or not _ends_with_campaign(row):
+            return None
+        campaign = coherent_configuration(service.store).current_campaign
+        if not FamilyCampaign.objects.filter(
+            pk=row.family_id, campaign=campaign
+        ).exists():
+            return None
+        page = _ended_page(service)
+        if page is not None:
+            return {"error": "campaign_closed", "content": page.content}
+    return None
+
+
+def session_refused(request, service):
+    """The 403 of the form's own checks (presence, keepalive), with its reason
+    when the campaign has closed."""
+    closed = campaign_closed(request, service)
+    if closed is None:
+        return denied()
+    response = JsonResponse(closed, status=403)
+    response.stewardship_safe_error = True
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def closing_at(request):
+    """The campaign's end if this session can last into its last hour, else None.
+
+    For a session ``authenticated_family`` has just admitted. The four-hour
+    limit decides, so the answer is the same from the page's own response to
+    the last beat, unless the end is moved: the form's notice (#3732) is there
+    from the start, on a form opened within about five hours of the end.
+    """
+    ends = request.family_ends_at
+    if ends is None or ends - CLOSING_NOTICE > request.family_session.expires_at:
+        return None
+    return ends
 
 
 def _rejected(request, service, kind):
@@ -603,6 +671,10 @@ def authenticated_family(
                     version=F("version") + 1,
                 )
         request.family_session = row
+        # When the campaign's end will refuse this session, for ``closing_at``.
+        request.family_ends_at = (
+            campaign.active_configuration.ends_at if _ends_with_campaign(row) else None
+        )
         request.principal = Principal(row.family_id, family_id=row.family_id)
         return request.principal
 
@@ -702,10 +774,13 @@ def portal(request):
         principal = authenticated_family(request, service=runtime(), activity=True)
         if principal is None:
             return HttpResponseRedirect("/")
+        expires = request.family_session.expires_at
         return render(
             request,
             "stewardship/family.html",
             {
+                # The form's closing notice, from the start (#3732).
+                "closes_at": closing_at(request),
                 "testing": request.family_session.mode == "testing",
                 # Display only (#3096): the form marks a session Open form
                 # started, from the opener only SQL records on it.
@@ -714,9 +789,9 @@ def portal(request):
                 # Whom to call when trying Submit again does not help (#3317).
                 "parish_phone": getattr(display_parish(request), "phone", ""),
                 "server_now": database_now(),
-                "absolute_deadline": request.family_session.expires_at,
+                "absolute_deadline": expires,
                 "deadline": min(
-                    request.family_session.expires_at,
+                    expires,
                     request.family_session.last_activity_at + FAMILY_IDLE,
                 ),
             },
@@ -737,9 +812,10 @@ def keepalive(request):
     if nonempty:
         return denied(status=400)
     try:
-        principal = authenticated_family(request, service=runtime(), keepalive=True)
+        service = runtime()
+        principal = authenticated_family(request, service=service, keepalive=True)
         if principal is None:
-            return denied()
+            return session_refused(request, service)
         row = request.family_session
         return JsonResponse(
             {
