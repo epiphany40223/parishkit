@@ -49,6 +49,8 @@ from parishkit.stewardship.web.filter_errors import (
 )
 from parishkit.stewardship.web.refusals import (
     annotate,
+    nothing_changed,
+    only_reads,
     refusal_text,
     refused_step,
     unexpected_fields,
@@ -427,6 +429,7 @@ def _with_timelines(rows):
     ]
 
 
+@only_reads("action")
 @require_http_methods(["GET", "HEAD", "POST"])
 @sensitive_post_parameters("note", "recipient")
 def delivery_list(request):
@@ -1162,7 +1165,10 @@ def resolution_command(request, message_id):
     except DatabaseError as error:
         return _database_error(error)
     except UNAVAILABLE:
-        return _error(ErrorCode.UNAVAILABLE, 503)
+        # Raised before or inside the command's one transaction (a key
+        # rotation refusing the sealing, say), which rolled back; the commit
+        # itself could only raise a DatabaseError, answered above.
+        return nothing_changed(_error(ErrorCode.UNAVAILABLE, 503))
     except ValueError as error:
         return _error(
             ErrorCode.INVALID,

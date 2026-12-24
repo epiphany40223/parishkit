@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import io
 import json
+from types import SimpleNamespace
 
 import pytest
 from django.http import HttpResponse, StreamingHttpResponse
@@ -613,6 +614,125 @@ def test_a_secret_that_is_not_utf8_is_invalid(monkeypatch):
     )
     assert code == 1 and lines(data)[0]["error"]["code"] == "invalid"
     assert len(dispatcher.calls) == 1
+
+
+@pytest.mark.parametrize("value", [b"", b"\n", b" \t\r\n" * 7])
+def test_an_empty_secret_is_refused_before_anything_is_sent(monkeypatch, value):
+    """An empty or blank file would read to the page as "keep the current
+    key" and so as success; it is a usage error (exit 2) that says neither
+    what the file held nor how long it was (#3754)."""
+    code, data, err, dispatcher = settings_post(
+        monkeypatch, ["--secret", "key=-"], stdin=frame("pk-fake-secret/1", value)
+    )
+    [document] = lines(data)
+    assert code == 2 and document["error"]["code"] == "usage"
+    # The page was read for its form; no POST followed.
+    assert [method for method, _, _ in dispatcher.calls] == ["get"]
+    detail = document["error"]["detail"]
+    assert detail == "The --secret value is empty; nothing was sent."
+    assert not any(character.isdigit() for character in detail + err)
+
+
+# ---------------------------------------------------- what an outage changed
+
+
+class Outage(Exception):
+    """A lost connection, which the fake product calls ``unavailable``."""
+
+
+class OutageAdapter(FakeAdapter):
+    """Names an outage, marks some 503s as changing nothing, maps a reason."""
+
+    def classify(self, error, *, sent):
+        """An ``Outage`` is temporary, as each product's outages are."""
+        if isinstance(error, Outage):
+            return "unavailable"
+        return super().classify(error, sent=sent)
+
+    def nothing_changed(self, answer):
+        """The fake product's own mark."""
+        return getattr(answer, "marked", False)
+
+
+def post_met(monkeypatch, answer, *, started, marked=False):
+    """Post Settings' form to a page that answers, or raises, ``answer``.
+
+    ``started`` says whether the POST reached the view; returns the exit and
+    the document.
+    """
+    posted = SimpleNamespace(
+        view_started=started, view_answer=SimpleNamespace(marked=marked)
+    )
+
+    class Meeting(FakeDispatcher):
+        """Keeps the POST's request as the real dispatcher does."""
+
+        def dispatch(self, method, name, **options):
+            """The page for the read, then ``answer`` for the POST."""
+            if method == "post":
+                self.posted = posted
+                if isinstance(answer, Exception):
+                    raise answer
+            return super().dispatch(method, name, **options)
+
+    monkeypatch.setattr(
+        cli,
+        "Dispatcher",
+        lambda **options: Meeting(
+            [("settings", html(), False), ("settings", answer, False)]
+        ),
+    )
+    out = io.StringIO()
+    code = cli.main(
+        OutageAdapter(),
+        ["post", "settings", "--form", "f"],
+        stdin=io.BytesIO(),
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+    return code, json.loads(out.getvalue())
+
+
+@pytest.mark.parametrize("raised", [False, True])
+@pytest.mark.parametrize(
+    ("started", "marked", "expected"),
+    [
+        # Maintenance, or an outage while admitting: the view never ran.
+        (False, False, (3, "unavailable")),
+        # The view ran and says that it changed nothing.
+        (True, True, (3, "unavailable")),
+        # It ran and may have committed before the outage: never "nothing
+        # changed" (#3754).
+        (True, False, (6, "outcome_unknown")),
+    ],
+)
+def test_an_outage_is_unavailable_only_when_nothing_can_have_changed(
+    monkeypatch, raised, started, marked, expected
+):
+    """A 503 and an outage a view leaves uncaught both follow the rule."""
+    answer = Outage("lost") if raised else html(status=503)
+    code, document = post_met(monkeypatch, answer, started=started, marked=marked)
+    assert (code, document["error"]["code"]) == expected
+    nothing_changed = "nothing changed" in document["error"]["message"]
+    assert nothing_changed is (code == 3)
+
+
+def test_an_outage_whose_request_is_not_known_is_an_unknown_outcome(monkeypatch):
+    """Without the POST's request to ask, the answer is the careful one."""
+    code, data, _, _ = run(
+        monkeypatch,
+        ["post", "settings", "--form", "f"],
+        [("settings", html(), False), ("settings", html(status=503), False)],
+    )
+    assert code == 6 and lines(data)[0]["error"]["code"] == "outcome_unknown"
+
+
+def test_a_read_that_meets_an_outage_is_still_unavailable(monkeypatch):
+    """A ``get`` changes nothing, so its 503 stays exit 3."""
+    code, data, _, _ = run(
+        monkeypatch, ["get", "settings"], [("settings", html(status=503), False)]
+    )
+    assert code == 3 and lines(data)[0]["error"]["code"] == "unavailable"
 
 
 def test_an_upload_comes_from_its_frame_after_the_secret(monkeypatch):

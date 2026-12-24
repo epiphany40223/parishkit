@@ -28,8 +28,8 @@ the after-release decisions of #757); these functions only order the locks,
 supply exact inputs and, for a reminder a later one superseded, give a plain
 reason before the guard would refuse. No Family code or link is created,
 replaced or cancelled anywhere here: the backup's codes and links keep working.
-Release and every decision need an Administrator who signed in with Google in
-the last five minutes; the session and sign-in are recorded with the decision.
+Release and every decision need a signed-in Administrator, however old the
+sign-in (#1547); the session and sign-in are recorded with the decision.
 """
 
 from collections import Counter
@@ -84,6 +84,18 @@ def _review_transaction(correlation_id):
         lock_work_order()
         lock_current_campaign_exports()
         yield SystemConfiguration.objects.get()
+
+
+def _instant(authenticated_at):
+    """The sign-in instant a decision records, read now if it is a callable.
+
+    A pk-admin session's instant must be read in the transaction that records
+    the decision (``sessions.sign_in_instant`` locks the session and writes
+    its notice there), so the pages pass a callable. The caller calls this
+    only once nothing but the write is left, so a refused or repeated step
+    reports no privileged action (#3754).
+    """
+    return authenticated_at() if callable(authenticated_at) else authenticated_at
 
 
 def _uuid(*values):
@@ -256,7 +268,8 @@ def release_review(
     The SQL refuses while any email still needs a hold (``holds_needed``;
     find them first), then clears the restore gate. A repeat of the same
     request returns the first transition. Mode and campaign stay as
-    restored.
+    restored. ``authenticated_at`` is the instant or a callable
+    (``_instant``).
     """
     _uuid(request_id, actor_id, session_id)
     if type(expected_runtime_version) is not int or expected_runtime_version < 1:
@@ -269,6 +282,7 @@ def release_review(
             return existing
         if runtime.version != expected_runtime_version:
             raise StaleRecordError("The site changed; reload before releasing.")
+        authenticated_at = _instant(authenticated_at)
         return RuntimeTransition.objects.create(
             request_id=request_id,
             expected_version=runtime.version,
@@ -820,6 +834,7 @@ def settle_group(
     restore when the preview was read: holds are added only during a review,
     so a restore since then (even one that added as many holds as were
     decided meanwhile, keeping the count) settles nothing either.
+    ``authenticated_at`` is the instant or a callable (``_instant``).
     """
     _uuid(definition_id, actor_id, session_id)
     if action not in GROUP_ACTIONS:
@@ -862,6 +877,7 @@ def settle_group(
             )
         ):
             raise RESEND_BLOCKS[reason](reason)
+        authenticated_at = _instant(authenticated_at)
         for hold in holds:
             RestoreHoldResolution.objects.create(
                 hold=hold,

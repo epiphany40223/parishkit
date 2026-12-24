@@ -65,9 +65,10 @@ from parishkit.stewardship.web.part_status import (
     parse_status,
     part_status,
 )
-from parishkit.stewardship.web.refusals import with_status_code
+from parishkit.stewardship.web.refusals import only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
+    DECISION_FIELDS,
     EVERY_STAGE,
     REBOUND,
     RETIRED_DATES,
@@ -498,6 +499,7 @@ def _respond(request, campaign_id, *, item_id=None):
             finish(False)
 
 
+@only_reads(*DECISION_FIELDS)
 @require_http_methods(["GET", "POST"])
 def queue(request, campaign_id):
     """The default GET lists the requests To review; filters and decisions POST."""

@@ -20,7 +20,9 @@ pages or audit. A product supplies one ``SessionAdapter`` that:
   cannot read exits 6 and is never guessed, so a bare redirect is never
   success unless the product declares its convention);
 - records the product's audit event for each POST (``record_post``), maps
-  exceptions to its closed error codes (``classify``) and gives each code's
+  exceptions to its closed error codes (``classify``) and its pages'
+  refusal reasons too (``refusal_code``), says which outages surely changed
+  nothing (``only_reads``, ``nothing_changed``), and gives each code's
   message and exit (``message``, ``exit_of``);
 - lists the secret strings of the invocation (the session secret, the
   Django session key, the CSRF secret) so nothing printed carries them
@@ -103,6 +105,10 @@ OUTCOME_EXITS = {
     "refused": errors.REFUSED,
     "invalid": errors.REFUSED,
 }
+
+
+# The error codes a page's refusal may have, all exit 1.
+REFUSAL_CODES = frozenset({"denied", "invalid", "stale_version", "not_available"})
 
 
 class SessionAdapter:
@@ -200,6 +206,50 @@ class SessionAdapter:
         if isinstance(error, errors.AutomationError):
             return error.code
         return "outcome_unknown" if sent else "internal"
+
+    def nothing_changed(self, answer):
+        """Whether the product says its view's 503 surely changed nothing.
+
+        ``answer`` is the view's own response, before any middleware, or
+        None when the view raised. The default says no: a product marks the
+        few answers it gives only before a change, or after its transaction
+        rolled back.
+        """
+        return False
+
+    def only_reads(self, posted):
+        """Whether the product says the POST request ``posted`` only reads.
+
+        A report that takes its filters or its download as a POST changes
+        nothing however it ends, so this needs no answer from its view. The
+        default says no; a product reads it from the view, never from a list
+        of pages, which would go stale.
+        """
+        return False
+
+    def may_have_changed(self, posted):
+        """Whether the POST request ``posted`` may have changed something.
+
+        An outage (a 503, or an error such as a lost connection) is
+        ``unavailable`` (exit 3) only when this is false, else
+        ``outcome_unknown`` (exit 6): the view may have committed first. It
+        is false when the view was never called or the product says so
+        (``only_reads``, ``nothing_changed``), and true whenever it is not
+        known.
+        """
+        if posted is None:
+            return True
+        return posted.view_started and not (
+            self.only_reads(posted) or self.nothing_changed(posted.view_answer)
+        )
+
+    def refusal_code(self, reason):
+        """The closed error code of a page's refusal, by the page's reason.
+
+        A product whose pages give finer reasons than the closed codes maps
+        them here; the document keeps the page's own reason beside the code.
+        """
+        return reason if reason in REFUSAL_CODES else "denied"
 
     def exit_of(self, code):
         """The exit code of a closed error code."""

@@ -176,7 +176,7 @@ locks as the page; the throughput work is
 - **One generic interface** (decision 20): `pages` lists the Admin pages,
   `get` and `post` run a page's real view in process under the command
   session and print its [page document](#output-documents), and `help`
-  prints the verbs' usage until help topics exist. A preview's response offers its confirm form with
+  prints the verbs' usage. A preview's response offers its confirm form with
   the same signed token as the page, which `post --from … --form` submits;
   a typed value or acknowledgement is an ordinary field that needs `--yes`.
   The per-page commands were deprecated (decision 21) and
@@ -743,26 +743,26 @@ longer an Administrator.
   the session files survive on the host. The v1 restore is the
   [manual restore procedure](../../../plans/stewardship/v1-launch.md#manual-restore-for-v1-replaces-item-2)
   (the automated [restore](../operations/spec.md#restore) of OPS-06 is
-  deferred), so PR 2 adds a step to it and to the backup runbook's real
-  restore, after the database is restored and before `web` starts:
+  deferred), so it and the backup runbook's real
+  restore have a step, after the database is restored and before `web` starts:
   `pk-stewardship revoke-automation-sessions --reason restore`. It is an
   offline operator command in the `admin-recovery` profile, on the existing
   `pk_stewardship_admin_recovery` login (which already revokes Admin sessions
   for `recover-admin`, through column grants only since #389: `SELECT` on `id`,
   `principal_id`, `revoked_at`, `expires_at`, `last_activity_at` and `version`,
   and `UPDATE` on `revoked_at`, `version`, `actor_id` and `correlation_id` of
-  `stewardship_portal_session`); PR 2 adds to that login's offline grants
+  `stewardship_portal_session`); that login's offline grants also hold
   `SELECT` and column-level `UPDATE` (`revoked_at`, `end_reason`, `version`,
   `updated_at`, `actor_id`, `correlation_id`) on
-  `stewardship_automation_session`, and `INSERT` on the notice table; offline
-  logins have no column-level grants today, so PR 2 extends `offline_grants`
-  and `admit_offline_database` to declare and verify them. Like
+  `stewardship_automation_session`, and `INSERT` on the notice table;
+  `offline_grants` and `admit_offline_database` declare and verify them. Like
   `recover-admin`, it runs with every online service stopped (the offline
   startup lease). It revokes every unrevoked, unexpired session with `restore`,
   writing their audit events and notices with plain `INSERT`s, and prints only
   a count. The operator may also run it with `--reason revoked_by_operator` to
   end every session at once. When OPS-06 lands, its fenced initialization step
-  does the same.
+  does the same. The Restore review is therefore worked only in a browser:
+  every session has ended, and none can be approved until the release.
 - **No rate limits.** Commands are not limited per session or per host
   (decision 12); only the `--watch` minimum interval and the page's own
   limits (for example a preview token's lifetime) apply. The approval page's
@@ -781,10 +781,9 @@ longer an Administrator.
 
 ### Maintenance task
 
-`cleanup_admin_sessions` runs only in tests today, so nothing deletes ended
-Admin session rows in production. PR 2 adds an `automation_maintenance` task
-type, executed by the general worker (`pk_stewardship_worker`) and produced
-by a new scheduler producer at most once an hour (other producers, such as
+The `automation_maintenance` task type is executed by the general worker
+(`pk_stewardship_worker`) and produced
+by its own scheduler producer at most once an hour (other producers, such as
 `produce_collection`, run more often and only when they have work). The task
 type is registered wherever task types are listed: the worker's compiled
 registry (`runtime_background.py`), `jobs/queue_wait.py`, the task labels in
@@ -822,6 +821,8 @@ registry (`runtime_background.py`), `jobs/queue_wait.py`, the task labels in
   ([#632](https://github.com/epiphany40223/parishkit/issues/632); see the
   operations specification's
   [temporary retention and housekeeping](../operations/spec.md#temporary-retention-and-housekeeping));
+- deletes the example Families kept for a refused large ParishSoft change
+  once it is superseded, promoted over, accepted or a week old;
 - deletes the `heartbeat` and `progress` task events of task runs that
   finished (succeeded, failed or cancelled) more than 30 days ago, through
   `stewardship_task_event_prune_v1`
@@ -849,8 +850,8 @@ After the session steps, the endings and the incidents, one INFO entry logs
 each of their counts (counts only, no identifiers).
 
 The worker's grants, through the database grant manifest, are what
-`cleanup_admin_sessions` and the liveness check use, confirmed against the code
-in PR 2: column-level `SELECT` on the session columns the cleanup reads (never
+`cleanup_admin_sessions` and the liveness check use: column-level
+`SELECT` on the session columns the cleanup reads (never
 `session_id`, a credential the worker must not read), column-level `UPDATE`
 (`revoked_at` with a version bump) and `DELETE` on `stewardship_portal_session`;
 `EXECUTE` on `stewardship_admin_session_purge_v1`, which deletes the ended
@@ -1026,7 +1027,7 @@ them unnotified; the Administrator accepted that (decision 13).
 | --- | --- | --- |
 | Session approved | Yes | `automation_approved` |
 | Production confirmation, withdrawal or Testing cleanup through a session | Yes | `automation_irreversible` |
-| Other fresh-gated action through a session (pause, resume, resolution, chosen-Family test, Family portal maintenance, starting Testing cleanup, a Family-code, mail-merge or financial export) | Yes | No |
+| Any other [fresh-gated action](#fresh-gated-actions-from-the-command-line) through a session, except the changes in the next row (such as pause, resume, resolution, chosen-Family test, Family portal maintenance, Stop this send, Update ParishSoft, a Family-code, mail-merge or financial export) | Yes | No |
 | A session changes user rules, replaces an integration key or the backup key, or changes Slack or other notification settings | Yes | `automation_policy_change`, observed when the session submits the change, before the configuration installer applies it; dispatch re-checks Administrator status, so an Administrator the change removes is not reached |
 | Refused use (an unknown secret, first per host digest per hour; host mismatch; web misuse) | Yes | `automation_refused` |
 | Session ended by revocation, role loss, recovery or restore | Yes | No |
@@ -1153,10 +1154,12 @@ Stewardship applies them.
   command, including `login start` and `login wait`; the wrapper supplies
   both.
 - `ARG=VALUE` (in `get`) or `--arg ARG=VALUE` (in `post`) names a route
-  argument or one of the page's own query parameters, which the adapter's
-  route registry lists for each page (#2779 adds them beside the
-  [Admin navigation](../admin-portal/spec.md#admin-navigation) entries);
-  any other is refused (`usage`, exit 2). Identifiers are canonical UUIDs
+  argument or one of the page's own query parameters; any other is refused
+  (`usage`, exit 2). Today the route registry lists only route arguments,
+  so the command does not refuse a mistyped query parameter: it reaches
+  the page, which refuses or ignores it
+  ([#3754](https://github.com/epiphany40223/parishkit/issues/3754) leaves
+  this for later). Identifiers are canonical UUIDs
   or the stable keys the pages use (schedule slot names, content kinds),
   never row positions or display labels.
 - `FIELD=-` reads a free-text value (a reason, a note) from standard
@@ -1174,27 +1177,33 @@ Stewardship applies them.
 resolver and the
 [Admin navigation](../admin-portal/spec.md#admin-navigation) registry,
 with its `name`, `title`, menu `group`, one-line `purpose`, the least
-`role` that may open it, its `args` (route arguments and listed query
-parameters) and its `kind`. Help topics ([help](../ui/spec.md#help)) do
-not exist yet, so `purpose` is null until they do; the guard test then
-requires it (`AUTO-R-004`). The kind comes from the registry and naming
-rules, in this order:
+`role` that may open it, its `args` (today its route arguments only, not
+the query parameters the page takes) and its `kind`. `purpose` is still
+null for every route: it is to come from the
+[help topics](../ui/spec.md#help) (`AUTO-R-004`). The kind comes from the
+registry and naming rules, in this order:
 
 - `page`: a route the navigation registry lists; it renders a page, read
   with `get`;
 - `status`: a route a registered page polls, or one whose name ends in
-  `_status` or `_counts`; a passive status read, printed with its JSON
-  under the document's `data` member;
-- `file`: a route whose name contains `download`; a download, written
-  with `--out`;
+  `_status` or `_counts`; a passive status read. An answer in JSON is
+  printed under the document's `data` member, without `live`, so a
+  `--watch` of it ends after one read; one in HTML (such as
+  `mail_queue_status`) is printed as a page;
+- `file`: a route whose name contains `download`, or a
+  [page download](#uploads-and-downloads); written with `--out`;
 - `action`: any other route; it accepts only a form's POST, reached
   through a form a page offers.
 
 A page that shows Family-level personal data has `personal_data` true; an
 [excluded page](#excluded-pages) is listed with `excluded` and its reason.
-`--search` matches the title, purpose and name, case ignored. Until help
-topics exist, `help` prints the verbs' usage; once they do, it lists them
-and `help TOPIC` prints one as plain text, as people read it. Home is
+`--search` matches the title, purpose and name, case ignored. `help` is to
+list the help topics and `help TOPIC` to print one as plain text
+(`AUTO-R-004`). Today `help` prints only the verbs' usage and `help TOPIC`
+is a usage error (exit 2; left for later in
+[#3754](https://github.com/epiphany40223/parishkit/issues/3754)); the help
+centre is read as pages, with `get help` and `get help_topic
+topic=TOPIC`. Home is
 `index`; `get index` includes the menu. `pages` and `help`
 read no database: they check the preamble's form and print.
 
@@ -1246,8 +1255,9 @@ lists. The session commands print a `pk-admin/1` document of their own
   without `--submit`, Apply filters, the one submitter that sends the
   form's values, is the default.
 - A form's `id` is the form's own `id`, else its hidden `action` value
-  (as on Pause and resume mail); #2779 adds an `id` wherever neither is
-  stable, and the guard test refuses a page with two forms of one id.
+  (as on Pause and resume mail); a form where neither is stable has an
+  `id` of its own, and the guard test refuses a page with two forms of one
+  id.
 - Output never contains credentials, session secrets or digests, Family
   access tokens, cipher material, a CSRF token or exception text. A
   preview token is a signed, single-intent binding, not a secret (see
@@ -1358,9 +1368,9 @@ An example, abridged, the response to the pause preview in the
   [session directory](#session-file), which the wrapper creates. It is
   not under `<root>/reports`, the application's export store, whose web
   startup check requires mode 0700 exactly. `pk-admin exports clean`
-  deletes the fetched files and the temporary file of an `--out` run that
-  was killed before it could remove it; a named `--out` file is the
-  operator's to delete once used.
+  deletes only files the retired `export fetch` left and the temporary file
+  of an `--out` run that was killed before it could remove it. It never
+  deletes an `--out` file: that is the operator's to delete once used.
 - **Page downloads.** An export its page's form posts and the view
   answers with the file itself (a `web.exports.page_download` view: the
   System logs, Limitations, Census changes, Pledges to enter, Ministry
@@ -1449,12 +1459,12 @@ Stewardship's `error.code` values within them:
 
 The view's answer maps in this order, and the first match wins:
 
-- before the view runs: `StartupBusy`, `LimiterUnavailable`, Valkey errors
-  and a database connection failure are 3; `AuthorityChanging` (a
-  configuration change activating) is 3; usage errors, other `ConfigError`
-  raised during admission and a keyring this process must load that
-  differs from the running web's (the signing keyring at admission; the
-  Family keyrings named under
+- before the view runs: `StartupBusy` is 3 (`busy`); `LimiterUnavailable`,
+  Valkey errors, a database connection failure and `AuthorityChanging` (a
+  configuration change activating) are 3 (`unavailable`); usage errors,
+  other `ConfigError` raised during admission and a keyring this process
+  must load that differs from the running web's (the signing keyring at
+  admission; the Family keyrings named under
   [process admission](#process-admission-and-database-login)) are 2; a
   missing, ended, expired or revoked automation session, a host mismatch,
   a command session ended by a role change, or pairing not finished is 5;
@@ -1474,25 +1484,42 @@ The view's answer maps in this order, and the first match wins:
   are `invalid`; the page's out-of-date refusal, or an expired or stale
   preview token, is `stale_version`; a page or record not available now
   (an unknown task or campaign, no current campaign, a 404) is
-  `not_available`;
-- the view's 503 is 3 (`unavailable`);
+  `not_available`. After a `post`, a page that draws its refusal in place
+  also gives its own reason in `error.reason`, such as `stale_page`. Today
+  any 400 or 409 answer to a `get` is `denied` instead, so read
+  `error.detail`, the page's own words, too;
+- any 5xx answer to a `get` is 3 (`unavailable`); for a `post` see below;
 - an exception that leaves the view uncaught is classified before it
-  becomes a 500, as the per-page commands classified it: a database
-  guard's refusal (SQLSTATE class 23, 42501 or P0001), `PermissionError`,
-  `ValueError` and `StaleRecordError` are 1 (`denied`); `StartupBusy`,
-  `LimiterUnavailable`, Valkey errors, and a connection failure, too many
-  connections, a lock or statement timeout or a serialization failure
-  raised before the action's commit are 3 (`unavailable`);
-  `AuthorityChanging` is 3;
-- any other unexpected error or a 500 in a `get` is 3 (`internal`; retry
-  at most once, then report it); in a `post`, or any error after the view
-  may have committed, it is 6 (`outcome_unknown`);
+  becomes a 500: a database guard's refusal (SQLSTATE class 23, 42501 or
+  P0001) and `PermissionError` are 1 (`denied`), `ValueError` and
+  `ConfigError` 1 (`invalid`), `StaleRecordError` 1 (`stale_version`), and
+  an unknown campaign, or in a `get` any missing row, 1 (`not_available`);
+  `StartupBusy` is 3 (`busy`); `AuthorityChanging`, `LimiterUnavailable`,
+  Valkey errors, and a connection failure, too many connections, a lock or
+  statement timeout or a serialization failure raised before the action's
+  commit are 3 (`unavailable`). In a `post`, once the view has been
+  called, an exception that would be 3 is 6 (`outcome_unknown`) instead,
+  since the view may have committed, unless it surely changed nothing
+  (below);
+- any other unexpected exception in a `get` is 3 (`internal`; retry
+  at most once, then report it); in a `post`, that, a 5xx answer except a
+  503 that surely changed nothing, or any other error after the view may
+  have committed, is 6 (`outcome_unknown`);
 - anything else is 0, with the outcome the page shows.
 
-On failure `ok` is false and `error` holds `code`, the same user-facing
-`message` the page shows (never exception text or paths), and the request
-key or receipt when one exists. A refusal says that nothing was done or
-sent only where exit 1, 3 or 4 guarantees it.
+On failure `ok` is false and `error` holds `code`, that code's fixed
+`message`, the page's own words as `detail` when it shows a refusal (never
+exception text or paths), and the request key or receipt when one exists.
+A refusal says that nothing was done or sent only where exit 1, 3 or 4
+guarantees it.
+
+So in a `post`, a 503 or an outage above is 3 only under the shared
+[exit code](../../automation/spec.md#exit-codes) rule, else 6 (#3754). A
+Stewardship view whose posts only read (a report's filters or download, a
+lookup, a preview) says so itself (`web.refusals.only_reads`), naming the
+fields of a post that does change something, such as a worklist's decision.
+Any other view that ran and surely changed nothing marks that one answer
+(`web.refusals.nothing_changed`), never a database error's.
 
 ### Django session reuse
 
@@ -1561,7 +1588,7 @@ would (output abridged):
 $ pk-admin pages --search pause
 {"schema": "pk-pages/1", "pages": [{"name": "delivery_control",
   "kind": "page", "title": "Pause and resume mail", "group": "Mail",
-  "purpose": "...", "role": "Administrator", "args": []}]}
+  "purpose": null, "role": "Administrator", "args": []}]}
 $ pk-admin get delivery_control > controls.json
 $ pk-admin post --from controls.json --form preview_pause \
     reason='The office asked to hold mail until Monday' > preview.json
@@ -1581,8 +1608,11 @@ it is refused without `--yes` and nothing changes. With `--yes` the view
 re-checks the token, authority and versions exactly as for the page,
 pauses delivery, records the `admin_cmd_post` and `automation_fresh_gate`
 events and the `fresh_gated` notice, and the document of the page it
-lands on has `outcome.result` `saved`. `get mail_queue --watch 10` then
-follows the queue.
+lands on has `outcome.result` `saved`. `get mail_queue_status --watch 10`
+then shows the queue, and follows it while anything is still on its way;
+paused email is not, so right after a pause it often ends at the first
+read (exit 0). (The Mail queue page itself, `mail_queue`, shows personal
+data, so without `--out` it is exit 2, `personal_data`.)
 
 ### Correlation and logging
 
@@ -1729,17 +1759,24 @@ step:
 
 - the delivery controls: pause (including the emergency pause), resume and
   closed-campaign resolution;
+- the Mail queue's Stop this send and Send to the rest;
 - chosen-Family test sends;
+- Update ParishSoft's Apply (not Run again's);
+- the decisions on Held emails (a personal-data page, so with `--out`),
+  and the decisions and the release on the Restore review page, which no
+  session can reach after a restore ([session rules](#session-rules));
+  their previews need no `--yes`;
 - Family portal maintenance (closing and reopening the Family portal);
 - the Production confirmation;
 - pre-start withdrawal;
 - integration key replacement, finish switching and the backup key change
   (see [secret replacement](#secret-replacement));
 - the [System health](../admin-portal/spec.md#health-actions) actions
-  (ADM-13): take a backup now, accept a large ParishSoft change once, and
-  turn off debug logging. None of them was built before PR 5 (ADM-13 PR 3
-  to PR 6), so PR 5's migration amended no ADM-13 guard, and each action's
-  SQL guard accepts `stewardship_automation_fresh_v1` from the start (see
+  (ADM-13): take a backup now, accept a large ParishSoft change once,
+  turn off debug logging, and allow it again. None of them was built
+  before PR 5 (ADM-13 PR 3 to PR 6), so PR 5's migration amended no
+  ADM-13 guard, and each action's SQL guard accepts
+  `stewardship_automation_fresh_v1` from the start (see
   [shared rules for health actions](../admin-portal/spec.md#shared-rules-for-health-actions)).
   Clearing a halted mail sender (ADM-13 PR 4a) came after the recent
   sign-in requirement was removed
@@ -1767,16 +1804,13 @@ passive `record=False` check) also refuses, before anything changes, when
 the invocation was not given `--yes` (`confirmation_required`, exit 4).
 So a preview step, which changes nothing, must use the passive check,
 and only its confirm records: a preview needs no `--yes` and records no
-`automation_fresh_gate` event. This is a page requirement: the System
-health previews (`preview_backup`, `preview_debug_off`,
-`preview_acceptance` and `preview_debug_allow` in `system_health.py`)
-use the recording check today and must change to the passive one before
-their pages are reachable through `post`.
+`automation_fresh_gate` event. This is a page requirement, which the
+System health, Restore review and Held emails previews keep.
 
-Testing cleanup is also irreversible and asks for an acknowledgement, and
-needs `--yes` like the other fresh-gated actions. The Production confirmation needs
-only completed cleanup, not a sign-in after it. The first design's per-action
-browser approval for cleanup, confirmation and withdrawal is removed.
+Testing cleanup is also irreversible, and needs `--yes` like the other
+fresh-gated actions. The Production confirmation needs only completed
+cleanup, not a sign-in after it. The first design's per-action browser
+approval for cleanup, confirmation and withdrawal is removed.
 
 ### SQL guards that accept automation sessions
 
@@ -1844,7 +1878,9 @@ retired (#2779).
   UTF-8 is `invalid` (exit 1), never quoted.
 - **One value, once.** The wrapper takes one `--secret` per invocation,
   only with `post`, and never with a `-` input of another field: standard
-  input then carries the value. The public key is read from a file only
+  input then carries the value. An empty or blank value is a usage error
+  (exit 2) and nothing is sent: on the page a blank key field means "keep
+  the current key". The public key is read from a file only
   (at most `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the
   4,096-character key limit itself, so a private key, even as bare
   base64, arrives whole and the command's parser names it first, in the
@@ -1917,19 +1953,23 @@ retired (#2779).
   twice mid-line).
 - **Normalizing.** The command decodes the value and normalizes it with the
   page's own `InlineCredentialForm`: UTF-8 decoding (other bytes are
-  `invalid` at `key`), a NUL refused, and surrounding whitespace stripped
-  for every target except `google_workspace`, whose JSON is kept as given.
-  An empty key is `required` at `key` (on the page, blank keeps the current
-  key). A Google Workspace or Slack key then gets the page's format check
-  under the deployment profile (`admit_candidate`). It is sealed in process
-  as the receiving view does and the plain value dropped; it is never
-  written to output, logs, exceptions or the audit trail.
+  `invalid`, naming no field), a NUL refused, and surrounding whitespace
+  stripped for every target except `google_workspace`, whose JSON is kept
+  as given. An empty or blank key never gets this far ("One value, once"
+  above). A Google Workspace or Slack key then gets the page's format
+  check under the deployment profile (`admit_candidate`). It is sealed in
+  process as the receiving view does and the plain value dropped; it is
+  never written to output, logs, exceptions or the audit trail.
 - **Key replacement.** A `post` of the integration settings page's Save
   with `--secret candidate=…` (`parishsoft`, `google_workspace` or `slack`;
   `google_workspace` holds the mail key; Slack's token and channel go
-  together, as on the page) runs the page's validation and offers its
-  review, which shows what will change (never the key or its fingerprint);
-  its confirm form, with `--yes`, submits the sealed request. `get` of the
+  together, as on the page) runs the page's validation and, with `--yes`,
+  submits the sealed request at once, with any other setting the same
+  `post` changes: no review comes between, as the browser's review never
+  takes the key. A ParishSoft key with a refresh schedule change is
+  refused (`invalid`): save the schedule first. The form carries no `confirm`
+  mark, but without `--yes` the post is refused (exit 4) and the key is
+  not replaced. `get` of the
   page with `--watch` follows staged, testing, installing and acknowledged
   progress, and the page's **Finish switching to the new key** review
   dialog (#1568) is a form like any other. A failed or expired change
@@ -1955,8 +1995,9 @@ retired (#2779).
   wrapper sends at most `backup_key.MAX_KEY_TEXT` bytes of it plus one,
   and the command's parser refuses as the page does, in the list's order
   (a bare-base64 private key is `key_private`, then anything over 4,096
-  characters is `key_too_long`). A code over 200 bytes, or a value that
-  is not UTF-8, is `invalid` at `public_key` or `code`, never quoting it.
+  characters is `key_too_long`). A code file over 200 bytes is refused by
+  the wrapper (exit 2). A longer code typed or piped, and a value that is
+  not UTF-8, are `invalid`, naming no field. None is ever quoted.
   Its configuration request records the session's sign-in instant through
   `sign_in_instant`, as the page does, and needs no SQL change.
 - **Setup wizard credentials** stay with the one-time first-Admin wizard,
@@ -2044,7 +2085,11 @@ form needs `--yes` when it:
 The page document marks each such form (`confirm`: `privileged`,
 `irreversible`, `typed`, `acknowledgement` or `destructive`), from the
 shared confirmation components that render them, and the dispatcher
-refuses a marked form without `--yes` before sending anything. The seam
+refuses a marked form without `--yes` before sending anything. Today a few
+privileged forms ([markers](#in-process-dispatch)) and the three
+acknowledgement forms that do not ask for `--yes` yet
+([typed confirmations](#typed-confirmations-and-acknowledgements)) carry
+no mark. The seam
 also enforces it where the action is taken: for an automation caller
 without `--yes`, the recording call of `sign_in_instant` (the one that
 records the gate's event and notice, inside the action's transaction)
@@ -2117,8 +2162,8 @@ new context keys:
   `admin_cmd_<area>_<verb>` event (for example `admin_cmd_refresh_start`)
   in their action's transaction.
 - **Fresh gates.** When an automation session runs a
-  [fresh-gated (privileged) action](#fresh-gated-actions-from-the-command-line)
-  (from PR 5b), the action records one
+  [fresh-gated (privileged) action](#fresh-gated-actions-from-the-command-line),
+  the action records one
   `automation_fresh_gate` event (the Administrator as actor, the automation
   session as subject, context `outcome` only) and its dashboard notice
   (`fresh_gated`, or `irreversible` with the `automation_irreversible`
@@ -2185,12 +2230,15 @@ gives, as the person would, and their form also needs `--yes`
 ([command-line confirmation](#command-line-confirmation)):
 
 - Testing cleanup and pre-start withdrawal (whose deleted Testing data cannot
-  be restored): the irreversibility acknowledgement;
+  be restored): `--yes` is the acknowledgement, since the page has no tick
+  box; withdrawal also takes its `reason`;
 - Production confirmation: the typed value `Production`;
-- a sample test email while an earlier test's outcome is unknown: the
-  page's acknowledgement;
-- a delivery's duplicate-risk resend and a refused address's clearance:
-  the page's acknowledgement;
+- a sample test email while an earlier test's outcome is unknown
+  (`acknowledge_unknown`), a delivery's duplicate-risk resend
+  (`duplicate_acknowledged`) and a refused address's clearance
+  (`verified`): the page's acknowledgement. Today the page's tick is
+  required but these three forms do not ask for `--yes`, so the `post`
+  acts without it;
 - later guarded workflows (reopen, archive, return to Testing): their own
   typed values, defined when those workflows land.
 
@@ -2214,19 +2262,17 @@ gives, as the person would, and their form also needs `--yes`
 
 ### Caller seam
 
-Today the command modules (`delivery_control_commands`, `go_live_commands`,
+The command modules (`delivery_control_commands`, `go_live_commands`,
 `confirmation_commands`, `withdrawal_commands`, `campaign_family_test` and
-others) and several read helpers take a Django `request`, but use only its
-session, its `PortalSession` and its CSRF state. The seam replaces that
-parameter with an `AdminCaller` in a new module,
-`parishkit.stewardship.accounts.admin_caller`. It is distinct from the
-existing chrome module `accounts/admin_context.py`. Its fields:
+others) and several read helpers take an `AdminCaller`, from
+`parishkit.stewardship.accounts.admin_caller`, or a Django request that
+they convert to one. It is distinct from the
+chrome module `accounts/admin_context.py`. Its fields:
 
 - `session`: the Django session store, holding the recovery epoch, the
   authority fingerprint and, for automation, the marker;
 - `portal_session`: the locked `PortalSession` row (the command session for
-  automation), set by admission where views set `request.portal_session`
-  today;
+  automation), set by admission where views set `request.portal_session`;
 - `principal`: the admitted principal, set by admission;
 - `channel`: `web` or `automation`, set only by its constructor;
 - `automation_session_id` and `scope`: the automation session and its scope;
@@ -2269,13 +2315,12 @@ what it needs to run an Admin view without HTTP:
   request can select the automation path; and the web path's
   `authenticated_admin` refuses any session that carries the automation
   marker anyway ([refusals in both directions](#refusals-in-both-directions)).
-- **Middleware.** The view runs under the web's own middleware, except the
-  parts that concern only a browser connection: CSRF (no browser and no
-  cross-site origin exist in the process, so the dispatcher's requests
-  alone are exempt), security headers, compression and static files. The
+- **Middleware.** The view runs under the web's own middleware, all of it.
+  Only the CSRF check is skipped, for the dispatcher's requests alone (no
+  browser and no cross-site origin exist in the process). The
   access gate and every other request-level refusal or redirect applies as
-  on the web. A test lists the web's middleware and fails when one is
-  neither run nor named here as browser-only (`AUTO-R-014`).
+  on the web. A test fails when the web gains a middleware that nobody has
+  reviewed for this (`AUTO-R-014`).
 - **Streamed pages.** The reports, the Family directory and a Family's
   timeline stream their page under a campaign read guard, which on the
   web needs the server's socket so its deadline can stop the transport.
@@ -2300,7 +2345,8 @@ what it needs to run an Admin view without HTTP:
   `web.refusals` sets on the response (`IN_PLACE`), is `refused`, or
   `invalid` when it is a 400 or carries field errors. `reason` is the
   page's closed refusal reason, else the status's (400 `invalid`, 403
-  `denied`, 404 and 410 `not_available`, 409 `stale_version`). An outcome
+  `denied`, 404 and 410 `not_available`, 409 `stale_version`); the page's
+  own `stale_page` gives the code `stale_version` too (#3754). An outcome
   marker on the landed page, once the shared components carry one, wins.
 - **Markers.** The shared components' attributes for the meanings
   `AUTO-R-017` lists:
@@ -2324,12 +2370,19 @@ what it needs to run an Admin view without HTTP:
     for Stop go-live, `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
     replacement of an import and a report email that sends after the
     campaign ends, `destructive` for Email Ministry leaders' Apply), the
-    chosen-Family test's Send (`privileged`), a table row's own Delete
+    chosen-Family test's Send, the Family directory, financial, Family
+    timeline and campaign archive exports and closing or opening the
+    Family portal (`privileged`), a table row's own Delete
     form (`destructive`) and each report's Send now form (`destructive`)
     carry, and the shared confirmation dialog gives the form it names in
     `data-confirm-form` (`destructive`, unless its accept is plain);
-    the adapter lists the forms that carry none yet
-    ([command-line confirmation](#command-line-confirmation));
+    the adapter names five forms that carry none (Pause and resume mail's
+    `confirm`, System health's `accept_confirm`, Held emails'
+    `group-confirm`, and Restore review's `group-confirm` and
+    `release-confirm`, all `privileged`;
+    [command-line confirmation](#command-line-confirmation)). A privileged
+    form that neither marks, such as Stop this send's, shows no `confirm`
+    in the document but is still refused without `--yes`;
   - a filter form's Clear filters: `data-clear-filters`, with
     `data-filter` on a hidden field that carries a filter and `data-view`
     on a field that is a view choice;
@@ -2341,9 +2394,10 @@ what it needs to run an Admin view without HTTP:
     (a hidden line in the dialog's answer), Accept this change once and
     Clear the halt (their done line); Sent mail's bulk actions (the
     hidden line the dialog's status line reads, only when the Apply
-    resolved at least one email); Email Ministry leaders' Apply; and a
-    review worklist's decision (its notice line, when the decision
-    stands; issue 2780).
+    resolved at least one email); Email Ministry leaders' Apply; Restore
+    review's and Held emails' settled line, and Restore review's found
+    line when it found more; and a review worklist's decision (its
+    notice line, when the decision stands; issue 2780).
     Import Ministry leaders' Apply redirects, so it needs none. A repeated
     Apply that returns the first one's receipt is marked too, as a
     repeat returns the first receipt (`AUTO-R-011`): `saved` says the
@@ -2356,8 +2410,9 @@ what it needs to run an Admin view without HTTP:
   - notice levels: the existing notice classes
     ([shared visual style](../ui-conventions/spec.md#shared-visual-style),
     Notices), mapped as
-    `notice-error` to `error`, `notice-info` to `info` and a plain
-    `notice` with neither to `warning`, its default kind, besides
+    `notice-error` and `notice-danger` to `error`, `notice-warning` to
+    `warning`, `notice-success` to `success`, `notice-info` to `info` and a
+    plain `notice` with none of them to `warning`, its default kind, besides
     `role="alert"` and `role="status"`; a level class wins over the plain
     `notice` it sits beside, and a notice class over the element's role;
   - the error summary: `data-error-summary` on the `notice notice-error`
@@ -2365,8 +2420,7 @@ what it needs to run an Admin view without HTTP:
     `components/errors.html`, whose links point at the fields.
 
   The kind of unavailability (`server` or `temporary`) and column ids
-  have no marker yet; #2779 adds them to the shared components and
-  records them here.
+  have no marker yet.
 - **The response.** The dispatcher follows redirects, gives a `file`
   route's bytes to the [download](#uploads-and-downloads) path, and hands
   every rendered page to the shared extractor.
@@ -2400,15 +2454,16 @@ This limits accidents; it does not hide data from the host operator (see
   `post` whose redirect lands on a marked page without `--out` prints the
   outcome only, with the landed page's name and nothing from the page; a
   read-only session is refused (`denied`). Every `admin:` route's registry
-  entry declares `personal_data` true or false, with no default: #2779
-  sets the declarations, a page added later sets its own, and the guard
+  entry declares `personal_data` true or false, with no default: a page
+  added later sets its own, and the guard
   test fails on a route with none and on any test-data Family's name,
   email or code in an unmarked page's document. This replaces the per-page
   commands' field allowlist test.
 - Other pages print to standard output: status and progress, counts,
   states, identifiers and the settings the pages show.
 - The file records the same audit event as opening the page or downloading
-  the file does. `pk-admin exports clean` deletes the fetched files; the
+  the file does. Nothing deletes it: `pk-admin exports clean` leaves
+  `--out` files ([uploads and downloads](#uploads-and-downloads)), and the
   operator guide asks that they be deleted once used, as for every report
   export.
 - Chosen-Family tests take ParishSoft Family DUIDs; the page's preview
@@ -2457,13 +2512,15 @@ reason (`AUTO-R-002`):
   command line, and `pages` lists it as returning a secret or token. A
   route that ever does so is named here too.
 
-Restore release, reopen, archive and return to Testing have no pages yet;
+Reopen, archive and return to Testing have no pages yet;
 each workflow's own specification decides whether its final confirmation
 is excluded. Update ParishSoft's final confirmation is not excluded
 ([#1755](https://github.com/epiphany40223/parishkit/issues/1755)). Pages
-the retired commands left web-only (held-email decisions, the
-maintenance page, the Campaign setup stepper's progress) are reachable
-like any other page.
+the retired commands left web-only (held-email decisions, the Campaign
+setup stepper's progress) are reachable like any other page. The Restore
+review page (`maintenance`), which holds the restore's release, is not
+excluded either, but no session can reach it after a restore
+([session rules](#session-rules)).
 
 ## Existing operator commands
 
@@ -2488,6 +2545,10 @@ as the host operator (`actor_kind` `operator`), not as a portal user:
   a recovery also ends every automation session approved before it;
 - users upgrade: `upgrade-users` (see
   [users upgrade from sign-in rules](../operations/spec.md#users-upgrade-from-sign-in-rules));
+- report emails upgrade: `upgrade-reports`, the one offline conversion of
+  the daily and weekly digests;
+- processes the deployment starts: `service` and `runtime`;
+- checking a past campaign's workbook without a session: `archive-check`;
 - restore: `restore-check`, `restore-compare` and `restore-begin` (see
   [restore](../operations/spec.md#restore));
 - automation: `revoke-automation-sessions` (see [session rules](#session-rules)),
@@ -2497,7 +2558,10 @@ as the host operator (`actor_kind` `operator`), not as a portal user:
   `backup-open` and `backup-key-check` (the key pair is made and proved
   with `openssl`, not the image; `backup-keygen` and `backup-prove` are
   removed, see the operations specification's
-  [Backup encryption key](../operations/spec.md#backup-encryption-key));
+  [Backup encryption key](../operations/spec.md#backup-encryption-key)),
+  the off-site copy, `upload`, and the upgrade's two checks for them:
+  `uploader-password-check` (the uploader's password against a stored
+  verifier) and `egress-probe` (the backup profile has no route out);
 - debug logging: `debug-off-clear`, which clears the System health
   [debug-off switch](../admin-portal/spec.md#turn-off-debug-logging)
   (ADM-13), run offline from the admin-recovery profile; it records

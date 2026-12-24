@@ -233,14 +233,17 @@ def test_a_settled_send_is_said_once_on_each_page():
     step = {"settled": 12}
     held = render_to_string(outcome, {"step": step, "after_release": True})
     assert (
-        '<p class="notice" data-restore-settled tabindex="-1" data-in-place-focus>'
-        in (held)
+        '<p class="notice" data-pk-outcome="saved" data-restore-settled '
+        'tabindex="-1" data-in-place-focus>' in held
     )
     assert "role=" not in held
     review = render_to_string(outcome, {"step": step})
-    assert '<p class="notice" data-restore-settled id="restore-outcome">' in review
+    saved = 'data-pk-outcome="saved"'
+    assert f'{saved} data-restore-settled id="restore-outcome">' in review
     listed = render_to_string(outcome, {"step": {"listed": 52}})
-    assert '<p class="notice" data-restore-listed id="restore-outcome">' in listed
+    assert f'{saved} data-restore-listed id="restore-outcome">' in listed
+    # Nothing more found changed nothing, so pk-admin's outcome is none.
+    assert saved not in render_to_string(outcome, {"step": {"listed": 0}})
     assert "role=" not in review + listed
     # Each page's include, and the forms that go with it.
     include = f'{{% include "{outcome}" with after_release=True %}}'

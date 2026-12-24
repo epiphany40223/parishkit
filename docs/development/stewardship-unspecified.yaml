@@ -84,12 +84,10 @@ not_yet_specified:
     - /family/submit
   pk_stewardship_commands:
     - backup
-    - egress-probe
     - healthcheck
     - runtime
     - service
     - upload
-    - uploader-password-check
   configuration_keys:
     - authentication_limits.access_burst
     - authentication_limits.access_per_minute

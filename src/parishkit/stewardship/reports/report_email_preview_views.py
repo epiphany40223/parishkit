@@ -44,7 +44,11 @@ from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.contracts import filters
-from parishkit.stewardship.web.refusals import UserFacingMissing, unexpected_fields
+from parishkit.stewardship.web.refusals import (
+    UserFacingMissing,
+    only_reads,
+    unexpected_fields,
+)
 
 from .chart_rendering import ChartRenderError
 from .export_services import admit_campaign
@@ -168,6 +172,7 @@ def preview_answer(request, actor, values, *, subject_id):
     return response
 
 
+@only_reads()
 @require_POST
 def report_email_render(request, campaign_id):
     """Preview a saved report email: the row action's dialog (spec, "Preview").

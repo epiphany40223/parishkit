@@ -1781,11 +1781,12 @@ for where its commands differ.
    installers there would let the Google Workspace installer answer pending
    **Test access** checks, which write into the live Drive folder. Otherwise,
    start `web` and `caddy` only, and run the health command. An
-   Administrator signs in and lands on the **Restore review** page. There
-   they find the emails that may have gone out, compare each send with the
-   mail provider's own sent log for the time since the backup, and choose
-   "Assume these were sent" or "Send these again" for each. A send that was
-   part way through needs care: see
+   Administrator signs in and lands on the **Restore review** page. This is
+   done in a browser: `pk-admin` has no session until one is paired after
+   the release. There they find the emails that may have gone out, compare
+   each send with the mail provider's own sent log for the time since the
+   backup, and choose "Assume these were sent" or "Send these again" for
+   each. A send that was part way through needs care: see
    [a backup taken in the middle of a send](#restore-limitations-in-v1).
    Then they release the site, which opens it again as restored; emails
    nobody decided on stay held and are not sent. Only after the release, start

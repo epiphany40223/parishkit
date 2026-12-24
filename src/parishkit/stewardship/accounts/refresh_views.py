@@ -40,6 +40,7 @@ from parishkit.stewardship.source.requests import TASK_TYPE, request_refresh
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.refusals import nothing_changed
 
 from .admin_editing import editable_configuration, error_response, principal
 from .authentication import runtime
@@ -210,8 +211,8 @@ def request_manual_refresh(caller, service, actor, key):
         # A plain permission error the domain raised for want of a configured
         # organization, not a denial of this Administrator: an outage to the
         # page, as the page itself says.
-        raise ConfigError(
-            "Source refresh requires its configured organization."
+        raise nothing_changed(
+            ConfigError("Source refresh requires its configured organization.")
         ) from None
     return receipt
 
@@ -294,8 +295,9 @@ def source_refresh(request):
         return response
     except (SourceOrganizationChanged, SourceScopeChanged) as error:
         # The source is not the configured one: an outage to the page, never
-        # a refresh of another organization.
-        return error_response(ConfigError(str(error)))
+        # a refresh of another organization. Only the request's own
+        # transaction raises these, so it rolled back.
+        return error_response(nothing_changed(ConfigError(str(error))))
     except (
         ConfigError,
         DatabaseError,

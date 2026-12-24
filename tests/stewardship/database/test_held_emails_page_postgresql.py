@@ -15,8 +15,13 @@ from uuid import uuid4
 import pytest
 
 from parishkit.stewardship.accounts.admin_session_store import digest
+from parishkit.stewardship.accounts.automation_models import (
+    AutomationLogin,
+    AutomationNotice,
+)
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import (
     RestoreDeliveryHold,
@@ -31,7 +36,9 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.storage import StaleRecordError
 
 from ..policy_factory import address
+from .admin_cli_helpers.generic import form, generic, out
 from .auth_builders import signed_in, unguarded
+from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
 from .leader_builders import grant_role
 from .task_logins import task_login
@@ -434,3 +441,98 @@ def test_without_holds_the_page_says_so(auth_service, google):
     assert page.status_code == 200 and b"No held emails." in page.content
     assert b"<table" not in page.content
     assert b"held after a restore" not in home.content
+
+
+def privileged_records():
+    """What pk-admin's privileged actions left: their events and notices."""
+    return (
+        list(AuditEvent.objects.filter(event_type="automation_fresh_gate")),
+        list(AutomationNotice.objects.filter(kind="fresh_gated")),
+    )
+
+
+def row_form(page, identifier):
+    """The one table row's form with this id, and the words that name it."""
+    [table] = page["tables"]
+    [(index, found)] = [
+        (index, item)
+        for index, row in enumerate(table["rows"])
+        for item in row["forms"]
+        if item["id"] == identifier
+    ]
+    return found, ("--row", str(index), "--form", identifier)
+
+
+def test_pk_admin_previews_and_settles_a_send(
+    released, auth_service, monkeypatch, tmp_path
+):
+    """Through ``pk-admin`` (#3754): a preview needs no ``--yes`` and records
+    no privileged action; the confirm needs it, records each decision with
+    the command session and one notice, all under the command's own
+    correlation id; and the same confirm again is out of date."""
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, row = paired(auth_service)
+    invitation = ScheduleDefinition.objects.get(kind="initial")
+    with campaign_clock(NOW):
+        code, page, summary = out(run, "get", "held_emails", secret=secret)
+        assert code == 0, summary
+        resend, words = row_form(page, f"restore-group-resend-{invitation.pk}")
+        assert resend["available"]
+        code, preview, summary = out(
+            run, "post", "--from", run.save(page, "held"), *words, secret=secret
+        )
+        assert code == 0, summary
+        assert summary["outcome"]["result"] == "none"
+        assert privileged_records() == ([], [])
+
+        confirm = form(preview, "group-confirm")
+        assert confirm["confirm"] == "privileged"
+        assert confirm["hidden"]["count"] == "2"
+        # A document without the mark is refused where the decision is
+        # taken, inside its transaction, so nothing is left (AUTO-R-010).
+        confirm["confirm"] = None
+        unmarked = run.save(preview, "unmarked")
+        confirm["confirm"] = "privileged"
+        saved = run.save(preview, "preview")
+        note = "evidence=Not in the sent log."
+        for document in (saved, unmarked):
+            code, _, summary = out(
+                run,
+                "post",
+                "--from",
+                document,
+                "--form",
+                "group-confirm",
+                note,
+                secret=secret,
+            )
+            assert code == 4, summary
+            assert summary["error"]["code"] == "confirmation_required"
+        assert not RestoreHoldResolution.objects.exists()
+        assert privileged_records() == ([], [])
+
+        argv = ("post", "--from", saved, "--form", "group-confirm", note, "--yes")
+        code, done, summary = out(run, *argv, secret=secret)
+        assert code == 0, summary
+        assert summary["outcome"]["result"] == "saved"
+        decisions = list(
+            RestoreHoldResolution.objects.filter(hold__definition=invitation)
+        )
+        assert [item.state for item in decisions] == ["resend_authorized"] * 2
+        [session_id] = {item.session_id for item in decisions}
+        login = AutomationLogin.objects.get(portal_session_id=session_id)
+        assert login.automation_session_id == row.pk
+        assert {item.authenticated_at for item in decisions} == {row.authenticated_at}
+        [event], [notice] = privileged_records()
+        assert event.subject_id == notice.automation_session_id == row.pk
+        assert {str(item.correlation_id) for item in (*decisions, event, notice)} == {
+            done["correlation_id"]
+        }
+
+        # The send is decided now, so the same confirm is out of date.
+        code, _, summary = out(run, *argv, secret=secret)
+        assert code == 1, summary
+        assert summary["error"]["code"] == "stale_version"
+        assert summary["error"]["reason"] == "stale_page"
+    assert RestoreHoldResolution.objects.count() == 2
+    assert privileged_records() == ([event], [notice])

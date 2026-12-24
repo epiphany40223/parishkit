@@ -8470,8 +8470,9 @@ campaign it says so, and a step refused then still says why, its reason
 taking focus. During a review it redirects to the Restore review page,
 and a decision whose preview came from before a review began settles nothing.
 Holds of another campaign are not shown: they cannot be decided. The command
-line does not take these decisions (the guard admits only a browser
-session).
+line takes these decisions too, from a session paired after the release; the
+review itself is worked only in a browser
+([Admin automation](../admin-automation/spec.md#session-rules)).
 
 ### Live delivery pause
 

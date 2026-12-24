@@ -46,7 +46,7 @@ from parishkit.stewardship.web.filter_errors import (
     error_context,
     refused,
 )
-from parishkit.stewardship.web.refusals import with_status_code
+from parishkit.stewardship.web.refusals import only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.tables import report_table
 
@@ -227,6 +227,7 @@ def _column_count(postal, dates, counts, checks, *, testing=False, code=True):
     return fixed + len(dates) + len(counts) + int(checks) + (2 if postal else 0)
 
 
+@only_reads()
 @require_http_methods(["GET", "POST"])
 def directory(request, campaign_id):
     """Recheck roles/scope through rendering and streaming; audit after guard close.
@@ -501,6 +502,7 @@ def _finder(request, store, *, read_only=False):
     return require(principal, Capability.CAMPAIGN_REPORT)
 
 
+@only_reads()
 @require_http_methods(["POST"])
 def find_family(request, campaign_id):
     """The header's Find a Family results, as a fragment for its script (#561).

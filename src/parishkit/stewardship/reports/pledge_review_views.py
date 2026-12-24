@@ -86,10 +86,11 @@ from parishkit.stewardship.web.exports import (
     download_headers,
     page_download,
 )
-from parishkit.stewardship.web.refusals import Refusal, with_status_code
+from parishkit.stewardship.web.refusals import Refusal, only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
     ALREADY_HELD,
+    DECISION_FIELDS,
     NOT_SEEN,
     Column,
     build,
@@ -1269,6 +1270,7 @@ def _decide(request, campaign_id, decision):
         return _error(status=400)
 
 
+@only_reads(*DECISION_FIELDS)
 @require_http_methods(["GET", "POST"])
 def page(request, campaign_id):
     """The list, filtered, sorted and paged in place, with each row's actions.

@@ -25,6 +25,7 @@ page has, in middleware or in the view, runs as for a browser
 
 import sys
 from dataclasses import dataclass
+from functools import wraps
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -47,6 +48,30 @@ class _Factory(RequestFactory):
     def request(self, **request):
         """Build the request from the factory's WSGI environment."""
         return AutomationRequest(self._base_environ(**request))
+
+
+class _Handler(BaseHandler):
+    """Django's handler, noting on each request whether its view was called."""
+
+    def make_view_atomic(self, view):
+        """The view, wrapped to note its call and its answer on the request.
+
+        Django calls this public hook just before the view, once every
+        middleware's ``process_view`` (a product's access gate) has let the
+        request through. The mark is set before the view's own code runs, so
+        a view that fails part-way still counts as started. The products
+        have no async view, which this would not await.
+        """
+        view = super().make_view_atomic(view)
+
+        @wraps(view)
+        def noted(request, *args, **kwargs):
+            """Mark the request, call the view and keep what it answered."""
+            request.view_started = True
+            request.view_answer = view(request, *args, **kwargs)
+            return request.view_answer
+
+        return noted
 
 
 @dataclass
@@ -96,7 +121,13 @@ class Dispatcher:
     session, caller and correlation to each request the dispatcher builds;
     ``passive_headers`` are the headers the product reads as a page's own
     automatic re-read.
+
+    ``posted`` is the last POST's request, or None before one is built. Its
+    ``view_started`` and ``view_answer`` say whether the POST can have
+    changed anything, even when ``dispatch`` raised.
     """
+
+    posted = None
 
     def __init__(self, *, namespace, host, prepare, headers=None):
         """Load the web's middleware once for this process.
@@ -109,7 +140,7 @@ class Dispatcher:
         self.host = host
         self.prepare = prepare
         self.headers = dict(headers or {})
-        self.handler = BaseHandler()
+        self.handler = _Handler()
         self.handler.load_middleware()
         self.factory = _Factory(HTTP_HOST=host, SERVER_NAME=host)
 
@@ -284,9 +315,10 @@ class Dispatcher:
         """
         path, extra = self.path(name, args)
         query = {**extra, **(query or {})}
-        response = first = self.send(
-            self.build(method, path, query=query, data=data, headers=headers)
-        )
+        request = self.build(method, path, query=query, data=data, headers=headers)
+        if method == "post":
+            self.posted = request
+        response = first = self.send(request)
         status = response.status_code
         route = {key: value for key, value in (args or {}).items() if key not in extra}
         landed = {"name": name, "args": route, "query": query}

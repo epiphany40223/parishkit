@@ -20,7 +20,7 @@ the same in-place answers; Home links to it while any hold is undecided.
 
 from uuid import UUID, uuid4
 
-from django.db import DatabaseError, IntegrityError
+from django.db import DatabaseError, IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
@@ -191,15 +191,14 @@ def _step(request, principal, state):
     if action == "cancel":
         return {}
     if action == "list":
-        added = review.list_held_emails(actor_id=actor, correlation_id=uuid4())
+        added = review.list_held_emails(
+            actor_id=actor, correlation_id=_correlation(request)
+        )
         return {"listed": added}
-    # Every other step settles or releases, recording the session's
-    # sign-in instant, which the guards bind to the live session.
-    signed_in = sign_in_instant(request)
-    session = request.portal_session
     if action in {"group-preview", "group-confirm"}:
-        return _group_step(request, state.groups, actor, signed_in)
+        return _group_step(request, state.groups, actor)
     if action == "release-preview":
+        _admit_preview(request)
         # The page offers no release while an email still needs a hold; a
         # posted preview is checked the same way, as release itself is.
         if reason := review.release_refusal():
@@ -213,14 +212,34 @@ def _step(request, principal, state):
         request_id=UUID(request.POST["key"]),
         expected_runtime_version=int(request.POST["version"]),
         actor_id=actor,
-        session_id=session.pk,
-        authenticated_at=signed_in,
-        correlation_id=uuid4(),
+        session_id=request.portal_session.pk,
+        authenticated_at=lambda: sign_in_instant(request),
+        correlation_id=_correlation(request),
     )
     return {"released": True}
 
 
-def _group_step(request, groups, actor, signed_in, *, after_release=False):
+def _admit_preview(request):
+    """Check that this session could take the decision, recording nothing.
+
+    The check needs a transaction for a pk-admin session, whose row it locks
+    (``sign_in_instant``). A preview changes nothing, so it needs no
+    ``--yes`` and leaves no notice, as System health's previews do (#3754).
+    """
+    with transaction.atomic():
+        sign_in_instant(request, record=False)
+
+
+def _correlation(request):
+    """The correlation id a step records: a pk-admin command's own, else a new one.
+
+    One command's records share its id (AUTO-R-020), which only a request
+    that the automation dispatcher built carries.
+    """
+    return getattr(request, "automation_correlation", None) or uuid4()
+
+
+def _group_step(request, groups, actor, *, after_release=False):
     """Preview or confirm one send's decision (both pages); the region's answer.
 
     ``groups`` are the sends the page just read. A preview names the exact
@@ -232,6 +251,7 @@ def _group_step(request, groups, actor, signed_in, *, after_release=False):
     group = _group(groups, request.POST["definition"])
     group_action = request.POST["group_action"]
     if request.POST["action"] == "group-preview":
+        _admit_preview(request)
         if group_action not in review.GROUP_ACTIONS or not group.count(group_action):
             raise ValueError("Nothing to settle.")
         if group_action == "resend" and group.resend_blocked:
@@ -246,8 +266,10 @@ def _group_step(request, groups, actor, signed_in, *, after_release=False):
         evidence=request.POST.get("evidence", ""),
         actor_id=actor,
         session_id=request.portal_session.pk,
-        authenticated_at=signed_in,
-        correlation_id=uuid4(),
+        # Read in the transaction that records the decision, whose guard
+        # binds it to the live session.
+        authenticated_at=lambda: sign_in_instant(request),
+        correlation_id=_correlation(request),
         after_release=after_release,
         expected_restore_id=UUID(restore) if restore else None,
     )
@@ -319,8 +341,4 @@ def _held_step(request, actor, state):
         raise unexpected_fields(request.POST, allowed=allowed)
     if action == "cancel":
         return {}
-    # A decision records the session's sign-in instant, as above.
-    signed_in = sign_in_instant(request)
-    return _group_step(
-        request, state.groups, actor.identity, signed_in, after_release=True
-    )
+    return _group_step(request, state.groups, actor.identity, after_release=True)

@@ -215,6 +215,335 @@ def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits)
     assert [method for method, _ in sent] == ["post"]
 
 
+def test_the_handler_notes_the_view_it_calls_and_its_own_answer():
+    """``view_started`` is set before the view's code runs, so a view that
+    fails part-way counts; ``view_answer`` is what the view returned, which
+    a middleware's error page replaces later (#3754)."""
+    from django.http import HttpResponse
+
+    from parishkit.automation.dispatch import _Handler
+
+    handler, answer = _Handler(), HttpResponse(status=503)
+
+    def view(request, name):
+        """Answer, or fail once called."""
+        assert request.view_started
+        if name == "fails":
+            raise RuntimeError("part-way")
+        return answer
+
+    wrapped = handler.make_view_atomic(view)
+    request = _Factory().post("/admin/")
+    assert request.view_started is False and request.view_answer is None
+    assert wrapped(request, name="answers") is answer
+    assert request.view_started and request.view_answer is answer
+    request = _Factory().post("/admin/")
+    with pytest.raises(RuntimeError):
+        wrapped(request, "fails")
+    assert request.view_started and request.view_answer is None
+
+
+def test_only_a_marked_503_or_a_view_never_called_surely_changed_nothing():
+    """The mark comes from the view (``web.refusals.nothing_changed``), on
+    its answer or on the exception it answers; anything else may have
+    committed before the outage (#3754)."""
+    from django.db import OperationalError
+
+    from parishkit.config import ConfigError
+    from parishkit.stewardship.accounts.admin_editing import error_response
+    from parishkit.stewardship.web.refusals import nothing_changed
+
+    adapter = admin_automation.StewardshipAdapter()
+    request = _Factory().post("/admin/")
+    assert not adapter.may_have_changed(request)
+    request.view_started = True
+    assert adapter.may_have_changed(request)
+    for answer, changed in (
+        (error_response(OperationalError("lost")), True),
+        (error_response(ConfigError("no organization")), True),
+        (error_response(nothing_changed(ConfigError("no organization"))), False),
+        (nothing_changed(error_response(OperationalError("lost"))), False),
+    ):
+        assert answer.status_code == 503
+        request.view_answer = answer
+        assert adapter.may_have_changed(request) is changed
+
+
+# The routes whose posts only read (``web.refusals.only_reads``), with a field
+# by which each one's view knows a post that does change something. The
+# command reads the mark on the view; this list only makes a new mark a
+# reviewed one, since a wrong mark would say "nothing changed" falsely.
+WORKLIST = "decide"
+ONLY_READING = {
+    "logs": None,
+    "user_name_suggestions": None,
+    "family_directory": None,
+    "find_family": None,
+    "financial_report": None,
+    "report_email_render": None,
+    "deliveries": "action",
+    "limitations_report": WORKLIST,
+    "census_changes": WORKLIST,
+    "information_queue": WORKLIST,
+    "ministry_report": WORKLIST,
+    "pledges_to_enter": WORKLIST,
+}
+
+
+def test_the_views_that_only_read_say_so_on_their_routes():
+    """Every page download is marked with its registration, and each other
+    marked view is listed above; no other route is."""
+    from parishkit.stewardship.web.refusals import ONLY_READS
+
+    routes = {pattern.name: pattern.callback for pattern in urls.admin_patterns}
+    marked = {
+        name: getattr(view, ONLY_READS)
+        for name, view in routes.items()
+        if name and hasattr(view, ONLY_READS)
+    }
+    downloads = {
+        name for name, view in routes.items() if getattr(view, "page_download", None)
+    }
+    assert "limitations_export" in downloads and downloads <= set(marked)
+    assert all(marked[name] == frozenset() for name in downloads)
+    assert sorted(set(marked) - downloads) == sorted(ONLY_READING)
+    for name, field in ONLY_READING.items():
+        assert (field in marked[name]) if field else not marked[name], name
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "changes"),
+    [
+        ("limitations_export", {"format": "csv"}, False),
+        ("family_directory", {"search": "a"}, False),
+        ("deliveries", {"state": "all"}, False),
+        ("deliveries", {"action": "confirm"}, True),
+        ("limitations_report", {"stage": "to_review"}, False),
+        ("limitations_report", {"decide": "handled", "item": "1"}, True),
+        ("limitations_report", {"bulk": "handled", "item": "1:1"}, True),
+        ("delivery_control", {}, True),
+    ],
+)
+def test_a_post_that_only_reads_changed_nothing_however_it_ends(name, data, changes):
+    """An outage answered or raised in it is exit 3, though a database error
+    is never marked by itself; the same page's post with a decision, and any
+    unmarked view, may have changed something (S1 of #3754's review)."""
+    from types import SimpleNamespace
+
+    from django.http import HttpResponse
+
+    callback = {pattern.name: pattern.callback for pattern in urls.admin_patterns}[name]
+    adapter = admin_automation.StewardshipAdapter()
+    request = _Factory().post("/admin/", data=data)
+    request.resolver_match = SimpleNamespace(func=callback)
+    request.view_started = True
+    for answer in (None, HttpResponse(status=503)):
+        request.view_answer = answer
+        assert adapter.may_have_changed(request) is changes
+
+
+def test_every_field_of_a_worklist_decision_is_one_the_mark_names():
+    """``read_decision`` finds no decision, and so records nothing, exactly
+    when a post has none of ``DECISION_FIELDS``."""
+    from django.http import QueryDict
+
+    from parishkit.stewardship.web.review_worklist import (
+        DECISION_FIELDS,
+        read_decision,
+    )
+
+    assert read_decision(QueryDict("stage=all&search=a", mutable=True)) is None
+    for field in DECISION_FIELDS:
+        with pytest.raises(ValueError):
+            read_decision(QueryDict(f"{field}=", mutable=True))
+
+
+def raising(error):
+    """A stand-in for any function, which raises ``error``."""
+
+    def fail(*args, **options):
+        """Raise it, whatever was passed."""
+        raise error
+
+    return fail
+
+
+def test_a_refresh_without_its_organization_changed_nothing(monkeypatch):
+    """Each way the request's own transaction refuses for want of it is
+    marked; a database error in the same place is not (#3754)."""
+    from types import SimpleNamespace
+
+    from django.db import OperationalError
+
+    from parishkit.stewardship.accounts import refresh_views
+    from parishkit.stewardship.source.errors import (
+        SourceOrganizationChanged,
+        SourceScopeChanged,
+    )
+
+    adapter = admin_automation.StewardshipAdapter()
+    actor = SimpleNamespace(identity="a")
+    monkeypatch.setattr(refresh_views, "runtime", lambda: SimpleNamespace(store=None))
+    monkeypatch.setattr(refresh_views, "principal", lambda *_, **__: actor)
+    monkeypatch.setattr(
+        refresh_views,
+        "_request",
+        lambda request, service, actor: refresh_views.request_manual_refresh(
+            request, service, actor, "the key"
+        ),
+    )
+    for error, unchanged in (
+        (PermissionError(), True),
+        (SourceOrganizationChanged(), True),
+        (SourceScopeChanged(), True),
+        (OperationalError("lost"), False),
+    ):
+        monkeypatch.setattr(refresh_views, "request_refresh", raising(error))
+        response = refresh_views.source_refresh(RequestFactory().post("/admin/"))
+        assert response.status_code == 503, error
+        assert adapter.nothing_changed(response) is unchanged, error
+
+
+def test_an_archive_review_refused_as_busy_changed_nothing(monkeypatch):
+    """It is refused at the lock; an outage after it is not marked."""
+    from django.db import OperationalError
+    from django.http import HttpResponse
+
+    from parishkit.stewardship.reports import past_campaign_views as views
+
+    adapter = admin_automation.StewardshipAdapter()
+    monkeypatch.setattr(views, "_administrator", lambda request: None)
+    monkeypatch.setattr(
+        views, "_answer", lambda request, *, status, **_: HttpResponse(status=status)
+    )
+    for error, unchanged in (
+        (views.imports.ReviewBusy(), True),
+        (OperationalError("lost"), False),
+    ):
+        monkeypatch.setattr(views.imports, "ReviewLock", raising(error))
+        response = views.review(RequestFactory().post("/admin/", {"a": "b"}))
+        assert response.status_code == 503, error
+        assert adapter.nothing_changed(response) is unchanged, error
+
+
+def test_a_resend_is_unchanged_only_when_its_transaction_rolled_back(monkeypatch):
+    """A key rotation, say, refuses inside the one transaction; a database
+    error may be the commit's own, so it is never marked (#3754)."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from django.db import OperationalError
+
+    from parishkit.config import ConfigError
+    from parishkit.stewardship.jobs import delivery_views as views
+
+    adapter = admin_automation.StewardshipAdapter()
+    monkeypatch.setattr(views, "runtime", lambda: SimpleNamespace(store=None))
+    monkeypatch.setattr(views, "_principal", lambda *_, **__: None)
+    data = {
+        "command_id": str(uuid4()),
+        "expected_version": "1",
+        "action": "resend",
+        "note": "a",
+    }
+    for error, unchanged in (
+        (ConfigError("rotating"), True),
+        (OperationalError("lost"), False),
+    ):
+        monkeypatch.setattr(views, "_command_scope", raising(error))
+        request = RequestFactory().post("/admin/", data)
+        response = views.resolution_command(request, uuid4())
+        assert response.status_code == 503, error
+        assert adapter.nothing_changed(response) is unchanged, error
+
+
+@pytest.mark.parametrize(
+    ("page", "started", "entries"),
+    [
+        # The view ran and may have committed: the unknown outcome.
+        ("delivery_control", True, ["admin_command_outcome_unknown"]),
+        # Never called, or it only reads: an outage alone leaves no entry.
+        ("delivery_control", False, []),
+        ("family_directory", True, []),
+    ],
+)
+def test_an_outage_a_view_raises_leaves_the_failure_entry_its_document_says(
+    monkeypatch, page, started, entries
+):
+    """System logs' failure entry follows the same rule as the exit (S3 of
+    #3754's review)."""
+    import contextlib
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from django.db import OperationalError
+
+    from parishkit.stewardship.accounts import automation_sessions
+
+    adapter = admin_automation.StewardshipAdapter()
+    caller = SimpleNamespace(
+        automation_session=None, read_only=False, portal_session=None
+    )
+    runtime = SimpleNamespace(store=None, pairing=None)
+    preamble = SimpleNamespace(secret="", host_digest="")
+    written = []
+    monkeypatch.setattr(admin_cli, "read_preamble", lambda stdin: preamble)
+    monkeypatch.setattr(
+        admin_cli, "ADMISSION", lambda _: contextlib.nullcontext(runtime)
+    )
+    monkeypatch.setattr(admin_cli, "warn_if_expiring", lambda *_: None)
+    monkeypatch.setattr(admin_cli, "write_failure", written.append)
+    monkeypatch.setattr(
+        "parishkit.stewardship.deployment.load_deployment", lambda path: None
+    )
+    monkeypatch.setattr(AdminCaller, "from_automation", lambda *_, **__: caller)
+    monkeypatch.setattr(automation_sessions, "close_command_session", lambda _: None)
+    monkeypatch.setattr(automation_sessions, "database_now", lambda: None)
+    monkeypatch.setattr(adapter, "_install_web_runtime", lambda _: None)
+    monkeypatch.setattr(adapter, "_keep_view_state", lambda *_: None)
+
+    callback = {pattern.name: pattern.callback for pattern in urls.admin_patterns}[page]
+    posted = _Factory().post("/admin/")
+    posted.resolver_match = SimpleNamespace(func=callback)
+    posted.view_started = started
+    args = SimpleNamespace(verb="post", page=page, config=None, yes=False)
+    with (
+        pytest.raises(OperationalError),
+        adapter.invocation(
+            args, stdin=None, stderr=io.StringIO(), correlation_id=str(uuid4())
+        ) as invocation,
+    ):
+        invocation.state |= {"sent": True, "posted": posted}
+        raise OperationalError("lost")
+    assert [context["failure"] for context in written] == entries
+    assert all(context["page"] == page for context in written)
+
+
+def test_an_out_of_date_page_drawn_in_place_is_stale_version():
+    """A refusal drawn in place gives its own reason; ``stale_page`` is
+    ``stale_version``, as the same refusal's error page is from its 409,
+    and the others stay ``denied`` (#3754)."""
+    from django.http import HttpResponse
+
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Response
+    from parishkit.stewardship.web.refusals import refused_step
+
+    adapter = admin_automation.StewardshipAdapter()
+    drawn = refused_step(HttpResponse(status=409), "changed")
+    landed = {"name": "held_emails", "args": {}, "query": {}}
+    outcome = adapter.read_outcome(
+        "post", Response(409, landed, False, drawn, drawn), {}
+    )
+    assert (outcome["result"], outcome["reason"]) == ("refused", "stale_page")
+    assert adapter.refusal_code("stale_page") == "stale_version"
+    assert adapter.exit_of("stale_version") == errors.REFUSED
+    for reason in ("release_refused", "resend_refused", "production_only", None):
+        assert adapter.refusal_code(reason) == "denied"
+    for code in ("denied", "not_available", "stale_version"):
+        assert adapter.refusal_code(code) == code
+
+
 def test_an_unknown_campaign_a_view_leaves_uncaught_is_not_available(monkeypatch):
     """``admin_changes.NotAvailable`` (an unknown campaign, which Send to the
     rest's review can raise) reaches the adapter because the dispatcher
