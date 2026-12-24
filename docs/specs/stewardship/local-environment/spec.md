@@ -71,8 +71,9 @@ ownership semantics, not CPU architecture.
 
 The VM:
 
-- MUST be a Lima instance named `parishkit-local` running Ubuntu 24.04 LTS
-  for `arm64` on Apple Virtualization.framework (`vmType: vz`);
+- MUST be a Lima instance, by default named `parishkit-local`, running
+  Ubuntu 24.04 LTS for `arm64` on Apple Virtualization.framework
+  (`vmType: vz`);
 - SHOULD have 4 CPUs, 5 GiB of memory and a 40 GiB disk. Docker Desktop SHOULD
   be quit while the VM runs, to free its memory;
 - MUST NOT share any host directory: the Lima `mounts` list is empty, which
@@ -89,7 +90,8 @@ The VM:
   production host does.
 
 The VM is reachable by ssh through Lima's generated host alias
-(`lima-parishkit-local`), so ad hoc commands and the
+(`lima-` and the instance name, so `lima-parishkit-local` by default), so ad
+hoc commands and the
 [deployment runbook](../../../guides/stewardship-deployment-runbook.md)'s
 inspection steps work against it as against a remote host. The pre-launch
 `tools/stewardship-dev-deploy.sh` does **not** support LOCAL: it requires a
@@ -350,8 +352,8 @@ Production in either direction.
   helper therefore refuses the local endpoints even if a parent passed them.
 - **Production activation is allowed** (Administrator decision, 2026-10-03,
   recorded on [#476](https://github.com/epiphany40223/parishkit/issues/476)).
-  The real go-live flow works in LOCAL: readiness, Testing cleanup, link
-  preparation and confirmation, so the go-live flow
+  The real go-live flow works in LOCAL: readiness, Testing cleanup, the check
+  that every Family has its link, and confirmation, so the go-live flow
   ([#462](https://github.com/epiphany40223/parishkit/issues/462)) can be tested
   locally. The only change is a LOCAL rule in the public-web-address check:
   `check_public_origin` and its `origin_check_worker` (reached through
@@ -392,7 +394,7 @@ Production in either direction.
   (`normal`, `testing_override`, `operational`) or campaign mode, because
   it sits below them: one rule, `mail_catcher.envelope`, used by the only
   SMTP submission code in Stewardship (`family_delivery._submit` through
-  `SmtpSession`, for Family, digest, weekly, operational and security mail;
+  `SmtpSession`, for Family, report, operational and security mail;
   `readiness_delivery._submit` for readiness, setup test and campaign
   samples) and by `pk-stewardship smoke --send-to`, which sends over its
   own connection. It reuses Testing mode's rule (one configured address on
@@ -456,13 +458,13 @@ Production in either direction.
 - **Google sign-in.** `up` installs a sentinel `google_oauth` client
   document (`runtime_web.LOCAL_OAUTH_SENTINEL`) that holds no real client ID
   or secret. Every other profile refuses it, so it can never reach
-  Production. With the sentinel, LOCAL's login page and fresh-authentication
-  prompt offer only the [local test sign-in](#local-test-sign-in). A
+  Production. With the sentinel, LOCAL's login page
+  offers only the [local test sign-in](#local-test-sign-in). A
   developer MAY replace the sentinel with a real Google OAuth client
   (#1399), which LOCAL admits by the same parser as every other profile.
   That client MUST be a separate one whose only authorized redirect URI is
   `https://localhost:8443/admin/oauth/callback`, never Production's. The
-  sign-in pages then offer Google beside the test sign-in. What keeps such a
+  login page then offers Google beside the test sign-in. What keeps such a
   sign-in on LOCAL:
   - the redirect URI is built from the request, which the canonical-host
     check holds to the configured origin's host, and the loader admits only
@@ -664,8 +666,9 @@ giving reads all run through their real code.
   process whose runtime assembly recorded no profile cannot read the source at
   all.
 - **Authentication.** Requests MUST carry `x-api-key` equal to the code
-  constant `LOCAL_PARISHSOFT_KEY`, which `up` installs as the `parishsoft`
-  credential; any other or missing key gets HTTP 401 with an empty body.
+  constant `LOCAL_PARISHSOFT_KEY`, which `up` prints and the setup wizard's
+  credential step installs as the `parishsoft` credential; any other or
+  missing key gets HTTP 401 with an empty body.
 - **Reads and one write.** The fake implements the read endpoints below and
   the one Member contact PUT census publication sends (see
   [publication writes](#fake-parishsoft-writes)), and has no control
@@ -681,8 +684,8 @@ containing:
 
 - `seed`: the generator seed;
 - `families`: the parish size, default 100 (see [synthetic parish](#synthetic-parish));
-- `anchor_date`: the fake-clock local date at `up` (about 17 days before the
-  real date; see [fake clock](#fake-clock)), fixed for the life of the
+- `anchor_date`: the UTC date 17 days before `up` ran (the
+  [fake clock](#fake-clock)'s date), fixed for the life of the
   deployment; and
 - `release_at`: the instant from which the
   [late-added Family](#response-pattern) is served, or `null` (held back); and
@@ -723,7 +726,8 @@ data. `up` writes `release_at: null`, so the setup wizard's initial load does
 not see that Family. `seed` sets `release_at` to real now and restarts the
 fake at the start of its final phase, just before that phase's refresh in
 normal mode. No seeder phase mounts
-this file: the operator script reads it and passes its values as arguments (see
+this file: `up` keeps the same seed, Family count and anchor date in the
+deployment record, and the operator script passes them on from there (see
 [operator script](#operator-script)). The fake serves the late-added Family only
 while the current time is at or after `release_at`. Apart from that one
 comparison, responses depend only on the file's contents. Ordering within every
@@ -1046,13 +1050,13 @@ shared clock that the operator script controls.
 - **Persisted mode.** The current mode is a marker file,
   `run/local/clock/mode`, containing `fake` or `normal`. Every command that
   starts services reads it and applies the override when it says `fake`: `up`,
-  `down` followed by `up`, a VM restart, `deploy`'s local mode and `reset`. A
-  missing marker is an error, not a default.
+  `start` (after `down` or a VM restart), `deploy`'s local mode, `switch` and
+  `reset`. A missing marker is an error, not a default.
 - **One shared clock.** The file holds a single offset from real time, such as
   `-1468800` (libfaketime's relative form, in seconds), so fake time runs at
   real speed from wherever the offset puts
   it. Every faked process reads the same file. After writing the file, the
-  operator script waits two seconds, longer than the one-second cache, before
+  seeder waits two seconds, longer than the one-second cache, before
   it acts.
 - **Forward only.** Each new offset is target minus real now, and a target
   earlier than the current fake time is never written. The seeder itself runs
@@ -1093,7 +1097,7 @@ shared clock that the operator script controls.
 ## Seeded campaign and responses
 
 A seeder gives the local environment a campaign in progress with realistic
-Family activity, so reports, progress pages and the planned response reporting
+Family activity, so reports, progress pages and the response reporting
 ([#477](https://github.com/epiphany40223/parishkit/issues/477)) have a
 meaningful data set. It requires a completed setup wizard and the one
 campaign, rather than creating a second one. Setup collects no campaign
@@ -1115,7 +1119,7 @@ campaign-local dates.
 
 ### Seeder phases and identities
 
-The seeder is `pk-stewardship local-seed <step> [arguments]`. Every step
+The seeder is `pk-stewardship local-seed --step STEP [arguments]`. Every step
 refuses unless the profile is LOCAL, and refuses before opening any connection.
 Each step runs as a one-shot container under an existing identity, with
 exactly the mounts that identity's service already has in fake-clock mode,
@@ -1126,12 +1130,12 @@ ordinary policy, so it can carry no mount web may not; it then configures
 itself exactly as the web service does after its mount admission
 (`runtime_web.configure_web_runtime`: keyrings, SQL-role and
 coherent-authority admissions, limiter, Family and Admin runtimes). No step
-adds a login, role or grant. The operator script reads `seed`, `families` and
-`anchor_date` from the [fake configuration](#fake-configuration) and passes
-them to each step as arguments, together with `now`, `--response-scale` and
-the Administrator's email. The web-identity steps are started with `docker
-run` from the rendered web service definition (its image, user, hardening,
-mounts, tmpfs and environment, plus the fake-clock override's when the clock
+adds a login, role or grant. The operator script reads the seed, the Family
+count, the anchor date and the Administrator's email from the deployment
+record that `up` wrote (`/etc/parishkit/stewardship-local.env`) and passes
+them to each step as arguments, together with `now` and `--response-scale`.
+The web-identity steps are started with `docker run` from the rendered web
+service definition (its image, user, hardening, mounts, tmpfs and environment, plus the fake-clock override's when the clock
 is fake), not `docker compose run web`: web holds a fixed address on the proxy
 network, which a second container could not share. The long-running
 scheduler, worker and `mail-dispatch` keep running in fake-clock mode
@@ -1224,11 +1228,12 @@ the future:
      (the fake and the mail catcher).
 4. Run the real go-live, in the same order the Admin pages use:
    `go_live_commands.verify_preview` and `start_cleanup`; the worker's cleanup
-   and link-preparation tasks; then `confirmation_commands.verify_preview` and
+   task; a check that every Family has its link, which the source refresh made
+   (#205); then `confirmation_commands.verify_preview` and
    `confirm`, which enqueue the worker's real activation task.
    - The commands run under `web` with a real Django request object. It
-     carries an Admin session that `authenticated_admin` admits, created and
-     made fresh through the shared identity core of the
+     carries an Admin session that `authenticated_admin` admits, created
+     through the shared identity core of the
      [local test sign-in](#local-test-sign-in).
    - Each verify step is followed immediately by its act step, well inside the
      300-second preview window (`PREVIEW_SECONDS`). The clock does not jump
@@ -1394,14 +1399,14 @@ seed, with its stop and restart cycles, took about 17 minutes and sent 329
 messages to Mailpit (the sample, 81 Initials, 77 and 75 Reminders, 11
 receipts, report emails and operational mail). Phase 2 dominates: the message rate
 of about 46 a minute under the global work-order lock, the settle waits
-around each jump and the sends after each occurrence. The earlier 5-minute
-target no longer applies: the seed runs in the background (see
-[operator script](#operator-script)),
-and set-based preparation with a lock-free send loop
-([#447](https://github.com/epiphany40223/parishkit/issues/447)) would remove
-most of the message time. A programmatic interface
-([#463](https://github.com/epiphany40223/parishkit/issues/463)) would not help,
-because it would call the same per-message code under the same lock. The
+around each jump and the sends after each occurrence. The bulk Family send
+([#447](https://github.com/epiphany40223/parishkit/issues/447)) came after
+that measurement, but seeds of 100 Families between October and December 2026
+took 21 to 34 minutes, most of it still settle waits. The earlier 5-minute
+target no longer applies: the seed may run in the background (see
+[operator script](#operator-script)). At 1,100 Families and
+`--response-scale 0.05` it took 30 to 53 minutes. The `drive` step is stopped
+after one hour, which 1,100 Families at a scale of 2.5 reached. The
 operator script prints each step's start time, fake time, elapsed real time and
 row counts.
 
@@ -1663,19 +1668,19 @@ when a real OAuth client is installed.
 ## Operator script
 
 `tools/stewardship-local.sh` drives the environment from the laptop. It
-requires Lima (`brew install lima`), git, tar and ssh, and runs under macOS's
-own bash 3.2. It packs the checkout, uploads its VM half
+requires Lima (`brew install lima`), git, tar, ssh, `df` and a `timeout`
+command, and runs under macOS's own bash 3.2. It packs the checkout, uploads its VM half
 (`tools/stewardship-local-vm.sh`) over ssh and runs it inside the VM as
 root; that half does everything else, with `-p parishkit-local` on every
-Compose command. The Lima instance name defaults to `parishkit-local` and
-`PARISHKIT_LOCAL_VM` selects another existing instance. The
+Compose command. The Lima instance name defaults to `parishkit-local`, and
+`PARISHKIT_LOCAL_VM` names another, for every command (`vm create` included). The
 [developer guide](../../../guides/stewardship-local-environment.md) walks
 through the commands, the first bring-up and the documented VM run; this
 section is the contract.
 
 | Command | Effect |
 | --- | --- |
-| `vm create` | Create the `parishkit-local` Lima instance with the [VM settings](#host-virtual-machine) and install Docker Engine |
+| `vm create` | Create and start the Lima instance with the [VM settings](#host-virtual-machine) and install Docker Engine |
 | `vm start` / `vm stop` | Start or stop the VM |
 | `up [--families N]` | First-time install (below), with a synthetic parish of `N` Families (default 100) |
 | `deploy [--schema-change] [--smtp-latency-ms N] [--parishsoft real\|fake] [--mail-redirect ADDRESS\|off]` | Build the image from the checkout and upgrade the running deployment to it by the Production upgrade's steps (below); `--schema-change` is that upgrade's `STEWARDSHIP_SCHEMA_CHANGE=1`; `--smtp-latency-ms` renders the [modeled latency](#mail-catcher), `--parishsoft` which [ParishSoft](#safety-guarantees) it reads and `--mail-redirect` the one [mail redirect](#safety-guarantees) address (or `off`), each carried over when not given |
@@ -1685,13 +1690,13 @@ section is the contract.
 | `snapshot list` | Every snapshot with its record and what a switch to it would do, then the VM's and the Mac's free space |
 | `snapshot delete NAME` | Delete one snapshot after the operator types its name, then trim the VM disk |
 | `snapshot restore NAME` / `switch NAME` | The data-only switch (below): keep the deployed code and change to `NAME`'s data, migrated forward when it is older |
-| `reset [--seeded \| NAME]` | Restore the post-setup snapshot and restart in fake-clock mode, or with `--seeded` the seeded snapshot in normal mode, or the named one, image and data together (each snapshot carries its clock-mode marker); with no post-setup snapshot, delete the root and run `up` again |
-| `reset --reinstall` | Delete the root and run `up` again from the checkout even when a snapshot exists (snapshots are kept) |
+| `reset [--seeded \| NAME]` | Restore the post-setup snapshot and restart in fake-clock mode, or with `--seeded` the seeded snapshot in normal mode, or the named one, image and data together (each snapshot carries its clock-mode marker), replacing the running data without asking; plain `reset` with no post-setup snapshot does what `reset --reinstall` does |
+| `reset --reinstall` | After the operator types the instance name, delete the root and run `up` again from the checkout even when a snapshot exists (snapshots are kept, but belong to the old install: a `switch` to one is refused, and `reset NAME` restores it whole). The parish size comes from `PARISHKIT_LOCAL_FAMILIES` |
 | `wizard` | Complete the setup wizard unattended (below) |
 | `finish-setup` | After the browser wizard reaches Finishing setup, wait for setup to complete, running the runbook's fallback only if a credential is overdue (below) |
 | `seed [--response-scale m]` | Seed the current deployment at the current time (below) |
 | `seed --testing` | Switch to the post-setup snapshot and move it to real time: a Testing-mode draft campaign to review (below) |
-| `reseed` | Restore the post-setup snapshot, then `seed` |
+| `reseed [--response-scale m]` | Restore the post-setup snapshot, replacing the running data without asking, then `seed` |
 | `rehearse [--due-in MIN] [--send-only] [--timeout MIN] [--label NAME]` | Measure one scheduled Family send on a seeded deployment ([bulk-send rehearsal](#operator-script)) |
 | `spike [--families N] [--sources S] [--during-send] [--wait MIN] [--label NAME]` | Measure Families opening their emailed links and submitting through Caddy on a seeded deployment ([launch-day spike check](#launch-day-spike-check)) |
 | `status` | Show the VM, service health, Docker disk use and VM disk use, then the `snapshot list` summary |
@@ -1739,22 +1744,27 @@ builds the [fake-clock](#fake-clock) images and does all of this in fake-clock
 mode, with the clock 17 days behind real time, so that a later seed can start
 its clock forward of every existing row.
 
-Decision: `up` cannot seed before the interactive setup wizard is complete and
-the campaign exists with its Family codes; it waits, then (on confirmation)
-verifies setup and the campaign, takes the post-setup snapshot,
-runs `seed`, then `snapshot --seeded`. Declining leaves an unseeded deployment
-that `seed` can seed later.
+`up` ends there: it does not wait for the wizard, take a snapshot or seed.
+Once setup is complete and the campaign exists with its Family codes, the
+developer runs `snapshot`, `seed` and `snapshot --seeded`.
 
-**`seed`.** It refuses unless setup is complete, the campaign exists with its
-Family codes, and the campaign has not been seeded since the post-setup
-snapshot, so campaigns never stack. It clears
+**`seed`.** It refuses, before it changes anything, unless setup is complete
+and the clock-mode marker says `fake`; a seeded deployment is in normal mode,
+so campaigns never stack. Its `prepare` step then refuses, with Mailpit
+already cleared, unless the campaign exists and is still a draft. `seed` does
+not check which [ParishSoft](#safety-guarantees) the deployment reads: run
+it only on the fake, since it writes invented answers for whatever Families
+the campaign holds. It clears
 Mailpit (removing the wizard-era sample messages), runs the
 [seeder phases](#seeder-phases-and-identities) in fake-clock mode at that `now`
 (passing `--response-scale` through), then restores normal mode: offset zero,
 the clock-mode marker set to `normal`, services restarted without the preload,
 and `release_at` set for the final refresh. Last, it tags the seed's mail in Mailpit (see
-[mail history](#mail-history)). It is safe to run in the background: it takes
-a lock so only one seed runs at a time, prints one progress line per step with
+[mail history](#mail-history)). It can run in the background: it takes
+a lock so only one seed runs at a time. No other command takes or checks that
+lock, so nothing else that stops the services or replaces the data (`reseed`
+and its `reset`, `switch`, `seed --testing`, `snapshot`, `deploy`) may run
+until the seed has ended. It prints one progress line per step with
 fake time, elapsed real time and row counts, and appends the same lines to
 `~/.parishkit-local/seed.log`. If a step fails before the switch to normal
 mode it stops, leaves the deployment in fake-clock mode (an unseeded
@@ -1785,8 +1795,8 @@ runs one campaign, #145). Changing the global mode directly would bypass
 those guards. So the Testing
 review state (#1395) is built forward from the post-setup snapshot's Testing
 draft. `seed --testing` switches to the post-setup snapshot with the
-data-only switch, so the running code is kept (a post-setup snapshot from
-before #1395 on another image must first be recorded, as above). It then refuses (leaving the
+data-only switch, so the running code is kept (a post-setup snapshot that
+the switch refuses, below, must first be made again). It then refuses (leaving the
 post-setup data in place) unless setup is complete, the clock is fake, the
 global mode is `testing`, the campaign is a `draft` and the Testing
 recipient is an `@example.test` address. A recorded `meta` that is not a
@@ -1795,21 +1805,22 @@ the clock forward to normal mode (offset zero, a forward jump, as the
 seed's switch is) with every service stopped and recreated. The result is a
 draft campaign in Testing mode at real time, for the Testing banner and
 labels, schedules, chosen-Family Testing sends, Testing sign-in and
-submissions, the Go live page with readiness, Testing cleanup and link
-preparation, and the structural edits that only Testing allows. When the
-deployed image's seeder offers a `testing` step (the automated Testing sends
-and submissions, a follow-up), it runs last under the web identity. The
+submissions, the Go live page with readiness and Testing cleanup, and the
+structural edits that only Testing allows. The seeder's
+[`testing` step](#seeder-phases-and-identities) (the dates, the schedules, the
+Testing sends and the submissions) runs last under the web identity, when the
+deployed image has it. The
 command ends by suggesting `snapshot save testing`. A failure while the
 clock moves restarts the services and names `switch post-setup` as the way
-back. Mail safety is unchanged:
-every send goes through the mail-catcher transport to Mailpit.
+back. The [mail rules](#safety-guarantees) are unchanged: the post-setup
+snapshot holds the mail-catcher document, so every send goes to Mailpit.
 
 **`wizard`.** For an unattended install (and the documented VM seed runs),
 `wizard` completes the setup wizard through the wizard pages' own service
 layer, in the wizard's page order (`pk-stewardship local-seed --step wizard`
 under `web`: the parish, mail and Testing-recipient settings, the
 mail-catcher document, the Slack setting, a generated logo through the real
-branding staging, the access lists, the fake ParishSoft key and organization,
+branding staging, the Admin access page, the fake ParishSoft key and organization,
 the parish data check, the setup test mail and the final
 confirmation), then waits, as `finish-setup` below does, for `worker` and
 `mail-dispatch` to acknowledge the credentials themselves and the installer
@@ -1964,7 +1975,13 @@ migrated copy. Before anything stops it refuses:
   is judged by that record alone, so no key file is read (#3145). When that
   image is gone from the VM, the switch says so instead, since `reset NAME`
   could not start the snapshot either;
-- any snapshot when the running database's migrations cannot be read.
+- one from before the report email conversion, when the running code has
+  retired the digests (#1834): the message names the steps that convert it;
+- one whose image is gone from the VM, when it was taken on another image;
+- one with no clock-mode marker, or a fake-clock one on the running image
+  when that image renders no fake-clock override;
+- one taken on another image when the running database's migrations cannot be
+  read.
 
 Otherwise:
 
@@ -1988,12 +2005,20 @@ Otherwise:
   the VM), and runs the scripted upgrade's host half in local mode to the
   running image with `--schema-change`, as `deploy` does. That upgrade's
   check covers migrations, grants and logins alike. The switch carries the
-  running modeled-latency rendering and the debug setting, and passes the
+  running modeled latency, ParishSoft choice, mail redirect and debug
+  setting, and passes the
   users upgrade's `STEWARDSHIP_USERS_*` variables (#952) when the operator
   sets them, as a `deploy` does. A snapshot from before that conversion
   needs them; without them its upgrade stops at the conversion with the
   maintenance page up. Afterwards the switch puts the running deployment's
   image record back.
+
+Either way the ParishSoft choice and the mail redirect stay the running
+deployment's, and the installed keys become the snapshot's. The two may then
+not match, for example the real API with the fake's key, which reads nothing.
+With the redirect on, switching to a snapshot that holds a real Workspace key
+starts real email to the redirect address, overdue Reminders included.
+Every mail and ParishSoft [guard](#safety-guarantees) still applies.
 
 A failure after the stop never starts services on mixed data. The switch's
 exit trap names the recovery, `reset NAME` (the snapshot whole, image and
@@ -2067,7 +2092,9 @@ the upload and that invocation. Local mode differs in exactly these ways:
   previous release may not know the setting; without the redirect a real
   Workspace key is refused, so the rollback fails closed. Before a `deploy`
   of a build older than the setting, the operator sets the latency to 0,
-  the ParishSoft choice to `fake` and the redirect to `off`. Production mode
+  the ParishSoft choice to `fake` and the redirect to `off`. The retarget
+  also renders `parishsoft_publication`, as the
+  [ParishSoft guarantee](#safety-guarantees) says. Production mode
   never reads these variables. `deploy --bulk on|off` and its
   `PARISHKIT_LOCAL_BULK_FAMILY_SEND` went with the bulk switch
   ([#2520](https://github.com/epiphany40223/parishkit/issues/2520)); the
@@ -2118,7 +2145,11 @@ is the how-to. The contract:
   and runs an image with rehearsal support;
 - its only write is one Reminder schedule, added through the seeder's
   `reminder` step as one configuration change request under the web
-  identity, as an Administrator's edit;
+  identity, as an Administrator's edit. That Reminder is really sent, which
+  is why it refuses while mail may be real. A `reset` restores the redirect
+  and the keys that its snapshot holds; the
+  [developer guide](../../../guides/stewardship-local-environment.md#checking-the-launch-day-spike)
+  says how to look;
 - every query it makes itself is read-only with a statement limit, and the
   seeder's `measure` step runs under the offline migration identity (whose
   grants cover the outcome evidence the web login may not read) in a READ
@@ -2133,15 +2164,23 @@ is the how-to. The contract:
 
 **Safety rules.**
 
-- Every destructive command acts only inside the VM, and only on a root that
-  carries the marker file `/opt/parishkit/.parishkit-local`. A root without it
-  is refused.
-- No command removes Docker volumes or `run/persistent`; `down` never passes
-  `--volumes`. Restoring a snapshot replaces the root only after the services
-  are stopped.
-- `reset` without a snapshot, and any other deletion of the root, requires the
-  operator to type the instance name (`parishkit-local`) to confirm;
-  `snapshot delete` requires the snapshot's name.
+- Every destructive command acts only inside the VM, and every one that
+  changes the root only on a root that carries the marker file
+  `/opt/parishkit/.parishkit-local`. A root without it is refused. The one
+  exception is the deletion behind `reset --reinstall`, which also accepts
+  the in-progress marker of a failed `up`. `snapshot delete` touches only its
+  snapshot and checks no marker.
+- No command removes Docker volumes; `down` never passes `--volumes`.
+- `reset --reinstall`, and `reset` without a post-setup snapshot, delete the
+  whole root, `run/persistent` (the database and Mailpit's store) included.
+  They require the operator to type the instance's name (`parishkit-local`
+  by default); `snapshot delete` requires the snapshot's name.
+- Restoring a snapshot (`reset`, `reseed`, `switch` and `seed --testing`)
+  replaces the running data, `run/persistent` included, without asking and
+  without saving it, and only after the services are stopped.
+- `snapshot`, `snapshot --seeded` and `snapshot save NAME --replace` replace
+  the earlier snapshot without asking, whatever the deployment then holds.
+  `seed` and `seed --testing` delete every message in Mailpit.
 - A snapshot name is checked by both halves before it is used in a path.
 - The script never targets a host other than the Lima alias.
 
@@ -2166,9 +2205,16 @@ is the how-to. The contract:
   endpoints: Caddy by its Compose name with the TLS server name `localhost`,
   verified against that certificate, and Mailpit.
 - With `--during-send` it first adds one Reminder due three minutes ahead
-  through the seeder's `reminder` step, exactly as `rehearse` does, and the
-  Families read only mail that arrives after that. Without it they use the
-  mail already in Mailpit.
+  through the seeder's `reminder` step, exactly as `rehearse` does,
+  and the Families read only mail that arrives after that. Without it they
+  use the mail already in Mailpit.
+- That Reminder reaches only Families that are active, have an eligible email
+  and have not answered: about 81% of the
+  [synthetic parish](#synthetic-parish) at a low response scale. `--families`
+  therefore has to be at most that share of the installed parish: a check of
+  1,000 needs about 1,300. The run does not check this in advance. A Family
+  that a run submitted for gets no later Reminder, so each run needs
+  `reset --seeded` first.
 - It starts `--sources` one-off containers (default 8) on the `ingress`
   network, each its own source address, as Families on different networks
   are, so the per-source limiter applies to each as in Production. Each
@@ -2192,7 +2238,9 @@ is the how-to. The contract:
   the portal's CSRF token: the emailed link (`access`), the portal shell
   (`portal`), the form baseline (`form`), one presence heartbeat
   (`presence`) and the form submitted unchanged, as the page script builds
-  it (`submit`, sent again once if review is required). Only a GET is ever
+  it except for the cards' own answers (`card_answers`), which the check
+  leaves out and the server accepts as absent (`submit`, sent again once if
+  review is required). Only a GET is ever
   resent on a dropped connection, never a POST. A step that does not answer
   as expected ends that Family's run and is counted as limited (429),
   unavailable (503), refused (any other answer), error (no answer) or
@@ -2209,7 +2257,10 @@ is the how-to. The contract:
   as were asked for, no deadlock occurred, every step of every Family answered as expected, and
   each step's p95 is within the
   [architecture](../architecture/spec.md) reference targets: 2 seconds for
-  the pages and 3 seconds for the submission.
+  the pages and 3 seconds for the submission. Those targets judge the laptop
+  that ran the check. For a slower server, the
+  [developer guide](../../../guides/stewardship-local-environment.md#checking-the-launch-day-spike)
+  divides them by how many times slower it is.
 
 ## Testing requirements
 
@@ -2333,8 +2384,10 @@ which refines the PR sequence in #476.
 - **Production use.** LOCAL is never a supported way to run a parish.
 - **CI end-to-end runs** of this environment are out of scope.
 - **A control endpoint on the fake** for [edits](#fake-parishsoft-edits).
-  Rejected: the fake stays read-only over HTTP, and `web` and `worker` reach
-  it over `backend`, so application code could change "ParishSoft". Also
+  Rejected: `web` and `worker` reach the fake over `backend`, so application
+  code could change "ParishSoft" in ways the real API does not offer. Over
+  HTTP the fake takes only the Member contact PUT that the real one has
+  ([writes](#fake-parishsoft-writes)). Also
   rejected: editing the source snapshot tables in PostgreSQL (it bypasses the
   loaders and the promotion the refresh checks run in), a second edits file
   (the fake keeps exactly one mount), and re-reading the file per request
