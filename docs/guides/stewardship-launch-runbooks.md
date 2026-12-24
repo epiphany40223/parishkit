@@ -1011,7 +1011,12 @@ mail that waits after an outage, mail that a person paused, a halt in Testing,
 a single task that hangs, a failed ParishSoft refresh or a disk that is
 filling up
 ([#3768](https://github.com/epiphany40223/parishkit/issues/3768)). Those are
-on System health, in the alerts, or for the server's own monitoring. On the day
+on System health, in the alerts, or for the server's own monitoring. System
+health and Home warn when the disk is low, but only to somebody who looks: no
+alert is sent yet. Keep the server's own monitoring of the disk, above all if
+the database, the backups or Docker's images have
+[a disk of their own](../specs/stewardship/operations/spec.md#free-disk-space),
+which System health does not measure. On the day
 of a send, also watch the campaign's send progress: `ok` means that the
 services run, not that emails arrive.
 

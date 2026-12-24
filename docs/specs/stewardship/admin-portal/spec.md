@@ -13534,7 +13534,8 @@ landed.
 - **Cost.** A status read uses one read-only snapshot, takes no lock (in
   particular not the global work-order lock that sending takes), and reads
   only small rows and indexed counts, and asks Valkey once for the
-  [speed of the Family form](#speed-of-the-family-form). It never calls
+  [speed of the Family form](#speed-of-the-family-form) and the filesystem at
+  most every ten seconds in each web process for the [free disk space](#free-disk-space). It never calls
   ParishSoft, Google or Slack. The only checks that reach an outside
   service are the ones an action's preview starts, which the actions below
   describe.
@@ -13760,7 +13761,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the server's disk is nearly full (`disk_nearly_full`, [#3768](https://github.com/epiphany40223/parishkit/issues/3768)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | the server's disk is low (`disk_low`); an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
 
 **Take a backup now** and **Turn off debug logging** have regions that are
 always drawn, whatever the tile's state, and never removed. Take a backup
@@ -13908,6 +13909,22 @@ in registry order, so the page and Home cannot disagree.
   - A speed that could not be read is no problem, and neither is one with too
     few requests to judge. No last answer is kept, so one failed read takes
     the warning away until the next read.
+- **A disk that is low or nearly full**
+  ([#3768](https://github.com/epiphany40223/parishkit/issues/3768)).
+  `disk_low` ("The server's disk is filling up") is a warning and
+  `disk_nearly_full` ("The server's disk is nearly full") an error, never both,
+  by the operations specification's
+  [limits](../operations/spec.md#free-disk-space). They are listed before
+  `not_running`, so the tile names the cause before the services it may have
+  stopped.
+  - The sentence gives the free space and the size, says that backups and
+    updates may fail, and when nearly full that the site may stop, and asks for
+    the server operator.
+  - The newest backup's size, part of the lower limit, is one more column of
+    `HEALTH_SQL`, so Home's query count stays the same.
+  - It writes no log entry and opens no incident, so there is no email, Slack
+    message or banner yet; only a reading that fails has a line, in web's
+    process log. It ends once enough space is free.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to
@@ -14707,6 +14724,7 @@ This panel answers "what is running?" (ADM-40):
   Working;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
+- the server's [free disk space](#free-disk-space);
 - the [speed of the Family form](#speed-of-the-family-form).
 
 No host name, address, container identifier or image registry path is shown.
@@ -14718,15 +14736,31 @@ the facts: "All services run version 1.4.2" while every service runs one
 version, each service's line, "The database matches the version that is
 running" while it does, and the mode. Neither the versions sentence nor the
 `mail_provider_unavailable` sentence links the tile it is in
-([#1385](https://github.com/epiphany40223/parishkit/issues/1385)). Free disk
-space is not shown yet
-([#3768](https://github.com/epiphany40223/parishkit/issues/3768)).
+([#1385](https://github.com/epiphany40223/parishkit/issues/1385)).
 
 While the Version and services tile is Working, its summary names the
 first of these that holds:
 
 1. "Version 1.12.0, Production, all services running";
 2. "No service has reported its version".
+
+##### Free disk space
+
+One line, "Server disk: 41 GB free of 80 GB."
+([#3768](https://github.com/epiphany40223/parishkit/issues/3768)). The
+operations specification says
+[what it measures, what it cannot see and the limits](../operations/spec.md#free-disk-space).
+
+- **Always drawn,** so a poll moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md)); on a phone it has room for two
+  lines. Without a reading it says "Free disk space could not be read."
+- **Whole GB, rounded down,** so it never promises more than there is.
+- **A database or backups elsewhere.** When the settings put the database on
+  another path, the next line says "The database is on another path, which this
+  page cannot measure." For the backups a line of their own says the same. Both
+  depend on the settings alone, not on the reading.
+- **On the command line** the views run without the web server's reading, so
+  there it could not be read, and Home's count leaves these problems out.
 
 ##### Speed of the Family form
 

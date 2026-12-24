@@ -12,6 +12,7 @@ from parishkit.stewardship.accounts.system_health_views import (
     POLL_MILLISECONDS,
     RECHECK_MILLISECONDS,
 )
+from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.mail_halt_clear import (
     ClearPreview,
@@ -134,6 +135,10 @@ SLACK = "/system-health-slack"
 # could not read them.
 SPEED = "/system-health-speed-"
 SPEED_STATES = ("figures", "none", "unread", "slow")
+# The server's disk (#3768), in each state; the roomy one's next poll could not
+# read it.
+DISK = "/system-health-disk-"
+DISK_STATES = ("roomy", "unread", "elsewhere", "low", "full")
 # Take a backup now's line in each state a request can leave it in, besides
 # held (BACKUP_HELD), each on a page of its own.
 BACKUP_LINE = "/system-health-backup-line-"
@@ -796,6 +801,28 @@ def components(context, admin):
         after = "unread" if state == "figures" else state
         extra[f"{SPEED}{state}/status"] = status(
             timed[after] | {"status_url": f"{SPEED}{state}/status"}
+        )
+    disks = {
+        "roomy": DiskSpace(80 * GB, 41 * GB),
+        "unread": DiskSpace(),
+        "elsewhere": DiskSpace(80 * GB, 41 * GB, True, True),
+        "low": DiskSpace(80 * GB, 9 * GB),
+        "full": DiskSpace(80 * GB, 2 * GB),
+    }
+    measured = {}
+    for state, disk in disks.items():
+        kind = disk.state()
+        found = () if kind is None else (Problem(kind, disk=disk),)
+        model = replace(health(now, troubled=False), disk=disk, problems=found)
+        measured[state] = values(False, status_url=f"{DISK}{state}/status") | {
+            "health": model,
+            "dashboard": dashboard(model, loaded={}),
+        }
+        extra[DISK + state] = page(measured[state])
+    for state in DISK_STATES:
+        after = "unread" if state == "roomy" else state
+        extra[f"{DISK}{state}/status"] = status(
+            measured[after] | {"status_url": f"{DISK}{state}/status"}
         )
     for state in BACKUP_LINES:
         extra[BACKUP_LINE + state] = page(values(False, request=state))

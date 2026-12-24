@@ -21,7 +21,7 @@ from parishkit import paths as parish_paths
 from parishkit.hosttools import distro, hooks, install, layout, records
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.install_steps import NEW, REPAIR, UNFINISHED
-from parishkit.stewardship import runtime_network, runtime_paths
+from parishkit.stewardship import disk_space, runtime_network, runtime_paths
 from parishkit.stewardship.host import (
     before,
     docker,
@@ -1102,3 +1102,10 @@ def test_a_refusal_that_says_to_wait_or_to_ask_for_help_has_its_own_advice():
                     assert "advice" in said, f"{path.name}: {said}"
                     seen += 1
     assert seen > 20
+
+
+def test_a_new_site_does_not_start_with_the_warning():
+    """What the installer accepts leaves room for the images on any disk (#3768)."""
+    left = install_host.DISK - disk_space.UPDATE_IMAGES
+    for total in (20, 40, 100, 134, 500, 4000):
+        assert disk_space.disk_state(total * disk_space.GB, left) is None

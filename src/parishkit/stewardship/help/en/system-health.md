@@ -194,8 +194,8 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 - Version and services: each service's version and last start. Different
   versions usually mean an upgrade did not finish. A service removed from the
   server is listed as not running for up to a day. A Family whose submit
-  failed, a Slack alert that failed and a slow Family form show here too: see
-  below.
+  failed, a Slack alert that failed, a slow Family form and the server's free
+  disk space show here too: see below.
 - Version and services also says which version a person put the site back
   from, if any.
 
@@ -275,6 +275,36 @@ again.
 When the table says "(not read)", there is no warning either. Look again a
 little later: that alone is no fault of the form. On the server's command
 line, `pk-admin`, it always says so.
+
+## The server's disk is filling up {#disk}
+
+Version and services shows how much of the server's disk is free. The figure
+is up to about a minute old.
+
+- Filling up is a Warning: backups and updates may soon fail. It shows when
+  less than 10 GB is free. On a large disk, or with large backups, it shows
+  earlier.
+- Nearly full is an Error: the site may stop. It shows when less than 5% of
+  the disk is free, but at 2 GB on a small disk and 5 GB on a large one.
+
+Ask the server operator to free some space or enlarge the disk. When it is
+nearly full, ask at once. The problem ends by itself, within about a minute of
+enough space being free.
+
+No email or Slack alert goes out for the disk yet, and an outside monitor isn't
+told. The page can't warn you of:
+
+- a separate disk that holds only the database or the backups. If the settings
+  put the database or the backups on another path, the tile says so.
+- a separate disk that holds the server's program images.
+- a disk that fills within minutes, or one that is failing.
+- a site that a full disk has already stopped, since this page then doesn't
+  open.
+
+So the server operator should still watch the disk on the server itself.
+
+"Free disk space could not be read" is no warning. If it stays, tell the server
+operator. On the server's command line, `pk-admin`, it always says so.
 
 ## Alerts about updates {#update-alerts}
 

@@ -626,6 +626,52 @@ def test_a_slow_family_form_on_home_and_the_page(auth_service, google, monkeypat
     assert known == unknown > 0
 
 
+def test_a_full_disk_on_home_and_the_page(auth_service, google, monkeypatch):
+    """#3768: the same one problem on both pages, for no query, with the newest
+    backup's size read from the database; an unread disk is no problem."""
+    from django.test.utils import CaptureQueriesContext
+
+    from parishkit.stewardship.accounts import family_maintenance
+    from parishkit.stewardship.disk_space import GB, DiskSpace
+
+    from .test_backup_postgresql import recorded
+
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 3600)
+    running_services()
+    browser, _ = signed_in()
+
+    def pages(disk):
+        """Home, the status fragment and Home's statements with ``disk``."""
+        monkeypatch.setattr(system_health, "_disk", lambda: disk)
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            with CaptureQueriesContext(connection) as queries:
+                home = browser.get("/admin/").content.decode()
+            # Before the next request, whose start empties the log.
+            count = len(queries)
+            return home, browser.get(STATUS).content.decode(), count
+
+    pages(DiskSpace())  # Fill per-process caches first.
+    home, status, unread = pages(DiskSpace())
+    assert "Free disk space could not be read." in status
+    counted = len(listed(status))
+    assert not {"disk_low", "disk_nearly_full"} & set(listed(status))
+    assert (home_count(home) or (0,))[0] == counted
+    for free, kind in ((9, "disk_low"), (2, "disk_nearly_full")):
+        home, status, known = pages(DiskSpace(80 * GB, free * GB))
+        assert kind in listed(status)
+        assert f"Server disk: {free} GB free of 80 GB." in status
+        assert home_count(home)[0] == len(listed(status)) == counted + 1
+        assert known == unread > 0
+    # Room enough, until the newest backup is so large that an update's two
+    # would not fit. No backup has finished before it.
+    roomy = DiskSpace(80 * GB, 13 * GB)
+    assert "disk_low" not in listed(pages(roomy)[1])
+    recorded(database_bytes=4 * GB, files_bytes=GB)
+    home, status, _ = pages(roomy)
+    assert "disk_low" in listed(status)
+    assert home_count(home)[0] == len(listed(status))
+
+
 def listed(body):
     """The problem kinds a body lists, in order."""
     import re
