@@ -1226,6 +1226,48 @@ its Review panel say "New household member — the parish office will add this
 person after checking."
 ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)).
 
+**A person on the way**
+([#3738](https://github.com/epiphany40223/parishkit/issues/3738)). Once Staff mark a
+proposed Member Entered by hand, the person's page is gone, and only the next
+refresh lists them as a Member. Until then the page with "Add a household member"
+says, above that button: "The parish has added *name* to its records. This form will
+list them soon; you don't need to add them again." There is one such notice for each
+person, the button is described by them, and they are drawn with the page, so nothing
+moves ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). The name is the
+one the Family typed. Nothing else of the parish's work shows, and a Submit is the
+same with or without the notice.
+
+What a returning Family sees of a person it added:
+
+| The person is | The form shows |
+| --- | --- |
+| To review, or accepted and waiting to be entered | their page, as the Family filled it in |
+| Entered by hand, and not in ParishSoft's data yet | the notice |
+| Listed by a refresh | a Member, with ParishSoft's name and birth date, also where Staff corrected them; no notice |
+| Entered by hand, but not listed after two full refreshes | nothing: the entry is probably wrong, and the Family may add the person again |
+| Ignored | nothing, and no reason ([Families see reviewed changes](../review-pipeline/spec.md#families-see-reviewed-changes)) |
+| Taken off by the Family | nothing |
+| Listed once, and then ended by the parish | nothing, as for every Member who is not active; for a person without a Member DUID or link, the notice again until two full refreshes after the mark |
+
+A person is never written to ParishSoft automatically. The notice ends:
+
+- **When the person is listed.** With a Member DUID, from Staff's mark or from an
+  [added Member link](../data/spec.md#proposed-changes), that Member is on the form.
+  Without one, Members are counted: those who were not in the household when the
+  Family added the person, and are nobody else's. One is needed for each such
+  person added to that same household; people added at other times are counted
+  apart. With fewer, nobody knows who is missing, so each notice stays. Names and
+  birth dates are never compared.
+- **When two full refreshes have ended since the mark**, the number that Not seen in
+  ParishSoft takes
+  ([refresh checks](../review-pipeline/spec.md#refresh-checks)). They are counted
+  also for a mark without a Member DUID, which gets no check, and when that flag is
+  turned off. A corrected Member DUID is a new mark, so the count starts again,
+  unless a refresh has linked the person: a link ends the notice for good,
+  whatever Member DUID Staff give.
+
+`responses/on_the_way.py` holds the rule.
+
 ## Ministry stewardship
 
 For each non-terminal existing/proposed Member, show the Ministries the

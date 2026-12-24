@@ -156,6 +156,10 @@ A Family can't always take a report back on its form. Once a
 death, the form leaves that Member out. It leaves out a New Member from the
 moment you enter them until a refresh lists them.
 
+Meanwhile the form tells the Family that the parish has added the person, so
+that nobody adds them again. It stops saying so after two full refreshes that
+don't list the person.
+
 The Family may then write to you in its message, or call. Put ParishSoft right
 in the same way. There is no new row to mark. After the next refresh the form
 shows a Member you put back, and no longer shows a New Member you removed.

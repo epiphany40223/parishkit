@@ -968,10 +968,11 @@ ParishSoft still shows this Member as deceased, that stays."
 
 **When the Family cannot take it back.** Once a refresh has read a move or a
 death, the Member is not on the form. From the moment a New Member is entered,
-the form does not show them; after the next refresh it lists them as a current
-Member, whom the Family can report as moved. In each case the Family can only
-write in Additional information or call the parish, and Staff put ParishSoft
-right themselves.
+the form does not show their page, only that they are
+[on the way](../parishioner-portal/spec.md#proposed-members); after the next
+refresh it lists them as a current Member, whom the Family can report as
+moved. In each case the Family can only write in Additional information or call
+the parish, and Staff put ParishSoft right themselves.
 
 A change the parish added is never one of these: census Add takes a death date,
 which the form does not show.
@@ -1083,7 +1084,7 @@ when there is one, else the Family's.
 | --- | --- | --- | --- |
 | Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a Family field ParishSoft has no value for, the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
 | Member moved, deceased, death date | the Member in that state, as the form shows it today, Entered by hand and Updated included | the Member as ParishSoft has them | the Member as ParishSoft has them |
-| Proposed Member | the Member's page with the carried-forward names and details, until Entered by hand (ParishSoft then lists the Member itself, so the New Member is not shown again) | not shown; its absence from the submit is rule 1 (it stays Ignored), and a Member added again has a new key, so it is a new item | a current Member, as ParishSoft has them |
+| Proposed Member | the Member's page with the carried-forward names and details, until Entered by hand; then a line that the person is on the way ([Proposed Members](../parishioner-portal/spec.md#proposed-members)) until a refresh lists the Member | not shown; its absence from the submit is rule 1 (it stays Ignored), and a Member added again has a new key, so it is a new item | a current Member, as ParishSoft has them |
 | Ministry join | the carried-forward Ministry selected and listed under "Joining:" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue" |
 | Ministry leave | "Stop" selected, in the attention colour (a leave added by the parish too, below) | "Continue" | not listed (no longer a current Ministry) |
 | Pledge | the carried-forward annual pledge, frequency and share methods (the reviewer's when the Edit changed them, [#2177](https://github.com/epiphany40223/parishkit/issues/2177)), with the Family's own Cannot contribute answer | the Family's own latest answer | the carried-forward answer (ParishSoft holds its amount) |
