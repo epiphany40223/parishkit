@@ -217,6 +217,11 @@ RESUME, RECORD = "resume", "record-running"
 # And the way out by hand of a broken self-update, which installs the
 # updater that runs (HT-R-052, #3584).
 INSTALL = "install-self"
+# The outcomes ``--record-running`` marks a release a person went back from
+# with (``rolled_back``): one that ran, and one whose update did not finish.
+# A portal takes the first alone as no failure (HT-R-032, *Proposed, #3835*).
+WENT_BACK = "rolled back from"
+FAILED_BACK = "failed, then rolled back from"
 # The step, and the cause notified once while it repeats, of a failed
 # self-update (HT-R-052).
 SELF_UPDATE = "self-update"
@@ -2042,7 +2047,8 @@ class Update(flow.Run):
         if cleared:
             said += " Its failed mark is cleared."
         if marked is not state:
-            said += f" {marked['failed']['release']} is marked as rolled back from."
+            mark = marked["failed"]
+            said += f" {mark['release']} is marked as {mark['outcome']}."
         self.state, self.running, self.serving = marked, found, found.tag
         if self.found is not None:
             self.store.remove(changing)
@@ -2057,7 +2063,16 @@ class Update(flow.Run):
         recovery run, HT-R-032). It is the newest of the release
         ``state.json`` named before and the failed change's target, which
         never ran but was gone back from all the same; none is marked when
-        neither is newer, or a mark names it or a newer release already."""
+        neither is newer, or a mark names it or a newer release already.
+
+        The mark says whether that release ran (``WENT_BACK``) or its update
+        did not finish (``FAILED_BACK``, with when that change began and the
+        stage it reached), since only the second is a failure to tell of
+        (*Proposed, #3835*). So a mark of an earlier, deliberate rollback
+        gives way to that of a later update to the same release. A time in
+        the record that is none, or still to come, gives way to now: the
+        portal could not use the whole status file, or would tell of the
+        failure each day until then."""
         left = [self.state["release"]]
         if self.found is not None:
             left.append(self.found["to_release"])
@@ -2069,11 +2084,19 @@ class Update(flow.Run):
         was, release = max(newer)
         mark = state.get("failed")
         marked = tag_parts(mark["release"]) if mark else None
+        failed = self.found is not None and self.found["to_release"] == release
         if marked is not None and marked >= was:
-            return state
-        mark = {"release": release, "time": timestamp(self.host.now())}
-        mark |= {"step": "record-running", "outcome": "rolled back from"}
-        return {**state, "failed": mark}
+            over = failed and mark["outcome"] == WENT_BACK
+            if marked > was or not over:
+                return state
+        time, step, outcome = timestamp(self.host.now()), RECORD, WENT_BACK
+        if failed:
+            step, outcome = self.found["stage"], FAILED_BACK
+            began = utc_time(self.found["time"])
+            if began and began.timestamp() <= self.host.now():
+                time = self.found["time"]
+        mark = {"release": release, "time": time, "step": step}
+        return {**state, "failed": mark | {"outcome": outcome}}
 
     def progress(self, **fields):
         """Write the ``changing`` record with ``fields`` changed, as the

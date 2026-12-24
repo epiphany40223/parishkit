@@ -15,7 +15,7 @@ from uuid import uuid4
 import pytest
 from django.db import connection, transaction
 
-from parishkit.stewardship import system_health
+from parishkit.stewardship import system_health, update_status
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
@@ -103,6 +103,31 @@ def test_an_administrator_opens_the_page_and_only_the_page_is_audited(
         opened = browser.get("/admin/system/")
     assert opened.status_code == 302 and opened["Location"] == PAGE
     assert views() == [{"outcome": "succeeded", "count": 0}]
+
+
+def test_the_page_names_a_version_a_person_went_back_from(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """#3835: from the updater's file, in the page and its fragment, with every
+    tile Working."""
+    running_services()
+    time = "2026-10-01T03:00:00Z"
+    mark = {"release": "stewardship-v99.1.0", "time": time, "step": "record-running"}
+    report = {
+        "format": 1,
+        "held_for_person": False,
+        "failed": mark | {"outcome": "rolled back from"},
+        "last_check": {"time": time, "result": "done"},
+    }
+    path = tmp_path / "update-status.json"
+    path.write_text(json.dumps(report))
+    monkeypatch.setattr(update_status, "FILE", path)
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for url in (PAGE, STATUS):
+            body = browser.get(url).content.decode()
+            assert "A person returned this site from version 99.1.0" in body
+            assert "All working" in body
 
 
 def test_problems_come_from_status_rows_incidents_and_retries(auth_service, google):

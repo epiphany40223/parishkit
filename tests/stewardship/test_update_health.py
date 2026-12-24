@@ -132,6 +132,37 @@ def test_a_failed_update_alerts_at_once(site, fields, again):
     assert not site.rows
 
 
+def test_a_deliberate_rollback_alerts_nobody_and_ends_an_open_alert(site):
+    """#3835: refused for two days while the rollback was not recorded; once
+    it is, that alert ends, and none comes while nothing newer is there."""
+    for _ in range(2):
+        site.report("refused")
+        site.work(DAY)
+    assert FAILED in site.rows
+    back = {"failed": MARK | {"outcome": "rolled back from"}}
+    site.report("done", **back)
+    assert site.work(DAY) == [(FAILED, "resolved", site.now - DAY)]
+    for _ in range(5):
+        site.report(**back)
+        assert site.work(DAY) == [] and not site.rows
+
+
+@pytest.mark.parametrize(
+    "outcome", ["left for a person", "failed, then rolled back from"]
+)
+def test_a_failed_update_then_rolled_back_stays_one_told_once(site, outcome):
+    """#3835: that failure was real. Held and told, it is not told again once
+    the rollback is recorded, nor said to be over; not told yet, it is."""
+    failed = {"failed": MARK | {"outcome": outcome}}
+    site.report("failed", held_for_person=True, **failed)
+    assert [what for _, what, _ in site.work()] == ["opened"]
+    site.report("done", **failed)
+    assert site.work(2 * DAY) == [] and FAILED in site.rows
+    site.rows.clear()
+    site.report("done", **failed)
+    assert [what for _, what, _ in site.work(2 * DAY)] == ["opened"]
+
+
 UPDATE = {"time": MARK["time"], "outcome": "failed"}
 HELD = {"held_for_person": True, "failed": MARK, "last_update": UPDATE}
 

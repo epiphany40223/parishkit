@@ -195,6 +195,8 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
   versions usually mean an upgrade did not finish. A service removed from the
   server is listed as not running for up to a day. A Family whose submit
   failed, and a Slack alert that failed, show here too: see below.
+- Version and services also says which version a person put the site back
+  from, if any.
 
 ## A Family could not submit {#submit-failed}
 
@@ -261,6 +263,13 @@ If checks for updates are turned off, it doesn't come for missing checks.
 An alert comes again, once a day at most, while somebody must act on it. A
 version that failed is told once, since the server then waits for a newer one.
 If it then can't install any update, the alert comes again.
+
+When a person puts the site back from a version that worked, no update
+failed, so no alert comes once that is recorded on the server. Home and
+Version and services say which version it was.
+
+The server doesn't install that version again by itself, only a newer one. If
+the update had failed first, it still counts as failed.
 
 When the server no longer reports the problem, one more alert says RESOLVED.
 

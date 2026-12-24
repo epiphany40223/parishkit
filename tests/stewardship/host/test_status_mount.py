@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 from hosttools import test_timer
-from hosttools.fakeproduct import FILES, NEWER, RUNNING, Machine
+from hosttools.fakeproduct import FILES, NEWER, RUNNING, RUNS, TARGET, Machine
 
 from parishkit.hosttools import engine, platforms, policy, statefiles
+from parishkit.hosttools.supervise import Interrupted
 from parishkit.stewardship import runtime_paths, update_status
 from parishkit.stewardship.host import paths, update
 
@@ -31,6 +32,7 @@ def test_the_portal_reads_the_file_the_updater_writes():
     assert update_status.FORMAT == statefiles.STATUS_FORMAT
     assert set(policy.WEEKDAYS) == update_status.WEEKDAYS
     assert update_status.EVERY_DAY == policy.EVERY_DAY
+    assert update_status.WENT_BACK == engine.WENT_BACK
 
 
 def test_the_mounted_directory_holds_the_status_file_alone():
@@ -80,6 +82,7 @@ def run(tmp_path, example):
         checked = json.loads(path.read_bytes())["last_check"]["time"]
         return update_status.read(datetime.fromisoformat(checked), path)
 
+    once.machine = machine
     return once
 
 
@@ -114,6 +117,57 @@ def test_the_portal_understands_a_held_site(run):
         held_trouble = ("held", None, None, None, False)
         assert (found.trouble, found.done) == (held_trouble, False)
         assert found.updated == held.checked
+
+
+def recorded(run, release):
+    """What the portal reads once a person put ``release`` in place by hand
+    and ran ``--record-running``."""
+    run.machine.host.plant(RUNS, release.image.encode())
+    return run(kind=engine.RECORD)
+
+
+@pytest.mark.parametrize("unfinished", [False, True])
+def test_the_portal_understands_a_persons_rollback(run, unfinished):
+    """#3835: an update that went in, or one that failed and could not be
+    undone; then the old release put back by hand and recorded.
+    Only the second is a failure."""
+    run(*(("health", "rollback") if unfinished else ()))
+    found = recorded(run, RUNNING)
+    if unfinished:
+        assert [each.kind for each in found.troubles] == ["failed"]
+        assert found.rolled_back is None
+    else:
+        assert found.troubles == ()
+        assert found.rolled_back == (found.checked, "1.1.0")
+
+
+@pytest.mark.parametrize("hook", ["quiesce", "backup"])
+def test_a_retry_stopped_before_it_began_leaves_the_rollback_one(run, hook):
+    """#3835: gone back from on purpose, then tried again with its name and
+    stopped by hand, which changed nothing: still no failed update."""
+    run()
+    back = recorded(run, RUNNING).rolled_back
+
+    def stop(context):
+        raise Interrupted(2)
+
+    run.machine.product.during[hook] = stop
+    run()
+    run.machine.product.during.clear()
+    found = run(target=RUNNING)
+    assert not found.done and found.updated > back.at
+    assert (found.troubles, found.rolled_back) == ((), back)
+
+
+def test_a_failed_update_recorded_as_running_is_over(run):
+    """#3835: a person mended a failed update and recorded its release; going
+    back from it later is a rollback on purpose, not that failure again."""
+    assert run("health", "rollback").trouble.kind == "held"
+    found = recorded(run, TARGET)
+    assert (found.troubles, found.rolled_back) == ((), None)
+    found = recorded(run, RUNNING)
+    assert found.troubles == ()
+    assert found.rolled_back == (found.checked, "1.1.0")
 
 
 class Nights:

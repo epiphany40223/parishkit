@@ -570,6 +570,15 @@ def test_an_interrupted_run_says_how_it_ended(tmp_path, case):
         assert len([call for call in calls if call.endswith(" stop web")]) == 1
 
 
+# How the clean-up's last line ends under the updater alone: it gives no
+# command, since an earlier try may have gone further (#3832, #3834).
+ASK_THE_UPDATER = (
+    " The scheduler, left to the updater, is stopped. Do not start anything from "
+    "here: the updater's own last lines, on its screen and in "
+    "/var/log/parishkit/stewardship-update.log, say what to do."
+)
+
+
 def last_logged(tmp_path, mode="upgrade"):
     """The last line of the run's log on the host."""
     (log,) = (tmp_path / "logs").glob(f"stewardship-{mode}-*.log")
@@ -653,9 +662,11 @@ def test_a_session_dropped_during_the_clean_up_keeps_its_end_in_the_log(
     (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
     said = log.read_text()
     assert "TIMEOUT: restarting the background services killed after " in said
-    left = f"NOT everything started again. Still stopped: {services}. Web runs. "
+    left = f"NOT everything started again. Still stopped: {services}. Web runs."
+    left += ASK_THE_UPDATER if run is update else " Once "
     assert said.count(left) == 1
-    assert last_logged(tmp_path).endswith(f" up --detach --wait {services}")
+    end = ASK_THE_UPDATER if run is update else f" up --detach --wait {services}"
+    assert last_logged(tmp_path).endswith(end)
 
 
 REPEAT = "    Re-run with the same digest, or roll back (runbook, Rollback)."
@@ -836,9 +847,12 @@ def test_every_signal_ends_the_file_alike(tmp_path, signum, name):
     ids=["web serves", "web stopped"],
 )
 def test_a_failure_that_could_not_be_undone_is_failed(tmp_path, fake, said, lines):
-    """`undone=yes` is a fact: services that do not start again are not undone."""
+    """`undone=yes` is a fact: services that do not start again are not undone.
+    The last line names the scheduler and gives no command (#3832, #3834)."""
     _, output, _ = update(tmp_path, status=1, **fake)
     assert said in output
+    last = output.splitlines()[-1]
+    assert last.endswith(ASK_THE_UPDATER) and "compose" not in last
     assert progress(tmp_path) == [*lines, "outcome=failed"]
 
 

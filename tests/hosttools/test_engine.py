@@ -2897,18 +2897,53 @@ def test_record_running_after_a_rollback_marks_the_target_it_went_back_from():
     machine = Machine()
     killed_in_change(machine)
     assert "failed" not in state(machine.host)
+    began = record(machine.host)["time"]
     _, code = machine.update(target=EARLIER, kind=engine.RECORD)
     assert code == 0
     mark = state(machine.host)["failed"]
+    # Its update did not finish, which is a failure (#3835).
     assert (mark["release"], mark["step"], mark["outcome"]) == (
-        *(TARGET.tag, "record-running", "rolled back from"),
+        *(TARGET.tag, "change", "failed, then rolled back from"),
     )
+    assert mark["time"] == began
     assert record(machine.host) is None
     assert ended(machine.host)["message"] == (
         f"Recorded {RUNNING.tag} as the release that runs. {TARGET.tag} is marked "
-        f"as rolled back from. The failed change's record, {FILES.changing}, is "
-        "removed."
+        "as failed, then rolled back from. The failed change's record, "
+        f"{FILES.changing}, is removed."
     )
+
+
+@pytest.mark.parametrize("time", ["yesterday", "2099-01-01T00:00:00Z"])
+def test_a_mark_never_takes_a_time_the_portal_cannot_use(time):
+    """#3835: a record's time that is none, or still to come (a clock that
+    ran ahead), gives way to now."""
+    machine = Machine()
+    killed_in_change(machine)
+    damaged = record(machine.host) | {"time": time}
+    statefiles.write_changing(machine.host.durable(), FILES, damaged)
+    assert machine.update(target=EARLIER, kind=engine.RECORD)[1] == 0
+    mark = state(machine.host)["failed"]
+    assert mark["time"] == engine.timestamp(machine.host.now())
+    assert mark["outcome"] == "failed, then rolled back from"
+
+
+@pytest.mark.parametrize("before", ["rolled back from", "left for a person"])
+def test_a_failure_replaces_only_a_deliberate_rollbacks_mark(before):
+    """#3835: the release was gone back from on purpose, then tried again
+    and killed part-way: that failure is not hidden by the older mark."""
+    machine = Machine()
+    killed_in_change(machine)
+    mark = {"release": TARGET.tag, "time": "t", "step": "s", "outcome": before}
+    statefiles.write_state(
+        machine.host.durable(), FILES, state(machine.host) | {"failed": mark}
+    )
+    assert machine.update(target=EARLIER, kind=engine.RECORD)[1] == 0
+    found = state(machine.host)["failed"]
+    if before == "rolled back from":
+        assert found["outcome"] == "failed, then rolled back from"
+    else:
+        assert found == mark
 
 
 def test_record_running_marks_the_newer_target_of_a_resume_cut_short():

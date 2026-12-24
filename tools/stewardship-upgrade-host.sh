@@ -97,6 +97,7 @@
 #   - pulls nothing, and refuses an image that is not on the host;
 #   - asks for the public address at the local proxy, not through DNS;
 #   - neither stops nor starts the scheduler, which the updater stopped;
+#   - prints no command that starts services: the updater says what to do;
 #   - starts no background service before web is healthy, and stops a web
 #     that is not, so that the maintenance page shows;
 #   - gives the backup and its off-site copy one limit of 45 minutes;
@@ -247,6 +248,12 @@ start_again() {
         ! grep -qxF web <<<"$running" || site="Web runs."
     else
         down=" not known" site="Nor is it known whether web runs: Docker does not answer."
+    fi
+    if [ "$under_update" = 1 ]; then
+        # No command here: after an earlier try that went further, services
+        # are stopped on purpose, which only the updater knows (#3832, #3834).
+        tell "==> NOT everything started again. Still stopped:$down. $site The scheduler, left to the updater, is stopped. Do not start anything from here: the updater's own last lines, on its screen and in /var/log/parishkit/stewardship-update.log, say what to do."
+        return 0
     fi
     tell "==> NOT everything started again. Still stopped:$down. $site Once \`docker ps\` answers: ${dc[*]} up --detach --wait $*"
 }

@@ -130,12 +130,13 @@ class Releases:
     def candidates(self, newer, tag, running):
         """Those of ``newer`` (newest first) the run may walk: up to
         ``tag`` when a person names one; else those newer than a release
-        that failed on this host, which only its name tries again
-        (HT-R-032). With none of those left the run has nothing to
-        install, which is no refusal: the updater waits as it should, and
-        the log says for what, with the command that tries the failed one
-        again only while it is published (*Proposed, #3646*). A mark no
-        newer than the running release changes and says nothing."""
+        marked on this host (it failed, or a person went back from it),
+        which only its name tries again (HT-R-032). With none of those
+        left the run has nothing to install, which is no refusal: the
+        updater waits as it should, and the log says for what, with the
+        command that tries the marked one again only while it is published
+        (*Proposed, #3646*). A mark no newer than the running release
+        changes and says nothing."""
         if tag is not None:
             tags = [each for each, _ in newer]
             if tag not in tags:
@@ -151,8 +152,8 @@ class Releases:
         last = releases.parts(version)
         kept = [each for each in newer if releases.parts(each[1]) > last]
         if not kept and last > releases.parts(running.version):
-            said = f"{failed} failed on this server and nothing newer than it is "
-            said += "published. "
+            said = f"{failed} is not installed by itself on this server and "
+            said += "nothing newer than it is published. "
             if (failed, version) in newer:
                 # No full stop: it would be copied with the tag.
                 said += "To try it again once the cause is gone: sudo "

@@ -8,10 +8,13 @@
   ``updates.allowed``, #3641) ``checked`` is no check, only when the updater
   last ran, so the row says that they were off then. What went wrong, and
   what to do, is a Needs attention line as well (home-update-trouble.html):
-  nothing here asks anybody to act.
+  nothing here asks anybody to act. So a release that a person went back
+  from is a fact of the row, and no such line (#3835); System health says it
+  in a full sentence (system-health-panel-version.html).
 {% endcomment %}<dl class="home-updates" data-home-updates="{{ updates.state }}">
   <div><dt>{% translate "Installed version:" %}</dt> <dd>{{ installed }}</dd></div>
   {% if updates.state == "known" %}{% if updates.allowed is None %}<div><dt>{% translate "Checks for updates:" %}</dt> <dd>{% blocktranslate with when=updates.checked|instant trimmed %}turned off (as of <time datetime="{{ when }}" data-local-instant data-compact>{{ when }}</time>){% endblocktranslate %}</dd></div>{% else %}<div><dt>{% translate "Last check for updates:" %}</dt> <dd><time datetime="{{ updates.checked|instant }}" data-local-instant data-compact>{{ updates.checked|instant }}</time></dd></div>{% endif %}
   <div><dt>{% translate "Last update:" %}</dt> <dd>{% if updates.updated %}<time datetime="{{ updates.updated|instant }}" data-local-instant data-compact>{{ updates.updated|instant }}</time>{% if not updates.done %} {% translate "(not finished)" %}{% endif %}{% else %}{% translate "none yet" %}{% endif %}</dd></div>
+  {% if updates.rolled_back %}<div><dt>{% translate "Rolled back:" %}</dt> <dd>{% if updates.rolled_back.version %}{% blocktranslate with version=updates.rolled_back.version trimmed %}from version {{ version }}{% endblocktranslate %}{% else %}{% translate "from a newer version" %}{% endif %} {% blocktranslate with when=updates.rolled_back.at|instant trimmed %}(recorded <time datetime="{{ when }}" data-local-instant data-compact>{{ when }}</time>){% endblocktranslate %}</dd></div>{% endif %}
   {% else %}<div><dt>{% translate "Updates:" %}</dt> <dd>{% if updates.state == "missing" %}{% translate "automatic updates are not set up" %}{% elif updates.state == "newer" %}{% if updates.version %}{% blocktranslate with version=updates.version trimmed %}the updater on the server is newer than this site (version {{ version }}), so its report cannot be shown here{% endblocktranslate %}{% else %}{% translate "the updater on the server is newer than this site, so its report cannot be shown here" %}{% endif %}{% else %}{% translate "the updater’s last report cannot be used" %}{% endif %}</dd></div>{% endif %}
 </dl>
