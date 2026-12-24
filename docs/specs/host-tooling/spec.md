@@ -4727,15 +4727,17 @@ Install hooks:
     the table does not have, a row with another deployment ID, a restore that
     is not finished, and a database that does not answer clearly within its
     time limit, which never counts as "no".
-  - **A restore that is not finished** is one that `pk-restore` loaded, going
-    by the comment it leaves on the schema, but whose review never began, or
+  - **A restore that is not finished** is one that `pk-restore`, or a person
+    with the backup runbook's steps, loaded, going by the comment that the
+    load leaves on the schema, but whose review never began, or
     one whose review is still open. The other services could then send emails
     again that the site sent before the restore. The refusal says which of the
     two it is, that nothing in the database was changed, and where the
     [backup runbook](../../guides/stewardship-backup-runbook.md#restore-for-real)
-    goes on from there. Not seen are a `pk-restore` that stopped after it had
-    put the files back but before it had loaded the database, and a restore by
-    hand that stopped before `restore-begin`.
+    goes on from there. Not seen are a restore, by the script or by hand, that
+    stopped after it had put the files back but before it had loaded the
+    database, and a restore by hand of a set whose release has no Restore
+    review: its comment begins with `by-hand`.
   - **A power cut while PostgreSQL makes its files,** a matter of seconds,
     leaves a folder that no later run can use, and every run then stops at the
     database. The installer does not empty it. Without a bootstrap's record

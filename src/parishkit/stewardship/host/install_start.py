@@ -68,12 +68,12 @@ _BOOTSTRAP += ("--config", "<root>" + paths.BOOTSTRAP_SETTINGS)
 # An address may begin with "-", so it is one argument with its option.
 _IDENTITY = ("--deployment-id", "<uuid>", "--admin-email=<email>")
 _TABLE = "public.stewardship_system_configuration"
-# What of a restore is unfinished (``UNFINISHED``). ``pk-restore`` loads a set
-# and writes its name in the schema's comment, and only later begins the
-# set's review, which holds back every email until an Administrator ends it.
-# The comment stays for good and is in later backups too, so the review's own
-# row for that set is looked for. "loaded" is asked first: a set may bring the
-# open review of an earlier restore.
+# What of a restore is unfinished (``UNFINISHED``). ``pk-restore``, or a person
+# with the backup runbook's steps, loads a set and writes its name in the
+# schema's comment, and only later begins the set's review, which holds back
+# every email until an Administrator ends it. The comment stays for good and is
+# in later backups too, so the review's own row for that set is looked for.
+# "loaded" is asked first: a set may bring the open review of an earlier restore.
 RESTORE = (
     "SELECT CASE WHEN split_part(s.said, ':', 1) = 'pk-restore' AND NOT EXISTS("
     "SELECT 1 FROM public.stewardship_runtime_transition "
@@ -139,9 +139,10 @@ STATES = ("provisioning", "retiring_journals", "materialized")
 # What of a restore is unfinished, by the answer to ``RESTORE``, and how to go
 # on.
 UNFINISHED = {
-    "loaded": "pk-restore put a backup's data back, but stopped before it began "
-    "the Restore review. Run pk-restore again with the same options and --from 7, "
-    f'as "Scripted same-host restore" in {RUNBOOK} says',
+    "loaded": "a backup's data was put back, but the Restore review never began. "
+    "If pk-restore did it, run it again with the same options and --from 7, "
+    f'as "Scripted same-host restore" in {RUNBOOK} says. If a person did it by '
+    'hand, start step 7 of "Restore for real" there again',
     "review": "the Restore review on the site is still open. An Administrator "
     "must finish it there first. Then start the other services, as step 8 of "
     f'"Restore for real" in {RUNBOOK} says',
