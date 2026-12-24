@@ -112,9 +112,10 @@
 
 /* Until the campaign has its Families: the offer to load its ParishSoft
    data, the line saying it is loading, or a failed load with Try again.
-   A family notice's colours, its text and form stacked. */
+   A family notice's colours, its text and form stacked; a failed load's
+   have the error icon beside them (UI-R-022), so it is the family's grid. */
 .page [data-campaign-load] { display: block; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--text); font-size: var(--text-md); }
-.page [data-campaign-load].notice-error { border-color: var(--danger-border); background: var(--danger-soft); }
+.page [data-campaign-load].notice-error { display: grid; border-color: var(--danger-border); background: var(--danger-soft); }
 .page [data-campaign-load] p { margin: 0; }
 .page [data-campaign-load] form { margin: var(--s2) 0 0; }
 

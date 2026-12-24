@@ -1,11 +1,11 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
 The Admin home page's ParishSoft Ministry catalog notice (#342): the current
 campaign's Ministries that are gone from ParishSoft, then the
 Ministries recent refreshes added, removed or renamed. See the admin portal
 spec, "ParishSoft Ministry catalog changes".
 {% endcomment %}<section class="panel home-catalog" id="ministry-catalog" aria-labelledby="ministry-catalog-heading">
     <div class="panel-header"><h2 id="ministry-catalog-heading">{% translate "ParishSoft Ministry changes" %}</h2></div>
-    <div class="panel-body">{% if notice.missing %}<p class="notice notice-danger" role="alert">{% translate "These Ministries are in the current campaign but are no longer in ParishSoft, so Families cannot see them:" %}</p>
+    <div class="panel-body">{% if notice.missing %}<p class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span class="notice-body">{% translate "These Ministries are in the current campaign but are no longer in ParishSoft, so Families cannot see them:" %}</span></p>
     <ul>{% for row in notice.missing %}<li>{{ row.name }}</li>{% endfor %}</ul>{% endif %}
     {% for refresh in notice.refreshes %}<div class="ministry-catalog-refresh">
       <p><strong>{% translate "Found by the ParishSoft refresh at" %} <time datetime="{{ refresh.promoted_at|instant }}" data-local-instant>{{ refresh.promoted_at|instant }}</time></strong></p>

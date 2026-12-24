@@ -424,9 +424,8 @@ and the Admin sign-in refusals take the same levels:
   (Try this email as real Families' Add a Family status line,
   `find-family-v1.js`), and the notice then has no role at either level
   and nothing else is said. An in-place save that gets no answer is a
-  warning in the same way, since only waiting clears it; its notice does not
-  follow this yet: it is an error without an icon, at the form's top
-  ([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). A
+  warning in the same way, since only waiting clears it
+  ([in-place controls](#in-place-controls)). A
   region the server redraws with its refusal in it (System health's Accept
   this change once and Clear the halt, Mail queue's Stop this send and Send to
   the rest, the restore review and Held emails) draws it through the shared
@@ -532,10 +531,8 @@ Browser-local timezone conversion uses UTC ISO timestamps supplied by the
 server. The Admin portal [requires
 JavaScript](#javascript-requirement) and shows a plain
 notice without it. The Family multi-step flow may require JavaScript but must
-show a clear supported-browser message rather than silently fail; today's
-message names fewer browsers than the
-[browser floor](../../ui-conventions/spec.md#supported-browsers) supports
-([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). A browser
+say so clearly rather than silently fail: its message asks the Family to
+turn JavaScript on and reload, and names no browser versions. A browser
 too old for the Family flow's JavaScript likewise gets a plain notice asking
 the Family to update the device's software or use another device or browser; a
 small ES5 feature check reveals it and never alters the form.
@@ -1098,9 +1095,15 @@ never scrolls to show it (Administrator, pk-local review of
   in flight can neither re-arm them nor act), and every timer id in the
   window is cleared, so no old timer runs beside the new page's own. The
   sweep relies on browsers numbering timers in sequence, as current engines
-  do. A saving POST that got no answer at all may have been saved, so an
-  alert at the top of its form says the server could not be reached and to
-  reload the page to check. Campaign setup's direct saves and its Keep as
+  do. A saving POST that got no answer at all may have been saved, so a
+  warning notice says the server could not be reached and to reload the page
+  to check. It comes after the whole row that holds the pressed button (its
+  row of buttons, its panel's foot, or the notice whose action it is), so
+  the button and what is above it stay where they are
+  ([no layout shift](#no-layout-shift)); two forms in one row share one
+  warning, and a redraw that takes the form away takes its warning too. A
+  polite live region says it once, as for a refusal that waiting clears
+  ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)). Campaign setup's direct saves and its Keep as
   is and go back don't meet this yet: their line says that nothing was
   saved, or marked
   ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
@@ -4701,7 +4704,10 @@ The portals and the emails share one visual style
   warning look for cautions). A refusal is a warning only when
   waiting clears it
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
-  A caution about what cannot
+  Each has its kind's icon beside its words
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), in the
+  shared error summary too; a notice whose words a script fills keeps them
+  in an element of their own, so the icon stays. A caution about what cannot
   be undone is the family's irreversible caution on every page
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)). The two
   pages left on `base.html` keep the classic sheet's two kinds: `notice`
@@ -6321,7 +6327,7 @@ which open the review dialog.
   in its reserved line, since saving the same value records no edit (R38).
   A consequence a reader must not miss (a census Accept that also withdraws
   the parish's addition, #2041) is its own paragraph under the dialog's
-  words, in the error notice's look, never run on from them.
+  words, in the error notice's look with its icon, never run on from them.
   A row
   shows only the actions that can apply to it; a row with none shows
   nothing there. On a table whose actions record decisions, a row keeps
@@ -7457,9 +7463,7 @@ one), and System logs' uses UTC.
 formats it offers (CSV, PDF, and a page's own such as JSON Lines) follow, so
 CSV stays available wherever it was. An
 [in-memory export](#downloads-happen-in-place) posted without a format
-produces XLSX too; a queued export needs one. Ministry requests' does not
-meet this yet: it refuses the request
-([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). Document
+produces XLSX too; a queued export needs one. Document
 downloads keep their own first choice: the Campaign comparison's PDF summary,
 which is read rather than sorted, puts Export PDF first. **Why.** Most
 readers open the file in a spreadsheet, and one rule for every form means no
@@ -7527,10 +7531,11 @@ phone), and it shows at most two sentences, so nothing moves
   ended, or no answer came (the export may still have been started). When
   the answer is a sign-in refusal's page, its words are about signing in,
   so the line says that the sign-in may have ended, or that the server
-  can't do it right now, instead. The line does not show its
-  [refusal level](#accessibility-and-client-behavior) yet: every refusal is
-  red, without an icon
-  ([#3780](https://github.com/epiphany40223/parishkit/issues/3780)).
+  can't do it right now, instead. The line has the icon and colour of the
+  refusal's level
+  ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)): a warning
+  when only waiting clears it (a 429 or 503, an export that is taking long,
+  or no answer), otherwise an error.
 
 Each start renews the form's one-time request key, whatever its answer,
 so the next click is a new export. The server is unchanged: snapshot freezing, auditing, owner

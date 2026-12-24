@@ -76,11 +76,8 @@ LAYOUT = """() => {
   const own = (el) => !el.closest('.schedule-grid-scroll, .visually-hidden');
   const column = box(document.querySelector('main .page'));
   const header = document.querySelector('main .page-header');
-  // Several organizations' notice keeps its plain markup, which System
-  // health draws too (parishsoft-organizations.html).
   const apart = shown(':is(.integration-page, .change-page) :is('
-    + '.notice-info, .notice-success, .notice-warning, .notice-danger)'
-    + ':not([data-parishsoft-organizations])')
+    + '.notice-info, .notice-success, .notice-warning, .notice-danger)')
     .filter((n) => {
       const icon = n.querySelector(':scope > .icon');
       const body = n.querySelector(':scope > .notice-body');

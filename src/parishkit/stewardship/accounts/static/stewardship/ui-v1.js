@@ -1906,8 +1906,8 @@
     match?.focus({preventScroll: true});
   };
   // A saving POST that got no answer at all may or may not have reached the
-  // server, so it is not sent again; an alert at the top of the form says so
-  // instead, until the next attempt.
+  // server, so it is not sent again; a warning after its buttons says so
+  // instead (showUnreachable, below), until the next attempt.
   const UNREACHABLE = "The server could not be reached, so this page was not updated. "
     + "Your change may or may not have been saved: reload the page to check before trying again.";
   // Take away a message a press added, or make room for the next one's. In a
@@ -1918,20 +1918,18 @@
     const slot = note?.closest("[data-grow-only]");
     if (slot) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
   };
+  const unreachableNotes = new Map(); // form → its warning, which may sit outside it
   const clearUnreachable = (form) => {
-    const note = form?.querySelector("[data-in-place-error]");
+    const note = unreachableNotes.get(form);
     holdRoom(note);
     note?.remove();
+    unreachableNotes.delete(form);
   };
-  const showUnreachable = (form) => {
-    clearUnreachable(form);
-    const note = document.createElement("p");
-    note.className = "notice notice-error";
-    note.setAttribute("role", "alert");
-    note.setAttribute("data-in-place-error", "");
-    note.textContent = UNREACHABLE;
-    form.prepend(note);
-  };
+  // A redraw that takes a form away takes its warning too, also when the
+  // warning stands outside the part redrawn (the Family test's Send).
+  document.addEventListener("parishkit:swap", () => {
+    [...unreachableNotes.keys()].filter((form) => !form.isConnected).forEach(clearUnreachable);
+  });
   // What the live region says for a refusal: its summary's messages, each
   // read as a sentence (focus on the summary already reads its heading), or
   // this when it has no summary.
@@ -2083,6 +2081,17 @@
   // runs. The Admin bases name it; a page without it (base.html's error
   // pages, which have no in-place control) would draw the notice bare.
   const ICONS = document.currentScript?.dataset.icons || "";
+  // The icon of ``level``, or null on a page that names no sprite.
+  const levelIcon = (level) => {
+    if (!ICONS) return null;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", `${ICONS}#i-${level.icon}`);
+    svg.append(use);
+    return svg;
+  };
   // Draw the element ``note`` as a refusal notice at ``level``, its body
   // holding ``nodes``. The markup is components/refusal-notice.html's, so
   // the shared notice rules draw it alike, beside a control and in a
@@ -2090,20 +2099,50 @@
   const drawRefusal = (note, level, nodes) => {
     note.className = `notice notice-${level.tone}`;
     note.setAttribute("role", level.role);
-    note.replaceChildren();
-    if (ICONS) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("class", "icon");
-      svg.setAttribute("aria-hidden", "true");
-      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-      use.setAttribute("href", `${ICONS}#i-${level.icon}`);
-      svg.append(use);
-      note.append(svg);
-    }
     const body = document.createElement("div");
     body.className = "notice-body";
     body.append(...nodes);
-    note.append(body);
+    note.replaceChildren(...[levelIcon(level), body].filter(Boolean));
+  };
+  // A save that got no answer (UNREACHABLE): the family's warning notice
+  // after the outermost of these rows that holds the pressed control, so
+  // the control and what is above it stay where they are (UI-R-011): inside
+  // a row, the notice would stand beside the control or widen its form.
+  // The last three are a panel's foot (Send test emails), a notice with its
+  // one action (Dismiss) and the campaign load's button slot. The notice's
+  // words are said once and politely: by the page's live region, or by a
+  // live region the notice stands in, so it has no role, as a warning
+  // refusal's has none (UI-R-025). It takes the place of a refusal an
+  // earlier press left there, and of the warning of another form in the
+  // same row (Confirm beside Cancel).
+  const BUTTON_ROWS = ".actions, .setup-actions, .campaign-step-actions, p, label, "
+    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action";
+  const showUnreachable = (form, control) => {
+    clearUnreachable(form);
+    clearRefusal(form);
+    const note = document.createElement("div");
+    const line = document.createElement("p");
+    line.textContent = UNREACHABLE;
+    drawRefusal(note, REFUSAL_WARNING, [line]);
+    note.removeAttribute("role");
+    note.setAttribute("data-in-place-error", "");
+    if (control instanceof Element && control !== form && control.isConnected) {
+      let place = control;
+      for (let row = control.closest(BUTTON_ROWS); row;
+        row = row.parentElement?.closest(BUTTON_ROWS)) place = row;
+      // Buttons in no row of their own: after the last of them.
+      while (place.nextElementSibling?.matches("button")) place = place.nextElementSibling;
+      const other = place.nextElementSibling;
+      if (other?.matches("[data-in-place-error]")) {
+        holdRoom(other);
+        other.remove();
+      }
+      place.after(note);
+    } else {
+      form.append(note);
+    }
+    unreachableNotes.set(form, note);
+    if (!note.parentElement.closest("[aria-live=polite], [role=status]")) announce(UNREACHABLE);
   };
   const showRefusal = (key, control, status, text) => {
     unmarkRefused(key);
@@ -2466,7 +2505,7 @@
       // saving POST's note is still shown: beforeunload also fires for a
       // download link, and that page stays.
       if (unloading && !form && !background) return;
-      if (form) showUnreachable(form);
+      if (form) showUnreachable(form, control);
       else leave(fallback);
       return;
     }
@@ -3976,6 +4015,12 @@
     unreachable: "The server could not be reached. Check your connection, then try again.",
     empty: "No file came back. Reload the page, then try again.",
   };
+  // The level of an export's refusal (UI-R-025): a warning for these texts,
+  // which only waiting clears, else the level of the refused answer's
+  // status (none: an error).
+  const EXPORT_PASSING = [EXPORT_TEXT.slow, EXPORT_TEXT.noAnswer, EXPORT_TEXT.unreachable];
+  const exportLevel = (text, status) => (EXPORT_PASSING.includes(text) ? REFUSAL_WARNING
+    : refusalLevel(status));
   // The running exports, keyed by their form's id (the form itself when it
   // has none), each with the clicked button's {name, value}. An in-place
   // redraw may bring in a fresh copy of a running export's form (Campaign
@@ -4064,14 +4109,18 @@
   // it with a fresh copy of the same id.
   const liveForm = (form) => (form.isConnected || !form.id ? form
     : document.getElementById(form.id) || form);
-  // Say ``text`` in the export row's reserved line, in the error colour for
-  // a refusal. An unchanged sentence is left alone, so a screen reader does
-  // not hear it again at every status read.
-  const sayExport = (form, text, error = false) => {
+  // Say ``text`` in the export row's reserved line, a refusal with the icon
+  // and colour of its ``level``. An unchanged sentence is left alone, so a
+  // screen reader does not hear it again at every status read.
+  const sayExport = (form, text, level = null) => {
     const line = liveForm(form).querySelector("[data-export-status]");
     if (!line) return;
     if (line.textContent !== text) line.textContent = text;
-    line.classList.toggle("error", Boolean(text) && error);
+    line.querySelector(".icon")?.remove();
+    const icon = level && levelIcon(level);
+    if (icon) line.prepend(icon);
+    line.classList.toggle("error", level === REFUSAL_ERROR);
+    line.classList.toggle("warning", level === REFUSAL_WARNING);
   };
   // A one-time request key is spent by each start, so the next click is a
   // new export (a reused key would be refused as an already-bound form).
@@ -4134,9 +4183,9 @@
     }
   };
   // Post a ready file's Download and save the file. A busy answer (503) is
-  // posted again at the pace; returns the refusal sentence, or "" once the
-  // file is saved.
-  const downloadExport = async (status) => {
+  // posted again at the pace; returns the refusal sentence (its answer's
+  // status kept in ``progress``), or "" once the file is saved.
+  const downloadExport = async (status, progress) => {
     for (let attempt = 0; ; attempt += 1) {
       const body = new URLSearchParams();
       if (status.token) body.set("csrfmiddlewaretoken", status.token);
@@ -4154,6 +4203,7 @@
       if (response.status === 410) return EXPORT_TEXT.gone;
       const text = await response.text();
       if (response.status !== 503 || attempt + 1 >= EXPORT_DOWNLOAD_TRIES) {
+        progress.refused = response.status;
         return exportRefusal(response, text, null);
       }
       await pause(EXPORT_PACE[Math.min(attempt, EXPORT_PACE.length - 1)]);
@@ -4171,7 +4221,7 @@
     for (let attempt = 0; ; attempt += 1) {
       if (status.refusal) return status.refusal;
       if (!status.retry) {
-        if (status.state === "ready" && status.download) return downloadExport(status);
+        if (status.state === "ready" && status.download) return downloadExport(status, progress);
         if (!status.pending) {
           return status.state === "cancelled" ? EXPORT_TEXT.cancelled : EXPORT_TEXT.failed;
         }
@@ -4218,8 +4268,9 @@
     busyStatus.textContent = "Working…";
     sayExport(form, "");
     // Five seconds in, the line says the export is still being worked on:
-    // its latest status sentence once there is one.
-    const progress = {slow: false, sentence: ""};
+    // its latest status sentence once there is one. ``refused`` is the
+    // status of the answer that refused it, which gives its level.
+    const progress = {slow: false, sentence: "", refused: 0};
     const timer = window.setTimeout(() => {
       progress.slow = true;
       sayExport(form, progress.sentence || EXPORT_TEXT.waiting);
@@ -4239,6 +4290,7 @@
         refusal = await followExport(form, response.url, first, progress);
       } else {
         const text = await response.text();
+        progress.refused = response.status;
         refusal = response.ok && !text ? EXPORT_TEXT.empty : exportRefusal(response, text, form);
       }
     } catch (error) {
@@ -4251,7 +4303,7 @@
       runningExports.delete(exportKey(form));
       [form, liveForm(form)].forEach((node) => showExportBusy(node, clicked, false));
     }
-    sayExport(form, refusal, Boolean(refusal));
+    sayExport(form, refusal, refusal ? exportLevel(refusal, progress.refused) : null);
     busyStatus.textContent = refusal ? "" : "Download started.";
   };
   // Capture phase, so this runs before the busy-state handler above, which
@@ -6733,8 +6785,10 @@
     // its own error notice, hidden while this opener carries none (#2041).
     const warning = dialog.querySelector("[data-confirm-warning]");
     if (warning) {
-      warning.textContent = opener.dataset.confirmWarning || "";
-      warning.hidden = !warning.textContent;
+      // Only the words' own element is filled, so the notice keeps its icon.
+      const words = opener.dataset.confirmWarning || "";
+      warning.querySelector("[data-confirm-warning-text]").textContent = words;
+      warning.hidden = !words;
     }
     clearConfirmRefusal(dialog);
     dialog.querySelector("[data-confirm-status]").textContent = "";

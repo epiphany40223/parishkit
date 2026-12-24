@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The shared confirmation dialog of action tables (admin-portal spec, "Row
   actions and confirmation", #879): a native modal <dialog> that ui-v1.js
   opens from a control marked data-confirm-open="<dialog_id>" (a row's
@@ -26,7 +26,9 @@
   - warning=True reserves an error notice under the body for an opener's
     data-confirm-warning: a consequence said on its own, never run on from
     the body (a census Accept that withdraws the parish's addition, #2041).
-    It is hidden while the opener carries none.
+    It is hidden while the opener carries none. Its words have an element
+    of their own (data-confirm-warning-text), which ui-v1.js fills, so the
+    error icon beside them stays (UI-R-022).
   - With caution_marked=True the caution is said only while some chosen
     row's control (its Delete, or its ticked box) carries
     data-confirm-caution: Delete scheduled email's "Email already sent is
@@ -179,7 +181,7 @@
 </dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}{% if caution and not caution_marked %} {{ dialog_id }}-caution{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if done_moved %} data-done-moved="{{ done_moved }}"{% endif %}{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
-{% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden></p>{% endif %}
+{% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span class="notice-body" data-confirm-warning-text></span></p>{% endif %}
 {% with caution_id=dialog_id|add:"-caution" %}{% if caution and caution_marked %}<div data-confirm-caution-marked hidden>{% include "parishkit/irreversible-caution.html" %}</div>{% elif caution %}{% include "parishkit/irreversible-caution.html" %}{% endif %}{% endwith %}
 {% if plain_note %}<p class="notice">{{ plain_note }}</p>{% endif %}
 {% if fields_template %}{% include fields_template %}{% endif %}

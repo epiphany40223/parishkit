@@ -109,7 +109,7 @@
   </section>
   <div class="js-required">
     <a class="pk-skip-link" href="#main" data-skip-link tabindex="0">{% translate "Skip to content" %}</a>
-    {% if local_environment %}<div class="notice notice-warning" role="note" aria-label="{% translate 'Local environment' %}"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</div>{% endif %}
+    {% if local_environment %}<div class="notice notice-warning" role="note" aria-label="{% translate 'Local environment' %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</div></div>{% endif %}
     <div class="shell{% if not admin_chrome %} shell-bare{% endif %}" data-shell>
       {% if admin_chrome %}{% include 'stewardship/admin-shell.html' %}{% endif %}
       <main class="main" id="main" tabindex="-1">

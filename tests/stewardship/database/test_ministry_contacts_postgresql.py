@@ -191,6 +191,11 @@ def test_a_leaders_export_is_the_queue_view_in_their_scope(response_service, goo
         assert sheet["A1"].value == "Member" and sheet["F2"].value == "Food pantry"
         response, body = export(browser, format="pdf", state="any")
         assert response.status_code == 200 and body.startswith(b"%PDF-")
+        # Without a format it is XLSX, as every other page download is (#3780).
+        fields = FollowupQuery(state="any").form_values() | {"timezone": "UTC"}
+        response, body = search(browser, reverse(EXPORT), fields)
+        assert response.status_code == 200
+        assert "Ministry requests" in load_workbook(io.BytesIO(body)).sheetnames
         # The form grammar is closed, and a query string is refused.
         fields = FollowupQuery().form_values() | {"format": "csv", "timezone": "UTC"}
         for invalid in ({"format": "doc"}, {"assignee": "any"}, {"state": "lost"}):

@@ -596,14 +596,16 @@ td > .live-changed:not([hidden]) + br { display: none; }
 /* ---- Notices, panels and live lines a partial or ui-v1.js draws ---------- */
 
 /* The classic error notice (the form's error summary, a dialog's
-   consequence line): the family's danger notice. */
+   consequence line): the family's danger notice, with its icon beside the
+   words (UI-R-022, #3780). */
 .notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
-.notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
-.notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
+.notice-error > .icon { color: var(--danger); }
+.notice-error > .notice-body > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
+.notice-error > .notice-body > ul { margin: 0; padding-inline-start: var(--s5); }
 /* Its items a little apart, so the error summary's links to the fields
    are 24 px apart, one to a line (UI-A-004), as in a refusal listing two
    fields (#2971). */
-.notice-error > ul > li + li { margin-top: var(--s1); }
+.notice-error > .notice-body > ul > li + li { margin-top: var(--s1); }
 .page > .notice-error { margin-bottom: var(--s4); }
 /* A refusal page's column (an Admin error page that draws only its refusal
    notice and its ways back, such as the review worklists', #3072): the
@@ -623,8 +625,14 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) > :last-child { margin-bottom: 0; }
 /* A refusal ui-v1.js draws in place after a control (showRefusal, #3186):
    the family notice at its level, with the room after it the paragraph it
-   replaced had, so what follows it sits where it did. */
-.page .notice[data-in-place-refusal] { margin-bottom: var(--s3); }
+   replaced had, so what follows it sits where it did; and the warning a
+   save that got no answer leaves in the same place (showUnreachable,
+   #3780). */
+.page .notice:is([data-in-place-refusal], [data-in-place-error]) { margin-bottom: var(--s3); }
+/* That warning after a whole row: under a panel's foot it keeps the panel's
+   room at its sides, and it stands clear of the campaign load's button. */
+.page .panel-footer + .notice[data-in-place-error] { margin: var(--s3) var(--s4); }
+.page .campaign-load-action + .notice[data-in-place-error] { margin-top: var(--s3); }
 /* A classic panel a partial draws without the family's header and body (a
    change's status, a held-email send's preview): the family body's room
    inside it, at one class's weight, so a group's own rule for its panel
@@ -834,8 +842,12 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .export-pane > p, .export-pane > form > p { margin: var(--s1) 0; }
 .export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
 .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-/* A refusal in the row's status line reads as an error. */
+/* A refusal in the row's status line has the icon and colour of its level
+   (ui-v1.js sayExport; UI-R-025): an error, or a warning when only waiting
+   clears it. The icon is as tall as the text, so the line keeps its height. */
 .export-status.error { color: var(--danger); font-weight: 600; }
+.export-status.warning { color: var(--warning); font-weight: 600; }
+.export-status > .icon { width: 1em; height: 1em; margin-inline-end: var(--s1); }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 

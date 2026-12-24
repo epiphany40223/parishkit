@@ -26,9 +26,6 @@
 
 /* ---- The form's fields ---------------------------------------------------- */
 
-/* The line ui-v1.js puts at the form's top when the server can't be
-   reached keeps the panel body's room. */
-.campaign-form > [data-in-place-error] { margin: var(--s3) var(--s4) 0; }
 /* Each field group: its label, its help line, its control, then room. */
 .campaign-form :is(.panel-body, fieldset, [data-require-one], .field-pair) > div:not(.label-row, .field-error-line, [data-editor-modes], .editor-mode-panel, [hidden]) { margin: 0 0 var(--s4); }
 /* A group of boxes that needs one (the modules, and

@@ -60,7 +60,11 @@ from parishkit.stewardship.web.contracts import (
     filters,
     validation_response,
 )
-from parishkit.stewardship.web.exports import download_headers, page_download
+from parishkit.stewardship.web.exports import (
+    DEFAULT_EXPORT_FORMAT,
+    download_headers,
+    page_download,
+)
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import Refusal
 from parishkit.stewardship.web.responses import campaign_response
@@ -447,7 +451,8 @@ def _choices(parameters):
 
     The form posts the applied queue view's filters, search and sort (the
     page and page size only window the screen, so they are ignored), the
-    format and the browser's zone, posted unasked (an explicit ``timezone``
+    format (XLSX when none is posted, as every other page download gives,
+    #3780) and the browser's zone, posted unasked (an explicit ``timezone``
     from an older tab or ``pk-admin`` wins, #1679); anything else, or a
     repeated value, is a 400.
     So is any Status choice but the queue's own statuses: a Member no longer
@@ -470,7 +475,7 @@ def _choices(parameters):
         },
     )
     values.pop("csrfmiddlewaretoken", None)
-    fmt = values.pop("format", "")
+    fmt = values.pop("format", DEFAULT_EXPORT_FORMAT)
     zone = dates.download_zone(
         values.pop("timezone", None), values.pop("browser_timezone", None)
     )

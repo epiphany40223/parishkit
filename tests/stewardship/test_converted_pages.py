@@ -457,10 +457,24 @@ NAMED_IN_PYTHON = re.compile(r"system-health-(backup-review|panel-[a-z-]+)\.html
 # Partials that draw a family notice with its icon and were drawn on
 # classic pages too, by the classic bridge, until the last page converted
 # (#3076): an Admin error page's refusal, and a ParishSoft refresh's
-# failed, late and held notices (#3100).
+# failed, late and held notices (#3100); and the partials, dialogs and review
+# answers whose error and warning notices got their icon in #3780.
 NOTICE_PARTS = {
     "components/refusal-notice.html",
     "full-refresh-status.html",
+    "campaign-stepper.html",
+    "components/confirm-dialog.html",
+    "components/digest-funnel.html",
+    "components/errors.html",
+    "components/part-status.html",
+    "content-review.html",
+    "ministry-catalog-notice.html",
+    "parishsoft-organizations.html",
+    "report-email-preview.html",
+    "schedule-changes.html",
+    "schedule-review.html",
+    "user-leader-emails.html",
+    "user-leader-import.html",
 }
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages, the partials only they draw, the

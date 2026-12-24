@@ -37,8 +37,10 @@ html { background: var(--surface-subtle); }
 /* No paragraph ends on one lonely word where the browser can help. */
 .fam-main :is(p, li) { text-wrap: pretty; }
 
-/* The laptop environment's banner (local runs only): one full-width line. */
+/* The laptop environment's banner (local runs only): one full-width line,
+   its icon right beside the centred words. */
 .fam-local { justify-content: center; border-width: 0 0 1px; border-radius: 0; text-align: center; }
+.fam-local:has(> .notice-body) { display: flex; flex-wrap: nowrap; }
 .fam-local strong { margin-inline-end: var(--s2); letter-spacing: .08em; }
 
 /* ---- The parish's name and logo ---------------------------------------- */

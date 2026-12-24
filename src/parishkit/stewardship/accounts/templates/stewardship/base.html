@@ -26,6 +26,7 @@
   </header>
   <main id="main" tabindex="-1">
     {% block banners %}{% endblock %}
+    {# No page on this base passes errors today. #}
     {% include 'stewardship/components/errors.html' %}
     {% block content %}{% endblock %}
   </main>

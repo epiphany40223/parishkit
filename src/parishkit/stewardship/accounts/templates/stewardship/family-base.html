@@ -50,7 +50,7 @@
 </head>
 <body class="fam fam-{% block layout %}card{% endblock %}"{% block body_attributes %}{% endblock %}>
   <a class="pk-skip-link" href="#main">{% translate "Skip to content" %}</a>
-  {% if local_environment %}<div class="notice notice-warning fam-local" role="note" aria-label="{% translate 'Local environment' %}"><p><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</p></div>{% endif %}
+  {% if local_environment %}<div class="notice notice-warning fam-local" role="note" aria-label="{% translate 'Local environment' %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</p></div>{% endif %}
   <div class="fam-frame">
     <header class="site-header fam-header">
       <p class="brand">{% include 'stewardship/components/parish-brand.html' %}{% block brand_after %}{% endblock %}</p>
