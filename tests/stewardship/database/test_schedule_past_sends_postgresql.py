@@ -81,7 +81,7 @@ def test_edit_and_new_in_setup_say_the_email_waits_and_still_apply(
     )
     text = text_of(review)
     assert LINKS in text and "Once you go live" in text
-    assert "data-review-accept" not in text
+    assert "data-review-accept" not in text and "data-pk-confirm" not in text
     added = post(browser, NEW, entry(store, kind="reminder", time="07:30", **fields))
     text = text_of(added)
     assert LINKS in text and 'data-review-title="Add this scheduled email?"' in text
@@ -161,9 +161,12 @@ def test_a_rehearsals_email_goes_to_the_testing_recipient(family_mail, google, c
     assert AT_ONCE + "Testing recipient only, for the Families still owed it" in text
     assert "data-irreversible-caution" in text
     assert 'data-review-accept="Apply and send"' in text
+    # The command line's Apply needs --yes only while it sends (#3772).
+    assert 'data-pk-confirm="destructive"' in text
     control(family_mail.campaign, "pause")
     text = text_of(invitation_edit(family_mail, browser, "09:01"))
     assert "Testing email is paused, so it goes out when Testing email" in text
+    assert "data-pk-confirm" not in text
 
 
 def test_a_live_campaigns_email_follows_golives_preparation_and_the_pause(
@@ -181,6 +184,7 @@ def test_a_live_campaigns_email_follows_golives_preparation_and_the_pause(
     assert AT_ONCE + "Families still owed it, and cannot be recalled." in text
     assert "data-irreversible-caution" in text
     assert 'data-review-title="Apply this change and send email now?"' in text
+    assert 'data-pk-confirm="destructive"' in text
     # One held sender of two holds nothing; both do. The rows report at the
     # pinned clock, which the review compares them with.
     ago = datetime.now(UTC) - INVITED
@@ -196,6 +200,7 @@ def test_a_live_campaigns_email_follows_golives_preparation_and_the_pause(
     control(harness.campaign, "pause")
     text = text_of(invitation_edit(harness, browser, "09:01"))
     assert "Campaign email is paused, so it goes out when mail resumes" in text
+    assert "data-pk-confirm" not in text
     assert "data-irreversible-caution" not in text
 
 

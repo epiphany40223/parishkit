@@ -5907,7 +5907,10 @@ passed: Reminder (First reminder).") and says when it goes out:
   unless the campaign has ended or the send stays stopped.
 
 One rule (`accounts/past_sends.py`) words every schedule review, so
-`pk-admin post` answers with the same notices. Until go-live starts, the
+`pk-admin post` answers with the same notices, and an Apply that itself sends
+needs `--yes` there
+([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
+Until go-live starts, the
 campaign wizard covers every Testing draft, so there every New and Edit saves
 directly, with no review to say it in; the email then goes only to the Testing
 recipient. On the pages the Testing states above so show only in the

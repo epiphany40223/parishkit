@@ -251,8 +251,9 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   page asks about in its confirmation dialog first (deleting or removing
   something, revoking a session), the Apply of a review that deletes or
   removes something, as well as Email Ministry leaders' Apply, Sent mail's
-  bulk Send again and Report emails' Send now, which send email that cannot
-  be recalled.
+  bulk Send again, Report emails' Send now and the Apply of a schedule's or
+  report email's review that says an email goes out at once, which send
+  email that cannot be recalled.
 
 ## Ending sessions
 
@@ -495,8 +496,10 @@ pk-admin get configuration_request request_id=REQUEST_ID --watch 5
   the review, with the page's affected work, and its Apply form,
   `schedule-review-apply` (for a new schedule that sends once, the page's
   short confirmation with the same Apply). When an email's send time has
-  already passed, the review's `notices` say when it goes out, which may be
-  right after Apply, as on the page. Inside the campaign wizard a
+  already passed, the review's `notices` say when it goes out, as on the
+  page. When that is right after Apply, Apply needs `--yes` (its form shows
+  `confirm`); when the email waits, for example while mail is paused, it
+  does not. Inside the campaign wizard a
   Testing draft's New and Edit save directly, as the page does, and the
   form's answer is the saved change. Edit's Delete is
   `schedule-delete-form`, whose review's Apply,
@@ -509,7 +512,8 @@ pk-admin get configuration_request request_id=REQUEST_ID --watch 5
   proposed dates in its address (`start_date`, `end_date`, `timezone`), as
   Campaign settings sends a person there; its form is
   `schedule-dates-form` and its review's Apply
-  `schedule-dates-review-apply`.
+  `schedule-dates-review-apply`, which needs `--yes` as New and Edit do
+  when the review says that an email goes out right after it.
 - **Times.** Send dates and times are read in the form's hidden `zone`,
   which the page draws with the campaign's time zone (a browser fills in
   its own), so give them in the campaign's zone, or give `zone=` with the
@@ -1557,8 +1561,10 @@ pk-admin post --from delete.json --form report-delete-review-apply --yes
 - Review's answer is the review dialog's: its Apply form
   (`report-review-apply`) applies it as a configuration request. A report
   that sends after the campaign's last day asks for **Send after the
-  campaign ends**: give `after_campaign=yes` and `--yes`. A refused field
-  is `invalid`, named at its field.
+  campaign ends**: give `after_campaign=yes` and `--yes`. A new report
+  whose send times have already passed, and a change that cancels the
+  report's failed email and may send it again at once, need `--yes` too. A
+  refused field is `invalid`, named at its field.
 - Send a test to me sends the form as it is, saving nothing but the test;
   it reads as `saved` and lands on the editor again.
 - On Edit of a repeating report, **Skip selected sends** and **Send
@@ -1839,6 +1845,14 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3772): a change of meaning, kept on version 1. The Apply of a
+  review that says an email goes out at once now needs `--yes` (exit 4
+  without it): New, Edit or a date change that leaves an invitation or
+  reminder whose send time has passed and that nothing holds, a new report
+  email whose send times have passed, and a report email's change that
+  cancels its failed email and may send it again. Its form shows
+  `confirm: destructive`. A review saved before the upgrade still posts
+  without `--yes`, so review again.
 - `pk-page/1` (#3762): a change of meaning, kept on version 1. Four forms
   that ask for a tick now also need `--yes` (exit 4 without it): a sample
   test after one whose result is unknown, a resend that may arrive twice, a

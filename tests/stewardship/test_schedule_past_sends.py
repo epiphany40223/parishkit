@@ -255,7 +255,8 @@ def drawn(past, **extra):
 @pytest.mark.parametrize("when", list(When))
 def test_the_review_and_its_apply_say_the_same(reviewed, when, extra):
     """The notice comes first and describes the dialog. When Apply sends, the
-    question and the button say so; no untrue sentence is drawn."""
+    question and the button say so, and the command line needs --yes
+    (#3772); no untrue sentence is drawn."""
     row = saved()
     past = reviewed([edited(row, time="09:00:00")], [row], when)
     text = drawn(past, **extra)
@@ -264,6 +265,8 @@ def test_the_review_and_its_apply_say_the_same(reviewed, when, extra):
     sends = when in module.SENDS_NOW
     assert ('data-review-accept="Apply and send"' in text) is sends
     assert ("send it now?" in text or "send email now?" in text) is sends
+    assert ('data-pk-confirm="destructive"' in text) is sends
+    assert ("data-pk-confirm" in text) is sends
     assert ("data-irreversible-caution" in text) is (when not in RECALLABLE)
     if when is When.ENDED and not extra:
         # Here it is true.
@@ -292,6 +295,7 @@ def test_a_review_without_a_passed_email_is_unchanged():
     text = drawn(None)
     assert "it does not send any email." in text
     assert "data-review-accept" not in text and "data-review-title" not in text
+    assert "data-pk-confirm" not in text
     text = drawn(None, new=True, confirmation=True)
     assert "nothing is sent now." in text
     assert 'data-review-title="Add this scheduled email?"' in text

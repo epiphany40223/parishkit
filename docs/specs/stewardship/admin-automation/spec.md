@@ -2088,7 +2088,18 @@ form needs `--yes` when it:
   recalled, from a review or dialog that asks nothing more: Email Ministry
   leaders' Apply, Sent mail's bulk Send again and Report emails' Send now
   (`destructive`; each report's own Send now form carries the mark, as its
-  dialog's accept is plain).
+  dialog's accept is plain);
+- applies a review that says an email goes out at once (`destructive`;
+  [#3772](https://github.com/epiphany40223/parishkit/issues/3772)): a
+  schedule's or reminder series' whose Apply itself sends an email with a
+  [send time already past](../admin-portal/spec.md#a-send-time-already-past)
+  (**Apply and send**, in Testing too), a new report email's whose send
+  times have already passed, and a report email's change that cancels its
+  failed email and may send it again. A schedule's Apply whose email waits,
+  for a pause, a hold, go-live's preparation or the Family links, needs no
+  `--yes`, nor does one whose review says nothing of a send, nor the setup
+  wizard's direct save in Testing. A report email's review doesn't look at a
+  pause, so its Apply needs `--yes` then too.
 
 A failed email's own Send it again, on its Mail message page, needs no
 `--yes`: it is one email, and the page asks for a note, with no review and
@@ -2381,7 +2392,8 @@ what it needs to run an Admin view without HTTP:
     replacement of an import and a report email that sends after the
     campaign ends, `destructive` for Email Ministry leaders' Apply, Sent
     mail's bulk Send again and the reviews that delete or remove a schedule,
-    an email or a page's text, a report email or a campaign image), the
+    an email or a page's text, a report email or a campaign image, or that
+    say an email goes out at once), the
     chosen-Family test's Send, the Family directory, financial, Family
     timeline and campaign archive exports and closing or opening the
     Family portal (`privileged`), a table row's own Delete

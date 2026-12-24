@@ -1271,6 +1271,73 @@ def test_a_review_that_deletes_or_sends_needs_yes():
     assert unsent["confirm"] == late["confirm"] == "acknowledgement"
 
 
+def test_an_apply_that_sends_at_once_needs_yes():
+    """#3772: a schedule's, a reminder series' or a report email's review that
+    says an email goes out at once needs --yes; one whose email waits, or that
+    sends nothing, does not."""
+    from django.template.loader import render_to_string
+
+    from parishkit.automation import errors
+    from parishkit.automation.extract import extract
+    from parishkit.automation.forms import submission
+
+    from .test_review_dialog import scheduled
+
+    def apply(name, **context):
+        """The Apply form of the review ``name`` draws for ``context``."""
+        html = render_to_string(f"stewardship/{name}", {"preview": "signed"} | context)
+        [found] = extract(
+            f"<main>{html}</main>",
+            markup=admin_automation.MARKUP,
+            resolve_link=lambda href: {"url": href},
+        )["forms"]
+        return found
+
+    def schedule(sends, **context):
+        """A schedule review whose passed email goes out ``sends``, or None."""
+        past = sends and {
+            "sends": sends,
+            "notices": [{"text": "Its send time has passed.", "caution": True}],
+        }
+        given = {"changes": [scheduled()], "window_changes": {}, "past": past}
+        return apply("schedule-review.html", **given | context)
+
+    def report(before=None, *, due_now=False, **context):
+        """A New report email's review, or with ``before`` a change's."""
+        side = {"name": "Weekly", "recipients": [], "blocks": [], "schedule": []}
+        change = {"name": "Weekly", "due_now": due_now}
+        given = {"kind": "write", "change": change, "after": side}
+        return apply(
+            "report-email-review.html", before=before and side, **given | context
+        )
+
+    series = {"changes": [scheduled("remove"), scheduled()], "series_notes": ["x"]}
+    schedules = ({}, {"new": True, "confirmation": True}, {"dates": True}, series)
+    for form in (
+        *(schedule("now", **kind) for kind in schedules),
+        report(due_now=True),
+        report(True, releases=True),
+    ):
+        assert form["confirm"] == "destructive", form["id"]
+        with pytest.raises(errors.ConfirmationRequired) as refused:
+            submission(form, {})
+        assert refused.value.exit == 4
+        assert submission(form, {}, yes=True)["preview"] == ["signed"]
+    for form in (
+        *(
+            schedule(sends, **k)
+            for k in schedules
+            for sends in ("later", "never", None)
+        ),
+        report(),
+        report(True),
+    ):
+        assert form["confirm"] is None and submission(form, {}), form["id"]
+    # The tick the review also asks for names the mark.
+    late = datetime(2054, 11, 1, tzinfo=UTC)
+    assert report(due_now=True, after_campaign=late)["confirm"] == "acknowledgement"
+
+
 def test_an_unavailable_page_is_not_available_to_a_get():
     """#3762: a page that is unavailable (its menu greys it out, no first
     campaign can be created, an export's rehearsal ended) and an out-of-date
