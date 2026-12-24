@@ -220,20 +220,6 @@ def summary(actor, configuration, now):
             if any(problem.severity == "error" for problem in result["health_problems"])
             else "warning"
         )
-    else:
-        # Without System health, Home's one ParishSoft line says the data
-        # may be out of date while the latest full refresh failed or is late
-        # (not while a Family send merely holds it), as the refresh block
-        # did before #1673. No query: the status is already read.
-        status = result["full_refresh"]
-        result["refresh_stale"] = bool(
-            status.failed_at
-            or (
-                status.out_of_date
-                and not status.held_for_send
-                and not status.catching_up
-            )
-        )
     if campaign is not None and "administrator" in actor.roles:
         from .review_work import read_flags
 
