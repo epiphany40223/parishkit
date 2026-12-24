@@ -1509,7 +1509,12 @@ tabs and the Review work counts
   on every page ("Couldn't check for updates — retrying."), and keeps
   trying: a status region says so at once, and System health and a table's
   periodic re-read after three failures in a row, so one blip says nothing;
-  the line goes away on the next read that works. A read that is refused
+  the line goes away on the next read that works. A status region's read
+  with no whole answer after a minute is ended and counts as failed
+  ([#3781](https://github.com/epiphany40223/parishkit/issues/3781)), so a
+  hung connection can't stop the updates. Each read after an ended one gets
+  twice as long, at most four minutes, until one works, so slow work still
+  gets its answer. A read that is refused
   (the sign-in ended, or access was removed) stops the updates and says so
   in the same words on every page ("Couldn't check for updates. Reload the
   page or sign in again."); the
