@@ -3199,7 +3199,14 @@ of this depends on the key's algorithm.
 In v1 the restore itself is the backup runbook's operator procedure,
 [restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real):
 the operator opens and checks the set and restores the database and files
-by hand, so the two restore modes and their automated precondition checks
+with the host-side `pk-restore` (below), the normal way, or by hand when the
+script can't run. The steps by hand end in the same state and mark the schema
+with the script's comment, which `database-grants --after-restore` asks for.
+(A set whose image has no `restore-begin` gets `by-hand` in place of
+`pk-restore` there, since no review will follow.) A test holds both to the
+same set of application and Docker commands, not to their order
+([#3800](https://github.com/epiphany40223/parishkit/issues/3800)). So the
+two restore modes and their automated precondition checks
 below are not application commands, and the
 restricted maintenance queues are named and consumed (`jobs/queues.py`), but
 nothing routes work to them yet (v1 launch scope,
@@ -3236,9 +3243,10 @@ release (the Administrator, on
 [#2548](https://github.com/epiphany40223/parishkit/issues/2548)). One gap
 exits 4, `swap_pending`: a set that a repeated deploy took under this same
 release after its migrations had stopped partway, so that it lacks only the
-users swap or its dependents (#952). Only such a set restores under this
-image, into the same half-migrated state (see the backup runbook's
-[Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
+users swap or its dependents (#952). Only such a set could restore under this
+image, into the same half-migrated state, but neither `pk-restore` nor the
+backup runbook's steps by hand can finish that yet
+([#3850](https://github.com/epiphany40223/parishkit/issues/3850)).
 An ordinary set of an older release usually lacks nothing else either, since
 nearly every later migration depends on that swap, but the manifest's
 `application_version` is not this image's, so it exits 3
@@ -3309,8 +3317,8 @@ describes both, and the risks that remain.
 
 Both modes verify manifest/digests, application/schema compatibility, credential
 availability, and the target-mode precondition before writing. They restore
-database/media/config, run no forward migration (for a half-migrated
-`swap_pending` set, the operator applies the rest by hand), and require the
+database/media/config, run no forward migration (so neither takes a
+half-migrated `swap_pending` set yet, #3850), and require the
 restored active Stewardship YAML digest to match an applied/prepared database
 configuration snapshot. A recoverable installer checkpoint is completed
 idempotently; an unexplained mismatch blocks readiness and requires operator

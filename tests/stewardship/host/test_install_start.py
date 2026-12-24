@@ -680,6 +680,7 @@ def test_a_database_that_does_not_fit_the_record_goes_no_further(
     ("answer", "words"),
     [
         ("loaded", 'with the same options and --from 7, as "Scripted same-host rest'),
+        ("loaded", 'by hand, start step 7 of "Restore for real" there again. When the'),
         ("review", 'as step 8 of "Restore for real" in the Stewardship backup'),
     ],
 )

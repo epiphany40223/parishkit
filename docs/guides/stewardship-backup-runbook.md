@@ -879,10 +879,10 @@ while any of them runs.
    3 stopped), and put back the cron lines that step 2 commented out.
 
 During a restore that stopped in step 7 (below), do only steps 4 and 5,
-then resume with `pk-restore --from 7`: its retarget creates the file and
-its `database-grants --after-restore SET_NAME` creates the login. A by-hand
-`database-grants` would refuse there, since the restored database holds no
-recent backup row.
+then resume with `pk-restore --from 7`, or by hand start step 7 again: its
+retarget creates the file and its `database-grants --after-restore SET_NAME`
+creates the login. A `database-grants` without `--after-restore` would refuse
+there, since the restored database holds no recent backup row.
 
 ### Stopping a running uploader
 
@@ -1390,12 +1390,14 @@ well as the manifest), followed by a
 [comparison](#comparing-a-set-with-another-release) that must report
 `same`. Step 3 is replaced by emptying the scenario's PostgreSQL data
 directory, so the same host stands in for a replacement with a new, empty
-PostgreSQL. Steps 5 and 6 run whole. Step 8 starts `web` alone and checks
+PostgreSQL. Step 5 runs whole. Of step 6 it runs the load, with the same
+three files, and the check after it, not the two clean-ups at its end. Of
+step 7 it runs only `database-grants --after-restore` (the set's image is the
+one already running). Step 8 starts `web` alone and checks
 its health, as on a drill host, and step 10 deletes the decrypted copies.
 It skips step 4 (the files never left the scenario's host; it only checks
-that the archive holds every tree and the record), step 7 (the set's image
-is the one already running) and step 9. It passes only when every table
-holds exactly the rows it held at the backup, the setup's invariants hold
+that the archive holds every tree and the record) and step 9. It passes
+only when every table holds exactly the rows it held at the backup, the setup's invariants hold
 again and `web` reports healthy. It does not replace the drill: it never
 touches a real host, the kept copies of the private key, Google Drive or a
 mail provider.
@@ -1417,6 +1419,72 @@ does not match is refused; one that opens the set prints the same
 `recipient_fingerprint`.
 
 ## Restore for real
+
+**Use the script.** The normal way to restore is `pk-restore`: on the
+deployment's own host the
+[scripted same-host restore](#scripted-same-host-restore), on a new host the
+[scripted replacement](#scripted-replacement-and-drill-restore). It checks
+everything first, stops at the first thing that is wrong, and names the step
+to go on from. You still open the set yourself (step 2) and do the end of
+step 8 and steps 9 and 10. If it refuses or stops, mend what it names and run
+it again.
+
+**By hand only when the script can't run:** it says "restore by hand", or it
+does not start on this host and you cannot mend that. The steps below are then
+the whole procedure, in the script's order. If it said so in its step 4, it had
+already moved the files: read the points here, enter `offline`, do step 2's
+last check (which commands the image has), and go on in step 4 at "Then keep
+the host's own password file". Before you start:
+
+- **Do every step, in order.** A step that does not apply says so. If a
+  command fails, stop there and mend the cause. Then repeat that step; steps
+  4 and 6 say how.
+- **What can be lost.** Everything recorded after the set was made is gone
+  once step 6 has loaded it. Until then nothing is lost, and the end of step 4
+  says how to go back. To keep a copy of what is newer than the set, run one
+  more [backup](#the-nightly-backup) after step 2 and before step 4, while the
+  database still runs. A backup also deletes old sets, so first copy the
+  directory of the set you restore to another place.
+- **Never show a password or a key** with `cat` or an editor, and never paste
+  one. No step on the host needs it. Only step 2 asks for the private key's
+  passphrase, on the computer that holds the key.
+- **On a server with the updater**
+  ([how to tell](stewardship-deployment-runbook.md#on-a-server-with-the-updater)),
+  the steps by hand take none of its locks, so an update could start in the
+  middle. First do that section's step 1, which turns its timer off and waits
+  for a running update, and let nobody run an update, a rollback or
+  `pk-restore` meanwhile. After step 8 here, do its steps 5 and 6. *Not tried
+  by hand.*
+- **Not tried by hand.** Nobody has yet run this procedure from this page as
+  it now stands. The parts marked so are new, and were written from what
+  `pk-restore` does. CI rehearses some of the steps on a test site
+  ([Restore drill](#restore-drill)).
+
+Work on the host in one root shell inside `tmux` (`sudo -i`, `tmux`, then
+`bash`), so that a lost connection stops nothing; `tmux attach` brings it
+back. In every block below, replace `docker compose ...` and each word in
+capitals before you paste it, and write the values down now. First enter this,
+and again in every new shell. Steps 2 and 7 use it to run a command in the
+set's image with no network:
+
+```sh
+offline=(docker run --rm --init --network none --user 10001:10001 --read-only
+  --cap-drop ALL --security-opt no-new-privileges:true
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777)
+```
+
+`IMAGE` is the set's image (step 2), `RUNTIME_ROOT` the runtime root
+(`/opt/parishkit`), `DEPLOYMENT_YAML` the deployment YAML
+(`/etc/parishkit/stewardship-deployment.yaml`), `PROJECT` the Compose
+project, `SET_NAME` the name of the set's directory, and `UUID` the
+deployment's UUID. `WEB_CONFIG`, `PROVISION_CONFIG`, `RECOVERY_CONFIG` and
+`UPLOADER_CONFIG` are `web.yaml`, `database-provision.yaml`,
+`admin-recovery.yaml` and `backup-uploader.yaml` in
+`RUNTIME_ROOT/config/services`
+([Commands and generated paths](stewardship-deployment-runbook.md#commands-and-generated-paths),
+which also says what to add to the `"${offline[@]}"` commands when the
+deployment YAML puts a store or a credential outside the runtime root, or the
+runtime root is a Docker volume).
 
 Restoring a set taken under v1.28.0 or earlier onto a deployment that has
 run a later release needs the old connection limits first: database roles
@@ -1463,12 +1531,19 @@ rest of the script. On the local laptop environment, see
 [Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)
 for where its commands differ.
 
-1. **Stop.** Disable the host's backup and off-host copy cron jobs,
+1. **Stop.** Disable the host's backup and off-host copy cron jobs and timers,
    including the five-minute request-mode entry and the off-site
    uploader's five-minute line (it names `backup-uploader`), until step 9: a backup that starts mid-restore would archive a mix of old and
    restored files, record itself as the newest set and be copied off the
-   host. Then stop every online service and `caddy`: `stop caddy web worker
-   scheduler mail-dispatch config-installer` and every credential installer.
+   host. Then stop every online service and `caddy`. The first command lists
+   the services: name in the second every one but `postgres` and `valkey`, so
+   also each `credential-installer-...` in place of `INSTALLERS`:
+
+   ```sh
+   docker compose ... config --services
+   docker compose ... stop caddy web worker scheduler mail-dispatch config-installer INSTALLERS
+   ```
+
    Then wait for any backup already running to finish, as a reinstall
    does: `docker ps --filter name=backup-worker` must list no container,
    and no `backup-uploader` container may be running
@@ -1560,8 +1635,10 @@ for where its commands differ.
    each set. Never restore a set into a release that cannot take it:
    re-install the release that made it, then restore with that release.
 
-   Copy `database.pgdump` and `files.tar` to the host over a private
-   channel.
+   Copy `database.pgdump`, `files.tar` and the set's `manifest.json` to the
+   host over a private channel, into one new folder that only root can open,
+   and `cd` to it, also in every new shell: every command on the host that
+   names one of the three expects to run there.
 
    Then, still before anything changes, check the set against the image
    you will restore it with: normally the set's own, which its manifest's
@@ -1593,21 +1670,63 @@ for where its commands differ.
    Such a half-migrated set is not the restore point for going back to the
    previous release: that is the first run's step-1 set, whose manifest's
    `image` names the previous release; check that one with that image and
-   restore it instead. Restore
-   a half-migrated set only to stay on this release, and only with this
-   image; the restored database is in the same pending state, which every
-   online service refuses. For the users release, `recover-admin` and
-   `upgrade-users` admit it, so finish the users upgrade on it (its step 4)
-   before any service starts; for a later release, apply the rest of its
-   migrations and grants
-   ([upgrade step 4](stewardship-deployment-runbook.md#upgrade)) before any
-   service starts. A set taken before the manifest recorded its migrations
+   restore it instead. **A half-migrated set itself can't be restored with
+   these steps as written:** step 7 refuses a database whose migrations are
+   not complete, and nobody has worked out the order that would finish them
+   ([#3850](https://github.com/epiphany40223/parishkit/issues/3850)). If you
+   need that very set, stop here, before anything is moved, and ask for help.
+   A set taken before the manifest recorded its migrations
    needs its decrypted dump as well: also mount the output directory
    read-only (`target=/out,readonly`) and add `--dump /out/database.pgdump`.
    Exit 2 is a refusal and says why. The report also lists `not_in_backup`
    (migrations the image has and the set lacks) and `unknown_to_image`
    (migrations the set has and the image lacks). Keep it with the restore
    notes.
+
+   Four more checks, as `pk-restore` makes them. They change nothing. *Not
+   tried by hand* as a whole:
+
+   - **The files arrived whole.** `sha256sum database.pgdump files.tar` on
+     the host must print the two `plaintext_sha256` values that
+     `grep plaintext_sha256 manifest.json` shows (the database's first).
+   - **This is the right deployment** (not on a replacement host, whose
+     database is empty). It prints one line, `parishkit-stewardship:UUID`,
+     a `|` and the database's size. The UUID must be the one kept with the
+     deployment YAML:
+
+     ```sh
+     docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+       --dbname DATABASE_NAME -At -c "SELECT shobj_description(oid, 'pg_database'),
+       pg_size_pretty(pg_database_size(oid))
+       FROM pg_database WHERE datname = current_database()" </dev/null
+     ```
+
+   - **There is room.** `df -h RUNTIME_ROOT RUNTIME_ROOT/run/persistent/postgresql`
+     must show free space for `files.tar` on the first and, on the second
+     (PostgreSQL's store), for 11 times `database.pgdump` and twice the
+     database's size, with 1 GB more on each. If both are one disk, add them
+     up. On a replacement host count 31 times `database.pgdump` and no
+     database, and name the disk that the store will be on.
+   - **The image knows the deployment YAML, and what it can do.** The first
+     command must succeed; if not, see step 7 about a field that the release
+     does not know. The second prints which of five commands the image has.
+     Write them down: steps 6, 7 and 8 say what to do when one is missing.
+
+     ```sh
+     docker pull IMAGE
+     "${offline[@]}" \
+       --mount type=bind,source=DEPLOYMENT_YAML,target=/run/operator.yaml,readonly \
+       IMAGE validate-deployment --config /run/operator.yaml
+     "${offline[@]}" IMAGE --help |
+       grep -oE 'uploader-password-check|hba-check|database-sources|revoke-automation-sessions|restore-begin' |
+       sort -u
+     ```
+
+   Also compare the PostgreSQL version that IMAGE pins with the one that
+   runs, as the deployment runbook's
+   [Service images](stewardship-deployment-runbook.md#service-images-3126)
+   says under *By hand*. With another major version, stop: it cannot open
+   this database.
 3. **Replacement host only: prepare it.** Never run `provision-runtime`
    here: it would generate new passwords that the restored roles and files
    do not have. Bring the operator's deployment YAML and the deployment UUID,
@@ -1636,22 +1755,94 @@ for where its commands differ.
    and the provisioning record `.stewardship-provisioned.json`. Restore all of
    them from the same set, never only the files that are missing: a
    configuration or credential changed after the backup no longer matches the
-   restored database, and the services refuse to start against it. Extract
-   `files.tar` into an empty private staging directory. Move each current
-   tree aside under a name that does not exist yet (for example `config` to
-   `config.pre-restore-DATE`; moving onto an existing directory would nest
-   the tree inside it), never delete it, then move `config` to the runtime root's `config`, `credentials` to its
-   `credentials`, `media` to `run/persistent/media`, and the record to the
-   runtime root itself. Give everything back to `10001:10001`; the archive
-   records owner-only modes (`0700` directories, `0600` files). Check that
-   `media/branding` and `media/hosted-files` came back that way too: the
-   service serves a logo or hosted file only when it owns it with mode
-   `0600`, and shows any other as missing.
-5. **Replacement host only: roles.** Start `postgres` and `valkey` with
-   `up --detach --wait postgres valkey`, then run
-   `run --rm database-provision database-roles --config PROVISION_CONFIG --confirm-deployment UUID`
-   with the deployment's UUID. It creates the roles with the restored
-   password files on the new, empty database.
+   restored database, and the services refuse to start against it. Do it in
+   this order (*not tried by hand* in this form):
+
+   - Extract the archive into `STAGING_DIRECTORY`, a new folder in the runtime
+     root, such as `/opt/parishkit/by-hand-staging`. `sync` puts it on the
+     disk, so that a power cut cannot leave the files you move empty:
+
+     ```sh
+     install -d -m 0700 STAGING_DIRECTORY
+     tar -xpf files.tar -C STAGING_DIRECTORY
+     chown -R 10001:10001 STAGING_DIRECTORY
+     sync -f STAGING_DIRECTORY
+     ```
+
+   - Choose one `DATE` for all four, as `date -u +%Y%m%dT%H%M%SZ` prints it.
+     Take `config`, `credentials`, `run/persistent/media` and
+     `.stewardship-provisioned.json` of the runtime root one after the other.
+     Move the current one aside, to its own name with `.pre-restore-DATE`
+     added (`config.pre-restore-DATE`), then the set's from
+     `STAGING_DIRECTORY` (where `media` is at the top) to the old name. Never
+     delete the old one, and never move onto a name that exists, which would
+     nest one tree in the other. A replacement host has nothing to move
+     aside. At the end run `sync`.
+   - **If you stop in the middle,** do not extract again:
+     `ls -A STAGING_DIRECTORY` shows what is still to be moved in. Where the
+     name with `.pre-restore-DATE` exists already, the old one is aside: do
+     not move that name aside again.
+
+   The archive records owner-only modes (`0700` directories, `0600` files).
+   Check that `media/branding` and `media/hosted-files` came back that way
+   too: the service serves a logo or hosted file only when it owns it with
+   mode `0600`, and shows any other as missing.
+
+   **Then keep the host's own password file for the off-site uploader** (not
+   on a replacement host, which has none). *Not tried by hand.* A set from
+   before the uploader's login has no such file, but the login stays in the
+   database server, so without the host's file step 7 refuses or the
+   off-site copies fail. Where `postgres.password_files` in the deployment
+   YAML moves the file out of the credentials tree, step 4 did not move it:
+   skip this. If you stop in this part, repeat only this part, never the
+   moves. Look, which shows names and modes only:
+
+   ```sh
+   ls -ld RUNTIME_ROOT/credentials RUNTIME_ROOT/credentials/database \
+     RUNTIME_ROOT/credentials/database/backup-uploader
+   ls -ld RUNTIME_ROOT/credentials.pre-restore-* \
+     RUNTIME_ROOT/credentials.pre-restore-*/database \
+     RUNTIME_ROOT/credentials.pre-restore-*/database/backup-uploader
+   ```
+
+   - **The first `ls` shows the file:** leave it, and go on.
+   - **Only the second shows it:** copy it, as below, from `MOVED_TREE`, the
+     newest tree that has it, by the date in its name. A newer tree without
+     it can be a set's own, moved aside when a restore was tried twice.
+   - **Neither shows it:** go on. Step 7 makes one if the image needs it.
+
+   Copy only when each line of `ls` starts with `d` (the directories) or `-`
+   (the file). One that starts with `l` is a link: stop and find out why. The
+   copy changes nothing else, and `cp -n` never replaces a file:
+
+   ```sh
+   cp -n MOVED_TREE/database/backup-uploader \
+     RUNTIME_ROOT/credentials/database/backup-uploader
+   chown 10001:10001 RUNTIME_ROOT/credentials/database/backup-uploader
+   chmod 0600 RUNTIME_ROOT/credentials/database/backup-uploader
+   ```
+
+   **To go back to the old site instead** (*not tried by hand*; not on a
+   replacement host): only while step 6 has not loaded the set, which its check
+   tells. Once it has, the old files no longer fit the database, and the site
+   could send emails again. Move each of the four that came from the set to a
+   name with `.not-used-DATE` added, move its `.pre-restore-DATE` back, start
+   `web`, then `caddy`, then the other services with
+   `docker compose ... up --detach --wait`, and put the cron lines of step 1
+   back.
+
+5. **Replacement host only: roles.** Start `postgres` and `valkey`, then
+   make the roles, with the deployment's UUID:
+
+   ```sh
+   docker compose ... up --detach --wait postgres valkey
+   docker compose ... run --rm database-provision database-roles \
+     --config PROVISION_CONFIG --confirm-deployment UUID
+   ```
+
+   It creates the roles with the restored
+   password files on the new, empty database. If you repeat this step and an
+   older image refuses because the roles are there, go on with step 6.
 6. **Restore the database.** Replace the application schema's whole
    contents in one transaction, as the cluster's operator login, inside the
    database container. That transaction needs `max_locks_per_transaction`
@@ -1666,23 +1857,101 @@ for where its commands differ.
    empty database needs about 7,000 of the 8,704 entries 64 gives, so it
    fits for now, but raise it before the load all the same. Then copy the
    dump in and convert it to SQL, so a damaged or truncated dump fails
-   before anything changes:
+   before anything changes. The folder is on the disk, in the PostgreSQL
+   store beside its data, because the container's `/tmp` is memory and may be
+   too small. If `mkdir` says that the folder exists, an earlier try left it:
+   see below that no load still runs, delete the folder with the `rm` below,
+   then start here again:
 
    ```sh
-   docker compose ... exec -T postgres sh -c 'cat > /tmp/restore.pgdump' < database.pgdump
-   docker compose ... exec -T postgres pg_restore --file=/tmp/restore.sql /tmp/restore.pgdump </dev/null
+   docker compose ... exec -T postgres mkdir -m 0700 /var/lib/postgresql/pk-restore-by-hand </dev/null
+   docker compose ... exec -T postgres sh -c \
+     'umask 077 && cat > /var/lib/postgresql/pk-restore-by-hand/restore.pgdump' < database.pgdump
+   docker compose ... exec -T postgres pg_restore \
+     --file=/var/lib/postgresql/pk-restore-by-hand/restore.sql \
+     /var/lib/postgresql/pk-restore-by-hand/restore.pgdump </dev/null
    ```
 
-   Only when both succeed, empty the schema and load it as one transaction:
+   Only when all three succeed, write the two short files that go before and
+   after the dump's SQL. The second marks the database as this set, freshly
+   loaded, exactly as `pk-restore` does. The check below, step 7's
+   `database-grants` and the installer read that mark. `MANIFEST_SHA256` is the
+   SHA-256 of `manifest.json` from step 2, 64 characters. **If step 2 showed
+   that the image has no `restore-begin`,** write `by-hand` for `pk-restore` in
+   the mark, here and in the check: with `pk-restore`, the installer would wait
+   for good for a review that such a set cannot have:
 
    ```sh
    docker compose ... exec -T postgres sh -c 'printf "%s\n" \
+     "SET client_min_messages = warning;" \
      "DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" \
-     "GRANT USAGE ON SCHEMA public TO PUBLIC;" > /tmp/prefix.sql' </dev/null
-   docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+     "GRANT USAGE ON SCHEMA public TO PUBLIC;" \
+     > /var/lib/postgresql/pk-restore-by-hand/prefix.sql' </dev/null
+   printf "COMMENT ON SCHEMA public IS '%s';\n" "pk-restore:SET_NAME:MANIFEST_SHA256" |
+     docker compose ... exec -T postgres sh -c \
+       'cat > /var/lib/postgresql/pk-restore-by-hand/suffix.sql'
+   ```
+
+   **The next command replaces the database's contents.** It does so in one
+   transaction, so it either loads the whole set or changes nothing. A good
+   load prints nothing. (CI runs it; *not tried by hand* with these files.)
+
+   ```sh
+   docker compose ... exec -T -e PGAPPNAME=pk-restore-by-hand postgres \
+     psql --username pk_stewardship_operator \
      --dbname DATABASE_NAME --single-transaction -v ON_ERROR_STOP=1 --quiet \
-     -f /tmp/prefix.sql -f /tmp/restore.sql </dev/null
-   docker compose ... exec -T postgres rm /tmp/restore.pgdump /tmp/restore.sql /tmp/prefix.sql </dev/null
+     --output=/dev/null \
+     -f /var/lib/postgresql/pk-restore-by-hand/prefix.sql \
+     -f /var/lib/postgresql/pk-restore-by-hand/restore.sql \
+     -f /var/lib/postgresql/pk-restore-by-hand/suffix.sql </dev/null
+   ```
+
+   **Then find out whether it loaded,** always in this order. *Not tried by
+   hand.* First see that the load has ended. If you pressed Ctrl-C or the
+   connection was lost, it still runs in the container, and could finish
+   later:
+
+   ```sh
+   docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+     --dbname DATABASE_NAME -At -c "SELECT pid, state, now() - xact_start
+     FROM pg_stat_activity WHERE application_name = 'pk-restore-by-hand'" </dev/null
+   ```
+
+   No line: it has ended. A line is the load, and starts with its number: wait
+   and look again, or, to give it up, end it. `LOAD_PID` is that number. The
+   command ends only a session that has both the number and the load's name,
+   which neither your own nor any service's has, and says `t`:
+
+   ```sh
+   docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+     --dbname DATABASE_NAME -At -c "SELECT pg_terminate_backend(pid, 60000)
+     FROM pg_stat_activity WHERE pid = LOAD_PID
+     AND application_name = 'pk-restore-by-hand'" </dev/null
+   ```
+
+   Look again. Only when there is no line, read the mark, and count the
+   backups since the set, which a fresh load does not have:
+
+   ```sh
+   docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+     --dbname DATABASE_NAME -At -c "SELECT
+     obj_description('public'::regnamespace, 'pg_namespace'), count(*)
+     FROM stewardship_backup_run WHERE to_char(started_at AT TIME ZONE 'UTC',
+     'YYYYMMDD\"T\"HH24MISS\"Z\"') >= 'SET_NAME'" </dev/null
+   ```
+
+   - **`pk-restore:SET_NAME:MANIFEST_SHA256|0`, with your values, and the load
+     printed no error:** the set is loaded. Go on.
+   - **Anything else, also an error:** it is not loaded, or the mark was
+     mistyped. Do not go on to step 7. Delete the folder, as below, mend the
+     cause and start step 6 again.
+
+   In both cases delete the folder now: it holds every
+   Family's data in plain form. Type the path exactly, because the live data
+   is in the folder beside it:
+
+   ```sh
+   docker compose ... exec -T postgres rm -r /var/lib/postgresql/pk-restore-by-hand </dev/null
    ```
 
    Never pipe `pg_restore` straight into `psql`: if `pg_restore` fails
@@ -1692,12 +1961,11 @@ for where its commands differ.
    leave behind. Keep the deployment's database itself: never drop and
    recreate it, because its provisioning marker and database-level
    privileges belong to the database, not to the dump. The dump carries every
-   owner and privilege, including the schema's owner, so no `database-grants`
-   or `migration` step follows. Any error in the load rolls the whole
-   transaction back and leaves the previous contents in place; fix the cause
-   and run it again. The container's `/tmp` is memory-backed and disappears
-   when the container stops. Then mark every restored backup request as
-   expired, so request mode never runs a request from before the restore
+   owner and privilege, including the schema's owner, so no `migration`
+   step follows. It holds no login, which is why step 7 runs
+   `database-grants`.
+
+   Once the set is loaded, mark every restored backup request as expired, so request mode never runs a request from before the restore
    (finished as of its own creation, which System health words as
    cancelled by a restore):
 
@@ -1725,8 +1993,20 @@ for where its commands differ.
 
    A set taken under a release without example Families has no such table;
    skip it then.
-7. **Point at the set's image.** Run `retarget-image` back to the image the
-   backup was taken under, in that image, then `pull`. The manifest's
+7. **Point at the set's image.** Nothing in this step deletes data, and all
+   of it is safe to repeat: after a failure, mend the cause and start step 7
+   again from its first command. Run `retarget-image` back to the image the
+   backup was taken under, in that image, then `pull`. (*Not tried by hand* in
+   this form.)
+
+   ```sh
+   "${offline[@]}" --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT \
+     --mount type=bind,source=DEPLOYMENT_YAML,target=/run/operator.yaml,readonly \
+     IMAGE retarget-image --config /run/operator.yaml --image IMAGE
+   docker compose ... pull
+   ```
+
+   The manifest's
    `image` is its complete reference and `application_version` its release;
    for a set taken before the manifest recorded the image, the operators'
    notes have its digest. The deployment YAML is not in the set, and must
@@ -1734,26 +2014,122 @@ for where its commands differ.
    `pk-restore` refuses plainly otherwise). If it names a field that
    release does not know, `retarget-image` refuses with no cause, so
    remove such a field first, as the deployment runbook's
-   [rollback](stewardship-deployment-runbook.md#rollback) says. Then give
+   [rollback](stewardship-deployment-runbook.md#rollback) says.
+
+   **Then make PostgreSQL and Valkey again,** with the networks, settings and
+   source rules just written. *Not tried by hand.* (`pk-restore` does this
+   only when the networks or PostgreSQL's command differ, and otherwise
+   reloads the rules. By hand it is simpler and as safe to do it always.
+   PostgreSQL reads the rules when it starts, so no reload is needed.) First
+   see that nothing else of the project runs; this must name only `postgres`
+   and `valkey`:
+
+   ```sh
+   docker compose ... ps --status running
+   docker ps --filter label=com.docker.compose.project=PROJECT
+   ```
+
+   If it names a one-off container (one with `run` in its name), wait until
+   it has ended
+   ([how long it may take](stewardship-deployment-runbook.md#a-one-off-container-that-does-not-end)).
+   If it names another service, step 1 missed it: stop it, as there. Then, one
+   command at a time:
+
+   ```sh
+   docker compose ... down --remove-orphans
+   docker network ls --filter label=com.docker.compose.project=PROJECT
+   docker compose ... up --detach --wait postgres valkey
+   ```
+
+   `down` removes the project's containers and networks, not its data, which
+   is in the runtime root. Add no other option to it, `--volumes` (`-v`)
+   least of all. The second must list no network; remove one that a newer
+   release left with `docker network rm NAME`. If `postgres` does not start,
+   read `docker compose ... logs postgres`. If only `valkey` does not, the set's
+   release may be too old for its files: see Valkey under the deployment
+   runbook's [Rollback](stewardship-deployment-runbook.md#rollback).
+
+   **Check that the source rules are in force,** if the image has
+   `hba-check`. *Not tried by hand after a restore.* The answer must be `t`:
+
+   ```sh
+   "${offline[@]}" \
+     --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT,readonly \
+     --mount type=bind,source=DEPLOYMENT_YAML,target=/run/operator.yaml,readonly \
+     IMAGE hba-check --config /run/operator.yaml > /root/hba-check.sql
+   docker compose ... exec -T -e PGOPTIONS='-c default_transaction_read_only=on' \
+     postgres psql --username pk_stewardship_operator --dbname DATABASE_NAME \
+     -At -v ON_ERROR_STOP=1 -v since=-infinity < /root/hba-check.sql
+   ```
+
+   Any other answer names what is wrong
+   ([the list](stewardship-deployment-runbook.md#database-connection-sources-2111)).
+   Do not go on until it is `t`.
+
+   **Then give the logins their rights,** if the image has
+   `uploader-password-check` (an older one needs no `database-grants` here).
+   CI runs this command on a restored set. It makes the uploader's login if
+   the database server has none, and otherwise checks its password against
+   the file. It removes nothing:
+
+   ```sh
+   docker compose ... run --rm database-provision database-grants \
+     --config PROVISION_CONFIG --confirm-deployment UUID --after-restore SET_NAME
+   ```
+
+   It must print `"after_restore": "SET_NAME"`. Never leave out
+   `--after-restore`: without it the command asks for a backup of the last 24
+   hours, which a restored database does not have. Its refusals:
+
+   - "needs the database pk-restore just loaded from that set": the mark is
+     missing or mistyped. Do step 6 again.
+   - The uploader's password file does not match the stored password:
+     do only steps 4 and 5 of the
+     [lost-file recovery](#uploader-lost-file-recovery), then this step 7
+     again from its first command.
+   - "Existing database role differs": a set from v1.28.0 or earlier, whose
+     old connection limits (above, before step 1) were not put back.
+
+   Then give
    that image its own static files, on every host (a replacement host has
    no `cache/static` yet, so it starts at the empty one). First move any current `cache/static` aside under a name that does not
    exist yet (moving onto an existing directory nests the tree). Then either
    put back the tree an upgrade kept for the set's release, or create an
    empty `cache/static` owned by `10001:10001` with mode `0700` and run
    `collect-static` into it in the set's image, as the deployment runbook's
-   [upgrade](stewardship-deployment-runbook.md#upgrade) does. The static
+   [upgrade](stewardship-deployment-runbook.md#upgrade) does (*not tried by
+   hand* in this form):
+
+   ```sh
+   install -d -m 0700 -o 10001 -g 10001 RUNTIME_ROOT/cache/static
+   "${offline[@]}" \
+     --mount type=bind,source=RUNTIME_ROOT/cache/static,target=RUNTIME_ROOT/cache/static \
+     IMAGE collect-static --destination RUNTIME_ROOT/cache/static
+   ```
+
+   The static
    tree is not in the set, and a newer release's scripts must not be served
    with the restored release's pages. Then, with every online service still
    stopped, end every Admin automation session the restored database holds,
    since their session files survive on the host:
-   `run --rm admin-recovery revoke-automation-sessions --config RECOVERY_CONFIG --reason restore`
-   (see the [Admin automation guide](stewardship-admin-automation.md#restore-and-ending-every-session)).
+
+   ```sh
+   docker compose ... run --rm admin-recovery revoke-automation-sessions \
+     --config RECOVERY_CONFIG --reason restore
+   ```
+
+   (See the [Admin automation guide](stewardship-admin-automation.md#restore-and-ending-every-session)).
    A set taken under a release without automation sessions has none, and
    its image has no such command; skip it then. Then
    [check the host's clock](#check-the-hosts-clock): if it is ahead now and
    corrected later, nobody can sign in for that long. Then close the site for
    review, giving the set's name (its directory, the backup's start in UTC):
-   `run --rm admin-recovery restore-begin --config RECOVERY_CONFIG --backup-at SET_NAME`.
+
+   ```sh
+   docker compose ... run --rm admin-recovery restore-begin \
+     --config RECOVERY_CONFIG --backup-at SET_NAME
+   ```
+
    It prints the review's id. Families cannot sign in and no Family email is
    sent until an Administrator releases the site in step 8; no Family code or
    link changes. It also ends every Admin and Family session and unfinished
@@ -1784,7 +2160,27 @@ for where its commands differ.
    after web's health check and go straight to step 10.** Starting the
    installers there would let the Google Workspace installer answer pending
    **Test access** checks, which write into the live Drive folder. Otherwise,
-   start `web` and `caddy` only, and run the health command. An
+   start `web` and `caddy` only, and run the health command. It may fail a few
+   times while `web` starts; try it for a minute:
+
+   ```sh
+   docker compose ... up --detach --wait web caddy
+   docker compose ... exec -T web pk-stewardship health --config WEB_CONFIG
+   ```
+
+   **Then check the database sources,** if the image has `database-sources`
+   (leave out the third command if it has no `uploader-password-check`).
+   *Not tried by hand after a restore.* They change nothing, and each must say
+   `database sources match the rendered rules`:
+
+   ```sh
+   docker compose ... exec -T web pk-stewardship database-sources --config WEB_CONFIG </dev/null
+   docker compose ... run --rm -T admin-recovery database-sources --config RECOVERY_CONFIG </dev/null
+   docker compose ... run --rm -T backup-uploader database-sources --config UPLOADER_CONFIG </dev/null
+   ```
+
+   If one says anything else, `web` may stay up, but do not release the review
+   until that is mended. An
    Administrator signs in and lands on the **Restore review** page. This is
    done in a browser: `pk-admin` has no session until one is paired after
    the release. There they find the emails that may have gone out, compare
@@ -1817,7 +2213,7 @@ for where its commands differ.
     securely delete `database.pgdump`, `files.tar` and the staging directory
     on the host and on the machine that holds the private key, and any
     `pk-restore-*` directory left in the PostgreSQL store
-    (`run/persistent/postgresql` by default) by an interrupted
+    (`run/persistent/postgresql` by default) by step 6 or by an interrupted
     [scripted restore](#scripted-same-host-restore), which deletes them on
     its next run too. A scripted restore that was killed in step 4 also
     leaves a hidden `.restore-staging.*` folder in the runtime root (`sudo ls

@@ -373,8 +373,9 @@ def empty_database_directory(volume, configuration, image):
     )
 
 
-def restore_database(file, project, configuration, deployment, dump):
-    """Restore steps 5 and 6 on the new, empty cluster, as the runbook says."""
+def restore_database(file, project, configuration, deployment, dump, set_name, digest):
+    """Restore step 5 and step 6's load, as the runbook says, on the new, empty
+    cluster. ``set_name`` and ``digest`` (the manifest's) make the load's mark."""
     from .compose_commands import compose_run
 
     layout = RuntimeLayout(configuration)
@@ -396,8 +397,8 @@ def restore_database(file, project, configuration, deployment, dump):
             "--confirm-deployment",
             deployment,
         )
-    # Step 6, command for command: copy in, convert, then empty and load the
-    # schema in one transaction.
+    # Step 6's load: copy in, convert, then empty, load and mark the schema in
+    # one transaction.
     prefix = [
         "docker",
         "compose",
@@ -409,23 +410,35 @@ def restore_database(file, project, configuration, deployment, dump):
         "-T",
         "postgres",
     ]
+    folder = "/var/lib/postgresql/pk-restore-by-hand"
+    mark = f"pk-restore:{set_name}:{digest}"
+    made = ("exec", "-T", "postgres", "mkdir", "-m", "0700", folder)
+    compose_run(file, project, *made, timeout=60)
     with dump.open("rb") as stream:
         copied = subprocess.run(
-            [*prefix, "sh", "-c", "cat > /tmp/restore.pgdump"],
+            [*prefix, "sh", "-c", f"umask 077 && cat > {folder}/restore.pgdump"],
             stdin=stream,
             capture_output=True,
             timeout=120,
         )
     assert copied.returncode == 0, copied.stderr
     for command in (
-        ["pg_restore", "--file=/tmp/restore.sql", "/tmp/restore.pgdump"],
+        ["pg_restore", f"--file={folder}/restore.sql", f"{folder}/restore.pgdump"],
         [
             "sh",
             "-c",
-            'printf "%s\\n" "DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" '
-            '"GRANT USAGE ON SCHEMA public TO PUBLIC;" > /tmp/prefix.sql',
+            'printf "%s\\n" "SET client_min_messages = warning;" '
+            '"DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" '
+            f'"GRANT USAGE ON SCHEMA public TO PUBLIC;" > {folder}/prefix.sql',
         ],
         [
+            "sh",
+            "-c",
+            f"echo \"COMMENT ON SCHEMA public IS '{mark}';\" > {folder}/suffix.sql",
+        ],
+        [
+            "env",
+            "PGAPPNAME=pk-restore-by-hand",
             "psql",
             "--username",
             "pk_stewardship_operator",
@@ -435,14 +448,27 @@ def restore_database(file, project, configuration, deployment, dump):
             "-v",
             "ON_ERROR_STOP=1",
             "--quiet",
+            "--output=/dev/null",
             "-f",
-            "/tmp/prefix.sql",
+            f"{folder}/prefix.sql",
             "-f",
-            "/tmp/restore.sql",
+            f"{folder}/restore.sql",
+            "-f",
+            f"{folder}/suffix.sql",
         ],
-        ["rm", "/tmp/restore.pgdump", "/tmp/restore.sql", "/tmp/prefix.sql"],
+        ["rm", "-r", folder],
     ):
         compose_run(file, project, "exec", "-T", "postgres", *command, timeout=300)
+    # The runbook's check: the mark, and no backup since the set.
+    loaded = operator_sql(
+        file,
+        project,
+        configuration,
+        "SELECT obj_description('public'::regnamespace, 'pg_namespace') || '|' || "
+        "count(*) FROM stewardship_backup_run WHERE to_char(started_at AT TIME ZONE "
+        f"'UTC', 'YYYYMMDD\"T\"HH24MISS\"Z\"') >= '{set_name}'",
+    )
+    assert loaded == f"{mark}|0"
 
 
 def wait_for_web(file, project, configuration):
@@ -532,14 +558,15 @@ def check_backup_restore(
         # A replacement host: same files, a new and empty PostgreSQL 18.6.
         compose_run(file, project, "stop", "--timeout", "10", timeout=120)
         empty_database_directory(volume, configuration, image)
-        restore_database(file, project, configuration, deployment, dump)
+        restored = backup_set.name, digest
+        restore_database(file, project, configuration, deployment, dump, *restored)
         # The set's own row is written after its dump, so the restored database
         # holds exactly what the database held before the backup.
         assert operator_sql(file, project, configuration, ROW_COUNTS) == before
         assert operator_sql(file, project, configuration, invariants) == proof
         assert operator_sql(file, project, configuration, CONTENT) == content
         check_restore_grants(
-            file, project, configuration, deployment, image, backup_set.name, digest
+            file, project, configuration, deployment, image, backup_set.name
         )
         wait_for_web(file, project, configuration)
     finally:
@@ -549,18 +576,16 @@ def check_backup_restore(
 UPLOADER = "pk_stewardship_backup_uploader"
 
 
-def check_restore_grants(
-    file, project, configuration, deployment, image, set_name, digest
-):
+def check_restore_grants(file, project, configuration, deployment, image, set_name):
     """pk-restore's step 7 for the off-site uploader (#235), on the restored set.
 
     The restored database is configured and holds no backup row of its own
     (its set's row is written after the dump), so plain database-grants
-    refuses for want of a recent backup. As pk-restore's load does, the
-    schema comment then marks the set loaded, and database-grants
-    --after-restore SET admits it. The login is dropped first, as a set from
-    before the uploader leaves it (a dump holds no roles), so the grants
-    create it from the password file; then its stored verifier matches the
+    refuses for want of a recent backup, whatever mark the load left, and
+    database-grants --after-restore SET admits it by that mark. The login is
+    dropped first, as a set from before the uploader leaves it (a dump holds
+    no roles), so the grants create it from the password file; then its stored
+    verifier matches the
     file (uploader-password-check) and its source rule holds from the
     backup-uploader profile.
     """
@@ -580,12 +605,6 @@ def check_restore_grants(
     refused = compose_run(file, project, *grants, check=False, timeout=180)
     assert refused.returncode == 2, refused.stdout + refused.stderr
     assert "RecentBackupRequired" in refused.stderr
-    operator_sql(
-        file,
-        project,
-        configuration,
-        f"COMMENT ON SCHEMA public IS 'pk-restore:{set_name}:{digest}'",
-    )
     operator_sql(
         file,
         project,
