@@ -250,6 +250,44 @@ def test_failed_rereads_say_so_and_never_navigate(page, component_origin):
     assert page.evaluate(MARKED) == "kept"
 
 
+def test_a_reread_that_hangs_is_ended_and_the_next_one_works(page, component_origin):
+    """A re-read with no answer for a minute is ended and counts as one
+    failure, so nothing is said yet; the next one, still passive, brings the
+    page up to date (#3785). The clock is paused, so it moves only when the
+    test moves it."""
+    opened(page, component_origin, BACKGROUND)
+    reads = []
+
+    def answer(route):
+        """Leave the first re-read without an answer, then answer."""
+        if route.request.resource_type == "document":
+            route.continue_()
+            return
+        reads.append(route.request.headers.get("x-parishkit-read"))
+        if len(reads) > 1:
+            route.fulfill(
+                response=route.fetch(
+                    url=component_origin + BACKGROUND_LATER, method="GET"
+                )
+            )
+
+    page.route(lambda url: url.split("#")[0] == component_origin + BACKGROUND, answer)
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 10)
+    page.clock.fast_forward(TICK)
+    recorded(page, reads, 1)
+    page.clock.run_for(58_000)
+    recorded(page, reads, 1)
+    assert not page.evaluate(IDLE)
+    page.clock.run_for(3_000)
+    eventually(page, IDLE)
+    assert page.locator(f"{PROBLEM}:not([hidden])").count() == 0
+    page.clock.run_for(TICK)
+    recorded(page, reads, 2)
+    has_text(page.locator("#background-counts"), counts(2))
+    assert reads == ["passive", "passive"]
+    assert page.evaluate(MARKED) == "kept"
+
+
 def test_reload_keeps_the_view_and_the_updates(page, component_origin):
     """After Next, the address names page 2, so a browser reload shows page
     2 again (drawn by the server) and the page goes on updating that view."""

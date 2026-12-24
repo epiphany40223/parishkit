@@ -623,6 +623,107 @@ def test_admin_dialog_ignores_a_failed_status_read(page, component_origin, failu
     expect(page.locator("dialog.session-dialog")).to_be_hidden()
 
 
+def test_a_hung_status_read_never_holds_the_warning_back(page, component_origin):
+    """A status read with no answer for 10 seconds no longer holds the warning
+    back: it opens on the deadlines already known (#3785). The next one,
+    while the dialog is open, doesn't stop the countdown. Even past the
+    deadline a missing answer is no "signed out"; the server's 401 is. The
+    clock is paused, so it moves only when the test moves it."""
+    from playwright.sync_api import expect
+
+    page.clock.install(time=NOW)
+    statuses = []
+    page.route("**/admin/session/status", lambda route: statuses.append(route))
+    page.goto(component_origin + "/home")
+    dialog = page.locator("dialog.session-dialog")
+    page.clock.pause_at(NOW + timedelta(minutes=56))
+    recorded(page, statuses, 1)
+    page.clock.run_for(8_000)
+    expect(dialog).to_be_hidden()
+    page.clock.run_for(3_000)
+    expect(page.locator("#session-warning")).to_be_visible()
+    expect(page.locator("#session-expired")).to_be_hidden()
+    # The dialog reads the status again 30 seconds after the last read.
+    page.clock.run_for(22_000)
+    recorded(page, statuses, 2)
+    countdown = page.locator("[data-session-countdown]")
+    before = countdown.text_content()
+    page.clock.run_for(5_000)
+    expect(countdown).not_to_have_text(before)
+    page.clock.run_for(4 * 60 * 1000)
+    expect(page.locator("#session-warning")).to_be_visible()
+    expect(page.locator("#session-expired")).to_be_hidden()
+    # Asked less and less often, then once more at the deadline.
+    recorded(page, statuses, 5)
+    assert all(route.request.method == "GET" for route in statuses)
+    statuses[-1].fulfill(status=401, json={"state": "signed_out"})
+    expect(page.locator("#session-expired")).to_be_visible()
+
+
+def active(minutes):
+    """The status ``minutes`` after NOW, with an hour left from then: another
+    tab keeps the session alive."""
+    seen = NOW + timedelta(minutes=minutes)
+    return {
+        "state": "active",
+        "server_now": seen.isoformat(),
+        "idle_deadline": (seen + timedelta(hours=1)).isoformat(),
+        "absolute_deadline": (NOW + timedelta(hours=12)).isoformat(),
+    }
+
+
+@pytest.mark.parametrize("seconds", [25, 330])
+def test_a_late_status_answer_closes_the_warning(page, component_origin, seconds):
+    """A slow answer that shows another tab's activity still counts, even
+    when it comes after the deadline this tab knew: nobody still signed in
+    is told otherwise (#3785)."""
+    from playwright.sync_api import expect
+
+    page.clock.install(time=NOW)
+    held = []
+    page.route("**/admin/session/status", lambda route: held.append(route))
+    page.goto(component_origin + "/home")
+    dialog = page.locator("dialog.session-dialog")
+    page.clock.pause_at(NOW + timedelta(minutes=56))
+    recorded(page, held, 1)
+    page.clock.run_for(seconds * 1000)
+    expect(dialog).to_be_visible()
+    expect(page.locator("#session-expired")).to_be_hidden()
+    held[0].fulfill(json=active(56))
+    expect(dialog).to_be_hidden()
+
+
+def test_status_answers_out_of_order_keep_the_newest(page, component_origin):
+    """A 401 to an older read, arriving after a newer "signed in", is asked
+    again instead of believed; a newer 401 is final, and an older "signed
+    in" after it changes nothing (#3785)."""
+    from playwright.sync_api import expect
+
+    page.clock.install(time=NOW)
+    held = []
+    page.route("**/admin/session/status", lambda route: held.append(route))
+    page.goto(component_origin + "/home")
+    dialog = page.locator("dialog.session-dialog")
+    page.clock.pause_at(NOW + timedelta(minutes=56))
+    recorded(page, held, 1)
+    page.clock.run_for(35_000)
+    recorded(page, held, 2)
+    held[1].fulfill(json=active(56.5))
+    expect(dialog).to_be_hidden()
+    held[0].fulfill(status=401, json={"state": "signed_out"})
+    recorded(page, held, 3)
+    expect(dialog).to_be_hidden()
+    # Returning to the tab later asks again; this time the session is over.
+    page.clock.run_for(35_000)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    recorded(page, held, 4)
+    held[3].fulfill(status=401, json={"state": "signed_out"})
+    expect(page.locator("#session-expired")).to_be_visible()
+    held[2].fulfill(json=active(57))
+    page.clock.run_for(2_000)
+    expect(page.locator("#session-expired")).to_be_visible()
+
+
 def test_admin_dialog_names_the_time_limit_when_it_ends(page, component_origin):
     """Past the absolute limit the ended dialog names the limit, not inactivity."""
     from playwright.sync_api import expect

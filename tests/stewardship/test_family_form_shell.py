@@ -16,6 +16,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import assisted_entry, family_authentication
+from parishkit.stewardship.accounts.session_policy import FAMILY_IDLE
 
 from .test_family_shell import FORM_SCRIPTS, FORM_SHEET
 from .test_stewardship_accent import STATIC, read
@@ -265,6 +266,13 @@ def test_the_family_session_moved_out_of_the_admin_script():
         assert name not in admin and name in session, name
     assert "StewardshipToggletip" not in admin + form
     assert "data-tip-toggle" in form
+
+
+def test_the_session_script_knows_the_servers_idle_time():
+    """The script reads the time of a renewal off the idle deadline (#3785),
+    so its idle time must stay the server's."""
+    assert timedelta(hours=1) == FAMILY_IDLE
+    assert "IDLE_MS = 60 * 60 * 1000;" in read(STATIC / "family-session-v1.js")
 
 
 def test_the_form_asks_in_a_dialog_not_window_confirm():

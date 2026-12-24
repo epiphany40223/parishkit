@@ -18,11 +18,12 @@ long parish name, with both pills.
 """
 
 import re
+from datetime import timedelta
 
 import pytest
 
 from .find_family_components import LONG
-from .waits import eventually
+from .waits import eventually, recorded
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -108,6 +109,40 @@ def test_failed_header_polls_do_not_move_the_page(page, component_origin, width)
         # inside it is clipped but still counted by inner_text.
         assert failed.evaluate("el => el.firstChild.textContent") == visible
         assert failed.get_attribute("title") == visible + ". Open the list to retry."
+
+
+def test_a_header_poll_that_hangs_is_ended_and_the_next_one_works(
+    page, component_origin
+):
+    """A poll with no answer for a minute is ended: the pill says the count
+    is unavailable, and the next poll brings it back (#3785). The clock is
+    paused, so it moves only when the test moves it."""
+    from playwright.sync_api import expect
+
+    from .conftest import NOW
+
+    page.clock.install(time=NOW)
+    page.clock.pause_at(NOW + timedelta(seconds=1))
+    asked = []
+    page.route(
+        lambda url: "/admin/presence?format=count" in url,
+        lambda route: asked.append(route),
+    )
+    page.route("**/admin/background/counts", lambda route: route.abort())
+    page.goto(component_origin + LONG)
+    unavailable = page.locator("[data-presence-unavailable]")
+    recorded(page, asked, 1)
+    page.clock.run_for(58_000)
+    recorded(page, asked, 1)
+    expect(unavailable).to_be_hidden()
+    page.clock.run_for(3_000)
+    expect(unavailable).to_be_visible()
+    # The poll is on a 30-second timer; its second limit is two minutes.
+    page.clock.run_for(30_000)
+    recorded(page, asked, 2)
+    asked[1].fulfill(content_type="application/json", body='{"count": 7}')
+    expect(unavailable).to_be_hidden()
+    expect(page.locator("[data-presence-count]")).to_have_text("7")
 
 
 def _wait_for(page, held, timeout=10):
