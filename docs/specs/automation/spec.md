@@ -219,9 +219,9 @@ spec and decided its two open points on 2026-12-06
     plus naming rules). `purpose` may be null until the product has the
     source it comes from, such as its help topics. A route's `args` are
     its route arguments and the query parameters that registry lists for
-    it. A product with roles, capabilities or an export permission adds
-    the least role or capability a route needs; these members are
-    optional.
+    it, if it lists any. A product with roles, capabilities or an export
+    permission adds the least role or capability a route needs; these
+    members are optional.
   - An action, status or download route takes its title and purpose from
     the page that offers it.
   - The adapter's hand-named lists (exclusions, `confirm` forms,
@@ -649,7 +649,16 @@ session verbs.
   `NAME=VALUE` there is always a form field. The dispatcher places each
   argument where the route takes it and refuses, as a usage error, one
   that is neither a route argument nor a query parameter the route
-  registry lists for the page ([AUTO-R-004](#discovery)).
+  registry lists for the page ([AUTO-R-004](#discovery)). A product whose
+  registry lists no query parameters may instead have the dispatcher watch
+  what the page looks at (`checks_parameters`): in a `get`, or the read that
+  starts a `post PAGE`, a parameter the page never looked at is a usage
+  error once the page has answered. The page's answer is not printed, and
+  the error's `detail` names the arguments the page looked for, never what
+  was typed. A page that goes through all its parameters together judges
+  them itself; an answer that is already a refusal stays that refusal. A
+  redirect made before the page's view runs, such as an access gate's, is
+  followed and its page printed, since the page asked for ignored nothing.
 - `post PAGE --form ID` first reads `PAGE` as `get` does, then submits its
   form `ID`. `post --from FILE --form ID` takes the form from a saved page
   document instead, without reading the page again. `get --from FILE
@@ -718,7 +727,7 @@ A product may add members of its own; its spec lists them.
 | --- | --- |
 | 0 | Done: the page was read, or the POST's outcome is `saved` or `none` |
 | 1 | Refused by the page; nothing changed (`refused` or `invalid`, a denied capability, a form or page not available now, a stale version or token) |
-| 2 | Usage, configuration or admission error before anything was sent (an unknown or excluded page, form, field or submitter, a hidden field set, a personal-data page without `--out`) |
+| 2 | Usage, configuration or admission error before anything was sent (an unknown or excluded page, form, field or submitter, a hidden field set, a personal-data page without `--out`); or a read whose page never looked at a query parameter given, so its answer is not printed |
 | 3 | Temporarily unavailable before any change (an update or maintenance in progress, a read's 503, an outage); retry |
 | 4 | A form that needs `--yes` was submitted without it; nothing changed |
 | 5 | No usable session |

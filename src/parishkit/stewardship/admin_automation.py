@@ -498,6 +498,7 @@ class StewardshipAdapter(SessionAdapter):
     home = "index"
     markup = MARKUP
     request_key_field = "request_key"
+    checks_parameters = True
 
     def __init__(self):
         """No process is admitted yet."""

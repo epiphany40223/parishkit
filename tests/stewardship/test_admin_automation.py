@@ -216,6 +216,171 @@ def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits)
     assert [method for method, _ in sent] == ["post"]
 
 
+def reading(view, checks=True, started=True):
+    """A dispatcher whose every request ``view`` answers, middleware aside.
+
+    With ``started`` false, ``view`` stands for a middleware that answers
+    before the page's own view is called.
+    """
+    from parishkit.automation.dispatch import Dispatcher
+
+    def send(request):
+        """Mark the request as the handler does, then answer it."""
+        request.view_started = started
+        return view(request)
+
+    dispatcher = object.__new__(Dispatcher)
+    dispatcher.namespace, dispatcher.host = "admin", "campaign.example.org"
+    dispatcher.headers, dispatcher.factory = {}, _Factory()
+    dispatcher.prepare = lambda request: None
+    dispatcher.checks_parameters = checks
+    dispatcher.send = send
+    return dispatcher
+
+
+def test_a_get_refuses_a_parameter_its_page_never_looked_at():
+    """#3805: a page that ignores a mistyped name would answer without the
+    filter, so the command refuses it, naming what the page sought and never
+    what was typed; a product that does not ask keeps the page's answer."""
+    from django.http import HttpResponse
+
+    from parishkit.automation import errors
+
+    task = "11111111-1111-4111-8111-111111111111"
+
+    def view(request):
+        """Look one name up, as a task's status region does."""
+        return HttpResponse(request.GET.get("view", "none"))
+
+    def get(checks=True, **args):
+        """Read the task's status with ``args``."""
+        return reading(view, checks).dispatch(
+            "get", "background_task_status", args={"task_id": task, **args}
+        )
+
+    assert get().response.content == b"none"
+    assert get(view="refresh").response.content == b"refresh"
+    assert get(checks=False, veiw="refresh").response.content == b"none"
+    with pytest.raises(errors.UsageError) as refused:
+        get(veiw="refresh")
+    assert refused.value.detail.endswith("It looked for: task_id, view.")
+    assert "veiw" not in refused.value.detail
+    with pytest.raises(errors.UsageError):
+        get(view="refresh", size="5")
+
+
+@pytest.mark.parametrize(
+    "look",
+    [
+        set,
+        list,
+        bool,
+        len,
+        lambda query: query.dict(),
+        lambda query: query.copy(),
+        lambda query: list(query.items()),
+        lambda query: list(query.lists()),
+        lambda query: query.urlencode(),
+        lambda query: query == {},
+        lambda query: query.keys() - {"page"},
+        lambda query: query.getlist("odd"),
+        lambda query: query.getlist(key="odd"),
+        lambda query: "odd" in query,
+        lambda query: query["odd"],
+    ],
+)
+def test_a_page_that_meets_the_name_judges_it_itself(look):
+    """However a view reads its parameters, a name it met is never refused
+    by the command, and it reads what it would without the watch (#3805)."""
+    from django.http import HttpResponse, QueryDict
+
+    def view(request):
+        """Read as ``look`` does, once checked against a plain query."""
+        plain = QueryDict("odd=1&odd=2")
+        assert look(request.GET) == look(plain)
+        return HttpResponse("read")
+
+    read = reading(view).dispatch("get", "background", args={"odd": ["1", "2"]})
+    assert read.response.content == b"read"
+
+
+@pytest.mark.parametrize(
+    "build", [dict, lambda query: {**query}, lambda query: {} | query]
+)
+def test_a_dict_python_builds_holds_last_values_under_the_watch(build):
+    """The one known difference from a plain query, which ``WatchedQuery``
+    records: such a dict gives a name's last value, not its list. The names
+    still all count as looked at (#3805)."""
+    from django.http import QueryDict
+
+    from parishkit.automation.dispatch import WatchedQuery
+
+    plain = QueryDict("odd=1&odd=2")
+    watched = WatchedQuery(plain)
+    assert build(plain) == {"odd": ["1", "2"]}
+    assert build(watched) == {"odd": "2"}
+    assert not watched.unread({"odd"})
+
+
+def test_a_redirect_made_before_the_page_ran_is_followed():
+    """#3805: during a restore review the access gate sends every page to
+    the review's own. The page asked for never ran, so it cannot have
+    ignored a valid name, and the command prints where the gate led; a
+    view that itself redirects without looking is still refused."""
+    from django.http import HttpResponse, HttpResponseRedirect
+    from django.urls import reverse
+
+    from parishkit.automation import errors
+
+    maintenance = reverse("admin:maintenance")
+
+    def gate(request):
+        """Send every page but the review's own there."""
+        if request.path == maintenance:
+            return HttpResponse("Restore review")
+        return HttpResponseRedirect(maintenance)
+
+    def get(started):
+        """Read Sent mail with a filter it has."""
+        return reading(gate, started=started).dispatch(
+            "get", "deliveries", args={"state": "needs_review"}
+        )
+
+    read = get(started=False)
+    assert read.landed["name"] == "maintenance" and read.redirected
+    assert read.response.content == b"Restore review"
+    with pytest.raises(errors.UsageError):
+        get(started=True)
+
+
+def test_a_pages_own_refusal_or_sign_in_redirect_is_kept():
+    """A page that refused before it read its parameters keeps its answer,
+    and a redirect to sign-in still ends the session (#3805)."""
+    from django.http import HttpResponse, HttpResponseRedirect
+    from django.urls import reverse
+
+    from parishkit.automation import errors
+
+    refused = reading(lambda request: HttpResponse(status=403))
+    assert refused.dispatch("get", "background", args={"odd": "1"}).status == 403
+
+    def landing(landed):
+        """As the adapter's: a landing on sign-in stops the command."""
+        raise errors.Denied(landed["name"])
+
+    moved = reading(lambda request: HttpResponseRedirect(reverse("admin:login")))
+    with pytest.raises(errors.Denied):
+        moved.dispatch("get", "background", args={"odd": "1"}, landing=landing)
+
+
+def test_only_a_product_that_asks_has_its_parameters_checked():
+    """The shared default leaves a page's answer as it is (#3805)."""
+    from parishkit.automation.adapter import SessionAdapter
+
+    assert SessionAdapter.checks_parameters is False
+    assert admin_automation.StewardshipAdapter.checks_parameters is True
+
+
 def test_the_handler_notes_the_view_it_calls_and_its_own_answer():
     """``view_started`` is set before the view's code runs, so a view that
     fails part-way counts; ``view_answer`` is what the view returned, which

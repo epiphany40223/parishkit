@@ -182,7 +182,14 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
 - **Reading.** `get PAGE` prints the page as one JSON document (schema
   `pk-page/1`): its notices, tables, links and forms, each form with
   everything needed to submit it. `--html` or `--text` prints the rendered
-  page instead, for debugging, with every token and secret masked.
+  page instead, for debugging, with every token and secret masked. A
+  mistyped `NAME=VALUE` is refused: by the page itself (exit 1,
+  `invalid`), or by the command when the page never looks at that name
+  (exit 2, `usage`, with the names it looked for in the error's
+  `detail`). A few retired names that pages still accept from old links
+  are ignored instead: `start`, `end` and `zone` on `information_queue`
+  and `census_changes`, which have no date filter, and `inactive` and
+  `grain` on the Response dashboard.
 - **Submitting.** `post` submits a form exactly as the page offers it:
   `--from FILE` takes it from a saved document, `FIELD=VALUE` gives what a
   person would type or choose, and `FIELD=-` reads one value from standard
@@ -1856,6 +1863,12 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
+  gives a page a query parameter the page never looks at is exit 2
+  (`usage`), with the names it looked for in `error.detail`, where the name
+  was ignored and the page printed with exit 0. The few retired names under
+  [Pages and forms](#pages-and-forms-pages-get-post-and-help) are still
+  ignored.
 - `pk-page/1` (#3779): a change of meaning, kept on version 1. On Report
   emails, a Resume that itself sends an email owed from before the pause is
   offered by the new form `report-resume-send`, which needs `--yes` (exit 4

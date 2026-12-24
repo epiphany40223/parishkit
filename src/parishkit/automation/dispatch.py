@@ -21,6 +21,11 @@ page has, in middleware or in the view, runs as for a browser
   than reading a generic error page.
 - **Redirects** are followed only to pages within the namespace, at most
   ``MAX_REDIRECTS`` hops.
+- **Query parameters.** No list of each page's parameters exists, so for a
+  product that asks (``checks_parameters``) a ``get`` notes which of the
+  caller's names the page looks at (``WatchedQuery``) and refuses one it
+  never did, such as a mistyped filter, rather than print an answer that
+  leaves it out.
 """
 
 import sys
@@ -31,7 +36,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.handlers.base import BaseHandler
 from django.core.signals import got_request_exception
-from django.http import HttpResponse
+from django.http import HttpResponse, QueryDict
 from django.test.client import RequestFactory
 from django.urls import NoReverseMatch, Resolver404, get_resolver, resolve, reverse
 
@@ -72,6 +77,73 @@ class _Handler(BaseHandler):
             return request.view_answer
 
         return noted
+
+
+class WatchedQuery(QueryDict):
+    """A request's query parameters, noting which names the page looks at.
+
+    ``asked`` holds each name looked up by itself, sent or not. Anything
+    that meets the names together (a loop, a copy, a count, a comparison)
+    sets ``whole``: the page may then judge every name itself, as most do
+    and refuse one they do not know, so none counts as unread.
+
+    Each public reader answers as ``QueryDict``'s does, with one
+    difference: Python itself builds ``dict(query)``, ``{**query}``,
+    ``f(**query)``, ``d.update(query)`` and ``d | query`` from this class's
+    ``keys`` and ``[]``, so they hold each name's last value, where a
+    plain ``QueryDict`` gives its list of values. A view uses ``dict()``,
+    ``lists()`` or ``copy()`` instead, which are the same under both.
+    """
+
+    def __init__(self, query):
+        """Copy ``query``, with nothing looked at yet."""
+        super().__init__(mutable=True, encoding=query.encoding)
+        for name, values in query.lists():
+            self.setlist(name, values)
+        self._mutable = False
+        self.asked, self.whole = set(), False
+
+    def __deepcopy__(self, memo):
+        """A plain, changeable copy, which ``copy`` gives too."""
+        self.whole = True
+        copied = QueryDict(mutable=True, encoding=self.encoding)
+        for name, values in super().lists():
+            copied.setlist(name, values)
+        return copied
+
+    __copy__ = copy = lambda self: self.__deepcopy__({})
+
+    def unread(self, names):
+        """The ``names`` the page never looked at."""
+        return set() if self.whole else set(names) - self.asked
+
+
+def _noting(method, *, single):
+    """``QueryDict``'s ``method``, noting the one name it is given, or all."""
+    inherited = getattr(QueryDict, method)
+
+    @wraps(inherited)
+    def noted(self, *args, **kwargs):
+        """Note what is looked at, then call ``QueryDict``'s own method."""
+        # Django's own constructor may read before ``asked`` exists.
+        if "asked" in vars(self):
+            if single:
+                self.asked.add(args[0] if args else kwargs["key"])
+            else:
+                self.whole = True
+        return inherited(self, *args, **kwargs)
+
+    return noted
+
+
+for _name in ("__getitem__", "__contains__", "get", "getlist"):
+    setattr(WatchedQuery, _name, _noting(_name, single=True))
+for _name in (
+    *("__iter__", "__len__", "__eq__", "__ne__", "__or__", "__ror__"),
+    *("__repr__", "__reversed__", "dict", "items", "keys", "lists"),
+    *("urlencode", "values"),
+):
+    setattr(WatchedQuery, _name, _noting(_name, single=False))
 
 
 @dataclass
@@ -120,7 +192,8 @@ class Dispatcher:
     the web; ``prepare(request)`` is the adapter's hook that attaches the
     session, caller and correlation to each request the dispatcher builds;
     ``passive_headers`` are the headers the product reads as a page's own
-    automatic re-read.
+    automatic re-read. ``checks_parameters`` refuses a ``get`` whose page
+    never looked at a query parameter the caller gave.
 
     ``posted`` is the last POST's request, or None before one is built. Its
     ``view_started`` and ``view_answer`` say whether the POST can have
@@ -129,7 +202,9 @@ class Dispatcher:
 
     posted = None
 
-    def __init__(self, *, namespace, host, prepare, headers=None):
+    def __init__(
+        self, *, namespace, host, prepare, headers=None, checks_parameters=False
+    ):
         """Load the web's middleware once for this process.
 
         ``headers`` go on every request, as the product's adapter declares
@@ -140,6 +215,7 @@ class Dispatcher:
         self.host = host
         self.prepare = prepare
         self.headers = dict(headers or {})
+        self.checks_parameters = checks_parameters
         self.handler = _Handler()
         self.handler.load_middleware()
         self.factory = _Factory(HTTP_HOST=host, SERVER_NAME=host)
@@ -312,12 +388,21 @@ class Dispatcher:
         Once a POST's own answer has arrived, the view may have committed:
         any error while following its redirects is ``OutcomeUnknown``
         (exit 6), never a refusal or a retry that could repeat the action.
+
+        With ``checks_parameters``, a ``get`` whose page opened but never
+        looked at one of ``args``' query parameters is a usage error. A
+        page that refused keeps its own answer, and so does a redirect made
+        before the page's view ran, such as the access gate's during a
+        restore review: the page it leads to says what is going on.
         """
         path, extra = self.path(name, args)
         query = {**extra, **(query or {})}
         request = self.build(method, path, query=query, data=data, headers=headers)
         if method == "post":
             self.posted = request
+        watched = None
+        if method == "get" and extra and self.checks_parameters:
+            watched = request.GET = WatchedQuery(request.GET)
         response = first = self.send(request)
         status = response.status_code
         route = {key: value for key, value in (args or {}).items() if key not in extra}
@@ -331,7 +416,29 @@ class Dispatcher:
             if method != "post":
                 raise
             raise OutcomeUnknown("Following the POST failed.") from error
+        # A view that never ran cannot have ignored a name.
+        if watched is not None and request.view_started and response.status_code < 400:
+            self._refuse_unread(watched, name, extra)
         return Response(status, landed, redirected, response, first)
+
+    def _refuse_unread(self, watched, name, given):
+        """Refuse a query parameter of ``given`` that page ``name`` never read.
+
+        The detail names what the page looked for, its route's arguments and
+        the parameters it looked up in this read, and never what the caller
+        typed.
+        """
+        if not watched.unread(given):
+            return
+        sought = [*route_parameters(self.namespace, name), *sorted(watched.asked)]
+        known = ", ".join(sought) or "none"
+        raise UsageError(
+            "The page did not use a parameter.",
+            detail=(
+                "The page did not use every argument given, so its answer is "
+                f"not shown. It looked for: {known}."
+            ),
+        )
 
     def _follow(self, response, landed, landing, headers=None):
         """Follow ``response``'s redirects; returns (landed, redirected, response)."""

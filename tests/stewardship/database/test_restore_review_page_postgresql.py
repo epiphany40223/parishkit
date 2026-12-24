@@ -469,6 +469,10 @@ def test_pk_admin_works_the_review_and_releases_the_site(
         begin()
         code, page, _ = run("get", "maintenance", secret=secret)
         assert code == 0, page
+        # The gate sends every other page here before its view runs, so a
+        # valid filter is not refused as one that the page ignored (#3805).
+        code, sent, _ = run("get", "background", "state=succeeded", secret=secret)
+        assert code == 0 and sent["page"]["name"] == "maintenance", sent
         code, found = step(page, "list")
         assert code == 0 and found["outcome"]["result"] == "saved", found
         reminder = (

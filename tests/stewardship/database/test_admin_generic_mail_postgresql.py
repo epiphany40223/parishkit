@@ -106,6 +106,33 @@ def test_background_work_and_a_task_are_read_through_get(
     assert code == 1 and missing["status"] == 404, missing
 
 
+def test_a_mistyped_parameter_is_refused_by_the_page_or_the_command(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """#3805, through the web's whole middleware: Background work refuses a
+    name it does not know itself; a task's status region and the help centre
+    would ignore one, so the command refuses it and names what they sought."""
+    task = f"task_id={new().run_id}"
+    run = runner(auth_service, monkeypatch, tmp_path, rings())
+    _, secret, _ = paired(auth_service, scope="read-only")
+    code, refused, _ = run("get", "background", "sate=succeeded", secret=secret)
+    assert code == 1 and refused["error"]["code"] == "invalid", refused
+    code, region, _ = run(
+        "get", "background_task_status", task, "view=refresh", secret=secret
+    )
+    assert code == 0, region
+    code, centre, _ = run("get", "help", secret=secret)
+    assert code == 0, centre
+    for argv, sought in (
+        (("background_task_status", task, "veiw=refresh"), "task_id, view"),
+        (("help", "topic=glossary"), "none"),
+    ):
+        code, refused, _ = run("get", *argv, secret=secret)
+        assert code == 2 and refused["error"]["code"] == "usage", refused
+        assert refused["error"]["detail"].endswith(f"It looked for: {sought}.")
+        assert "tables" not in refused
+
+
 def test_a_watch_of_a_task_follows_it_only_while_it_runs(
     auth_service, google, monkeypatch, tmp_path
 ):

@@ -329,6 +329,7 @@ class Command:
             host=adapter.host(invocation),
             prepare=lambda request: adapter.prepare(invocation, request),
             headers=adapter.request_headers(invocation),
+            checks_parameters=adapter.checks_parameters,
         )
         self.sent = False
         # What the invocation's log line names (AUTO-R-020): closed values only.
