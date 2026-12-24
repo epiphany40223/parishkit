@@ -447,6 +447,25 @@ def test_other_failures_and_plain_notes_are_not_retried(monkeypatch):
     assert len(calls) == 1
 
 
+def test_an_outcome_refused_for_itself_keeps_statistics_on(monkeypatch, caplog):
+    """Refused without its statistics too, an outcome says nothing about them:
+    the next ones keep theirs, and with them the codes a halt counts (#3744)."""
+    monkeypatch.setattr(family_mail_results.transaction, "atomic", nullcontext)
+    admitted = {"value": True, "checked": 0.0, "refused": False}
+    monkeypatch.setattr(family_mail_results, "_admitted", dict(admitted))
+    calls = []
+
+    def settle(evidence):
+        calls.append(evidence.evidence_note)
+        raise refused("23514")
+
+    timed = FamilyDeliveryResult(Status.ACCEPTED, 1, stats={"smtp_ms": 3})
+    with pytest.raises(Exception, match="Family provider result is invalid"):
+        family_mail_results.settle_with_stats(settle, timed, semantic_key=KEY)
+    assert len(calls) == 2 and family_mail_results._admitted == admitted
+    assert not caplog.records
+
+
 def test_elapsed_ms_is_whole_and_never_negative():
     """Milliseconds are integers; a clock step backwards reads as zero."""
     from parishkit.stewardship.family_delivery import elapsed_ms

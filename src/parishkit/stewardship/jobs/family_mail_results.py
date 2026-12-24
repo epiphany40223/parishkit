@@ -115,6 +115,10 @@ def settle_with_stats(settle, result, *, semantic_key):
     except DatabaseError as error:
         if getattr(error.__cause__, "sqlstate", None) != "23514":
             raise
+    # Only once this worked were the statistics what the database refused: an
+    # outcome refused for itself must not stop them for the next ones, whose
+    # refusal codes a halt counts (#3744, refused_row.py).
+    settled = settle(plain)
     if not _admitted["refused"]:
         LOG.warning(
             "The database refused this release's mail send statistics; the "
@@ -122,7 +126,7 @@ def settle_with_stats(settle, result, *, semantic_key):
             "in-place SQL."
         )
     _admitted.update(value=False, checked=time.monotonic(), refused=True)
-    return settle(plain)
+    return settled
 
 
 def _note(result, stats):

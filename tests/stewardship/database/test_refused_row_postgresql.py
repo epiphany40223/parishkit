@@ -21,6 +21,7 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import (
     family_mail_delivery_tasks,
     family_mail_dispatch,
+    family_mail_results,
     mail_halt,
     refused_row,
 )
@@ -97,6 +98,18 @@ from .test_policy_postgresql import user
 
 pytestmark = pytest.mark.django_db(transaction=True)
 CODE = "550 5.7.1"
+
+
+@pytest.fixture(autouse=True)
+def fresh_statistics(monkeypatch):
+    """A refusal's code is stored with the send statistics, which a process
+    stops storing for five minutes once a database refused them: an earlier
+    test of an older database must not decide what these see."""
+    monkeypatch.setattr(
+        family_mail_results,
+        "_admitted",
+        {"value": None, "checked": 0.0, "refused": False},
+    )
 
 
 def at_data(count):
