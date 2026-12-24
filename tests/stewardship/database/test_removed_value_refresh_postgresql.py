@@ -30,7 +30,7 @@ from .census_decisions import decide, fresh
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
-from .test_census_taken_back_postgresql import CASES, Case, begin
+from .test_census_taken_back_postgresql import CASES, HELD, Case, begin, noted
 from .test_refresh_checks_postgresql import (
     checks,
     started,  # noqa: F401 (a fixture)
@@ -137,6 +137,69 @@ def test_an_entered_gender_is_never_checked(response_service, read):
     assert row["stage"] == Stage.ENTERED_BY_HAND and not row["not_seen"]
     # The value stored at the mark is not ParishSoft's now.
     assert not row["parishsoft_read"] and row["parishsoft_now"] == ""
+
+
+@pytest.mark.usefixtures("started")
+def test_a_family_that_leaves_an_entered_gender_takes_nothing_back(response_service):
+    """Its answer is ParishSoft's F and the change says Female: one gender, so a
+    second Submit makes no change (#3717). A new mind is an ordinary change, and
+    the old value again, once that one is entered and read, is another."""
+    case, change = entered_gender(response_service)
+    case.refresh("F")
+    assert case.leave()["value"] == "Female"
+    assert case.changes() == [change]
+    row = case.row(change)
+    assert row["stage"] == Stage.ENTERED_BY_HAND and row["stage_note"] == ""
+    male = case.answer("Male")
+    assert (male.submitted_value, male.execution) == ("Male", "pending")
+    case.enter(male)
+    case.refresh("M")
+    case.leave()
+    assert case.changes() == [change, male]
+    assert case.answer("Female").submitted_value == "Female"
+    assert len(case.changes()) == 3
+
+
+@pytest.mark.usefixtures("started")
+@pytest.mark.parametrize("undone", [False, True], ids=["entered", "undone"])
+def test_an_entered_gender_set_back_is_taken_back(response_service, undone):
+    """Set back to ParishSoft's M before a refresh reads the entered Female, it
+    still reaches Staff, also when they undid the mark (#3717)."""
+    case, change = entered_gender(response_service)
+    if undone:
+        decide(
+            case.harness, case.staff, [fresh(change)], "back_to_review", note="Wrong"
+        )
+    back = case.answer("Male")
+    assert back.pk != change.pk and back.submitted_value == "M"
+    assert noted(case.row(back), case)
+
+
+@pytest.mark.usefixtures("started")
+def test_a_mistyped_gender_the_family_then_agrees_with_is_taken_back(response_service):
+    """A refresh reads U for the entered Female, and the Family says Unspecified:
+    another gender, so it reaches Staff (#3717). Only a refresh that started after
+    the answer says that ParishSoft already holds it."""
+    case, change = entered_gender(response_service)
+    case.refresh(case.third)
+    back = case.answer("Unspecified")
+    assert back.pk != change.pk and back.submitted_value == "U"
+    assert noted(case.row(back), case)
+    case.refresh(case.third)
+    assert noted(case.row(back), case, then=HELD)
+
+
+@pytest.mark.usefixtures("started")
+def test_an_undone_gender_that_parishsoft_holds_is_withdrawn(response_service):
+    """Staff undid the mark, but a refresh reads F. The form left as drawn says F
+    too, so the open change is withdrawn and no other replaces it (#3717)."""
+    case, change = entered_gender(response_service)
+    decide(case.harness, case.staff, [fresh(change)], "back_to_review", note="Wrong")
+    case.refresh("F")
+    assert case.leave()["value"] == "Female"
+    assert case.changes() == [change]
+    assert fresh(change).execution == "cancelled"
+    assert fresh(change).superseded_by_id is None
 
 
 @pytest.mark.usefixtures("started")

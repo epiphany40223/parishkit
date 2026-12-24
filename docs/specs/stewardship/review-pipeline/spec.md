@@ -823,6 +823,17 @@ one value. A refresh that finds another value in place of one an update run
 wrote settles it too (that change is then a Conflict), but not after Back to
 review, since a change open again gets no refresh check.
 
+A gender is compared as a word: an entered "Female" and an answer stored as
+ParishSoft's "F" are one value, so a Family that leaves a right entry as drawn
+takes nothing back
+([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). Only
+`responses/taken_back.py` reads it so. The database function below still takes
+them for two values, which refuses no Submit. An open change that the parish
+added is not covered: an added "Female" that a refresh already reads as "F",
+left as drawn, still makes a change To review, because the database requires a
+row for any answer that differs from the added value
+([What the reviewed form shows](#what-the-reviewed-form-shows)).
+
 A mark Staff have since undone still counts, as for a
 [pledge](#financial-stream), because the value may have been typed first. So
 does an update run's value after Back to review, which writes nothing to
@@ -888,9 +899,11 @@ a form that takes one of these back sends no answer for it. Not covered: the
 mailing address has no ParishSoft value to equal. A value a
 refresh read is forgotten once a later refresh stores another one on the same
 change, or when the Member was gone at that refresh and the change was closed:
-an answer equal to a later value can then make a needless row. A withdrawal
-stored before this rule, with the Member then said to be gone before the next
-answer, stays unrecorded.
+an answer equal to a later value can then make a needless row. So can a gender
+that a refresh read as entered, when the Family submitted again and a later
+refresh read another one, corrected by the parish: the function doesn't know
+the code it read for the entered word. A withdrawal stored before this rule,
+with the Member then said to be gone before the next answer, stays unrecorded.
 
 `stewardship_census_entry_taken_back_v1` (frozen files 0244 and 0249) is the one
 reading of an unread entry: `responses/taken_back.py` makes the change from it, the
