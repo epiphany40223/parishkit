@@ -10056,12 +10056,45 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   addresses with "Check the address, then clear it on its Refused address
   page so future email reaches it." and asks nothing: the other addresses
   already have this email, so it is not resent.
+  - **No address has this email**
+    ([#3743](https://github.com/epiphany40223/parishkit/issues/3743),
+    `jobs/delivery_reach.py`). When every address the email went to refused
+    it or was reported bounced, the panel says that instead, and that the
+    email is not sent again, since its delivery is still recorded. It says
+    so after a correction in ParishSoft or a clearance too, since neither
+    brings the email; after a clearance by an Administrator it adds that an
+    address reported in error does have it.
+  - **No address is known to have this email.** The panel says this while no
+    address has it but one is still being tried or may have it, an earlier
+    try not sure to arrive included. It says it too when each address that
+    took the email was refused or reported bounced on another email to the
+    Family, unless an Administrator cleared that before this email went
+    out: staff report a bounce once, so this email may not have arrived
+    either.
+  - In both cases it then says what comes next: that the Family has
+    answered, that a later email reached it, that the campaign is not open
+    or the Family has left it, or the next reminder with its time
+    (browser-local) and that a working address is needed two hours before,
+    when reminders are prepared and skipped for a Family whose every address
+    is set aside. Otherwise it says that no reminder is left.
+  - It promises no reminder while another email to the Family is Not sure it
+    arrived, or an email held since a restore waits for a decision: either
+    keeps the reminders back, and the panel links where it is settled.
+  - Another email counts as having reached the Family only at an address
+    that no refusal or report on any email speaks against.
+  - While no address works it says how to correct or clear one, and while
+    the Family may lack its code, to give it the code, for example by phone.
+    When an earlier email reached the Family, it says that instead.
 - **Not sent (cancelled)** (`cancelled`): the email was cancelled before it
   was sent; nothing is left to do.
 
 Reporting a bounce redraws only its own panel, so a delivered email's
 outcome panel names the newly set-aside address the next time the page is
-opened, as its Refused addresses line did before.
+opened, as its Refused addresses line did before. A line below the reported
+bounces, after the button, says that the top is out of date after a report
+until the page is opened again, and, when so, that no address has the email
+or is known to have it
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
 
 An operational or security notice (an automatic email to the
 Administrators about a system problem, or about a sign-in policy or backup
@@ -10284,7 +10317,9 @@ unavailable until both are filled in, and clearing acts
 [in place](#in-place-controls): the page's answer replaces the clearance
 region, which then shows the resolution with focus on its heading. A
 refused or stale clearance shows its error page, as before. Nothing is
-sent, and no schema change is involved.
+sent, and no schema change is involved. When no address of the Family has
+the recording email, the page says so, that clearing does not send it
+again, and what comes next, in the [outcome panel](#outcome-panel)'s words.
 
 ### Family portal maintenance
 

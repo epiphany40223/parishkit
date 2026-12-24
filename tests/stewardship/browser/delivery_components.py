@@ -787,6 +787,80 @@ def email_components(now):
             )
         ),
     )
+    # Every address bounced (#3743): the outcome panel says that no address
+    # has the email and which reminder comes next, and the reports' list says
+    # so again below the button, for a report just made.
+    nobody = dict(
+        has="none",
+        doubted=False,
+        next=dict(
+            state="reminder",
+            at=now + timedelta(days=5),
+            earlier=None,
+            unsettled=None,
+            deliverable=False,
+            eligible=True,
+            paused=False,
+            needs_code=True,
+        ),
+    )
+    both = [
+        dict(id=REFUSAL_ID, address=address, kind="reported_bounce")
+        for address in production
+    ]
+    yield (
+        "/delivery-bounced-all",
+        "delivery",
+        bounce_page
+        | panel("delivered", ("note",), refused=both)
+        | dict(
+            refused=both,
+            unreached=nobody,
+            bounce=bounce
+            | dict(
+                addresses=[],
+                unavailable="Every address of this email is already set aside.",
+                reported=[row | dict(created_at=now, cleared=False) for row in both],
+            ),
+        ),
+    )
+    # The address was reported on another email, and a third email is not sure
+    # it arrived, so no reminder is promised.
+    yield (
+        "/delivery-in-doubt",
+        "delivery",
+        bounce_page
+        | panel("delivered", ("note",))
+        | dict(
+            outcome="needs_resolution",
+            unreached=dict(
+                has="doubt",
+                doubted=False,
+                next=nobody["next"]
+                | dict(state="unsure", at=None, unsettled=DELIVERED_ID),
+            ),
+            bounce=bounce
+            | dict(
+                addresses=[],
+                unavailable="Every address of this email is already set aside.",
+            ),
+        ),
+    )
+    # A bounced reminder after an invitation that arrived: no code to give.
+    yield (
+        "/delivery-bounced-reminder",
+        "delivery",
+        bounce_page
+        | panel("delivered", ("note",), refused=both)
+        | dict(
+            refused=both,
+            unreached=nobody
+            | dict(
+                next=nobody["next"]
+                | dict(earlier=now - timedelta(days=9), needs_code=False)
+            ),
+        ),
+    )
     # Not delivered yet: the panel says why Report bounce is unavailable.
     yield (
         "/delivery-bounce-unavailable",
@@ -997,6 +1071,17 @@ def email_components(now):
         "/delivery-refusal-bounce",
         "delivery-refusal",
         detail | dict(refusal=reported, family_name=refusal["family_name"]),
+    )
+    # No address of the Family has the email that recorded it (#3743).
+    yield (
+        "/delivery-refusal-nobody",
+        "delivery-refusal",
+        detail
+        | dict(
+            refusal=reported,
+            family_name=refusal["family_name"],
+            unreached=nobody,
+        ),
     )
     named = detail | dict(family_name=refusal["family_name"])
     yield REFUSAL, "delivery-refusal", named

@@ -820,6 +820,22 @@ deliveries page shows. Do not stop the `mail-dispatch` container as a way to
 pause: the pause is durable and audited, a stopped container is neither, and
 its work resumes the moment it restarts.
 
+## Restarting the host
+
+Pause mail before a planned restart of the host or of Docker. With the default
+settings, each of the two mail senders (`mail_consumers`) hands over up to 20
+Family emails (`bulk_send_batch`) at a time, so a restart in the middle of a
+send can leave up to 40 emails
+[not sure they arrived](#messages-in-delivery_unknown), each to be settled by
+hand. A scripted upgrade gives the services time to finish what they hold; a
+restart of the host may not.
+
+1. [Pause delivery](#pausing-and-resuming-delivery).
+2. Wait until **Pause and resume mail** shows 0 for **Still sending (handing
+   to the mail service)**: a pause cannot stop those.
+3. Restart the host, and check that the site and System health are well.
+4. Resume delivery.
+
 ## Messages in `delivery_unknown`
 
 A message enters `delivery_unknown` when the provider was asked to send it
@@ -1041,6 +1057,7 @@ are still skipped when sent.
 | Nightly backup, off-host copy, restore drill, real restore | [Backup runbook](stewardship-backup-runbook.md) |
 | Check a credential against its provider | [Smoke tools guide](stewardship-smoke-tools.md) |
 | Replace a provider credential | [Above](#replacing-a-provider-credential); design in the [credential installer guide](stewardship-credential-installers.md) |
+| Restart the host while a campaign is open | [Above](#restarting-the-host) |
 | Alert routing and windows | [Operational alerts guide](stewardship-operational-alerts.md) |
 | Measure the launch send | [Above](#measuring-the-launch-send), with the [mail send report](stewardship-mail-send-report.md) |
 | Production activation, Stop go-live and Cancel go-live | [Above](#production-activation); page design in the [Go live page](../specs/stewardship/admin-portal/spec.md#go-live-page) specification; server history in the [go-live readiness](stewardship-go-live-readiness.md), [link preparation](stewardship-production-activation.md), [Production confirmation](stewardship-production-confirmation.md) and [withdrawal](stewardship-production-withdrawal.md) guides |

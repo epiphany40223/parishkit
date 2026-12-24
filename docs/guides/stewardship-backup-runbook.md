@@ -1784,9 +1784,11 @@ for where its commands differ.
    Administrator signs in and lands on the **Restore review** page. There
    they find the emails that may have gone out, compare each send with the
    mail provider's own sent log for the time since the backup, and choose
-   "Assume these were sent" or "Send these again" for each. Then they
-   release the site, which opens it again as restored; emails nobody decided
-   on stay held and are not sent. Only after the release, start
+   "Assume these were sent" or "Send these again" for each. A send that was
+   part way through needs care: see
+   [a backup taken in the middle of a send](#restore-limitations-in-v1).
+   Then they release the site, which opens it again as restored; emails
+   nobody decided on stay held and are not sent. Only after the release, start
    `scheduler`, `worker`, `mail-dispatch`, `config-installer` and the
    credential installers.
    **A restore also undoes every configuration change made after the
@@ -2339,6 +2341,17 @@ limitations remain:
   gone. Home then links to the **Held emails** page (under Mail and Family
   portal), where an Administrator decides them the same way (#757). The
   release preview says how many Families this affects.
+- **A backup taken in the middle of a send.** The review decides a whole
+  send, not one Family at a time, and the decision is final. "Send these
+  again" gives a second copy to every Family that got the email after the
+  backup. "Assume these were sent" gives none, but a Family the send never
+  reached gets no invitation. If the mail provider's log shows that the send
+  finished, assume it was sent. If it did not finish, assume so too when a
+  reminder is still to come: it goes to those Families as well, with their
+  code and link. Families in the No-reminders WorkGroup get no reminder, so
+  give them their code another way, for example by phone. Send again only
+  when no reminder is left, or when second copies matter less than missed
+  Families.
 - **Mid-hand-off emails are not held.** An email the provider was being given
   at the backup is settled from the delivery warning on Background work after
   release.

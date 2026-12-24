@@ -1,0 +1,360 @@
+"""Whether any address of a Family has a delivered email, and what comes next (#3743).
+
+A mail service usually accepts an email for a bad outside address and sends
+the bounce later, so the email stays Delivered after an Administrator reports
+it (#806). When every address it went to bounced or refused it, nobody has it,
+and it is never sent again: its fulfillment still stands. These reads let the
+Mail message and Refused address pages say so, and say which reminder reaches
+the Family next. An address reported or refused on one email is in doubt for
+the Family's other emails to it as well, since staff report a bounce once.
+Where a page can't be sure, it says so. These functions only read; planning
+(``campaigns.family_schedule_planning.plan_family``) decides what is sent, and
+``next_email`` follows its rules.
+"""
+
+from django.db.models import OuterRef, Subquery
+
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.family_schedule_planning import (
+    PREPARE_AHEAD,
+    _invited_before,
+)
+from parishkit.stewardship.campaigns.family_send_stop import (
+    resend_cutoffs,
+    stopped_definitions,
+)
+from parishkit.stewardship.campaigns.models import Campaign, RestoreDeliveryHold
+from parishkit.stewardship.campaigns.runtime import _now
+from parishkit.stewardship.campaigns.schedule_models import (
+    ScheduleDefinition,
+    ScheduleFulfillment,
+    ScheduleOccurrence,
+)
+from parishkit.stewardship.source.workgroups import excluded_duids
+
+from .delivery_metadata import FIELDS
+from .delivery_reads import email_recipients, reported_bounces
+from .outbox_models import OutboxEvent, OutboxMessage
+from .recipient_models import RecipientRefusal, RecipientRefusalResolution
+
+# What an attempt or its follow-up recorded for an address that does not have
+# the email, and for one that may still get it or may have it.
+WITHOUT = frozenset({"refused_for_now", "refused_permanently", "not_delivered"})
+UNSETTLED = frozenset({"retrying", "retry_unknown"})
+# The ``next_email`` states in which the Family needs its code, unless an
+# earlier email reached it.
+NEEDS_CODE = frozenset({"unsure", "held", "reminder", "due", "soon", "none"})
+
+
+def who_has_it(recipients, reported):
+    """Whether an address of a delivered email has it: some, trying or none.
+
+    ``recipients`` is ``email_recipients``' answer and ``reported`` the
+    email's reported bounces, cleared or not: clearing one, or correcting the
+    address, does not bring the email. Given ``in_doubt``'s rows instead, it
+    answers whether an address that nothing speaks against has the email.
+    ``trying`` means that no address is known to have it but one is still
+    being tried, or may have it. An address with no recorded outcome, or an
+    uncertain one, counts as having it, since the email is Delivered.
+    """
+    bounced = {row["address"] for row in reported}
+    found = {
+        "bounced" if address in bounced else recipients["outcomes"].get(address)
+        for address in recipients["routed"]
+    }
+    if not found or found - WITHOUT - UNSETTLED - {"bounced"}:
+        return "some"
+    return "trying" if found & UNSETTLED else "none"
+
+
+def family_refusals(family_duid):
+    """Every refusal and bounce report of a Family's addresses, on any email.
+
+    Each has its ``address`` and ``kind``, and ``verified_at``, when an
+    Administrator cleared it, else None. One that ParishSoft's correction
+    resolved stays None: the old address is as bad as it was.
+    """
+    cleared = RecipientRefusalResolution.objects.filter(
+        refusal_id=OuterRef("pk"), reason="verified_admin"
+    )
+    return list(
+        RecipientRefusal.objects.filter(family_duid=family_duid)
+        .annotate(verified_at=Subquery(cleared.values("created_at")[:1]))
+        .values("address", "kind", "verified_at")
+    )
+
+
+def in_doubt(refusals, finished_at):
+    """The ``family_refusals`` that speak against an email delivered then.
+
+    Not those that an Administrator cleared before it: the mailbox was
+    checked, and worked, by the time that the email went out.
+    """
+    return [
+        row
+        for row in refusals
+        if row["verified_at"] is None or row["verified_at"] >= finished_at
+    ]
+
+
+def choose_reminder(due_times, *, now, ends_at, deliverable, eligible):
+    """Which of a Family's unsent reminders reaches it next: (state, due time).
+
+    ``due_times`` are those of the reminders still owed to it. A reminder is
+    planned up to ``PREPARE_AHEAD`` before its time, and skipped for good if
+    every address of the Family is set aside by then, so one that near is
+    only ``soon``: not to be counted on. A Family with no address at all in
+    ParishSoft (not ``eligible``) is not planned, so an overdue reminder
+    still waits for it (``due``).
+    """
+    open_times = sorted(due for due in due_times if due < ends_at)
+    waits = deliverable or not eligible
+    if waits and any(due <= now for due in open_times):
+        return "due", None
+    ahead = [due for due in open_times if due > now]
+    lead = now if waits else now + PREPARE_AHEAD
+    for due in ahead:
+        if due > lead:
+            return "reminder", due
+    return ("soon", ahead[-1]) if ahead else ("none", None)
+
+
+def _owed_reminders(campaign, family):
+    """The due times of the reminders planning may still send ``family``.
+
+    Leaves out, as planning does, a stopped send, a stopped reminder's resend
+    that the Family skips, a reminder already sent, skipped or held after a
+    restore, and every reminder of a No-reminders WorkGroup Family.
+    """
+    if family.family_duid in excluded_duids(campaign.active_configuration.values):
+        return []
+    definitions = list(
+        ScheduleDefinition.objects.select_related("current_revision").filter(
+            campaign_id=campaign.pk,
+            current_revision__isnull=False,
+            kind__in=("initial", "reminder"),
+        )
+    )
+    mode, cycle = "production", campaign.production_cycle
+    target = f"family:{family.pk}"
+    slots = dict(definition__in=definitions, mode=mode, target=target, slot="once")
+    gone = stopped_definitions(definitions, mode, cycle)
+    gone |= {
+        definition
+        for definition, cutoff in resend_cutoffs(definitions, mode, cycle).items()
+        if not _invited_before(definitions, mode, target, cutoff)
+    }
+    gone |= set(
+        ScheduleFulfillment.objects.filter(**slots).values_list(
+            "definition_id", flat=True
+        )
+    )
+    gone |= set(
+        RestoreDeliveryHold.objects.filter(
+            **slots, state__in=("unreviewed", "assumed_delivered")
+        ).values_list("definition_id", flat=True)
+    )
+    gone |= set(
+        ScheduleOccurrence.objects.filter(
+            **slots,
+            production_cycle=cycle,
+            revision_id__in=[row.current_revision_id for row in definitions],
+        )
+        .exclude(state__in=("pending", "running"))
+        .values_list("definition_id", flat=True)
+    )
+    return [
+        row.current_revision.due_at
+        for row in definitions
+        if row.kind == "reminder" and row.pk not in gone
+    ]
+
+
+def _other_email(message, actor_id, refusals, **when):
+    """When another invitation or reminder reached the Family, or None.
+
+    ``when`` limits the emails looked at by their ``finished_at``; the newest
+    that counts is taken. It counts only when it went to an address that no
+    refusal or report on any email speaks against (``in_doubt``): staff who
+    report a bounce on the invitation can't report it on the reminder too.
+    """
+    others = (
+        OutboxMessage.objects.filter(
+            family_id=message["family_id"],
+            mode="production",
+            purpose__in=("initial", "reminder"),
+            state="delivered",
+            **when,
+        )
+        .exclude(pk=message["id"])
+        .order_by("-finished_at")
+        .values_list("pk", "finished_at")
+    )
+    for message_id, finished_at in others:
+        recipients = email_recipients(message_id, actor_id, "delivered")
+        if recipients and (
+            who_has_it(recipients, in_doubt(refusals, finished_at)) == "some"
+        ):
+            return finished_at
+    return None
+
+
+def _unsettled_email(family):
+    """The id of a Production email to ``family`` not sure it arrived, or None.
+
+    While there is one, dispatch holds every other email of the Family
+    (``family_mail_dispatch``), so no reminder can be promised.
+    """
+    return (
+        OutboxMessage.objects.filter(
+            family_id=family.pk, mode="production", state="delivery_unknown"
+        )
+        .order_by("created_at", "id")
+        .values_list("pk", flat=True)
+        .first()
+    )
+
+
+def _held_kinds(family):
+    """The kinds of the Family's emails that a restore holds undecided.
+
+    An undecided invitation holds back every reminder; an undecided reminder
+    can still be sent from Held emails.
+    """
+    return set(
+        RestoreDeliveryHold.objects.filter(
+            definition__campaign_id=family.campaign_id,
+            mode="production",
+            target=f"family:{family.pk}",
+            state="unreviewed",
+        ).values_list("definition__kind", flat=True)
+    )
+
+
+def next_email(message, actor_id, refusals):
+    """What email the Family gets next, when an email may have reached nobody.
+
+    ``state`` is the first that applies: ``answered`` (no reminder goes to
+    it), ``later`` (a later email reached it, at ``at``), ``closed`` (the
+    campaign sends no invitations or reminders now), ``left`` (the Family is
+    no longer in the campaign), ``unsure`` (no reminder goes to it until the
+    email ``unsettled`` is settled), ``held`` (a restore's undecided email
+    keeps its reminders back), else ``choose_reminder``'s, with the
+    reminder's time ``at``. ``earlier`` is when an earlier email reached the
+    Family, or None. ``deliverable`` says the Family has a usable address now,
+    ``eligible`` that ParishSoft has any address for it, ``paused`` that
+    campaign email waits to be resumed, and ``needs_code`` that the Family may
+    lack its code.
+    """
+    family = FamilyCampaign.objects.get(pk=message["family_id"])
+    campaign = Campaign.objects.select_related("active_configuration").get(
+        pk=message["campaign_id"]
+    )
+    runtime = SystemConfiguration.objects.values("mode", "current_campaign_id").first()
+    now, at, unsettled, earlier = _now(), None, None, None
+    sent = message["finished_at"]
+    if family.effective_submission_id is not None:
+        state = "answered"
+    elif at := _other_email(message, actor_id, refusals, finished_at__gt=sent):
+        state = "later"
+    elif (
+        runtime is None
+        or runtime["mode"] != "production"
+        or runtime["current_campaign_id"] != campaign.pk
+        or campaign.state not in {"scheduled", "active"}
+        or now >= campaign.active_configuration.ends_at
+    ):
+        state = "closed"
+    elif not family.active:
+        state = "left"
+    elif unsettled := _unsettled_email(family):
+        state = "unsure"
+    else:
+        state, at = choose_reminder(
+            _owed_reminders(campaign, family),
+            now=now,
+            ends_at=campaign.active_configuration.ends_at,
+            deliverable=family.email_deliverable,
+            eligible=family.email_eligible,
+        )
+        held = _held_kinds(family)
+        if "initial" in held or (held and state == "none"):
+            state, at = "held", None
+    if state in NEEDS_CODE:
+        earlier = _other_email(message, actor_id, refusals, finished_at__lt=sent)
+    return dict(
+        state=state,
+        at=at,
+        earlier=earlier,
+        unsettled=unsettled,
+        deliverable=family.email_deliverable,
+        eligible=family.email_eligible,
+        paused=campaign.delivery_paused and state in {"reminder", "due", "soon"},
+        needs_code=state in NEEDS_CODE and earlier is None,
+    )
+
+
+def _tried_before(message):
+    """Whether an earlier try of a delivered email was not sure to arrive.
+
+    It may have gone to other addresses than the newest try, whose addresses
+    are the only ones the page can read.
+    """
+    return OutboxEvent.objects.filter(
+        message_id=message["id"],
+        state="delivery_unknown",
+        attempt__lt=message["attempt"],
+    ).exists()
+
+
+def unreached(message, recipients, reported, actor_id):
+    """What a page says unless an address has a delivered email, else None.
+
+    Only a delivered Production Family email can have reported bounces.
+    ``has`` is ``none``; ``trying`` when an address is still being tried or
+    may have it (``who_has_it``, or an earlier try not sure to arrive); or
+    ``doubt`` when its own reports leave an address that has it, but each such
+    address was reported or refused on another email of the Family.
+    ``doubted`` says an Administrator cleared one of the bounce reports this
+    rests on, which may have been made in error, and ``next`` is
+    ``next_email``'s answer. ``recipients`` is None when their read was
+    refused; the page's final authority recheck then refuses the whole answer.
+    """
+    if (
+        recipients is None
+        or message["mode"] != "production"
+        or message["state"] != "delivered"
+        or message["family_id"] is None
+    ):
+        return None
+    refusals = family_refusals(message["family__family_duid"])
+    has = who_has_it(recipients, reported)
+    doubted = any(row["verified"] for row in reported)
+    if has == "none" and _tried_before(message):
+        has = "trying"
+    elif has == "some":
+        against = in_doubt(refusals, message["finished_at"])
+        if who_has_it(recipients, against) == "some":
+            return None
+        has = "doubt"
+        doubted = any(
+            row["kind"] == "reported_bounce"
+            and row["verified_at"] is not None
+            and row["address"] in recipients["routed"]
+            for row in against
+        )
+    return dict(has=has, doubted=doubted, next=next_email(message, actor_id, refusals))
+
+
+def refusal_unreached(message_id, actor_id):
+    """``unreached`` for the email that recorded a refusal, by its id."""
+    message = OutboxMessage.objects.filter(pk=message_id).values(*FIELDS).first()
+    if message is None:
+        return None
+    return unreached(
+        message,
+        email_recipients(message_id, actor_id, message["state"]),
+        reported_bounces(message_id),
+        actor_id,
+    )
