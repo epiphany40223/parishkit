@@ -200,7 +200,7 @@ def test_a_credential_update_keeps_the_series_schema(tmp_path, monkeypatch):
     the request reaches activation, where SQL admits the v11 candidate.
     """
     monkeypatch.setattr(
-        integration_selection, "validate_installation", lambda document: None
+        integration_selection, "validate_installation", lambda *a, **k: None
     )
     store, _, _ = initialized(tmp_path)
     series_deployment(store)

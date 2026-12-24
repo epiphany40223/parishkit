@@ -100,6 +100,29 @@ def test_a_key_change_is_followed_and_redrawn_in_place(kind, is_pending, text):
     assert "key-changes" not in html
 
 
+@pytest.mark.parametrize("target", ["google_workspace", "slack"])
+def test_a_refused_key_says_that_its_save_changed_nothing(target):
+    """A mailbox or channel saved with a refused key is refused with it.
+
+    The line says nothing of what is in use now: the settings may have been
+    changed since, and Slack may not be set up (#3794).
+    """
+    html = render_to_string(
+        "stewardship/integration-summary.html",
+        {
+            "target": target,
+            "summary": SimpleNamespace(
+                kind="failed",
+                message="Not accepted.",
+                at=datetime(2026, 10, 18, tzinfo=UTC),
+                request_id=REQUEST,
+            ),
+        },
+    )
+    assert "This save changed nothing." in html
+    assert "still in use" not in html
+
+
 def task(state):
     """A background task row with the fields the status templates read."""
     return SimpleNamespace(

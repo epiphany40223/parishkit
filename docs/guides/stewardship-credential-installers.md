@@ -207,7 +207,8 @@ lists any other setting saved with it; **Apply** then sends the key:
    If that request cannot be recorded, the staged key is cancelled.
 3. The target's installer checks the key with the provider, using exactly those
    settings, and renames it into place (`awaiting_ack`). A rejected key fails
-   the request; the previous key stays in use.
+   the request; the previous key stays in use, and the settings saved with
+   the rejected key are not applied.
 4. `worker` and `mail-dispatch` mount these three targets' credential
    subdirectories read-only, not the single file, and every task rereads the
    file. Each consumer checks every 30 seconds for an installed request it
@@ -219,14 +220,18 @@ lists any other setting saved with it; **Apply** then sends the key:
    setup sees the first key appear.
 5. The installer finishes the replacement, and the configuration installer,
    which held the selection request as retryable while the replacement was in
-   progress, applies the new fingerprint and settings.
+   progress, applies the new fingerprint and settings. It holds and refuses
+   them the same way when the fingerprint is unchanged, that is, when the
+   current key is pasted again with a new mailbox or channel. The receipt it
+   needs is that save's own, never an earlier one for the same key.
 
 The settings page shows one plain-language line about the latest change:
-checking, switching, updated, or not accepted (the previous key is still in
-use), and it updates by itself while the key is checked. Request states and
-fingerprints are in the audit log. `pk-admin get integration_status
-target=parishsoft` (or `target=google_workspace`, `target=slack`) reads
-the same line as the page.
+checking, switching, updated, or not accepted (that save changed nothing),
+and it updates by itself while the key is checked. When the current key was
+accepted but the settings saved with it could not be applied, it asks for that
+change again. Request states and fingerprints are in the audit log. `pk-admin
+get integration_status target=parishsoft` (or `target=google_workspace`,
+`target=slack`) reads the same line as the page.
 
 Once the installer renames the new key into place, every consumer compares
 the file with the selected fingerprint, so the integration stops until the

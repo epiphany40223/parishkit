@@ -32,8 +32,10 @@ from parishkit.stewardship.storage import StaleRecordError
 from .configuration_requests import _status, record_request
 from .integration_selection import (
     NOT_KEY_SCOPE,
+    SELECTION_NAMESPACE,
     authentication_scope,
     integration_records,
+    selection_key,
 )
 from .metrics_credentials import credential_receipt
 from .policy import Capability, allows
@@ -45,9 +47,6 @@ from .secret_requests import cancel_secret_request
 from .sessions import authenticated_admin, record_policy_change, sign_in_instant
 from .setup_credentials import admit_candidate
 
-# Derives the selection request's key from the secret request's identity, so
-# the status line can find it and an identical browser retry reuses both.
-SELECTION_NAMESPACE = UUID("6f0f6c55-3e0b-4c43-9a71-5d2b1c6e7a10")
 PENDING_CONFIGURATION = ("staged", "validating", "prepared", "yaml_activated")
 # The installer and consumer have this long to finish before rollback.
 STAGING_LIFETIME = timedelta(hours=1)
@@ -98,11 +97,6 @@ class CredentialSummary:
     request_id: UUID
 
 
-def selection_key(request_id):
-    """The selection request's key is a pure function of the secret request."""
-    return uuid5(SELECTION_NAMESPACE, str(request_id))
-
-
 def original_selection(row):
     """The selection request the key's own save recorded, if there is one."""
     return ConfigurationChangeRequest.objects.filter(
@@ -150,6 +144,13 @@ def _was_selected(row):
     return any(_status(request).state == "applied" for request in requests)
 
 
+def _with_saved_scope(current, saved):
+    """``current`` settings with the key-scope ones ``saved`` with a key."""
+    return current | {
+        name: value for name, value in saved.items() if name not in NOT_KEY_SCOPE
+    }
+
+
 def switch_patch(row, records):
     """The configuration patch that finishes switching to ``row``'s key.
 
@@ -179,9 +180,7 @@ def switch_patch(row, records):
     saved = item["values"].get("settings") if item is not None else None
     if saved is not None:
         current = record["values"]["settings"]
-        merged = current | {
-            name: value for name, value in saved.items() if name not in NOT_KEY_SCOPE
-        }
+        merged = _with_saved_scope(current, saved)
         if merged != current:
             values["settings"] = merged
     return [
@@ -277,6 +276,34 @@ def dismiss(target, record, request_id, *, actor_id, parish_id):
     return True
 
 
+def _unapplied_settings(row, current):
+    """The state of the settings saved with the key already in use, or None.
+
+    When the same key is pasted again with a new mailbox or channel, the
+    fingerprint in use says nothing about whether those settings applied
+    (#3794), so their own selection request's state does. None when the save
+    was applied, changed the key, changed no other setting or added the
+    integration (the key being in use then says that it was added), and when
+    the ``current`` settings hold the saved ones anyway, because the change
+    was made again without the key.
+    """
+    if row.expected_fingerprint != row.resulting_fingerprint:
+        return None
+    selection = original_selection(row)
+    if (
+        selection is None
+        or selection.patch[0]["operation"] != "update"
+        or "settings" not in selection.patch[0]["values"]
+    ):
+        return None
+    state = _status(selection).state
+    if state in PENDING_CONFIGURATION:
+        return state
+    saved = selection.patch[0]["values"]["settings"]
+    made = state == "applied" or _with_saved_scope(current, saved) == current
+    return None if made else state
+
+
 def summary(target, record):
     """Describe the latest key change for ``target`` in plain language.
 
@@ -305,7 +332,13 @@ def summary(target, record):
     # in the audit log. A key that is installed but not yet in use still
     # needs action, so it keeps showing.
     in_use = record["values"]["credential_fingerprint"] == row.resulting_fingerprint
-    needs_action = row.state == "applied" and not in_use
+    unapplied = (
+        _unapplied_settings(row, record["values"]["settings"])
+        if row.state == "applied" and in_use
+        else None
+    )
+    waiting = unapplied in PENDING_CONFIGURATION
+    needs_action = row.state == "applied" and (not in_use or waiting)
     finished = row.state not in SECRET_PENDING and not needs_action
     if finished and (_settled_long_ago(row) or _dismissed(row)):
         return None
@@ -317,11 +350,24 @@ def summary(target, record):
             row.pk,
         )
     if row.state == "applied":
-        if record["values"]["credential_fingerprint"] == row.resulting_fingerprint:
+        if in_use and unapplied is None:
             return CredentialSummary(
                 "updated", row.updated_at, _("Key updated."), row.pk
             )
-        if _switching(row):
+        if in_use and not waiting:
+            # Nothing is stopped, since the key in use is the installed one:
+            # the settings only have to be saved again, if still wanted. They
+            # may have been changed to something else since.
+            return CredentialSummary(
+                "failed",
+                row.updated_at,
+                _(
+                    "The key was accepted, but the settings saved with it were "
+                    "not applied. Make that change again if you still need it."
+                ),
+                row.pk,
+            )
+        if waiting or _switching(row):
             return CredentialSummary(
                 "pending",
                 row.created_at,

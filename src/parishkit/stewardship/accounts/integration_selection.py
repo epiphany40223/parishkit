@@ -7,6 +7,7 @@ replacement of an existing reference must not nominate arbitrary fingerprints.
 
 import logging
 from datetime import timedelta
+from uuid import UUID, uuid5
 
 from django.utils import timezone
 
@@ -25,6 +26,10 @@ from .secret_models import (
 )
 
 TARGETS = frozenset({"parishsoft", "google_workspace", "slack"})
+# Derives the selection request's key from the secret request's identity, so
+# the status line and the installer can match the two, and an identical
+# browser retry reuses both.
+SELECTION_NAMESPACE = UUID("6f0f6c55-3e0b-4c43-9a71-5d2b1c6e7a10")
 # Integration settings a key is never checked against: refresh timing is
 # scheduling and the From name is presentation. Everything else in an
 # integration's settings is its key scope (see authentication_scope).
@@ -158,8 +163,60 @@ def current_receipt(target, fingerprint, records):
     return receipt
 
 
-def validate_installation(document):
-    """Recheck changed existing references before preparing/selecting any YAML files."""
+def selection_key(request_id):
+    """The selection request's key is a pure function of the secret request."""
+    return uuid5(SELECTION_NAMESPACE, str(request_id))
+
+
+def _selected_kinds(request, records):
+    """The integrations whose key ``request``'s patch selects, changed or not.
+
+    A null fingerprint selects none: Slack may be added back without a key.
+    """
+    if request is None:
+        return set()
+    selected = {
+        item["id"]
+        for item in request.patch
+        if item["section"] == "integrations"
+        and item.get("values", {}).get("credential_fingerprint") is not None
+    }
+    return {kind for kind, row in records.items() if row["id"] in selected}
+
+
+def _own_replacement(target, request):
+    """The key change ``request`` was saved with, or None.
+
+    A save records its key change and its selection request together, under
+    matching identities (``selection_key``). A later **Finish switching**
+    request has none of its own.
+    """
+    if request is None:
+        return None
+    return next(
+        (
+            identifier
+            for identifier in SecretReplacementRequest.objects.filter(
+                target=target, requested_by_id=request.actor_id
+            ).values_list("pk", flat=True)
+            if selection_key(identifier) == request.request_key
+        ),
+        None,
+    )
+
+
+def validate_installation(document, *, request=None):
+    """Recheck selected key references before preparing/selecting any YAML files.
+
+    ``request`` is the configuration request being installed. A key it
+    selects needs a current receipt even when its fingerprint is the one
+    already in use: the same key pasted again with a new mailbox or channel
+    is checked against those settings, and must not apply them before that
+    check passes (#3794). The receipt must also be the request's own key
+    change's. With an unchanged fingerprint an earlier receipt, for the same
+    key and the same settings, could otherwise admit a key change that the
+    provider has just refused.
+    """
     if document["predecessor_digest"] is None:
         return
     previous = AppliedConfigurationVersion.objects.get(
@@ -172,7 +229,10 @@ def validate_installation(document):
     # setup (the predecessor already has ParishSoft), an integration added with
     # its first key, such as Slack, needs a current receipt. Its predecessor is
     # whatever key file an earlier removal left installed, not a setting.
-    added = after.keys() - before.keys() if "parishsoft" in before else set()
+    # The keys setup selects belong to that owner too, so none is looked up.
+    configured = "parishsoft" in before
+    added = after.keys() - before.keys() if configured else set()
+    selected = _selected_kinds(request, after) if configured else set()
     for target in TARGETS & ((before.keys() & after.keys()) | added):
         old = (
             before[target]["values"]["credential_fingerprint"]
@@ -180,8 +240,11 @@ def validate_installation(document):
             else None
         )
         proposed = after[target]["values"]["credential_fingerprint"]
-        if old != proposed:
+        if old != proposed or target in selected:
             receipt = current_receipt(target, proposed, after)
+            own = _own_replacement(target, request)
+            if own is not None and own != receipt.pk:
+                raise StaleCredentialReceipt("This request's own key was not accepted.")
             if target in before and receipt.expected_fingerprint != old:
                 raise ConfigError("Credential replacement has a different predecessor.")
 
