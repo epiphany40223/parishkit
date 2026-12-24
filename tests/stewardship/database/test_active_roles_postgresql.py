@@ -447,6 +447,92 @@ def test_an_open_form_of_an_unaffected_family_is_accepted(response_service):
     assert send(harness, form, answers_for(form)).json()["accepted"] is True
 
 
+def submit_choices(harness, form, **choices):
+    """Submit Member 3's Ministry choices; the lines for the Thank You page."""
+    answers = answers_for(form)
+    answers["ministries"]["members"]["3"] = {"join": [], "leave": []} | choices
+    reply = send(harness, form, answers)
+    assert reply.json()["accepted"] is True, reply.content
+    return reply.json().get("notes", [])
+
+
+def member_name(form):
+    """Member 3's name as the form has it."""
+    (name,) = [row["display_name"] for row in form["members"] if row["id"] == "3"]
+    return name
+
+
+@pytest.mark.parametrize("parish_did_it", [False, True])
+def test_a_stop_the_setting_leaves_no_place_for_is_named(
+    response_service, parish_did_it
+):
+    """The Family is told that the parish was not asked (#3771), unless
+    ParishSoft's own data ended the membership meanwhile."""
+    harness = live(response_service, choir=["Interested"])
+    form = load_form(harness)
+    leave_out(harness, "Interested")
+    if parish_did_it:
+        refresh(harness, choir=[])
+    line = (
+        f"Choir is no longer one of {member_name(form)}'s ministries on this form, "
+        "so your request to stop it isn't in your response. Please call the parish "
+        "office."
+    )
+    notes = submit_choices(harness, form, leave=[4])
+    assert notes == ([] if parish_did_it else [line])
+    assert not MinistryRequest.objects.exists()
+
+
+def test_a_join_the_setting_leaves_no_place_for_is_named(response_service):
+    """The role the Member already has in Food pantry starts to count (#3771)."""
+    harness = live(response_service, choir=["Member"], pantry=["Interested"])
+    leave_out(harness, "Interested")
+    form = load_form(harness)
+    leave_out(harness)
+    assert submit_choices(harness, form, join=[9]) == [
+        f"The parish already lists {member_name(form)} in Food pantry, so your "
+        "request to join it isn't in your response. Please call the parish office."
+    ]
+    assert not MinistryRequest.objects.exists()
+
+
+def test_a_ministry_removed_as_the_roles_change_is_named_once(response_service):
+    """One save removes Choir and stops counting the Member's role in it. Only the
+    roles are read as the page had them, so the setting has no line beside the
+    removal's (#3771)."""
+    harness = live(response_service, choir=["Interested"])
+    form = load_form(harness)
+    save(harness, {"ministry_duids": [9], "ministry_inactive_roles": ["Interested"]})
+    assert submit_choices(harness, form, leave=[4]) == [
+        "Choir is no longer on this form, so your request to stop it isn't in your "
+        "response. Please call the parish office."
+    ]
+    assert not MinistryRequest.objects.exists()
+
+
+def test_a_stop_taken_back_after_the_setting_changed_is_named(response_service):
+    """The request stays with Staff as it is, so the Family is told; repeating
+    the stop needs no line (#3771)."""
+    harness = live(response_service, choir=["Interested"])
+    assert submit_choices(harness, load_form(harness), leave=[4]) == []
+    for choices, told_back in (({"leave": [4]}, False), ({}, True)):
+        leave_out(harness)
+        form = revisit(harness)
+        assert form["ministries"]["members"]["3"]["leave"] == [4]
+        leave_out(harness, "Interested")
+        notes = submit_choices(harness, form, **choices)
+        assert notes == (
+            [
+                f"Choir is no longer one of {member_name(form)}'s ministries on this "
+                "form, so taking back your request about it isn't in your response. "
+                "Please call the parish office."
+            ]
+            if told_back
+            else []
+        )
+        assert MinistryRequest.objects.get().state == "new"
+
+
 def test_an_earlier_all_correct_is_asked_again_only_if_the_card_changed(
     response_service,
 ):

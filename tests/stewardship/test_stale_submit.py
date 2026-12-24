@@ -226,13 +226,15 @@ def sent(drawn):
     return result
 
 
-def submit(page, now, edit=None, *, cards=None, entered=()):
+def submit(page, now, edit=None, *, cards=None, entered=(), rosters=None):
     """The page left as drawn but for ``edit``, put onto the form ``now``."""
     answers = sent(page)
     if edit:
         edit(answers)
     check_page(answers, page)
-    return rebased(answers, page, now, card_answers=cards, entered=entered)
+    return rebased(
+        answers, page, now, card_answers=cards, entered=entered, rosters=rosters
+    )
 
 
 def into(*path, value):
@@ -559,6 +561,102 @@ def test_a_choice_the_parish_has_already_made():
         result = submit(page, now, edit)
         assert alex(result) == ([], [], False)
         assert result.notes == ()
+
+
+CALL = " Please call the parish office."
+OUT = "Choir is no longer one of Alex Sample's ministries on this form, so "
+IN = "The parish already lists Alex Sample in Food pantry, so "
+BACK = "taking back your request about it isn't in your response." + CALL
+SET_STOP = OUT + "your request to stop it isn't in your response." + CALL
+
+
+def uncheck(answers):
+    """An edit that unchecks "Cannot participate", which brings back no choice."""
+    ticks()(answers)
+    into("service", "members", ALEX, "cannot_serve", value=False)(answers)
+
+
+def check_choir(answers):
+    """An edit that checks "Cannot participate" while the page has Alex in Choir."""
+    unable(answers)
+    ticks(leave=(CHOIR,))(answers)
+
+
+# The setting of which roles count took Alex out of Choir, or put him in Food
+# pantry: what the page drew, what the Family did, and what it is told.
+SET_CASES = {
+    "a stop": ({}, ticks(leave=(CHOIR,)), (SET_STOP,)),
+    "a stop asked before": ({"leave": (CHOIR,)}, None, ()),
+    "a stop taken back": ({"leave": (CHOIR,)}, ticks(), (OUT + BACK,)),
+    "cannot participate": ({}, check_choir, (SET_STOP,)),
+    "cannot participate before": ({"unable": True}, None, ()),
+    "cannot participate taken back": (
+        {"unable": True, "leave": (CHOIR,)},
+        uncheck,
+        (OUT + BACK,),
+    ),
+    "a join": (
+        {},
+        ticks(PANTRY),
+        (IN + "your request to join it isn't in your response." + CALL,),
+    ),
+    "a join asked before": ({"join": (PANTRY,)}, None, ()),
+    "a join taken back": ({"join": (PANTRY,)}, ticks(), (IN + BACK,)),
+    "another Ministry": ({}, ticks(ALTAR), ()),
+    "nothing": ({}, None, ()),
+}
+
+
+@pytest.mark.parametrize("case", SET_CASES)
+def test_a_choice_that_only_the_setting_of_roles_settled(case):
+    """ParishSoft lists Alex as before, so a new choice left out is named, and so is
+    a request taken back (#3771). The same change made in ParishSoft leaves nothing
+    to say."""
+    drawn, edit, notes = SET_CASES[case]
+    page = form(current=(CHOIR,), **drawn)
+    now = form(current=(PANTRY,), unable=drawn.get("unable", False))
+    result = submit(page, now, edit, rosters={ALEX: (CHOIR,)})
+    assert result.notes == notes
+    # The answers are the same either way: only what the Family is told differs.
+    for rosters in (None, {ALEX: (PANTRY,)}):
+        quiet = submit(page, now, edit, rosters=rosters)
+        assert (quiet.answers, quiet.notes) == (result.answers, ())
+
+
+def test_a_ministry_both_changes_touch():
+    """Taken out of Choir by ParishSoft and out of Ushers by the setting: only the
+    stop of Ushers is named."""
+    page = form(current=(CHOIR, USHERS))
+    stops = ticks(leave=(CHOIR, USHERS))
+    result = submit(page, form(), stops, rosters={ALEX: (USHERS,)})
+    assert result.notes == (SET_STOP.replace("Choir", "Ushers"),)
+
+
+def test_a_join_that_still_stands_is_not_named():
+    """ParishSoft lists Alex in Food pantry since, with a role that the setting no
+    longer counts: the join is stored."""
+    result = submit(form(), form(), ticks(PANTRY), rosters={ALEX: (PANTRY,)})
+    assert (alex(result), result.notes) == (([PANTRY], [], False), ())
+
+
+def test_the_setting_beside_a_new_member():
+    """A New Member is in no Ministry, so their join is stored beside the line for
+    the Member; without a name, the line says "this person"."""
+
+    def both(answers):
+        """Alex stops Choir, and Ann joins it."""
+        ticks(leave=(CHOIR,))(answers)
+        into("ministries", "proposed_members", NEW, "join", value=[CHOIR])(answers)
+
+    page = form(added={}, current=(CHOIR,))
+    result = submit(page, form(added={}), both, rosters={ALEX: (CHOIR,)})
+    assert result.answers["ministries"]["proposed_members"][NEW]["join"] == [CHOIR]
+    assert result.notes == (SET_STOP,)
+    page = form(current=(CHOIR,), census=False)
+    page["members"][0]["display_name"] = ""
+    now = form(census=False)
+    result = submit(page, now, ticks(leave=(CHOIR,)), rosters={ALEX: (CHOIR,)})
+    assert result.notes == (SET_STOP.replace("Alex Sample", "this person"),)
 
 
 def test_the_ministry_question_gone():

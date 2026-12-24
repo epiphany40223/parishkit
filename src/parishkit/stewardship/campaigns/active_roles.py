@@ -277,7 +277,9 @@ def _touched_words(memberships, members):
 OPEN_ANSWERS = _(
     "From their next visit, Families are asked only about the Ministries their "
     "Members are active in, and are offered the others to join. A form open now "
-    "asks its Family to look at their Ministries again, if this changes them. "
+    "can still be submitted. A new choice to join or stop a Ministry, or to take "
+    "back such a request, is left out if this changes whether the Member is in it, "
+    "and the Thank You page says so. "
     "Nothing a Family already sent is deleted: their requests stay on Ministry "
     "requests. A stop marked Entered by hand becomes Confirmed at the next "
     "refresh once no role that counts is left."
