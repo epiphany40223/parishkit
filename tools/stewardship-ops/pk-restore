@@ -115,8 +115,10 @@
 # application schema in one psql transaction and deletes the SQL; 7 runs
 # retarget-image and pull, runs database-grants --after-restore SET when the
 # image has the off-site uploader (below), moves cache/static aside and
-# cache/static.next in, runs revoke-automation-sessions when the image has
-# it, and restore-begin; 8 recreates valkey, which reads the restored
+# cache/static.next in, expires the set's unfinished backup requests and
+# deletes its example Families of a refused large change (#3728; a failure
+# there is only reported), runs revoke-automation-sessions when the image
+# has it, and restore-begin; 8 recreates valkey, which reads the restored
 # credentials/valkey/server.acl only when it starts (#2631), then starts web
 # and caddy only and waits for web's health.
 # The scheduler, worker, mail-dispatch and installers stay stopped until
@@ -442,7 +444,7 @@ EOF
     [ "$from" -lt 5 ] || echo "1. Stop every online service (postgres and valkey keep running)."
     [ "$from" -gt 5 ] || echo "5. Start postgres and valkey; database-roles --confirm-deployment $uuid; the database marker must then be $uuid."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
-    echo "7. retarget-image to $image, $pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static.next in, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
+    echo "7. retarget-image to $image, $pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static.next in, expire the set's unfinished backup requests and delete its example Families, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
     echo "8. Recreate valkey (it reads the restored password list only when it starts); start $start and wait for web's health."
     echo "Log: $log_dir/restore-STAMP.log"
     exit 0
@@ -498,7 +500,7 @@ Checks, before anything stops: the database marker is $uuid (typed again);$locks
 EOF
     [ "$from" -gt 4 ] || echo "4. Move config, credentials, media and the provisioning record aside as NAME.pre-restore-STAMP; put the set's in place, owned by $owner, keeping the host's off-site uploader password file when the set has none."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
-    echo "7. retarget-image to $image, pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static aside and cache/static.next in, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
+    echo "7. retarget-image to $image, pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static aside and cache/static.next in, expire the set's unfinished backup requests and delete its example Families, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
     echo "8. Recreate valkey (it reads the restored password list only when it starts); start web and caddy only and wait for web's health; then the Restore review."
     echo "Log: $log_dir/restore-STAMP.log"
     exit 0
@@ -2553,6 +2555,22 @@ if [ "$uploader" -eq 1 ]; then
 fi
 move_aside "$static_dir"
 mv "$static_dir.next" "$static_dir"
+# The runbook's two clean-ups after step 6 (#3728), here because every
+# resume after the load repeats this step. One statement, safe to repeat; a
+# set from before either table has nothing to clean. Neither is needed for
+# the restore, and the site settles both itself later, so a failure is
+# reported and never stops the run.
+tidy="DO \$\$ BEGIN \
+IF to_regclass('public.stewardship_backup_request') IS NOT NULL THEN \
+UPDATE public.stewardship_backup_request SET state='expired', claimed_at=NULL, \
+finished_at=created_at WHERE state IN ('waiting','running'); END IF; \
+IF to_regclass('public.stewardship_source_drop_example') IS NOT NULL THEN \
+DELETE FROM public.stewardship_source_drop_example; END IF; END \$\$"
+if query "$tidy" >/dev/null; then
+    echo "    expired the set's unfinished backup requests; deleted its example Families"
+else
+    echo "    could not expire the set's unfinished backup requests or delete its example Families; the site clears both itself later, and the restore goes on"
+fi
 if has_command revoke-automation-sessions; then
     oneoff "revoke-automation-sessions" admin-recovery revoke-automation-sessions \
         --config "$services/admin-recovery.yaml" --reason restore

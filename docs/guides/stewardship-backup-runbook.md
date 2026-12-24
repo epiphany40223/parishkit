@@ -1881,9 +1881,10 @@ On the deployment's own host (a rollback to a set, or the same-host drill
 on the validation deployment),
 [`tools/stewardship-ops/pk-restore`](../../tools/stewardship-ops/pk-restore)
 runs steps 1, 2's check, 4, 6, 7 and 8 above in order and stops for the
-Restore review (#608). It does not yet do step 6's two clean-ups, of waiting
-backup requests and example Families
-([#3728](https://github.com/epiphany40223/parishkit/issues/3728)).
+Restore review (#608). It does step 6's two clean-ups, of unfinished
+backup requests and example Families, in step 7, so that every resume
+repeats them. If they fail it says so and goes on: the site clears both
+itself later.
 Step 2's opening of the set (on the machine with the key), 9 and 10 stay manual. For a replacement or disposable drill host, see
 [Scripted replacement and drill restore](#scripted-replacement-and-drill-restore).
 Run it as root, after copying the decrypted files to the host:

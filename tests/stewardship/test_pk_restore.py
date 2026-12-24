@@ -683,6 +683,7 @@ def test_a_run_restores_and_stops_for_the_review(host):
         "-e PGAPPNAME=pk-restore postgres",
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
         " pull --quiet",
+        "DELETE FROM public.stewardship_source_drop_example",
         "admin-recovery revoke-automation-sessions",
         f"admin-recovery restore-begin --config {root}/config/services/"
         f"admin-recovery.yaml --backup-at {SET}",
@@ -1199,6 +1200,15 @@ def test_from_six_needs_the_files_restored(host):
     assert result.returncode == 1
     assert "step 4 did not finish; run again with --from 4" in output(result)
     assert not stopped(calls)
+
+
+def test_a_failed_clean_up_is_reported_and_does_not_stop_the_restore(host):
+    """The two clean-ups are housekeeping, which the site does later too, so
+    the restore goes on without them (#3728)."""
+    result, calls = restore(host, FAKE_FAIL="stewardship_source_drop_example")
+    assert result.returncode == 0, output(result)
+    assert "could not expire the set's unfinished backup requests" in output(result)
+    assert any("restore-begin" in c for c in calls)
 
 
 MOVED = ".pre-restore-20261009T000000Z"
