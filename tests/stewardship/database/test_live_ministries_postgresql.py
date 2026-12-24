@@ -36,6 +36,11 @@ from .test_policy_postgresql import user
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+NO_WAY_BACK = (
+    "You can't add back a Ministry that is no longer in ParishSoft unless ParishSoft "
+    "lists it again."
+)
+
 
 def select(harness, duids, *, patches=(), **values):
     """Request and install one live campaign change; return the receipt or error."""
@@ -308,6 +313,8 @@ def test_campaign_settings_reviews_a_ministry_change_with_its_impact(
         row + '<td class="numeric">1</td><td class="numeric">1</td>' in body
         and "DUID" not in body
     )
+    # ParishSoft lists it, so it can be added back (#3774).
+    assert NO_WAY_BACK not in body
     assert "Families with a form open now" in body
     assert "is left out of Memberships to renew for it" in body
     token = re.search(r'name="preview" value="([^"]+)"', review.content.decode())
@@ -723,9 +730,9 @@ def test_removed_ministry_kept_only_by_gone_members_leaves_reports(
 def test_editor_never_offers_a_ministry_parishsoft_no_longer_lists(
     response_service, google, monkeypatch
 ):
-    """A locally active Ministry absent from ParishSoft is not addable live."""
+    """A locally active Ministry absent from ParishSoft is not addable live, and
+    the review of its removal says so first (#3774)."""
     harness = setup(response_service)
-    assert applied(select(harness, [4]))
     # Source versions are immutable, so read Ministry 9 as ParishSoft no
     # longer listing it; it stays locally active and in the settings catalog.
     original = SourceMinistry.payload
@@ -739,6 +746,16 @@ def test_editor_never_offers_a_ministry_parishsoft_no_longer_lists(
 
     monkeypatch.setattr(SourceMinistry, "payload", property(payload))
     browser, _ = signed_in()
+    page = browser.get(reverse("admin:campaign_settings"))
+    assert 'value="9"' in ministry_list(page)
+    review = live_post(browser, page, ["4"])
+    assert review.status_code == 200, review.content
+    assert NO_WAY_BACK in unescape(review.content.decode())
+    # Removing the other one, which ParishSoft lists, says nothing of it.
+    other = live_post(browser, page, ["9"])
+    assert other.status_code == 200, other.content
+    assert NO_WAY_BACK not in unescape(other.content.decode())
+    assert applied(select(harness, [4]))
     form = browser.get(reverse("admin:campaign_settings"))
     assert form.status_code == 200, form.content
     assert 'value="4"' in ministry_list(form)

@@ -5,17 +5,20 @@ import json
 import logging
 import re
 import time
+from contextlib import suppress
 from functools import cache
 from pathlib import Path
 
 from django.db import DatabaseError, connection, transaction
 
+from parishkit.logging import log_extra
 from parishkit.stewardship.accounts.integration_candidates import _object
 from parishkit.stewardship.family_delivery import (
     FamilyDeliveryResult,
     refusal_stats,
     send_stats,
 )
+from parishkit.stewardship.observability import FailureKind
 
 from .outbox_validation import DeliveryEvidence
 
@@ -27,6 +30,35 @@ MAX_NOTE = 2000
 STATS_RECHECK_SECONDS = 300
 _admitted = {"value": None, "checked": 0.0, "refused": False}
 VALIDATOR = "public.stewardship_family_smtp_result_v1(uuid)"
+
+
+def _warn_not_counted(message, code=None):
+    """One WARNING that refused emails can't be counted; it never raises.
+
+    The production formatter drops ``message``, which only debug logging
+    shows, and keeps the closed failure category and ``code``, a refusal's
+    code (``smtp_replies.message_refusal``), which holds no prose.
+    """
+    with suppress(Exception):
+        LOG.warning(
+            message,
+            extra=log_extra(
+                {
+                    "failure_kind": FailureKind.MAIL_REFUSALS_NOT_COUNTED,
+                    "mail_refusal_code": code,
+                }
+            ),
+        )
+
+
+def _log_lost_code(result):
+    """Log a refusal's code that was not stored, so that it isn't lost (#3791)."""
+    if result.refused:
+        _warn_not_counted(
+            "The mail service refused an email, and the refusal could not be "
+            "counted toward the automatic stop.",
+            result.refused,
+        )
 
 
 @cache
@@ -83,10 +115,11 @@ def stats_admitted():
     except Exception:
         value = False
     if not value and _admitted["value"] is None:
-        LOG.warning(
+        _warn_not_counted(
             "Mail send statistics are not recorded: this database's result "
-            "validator differs from this release's (#284). Apply the "
-            "release's in-place SQL."
+            "validator differs from this release's (#284). Until it is the "
+            "same, refused emails can't be counted, so the automatic stop may "
+            "not work (#3744). Check that its migrations were applied."
         )
     _admitted.update(value=value, checked=now)
     return value
@@ -103,12 +136,15 @@ def settle_with_stats(settle, result, *, semantic_key):
     without statistics, with one WARNING, and statistics stop until the next
     admission check. The outcome, above all a message Gmail has accepted,
     never fails because of its statistics. A refusal of the outcome itself
-    still fails the retry exactly as it always did.
+    still fails the retry exactly as it always did. A refusal whose code was
+    not stored has it logged instead.
     """
     evidence = result_evidence(result, semantic_key=semantic_key)
     plain = result_evidence(result, semantic_key=semantic_key, with_stats=False)
     if evidence == plain:
-        return settle(evidence)
+        settled = settle(evidence)
+        _log_lost_code(result)
+        return settled
     try:
         with transaction.atomic():
             return settle(evidence)
@@ -120,12 +156,14 @@ def settle_with_stats(settle, result, *, semantic_key):
     # refusal codes a halt counts (#3744, refused_row.py).
     settled = settle(plain)
     if not _admitted["refused"]:
-        LOG.warning(
+        _warn_not_counted(
             "The database refused this release's mail send statistics; the "
-            "outcome was recorded without them (#284). Apply the release's "
-            "in-place SQL."
+            "outcome was recorded without them (#284). Without them, refused "
+            "emails can't be counted, so the automatic stop may not work "
+            "(#3744). Check that the release's migrations were applied."
         )
     _admitted.update(value=False, checked=time.monotonic(), refused=True)
+    _log_lost_code(result)
     return settled
 
 

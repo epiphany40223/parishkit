@@ -123,7 +123,8 @@ def open_campaign(duids, state="active"):
 
 
 def test_an_open_campaigns_ministries_are_marked_in_one_query():
-    """Missing campaign Ministries cost no second query (#417 review).
+    """Missing campaign Ministries cost no second query (#417 review)
+    here, where no organization is configured to look a last name up in.
 
     Missing DUIDs use a recent removal's name, else the DUID fallback.
     """
@@ -155,6 +156,32 @@ def test_an_open_campaigns_ministries_are_marked_in_one_query():
     assert notice["campaign_id"] is None
     (refresh,) = notice["refreshes"]
     assert not any(row["in_campaign"] for row in refresh["renamed"])
+
+
+def test_a_missing_ministry_keeps_its_name_once_the_removal_is_old():
+    """Past the window no record names it, so its last name is looked up as on
+    Campaign settings, in one more query for all of them (#3774)."""
+    _, second = promote_pair(BEFORE | {"5": {"name": "Ushers"}}, AFTER)
+    later = second.promoted_at + ministry_catalog.WINDOW + timedelta(minutes=1)
+    configuration, campaign = open_campaign([3, 5, 8, 77])
+    document = configuration.active_configuration.canonical_document
+    parishsoft = {"organization_id": str(second.organization_id)}
+    document["sections"]["integrations"] = [
+        {"values": {"kind": "parishsoft", "settings": parishsoft}}
+    ]
+    with CaptureQueriesContext(connection) as queries:
+        notice = catalog_notice(configuration, campaign, later, promoted=True)
+    assert len(queries) == 2
+    assert notice["refreshes"] == []
+    assert notice["missing"] == [
+        {"duid": 5, "name": "Ushers"},
+        {"duid": 8, "name": "Greeters"},
+        {"duid": 77, "name": "Ministry 77"},
+    ]
+    # Never a name from another organization's data.
+    parishsoft["organization_id"] = str(second.organization_id + 1)
+    notice = catalog_notice(configuration, campaign, later, promoted=True)
+    assert notice["missing"][1] == {"duid": 8, "name": "Ministry 8"}
 
 
 def test_the_notice_shows_only_recent_refreshes():

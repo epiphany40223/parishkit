@@ -179,10 +179,13 @@ def test_now_and_review_say_which_families_are_skipped(
 
     # Nothing set: the snapshot's read applies to nobody.
     assert "No WorkGroup is set" in now()
-    # Setting the name the newest refresh read applies at once.
+    # Setting the name the newest refresh read applies at once, and the review
+    # doesn't say that it waits for the next one (#3774).
+    shown = review(NAME)
     assert "already read “Active: Stewardship 2027”, so the change applies at once" in (
-        review(NAME)
+        shown
     )
+    assert "next ParishSoft refresh" not in shown
     patch = [
         {
             "operation": "update",

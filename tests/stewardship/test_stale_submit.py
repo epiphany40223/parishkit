@@ -500,8 +500,7 @@ def test_a_ministry_no_longer_offered():
     assert (alex(result), result.notes) == (([], [], False), ())
     # Taken back, the Family cannot say so here any more.
     assert submit(page, now, ticks(ALTAR)).notes == (
-        "Food pantry is no longer on this form, so taking back your request about it "
-        "isn't in your response. Please call the parish office.",
+        GONE_BACK.replace("Choir", "Food pantry"),
     )
     page = form(current=(CHOIR,))
     result = submit(page, now, ticks(PANTRY, ALTAR))
@@ -517,6 +516,10 @@ def test_a_ministry_no_longer_offered():
 STOP = (
     "Choir is no longer on this form, so your request to stop it isn't in your "
     "response. Please call the parish office."
+)
+GONE_BACK = (
+    "Choir is no longer on this form, so taking back your request about it isn't in "
+    "your response. Please call the parish office."
 )
 
 
@@ -601,6 +604,11 @@ SET_CASES = {
         (IN + "your request to join it isn't in your response." + CALL,),
     ),
     "a join asked before": ({"join": (PANTRY,)}, None, ()),
+    "a join hidden by cannot participate": (
+        {"unable": True, "join": (PANTRY,)},
+        uncheck,
+        (),
+    ),
     "a join taken back": ({"join": (PANTRY,)}, ticks(), (IN + BACK,)),
     "another Ministry": ({}, ticks(ALTAR), ()),
     "nothing": ({}, None, ()),
@@ -871,17 +879,59 @@ def test_cannot_participate_unchecked():
         "Ushers is no longer offered, so it isn't in your response.",
         STOP,
     )
-    # The box spoke for the stop, so leaving it out takes nothing back.
-    page = form(current=(CHOIR,), leave=(CHOIR,), unable=True)
-    now = form(current=(CHOIR,), offered=(ALTAR,))
-    clear = into("service", "members", ALEX, "cannot_serve", value=False)
 
-    def stay(answers):
-        """Clear the box, and stop nothing."""
-        clear(answers)
-        ticks()(answers)
 
-    assert submit(page, now, stay).notes == ()
+# "Cannot participate" was checked before, and the Family unchecks it: what the page
+# drew under it, the Ministries still offered, and what the Family is told.
+UNCHECK_CASES = {
+    "its stop": ({"leave": (CHOIR,)}, (ALTAR, USHERS), (GONE_BACK,)),
+    "its stop, still offered": ({"leave": (CHOIR,)}, tuple(NAMES), ()),
+    "one of its two stops": (
+        {"leave": (CHOIR, USHERS), "current": (CHOIR, USHERS)},
+        (ALTAR, USHERS),
+        (GONE_BACK,),
+    ),
+    # Put in Choir since the Family checked the box: nobody has a request about it.
+    "no request yet": ({}, (ALTAR, USHERS), ()),
+    # The parish's join under a checked box: the page hides it.
+    "a hidden join": ({"join": (PANTRY,)}, (ALTAR, CHOIR), ()),
+}
+
+
+@pytest.mark.parametrize("case", UNCHECK_CASES)
+def test_cannot_participate_unchecked_and_a_ministry_gone(case):
+    """The stop asked for before stays with Staff, so the Family is told (#3777).
+    Left checked, it says the same as before."""
+    drawn, offered, notes = UNCHECK_CASES[case]
+    drawn = {"current": (CHOIR,)} | drawn
+    roster = [duid for duid in drawn["current"] if duid in offered]
+    page = form(unable=True, **drawn)
+    now = form(current=roster, offered=offered, unable=True)
+    result = submit(page, now, uncheck)
+    assert (alex(result), result.notes) == (([], [], False), notes)
+    result = submit(page, now)
+    assert (alex(result), result.notes) == (([], roster, True), ())
+
+
+def test_one_line_for_one_stop_taken_back():
+    """Two Members uncheck it: the line names the Ministry, so it is said once."""
+
+    def both(entry, offered):
+        """That form with a second Member beside Alex, answered as Alex is."""
+        drawn = form(offered=offered, unable=True, **entry)
+        drawn["members"].append(drawn["members"][0] | {"id": "77"})
+        for part in ("ministries", "service"):
+            drawn[part]["members"]["77"] = drawn[part]["members"][ALEX]
+        return drawn
+
+    def clear(answers):
+        """Uncheck both."""
+        for key in (ALEX, "77"):
+            answers["ministries"]["members"][key] = {"join": [], "leave": []}
+            answers["service"]["members"][key] = {"cannot_serve": False}
+
+    page = both({"current": (CHOIR,), "leave": (CHOIR,)}, tuple(NAMES))
+    assert submit(page, both({}, (ALTAR,)), clear).notes == (GONE_BACK,)
 
 
 def test_a_page_without_a_service_section():

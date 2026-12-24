@@ -218,6 +218,39 @@ def test_trouble_before_the_pause_and_a_changed_sender(scheduled):
     assert not health["ready"] and health["trouble"] == "sender_changed"
 
 
+def test_the_review_of_a_new_mailbox_says_it_is_not_checked(scheduled):
+    """On a live campaign the Google Workspace page's review of a new mailbox
+    says how to try it, by whether live delivery is paused, and links here;
+    Apply is offered either way and nothing is recorded yet (#3773)."""
+    item = scheduled
+    url = reverse("admin:integration_settings", args=["google_workspace"])
+
+    def review():
+        """The page's Save of another mailbox."""
+        with web_login():
+            form = item.browser.get(url).context["form"]
+            answer = post(
+                item.browser,
+                url,
+                {
+                    "action": "preview",
+                    "base_digest": form.initial["base_digest"],
+                    "delegated_email": "another@example.org",
+                },
+            )
+        assert answer.status_code == 200, answer.content
+        return " ".join(answer.content.decode().split())
+
+    text = review()
+    assert "The new address isn't checked when you apply it, and" in text
+    assert "to try it first, choose Cancel, pause live email delivery" in text
+    assert f'<a href="{PATH}">Pause and resume mail</a>' in text
+    assert "data-review-apply-form" in text
+    pause(item)
+    text = review()
+    assert "Live email delivery is paused: after you apply this change" in text
+
+
 # Every pairing a mail result can store (family_delivery._RESULT_HEALTH):
 # what counts is the provider health, never the reason. A Gmail limit
 # refusal is a temporary refusal with healthy health.

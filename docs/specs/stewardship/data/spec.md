@@ -2961,7 +2961,11 @@ nothing it typed or chose for the parish is dropped silently:
   before, even one that has no request yet; that answer itself is kept.
 - **"Cannot participate"** stops every Ministry the person is in now, also one
   the page did not list. Checked on this page, a Ministry it was to stop that is
-  no longer offered, or that the setting took the person out of, is named.
+  no longer offered, or that the setting took the person out of, is named. So is
+  one whose stop the Family had asked for, when the answer is unchecked on this
+  page: that request stays with Staff
+  ([#3777](https://github.com/epiphany40223/parishkit/issues/3777)). A join drawn
+  under a checked answer, which the page hides, gets no line.
 - **A Member gone from the household**, or reported moved or deceased on
   another device, stays so. A line names them, and says which, when the page had
   changes for them. The page's own report counts over anything else.

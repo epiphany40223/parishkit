@@ -54,6 +54,42 @@ def catalog_names(snapshot_id):
     return {int(key): json.loads(text).get("name") for key, text in rows}
 
 
+def configured_organization(document):
+    """The ParishSoft organization a configuration names (a string), or None."""
+    return next(
+        (
+            row["values"]["settings"]["organization_id"]
+            for row in document["sections"].get("integrations", [])
+            if row["values"]["kind"] == "parishsoft"
+        ),
+        None,
+    )
+
+
+def last_names(model, organization_id, duids):
+    """Map each DUID to its raw name in the latest promoted snapshot that had it.
+
+    ``model`` is ``SnapshotMinistry`` or ``SnapshotFund``. One query for all of
+    them, and none without an organization or a DUID; a DUID no kept snapshot
+    has is left out. Names are read through the snapshot, not the version rows:
+    versions are content-addressed and reused, so after a rename A, B, then A
+    the newest version row would say B.
+    """
+    if organization_id is None or not duids:
+        return {}
+    # Earliest promotion first, so each DUID keeps its latest name.
+    rows = (
+        model.objects.filter(
+            snapshot__organization_id=organization_id,
+            snapshot__promoted_at__isnull=False,
+            source_key__in=[str(duid) for duid in duids],
+        )
+        .order_by("snapshot__promoted_at")
+        .values_list("source_key", "payload__canonical")
+    )
+    return {int(key): json.loads(text).get("name") for key, text in rows}
+
+
 def catalog_changes(before, after):
     """Compare two ``{duid: raw name}`` catalogs; None when nothing changed.
 
@@ -193,20 +229,28 @@ def _refreshes(records, selected):
     return refreshes
 
 
-def _missing(selected, present, removed_names):
+def _missing(selected, present, removed_names, configuration):
     """The campaign's selected Ministries no longer in the current catalog.
 
     ``present`` holds the selected DUIDs still in the current catalog. A
     missing Ministry's last known name comes from a recent removal record
-    when there is one, else the "Ministry <DUID>" fallback.
+    when there is one, else from ``last_names``, as on Campaign settings
+    (#3774), else it is the "Ministry <DUID>" fallback.
 
     A Ministry name is an opaque string (#971): nothing here, or anywhere,
     reads meaning into a prefix such as a number, a letter or "X-", since
     those are one parish's naming conventions, not ParishSoft's.
     """
+    gone = sorted(selected - present)
+    unnamed = [duid for duid in gone if duid not in removed_names]
+    known = {}
+    if unnamed:
+        document = configuration.active_configuration.canonical_document
+        organization = configured_organization(document)
+        known = last_names(SnapshotMinistry, organization, unnamed)
     return [
-        {"duid": duid, "name": removed_names.get(duid) or _name(duid, None)}
-        for duid in sorted(selected - present)
+        {"duid": duid, "name": removed_names.get(duid) or _name(duid, known.get(duid))}
+        for duid in gone
     ]
 
 
@@ -229,7 +273,8 @@ def catalog_notice(configuration, campaign, now, *, promoted):
     """The Admin home page's Ministry catalog notice, or None when there is none.
 
     ``promoted`` says whether a source snapshot is current; without one there
-    is no catalog to compare with. Costs exactly one query.
+    is no catalog to compare with. Costs one query, and one more while a
+    missing Ministry has no recent removal record to name it.
 
     Entries are marked "in the current campaign", and the campaign's missing
     Ministries listed, only while that campaign is draft, scheduled or
@@ -245,7 +290,7 @@ def catalog_notice(configuration, campaign, now, *, promoted):
         for refresh in reversed(refreshes)
         for row in refresh["removed"]
     }
-    missing = _missing(selected, present, removed_names)
+    missing = _missing(selected, present, removed_names, configuration)
     if not (refreshes or missing):
         return None
     return {

@@ -27,6 +27,10 @@ with ``SLACK_FINISH``, and its Apply is redirected (``POSTS``) to
 ``SLACK_SETTLED``. ``PARISHSOFT_KEY`` is ParishSoft's page with its key
 field, answered with ``PARISHSOFT_KEY_REVIEW``.
 
+Outgoing email addresses (#3773): ``ADDRESSES`` is the page; a test answers
+its Save with ``ADDRESSES_REVIEW``, the compact review of a new From and
+Reply-to address on a live campaign whose email is not paused.
+
 ParishSoft with a schedule saved from Basic (#1122): ``SCHEDULE`` posts to
 itself; a test answers its Save with ``SCHEDULE_REVIEW`` (the full review of
 a schedule change) and the editor's live check with
@@ -92,6 +96,8 @@ SLACK_UNSELECTED = "/integration-dialog-unselected"
 SLACK_FINISH = "/integration-dialog-finish"
 PARISHSOFT_KEY = "/integration-dialog-parishsoft-key"
 PARISHSOFT_KEY_REVIEW = "/integration-dialog-parishsoft-key-review"
+ADDRESSES = "/integration-dialog-addresses"
+ADDRESSES_REVIEW = "/integration-dialog-addresses-review"
 BACKUP_KEY = "/backup-key-dialog"
 # The CSRF token the Backup encryption key review answer's own Apply form
 # carries, as a server-drawn answer does.
@@ -408,6 +414,43 @@ def components(context, admin, now):
             # The organization has no field (#1554) and the schedule can't
             # change with a key, so nothing else is saved with it.
             changes=[],
+        ),
+        ADDRESSES: page(
+            "email",
+            "Outgoing email addresses",
+            IntegrationForm(
+                "email",
+                initial={
+                    "base_digest": "a" * 64,
+                    "sender": "old@example.org",
+                    "reply_to": "office@example.org",
+                },
+            ),
+            ADDRESSES,
+            page_url=ADDRESSES,
+        ),
+        ADDRESSES_REVIEW: review(
+            kind="compact",
+            target="email",
+            label="Outgoing email addresses",
+            changes=[
+                {
+                    "label": "From address",
+                    "before": "old@example.org",
+                    "after": "new@example.org",
+                },
+                {
+                    "label": "Reply-to address",
+                    "before": "office@example.org",
+                    "after": "replies@example.org",
+                },
+            ],
+            unchecked={
+                "count": 2,
+                "reply_to": True,
+                "paused": False,
+                "closed": False,
+            },
         ),
         APPLIED: (
             "text/html",

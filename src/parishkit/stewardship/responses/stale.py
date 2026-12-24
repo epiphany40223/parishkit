@@ -429,7 +429,8 @@ def _no_longer_offered(choices, before, offered, names, *, unable, checked):
     about: one it asks to join or to stop, or a request it takes back.
 
     A checked "Cannot participate" says which Ministries to stop by itself, so only
-    checking it now asks for that.
+    checking it now asks for that, and unchecking it takes back the stops asked for
+    before (#3777).
     """
     if not (unable and checked):
         for action, duid in sorted(choices - before):
@@ -437,10 +438,24 @@ def _no_longer_offered(choices, before, offered, names, *, unable, checked):
                 yield (NOTE_JOIN if action == "join" else NOTE_LEAVE).format(
                     names[duid]
                 )
-    if not (unable or checked):
-        for _action, duid in sorted(before - choices):
-            if duid not in offered:
-                yield NOTE_BACK.format(names[duid])
+    for _action, duid in _taken_back(choices, before, unable=unable, checked=checked):
+        if duid not in offered:
+            yield NOTE_BACK.format(names[duid])
+
+
+def _taken_back(choices, before, *, unable, checked):
+    """The requests the page drew that it takes back, in order.
+
+    Checking "Cannot participate" is an answer of its own. Unchecking it takes back
+    the stops only: the page hides a join drawn under it (one the parish added, say).
+    """
+    if unable:
+        return []
+    return sorted(
+        (action, duid)
+        for action, duid in before - choices
+        if action == "leave" or not checked
+    )
 
 
 def _set_otherwise(choices, before, moved, names, person, *, unable, checked):
@@ -452,17 +467,15 @@ def _set_otherwise(choices, before, moved, names, person, *, unable, checked):
     them. A choice the page drew as made already had its request then, and so gets
     no line. Nor, as in ``_no_longer_offered``, do the stops of a "Cannot
     participate" that was checked before, though one can have no request yet, if
-    the person was put in that Ministry since. Unchecking it takes back the stops
-    the page drew, and each gets its line; ``_no_longer_offered`` gives those none.
+    the person was put in that Ministry since.
     """
     if not (unable and checked):
         for action, duid in sorted(choices - before):
             if duid in moved[action]:
                 yield NOTE_SET[action].format(ministry=names[duid], person=person)
-    if not unable:
-        for action, duid in sorted(before - choices):
-            if duid in moved[action]:
-                yield NOTE_SET_BACK[action].format(ministry=names[duid], person=person)
+    for action, duid in _taken_back(choices, before, unable=unable, checked=checked):
+        if duid in moved[action]:
+            yield NOTE_SET_BACK[action].format(ministry=names[duid], person=person)
 
 
 def _financial(result, payload, shown, current, notes):

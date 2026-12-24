@@ -658,6 +658,38 @@ def test_a_ministry_withdrawn_while_open(response_service):
     ]
 
 
+def test_cannot_participate_unchecked_after_a_ministry_is_removed(response_service):
+    """The stop asked for before stays with Staff as it is, so the Family is told
+    (#3777); one of a Ministry still on the form is taken back, without a line."""
+    home = Home(response_service)
+    home.refresh({MEMBER: [PANTRY]})
+    first = Device.open(home.harness)
+    current = first.form["ministries"]["members"][MEMBER]["current"]
+    assert current == [CHOIR, PANTRY]
+    first.answers["ministries"]["members"][MEMBER] = {"join": [], "leave": current}
+    first.answers["service"] = {
+        "members": {MEMBER: {"cannot_serve": True}},
+        "proposed_members": {},
+    }
+    first.submit()
+    device = Device.open(home.harness)
+    assert device.form["ministries"]["members"][MEMBER]["leave"] == current
+    configure(home.harness, selected=(PANTRY, USHERS, 12))
+    device.answers["ministries"]["members"][MEMBER] = {"join": [], "leave": []}
+    device.answers["service"] = {
+        "members": {MEMBER: {"cannot_serve": False}},
+        "proposed_members": {},
+    }
+    row, _ = device.submit()
+    assert row.answers["ministries"]["members"][MEMBER] == {"join": [], "leave": []}
+    assert row.answers["service"]["members"][MEMBER]["cannot_serve"] is False
+    assert lines(device) == [
+        "Choir is no longer on this form, so taking back your request about it isn't "
+        "in your response. Please call the parish office."
+    ]
+    assert home.states(MEMBER) == [(CHOIR, "new"), (PANTRY, "cancelled")]
+
+
 def test_pledges_turned_off_while_open(response_service):
     """Testing only: a live campaign's questions are locked."""
     options = list(map(asdict, OPTIONS))

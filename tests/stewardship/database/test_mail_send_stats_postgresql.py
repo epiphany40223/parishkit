@@ -208,6 +208,38 @@ def test_an_older_validator_gets_no_statistics_and_still_settles(
     assert family_mail_results.stats_admitted() is True
 
 
+def test_an_older_validator_leaves_a_refusals_code_in_the_log(
+    dispatch_worker,  # noqa: F811
+    monkeypatch,
+    caplog,
+):
+    """The database takes no statistics, so the refusal can't be counted: it is
+    stored as any other, and the log keeps its code (#3791)."""
+    current = installed_validator()
+    start = current.index("    -- Optional send statistics (#284)")
+    end = current.index("    IF jsonb_typeof(result)<>'object' OR NOT result ?&")
+    harness, path = dispatch_worker
+    refusal = FamilyDeliveryResult(Status.PERMANENT, 1, refused="550 5.7.1")
+    owner = per_message_owner(harness, path, monkeypatch, [])
+    monkeypatch.setattr(tasks, "submit_family", lambda *args, **kwargs: refusal)
+    replace_validator(current[:start] + current[end:])
+    try:
+        with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+            message = prepare(harness)
+            deliver(harness, path, message, owner)
+        (event,) = outcomes(message)
+        assert event.reason == "smtp_permanent"
+        assert "refused_reply" not in event.evidence_note
+        coded = [
+            record.extra["mail_refusal_code"]
+            for record in caplog.records
+            if "could not be counted" in record.getMessage()
+        ]
+        assert coded == ["550 5.7.1"]
+    finally:
+        replace_validator(current)
+
+
 def test_a_validator_lacking_a_new_word_still_settles_without_stats(
     batch,  # noqa: F811
     monkeypatch,
@@ -235,7 +267,7 @@ def test_a_validator_lacking_a_new_word_still_settles_without_stats(
         assert event.state == "delivered" and '"stats"' not in event.evidence_note
         assert batch.gmail.data(message) == 1
         assert validator(event) is not None
-        refusals = [r for r in caplog.records if "refused" in r.getMessage()]
+        refusals = [r for r in caplog.records if "database refused" in r.getMessage()]
         assert len(refusals) == 1
     finally:
         replace_validator(current)
@@ -268,7 +300,7 @@ def test_the_validator_refuses_statistics_that_could_hold_personal_data(
     (event,) = outcomes(message)
     assert event.state == "delivered" and '"stats"' not in event.evidence_note
     assert "@" not in event.evidence_note
-    assert any("refused" in r.getMessage() for r in caplog.records)
+    assert any("database refused" in r.getMessage() for r in caplog.records)
 
 
 def validate_stats(event, stats):

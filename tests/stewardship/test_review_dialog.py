@@ -11,10 +11,13 @@ test_schedule_entry_postgresql.py).
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.integration_views import _unchecked
 from parishkit.stewardship.accounts.user_changes import plan_changes
 from parishkit.stewardship.accounts.user_views import review_lines
 
@@ -860,6 +863,109 @@ def _key_confirmation(target, **values):
             {"kind": "key", "target": target, "label": target, "changes": []} | values,
         )
     )
+
+
+MAILBOX = ("google_workspace", {"delegated_email": "old@example.org"})
+ADDRESSES = (
+    "email",
+    {
+        "sender": "old@example.org",
+        "sender_name": "Example",
+        "reply_to": "office@example.org",
+    },
+)
+PAUSED_END = " If sending has also halted, choose Clear the halt on System health too."
+RESUME = " Then resume delivery on that page; email stays held until you do."
+RESOLVE = " Then use Resolve held messages on that page; email stays held until you do."
+
+
+def _address_review(page, mode="production", state="active", paused=False, **after):
+    """The review of ``page``'s addresses changed to ``after``, as its markup
+    and its words, for a campaign in ``state`` (None: no campaign)."""
+    target, before = page
+    campaign = SimpleNamespace(state=state, delivery_paused=paused)
+    unchecked = _unchecked(
+        SimpleNamespace(mode=mode, current_campaign=campaign if state else None),
+        target,
+        before,
+        before | after,
+    )
+    html = render_to_string(
+        "stewardship/integration-review.html",
+        {
+            "kind": "compact",
+            "target": target,
+            "label": target,
+            "changes": [],
+            "preview": "signed",
+            "unchecked": unchecked,
+        },
+    )
+    return html, " ".join(re.sub(r"<[^>]+>", "", html).split())
+
+
+@pytest.mark.parametrize(
+    "state, ending", [("scheduled", RESUME), ("active", RESUME), ("closed", RESOLVE)]
+)
+def test_a_new_address_on_a_live_campaign_says_it_is_not_checked(state, ending):
+    """A mailbox, From or Reply-to address changed without a key is applied
+    unchecked, so the review says so in the dialog's description, with the
+    steps for the site's state up to how email starts again (a closed
+    campaign has no Resume), and Apply as ever (#3773)."""
+    html, words = _address_review(MAILBOX, state=state, delegated_email="n@example.org")
+    assert (
+        "The new address isn't checked when you apply it, and the next email "
+        "sent uses it. If sending has halted, apply this change now, then "
+        "choose Clear the halt on System health. Otherwise, to try it first, "
+        "choose Cancel, pause live email delivery on Pause and resume mail, "
+        "make this change again, then send a sample test from that page." + ending
+    ) in words
+    assert "also halted" not in words and "Reply to the test" not in words
+    assert f'href="{reverse("admin:delivery_control")}"' in html
+    assert f'href="{reverse("admin:system_health")}"' in html
+    assert (
+        'data-review-describedby="integration-review-summary '
+        'integration-review-unchecked"'
+    ) in html
+    assert 'settings changed."' in html
+    assert only_apply_form(html) and "disabled" not in html
+    # Already paused: the test can be sent once the change is applied, and the
+    # status line that outlives the dialog names it.
+    html, words = _address_review(
+        MAILBOX, state=state, paused=True, delegated_email="n@example.org"
+    )
+    assert (
+        "The new address isn't checked when you apply it. Live email delivery "
+        "is paused: after you apply this change, send a sample test from Pause "
+        "and resume mail." + ending + PAUSED_END
+    ) in words
+    assert "choose Cancel" not in words
+    assert (
+        "settings changed. Next, send a sample test from Pause and resume mail."
+    ) in html
+    # An accepted test says nothing of the Reply-to address: reply to it.
+    _, words = _address_review(ADDRESSES, state=state, reply_to="n@example.org")
+    assert (
+        "from that page. Reply to the test, and check that your reply arrives." + ending
+    ) in words
+    _, words = _address_review(
+        ADDRESSES, state=state, sender="n@example.org", reply_to="r@example.org"
+    )
+    assert "The new addresses aren't checked when you apply them, and" in words
+
+
+def test_only_a_new_address_on_a_live_campaign_has_the_notice():
+    """Before Go live, which needs its own check and test, without a campaign,
+    and for a new From name, the review is as it was (#3773)."""
+    new = {"sender": "n@example.org"}
+    for html, words in (
+        _address_review(ADDRESSES, mode="testing", state="draft", **new),
+        _address_review(ADDRESSES, state=None, **new),
+        _address_review(ADDRESSES, state="archived", **new),
+        _address_review(ADDRESSES, sender_name="Another"),
+    ):
+        assert "checked when you apply" not in words
+        assert 'data-review-describedby="integration-review-summary"' in html
 
 
 def test_a_pasted_key_is_a_confirmation_without_any_field():

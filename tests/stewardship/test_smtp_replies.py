@@ -179,6 +179,9 @@ def test_a_permanent_refusal_is_read_from_its_enhanced_code(reply, speaks_of):
         ((550, b"5.1.1 No such user"), None, None),
         ((550, b"5.2.1 The user is receiving email at a rate that"), None, None),
         ((552, b"5.2.2 The recipient's inbox is out of storage"), None, None),
+        # Longer than this mailbox's own limit (RFC 3463); 5.3.4, above, is
+        # the code of an email too long for the system (#3791).
+        ((552, b"5.2.3 Message length exceeds administrative limit"), None, None),
         ((550, b"5.4.1 No answer from host"), None, None),
         ((550, b"No such user here"), None, None),
         ((550, b"5.1.1 rejected\n5.7.1 by policy"), None, None),

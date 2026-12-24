@@ -978,6 +978,31 @@ def test_consumer_readmission_carries_only_its_reviewed_reason(caplog):
             emit(event, reason=reason)
 
 
+@pytest.mark.parametrize(
+    "kind,code,kept",
+    [
+        (FailureKind.MAIL_REFUSALS_NOT_COUNTED, "550 5.7.1", True),
+        (FailureKind.MAIL_REFUSALS_NOT_COUNTED, "550 5.7.1 a@example.org", False),
+        (FailureKind.MAIL_REFUSALS_NOT_COUNTED, None, False),
+        (FailureKind.MAIL_REFUSALS_NOT_COUNTED, 550, False),
+        (FailureKind.UNEXPECTED, "550 5.7.1", False),
+    ],
+)
+def test_an_uncounted_refusal_keeps_only_its_code(kind, code, kept):
+    """#3791: the formatter drops the text and anything but a bare code, which
+    it keeps only beside the category it belongs to."""
+    record = logging.LogRecord(
+        "parishkit.stewardship.jobs", logging.WARNING, "x", 1, "a@example.org", (), None
+    )
+    record.extra = {"failure_kind": kind, "mail_refusal_code": code}
+    line = SafeJsonFormatter().format(record)
+    expected = {"failure_kind": kind.value}
+    assert json.loads(line)["extra"] == (
+        expected | {"mail_refusal_code": code} if kept else expected
+    )
+    assert "example.org" not in line
+
+
 def test_a_halt_for_refused_emails_logs_only_its_count_and_code(caplog):
     """#3744: one line of the worker's log says why Family mail halted, with
     the mail service's code and never its words."""
