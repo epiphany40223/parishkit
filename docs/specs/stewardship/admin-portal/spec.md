@@ -4604,17 +4604,27 @@ rename shows the old and the new full names and reads nothing into either
 (#971). Every entry names its Ministry and never shows its DUID
 ([table column order](../ui-conventions/spec.md#table-column-order)), except a
 Ministry with no name in any data still kept, which is "Ministry" and its DUID. The
-panel links to Ministries and, with a current campaign, to its Ministry
-selections, where an Administrator can remove a retired Ministry.
+panel links to Ministries and, while the current campaign is in draft,
+scheduled or open, to its Ministry selections, saying that an Administrator
+can remove a retired Ministry there; a closed campaign's selections never
+change, so the panel then offers neither.
 
-While the current campaign is in draft, scheduled or open, entries for
-Ministries in its selections are marked "in the current campaign", the panel
-also links to that campaign's Ministry selections, and it lists, independent of
+While the current campaign is in draft, scheduled, open or closed, entries for
+Ministries in its selections are marked "in the current campaign", and the
+panel lists, independent of
 the seven days, the campaign's selected Ministries that are missing from the
-current catalog (Families cannot see them), each by its last known name, as
+current catalog, each by its last known name, as
 [Campaign settings](#campaign-settings-page) shows it
-([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). A closed or archived campaign shows Families nothing, so none of this
-applies to it. The whole panel costs the home page one query, and one more, for
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). The notice
+says that Families cannot see them and that
+their leaders no longer see their requests, since the
+[leaders definition](../data/spec.md#ministry-leaders) leaves out a Ministry
+that is not in the catalog
+([#3801](https://github.com/epiphany40223/parishkit/issues/3801)). A closed
+campaign is included because the requests Families already sent are still
+being decided after the close; since nobody can clear its notice, that one
+is a warning, not an error. An archived campaign is not included.
+The whole panel costs the home page one query, and one more, for
 all of them, while a missing Ministry's removal is older than the changes above.
 
 No System logs entry is written: the closed operational-event list is enforced
