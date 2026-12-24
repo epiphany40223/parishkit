@@ -392,6 +392,9 @@ one role, and `before_roles` and `after_roles` list the cumulative set that
 role holds, as the security alert records it: an Administrator user shows
 `administrator`, `ministry_leader` and `staff`. Pass the same `--name` to
 both commands. A sign-in-rules configuration has no Name and refuses `--name`.
+A Staff user who has the Family pledges designation can be the target like any
+other: the designation comes off their entry, since an Administrator always
+holds it.
 
 `recover-admin` uses its separate operator profile, exact deployment/target
 confirmation, operator attribution and the existing versioned additive-only

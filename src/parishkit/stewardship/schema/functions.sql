@@ -4815,13 +4815,16 @@ CREATE FUNCTION public.stewardship_recovery_request_v1() RETURNS trigger
 DECLARE
     operation jsonb;
     target text;
+    designated boolean;
 BEGIN
     IF NEW.authority <> 'operator_recovery' THEN RETURN NEW; END IF;
     operation := NEW.patch -> 0;
     IF operation ->> 'operation' = 'add' THEN
         target := operation -> 'values' ->> 'email';
     ELSE
-        SELECT record -> 'values' ->> 'email' INTO target
+        SELECT record -> 'values' ->> 'email',
+               record -> 'values' ->> 'pledges' = 'true'
+        INTO target, designated
         FROM public.stewardship_configuration_version version,
              jsonb_array_elements(version.canonical_document -> 'sections'
                  -> 'login_rules') record
@@ -4836,14 +4839,19 @@ BEGIN
        OR operation ->> 'operation' NOT IN ('add', 'update')
        OR target IS DISTINCT FROM NEW.recovery_target
        -- A users configuration (#952): add an Administrator user, or raise
-       -- one user to Administrator and change nothing else about it.
+       -- one user to Administrator and change nothing else about it. A Staff
+       -- user who has the Family pledges designation in the base may also
+       -- lose its key, which only Staff may carry (#3720).
        OR (NEW.request_schema = 'operator-recovery-users-v10'
            AND (operation -> 'values' ->> 'role' IS DISTINCT FROM 'administrator'
                 OR (operation ->> 'operation' = 'add'
                     AND operation -> 'values' ->> 'kind' IS DISTINCT FROM 'user')
                 OR (operation ->> 'operation' = 'update'
                     AND operation -> 'values'
-                        IS DISTINCT FROM '{"role": "administrator"}'::jsonb)))
+                        IS DISTINCT FROM '{"role": "administrator"}'::jsonb
+                    AND (designated IS NOT TRUE OR operation -> 'values'
+                        IS DISTINCT FROM
+                            '{"role": "administrator", "pledges": null}'::jsonb))))
        OR (NEW.request_schema <> 'operator-recovery-users-v10'
            AND ((operation ->> 'operation' = 'add' AND operation -> 'values'
                  ->> 'creation_operation' IS DISTINCT FROM NEW.request_key::text)

@@ -793,6 +793,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # guard (``CLOSURE_CREATED``), and replaces nothing.
 # 0262 (#3713) creates nothing: it replaces the census resolution guard, which
 # 0235's rerun brings back older, so it runs again whole, last of all.
+# 0263 (#3720) creates nothing: it replaces the recovery request guard, which
+# nothing here puts back older, so it need not run again.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),

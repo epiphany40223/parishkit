@@ -2043,7 +2043,12 @@ Administrator, or creates that user as an Administrator when absent (its Name
 is `--name` when given, otherwise the email's local part). An existing user
 keeps its Name, so a different `--name` is refused, by the preview as by
 recovery itself; a resumed operation previews the Name its stored request
-gives. Preserve every
+gives. Raising a Staff user who has the
+[Family pledges designation](../spec.md#family-pledges-designation) also takes
+its `pledges` key off, since only Staff may carry it and an Administrator holds
+the designation by role; the database accepts that second change only for a
+user who has the key in the request's base configuration
+([#3720](https://github.com/epiphany40223/parishkit/issues/3720)). Preserve every
 other user, all existing Administrators, and all unrelated configuration.
 Account rebinding, removal, or general configuration edits are not accepted;
 removal of an obsolete Admin is a later normal authenticated action.
@@ -4477,7 +4482,8 @@ Required suites include:
   page's answers, untouched records keeping their newer value) without storing
   drafts or exposing inaccessible data;
 - offline Admin-recovery tests for sole-account rename/deactivation, an
-  existing lower-role user as target, a new user as target, and preservation of
+  existing lower-role user as target (a Staff user with and without the Family
+  pledges designation), a new user as target, and preservation of
   other users/unrelated configuration. Verify host-profile-only invocation,
   narrow installer mounts, startup mutual exclusion, confirmation, stale
   digests, uninitialized/mismatched configuration refusal, crash/resume
