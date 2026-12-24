@@ -4571,10 +4571,10 @@ logs event for catalog changes, are ideas kept in
 
 #### Changing a live campaign's Ministries
 
-A live campaign's structural settings are locked (see
-[Campaign configuration](#campaign-configuration)), with one reviewed
-exemption: while the current campaign is scheduled or active, an
-Administrator may change its Ministry selections. The
+A live campaign's structural settings are locked, with the exceptions
+listed in [Campaign configuration](#campaign-configuration). One is its
+Ministry selections: while the current campaign is scheduled or active, an
+Administrator may change them. The
 [Campaign settings page](#campaign-settings-page) leaves a live campaign's
 Ministry list open (#1119; there is no separate Campaign Ministries page or
 address), offering only the current selections and the Ministries that may
@@ -4681,10 +4681,11 @@ the guard in the draft-creation transaction; stale or direct requests cannot
 bypass it.
 
 Every editor in this section reviews and applies through the
-[review dialog](../ui-conventions/spec.md#review-dialog); the
+[review dialog](../ui-conventions/spec.md#review-dialog), except where the
+campaign wizard saves directly ([guided steps](#create-the-campaign)); the
 [Campaign settings page](#campaign-settings-page) says how Campaign
 settings does.
-On a draft, its Review changes button, like Review changes on
+On a draft, its **Save**, like **Create the campaign and continue** on
 [Create the campaign](#create-the-campaign), stays unavailable, with the hint
 described under
 [Bootstrap and first-Admin wizard](#bootstrap-and-first-admin-wizard),
@@ -4823,8 +4824,9 @@ The campaign editor includes:
   dialog, validation and audited settings request as any other. A post
   naming any other field (a form drawn before the campaign was locked, or
   one built by hand) is refused in the dialog with "This campaign is locked,
-  so only the short labels can change." The installer's structure lock (`campaigns/admission.py`) and SQL's
-  `stewardship_campaign_pointer_v1` (frozen migration 0166) compare a
+  so only the short labels can change." The installer's structure lock
+  (`campaigns/admission.py`) and SQL's
+  `stewardship_campaign_pointer_v1` (since frozen migration 0166) compare a
   locked campaign's share options without their short labels, so nothing
   else about them can change; since the Family form and its digest leave
   the short label out, the change rewords nothing a Family sees and makes
@@ -4846,8 +4848,9 @@ The campaign editor includes:
   folded into it (see [data](../data/spec.md#content-and-email-templates)).
   Web-only page slots always store plain text generated from their HTML, and
   the editor does not offer it;
-- page/email preview using safe sample data or an explicitly selected Family;
-  and
+- page/email preview using safe sample data (on a Testing draft, a chosen
+  Family's own invitation or reminder can also be sent, to the Testing
+  recipient; see [Production transition](#production-transition)); and
 - Testing/Production controls.
 
 At least one module is required. Census-only configurations do not require
@@ -4858,12 +4861,15 @@ Family mail occurs within the open interval.
 The UI labels structural settings and their Production-readiness lock trigger.
 After a `draft` campaign moves to `scheduled` or directly to `active`, the
 server rejects structural mutations even if a stale browser exposes controls.
-They unlock only through the guarded pre-start withdrawal below; an `active`
-campaign never unlocks them. The exceptions are the Ministry selections
-(see
-[Changing a live campaign's Ministries](#changing-a-live-campaigns-ministries))
-and the Ministry roles: those that [lead](#ministry-leader-roles) and those that
-[count as active](#roles-that-count-as-active). The campaign timezone is chosen
+They unlock only through **Cancel go-live** before the campaign starts
+([Production transition](#production-transition)); an `active`
+campaign never unlocks them. The exceptions are the end date (below), the
+Ministry selections (see
+[Changing a live campaign's Ministries](#changing-a-live-campaigns-ministries)),
+the Ministry roles, those that [lead](#ministry-leader-roles) and those that
+[count as active](#roles-that-count-as-active), and the share options' short
+labels (above). The Ministry roles can still change once the campaign has
+closed. The campaign timezone is chosen
 when the campaign is created
 ([Create the campaign](#create-the-campaign)), is editable in `draft`, and is one of these structural
 settings. Scheduled, active, closed, and archived pages display it read-only.
@@ -4893,7 +4899,7 @@ A live campaign's end date
 two places, both for the current Production campaign while it is scheduled
 or open, before its closing instant and while no background work holds
 campaign changes. On the [Campaign settings page](#campaign-settings-page)
-the end date stays open, reviewed with the page's one **Review changes** in
+the end date stays open, and the page's one **Save** reviews it in
 the review dialog. While background work holds campaign changes, the field
 stays where it is, disabled, its tip saying only that the end date can
 change once that work finishes, and a review posted meanwhile is refused as
@@ -4911,25 +4917,25 @@ the combined date-change review above, on Dates and mail schedules, which
 the live check below links, with the proposed date filled in and only the
 end date open.
 
-The date is checked as it is typed, so **Review changes** is available only when there is something to review and
-it can be reviewed. While the field is empty or holds the saved date,
-Review waits, with the gate's hint after it (to choose the new end date, or
-to change a setting), and no error is shown. Any other date is posted, after a short
-pause, to a no-save live check that applies the Review's own checks,
-including stranded mail, and records nothing. Typing another date takes any
-earlier error away at once, since it was about the earlier date. While the
-check answers, Review waits; when it finds a problem, the field is marked in
-error (`aria-invalid`, described by the message) and the problem's words
-show in a line reserved under the field, so the message never moves Review,
-with the link to the combined review for stranded mail; Review waits with
+The date is checked as it is typed, so **Save** is available only when there
+is something to review and it can be reviewed. While the field is empty or
+holds the saved date, Save waits, with the gate's hint after it (to choose
+the new end date, or to change a setting), and no error is shown. Any other
+date is posted, after a short pause, to a no-save live check that applies the
+Review's own checks, including stranded mail, and records nothing. Typing
+another date takes any earlier error away at once, since it was about the
+earlier date. While the check answers, Save waits; when it finds a problem,
+the field is marked in error (`aria-invalid`, described by the message) and the problem's words
+show in a line reserved under the field, so the message never moves Save,
+with the link to the combined review for stranded mail; Save waits with
 the same words as its hint. A date the check clears takes the error away.
 The reserved line is a polite live region (`role="status"`), so a screen
 reader hears each answer. Calendar dates in these messages are the
 campaign's own and are never shifted into the browser's time zone.
 
-Review is offered only when the change is known to be possible, so a check
+Save is offered only when the change is known to be possible, so a check
 that cannot answer (the network, a page out of date, the service
-unavailable) keeps Review held: the reserved line and the hint say "Couldn't
+unavailable) keeps Save held: the reserved line and the hint say "Couldn't
 check this end date. Check your connection, then change the date or reload
 the page.", or, when the answer is that the sign-in has ended (401 or 403),
 "Your sign-in has ended. Sign in again, then reload the page." The field is
@@ -5108,8 +5114,10 @@ every campaign state. There is no second, read-only copy of the settings.
   periods and funds or the share options) is a
   [compact review](../ui-conventions/spec.md#review-dialog) instead
   (#1356), titled "Save this change?": one line per changed setting, such
-  as "Campaign name: old → new", with the change's notes (the share
-  options a removed Financial stewardship discards). Every other change,
+  as "Campaign name: old → new", with the change's notes (what a change of
+  the [roles that count](#roles-that-count-as-active) touches). Every other
+  change (such as turning off Financial stewardship, whose review notes the
+  share options it discards),
   including a live end date with its re-planned report emails and a live Ministry
   change, keeps the full review below. Inside the campaign wizard the page
   has no Save of its own: the wizard's Save and continue saves directly
@@ -6968,10 +6976,11 @@ Dates and mail schedules, Campaign images, Preview and test email (for the
 initial invitation's current revision), and Go live. Each step is
 named after the page it opens (except Load ParishSoft data, which opens
 Refresh from ParishSoft) and is that existing page, not a separate
-staging page, so every save is that page's ordinary review, confirm and
-apply. Only those pages and their sub-pages draw the stepper; Preview and test
-email draws it only for the revision its step opens. Campaign settings counts
-as completed when the campaign is created. Share options, Pages and emails,
+staging page, so every save is that page's own versioned change, recorded
+directly where this section says so and otherwise through its review. Only
+those pages and their sub-pages draw the stepper; Preview and test email
+draws it only for the revision its step opens. Campaign settings counts as
+completed when the campaign is created. Share options, Pages and emails,
 Dates and mail schedules and Campaign images count as completed once a change
 confirmed on that page has been applied since the campaign was created: a
 change of the share options alone (not the default options Campaign
@@ -7092,14 +7101,14 @@ live.
   the height of the taller of its two labels in every state, even with no
   button, and the region keeps its height (`data-keep-height`), so a change
   of state moves nothing, the action row below included
-  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The About
-  panel says what the load reads, that the page updates by itself while it
-  runs and may be left, what Try again does, and that the scheduled
-  refreshes keep the data up to date afterwards
+  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The
+  `refresh-from-parishsoft` help topic says what the load reads, that the
+  page updates by itself while it runs and may be left, what Try again does,
+  and that the scheduled refreshes keep the data up to date afterwards
   ([page help](../ui-conventions/spec.md#page-help)). The step draws no
-  load notice above the page, since the page is the load. The scheduled
-  full refresh stays the fallback. The load is started by that button,
-  never automatically at creation. Outside the stepper Refresh from
+  load notice above the page, since the page is the load. The load starts by
+  itself after creation (above); the button is for when it did not, or
+  failed. Outside the stepper Refresh from
   ParishSoft is unchanged
   ([manual ParishSoft refresh](#manual-parishsoft-refresh)).
 - **Share options.** The existing page in wizard mode.
@@ -7287,7 +7296,7 @@ Preview changes or Cancel of its own. It saves directly, as Save and
 continue does on a step (the same request key, checks, status line,
 refusals and kept values; [wizard rule 5](../ui-conventions/spec.md#wizards)),
 and once the change is applied it opens the step again, whose status line
-says what was saved and when ("Welcome page saved. Applied at 3:04 PM.",
+says what was saved and when ("Family welcome saved. Applied at 3:04 PM.",
 "Scheduled email saved."). It is unavailable until the form holds a
 change, as the page's own button was, named by the reserved hint inside the
 form ("Change the content to save it." on the editor). Where the editor
@@ -7354,8 +7363,8 @@ modes. It opens in Basic with **Active parishioners** chosen.
 - **Advanced** offers the three conditions, all of which a Family must meet:
   - **Registered to this parish**: a [binary
     choice](../ui-conventions/spec.md#binary-choices), **Required** / **Not
-    required**, with the tip "Not required also includes Families registered
-    to another parish, or to none."
+    required**, with the help line "Not required also includes Families
+    registered to another parish, or to none."
   - **In any of these Family groups**: one checkbox per Family group in the
     latest ParishSoft data's group lookup, by name, including "Inactive"
     (Administrator decision, 2026-10-24), then one **(No Family Group)**
@@ -7365,7 +7374,7 @@ modes. It opens in Basic with **Active parishioners** chosen.
     (No Family Group) appears exactly once.
   - **With at least one Member whose status is**: checkboxes **Active**,
     **ActOther** and **Unknown**, with ParishSoft's own words; at least one is
-    required. Its tip says the campaign's emails go only to a head of the
+    required. Its help line says the campaign's emails go only to a head of the
     Family with one of these statuses.
 
   Each preset maps to the Advanced configuration it equals (registered
@@ -10550,11 +10559,12 @@ and without email addresses.
 While the portal is closed, every Family page (the sign-in page, personal
 links and the form page) returns a self-contained "temporarily unavailable"
 page with HTTP 503 and `Retry-After`, showing the message; its "Try again" link
-repeats the same page for a GET, and goes to the home page otherwise. The form's
-JSON endpoints return a clean 503 that the form script shows without discarding
-the answers on the page; a refused Submit is definitely not submitted. No Family
-answer is saved. The keepalive and sign-out endpoints stay open so a Family can
-keep, or end, their own session: keepalive still refreshes the Family session
+repeats the same page for a GET, and goes to the home page otherwise. Staff's
+[Open form](../reports/spec.md#open-form) uses the same pages, so it is closed
+too. The form's JSON endpoints return a clean 503 that the form script shows
+without discarding the answers on the page; a refused Submit is definitely not
+submitted. No Family answer is saved. The keepalive and sign-out endpoints stay
+open so a Family can keep, or end, their own session: keepalive still refreshes the Family session
 row, but skips the Family's campaign activity update while the portal is
 closed, so it does not contend with an Administrator's data fix; sign-out still
 revokes the session, audits it and cancels the session's baselines. A Family
