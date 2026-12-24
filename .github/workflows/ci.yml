@@ -1421,10 +1421,10 @@ jobs:
       - name: Run one whole update with the real updater
         # The updater, its scripts and its lock holder together, as root in a
         # container of its own made from the image above (#3830). The tests
-        # take about 25 seconds and the script stops them at 110; adding a
+        # take about 45 seconds and the script stops them at 180; adding a
         # server's packages to the image, at 120. That needs the network, so
         # a fault of Debian's mirrors can fail this step.
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: tools/ci/whole-update-test.sh tests/stewardship/test_whole_update.py
 
       - name: Verify real service mount isolation

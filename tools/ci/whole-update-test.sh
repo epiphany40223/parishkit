@@ -16,10 +16,12 @@ set -euo pipefail
 
 test_file=${1:?usage: $0 TEST_FILE [BASE]}
 base=${2:-parishkit-stewardship:development-tests}
-# Seconds. A run that hangs fails by the test's own limits, with its logs. This
-# one is for what they miss: the test is interrupted, which prints where it
-# was, and killed a grace later. All of it fits in the CI step's limit.
-build_limit=120 limit=110 grace=30
+# Seconds. A run that hangs fails by the test's own limits, with its logs: about
+# 100 seconds after the start for the last hand-over, on a developer's machine,
+# so `limit` leaves a slower runner room for that. It is for what those miss:
+# the test is interrupted, which prints where it was, and killed a grace later.
+# All of it (340 with the build's own grace) fits in the CI step's limit.
+build_limit=120 limit=180 grace=30
 name=parishkit-whole-update-$(date -u +%Y%m%dT%H%M%SZ)-$$
 
 timed_out() {
