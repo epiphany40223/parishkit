@@ -17,6 +17,7 @@ directory holds design/analysis material.
 - **[guides/](guides/)** — operator and implementation guides. For a new
   Stewardship deployment, start with the
   [deployment runbook](guides/stewardship-deployment-runbook.md) and the
-  [Google setup guide](guides/stewardship-google-setup.md).
+  [Google setup guide](guides/stewardship-google-setup.md). After its
+  campaign, follow [Taking down a site](guides/stewardship-take-down.md).
 - **[reference/](reference/README.md)** — non-normative source narratives and
   development-workflow captures retained for traceability.

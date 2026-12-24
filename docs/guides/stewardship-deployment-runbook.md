@@ -492,7 +492,8 @@ the Production campaign.
 
 Provisioning needs a new, empty runtime root and never adopts existing data,
 so a reinstall builds a second deployment beside the old one rather than
-resetting it. Nothing in it deletes data:
+resetting it. Nothing in it deletes data. (To retire a site after its
+campaign, follow [Taking down a site](stewardship-take-down.md) instead.)
 
 1. Disable the old deployment's backup and off-host copy cron jobs and wait
    for any run already in progress to finish (`docker ps` shows no

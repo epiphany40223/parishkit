@@ -1135,3 +1135,4 @@ are still skipped when sent.
 | HTTPS certificate expiry monitoring and renewal failures | [Above](#certificate-expiry) |
 | Withdraw published campaign artwork | [Above](#withdrawing-published-campaign-artwork) |
 | Keep a Family from getting Reminders | [Above](#keeping-a-family-from-getting-reminders) |
+| Take the site down after its campaign | [Taking down a site](stewardship-take-down.md) |
