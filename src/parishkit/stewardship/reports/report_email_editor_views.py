@@ -340,7 +340,8 @@ def _page(request, *, state, campaign, report_id, saved, form, status=200, start
             form, campaign.pk, values, now, report_id=report_id, saved=saved
         ),
         "sent": bool(report_id) and report_sent(str(report_id)),
-        "busy": bool(report_id) and open_send(str(report_id), mode),
+        # What an open send of the report means for a change (#3734).
+        "open_send": open_send(str(report_id), mode) if report_id else None,
         "editor_mode": form["editor_mode"].value() or "basic",
         "as_of_labels": editor.AS_OF_LABELS,
         # The Introduction's visual editor starts from the sanitized HTML.
@@ -508,6 +509,7 @@ def _review(request, service, actor, report_id, entries, *, kind):
             "before": editor.describe(change.get("before"), values, now, choices),
             "after": editor.describe(change.get("after"), values, now, choices),
             "preview": reviewed["preview"],
+            "releases": reviewed["releases"],
             "after_campaign": change.get("after_campaign"),
             "end_date": values["end_date"],
         },

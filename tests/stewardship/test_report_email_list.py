@@ -8,14 +8,22 @@ Resume, Delete and Skip are built from (report-emails spec, "Report list",
 
 import re
 from datetime import UTC, datetime
+from html import unescape
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from django.template.loader import render_to_string
 
 from parishkit.stewardship.help import topics
+from parishkit.stewardship.jobs.stuck_mail import STUCK
 from parishkit.stewardship.reports import report_email_changes as changes
 from parishkit.stewardship.reports import report_email_list as rows
-from parishkit.stewardship.web.refusals import UserFacingError, UserFacingStale
+from parishkit.stewardship.web.refusals import (
+    UserFacingDenied,
+    UserFacingError,
+    UserFacingStale,
+)
 
 from .report_samples import report
 from .test_report_schedule import NEW_YORK
@@ -119,6 +127,28 @@ def test_recipients_in_short():
         ),
         ("complete", "succeeded", False, ["delivered", "cancelled"], rows.SENT),
         ("complete", "succeeded", False, ["cancelled"], rows.NOBODY),
+        # A change of the report, say, cancelled what had not gone out (#3734).
+        ("complete", "succeeded", False, [rows.WITHDRAWN], rows.CANCELLED),
+        (
+            "complete",
+            "succeeded",
+            False,
+            ["cancelled", rows.WITHDRAWN],
+            rows.CANCELLED,
+        ),
+        ("complete", "succeeded", False, ["delivered", rows.WITHDRAWN], rows.SENT),
+        (
+            "complete",
+            "succeeded",
+            False,
+            ["permanent_failure", rows.WITHDRAWN],
+            rows.FAILED,
+        ),
+        # Nothing sends a stuck email without a person (#3734), unless
+        # another email of the send is still going or uncertain.
+        ("complete", "succeeded", False, ["delivered", STUCK], rows.FAILED),
+        ("complete", "succeeded", False, [STUCK, "retry_wait"], rows.IN_PROGRESS),
+        ("complete", "succeeded", False, [STUCK, "delivery_unknown"], rows.UNCERTAIN),
     ],
 )
 def test_a_sends_result(phase, task, skipped, messages, result):
@@ -164,6 +194,120 @@ def test_status_and_the_action_matrix():
     assert stuck.pop("preview") is None and stuck.pop("test") is None
     assert set(stuck.values()) == {rows.ATTENTION_REASON}
     assert rows.actions(rows.UPCOMING, archived=True, editable=True) == {}
+
+
+def test_a_stuck_send_offers_only_the_changes_that_cancel_it():
+    """Edit and Delete cancel an email that the mail service never had; Send
+    now and Pause ask for Try again now first (#3734)."""
+    known = rows.actions(
+        rows.ATTENTION, archived=False, editable=True, stuck=rows.RELEASABLE
+    )
+    assert known["edit"] is None and known["delete"] is None
+    assert known["send_now"] == known["pause"] == rows.STUCK_REASON
+    assert "Try again now" in str(rows.STUCK_REASON)
+    # One that may have been taken once must be tried again or settled.
+    unsure = rows.actions(
+        rows.ATTENTION, archived=False, editable=True, stuck=rows.UNRELEASABLE
+    )
+    assert unsure.pop("preview") is None and unsure.pop("test") is None
+    assert set(unsure.values()) == {rows.STUCK_REASON}
+    # A send still in progress holds every change, whatever else failed.
+    going = rows.actions(
+        rows.SENDING, archived=False, editable=True, stuck=rows.RELEASABLE
+    )
+    assert going["edit"] == going["delete"] == rows.IN_PROGRESS_REASON
+
+
+@pytest.mark.parametrize("kind", [rows.RELEASABLE, rows.UNRELEASABLE])
+def test_an_older_stuck_send_needs_attention_too(kind):
+    """The server counts every send, so the page does: a later send that went
+    out, or a pause, does not hide an email that still waits for a person."""
+    values = report()
+    sent = [{"result": rows.SENT}]
+    assert rows.status(values, sent, object(), stuck=kind) == rows.ATTENTION
+    paused = report(paused_ranges=[{"start": NOW.isoformat(), "end": None}])
+    assert rows.status(paused, sent, None, stuck=kind) == rows.ATTENTION
+    # The newest send's own progress still comes first.
+    going = [{"result": rows.IN_PROGRESS}]
+    assert rows.status(values, going, object(), stuck=kind) == rows.SENDING
+
+
+def _review_words(**context):
+    """The review of a change or deletion of a report, in words, and what its
+    status line says after Apply."""
+    side = {"name": "Weekly", "recipients": [], "blocks": [], "schedule": []}
+    html = render_to_string(
+        "stewardship/report-email-review.html",
+        {"change": {"name": "Weekly"}, "before": side, "after": side} | context,
+    )
+    (done,) = re.findall(r'data-review-done="([^"]*)"', html)
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split()), unescape(done)
+
+
+def test_the_review_says_what_becomes_of_a_failed_email():
+    """Before and after an edit: the email is cancelled, and a send still in
+    the schedule is made again, so nobody chooses Send now too (#3734)."""
+    text, done = _review_words(kind="edit", releases=True)
+    for words in (unescape(text), done):
+        assert "cancelled" in words and "sent again at once" in words
+        assert "still in" in words and "don't choose Send now as well" in words
+    text, done = _review_words(kind="edit", releases=False)
+    assert "Send now" not in text and done == "Report email changed."
+    text, _done = _review_words(kind="delete", releases=True)
+    assert "is cancelled too, and never sent" in text and "again" not in text
+    text, _done = _review_words(kind="delete", releases=False)
+    assert "failed" not in text
+
+
+@pytest.mark.parametrize(
+    ("messages", "kind"),
+    [
+        ([], None),
+        ([("pending", False), ("delivered", False)], None),
+        ([(STUCK, True), ("delivered", False)], rows.RELEASABLE),
+        ([(STUCK, True), (STUCK, False)], rows.UNRELEASABLE),
+    ],
+)
+def test_a_sends_stuck_emails_are_released_only_together(messages, kind):
+    """One stuck email that may not be cancelled holds the whole send."""
+    assert rows.stuck_kind(messages) == kind
+
+
+@pytest.mark.parametrize("operation", changes.OPERATIONS)
+@pytest.mark.parametrize(
+    "found", [changes.IN_FLIGHT, rows.UNRELEASABLE, rows.RELEASABLE]
+)
+def test_an_open_send_refuses_each_change_that_would_not_settle_it(
+    monkeypatch, operation, found
+):
+    """The server refuses exactly what the page greys, with what to do; only
+    Edit and Delete go past a releasable send (#3734)."""
+    if operation == "create":
+        return
+    monkeypatch.setattr(changes, "open_send", lambda identifier, mode: found)
+    monkeypatch.setattr(changes, "report_records", lambda *args: [])
+
+    def reached():
+        """The first step after the check."""
+        raise LookupError
+
+    monkeypatch.setattr(changes, "database_now", reached)
+    configuration = SimpleNamespace(
+        mode="production", active_configuration=SimpleNamespace(digest="d")
+    )
+    passes = found == rows.RELEASABLE and operation in {"edit", "delete"}
+    with pytest.raises(LookupError if passes else UserFacingDenied) as refusal:
+        changes.build_review(
+            None,
+            None,
+            (configuration,),
+            SimpleNamespace(state="active", pk=ID),
+            [{"operation": operation, "id": ID}],
+            base_digest="d",
+        )
+    if not passes:
+        waits = "Wait for it to finish" in str(refusal.value.refusal.fix)
+        assert waits is (found == changes.IN_FLIGHT)
 
 
 @pytest.mark.parametrize(

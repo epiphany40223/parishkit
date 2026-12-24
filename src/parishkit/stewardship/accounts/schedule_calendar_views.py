@@ -125,6 +125,7 @@ REPORT_RESULTS = {
     "uncertain": "uncertain",
     "nothing": "nothing",
     "nobody": "nobody",
+    "cancelled": "cancelled",
     "sending": "sending",
 }
 

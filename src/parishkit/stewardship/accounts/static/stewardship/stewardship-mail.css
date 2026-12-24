@@ -218,7 +218,7 @@ fieldset.choice-question { margin: 0; }
    current recipients") wraps inside its badge rather than widen the table.
    Edit report email draws the same results in its past sends. */
 .mail-page [data-state-badge] { vertical-align: middle; }
-.mail-page [data-state-badge]:is([data-state-badge="nothing"], [data-state-badge="nobody"], [data-state-badge="uncertain"]) { border-radius: var(--radius-lg); white-space: normal; }
+.mail-page [data-state-badge]:is([data-state-badge="nothing"], [data-state-badge="nobody"], [data-state-badge="cancelled"], [data-state-badge="uncertain"]) { border-radius: var(--radius-lg); white-space: normal; }
 
 /* ---- New and Edit report email --------------------------------------------- */
 

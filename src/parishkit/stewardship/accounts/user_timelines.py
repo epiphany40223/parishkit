@@ -468,19 +468,27 @@ def read_emails(address, actor_id):
     """Every email meant for ``address``, through the Administrator-only read.
 
     ``actor_id`` is the reading Administrator's portal user, which the
-    definer checks; a refusal raises ``PermissionError``.
+    definer checks; a refusal raises ``PermissionError``. ``state`` is the
+    state the email reads as: Failed for one that nothing will send without
+    a person (``stuck_mail``, #3734).
     """
     from parishkit.stewardship.jobs.delivery_reads import address_deliveries
     from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+    from parishkit.stewardship.jobs.stuck_mail import shown_state
 
     ids = address_deliveries(address, actor_id)
     if not ids:
         return []
-    return list(
+    found = (
         OutboxMessage.objects.filter(pk__in=ids)
+        .annotate(shown_state=shown_state())
         .order_by("created_at", "id")
-        .values(*EMAIL_FIELDS)
+        .values(*EMAIL_FIELDS, "shown_state")
     )
+    return [
+        {name: row[name] for name in EMAIL_FIELDS} | {"state": row["shown_state"]}
+        for row in found
+    ]
 
 
 def read_ministries(accounts, address, actor_id):

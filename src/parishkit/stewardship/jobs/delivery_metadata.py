@@ -25,6 +25,7 @@ from parishkit.stewardship.web.tables import Fixed, Sorting, bounded_count, read
 
 from .outbox_models import ADMINISTRATOR_PURPOSES, PARISH_PURPOSES, OutboxMessage
 from .send_history import email_ids
+from .stuck_mail import STUCK, WAITING_STATES, shown_state, stuck
 
 FIELDS = (
     "id",
@@ -109,7 +110,8 @@ DELIVERY_SORTING = Sorting.by_column(
         "duid": ("family__family_duid", *_FAMILY_EMAILS),
         "purpose": ("purpose",),
         "mode": ("mode",),
-        "state": ("state",),
+        # As the column reads it: a stuck email sorts as Failed (#3734).
+        "state": ("shown_state",),
         "attempts": ("attempt",),
         "changed": ("updated_at",),
         "created": ("created_at",),
@@ -164,7 +166,9 @@ def with_name_keys(selected, snapshot, duid="family__family_duid"):
 # sure it arrived is not "not delivered", since such an email may have
 # arrived. Needs attention and Not sure it arrived — review needed also
 # leave out the emails of those states that nobody can act on
-# (``actionable``).
+# (``actionable``). An email nothing will send without a person
+# (``stuck_mail``, #3734) is Failed here, whatever state it waits in:
+# ``in_states`` applies that to every choice, a single state too.
 STATE_GROUPS = {
     "needs_attention": ("delivery_unknown", "permanent_failure"),
     # Not sure it arrived, but only the emails an Administrator can resolve
@@ -200,8 +204,12 @@ OUTCOMES = {
     "retry_wait": _("Still sending"),
     "submitting": _("Still sending"),
     "cancelled": _("Not sent (cancelled)"),
+    # Not a stored state: a waiting email that nothing will send without a
+    # person (stuck_mail, #3734).
+    STUCK: _("Failed"),
 }
 STATE_LABELS = OUTCOMES | {
+    STUCK: _("Failed (before it was sent)"),
     "pending": _("Still sending (queued)"),
     "retry_wait": _("Still sending (waiting to retry)"),
     "submitting": _("Still sending (handing to the mail service)"),
@@ -396,8 +404,13 @@ def listing(
         selected = with_name_keys(selected, snapshot).annotate(
             recipient_sort_key=recipient_sort_key(selected, actor)
         )
+    # Annotated after the count, so only the page's query reads it. Only a
+    # waiting email costs a look at its delivery task (stuck_mail).
+    selected = selected.annotate(shown_state=shown_state())
     window, rows, has_next = read_window(
-        window, DELIVERY_SORTING.order(selected, sort).values(*FIELDS), total
+        window,
+        DELIVERY_SORTING.order(selected, sort).values(*FIELDS, "shown_state"),
+        total,
     )
     return window, rows, has_next, total
 
@@ -482,10 +495,8 @@ def matching(*, state, send=None, purpose="all", mode=None, since=None, until=No
         selected = needs_attention(selected)
     elif state == "needs_review":
         selected = actionable(selected).filter(state="delivery_unknown")
-    elif state in STATE_GROUPS:
-        selected = selected.filter(state__in=STATE_GROUPS[state])
     elif state != "all":
-        selected = selected.filter(state=state)
+        selected = in_states(selected, STATE_GROUPS.get(state, (state,)))
     if purpose in PURPOSE_GROUPS:
         selected = selected.filter(purpose__in=PURPOSE_GROUPS[purpose])
     elif purpose != "all":
@@ -497,6 +508,22 @@ def matching(*, state, send=None, purpose="all", mode=None, since=None, until=No
     if until is not None:
         selected = selected.filter(updated_at__lt=until)
     return selected
+
+
+def in_states(selected, states):
+    """Narrow ``selected`` to the emails that read as one of ``states``.
+
+    A stuck email (``stuck_mail``, #3734) reads as Failed: it is kept with
+    ``permanent_failure`` and left out of the state it waits in. Only a
+    choice that names either looks at the delivery tasks, and only for the
+    waiting emails, which the state indexes find.
+    """
+    if "permanent_failure" in states:
+        return selected.filter(state__in=(*states, *WAITING_STATES)).filter(
+            Q(state__in=states) | stuck()
+        )
+    selected = selected.filter(state__in=states)
+    return selected.filter(~stuck()) if set(states) & set(WAITING_STATES) else selected
 
 
 def by_mode(state):
@@ -572,9 +599,11 @@ def needs_attention(selected):
     bulk "Record as not sent" on Sent mail's row selection). Either must
     be one whose page offers resolutions (``actionable``: a notice or
     Ministry leader email only while Not sure it arrived, never an archived
-    campaign's email). One
+    campaign's email). A stuck email (``stuck_mail``, #3734) is Failed too:
+    its page offers Try again now. One
     correlated lookup per candidate email, through the resolutions' history
-    index; no per-row admission read.
+    index, and one of a waiting email's newest delivery task; no per-row
+    admission read.
     """
     from .delivery_resolution_models import DeliveryResolution
 
@@ -586,10 +615,12 @@ def needs_attention(selected):
     )
     return (
         actionable(selected)
+        .filter(state__in=(*STATE_GROUPS["needs_attention"], *WAITING_STATES))
         .annotate(last_decision=Subquery(decided))
         .filter(
             Q(state="delivery_unknown")
             | (Q(state="permanent_failure") & ~Q(last_decision="confirm_unsent"))
+            | stuck()
         )
     )
 

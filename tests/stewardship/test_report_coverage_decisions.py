@@ -217,6 +217,54 @@ def test_a_decision_is_refused_when_none_is_offered(journal):
     assert journal.countable[-1]["state"] == "delivered"
 
 
+@pytest.mark.parametrize(
+    ("purpose", "action", "state", "refused"),
+    [
+        ("admin_report", "retry_unsent", "pending", True),
+        ("admin_report", "retry_unsent", "retry_wait", True),
+        ("admin_report", "retry_failed", "permanent_failure", True),
+        ("admin_report", "resend", "delivery_unknown", True),
+        # Settling from evidence sends nothing, so it is never held up.
+        ("admin_report", "accept", "delivery_unknown", False),
+        ("admin_report", "confirm_unsent", "delivery_unknown", False),
+        # A change of a report cancels only that report's emails.
+        ("receipt", "retry_unsent", "pending", False),
+    ],
+)
+@pytest.mark.parametrize("pending", [True, False])
+def test_a_report_email_is_not_tried_again_while_a_change_is_applied(
+    journal, monkeypatch, purpose, action, state, refused, pending
+):
+    """Between Apply and the change taking effect, which may cancel the email,
+    Try again now is refused with its own words and records nothing (#3734)."""
+    journal.message.purpose, journal.message.state = purpose, state
+    run = SimpleNamespace(pk=uuid4(), state="failed")
+    chain = SimpleNamespace(order_by=lambda *keys: SimpleNamespace(first=lambda: run))
+    monkeypatch.setattr(
+        delivery_resolution,
+        "TaskRun",
+        SimpleNamespace(objects=SimpleNamespace(filter=lambda **query: chain)),
+    )
+    for check in ("message_send_stopped", "message_invitation_after_reminder"):
+        monkeypatch.setattr(delivery_resolution, check, lambda pk: False)
+    monkeypatch.setattr(delivery_resolution, "_change_pending", lambda: pending)
+    monkeypatch.setattr(delivery_resolution, "_prepare", lambda message, **keys: {})
+    monkeypatch.setattr(
+        delivery_resolution,
+        "retry_failed",
+        lambda **command: SimpleNamespace(run_id=uuid4()),
+    )
+    options = dict(duplicate_acknowledged=action == "resend")
+    if refused and pending:
+        with pytest.raises(delivery_resolution.SendStopped) as error:
+            resolve(journal, action, **options)
+        assert "being applied" in str(error.value.refusal.message)
+        assert journal.resolutions.rows == {}
+    else:
+        resolve(journal, action, **options)
+        assert len(journal.resolutions.rows) == 1
+
+
 def test_sent_mail_links_each_email_a_report_send_waits_on():
     """One link per earlier email, by when it was created; none when nothing waits."""
 

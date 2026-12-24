@@ -1024,12 +1024,15 @@ includes its start and excludes its end:
   messages whose semantic key is this occurrence (pending and not paused,
   waiting to retry or being submitted) plus this occurrence's preparation
   tasks (queued, running or waiting to retry), with the same minimum of 10
-  pieces below which a send's tail no longer counts, and the same rule that
-  a retry or a sending limit's deferral counts only once it is near.
+  pieces below which a send's tail no longer counts, and the same rules that
+  a retry or a sending limit's deferral counts only once it is near and that
+  an email that only a person sends again does not count.
 - **Estimated send length:** for the campaign's most recent completed
   Production occurrence of the same kind (initial invitation or reminder),
   else of the other kind, the time from its due time until its last Family
-  message reached a final state; one hour when the campaign has none.
+  message reached a final state; one hour when the campaign has none. An
+  email that only a person sends again does not keep a send from being
+  completed, and its time is not part of the length.
 
 Windows come from the current revision of each upcoming or still-sending
 scheduled Family email of the current campaign. While Production delivery is
@@ -1362,6 +1365,16 @@ pending, but the task waits 15 minutes or more to try again. Nothing
 competes for the lock during those waits, so ten throttled Families do not
 hold daytime refreshes for the rest of the day, nor does a bulk send stopped
 at the daily cap until the cap lifts.
+A message whose delivery task failed for good before the mail service took
+it does not count either
+([#3734](https://github.com/epiphany40223/parishkit/issues/3734)): it stays
+pending or waiting to retry, but nothing sends it until an Administrator
+tries it again, and then it counts again. Ten such emails would otherwise
+hold every daytime refresh, and a requested
+[backup](../admin-portal/spec.md#take-a-backup-now), until someone settled them. A
+message whose task is queued, running, waiting to retry or was abandoned by
+a lost worker still counts, as does every preparation, so the start of a
+large send is held as before.
 While Production delivery is paused only messages count, so a paused send
 keeps its refreshes.
 The nightly full refresh, a legacy hourly or quarter-hour full refresh (see
@@ -3924,7 +3937,8 @@ send's own progress instead. "In progress" is the deployment-wide test the
 at least 10 pieces of Family send work remain across all sends, counting due
 messages pending, waiting to retry or being submitted and Family
 preparation tasks queued, running or waiting to retry, where a retry or a
-sending limit's deferral counts only once it is near. Each send whose tasks are waiting
+sending limit's deferral counts only once it is near and an email that only
+a person sends again does not count. Each send whose tasks are waiting
 is then judged on its own, and is late only when either:
 
 - **it has stalled:** nothing of the send was prepared or settled (sent,

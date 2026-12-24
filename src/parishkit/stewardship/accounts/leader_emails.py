@@ -46,6 +46,7 @@ from parishkit.stewardship.jobs.leader_email_models import (
 )
 from parishkit.stewardship.jobs.leader_email_owner import TASK_TYPE
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.stuck_mail import shown_state
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.web.tables import Sorting
 
@@ -135,11 +136,14 @@ def leader_rows(rows):
         for address in wanted.intersection(request["addresses"]):
             latest.setdefault(address, request)
     states = {
-        (row["cohort__request_id"], row["address"]): row["outbox__state"]
+        (row["cohort__request_id"], row["address"]): row["shown"]
         for row in LeaderEmailRecipient.objects.filter(
             cohort__request_id__in={request["id"] for request in latest.values()},
             address__in=list(latest),
-        ).values("cohort__request_id", "address", "outbox__state")
+        )
+        # Failed for an email nothing will send any more (#3734).
+        .annotate(shown=shown_state("outbox__"))
+        .values("cohort__request_id", "address", "shown")
     }
     shaped = []
     for row in leaders:

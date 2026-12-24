@@ -3,8 +3,8 @@ email by its type and its Family's heads ("Initial invitation to Morgan,
 Henry"), from the latest ParishSoft data as Sent mail reads it; the browser
 title names only the type, so browser history does not keep the Family's
 name (as on the Timeline). The page first answers whether anything is left
-to do: the outcome panel (Delivered, Still sending, Needs resolution or Not
-sent (cancelled)) with its resolution question. Then what the email is and
+to do: the outcome panel (Delivered, Still sending, Needs resolution, Failed
+before it was sent or Not sent (cancelled)) with its resolution question. Then what the email is and
 whom it was for, its attempt history and latest
 background task, the bounce report and the note, both closed, and the Admin
 evidence already recorded. A converted page (#2770, A5m of #2420): the
@@ -49,8 +49,11 @@ whole.{% endcomment %}
 {% else %}<p>{% translate "This email was cancelled before it was sent, so nothing is left to do." %}</p>{% endif %}
 {% elif outcome == "still_sending" %}
 <div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-info" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg>{% translate "Still sending" %}</h2></div><div class="panel-body">
-<p>{% if choices.try_again %}{% translate "The mail service did not accept it, and its background task stopped, so it is not tried again on its own." %}{% elif delivery.state == "retry_wait" %}{% translate "A temporary problem stopped the last try, so it waits to try again." %}{% if delivery.not_before %} {% translate "Next attempt:" %} <time datetime="{{ delivery.not_before|instant }}" data-local-instant>{{ delivery.not_before|instant }}</time>.{% endif %}{% elif delivery.state == "submitting" %}{% translate "It is being handed to the mail service now." %}{% else %}{% translate "It is queued, waiting its turn to be sent." %}{% endif %}</p>
+<p>{% if awaited %}{% translate "It waits because it is not certain whether another email to this Family arrived:" %} <a href="{% url 'admin:delivery' awaited.id %}">{{ awaited.purpose|delivery_label }}</a>. {% translate "Settle that email on its page, and this one is then sent by itself." %}{% elif delivery.state == "retry_wait" %}{% translate "A temporary problem stopped the last try, so it waits to try again." %}{% if delivery.not_before %} {% translate "Next attempt:" %} <time datetime="{{ delivery.not_before|instant }}" data-local-instant>{{ delivery.not_before|instant }}</time>.{% endif %}{% elif delivery.state == "submitting" %}{% translate "It is being handed to the mail service now." %}{% else %}{% translate "It is queued, waiting its turn to be sent." %}{% endif %}</p>
 {% if paused %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-pause"/></svg><p class="notice-body">{% translate "Campaign email is paused, so it waits until mail is resumed on" %} <a href="{% url 'admin:delivery_control' %}">{% translate "Pause and resume mail" %}</a>.</p></div>{% endif %}
+{% elif outcome == "stuck" %}{# It waits to be sent, but its delivery task failed for good (stuck_mail, #3734): it reads as Failed, and only Try again now sends it. A notice or Ministry leader email has no such answer. #}
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-error" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% translate "Failed" %}</h2></div><div class="panel-body">
+<p>{% translate "This email was not sent: something went wrong before the mail service accepted it, and the automatic tries have ended." %} {% if delivery.purpose == "leader_email" %}{% translate "It is not sent again from here; to send a new one, apply the Email Ministry leaders review again on the Users page." %}{% elif notice %}{% translate "A notice is never sent again." %}{% else %}{% translate "Nothing sends it unless an Administrator chooses Try again now." %}{% endif %}</p>
 {% with row=choices.try_again %}{% if row %}{% if row.unavailable %}<p class="mail-reason" id="reason-try_again">{{ row.reason }}</p>
 <p>{% button type="button" aria-disabled=True aria-describedby="reason-try_again" %}{% translate "Try again now" %}{% endbutton %}</p>
 {% else %}{% translate "Why try again now?" as prompt %}{% translate "Trying again." as message %}{% translate "Try again now" as label %}{% include "stewardship/delivery-answer.html" with panel="" prompt=prompt message=message label=label  extra="" %}{% endif %}{% endif %}{% endwith %}
@@ -123,7 +126,7 @@ whole.{% endcomment %}
 </div>
 {# The email's state, Family and recipient lines are one region (#519): an answer applied in place replaces them, so no line keeps a stale outcome ("not sure it arrived"). #}
 <div id="delivery-state" data-in-place-region>
-<p>{{ delivery.purpose|delivery_label }} · {{ delivery.mode|delivery_label }} · {{ delivery.state|delivery_label }}</p>
+<p>{{ delivery.purpose|delivery_label }} · {{ delivery.mode|delivery_label }} · {{ delivery.shown_state|delivery_label }}</p>
 {% if delivery.family__family_duid %}<p>{% translate "Family:" %} {% if delivery.family_name %}{{ delivery.family_name }}{% else %}{% source_status "missing" %}{% endif %} · {% translate "Family DUID:" %} {{ delivery.family__family_duid|duid }}</p>
 {% elif delivery.purpose == "leader_email" %}<p>{% translate "Ministry leader email" %}</p>{% else %}<p>{% translate "Administrator email" %}</p>{% endif %}
 {# Whom the email is for, from its newest rendering (#1024; every address is a To: address). In Testing mode the provider is told to send it to the Testing recipient instead, which the second line names. Both are in the page as served, so nothing appears later and moves the page. #}

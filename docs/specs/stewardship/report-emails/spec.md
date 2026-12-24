@@ -1216,6 +1216,7 @@ mail). Each status, and each send's result here and in
 | Failed | error | error |
 | Not sent: nothing to report | neutral | skip |
 | Not sent: no current recipients | neutral | stop |
+| Not sent: cancelled | neutral | minus |
 
 Row actions: **Edit**, **Preview**, **Send a test to me**, **Send
 now**, **Pause** or **Resume**, and **Delete**. Every action acts in place
@@ -1243,9 +1244,48 @@ greyed, with its reason):
 | Upcoming | yes | yes | yes | yes | Pause | yes |
 | Sending | unavailable (a send is in progress) | yes | yes | unavailable | unavailable | unavailable |
 | Paused | yes | yes | yes | yes (Send now is not a scheduled send) | Resume | yes |
-| Needs attention | unavailable until the failed or uncertain send is resolved | yes | yes | unavailable until resolved | unavailable until resolved | unavailable until resolved |
+| Needs attention | unavailable until the failed or uncertain send is resolved, except as below | yes | yes | unavailable until resolved | unavailable until resolved | unavailable until resolved, except as below |
 | Done | yes (a later time or new rule makes it Upcoming again) | yes | yes | yes | unavailable (nothing ahead to pause) | yes |
 | Any status, archived campaign | no actions; the page is read-only | | | | | |
+
+**A send whose email failed before it was sent.** An
+[email that nothing sends without a person](../admin-portal/spec.md#emails-that-failed-before-they-were-sent)
+makes its send Failed, not Sending, and its report Needs attention,
+whichever of the report's sends it is from
+([#3734](https://github.com/epiphany40223/parishkit/issues/3734)). When the
+mail service certainly never had any of the report's such emails:
+
+- **Edit** and **Delete** are offered. When the change is applied, those
+  emails are cancelled in the same transaction, under the work lock, and a
+  cancelled email is never sent, so none goes out twice or with the old
+  content. Their send then reads "Not sent: cancelled", unless
+  one of its emails was delivered.
+- After an edit, the scheduler makes the missed send again at once, with
+  the new content, for the recipients who did not get it, if the changed
+  schedule still includes that send. A Send now, a send whose day the
+  change took out of the schedule, and a deleted report's send are not made
+  again.
+- The Edit page's notice, the review and the words after Apply say that the
+  email is cancelled and when the report is sent again, so that nobody
+  chooses Send now as well. Delete says that the email is cancelled.
+- A Try again now between the review and its Apply changes the work
+  fingerprint, so Apply is refused. One between Apply and the moment the
+  change is applied is refused too (409): while any settings change is being
+  applied, a report email is not tried again. Settling an uncertain one
+  from evidence stays possible.
+- **Send now** is not offered: its database guard refuses a send while an
+  earlier one's email is unsettled.
+- **Pause** is not offered: the pause would cancel the email and make the
+  owed send again at once, although Pause says that no email is sent.
+  Skip and Send selected sends on Edit are refused for the same reason.
+
+Each unavailable one says to choose Try again now on the email's Sent mail
+page first. "Certainly never had" is read from the email's journal: every
+try that the mail service was handed ended in a definite refusal. An email
+whose result was ever uncertain, or that was tried again after its answer
+was lost, may have arrived, so Edit and Delete are then unavailable too,
+with the same reason, even after a resend. The server refuses the same
+changes (403).
 
 A report can switch between one-time and repeating only while it has made
 no scheduled send; afterwards the schedule kind is fixed, as a schedule's
@@ -1728,7 +1768,8 @@ while paused" as its next send.
 **Delete** is a row action and a section of its own at the bottom of Edit:
 the report's sends still to come stop, sends already made are not
 recalled, planned sends not started are cancelled, and sends in progress
-or uncertain block it. On the list it opens the row actions' one-step
+or uncertain block it (an email that failed before it was sent does
+[not always](#report-list)). On the list it opens the row actions' one-step
 confirmation, whose Delete removes the definition (its removal marker) at
 once, in place ("Deleted Weekly report."). Edit's opens the review dialog,
 whose Apply removes it and returns to the list. Past sends, their saved
@@ -1764,9 +1805,12 @@ only its own report's prefix.
 Each send shows when it was made (browser-local), what it was (Scheduled,
 Send now, Recovery), the as-of moment it reported, its email count, and
 its result (Sent, Not sent: nothing to report, Not sent: no current
-recipients, Failed, Uncertain: check Sent mail, or Sending, which also
-covers a send that [waits on an earlier
-message](#catch-up-recovery-and-holds)) with a link to its saved copy,
+recipients, Not sent: cancelled, Failed, Uncertain: check Sent mail, or
+Sending, which also covers a send that [waits on an earlier
+message](#catch-up-recovery-and-holds)) with a link to its saved copy
+("no current recipients" when every email it made was for a user who no
+longer receives the report; "cancelled" when none went out and one was
+cancelled for another reason, such as an edit or the campaign's close),
 and, for an Administrator, to Sent mail when it failed or is uncertain. A
 list block's count is shown under the result, naming the stages as the
 email's heading did ("To review 10 · To handle 3"), or "12 open requests"
@@ -1911,7 +1955,8 @@ removed with no redirect.
   recovery and Send now sends, and a converted report's digest sends), each
   at the time it was made with Past sends' result words ("Sent", "Failed",
   "Uncertain: check Sent mail", "Not sent: nothing to report", "Not sent:
-  no current recipients", "Sending"); they are listed muted and not linked.
+  no current recipients", "Not sent: cancelled", "Sending");
+  they are listed muted and not linked.
   The sends to come are expanded by the same evaluator, with skipped and
   paused sends marked in words. A report created after its From date makes
   no sends on the days before it was created, but the scheduler owes it

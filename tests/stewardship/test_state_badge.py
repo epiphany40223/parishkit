@@ -32,6 +32,7 @@ SEND_RESULTS = {
     "sent": ("success", "ok"),
     "nothing": ("neutral", "skip"),
     "nobody": ("neutral", "stop"),
+    "cancelled": ("neutral", "minus"),
     "failed": ("danger", "error"),
     "uncertain": ("warning", "interrupted"),
     "sending": ("info", SPINNER),

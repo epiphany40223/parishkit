@@ -8633,7 +8633,9 @@ waiting for its turn (`pending`), being handed to the mail service
 Delivered, Failed, Not sent (cancelled) and Not sure it arrived
 (`delivery_unknown`) are settled. Not sure it arrived is never retried by
 itself, so it is not queued work; the status bar, Home and the Family send
-panel keep its counts and link Sent mail. The page counts the system's
+panel keep its counts and link Sent mail. An
+[email that failed before it was sent](#emails-that-failed-before-they-were-sent)
+is Failed, so it is not queued either. The page counts the system's
 operating mode, the one Sent mail opens in: Testing until Production is
 activated, then Production.
 
@@ -8794,7 +8796,9 @@ and [Send to the rest](#send-to-the-rest) show
 its outbox message state, or, before preparation, by its occurrence:
 
 - **Sent**: delivered (the mail service accepted it).
-- **Failed**: permanent failure, or a preparation that failed. Failed
+- **Failed**: permanent failure, an
+  [email that failed before it was sent](#emails-that-failed-before-they-were-sent),
+  or a preparation that failed. Failed
   emails link to Sent mail; preparation failures, which have no email
   there, link to the failed preparation tasks in Background work. A
   preparation that failed for good leaves its occurrence pending, so the
@@ -8950,7 +8954,9 @@ button.
 
 **The button.** **Stop this send** is offered just below the panel while
 the send it shows has work left and is not stopped: while it is in
-progress, held or paused. It appears and goes with the send as the panel
+progress, held or paused, or has an
+[email that failed before it was sent](#emails-that-failed-before-they-were-sent),
+which a stop cancels. It appears and goes with the send as the panel
 updates. It is not offered for a finished send or to anyone else. The panel
 of a stopped send says **Stopped**, with the time and the Administrator who
 stopped it, and shows its Stopped count. While go-live's
@@ -9523,6 +9529,9 @@ a phone, without sideways scrolling) holds:
     ([#2295](https://github.com/epiphany40223/parishkit/issues/2295),
     [#2300](https://github.com/epiphany40223/parishkit/issues/2300)): its
     page never sends it again, so a Failed one leaves nothing to act on.
+    An
+    [email that failed before it was sent](#emails-that-failed-before-they-were-sent)
+    counts as Failed here and in every choice below.
     One set-based condition: the campaign join and one correlated lookup of
     the latest resolution per candidate, through its history index.
   - **Not sure it arrived — review needed**: the Not sure it arrived part
@@ -9658,6 +9667,54 @@ repeat them ([navigation rule 11](../ui-conventions/spec.md#navigation-rules),
 unresolved)" while any refusal is unresolved, and "Review refused
 addresses" otherwise; it is drawn once per page load, outside the in-place
 regions.
+
+#### Emails that failed before they were sent
+
+An email's delivery task prepares it and hands it to the mail service, and
+tries again by itself a few times. When its last try fails before the mail
+service took the email, the task ends as failed and the email keeps the
+state it waited in (`pending` or `retry_wait`). Nothing sends it then
+without a person
+([#3734](https://github.com/epiphany40223/parishkit/issues/3734)).
+
+**The rule.** An email in one of those two states whose newest delivery
+task run failed counts as **Failed** wherever an email is shown, listed or
+counted, with the exceptions below. `jobs/stuck_mail.py` holds the rule. An
+email that a task still tries by itself (queued, running, waiting to retry,
+or whose worker was lost) stays Still sending. The stored states, the
+retries and what is sent are not affected, and the rule raises no alert.
+
+What each place shows for such an email:
+
+- **Sent mail** says "Failed (before it was sent)" under Delivery and, for
+  an email of a campaign, "Open it to see what to do". Failed, Not
+  delivered and Needs attention list it; Still sending and its single
+  states do not. The bulk actions leave it out, since they cover other
+  answers.
+- **Its page** says Failed, that the automatic tries have ended, and what to
+  do ([outcome panel](#outcome-panel)).
+- **The Mail queue** leaves it out of the queued emails. The Family send
+  panel and Family email history count it as Failed, so it no longer keeps
+  a send in progress, but Stop this send stays offered while the send has
+  one, since a stop cancels it.
+- **A report email's send** is Failed, with the row actions that the
+  [report emails spec](../report-emails/spec.md#report-list) allows.
+- **A Family's and a user's Timeline**, and a Ministry leader's Last
+  emailed, say Failed.
+- **System health**'s Waiting to retry, and the count of emails that wait in
+  [Clear a halted mail sender](#clear-a-halted-mail-sender), leave it out.
+
+Not yet changed, and still reading the stored state, so that such an email
+counts there as waiting: Pause and resume mail, Dates and mail schedules and
+its review, and the page of a chosen-Family test.
+
+The status bar's and Home's review counts are not changed: they count only
+emails that may not have arrived. A notice or Ministry leader email is
+never sent again, so one that failed this way is listed under Failed but
+not under Needs attention, as any Failed one is.
+
+Only a waiting email costs a look at its newest run, by a unique index, so
+no list or count takes another query.
 
 #### Sending limit note
 
@@ -9971,10 +10028,17 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   handed to the mail service): the status in plain words, with the next
   attempt's time (browser-local) while it waits to retry. While campaign
   email is paused, the panel says the email waits until mail is resumed and
-  links [Pause and resume mail](#live-delivery-pause). The only action is
-  the one offered before this page changed: after its background task
-  failed, **Try again now** (`retry_unsent`), with its note, or shown
-  unavailable with its reason.
+  links [Pause and resume mail](#live-delivery-pause). An invitation,
+  reminder or confirmation is held while it is not certain whether another
+  email to the same Family arrived; the panel then says so and links that
+  email, the oldest when there are several. It offers no action.
+- **Failed** before it was sent (`stuck`, an
+  [email that failed before it was sent](#emails-that-failed-before-they-were-sent)):
+  something went wrong before the mail service accepted it, and the
+  automatic tries have ended. The only action is **Try again now**
+  (`retry_unsent`), with its note, or shown unavailable with its reason. A
+  notice or Ministry leader email has none: its panel says what a Failed
+  one's says.
 - **Needs resolution** (`needs_resolution`): Not sure it arrived
   (`delivery_unknown`), Failed (`permanent_failure`), or a delivered
   Family email with a refused address still set aside. The panel says what

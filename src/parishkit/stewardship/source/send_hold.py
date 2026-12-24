@@ -20,7 +20,10 @@ must not hold daytime refreshes all day. Likewise a pending message whose
 delivery Task a sending limit (the mailbox's or our own daily cap) put off
 for longer: the message stays pending, but its Task waits to retry, so a
 bulk send stopped at the daily cap does not hold refreshes until the cap
-lifts. A reminder prepared ahead of its
+lifts. Nor does an email whose delivery task failed for good before the mail
+service took it: it stays pending or waiting to retry, but only a person
+sends it again, so it would hold refreshes and a requested backup until
+someone did (#3734, ``self_sending``). A reminder prepared ahead of its
 due time (BG-12, #447) does not count until it is due, so it holds daytime
 refreshes while it is being prepared, not for the rest of its lead window. A
 refresh promoted during preparation marks the population dirty, and
@@ -66,8 +69,17 @@ schema) is never that evidence.
 
 from datetime import timedelta
 
-from django.db.models import DateTimeField, Exists, Func, OuterRef, Q
-from django.db.models.functions import Now
+from django.db.models import (
+    CharField,
+    DateTimeField,
+    Exists,
+    Func,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+)
+from django.db.models.functions import Coalesce, Now
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import OperationalLog
@@ -134,16 +146,41 @@ def working(rows):
     return rows.exclude(_waits_long())
 
 
+def self_sending(rows):
+    """Drop the message ``rows`` that nothing sends without a person (#3734).
+
+    Those are the messages pending or waiting to retry whose delivery Task's
+    newest run failed. A run that is queued, running or waiting to retry
+    still sends its message, and recovery retries one whose worker was lost
+    (``abandoned``), so those are kept; so is a message with no run, and one
+    an Administrator set going again, whose newest run is queued. A message
+    is made with a queued run, so none is dropped at the start of a send.
+    The newest run is one probe of the unique ``(root_id, retry_sequence)``
+    index.
+    """
+    newest = (
+        TaskRun.objects.filter(root_id=OuterRef("task_id"))
+        .order_by("-retry_sequence")
+        .values("state")[:1]
+    )
+    return rows.alias(
+        newest_run=Coalesce(Subquery(newest), Value(""), output_field=CharField())
+    ).exclude(state__in=("pending", "retry_wait"), newest_run="failed")
+
+
 def working_messages(rows):
     """Restrict active message ``rows`` to mail being sent now or soon.
 
     Drops a message waiting longer than ``RETRY_SOON`` to retry, and one
     whose delivery Task does: a sending limit (``_defer_held`` in
     jobs.family_mail_delivery_tasks, or the bulk sender's hold) puts off the
-    Task and leaves the message pending. Message metadata, including
-    ``task_id``, and the Task table are readable by every role that asks.
+    Task and leaves the message pending. Also drops one that only a person
+    sends again (``self_sending``). Message metadata, including ``task_id``,
+    and the whole Task table are readable by every role that asks: the
+    scheduler, worker and web logins by their grants, the backup login
+    through pg_read_all_data.
     """
-    return rows.exclude(_waits_long()).exclude(_waits_long("task__"))
+    return self_sending(rows.exclude(_waits_long()).exclude(_waits_long("task__")))
 
 
 def family_send_active(minimum=ACTIVE_MINIMUM):
@@ -155,7 +192,8 @@ def family_send_active(minimum=ACTIVE_MINIMUM):
     they stay queued, held, until the pause ends. Nor does a message whose
     occurrence is not yet due on the campaign clock (prepared ahead, BG-12),
     nor anything waiting longer than ``RETRY_SOON`` to retry, itself or
-    through its delivery Task (``working``, ``working_messages``).
+    through its delivery Task, nor a message that nothing sends without a
+    person (``working``, ``working_messages``).
     """
     due = ScheduleOccurrence.objects.filter(
         pk=OuterRef("semantic_key"),

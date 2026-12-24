@@ -56,6 +56,7 @@ STATUS_LABELS = {
     "uncertain": _("Uncertain: check Sent mail"),
     "nothing": _("Not sent: nothing to report"),
     "nobody": _("Not sent: no current recipients"),
+    "cancelled": _("Not sent: cancelled"),
 }
 # A schedule in one of these states has run, is running, or has work
 # prepared ahead of its time: it sent its email, failed to, or settled every
@@ -77,6 +78,7 @@ PAST = frozenset(
         "uncertain",
         "nothing",
         "nobody",
+        "cancelled",
     }
 )
 

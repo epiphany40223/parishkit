@@ -597,6 +597,68 @@ def test_a_stuck_send_keeps_its_window_open_only_to_the_cap(
     assert send_windows.window_cause(windows, due_at + timedelta(hours=2)) is None
 
 
+def test_an_email_only_a_person_sends_again_does_not_keep_a_send_open(
+    families,  # noqa: F811
+    monkeypatch,
+):
+    """All but one email failed for good before they were sent (#3734).
+
+    While that one is still to go, the send is not completed, and with none
+    sent there is no length to measure. Once it is sent the send counts for
+    the estimate, though the others stay pending.
+    """
+    from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
+    from parishkit.stewardship.jobs import family_mail_delivery_tasks
+    from parishkit.stewardship.jobs.models import TaskRun
+    from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+    from parishkit.stewardship.jobs.storage import _status
+
+    from .taskrun_builders import act
+    from .test_family_mail_prepare_ahead_postgresql import (
+        Provider,
+        activate_response_service,
+        campaign_clock,
+        complete_empty_catchup,
+        due,
+        plan,
+        prepare_all,
+        send_all,
+    )
+
+    harness, path = families
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", Provider())
+    due_at = due()
+    definition = ScheduleDefinition.objects.get(kind="initial")
+    cycle = harness.campaign.production_cycle
+
+    def length():
+        """The invitation's measured length."""
+        with transaction.atomic():
+            return send_windows._last_length(harness.campaign.pk, "initial", due_at)
+
+    with campaign_clock(due_at):
+        plan()
+        prepare_all(harness)
+        first, *rest = OutboxMessage.objects.filter(purpose="initial").order_by("id")
+        assert rest
+        for message in rest:
+            run = _status(TaskRun.objects.get(pk=message.task_id))
+            act(act(run, "claim"), "permanent_failure")
+        with transaction.atomic():
+            assert send_windows._active(definition.pk, due_at, cycle, minimum=1)
+        assert length() is None
+        send_all(harness, path)
+    first.refresh_from_db()
+    assert first.state == "delivered"
+    pending = OutboxMessage.objects.filter(purpose="initial", state="pending")
+    assert pending.count() == len(rest)
+    assert length() is not None
+    with transaction.atomic():
+        assert not send_windows._active(definition.pk, due_at, cycle, minimum=1)
+
+
 def test_a_delivery_change_between_reading_and_deciding_decides_nothing(
     tmp_path, monkeypatch
 ):

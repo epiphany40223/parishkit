@@ -52,10 +52,12 @@ Not sent), and Still sending those still on their way.
 - Not sure it arrived: the mail service didn't confirm either way. It is
   never tried again by itself: open it to decide what to do.
 - Failed: the email could not be sent. Its page says whether it can be sent
-  again.
+  again. "Before it was sent" means the mail service never took it and the
+  automatic tries have ended: open it to see what to do, usually **Try again
+  now**.
 - Still sending: on its way, so nothing is needed. The words in brackets say
   where it is: queued, waiting to retry, or being handed to the mail service.
-  If it is stuck, its page offers **Try again now**.
+  Its page says when it waits for another email to the Family to be settled.
 - Not sent (cancelled): cancelled before it was sent.
 
 A mark such as "1 address refused" means the mail service refused one of the

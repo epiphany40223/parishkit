@@ -45,10 +45,12 @@ from .send_progress import (
 # The send's emails, as the counts read them: each Family's newest
 # occurrence's email (see send_progress._LATEST).
 _EMAIL_IDS = "SELECT outbox_id FROM (" + _LATEST + ") l WHERE outbox_id IS NOT NULL"
-# How many of those emails are in each outbox state.
+# How many of those emails are in each outbox state, a stuck one among the
+# failed ones, as Sent mail's Failed filter lists it (stuck_mail, #3734).
 _EMAIL_STATES = (
-    "WITH latest AS (" + _LATEST + ") SELECT m.state, count(*) FROM latest l "
-    "JOIN LATERAL (" + _EMAIL.format("l") + ") m ON true GROUP BY m.state"
+    "WITH latest AS (" + _LATEST + ") SELECT CASE WHEN m.state='stuck' "
+    "THEN 'permanent_failure' ELSE m.state END, count(*) FROM latest l "
+    "JOIN LATERAL (" + _EMAIL.format("l") + ") m ON true GROUP BY 1"
 )
 # Every send of the campaign that planned an email: its schedule, revision,
 # mode and cycle, its scheduled time (the revision's due time), whether the

@@ -43,6 +43,7 @@ from .operational_models import OperationalIncident, OperationalLogReceipt
 from .operational_sources import configured_policy
 from .operational_storage import record_recovery
 from .ownership import database_now
+from .stuck_mail import STUCK_SQL
 
 MAX_GAP = timedelta(seconds=MAX_AGE_SECONDS)
 RECOVERY_WINDOW = timedelta(minutes=5)
@@ -74,7 +75,8 @@ CONTEXT_SETTING = "parishkit.due_work_context"
 # its first run was created, settled when its last run last changed.
 _SETTLED = "('delivered','permanent_failure','delivery_unknown')"
 _SEND_EVIDENCE = (
-    "SELECT count(*) FILTER (WHERE m.state IN ('pending','retry_wait','submitting')), "
+    "SELECT count(*) FILTER (WHERE m.state IN ('pending','retry_wait','submitting') "
+    "AND NOT " + STUCK_SQL.format(m="m") + "), "
     "count(*) FILTER (WHERE m.state IN " + _SETTLED + "), "
     "GREATEST(max(t.changed) FILTER (WHERE m.state IN " + _SETTLED + "), "
     "max(t.prepared)) "
@@ -99,7 +101,8 @@ class SendEvidence:
     """One Family send's progress, read once per sweep.
 
     ``remaining`` counts its messages still to send (pending, waiting to
-    retry or being submitted) and ``done`` those settled (sent, failed or
+    retry or being submitted), without those that only a person sends again
+    (``stuck_mail``, #3734), and ``done`` those settled (sent, failed or
     uncertain). ``last_progress_at`` is when the newest of them settled or
     was prepared, or None before any exists.
     """

@@ -195,10 +195,16 @@ def _unsettled():
 
 
 def _waiting():
-    """How many messages in Sent mail wait to be sent (pending or retry)."""
-    from .jobs.outbox_models import OutboxMessage
+    """How many messages in Sent mail wait to be sent (pending or retry).
 
-    return OutboxMessage.objects.filter(state__in=("pending", "retry_wait")).count()
+    Not the stuck ones (``stuck_mail``, #3734): clearing a halt sends none.
+    """
+    from .jobs.outbox_models import OutboxMessage
+    from .jobs.stuck_mail import WAITING_STATES, stuck
+
+    return (
+        OutboxMessage.objects.filter(state__in=WAITING_STATES).filter(~stuck()).count()
+    )
 
 
 def _paused(store):
