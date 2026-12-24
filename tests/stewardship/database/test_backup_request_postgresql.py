@@ -296,6 +296,22 @@ def test_a_failed_backup_fails_its_request(command, monkeypatch):
     assert request.failure_kind == "database_unavailable"
 
 
+def test_a_backup_whose_files_kept_changing_fails_its_request(command, monkeypatch):
+    """After the last restart the request fails as for a missing file (#3805)."""
+    request = owner_request()
+
+    def changing(configuration, *, record, migrations, recipient):
+        """Every pass met a changed credential file."""
+        raise backup.FilesChanged("credentials")
+
+    monkeypatch.setattr(backup, "run_backup", changing)
+    assert command("--request") == (2, None)
+    request.refresh_from_db()
+    assert request.state == "failed"
+    assert request.failure_kind == "filesystem_unavailable"
+    assert BackupRun.objects.count() == 0
+
+
 def test_a_scheduled_run_gives_up_on_the_lock_after_its_limit(command, monkeypatch):
     """Held past the limit: a timeout entry with the limit, and exit 2."""
     from django.db import connections

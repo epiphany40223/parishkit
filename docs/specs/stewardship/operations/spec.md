@@ -2286,6 +2286,38 @@ applied `(app, name)` migration set, read in the backup's own session under
 the shared startup lease
 ([#608](https://github.com/epiphany40223/parishkit/issues/608)).
 
+The files are archived after the dump, so the set's configuration and
+credentials could be newer than its database. A run therefore needs both
+trees unchanged from before its dump to the end of its archive. When a file
+in either disappears or changes, the run starts again
+([#3805](https://github.com/epiphany40223/parishkit/issues/3805)): at most
+twice, then it fails like any run that misses a file. It makes the dump
+again too: the archive repeated alone would hold the change that
+interrupted it beside a database that does not know it.
+
+Unchanged files are not enough for a setting: a save selects its version in
+`active.yaml` and activates it in the database about a second later, and a
+restored site refuses a selected version that is not its database's active
+one, even when that database has it prepared. Before each dump the run
+therefore compares the version ID `active.yaml` names with the database's
+active one, which the backup login may already read, and waits up to 30
+seconds (`backup.VERSIONS_WAIT_SECONDS`) for them to agree. A site where
+they still differ (initial setup, an interrupted save, damage) is backed up
+as it is. After the archive the run compares both IDs with those it started
+from, and a difference starts it again like a changed file. What stays open
+is an interrupted save that outlasts the wait and the whole pass: its set
+holds the same disagreement as the site.
+
+The archive is sealed into the set only once it is whole. Each restart is
+an INFO `task_failed` line in the process log naming the tree, never the
+file or the version: `backup_restarted_config_changed` or
+`backup_restarted_credentials_changed`. It comes 15 seconds before the next
+pass, so that one key replacement's bursts of writes do not use up both.
+The waits, and every pass but the last archive, count against the one dump
+limit, and a restart is made only when what is left would fit its waits and
+another pass as long as the last. A media file that disappears is left out,
+as online services write media at any time.
+
 No backup starts during an upgrade's offline work
 ([#3622](https://github.com/epiphany40223/parishkit/issues/3622)). The
 *upgrade lock* is a `flock` on the deployment's configuration directory,
@@ -3735,7 +3767,8 @@ the deployment's database, so their timeout line on standard error is the
 record: `pk-restore` keeps it in its run log, and the backup runbook keeps
 it as `compare-log.jsonl`.
 
-The backup stops `pg_dump` at two hours (`backup.DUMP_SECONDS`) the same
+The backup stops `pg_dump` at two hours (`backup.DUMP_SECONDS`, less the
+[waits and passes](#backup) before this dump) the same
 way: TERM, the ten-second grace, KILL and a reap of at most five seconds.
 `pg_dump`'s standard input is `/dev/null`. The stop is recorded as a
 `task_timed_out` WARNING naming `backup_dump`, the limit and the elapsed
