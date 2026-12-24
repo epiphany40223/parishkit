@@ -1500,8 +1500,10 @@ mailpit_tag_all() {
         echo "    no messages to tag"
         return 0
     fi
-    curl -fsS -X PUT --max-time 20 -H 'Content-Type: application/json' \
-        -d "{\"IDs\": $ids, \"Tags\": [\"$1\"]}" "$mailpit/api/v1/tags" >/dev/null
+    # From standard input: about a thousand IDs are too long for an argument.
+    printf '{"IDs": %s, "Tags": ["%s"]}' "$ids" "$1" |
+        curl -fsS -X PUT --max-time 20 -H 'Content-Type: application/json' \
+            --data-binary @- "$mailpit/api/v1/tags" >/dev/null
     echo "    tagged $(jq length <<<"$ids") messages $1"
 }
 
