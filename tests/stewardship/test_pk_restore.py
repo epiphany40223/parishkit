@@ -740,7 +740,7 @@ def test_a_run_restores_and_stops_for_the_review(host):
         ({"FAKE_DIGESTS": "ghcr.io/example/other@sha256:" + "b" * 64}, UUID, "carry"),
         ({"FAKE_HELP": "usage: [{health,restore-check}]"}, UUID, "no validate-"),
         ({"FAKE_VALIDATE": "2"}, UUID, "does not load"),
-        ({"FAKE_CHECK": "3"}, UUID, "use_image"),
+        ({"FAKE_CHECK": "3"}, UUID, "does not match its own image"),
         ({"FAKE_CHECK": "4"}, UUID, "users swap"),
         ({"FAKE_CHECK": "2"}, UUID, "refused"),
         ({"FAKE_FREE": "1000"}, UUID, "KiB free"),
@@ -758,6 +758,35 @@ def test_every_guard_refuses_before_anything_stops(host, fake, typed, message):
     assert "nothing changed" in output(result)
     assert not stopped(calls)
     assert not list(host["root"].glob("*.pre-restore-*"))
+
+
+@pytest.mark.parametrize("status", ["3", "4"])
+def test_a_set_checked_with_another_image_names_its_own(host, status):
+    """Exit 3 or 4 from an --image that did not take the set names the one
+    that did: an older image answers 4 for any earlier set too (#3728)."""
+    other = "ghcr.io/example/stewardship@sha256:" + "c" * 64
+    result, calls = restore(host, "--image", other, FAKE_CHECK=status)
+    assert result.returncode == 1, output(result)
+    assert f"taken under {IMAGE}: run again without --image" in output(result)
+    assert "users swap" not in output(result)
+    assert not stopped(calls)
+
+
+def test_a_mismatched_set_that_names_no_image_points_to_the_notes(host):
+    """A set from before the manifest recorded its image cannot name it."""
+    manifest = json.loads(host["manifest"].read_text())
+    del manifest["image"]
+    host["manifest"].write_text(json.dumps(manifest))
+    result, calls = restore(
+        host,
+        "--image",
+        IMAGE,
+        FAKE_CHECK="3",
+        FAKE_RECORDED=sha256(host["manifest"]),
+    )
+    assert result.returncode == 1, output(result)
+    assert "the image the operators' notes name" in output(result)
+    assert not stopped(calls)
 
 
 def test_an_unreadable_yaml_is_named_not_called_an_unknown_field(host):
@@ -1962,7 +1991,7 @@ def test_an_unrecorded_digest_goes_ahead_and_says_so(new_host):
         (None, {}, (), "00000000-0000-4000-8000-000000000001", "typed UUID"),
         (None, {"FAKE_CRONTAB": "0 2 * * * rclone copy a b"}, (), UUID, "cron"),
         (None, {"FAKE_HELP": HELP}, (), UUID, "no database-roles"),
-        (None, {"FAKE_CHECK": "3"}, (), UUID, "use_image"),
+        (None, {"FAKE_CHECK": "3"}, (), UUID, "does not match its own image"),
         (None, {"FAKE_FREE": "1000"}, (), UUID, "KiB free"),
         (None, {}, ("--compose", "/elsewhere/compose.json"), UUID, "not inside"),
     ],
