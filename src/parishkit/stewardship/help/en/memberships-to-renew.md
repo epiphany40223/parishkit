@@ -21,7 +21,9 @@ memberships have no end date, nearly every row says **No end date**.
 ## Which memberships are listed {#which}
 
 - Only the Ministries on the form. A membership in a Ministry the campaign
-  does not ask about is not listed, though it may lapse too.
+  does not ask about is not listed, though it may lapse too. Nor is one in a
+  Ministry that was removed from the campaign when the Family last submitted,
+  even if it was added back.
 - Only the roles that count as active in
   [Campaign settings](help:campaign-settings#active-roles). A membership the
   form did not show, because its role doesn't count, is not listed.

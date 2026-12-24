@@ -51,6 +51,23 @@ A pause after a mail outage is a Warning. A halted or stopped mail sender, an
 unavailable email provider, or a refused address that could not be set aside
 is an Error.
 
+When a mail sender is halted, first look at what the tile says. If the mail
+service [refuses the emails themselves](help:system-health#emails-refused),
+follow the steps there. Otherwise the cause is usually in Google Workspace: the
+sending mailbox, its key, or the SMTP relay rule.
+
+1. Choose **Clear the halt** to see whether the mailbox still signs in. Nothing
+   starts until you confirm. If the button stays greyed, ask the server
+   operator.
+2. Fix the cause. If you can't find it, ask the server operator.
+3. Then confirm. If the cause is still there, sending stops again.
+
+When the email provider is unavailable, waiting emails are tried again by
+themselves, unless a sender is halted, none is running, or mail is
+[paused](page:delivery_control). If they still wait after an hour, ask the
+server operator. The error ends by itself after emails go through again, so it
+can stay a while when none is due.
+
 The server sends at most 9,750 emails in any 24 hours, under the 10,000 that
 Google's relay allows, and keeps 200 for receipts, reports and alerts. So
 Family invitations and reminders stop at 9,550 and continue by themselves as
@@ -103,6 +120,10 @@ ParishSoft. The summary says how current the data is (“Data as of” is when
 the newest data was read) and whether ParishSoft answers, or why refreshes are
 waiting. Daytime full refreshes wait while Family emails are being sent, and
 run when the send ends.
+
+If the tile says ParishSoft refuses the API key, waiting won't help. Get a
+working key from ParishSoft, [replace the key](help:connect-parishsoft#key),
+then [refresh](page:source_refresh).
 
 A refresh that would remove too many Families, Members or email addresses at
 once is refused, and the data is kept. Every later refresh is refused too,

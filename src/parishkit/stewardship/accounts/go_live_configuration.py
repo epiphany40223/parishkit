@@ -70,6 +70,10 @@ def configuration_readiness(document, campaign_id, *, ministries, funds):
         if row["kind"] != "report"
     ):
         problems.append("mail_template_unavailable")
+    # Campaign settings refuses this (#3787), but Create the campaign may leave
+    # it for later, and a draft may have been saved so before.
+    if "ministry" in campaign["modules"] and not campaign["ministry_duids"]:
+        problems.append("ministry_selection_required")
     if set(campaign["ministry_duids"]) - ministries:
         problems.append("ministry_mapping_unavailable")
     financial = campaign["financial"]

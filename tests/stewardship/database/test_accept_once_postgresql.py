@@ -34,6 +34,7 @@ from parishkit.stewardship.audit.models import (
 from parishkit.stewardship.audit.schemas import ContextKind, Outcome
 from parishkit.stewardship.audit.services import operational
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.operational_models import OperationalIncident
 from parishkit.stewardship.observability import Event
 from parishkit.stewardship.source.drop_models import (
     SourceDropAcceptance,
@@ -57,6 +58,12 @@ from .test_security_events_postgresql import home
 from .test_source_families_postgresql import (
     publish,
     source_singletons,  # noqa: F401
+)
+from .test_system_health_postgresql import (
+    STATUS,
+    home_count,
+    listed,
+    running_services,
 )
 
 pytestmark = [
@@ -563,6 +570,48 @@ def test_a_lapsed_acceptance_offers_refresh_now(parish, google):
     assert "the acceptance ended before a full refresh used it" in body
     assert "accept-change-heading" not in body
     assert post(browser, action="accept_preview").status_code == 409
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_home_counts_an_accepted_refusal_as_system_health_does(parish, google, live):
+    """#3765: a refusal whose one-time acceptance is live is listed on System
+    health, not counted, and Home does not count it either; once the
+    acceptance lapsed, both count it again."""
+    running_services()
+    attempt = refusal()
+    OperationalIncident.objects.create(
+        kind="source_destructive_change",
+        signal_level="CRITICAL",
+        suppression_seconds=900,
+        escalation_seconds=900,
+    )
+    browser, _ = signed_in()
+
+    def counts():
+        """What Home counts, and what System health lists and handled."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            status = browser.get(STATUS).content.decode()
+        assert "source_destructive_change" in listed(status)
+        shown = home_count(home(browser))
+        handled = status.count("data-problem-handled")
+        return shown[0] if shown else 0, len(listed(status)), handled
+
+    counted, problems, handled = counts()
+    assert counted == problems and handled == 0
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT statement_timestamp()")
+        (now,) = cursor.fetchone()
+    # Written as the schema owner, whose insert the guard does not check.
+    SourceDropAcceptance.objects.create(
+        actor_id=uuid4(),
+        session_id=uuid4(),
+        authenticated_at=now,
+        attempt_id=attempt.pk,
+        counts={},
+        expires_at=now + (timedelta(hours=1) if live else -timedelta(minutes=1)),
+    )
+    expected = 1 if live else 0
+    assert counts() == (problems - expected, problems, expected)
 
 
 def test_a_change_is_accepted_through_get_and_post(

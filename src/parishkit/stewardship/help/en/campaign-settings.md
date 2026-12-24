@@ -76,6 +76,13 @@ A Family whose form is open can still submit it. A new choice to join or stop a
 Ministry, or to take back such a request, is left out if this changes whether the
 Member is in it, and the Thank You page tells the Family.
 
+## Choose at least one Ministry {#ministries}
+
+With Ministry stewardship on, choose at least one Ministry under **Included
+Ministries**: **Save** waits until you do, and you can't go live without one.
+When you create the campaign, you can leave this for later. A click without Ctrl
+(Cmd on a Mac) drops every other choice, so check the count under the list.
+
 ## Once the campaign is live {#live}
 
 The settings lock when the campaign goes live or is scheduled to. Then only
@@ -85,6 +92,9 @@ visit. Once the campaign closes, only the two kinds of roles can change.
 
 A Family whose form is open when you remove a Ministry can still submit it. The
 Ministry is left out of its response, and the Thank You page tells the Family.
+A Family that submits while a Ministry is removed is left out of
+[Memberships to renew](help:memberships-to-renew) for it, even if you add it
+back, until it submits again.
 
 ## Other choices on this page {#more}
 

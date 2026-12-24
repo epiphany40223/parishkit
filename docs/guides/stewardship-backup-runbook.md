@@ -446,8 +446,9 @@ example, have cron mail the command's output to the operators, or append it
 to a file that another off-host copy picks up. Schedule it
 from the host's cron twice a day, twelve hours apart by the host's own
 clock and not between midnight and 4:00, when clocks change (for example at
-11:17 and 23:17), and once immediately before Production activation and
-before every upgrade. `CRON_TZ` has no effect in Ubuntu's default cron. The
+11:17 and 23:17). Also back up once immediately before Production activation
+and before every upgrade: an Administrator chooses **Take a backup now** on
+System health, or you run the command by hand. `CRON_TZ` has no effect in Ubuntu's default cron. The
 overdue alert below fires after 24 hours without a completed backup, so a
 single nightly run would page on any late night. Where the clock changes
 for summer time, one gap a year is 11 hours and one is 13, well within that.
@@ -1215,7 +1216,9 @@ set folder to the Drive trash by hand and remove the same set from
 The scheduler raises the `backup_rpo_breach` operational incident, through
 the configured alert routes, when no backup has completed in the last 24
 hours, once the deployment is in Production or has ever backed up, and
-resolves it when one has. When it fires: run the backup by hand. If it
+resolves it when one has. When it fires: an Administrator chooses **Take a
+backup now** on System health. If that is not picked up or does not finish,
+run the backup by hand on the server. If the backup
 refuses, the log names only categories, so check the usual causes in
 turn: the recipient key file is present and readable; the `backups`
 directory is owned by `10001:10001` with mode `0700`; the authority store

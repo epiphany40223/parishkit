@@ -7,12 +7,14 @@ import pytest
 from django.db import transaction
 from django.utils import timezone
 
+from parishkit.stewardship.audit.critical_events import WINDOW
 from parishkit.stewardship.audit.models import (
     AuditEvent,
     CriticalEventAcknowledgement,
     OperationalLog,
 )
 from parishkit.stewardship.audit.services import operational
+from parishkit.stewardship.jobs.delivery_metadata import alert_counts
 from parishkit.stewardship.observability import Event
 
 from ..log_samples import sample as log_sample
@@ -109,6 +111,29 @@ def test_banner_names_events_and_acknowledgement_clears_it_for_everyone(
         )
     page = home(other)
     assert BANNER in page and "Report figures did not verify" in page
+
+
+def test_the_banner_names_a_key_parishsoft_refused(auth_service, google):
+    """#3765: HTTP 401 or 403 is logged as a provider failure, but the key is
+    at fault, so the banner says so; a 503 is still an outage. Both are
+    acknowledged alike."""
+    browser, _ = signed_in()
+    failed = Event.SOURCE_PROVIDER_FAILED
+    for status in (401, 403, 503):
+        entry = log_sample(failed)
+        entry["context"]["status"] = status
+        with transaction.atomic():
+            operational(failed, level="CRITICAL", **entry)
+    page = home(browser)
+    assert "ParishSoft API key was refused (2×)" in page
+    assert "ParishSoft could not be reached" in page
+    assert "ParishSoft could not be reached (" not in page
+    with web():
+        counts, ids, _, _ = alert_counts(timezone.now() - WINDOW, limit=10)
+    assert counts == {"source_credential_failed": 2, "source_provider_failed": 1}
+    assert len(ids) == 3
+    assert acknowledge(browser).status_code == 302
+    assert BANNER not in home(browser)
 
 
 def test_banner_log_link_lists_the_critical_entries(auth_service, google):

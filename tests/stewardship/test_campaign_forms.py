@@ -11,6 +11,7 @@ from parishkit.stewardship.accounts.campaign_forms import (
     DATE_PAIRS,
     FINANCIAL_REQUIRED,
     LEADER_ROLES_HELP,
+    MINISTRIES_MISSING,
     CampaignForm,
     initial_fields,
 )
@@ -385,6 +386,64 @@ def test_leader_roles_need_one_role_and_only_offered_names():
     assert form.values()["ministry_leader_roles"] == ["Member"]
 
 
+def ministries_form(saved, *, whole=True, **changes):
+    """Campaign settings over a saved campaign with Ministry stewardship on
+    and the Ministries ``saved``, posted with ``changes``."""
+    from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
+
+    previous = campaign(modules=["census", "ministry"], ministry_duids=saved)["values"]
+    initial = initial_fields(previous, digest="a" * 64)
+    roles = {"ministry_leader_roles": ["Chairperson", "Staff"]}
+    return CampaignSettingsForm(
+        initial | roles | changes,
+        initial=initial | roles,
+        previous=previous,
+        ministries=[("1", "First ministry"), ("2", "Second ministry")],
+        leader_choices=ROLE_CHOICES,
+        leader_roles=("Chairperson", "Staff"),
+        whole=whole,
+    )
+
+
+@pytest.mark.parametrize("whole", [True, False], ids=["draft", "live"])
+def test_an_emptied_ministry_list_is_refused_at_the_field(whole):
+    """With Ministry stewardship on, a draft or live campaign keeps at least
+    one Ministry (#3787), in the words the page's Save waits with."""
+    form = ministries_form([1, 2], whole=whole, ministry_duids=[])
+    assert not form.is_valid()
+    assert dict(form.errors) == {"ministry_duids": [str(MINISTRIES_MISSING)]}
+    (error,) = form.errors.as_data()["ministry_duids"]
+    assert error.code == "choose_one"
+    attrs = form.fields["ministry_duids"].widget.attrs
+    assert attrs["data-missing-hint"] == MINISTRIES_MISSING
+    # A live campaign's Ministry box is locked, so its list asks by itself.
+    assert attrs.get("data-required-when") == ("ministry=on" if whole else None)
+    assert attrs.get("required", False) is not whole
+    assert ministries_form([1, 2], whole=whole, ministry_duids=["2"]).is_valid()
+
+
+def test_a_ministry_list_saved_empty_before():
+    """A draft saved without a Ministry must choose one with its next change,
+    or turn Ministry stewardship off; a live campaign's other settings are
+    never held by it (#3787)."""
+    draft = ministries_form([], name="Renamed")
+    assert not draft.is_valid() and "ministry_duids" in draft.errors
+    assert ministries_form([], ministry=False).is_valid()
+    live = ministries_form([], whole=False, ministry_leader_roles=["Staff"])
+    assert live.is_valid(), live.errors
+    attrs = live.fields["ministry_duids"].widget.attrs
+    assert not {"required", "data-required-when"} & set(attrs)
+
+
+def test_a_new_campaign_may_choose_its_ministries_later():
+    """Create the campaign, the wizard's first step, still takes an empty
+    list; Go live refuses it (#3787)."""
+    form = settings_form(posted(ministry=True, ministry_leader_roles=["Staff"]))
+    assert form.is_valid(), form.errors
+    attrs = form.fields["ministry_duids"].widget.attrs
+    assert not {"required", "data-required-when"} & set(attrs)
+
+
 def test_leader_roles_help_points_to_the_users_page():
     """Sign-in rules became users (#952); a leader signs in as a user."""
     assert "import leaders on the Users page" in str(LEADER_ROLES_HELP)
@@ -424,7 +483,11 @@ def roles_form(ticked, *, offered=OFFERED, previous=None, data=None, **options):
     """Campaign settings as the page posts it: the ticked boxes, and those drawn."""
     from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
 
-    values = posted(ministry=True, ministry_leader_roles=["Chairperson", "Staff"])
+    values = posted(
+        ministry=True,
+        ministry_duids=["1"],
+        ministry_leader_roles=["Chairperson", "Staff"],
+    )
     values["ministry_active_roles"] = ticked
     if offered is not None:
         values["ministry_roles_offered"] = json.dumps(offered)

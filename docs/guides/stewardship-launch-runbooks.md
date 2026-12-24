@@ -82,9 +82,10 @@ refreshes resumed while this waited" and offers **Refresh and check
 again**. A refresh during a go-live is harmless to the Family links: each
 refresh only adds a link for a Family that has none.
 
-1. **Operator: back up and check debug logging.** Run the backup by hand and
-   confirm its off-host copy, as the [backup runbook](stewardship-backup-runbook.md)
-   says. Then confirm that debug logging is off in every running container,
+1. **Operator: back up and check debug logging.** Have an Administrator
+   choose **Take a backup now** on System health, or run the backup by hand,
+   and confirm its off-host copy, as the
+   [backup runbook](stewardship-backup-runbook.md) says. Then confirm that debug logging is off in every running container,
    since debug logs can hold Families' personal data and the validation
    deployment tool turns it on by default
    ([deployment runbook](stewardship-deployment-runbook.md#pre-launch-fast-deploys)).
@@ -356,12 +357,12 @@ halts sending too; its
 5. After a systemic failure, once the fault is fixed (the smoke check says
    `valid`), restart campaign sending. An Administrator can clear the halt
    without the server: settle every **Not sure it arrived** message first
-   ([below](#messages-in-delivery_unknown)), then post System health's
-   `clear_preview` form with `pk-admin`, which asks the mail sender for its
-   own mailbox check, and its `clear-halt-confirm-form` once it passes (the
-   [automation guide](stewardship-admin-automation.md#clearing-a-halted-mail-sender)
-   describes both), or use System health's **Clear the halt** in the Mail
-   tile, which runs the same check and asks the same. One
+   ([below](#messages-in-delivery_unknown)), then use System health's **Clear
+   the halt** in the Mail tile, which asks the mail sender for its own
+   mailbox check, and confirm once it passes. Or do the same with `pk-admin`:
+   post the page's `clear_preview` form, then its `clear-halt-confirm-form`
+   (the [automation guide](stewardship-admin-automation.md#clearing-a-halted-mail-sender)
+   describes both). One
    probe email per consumer is then sent; if the fault is still there,
    sending halts again. If System health still shows a halted mail sender
    but the preview says nothing is halted (a halt the sender could not

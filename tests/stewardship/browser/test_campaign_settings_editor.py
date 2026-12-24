@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from parishkit.stewardship.accounts.campaign_forms import MINISTRIES_MISSING
 from parishkit.stewardship.accounts.campaign_views import (
     DATES_ALONE,
     LOCKED_CLOSED,
@@ -42,7 +43,15 @@ from .keyboard import tab_to_next
 from .review_helpers import RESTORE, answer_reviews, expect_review
 from .test_in_place import MARK, MARKED
 from .test_live_end_date import answer_checks, enabled
-from .waits import eventually, has_attribute, hidden, same_place, visible
+from .waits import (
+    eventually,
+    has_attribute,
+    has_count,
+    has_text,
+    hidden,
+    same_place,
+    visible,
+)
 
 
 def expect_save(page, **expected):
@@ -160,13 +169,14 @@ def test_a_draft_change_is_reviewed_and_applied_in_the_dialog(page, component_or
     hidden(group)
     page.get_by_label("Ministry stewardship").check()
     visible(group)
+    page.get_by_label("Included Ministries").select_option(["4"])
     expect_save(page, enabled=True)
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 
 
 def test_review_waits_for_a_change(page, component_origin):
-    """A text edit or a module tick makes Review available, undoing it makes
+    """A text edit or a tick makes Review available, undoing it makes
     it unavailable again, and a restored tick is noticed on pageshow (#921)."""
     page.goto(component_origin + DRAFT)
     expect_save(page, enabled=False)
@@ -175,12 +185,12 @@ def test_review_waits_for_a_change(page, component_origin):
     expect_save(page, enabled=True)
     name.fill("Sample campaign")
     expect_save(page, enabled=False)
-    module = page.get_by_label("Ministry stewardship")
-    module.check()
+    box = page.get_by_label("Collect additional information")
+    box.check()
     expect_save(page, enabled=True)
-    module.uncheck()
+    box.uncheck()
     expect_save(page, enabled=False)
-    module.evaluate("box => { box.checked = true; }")
+    box.evaluate("box => { box.checked = true; }")
     page.evaluate(RESTORE)
     expect_save(page, enabled=True)
 
@@ -415,6 +425,7 @@ def test_a_live_ministry_change_is_reviewed_with_its_impact(page, component_orig
     dialog = dialog_of(page)
     text = dialog.inner_text()
     assert "Ministries to remove" in text and "Food pantry" in text
+    assert "is left out of Memberships to renew for it" in text
     assert "Families with a form open now" in text
     assert len(reviews) == 1
     assert "ministry_duids=4" in reviews[0] and "ministry_duids=9" not in reviews[0]
@@ -422,6 +433,73 @@ def test_a_live_ministry_change_is_reviewed_with_its_impact(page, component_orig
     hidden(dialog)
     eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
     assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+def test_the_count_under_the_list_stays_after_apply(page, component_origin):
+    """The "N of M selected" line under Included Ministries is there again,
+    once, in the form Apply redraws in place (#3787): it counts the redrawn
+    list and then each choice, and it and what follows the form keep their
+    place. A swap told of the same list again adds no second line."""
+    answer_reviews(page, component_origin, LIVE_MINISTRIES_REVIEW, address=LIVE)
+    answer_checks(page, component_origin)
+    page.goto(component_origin + LIVE)
+    failures = watch(page)
+    ministries = page.get_by_label("Included Ministries")
+    count = ministries.locator("xpath=following-sibling::p[@aria-live]")
+    has_text(count, "2 of 2 selected")
+    ministries.select_option(["4"])
+    has_text(count, "1 of 2 selected")
+    expect_save(page, enabled=True)
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = dialog_of(page)
+    outcome = page.locator("#settings-outcome")
+    places = [count.evaluate(PLACE), outcome.evaluate(PLACE)]
+    dialog.get_by_role("button", name="Apply").click()
+    hidden(dialog)
+    eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
+    # The fixture draws the saved list again, with both Ministries chosen.
+    has_text(count, "2 of 2 selected")
+    assert same_place([count.evaluate(PLACE), outcome.evaluate(PLACE)], places)
+    ministries.select_option(["9"])
+    has_text(count, "1 of 2 selected")
+    ministries.evaluate(
+        "(list) => list.dispatchEvent("
+        "new CustomEvent('parishkit:swap', {bubbles: true}))"
+    )
+    has_count(count, 1)
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+@pytest.mark.parametrize("path", [DRAFT, LIVE])
+def test_save_waits_for_a_ministry(page, component_origin, path):
+    """With Ministry stewardship on, a draft and a live campaign need at
+    least one Ministry (#3787): Save waits with the server's words while the
+    list is empty, and comes back once one is chosen. Turning Ministry
+    stewardship off in a draft asks for none."""
+    from playwright.sync_api import expect
+
+    answer_checks(page, component_origin)
+    page.goto(component_origin + path)
+    failures = watch(page)
+    save = page.get_by_role("button", name="Save", exact=True)
+    hint = page.locator("#settings-complete-hint")
+    if path == DRAFT:
+        page.get_by_label("Ministry stewardship").check()
+    ministries = page.get_by_label("Included Ministries")
+    ministries.select_option([])
+    expect(save).to_be_disabled()
+    expect(hint).to_have_text(str(MINISTRIES_MISSING))
+    ministries.select_option(["4"])
+    expect(save).to_be_enabled()
+    hidden(hint)
+    if path == DRAFT:
+        ministries.select_option([])
+        expect(save).to_be_disabled()
+        page.get_by_label("Campaign name").fill("Renamed campaign")
+        page.get_by_label("Ministry stewardship").uncheck()
+        expect(save).to_be_enabled()
     assert not failures
 
 

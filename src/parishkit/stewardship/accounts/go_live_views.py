@@ -45,6 +45,7 @@ from .activation_progress import control as links_control
 from .admin_caller import AdminCaller
 from .admin_editing import editable_configuration, principal
 from .authentication import runtime
+from .campaign_forms import MINISTRIES_MISSING
 from .campaign_wizard import mail_test_words
 from .content_forms import EMAIL_LABELS, sample_render
 from .email_order import creation_order
@@ -68,6 +69,7 @@ PROBLEMS = {
     "mail_template_unavailable": _(
         "Select an available template for every mail schedule."
     ),
+    "ministry_selection_required": MINISTRIES_MISSING,
     "ministry_mapping_unavailable": _(
         "Review Ministries missing from the current source."
     ),
@@ -156,6 +158,7 @@ FIXES = {
     "initial_schedule_required": "schedule_settings",
     "page_reference_unavailable": "content_catalog",
     "mail_template_unavailable": "schedule_settings",
+    "ministry_selection_required": "campaign_settings",
     "ministry_mapping_unavailable": "campaign_settings",
     "financial_mapping_incomplete": "campaign_settings",
     "integration_configuration_incomplete": "integrations",

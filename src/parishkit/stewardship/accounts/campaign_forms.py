@@ -77,6 +77,9 @@ MODULES_MISSING = _(
 # The refusal of Ministry stewardship with no leader role ticked, also the
 # roles group's data-missing-hint and reserved-line size (#3066).
 ROLES_MISSING = _("Choose at least one role.")
+# The refusal of Ministry stewardship with no Ministry chosen (#3787), also
+# the list's data-missing-hint and Go live's problem.
+MINISTRIES_MISSING = _("Choose at least one Ministry.")
 # The financial fields Financial stewardship requires.
 FINANCIAL_REQUIRED = (
     "financial_start",
@@ -274,6 +277,22 @@ class CampaignForm(AdminForm):
         financial_on = f"{self.add_prefix('financial_enabled')}=on"
         for name in FINANCIAL_REQUIRED:
             self.fields[name].widget.attrs["data-required-when"] = financial_on
+        # Ministry stewardship needs a Ministry (#3787), which clean() and
+        # the page's complete gate both ask for. Create the campaign (no
+        # saved values) may leave the list for later: Go live refuses it. A
+        # live campaign already without one keeps its other settings open.
+        self.needs_ministries = bool(
+            self.previous and (whole or self.previous.get("ministry_duids"))
+        )
+        if self.needs_ministries:
+            attrs = self.fields["ministry_duids"].widget.attrs
+            attrs["data-missing-hint"] = MINISTRIES_MISSING
+            if whole:
+                attrs["data-required-when"] = f"{self.add_prefix('ministry')}=on"
+            else:
+                # Live, the locked Ministry box is disabled, which the gate's
+                # rule reads as off; the list always applies.
+                attrs["required"] = True
         # One help line under each field (#2130): longer help, such as the
         # multi-select how-to and the leader roles', opens from its "i".
         # A view's setup_help.apply may replace the help and shorten again.
@@ -386,6 +405,11 @@ class CampaignForm(AdminForm):
                     _("Enable Ministry stewardship to select Ministries."),
                     code="module_disabled",
                 ),
+            )
+        if data["ministry"] and not data["ministry_duids"] and self.needs_ministries:
+            self.add_error(
+                "ministry_duids",
+                forms.ValidationError(MINISTRIES_MISSING, code="choose_one"),
             )
         if not data["financial_enabled"]:
             if any(data[name] for name in FINANCIAL_REQUIRED):

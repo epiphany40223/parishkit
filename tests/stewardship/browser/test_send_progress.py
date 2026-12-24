@@ -192,6 +192,67 @@ COUNT_ARMED_POLLS = """() => {
 
 
 @ENGINES
+def test_a_check_that_hangs_is_ended_and_the_page_goes_on(page, component_origin):
+    """A check with no answer for a minute is ended and the page says so; the
+    next one gets two minutes and the one after that four, so slow work still
+    gets its answer. One that works brings the page up to date, and the limit
+    is a minute again (#3781). The clock is paused, so it moves only when the
+    test moves it."""
+    from playwright.sync_api import expect
+
+    from .conftest import NOW
+    from .waits import eventually, recorded
+
+    asked, ended = [], []
+
+    def respond(route):
+        """Answer the fourth check only."""
+        asked.append(route)
+        if len(asked) == 4:
+            route.fulfill(
+                content_type="text/html", body=status(NOW, sent=600, remaining=480)
+            )
+
+    def warned(message):
+        """Keep each console line that says a check was ended."""
+        if "ended a check" in message.text:
+            ended.append(message.text)
+
+    page.on("console", warned)
+    page.clock.install(time=NOW)
+    page.clock.pause_at(NOW + timedelta(seconds=1))
+    page.route("**" + STATUS, respond)
+    page.goto(component_origin + PAGE)
+    page.evaluate(COUNT_ARMED_POLLS)
+    problem = page.locator(".live-status-problem")
+    page.clock.run_for(5_000)
+    recorded(page, asked, 1)
+    for count, seconds in enumerate((60, 120, 240), start=1):
+        # Nothing else is asked while a check is open and within its limit.
+        page.clock.run_for((seconds - 1) * 1000)
+        assert page.evaluate("window.armedPolls") == count - 1
+        assert len(asked) == count
+        if count == 1:
+            expect(problem).to_be_hidden()
+        page.clock.run_for(1_000)
+        eventually(page, "window.armedPolls", count)
+        recorded(page, ended, count)
+        assert f"limit {seconds * 1000} ms" in ended[-1]
+        expect(problem).to_have_text("Couldn't check for updates — retrying.")
+        page.clock.run_for(5_000)
+        recorded(page, asked, count + 1)
+    expect(page.get_by_text("620 of 1,100 emails finished (56%)")).to_be_visible()
+    expect(problem).to_be_hidden()
+    eventually(page, "window.armedPolls", 4)
+    # The limit starts over after a check that worked.
+    page.clock.run_for(5_000)
+    recorded(page, asked, 5)
+    page.clock.run_for(60_000)
+    recorded(page, ended, 4)
+    assert "limit 60000 ms" in ended[-1]
+
+
+@ENGINES
 @pytest.mark.parametrize("jump", ["between_polls", "during_a_poll"])
 def test_watching_outlasts_the_old_hour_while_the_send_progresses(
     page, component_origin, jump
@@ -209,8 +270,10 @@ def test_watching_outlasts_the_old_hour_while_the_send_progresses(
     next poll only after the previous answer arrives, so jumping earlier
     would skip that timer (#425). The ``during_a_poll`` case deliberately
     jumps 150 minutes while the fourth poll is in flight, as a computer
-    waking from sleep would: the page must still check once more at its pace before it
-    slows, because that answer predates the jump.
+    waking from sleep would. The jump also runs out that check's own limit
+    (#3781), so it is ended and the page says it is retrying; since it was sent
+    before the jump, the page still checks once more at its pace before it
+    slows.
     """
     from playwright.sync_api import expect
 
@@ -218,14 +281,12 @@ def test_watching_outlasts_the_old_hour_while_the_send_progresses(
     from .waits import eventually, recorded
 
     polls = []
-    held = []
 
     def respond(route):
         """New counts on the first three polls, then the same ones."""
         polls.append(monotonic())
         if jump == "during_a_poll" and len(polls) == 4:
-            held.append(route)  # Answered after the clock jump below.
-            return
+            return  # Never answered: the clock jump below ends it.
         step = min(len(polls), 3)
         body = status(NOW, sent=480 + 10 * step, remaining=600 - 10 * step)
         route.fulfill(content_type="text/html", body=body)
@@ -257,11 +318,8 @@ def test_watching_outlasts_the_old_hour_while_the_send_progresses(
         page.clock.fast_forward(40 * 60 * 1000)
         recorded(page, polls, 4)
         page.clock.fast_forward(150 * 60 * 1000)
-        held[0].fulfill(
-            content_type="text/html", body=status(NOW, sent=510, remaining=570)
-        )
         eventually(page, "window.armedPolls", 4)
-        assert problem.is_hidden()
+        expect(problem).to_have_text("Couldn't check for updates — retrying.")
         page.clock.fast_forward(5000)
     recorded(page, polls, 5)
     eventually(page, "window.slowPolls", 1)

@@ -1348,6 +1348,44 @@
       announcing = null;
     }, 50);
   };
+  // The reads the page makes by itself wait for one answer before the next
+  // is sent, so a hung connection would stop them without a word (#3785).
+  // limitedReads(what) returns a function that runs ``read(signal)``, its
+  // answer's body included, and ends one that has no whole answer after
+  // ``first`` ms: it then rejects, with an ordinary Error, as a network
+  // failure does (an AbortError means the reader's own choice overtook it).
+  // Each read after an ended one gets twice as long, up to READ_MAX_MS,
+  // until one is answered, so a slow server is neither flooded nor asked
+  // for ever for an answer it cannot give in time (as live-status-v1.js's
+  // checks, #3781). A window timer, not AbortSignal.timeout, so a test's
+  // fake clock can run it out.
+  const READ_MS = 60 * 1000;
+  const READ_MAX_MS = 4 * 60 * 1000;
+  const limitedReads = (what, first = READ_MS) => {
+    let ended = 0; // since one was last answered
+    return async (read, controller = new AbortController()) => {
+      const sent = Date.now();
+      const limit = Math.min(first * 2 ** ended, READ_MAX_MS);
+      let late = false;
+      const timer = window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+        late = true;
+        ended += 1;
+        console.warn(`Stewardship: ended ${what}: no whole answer, `
+          + `limit ${limit} ms, elapsed ${Date.now() - sent} ms.`);
+        controller.abort();
+      }, limit);
+      try {
+        const answer = await read(controller.signal);
+        ended = 0;
+        return answer;
+      } catch (error) {
+        throw late ? new Error("no whole answer in time") : error;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+  };
   // One request in flight for the whole page: every response rewrites every
   // region, so a newer choice anywhere supersedes an older one, and an older
   // response can never overwrite a newer swap.
@@ -2368,6 +2406,8 @@
       if (choice.isConnected && choice.hasAttribute("data-busy-working")) announce("Working…");
     }, 400);
   };
+  // One limit for all of the page's own re-reads: they ask the same server.
+  const rereadLimit = limitedReads("a page's own re-read");
   const refreshRegions = async (region, control, url, init, fallback, options, controller, form) => {
     const owner = options.owner || null;
     // A periodic re-read (options.background, #1586) never hands the page
@@ -2394,7 +2434,7 @@
     busyRegion = region;
     markWorking(background ? null : control);
     let response, text;
-    try {
+    const read = async () => {
       response = await fetch(url, {
         ...init,
         signal: controller.signal,
@@ -2402,6 +2442,11 @@
         headers: inPlaceHeaders(init.headers),
       });
       text = await response.text();
+    };
+    try {
+      // Only the page's own re-read has a time limit; one that is ended
+      // counts as failed, below.
+      await (background ? rereadLimit(read, controller) : read());
     } catch (error) {
       // No answer at all (a network error): the ordinary navigation, or for
       // a saving POST the note that says so. Only a newer request aborts
@@ -4076,11 +4121,14 @@
   };
   // One passive read of the status address, as live-status-v1.js reads it.
   // An unanswered read is {retry}, as a server failure is.
+  const exportLimit = limitedReads("a check on an export", EXPORT_READ_MS);
   const readExport = async (url) => {
     try {
-      const response = await fetchWithin(url, {cache: "no-store",
-        headers: {Accept: "text/html"}}, EXPORT_READ_MS);
-      return parseExport(response, await response.text());
+      return await exportLimit(async (signal) => {
+        const response = await fetch(url, {credentials: "same-origin", cache: "no-store",
+          headers: {Accept: "text/html"}, signal});
+        return parseExport(response, await response.text());
+      });
     } catch {
       return {retry: true};
     }
@@ -10154,11 +10202,17 @@
 
   // Plain multi-select lists: say how many items are chosen, since a long list
   // (a parish may have hundreds of Ministries) hides most of its selection.
-  document.querySelectorAll("select[multiple]").forEach((select) => {
+  // A list an in-place answer brings in (Campaign settings' form, redrawn
+  // once a change is applied) comes without its line, so it gets one during
+  // the swap, before anything is drawn: nothing moves (UI-R-011). A swap can
+  // also be told of a list that already has its line, which gets no second.
+  const countedLists = new WeakSet();
+  const countSelections = (root) => within(root, "select[multiple]").forEach((select) => {
+    if (countedLists.has(select)) return;
+    countedLists.add(select);
     const count = document.createElement("p");
     count.className = "help";
     count.setAttribute("aria-live", "polite");
-    select.after(count);
     const show = () => {
       const chosen = select.selectedOptions.length;
       count.textContent = `${chosen.toLocaleString("en-US")} of ${
@@ -10167,7 +10221,13 @@
     // Also on any form change: turning on a module preselects its options
     // without a change event on the list itself.
     (select.form || select).addEventListener("change", show);
+    // Worded before it is added, so a redraw doesn't read every count out.
     show();
+    select.after(count);
+  });
+  countSelections(document);
+  document.addEventListener("parishkit:swap", (event) => {
+    if (event.target instanceof Element) countSelections(event.target);
   });
 
   // An Initial invitation that uses families_responded (#3261,
@@ -10578,19 +10638,23 @@
   // The indicators carry their poll URLs (data-*-url, rendered from the URL
   // names), so moving an Admin route never leaves a stale path here.
   // Timers skip hidden tabs and never overlap requests or catch up missed ticks.
+  // One with no whole answer in time counts as failed (limitedReads).
   const presenceIndicator = document.querySelector("[data-presence-indicator]");
+  const presenceLimit = limitedReads("the count of Families on the form");
   let presencePending = false;
   async function refreshPresence() {
     if (document.hidden || presencePending || !presenceIndicator) return;
     presencePending = true;
     const unavailable = document.querySelector("[data-presence-unavailable]");
     try {
-      const response = await fetch(presenceIndicator.dataset.presenceUrl, {
-        credentials: "same-origin", cache: "no-store"
+      const result = await presenceLimit(async (signal) => {
+        const response = await fetch(presenceIndicator.dataset.presenceUrl, {
+          credentials: "same-origin", cache: "no-store", signal
+        });
+        if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
+        if (!response.ok) throw new Error("Presence unavailable");
+        return response.json();
       });
-      if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
-      if (!response.ok) throw new Error("Presence unavailable");
-      const result = await response.json();
       if (!Number.isSafeInteger(result.count) || result.count < 0) throw new Error("Invalid count");
       presenceIndicator.querySelector("[data-presence-count]").textContent = result.count.toLocaleString("en-US");
       if (unavailable) unavailable.hidden = true;
@@ -10604,18 +10668,21 @@
   }
 
   const backgroundIndicator = document.querySelector("[data-background-indicator]");
+  const backgroundLimit = limitedReads("the count of background work");
   let backgroundPending = false;
   async function refreshBackground() {
     if (document.hidden || backgroundPending || !backgroundIndicator) return;
     backgroundPending = true;
     const unavailable = document.querySelector("[data-background-unavailable]");
     try {
-      const response = await fetch(backgroundIndicator.dataset.backgroundUrl, {
-        credentials: "same-origin", cache: "no-store"
+      const result = await backgroundLimit(async (signal) => {
+        const response = await fetch(backgroundIndicator.dataset.backgroundUrl, {
+          credentials: "same-origin", cache: "no-store", signal
+        });
+        if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
+        if (!response.ok) throw new Error("Background work unavailable");
+        return response.json();
       });
-      if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
-      if (!response.ok) throw new Error("Background work unavailable");
-      const result = await response.json();
       const values = ["queued", "running", "retry_wait", "abandoned", "active"].map(
         (key) => result.counts[key]);
       if (values.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error("Invalid counts");

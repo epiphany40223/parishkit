@@ -1603,12 +1603,14 @@ problem on System health and Home until it reports debug logging off
 (ADM-13 PR 6c decided this: reading every service's status record would add
 a query to every Admin page).
 
-Every Admin page also shows a critical-problems banner while CRITICAL
-operational events from the last 24 hours are unacknowledged. It names each
-kind of problem in plain language with its count (for example "ParishSoft data
+Every Admin page also shows Administrators (the System logs capability) a
+critical-problems banner while CRITICAL operational events from the last 24
+hours are unacknowledged; Staff and Ministry leaders never see it. It names
+each kind of problem in plain language with its count (for example "ParishSoft
 refresh failed (2×)"), links to the [log screen](#logs) filtered to CRITICAL
-operational entries from that window, and offers Acknowledge to Administrators
-(the System logs capability). One acknowledgement is shared: it records each
+operational entries from that window, and offers Acknowledge. It is drawn when
+a page loads, so today a new problem does not appear on a page left open
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)). One acknowledgement is shared: it records each
 CRITICAL entry the rendered banner counted and the acknowledging Administrator
 in append-only rows with one audit event, hides those entries for every Admin,
 and changes no log entry. The banner's form carries a signed list of those
@@ -1625,7 +1627,10 @@ title says when every listed problem has ended, so a past outage does not read
 as a current one: a kind of problem has ended once the operational intake has
 taken in each of its counted entries and every incident they opened has
 [resolved](../background-processing/spec.md#what-went-wrong-and-recovery)
-(#633). The banner costs the Admin page one query, shared with the delivery
+(#633). Some incidents have no recovery today, among them those of
+`task_failed`, `fact_drift` and `backup_key_unusable`, so their groups never
+read "ended" ([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
+The banner costs the Admin page one query, shared with the delivery
 warning count. It is distinct from security-event acknowledgement, which is per
 recipient. Acknowledge acts [in place](../ui-conventions/spec.md#in-place-controls): the server still
 answers with Home, and the banner is taken from that answer on the page the
@@ -2054,19 +2059,16 @@ and links, and the detail lives on the linked pages. In order, Home shows:
 1. Its heading.
 2. **Needs attention**: one compact row of short count lines, each linking
    the page that lists the items, left out when there is nothing to count.
-   "N system problems" links [System health](#system-health) (for those who
-   may open it; the danger notice when any problem is an error, else the
-   warning notice); "N background tasks failed in the past 24 hours" links
-   Background work filtered to failed tasks (Administrators); "N
-   automation notices to acknowledge" links the notices on
-   [Automation access](../admin-automation/spec.md) (each
-   Administrator's own); undecided held emails link
-   [Held emails](#restore-release); and, for viewers who cannot open System
-   health, "ParishSoft data may be out of date" while the latest full
-   refresh failed or is late (not merely held by a send). An integration
+   "N system problems" links [System health](#system-health) (the danger
+   notice when any problem is an error, else the warning notice); "N
+   background tasks failed in the past 24 hours" links Background work
+   filtered to failed tasks; "N automation notices to acknowledge" links the
+   notices on [Automation access](../admin-automation/spec.md) (each
+   Administrator's own); and undecided held emails link
+   [Held emails](#restore-release). An integration
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
-   problem (system problems, failed tasks, out-of-date data, an unfinished
+   problem (system problems, failed tasks, an unfinished
    key switch) shows its state word and icon; the notices and held-email
    lines are information notices, with no state word or icon (#2757).
    **Exception:** while the configured backup key
@@ -3219,9 +3221,9 @@ without an image shows nothing.
 Each Upload and review waits for a chosen image, with its hint after the
 button in a line kept while empty
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)); the image
-field carries the server's 5 MB bound as `data-max-bytes`, which will refuse
-a larger file at the field as it is chosen once that shared check lands
-(pending #1069); until then the server refuses it on upload. An icon whose
+field carries the server's 5 MB bound as `data-max-bytes`, which refuses
+a larger file at the field as it is chosen; the server refuses it on upload
+too. An icon whose
 Family page the campaign does not show (the Financial stewardship page icon while
 Financial stewardship is off; the Member pages icon while Census and
 Ministries are both off) has its upload controls greyed in place, with the
@@ -3484,9 +3486,11 @@ configuration changes don't hide it). The folder that was tested stays in the
 folder field and is named beside the result, so the Administrator can save it
 without pasting the link again. The Integrations list always links to this
 page: "Set up off-site backups" before it is configured, and "Change" after.
-The page and the administration home show
-the last successful off-host copy; until the integration is added, the home
-page invites the Administrator to set it up. The setup
+The page and System health's
+[backups panel](#backups-panel) show
+the last successful off-host copy; until the integration is added, System
+health invites the Administrator to set it up, in Production as the
+`offsite_missing` warning, which Home counts. The setup
 wizard's optional
 [Off-site backups step](#off-site-backups-during-setup) sets the same
 folder before setup finishes; its completion notice does not mention
@@ -4597,7 +4601,23 @@ is named, never shown by its DUID), and the number of Families with a form open 
 Those forms still list the old Ministries and can be submitted: a join or a stop
 of a removed Ministry is left out, and the Family is told on the Thank You page
 ([last Submit wins](../data/spec.md#last-submit-wins)). No mail is
-sent.
+sent. With a Ministry to remove, the review also says "A Family that submits
+while a Ministry is removed is left out of Memberships to renew for it, even if
+you add it back.": [that report](../reports/spec.md#memberships-to-renew) reads
+a Family's latest response under the configuration it was submitted with.
+
+The last Ministry can't be removed. With Ministry stewardship on, Campaign
+settings refuses an empty list at the field, on a draft and on a live campaign,
+and Save waits for it with the same words: "Choose at least one Ministry."
+([#3787](https://github.com/epiphany40223/parishkit/issues/3787)). Families
+would otherwise be asked to join a Ministry from an empty list. Two cases are
+let be:
+
+- [Create the campaign](#create-the-campaign) takes an empty list, so
+  Ministries can be chosen later. [Go live](#production-transition) then lists
+  it as a problem, as it does for a draft saved so before.
+- A live campaign whose list is already empty keeps every other setting open.
+  SQL doesn't refuse an empty list.
 
 Confirming records a `campaign_ministries_requested` audit event for the
 configuration request (the request's own status records whether it applied): the Administrator, the selections before
@@ -4653,7 +4673,10 @@ described under
 [Bootstrap and first-Admin wizard](#bootstrap-and-first-admin-wizard),
 until at least one module is ticked. While Financial stewardship is ticked
 it also waits for the commitment and comparison periods and their funds.
-The server's checks are unchanged (#563).
+The server's checks are unchanged (#563). On Campaign settings, while Ministry
+stewardship is ticked, it also waits for
+[a Ministry](#changing-a-live-campaigns-ministries), which the server asks for
+too (#3787).
 
 The campaign editor includes:
 
@@ -7381,7 +7404,9 @@ through the [generic interface](../admin-automation/spec.md#generic-interface).
 
 Going live is a dedicated workflow, not a toggle. It requires:
 
-- valid, complete campaign configuration and no overlapping active campaign;
+- valid, complete campaign configuration, with at least one Ministry while
+  Ministry stewardship is on (`ministry_selection_required`), and no
+  overlapping active campaign;
 - a commit instant before the campaign closing instant, with the preview
   explicitly identifying whether the result will be `scheduled` or `active`;
 - a successful full ParishSoft refresh with expected-tenant and scope
@@ -10756,7 +10781,7 @@ Roles granted now, Ministry assignments and Warnings columns, the
 ### New and Edit user
 
 **New user** (`/admin/users/new/`) and **Edit user**
-(`/admin/users/<user>/edit/`, opened by a row's Edit) are one page with three
+(`/admin/users/<user>/edit/`, opened by a row's Edit) are one page with four
 fields:
 
 - **Email**, required on New: one address, trimmed and lowercased, which must
@@ -13123,7 +13148,7 @@ Work package
 [ADM-13](../../../plans/stewardship/admin-portal.md#adm-13-system-health-page)
 delivers it. Status: the read-only page has landed (PR 1 and PR 2a–2c of the
 [ADM-13 checklist](../../../tasks/stewardship/admin-portal.md#adm-13-system-health-page)):
-the problems list, the six panels, the status fragment, Home's problem lines,
+the problems list, the six panels, the status fragment, Home's count of problems,
 Families the form cannot open, and the daily limit's 24-hour count and
 resume time (the `system health` command that read it is retired: `pk-admin
 get system_health`, #2780). Three of the four actions have landed: **Take a
@@ -13131,9 +13156,9 @@ backup now** (PR 3), **Accept this change once** (PR 5a to 5c, with its
 example Families) and **Turn off debug logging** (PR 6a
 and 6b, with Testing's **Allow debug logging again** in PR 6c). **Clear
 the halt** landed in two parts: PR 4a added its server side and its
-commands (`system mail-clear-preview` and `system mail-clear`), and PR 4b
-the Mail tile's control, drawn while a mail sender is halted. All four
-actions have landed.
+commands (since retired: `pk-admin post system_health`), and PR 4b the Mail
+tile's control, drawn while a mail sender is halted. All four actions have
+landed.
 
 ### System health page
 
@@ -13155,12 +13180,15 @@ actions have landed.
   plain sentence saying what is wrong and what the Administrator can do: a
   button on this page, another Admin page, or a runbook section for the
   server operator. For example: "No backup has finished since 2:00 AM
-  yesterday. Take a backup now, or ask the server operator to check the
-  backup schedule." A condition that affects several services or processes
-  at once (debug logging, a service that stopped or never reported, a halted
+  yesterday. Ask the server operator to check the backup schedule, as
+  “Checking” in the backup runbook describes." That sentence must also name
+  **Take a backup now**, in the same tile; today it does not
+  ([#3020](https://github.com/epiphany40223/parishkit/issues/3020)). A
+  condition that affects several services or processes at once (debug
+  logging, a service that stopped or never reported, a halted
   or outage-paused mail sender) is one problem whose sentence names them all
   ("Debug logging is on in Production in the web portal, background worker,
-  scheduler and both mail senders"), so Home lists it, and screen readers
+  scheduler and both mail senders"), so Home counts it, and screen readers
   hear it, once (#686); the page shows it in the tile the
   [problem registry](#health-problem-registry) names.
 - **A refused address not set aside (#1201).** When an
@@ -13174,8 +13202,8 @@ actions have landed.
   **Report bounce**, under **Did this email bounce?** on the email's
   [Mail message page](#mail-message-page), where the address is labeled
   refused permanently, sets it aside; it links the newest such email. It is
-  read with the page's other facts in the same statement, so Home's problem
-  lines carry it without another query.
+  read with the page's other facts in the same statement, so Home
+  counts it without another query.
 - **A Family's submit that failed (#3317).** While a
   [failed submit](../background-processing/spec.md#a-familys-submit-that-failed)
   is current, the Version and services tile says which Family (with several,
@@ -13261,7 +13289,7 @@ actions have landed.
   [Home page](#home-page)); since #1673 Home no longer lists each problem's
   sentence. Other viewers see no such line. The
   [debug logging banner](#navigation-and-home) and the critical-problems
-  banner link this page too. How Home's lines and the critical-problems
+  banner link this page too. How Home's count and the critical-problems
   banner stay consistent with the tiles is in
   [health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner).
 - **Live and in place.** The page needs JavaScript, as every Admin page
@@ -13345,11 +13373,12 @@ problem item, the Version and services tile's Working summaries (see the
 its problems. Slice 7 delivered Home and the banner, as
 [health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner)
 describes: Home's icons, state words and tile links, one display of a
-problem Home also reports in its own notice, the registry's banner mapping
+problem Home also reports in its own notice (Home's part was replaced by its
+count, #1673), the registry's banner mapping
 with the shared words and the banner's tile links, and Accept this change
 once acknowledging through that mapping. The rest of slice 1 delivered the
 four former page notices as shared kinds of the
-[problem registry](#health-problem-registry), so Home lists them too: an
+[problem registry](#health-problem-registry), so Home counts them too: an
 unknown No-reminders WorkGroup (an error while Reminders are scheduled), a
 newest backup sealed to another key under the one-warning-per-cause rule, a
 requested backup that ended without a backup, and, in Production, off-site
@@ -13364,7 +13393,7 @@ frame applies these defaults:
   refusal's item comes after the tile's other problems and the unknown
   No-reminders WorkGroup, whatever the registry order.
 - **The overall line on a narrow screen.** The Not current form ("Not
-  current. Not checked since 3:42 PM", then the button) cannot fit one
+  current. Not checked since 3:42 PM") cannot fit one
   320-pixel line, nor one line beside the menu on a window just wide
   enough to show it. Wherever the line itself is too narrow, it wraps
   after the state word, and the line reserves the height of that form in
@@ -13372,7 +13401,8 @@ frame applies these defaults:
   width changes this, never a poll.
 - **A refused change already accepted once** is shown in the ParishSoft
   refresh tile but does not count toward its state, as the page counted it
-  before the dashboard.
+  before the dashboard. Home does not count it either: one function
+  (`attention`) counts for both pages (#3765).
 - **A refused check.** When a check is refused (signed out or no longer
   allowed), the page turns Not current at once, with no other notice in
   the line; the Admin session's own dialog offers to sign in again.
@@ -13505,24 +13535,28 @@ Working with a summary that says so ("No current campaign").
 
 | Tile | Error when | Warning when | Working summary (examples) | Show details reveals | Action regions, in their fixed order after the problems |
 | --- | --- | --- | --- | --- | --- |
-| **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **Clear the halt** ([ADM-13 PR 4](#clear-a-halted-mail-sender), not built). The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
-| **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (the ParishSoft outage runbook, Check the No-reminders WorkGroup setting), and Refresh from ParishSoft ends the panel content. |
+| **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **[Clear the halt](#clear-a-halted-mail-sender)**, drawn while a mail sender is halted. The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
+| **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached, or refused the API key (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (Refresh from ParishSoft, Replace the ParishSoft key while ParishSoft refuses it, Check the No-reminders WorkGroup setting) and name the ParishSoft outage runbook, which the panel links, and Refresh from ParishSoft ends the panel content. |
 | **Backups** | a backup is overdue (`backup_rpo_breach`); a backup was refused because no usable backup encryption key is installed (`backup_key_unusable`, new with [#2548](https://github.com/epiphany40223/parishkit/issues/2548): its CRITICAL operational entry, which the operations specification's [sealed backup files](../operations/spec.md#sealed-backup-files) defines, is newer than the newest completed backup, "Backup refused: no usable backup encryption key") | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
 
-Each action region is drawn when the page loads, whatever the tile's
-state, and never removed: when its action does not apply it stays greyed
-with its reason ("Debug logging is off in every service"), as
-[unavailable buttons](#shared-rules-for-health-actions) already do. Pull
-requests 1206 and 1210 draw their regions only while their problem is
-current; slice 2b draws them always. The exception is
-[Accept this change once](#accept-a-large-parishsoft-change-once), which
-answers the refused change and is not a standing control: it is drawn
-only while the refusal shown can be accepted or was accepted, or while a
-step's result is (Administrator, pk-local batch 24a and 2026-10-15).
+**Take a backup now** and **Turn off debug logging** have regions that are
+always drawn, whatever the tile's state, and never removed. Take a backup
+now stays greyed with its reason while it cannot be used ("A backup was
+requested at 10:42 AM and is running"), as
+[unavailable buttons](#shared-rules-for-health-actions) do. The debug
+logging region draws each button only while it can act, and otherwise its
+status line ([turn off debug logging](#turn-off-debug-logging)). The other
+two are not standing controls.
+[Accept this change once](#accept-a-large-parishsoft-change-once) answers
+the refused change: it is drawn only while the refusal shown can be
+accepted or was accepted, or while a step's result is (Administrator,
+pk-local batch 24a and 2026-10-15).
+[Clear the halt](#clear-a-halted-mail-sender) is drawn only while a mail
+sender is halted, or while a step's result is.
 The page has no "Refresh System health" link or button
 (Administrator, pk-local batch 24a and #1586): it refreshes itself, and
 keeps trying while the line says [Not current](#overall-status-line).
@@ -13540,7 +13574,7 @@ in registry order, so the page and Home cannot disagree.
   grouped process problem (#686), which is split by subject for the page
   only: its `mail-dispatch` subjects go to Mail, the rest to Version and
   services, each part with the same sentence naming its own subjects. Home
-  and the announcement keep the single grouped sentence.
+  counts it once, and the announcement keeps the single grouped sentence.
 - **New kinds.** `workgroup_missing` (an error while Reminders are
   scheduled, otherwise a warning), and the warnings
   `backup_key_mismatch`, `backup_request_failed` and `offsite_missing`
@@ -13580,6 +13614,37 @@ in registry order, so the page and Home cannot disagree.
     newer request or (when it failed or did not finish) the next nightly
     backup, hours away, so a command-line watch of the page stops once
     only they remain (`WAIT_CANNOT_CLEAR` in `system_health.py`).
+- **Words that lead to the action**
+  ([#3765](https://github.com/epiphany40223/parishkit/issues/3765)).
+  - **A refused ParishSoft key.** `source_failing` says that ParishSoft
+    refuses the API key, not that it has not answered, while the newest
+    refresh failure is ParishSoft answering HTTP 401 or 403. It says when,
+    that waiting will not fix it, and links the ParishSoft settings, where
+    the key is replaced, and Refresh from ParishSoft. The tile's summary is
+    then "ParishSoft API key was refused", the banner's words too. Kind, tile
+    and severity stay.
+  - **A halted mail sender.** `sender_halted` says that the cause is usually
+    in Google Workspace (the mailbox, its key or the SMTP relay rule), that
+    [Clear the halt](#clear-a-halted-mail-sender), below it, first checks the
+    mailbox and starts nothing until confirmed, and that sending stops again
+    if the cause is not fixed before that. The server operator and the
+    runbook come last, for a cause nobody finds. A halt because the emails
+    were refused (#3744) keeps its own words. Until the halt is recorded the
+    cause is not known, so it says that what to do shows within about 30
+    seconds; right after a clear it says that sending starts again by
+    itself; and a halt that is never recorded, whose button stays greyed,
+    sends the reader to the server operator.
+  - **An unavailable email provider.** `mail_provider_unavailable` says that
+    waiting emails are tried again by themselves, to ask the server operator
+    if they still wait after an hour, and that it ends by itself after emails
+    go through again, so it can stay a while when none is due. While a mail
+    sender is halted, or none is running, nothing is tried by itself, so it
+    says only when it ends; while mail is paused it says too that Family
+    emails wait until it is resumed. While sending is halted because the
+    emails were refused, the provider works, so the sentence and the
+    [mail sender panel](#mail-sender-panel)'s line name the open alert
+    "Email provider unavailable" instead, and the sentence says that it ends
+    after the mail service accepts a Family or report email.
 - **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
   `slack_alert_failed` is a warning, since alerts are also sent by email.
   Email has problems of its own, so the sentence promises nothing of it. It
@@ -13628,8 +13693,8 @@ in registry order, so the page and Home cannot disagree.
 
 - **On page load:** Working tiles are closed. Warning and Error tiles are
   open. An address whose anchor names a tile (for example
-  `/admin/system/health/#health-backups`, which Home's lines use) opens
-  only that tile and leaves every other closed, whatever its state, as
+  `/admin/system/health/#health-backups`, which the critical-problems
+  banner's links use) opens only that tile and leaves every other closed, whatever its state, as
   [a fragment opens only its target](../ui-conventions/spec.md#disclosures)
   requires (Administrator, pk-local batch 24c). The browser stores
   nothing, so every load applies this rule again
@@ -13781,38 +13846,13 @@ arrived; nothing is fetched to draw it.
 
 The same problem never appears twice in ways that disagree.
 
-- **Home's lines.** Since #1673, Home shows only the count of
-  `home_problems` in one line linking System health
-  ([Home page](#home-page)); what follows describes the per-problem line
-  format, which System health's own problem items and the history of #1214
-  still use. Home's System health lines (`home_problems`) were the
-  registry's problems, with the page's sentence, plus the registry's icon
-  and state word, and link the problem's tile anchor. Until NAV-18 merges
-  Home's lists (see [System health page](#system-health-page)), a problem
-  that Home also reports in its own notice (a failed or late ParishSoft
-  refresh, a failed off-site copy) is shown once: as the System health line to
-  viewers who may open System health, and as the other notice to everyone
-  else. A line shown in a notice's place keeps that notice's links and
-  actions (for example Refresh from ParishSoft, or the off-site backup
-  settings), so nothing Home offers today is lost.
-  - **The line.** The icon and the word (Error or Warning) come first,
-    then the sentence, then "See *tile* in System health", which links the
-    first tile that shows the problem (a stopped mail sender's line links
-    Mail). An error line has the error notice's look, a warning line the
-    warning notice's. When the sentence already links that tile ("See Mail
-    sender", "See the counts", "See Version"), the line adds no second
-    link, so each line links its tile exactly once.
-  - **Which notices give way.** While `source_failed` is listed, the
-    refresh block's failure notice becomes the plain line System health's
-    tile uses: when changes appear, and "See what went wrong". While
-    `source_late` is listed, the late notice is left out. Either way, the
-    one-click Run a full refresh now the notice carried stays in the block,
-    once. While `backup_offsite_failed` is listed and the off-site line
-    reports the failure, that line is left out. The sentence keeps its
-    Off-site backups (Google Drive) link, and the last copy's time is in the
-    Backups tile. While `offsite_missing` is listed (Production), Home's
-    invitation to set off-site copies up is left out; the sentence keeps
-    its Set up off-site backups link.
+- **Home's count.** Since #1673, Home shows only the count of
+  `home_problems`, the registry's problems less a refused change already
+  accepted once, as System health counts them (`attention`, #3765), in one
+  line linking System health ([Home page](#home-page)). The one problem Home still says in its
+  own sentence is `backup_key_unchecked`, with the icon and the word
+  (Warning) first and no link, since the page it would open cannot be
+  shown.
 - **Banner events and problems.** Where a problem kind accounts for a
   CRITICAL operational event, the registry names it. While a mapped
   problem is current, the banner's group for its event links, for
@@ -13825,9 +13865,9 @@ The same problem never appears twice in ways that disagree.
   | `source_destructive_change` | `source_destructive_change` | shared: "ParishSoft refresh refused: too large a change" |
   | `source_tenant_mismatch` | `source_tenant_mismatch` | the banner keeps "ParishSoft organization does not match", which names no organization; the tile names it, "The ParishSoft key does not reach St. Example Parish (1234)" ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)) |
   | `source_invalid` | `source_failed` | shared: "ParishSoft refresh failed" |
-  | `source_provider_failed` | `source_failing` | shared: "ParishSoft could not be reached" |
-  | `source_credential_failed` | `source_failing` | the banner keeps "ParishSoft API key was refused", which names the cause; the tile's sentence names it too when the connection record does |
-  | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links the Mail tile only while a halt is current |
+  | `source_provider_failed` | `source_failing` | shared: "ParishSoft could not be reached"; an entry with HTTP status 401 or 403, a key ParishSoft refused, is counted in the next row instead (#3765) |
+  | `source_credential_failed` | `source_failing` | shared for a key ParishSoft refused: "ParishSoft API key was refused"; the banner says it also for a stored key this system could not read, which is what this event records |
+  | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links no tile (below) |
   | `retry_refusal_unrecorded` | `refusal_unrecorded` | the banner keeps "A refused email address could not be set aside"; the problem lasts exactly as long as the unacknowledged entry ([#1201](#system-health)), so its group links the Mail tile while it shows |
   | `backup_key_unusable` | `backup_key_unusable` | shared: "Backup refused: no usable backup encryption key" (#2548); its group links the Backups tile, and a requested backup it refused also shows as failed there (`backup_request_failed`) |
   | `family_submit_failed` | `submit_failed` | shared: "A Family's response was not saved in full" (#3317); the problem lasts until the failure is [no longer current](../background-processing/spec.md#a-familys-submit-that-failed), and its group links the Version and services tile |
@@ -13837,12 +13877,7 @@ The same problem never appears twice in ways that disagree.
   their groups keep the filtered-log link and their own labels.
   `web_unhealthy` is not mapped either: while it is current the page cannot be
   shown at all, and once the page shows, the web answers and the group
-  has ended, so its log link is the useful one. Two banner labels change
-  to the shared words: `source_destructive_change` (today "ParishSoft
-  refresh would remove too much data") and `source_invalid` (today
-  "ParishSoft data refresh failed"). On the page side, the summaries of
-  `source_tenant_mismatch`, `source_failing` and
-  `source_destructive_change` change to the shared words.
+  has ended, so its log link is the useful one.
 
   The group's link reads "See *tile* in System health" and comes after
   the group's count, ahead of the System logs button. A problem counts as
@@ -13988,9 +14023,11 @@ above follows every decision.
     because nothing stops working. The always-shown
     [debug logging banner](#navigation-and-home) keeps its error style.
 12. **Changed: once polling stops or keeps failing, the line reads Not
-    current** ("Not checked since 3:42 PM") with **Refresh System
-    health**, and every tile turns Not current until a check succeeds, as
-    [tiles while not current](#tiles-while-not-current) defines.
+    current** ("Not checked since 3:42 PM"), and every tile turns Not
+    current until a check succeeds, as
+    [tiles while not current](#tiles-while-not-current) defines. (Its
+    **Refresh System health** button was removed later:
+    [health tiles](#health-tiles).)
 
 ### Health panels
 
@@ -14127,10 +14164,10 @@ from its [service status record](#service-status-records):
   (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
   refuses mail only once it is offered, so a mailbox check can pass while
   the rule is wrong). The panel
-  shows when the halt began and its kind, from its halt record, which copies
-  the kind from the outcome that caused the halt (see
-  [clear a halted mail sender](#clear-a-halted-mail-sender)), and offers
-  **Clear the halt**.
+  shows when the halt began. Its kind, from its halt record, is in the
+  preview of **Clear the halt** (see
+  [clear a halted mail sender](#clear-a-halted-mail-sender)), which the
+  tile then offers.
 - **Not running:** no consumer has reported for more than three minutes. The
   panel shows when each one last reported and that only the server operator
   can start the service, linking the
@@ -14140,9 +14177,12 @@ When the two consumers differ, each has its own line; while they show
 the same state (and, for a halt, an outage pause or Gmail's limit, the same
 time), one line names both ("Both mail senders: Running."). A stopped
 consumer always has its own line, with when it last reported. An open
-`mail_provider_unavailable` or `mail_provider_failed` incident is named in
-words, with when it opened. The help topic explains each state and what
-the system does about it.
+`mail_provider_unavailable` incident (which a `mail_provider_failed` event
+opens too) is the tile's own problem, and the panel names it again below the
+senders' lines, both with when it opened. While sending is halted because the
+emails were refused, both name the open alert instead
+([words that lead to the action](#health-problem-registry)). The help topic
+explains each state and what the system does about it.
 
 #### ParishSoft refresh panel
 
@@ -14176,8 +14216,7 @@ might be held back:
   the data it had. The counts come from the refusal's durable record, not
   the worker's log. On the dashboard the table is part of the refusal's
   own problem item, after its sentence, and that item ends the tile's
-  problems; on the page the sentence drops its "See the counts" link,
-  which Home keeps.
+  problems, so the sentence needs no link to the counts.
 - **A key that reaches several organizations**: the
   [reachable-organizations line](#parish-and-integration-configuration)
   from the current data's load, counts only
@@ -14270,7 +14309,7 @@ server?" (ADM-35):
   from the `stewardship_backup_run` record.
 - **Off-site copy:** when the newest off-site copy to Google Drive finished
   and whether the newest attempt failed, from the
-  `stewardship_backup_upload` record that Home already shows. When off-site
+  `stewardship_backup_upload` record. When off-site
   copies are not set up, the setup page is linked, as the list below says.
 - **Problems:** the open `backup_rpo_breach`, `backup_offsite_failed` and
   `backup_key_changed` incidents are the tile's problems, as below.
@@ -14330,10 +14369,9 @@ that holds:
 A request's time is a browser-local clock time, with the full date when it
 falls on another day; how long ago is counted in the browser.
 
-The web login already reads the run record's ID, completion time and
-recipient fingerprint. ADM-13 adds read access to its `database_bytes`,
-`files_bytes` and `application_version` columns only; it still reads no
-digest or path.
+Of the run record the web login may read only the ID, start and completion
+times, recipient fingerprint, `database_bytes`, `files_bytes` and
+`application_version`; it reads no digest or path.
 
 The help topic explains what the panel cannot see: a scheduled run that
 fails leaves no record (see the
@@ -14385,8 +14423,9 @@ explanation.
 While the Debug logging tile is Working, its summary names the first of
 these that holds:
 
-1. "Turned off from this page by admin@example.org at 9:12 AM", while the
-   switch is set (without the address when it cannot be read);
+1. "Turned off from this page by Ann Smith at 9:12 AM", while the switch is
+   set (the Administrator as the Actor column of [System logs](#logs) draws
+   one; "Turned off from this page at 9:12 AM" when that cannot be read);
 2. "On in 4 services, as expected in Testing";
 3. "Off".
 
@@ -14405,10 +14444,12 @@ This panel answers "what is running?" (ADM-40):
 
 - the application version each online service reports, and when each one
   last started. When all agree, the panel shows the version once ("All
-  services run version 1.4.2"). When they differ, it shows a problem ("The
-  worker runs 1.4.1 and the other services run 1.4.2; an upgrade may be
-  unfinished") linking the
-  [deployment runbook's upgrade section](../../../guides/stewardship-deployment-runbook.md#upgrade);
+  services run version 1.4.2"). When they differ, the tile's problem says
+  "The services run different versions; an upgrade may be unfinished. Ask
+  the server operator to check the upgrade, as the deployment runbook
+  describes", meaning its
+  [upgrade section](../../../guides/stewardship-deployment-runbook.md#upgrade),
+  and each service's line names its own version;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production).
 
@@ -14419,11 +14460,11 @@ The panel repeats none of the tile's problems. Different versions
 are the tile's problems, in their own sentences, so the panel keeps only
 the facts: "All services run version 1.4.2" while every service runs one
 version, each service's line, "The database matches the version that is
-running" while it does, and the mode. Inside the tile, the versions
-sentence draws no "See Version" link, which would point at the tile it is
-in; Home keeps it. The `mail_provider_unavailable` sentence likewise drops
-its "See Mail sender" link inside the Mail tile
-([#1385](https://github.com/epiphany40223/parishkit/issues/1385)).
+running" while it does, and the mode. Neither the versions sentence nor the
+`mail_provider_unavailable` sentence links the tile it is in
+([#1385](https://github.com/epiphany40223/parishkit/issues/1385)). Free disk
+space is not shown yet
+([#3768](https://github.com/epiphany40223/parishkit/issues/3768)).
 
 While the Version and services tile is Working, its summary names the
 first of these that holds:
@@ -14512,10 +14553,10 @@ makes once the set is recorded.
 has no Docker access, does not read the credentials tree and does not hold
 the backup login. Instead:
 
-1. Confirming records one backup request (a new
+1. Confirming records one backup request (a
    `stewardship_backup_request` row: who, when, state `waiting`, and the
    session's sign-in instant) and returns at once.
-2. A new host cron entry runs the `backup-worker` profile in **request mode**
+2. A host cron entry of its own runs the `backup-worker` profile in **request mode**
    every five minutes. Like every backup run, request mode first takes the
    upgrade lock shared, without waiting; while an upgrade holds it, request
    mode exits quietly and leaves the request waiting, and a scheduled run
@@ -14543,8 +14584,10 @@ the backup login. Instead:
    it, request mode exits quietly the same way. Otherwise it marks the
    request `running` and runs the ordinary backup, then marks the request
    `finished`, linked to its backup record, or `failed` with the
-   `failure_kind` category the process log records. The backup login gains
-   read and update access to request rows and nothing else.
+   `failure_kind` category the process log records. For this the backup
+   login, beyond what a backup itself needs, may read request rows and
+   update only their progress (`BACKUP_REQUEST_COLUMNS`); the rows' guard
+   checks every move.
 4. The scheduled run also takes the backup lock, but waits for it, for at
    most 30 minutes. If it gives up, it writes an operational log entry with
    the limit's name, the limit and the time waited, as every time limit
@@ -14557,7 +14600,7 @@ the backup login. Instead:
    [daytime refreshes wait for a bulk Family send](../background-processing/spec.md#daytime-refreshes-wait-for-a-bulk-family-send):
    at least ten unpaused pieces of the send's work remain, read without a
    lock. Only that definition is shared; the scheduler's source-staleness
-   bound does not apply to backups. One shared SQL helper should answer
+   bound does not apply to backups. One shared SQL helper answers
    "is a send in progress" for both the scheduler and request mode, so the
    two cannot drift apart. Request mode records on the request the time it
    last saw it held, and exits quietly. The request stays `waiting`, and the
@@ -14579,9 +14622,8 @@ the backup login. Instead:
    ("did not finish") from then on; the next request-mode run or scheduled run
    records that on the row. Expired and failed requests never count as waiting
    or running in any check.
-7. **Restore.** The restore procedure already stops the host's backup cron
-   jobs. ADM-13 adds the request-mode entry to that step and to the restore
-   drill's warning, and adds a step that marks every restored waiting or
+7. **Restore.** The restore procedure stops the host's backup cron jobs,
+   the request-mode entry included, and marks every restored waiting or
    running request `expired` as of its own creation (`finished_at` set to
    `created_at`), so a restored request is never run and the page shows it
    as cancelled by a restore, not as not picked up.
@@ -14863,17 +14905,16 @@ sign-in (#1547), so there is no step-up.
 and the Administrator has confirmed in ParishSoft that the change is real
 (for example, the parish inactivated many Families at once), this lets one
 full refresh through without restarting the worker with
-`PARISHKIT_SOURCE_MAX_DROP_PERCENT`, as the
-[launch runbook](../../../guides/stewardship-launch-runbooks.md#accepting-a-large-parishsoft-change)
-requires today.
+`PARISHKIT_SOURCE_MAX_DROP_PERCENT`, which stays the server operator's
+emergency path
+([launch runbook](../../../guides/stewardship-launch-runbooks.md#accepting-a-large-parishsoft-change)).
 
 **How it works.**
 
-1. **Every count is checked and recorded.** Today the drop check stops at
-   the first count that fails. ADM-13 changes the loader (in production
-   code) to check every record and eligibility count, and to record all of
-   them with the refused run: each count's before value, after value and
-   limit, and which ones failed. These are counts only, never parish data
+1. **Every count is checked and recorded.** The loader checks every record
+   and eligibility count, never stopping at the first that fails, and
+   records all of them with the refused run: each count's before value,
+   after value and limit, and which ones failed. These are counts only, never parish data
    (the examples below are separate). The worker writes them, one
    `stewardship_source_drop_count` row per count, in the transaction that
    rejects the refused attempt; the rows are append-only, the web login
@@ -15016,7 +15057,7 @@ kept for it and Confirm is held. Once a
 refusal is accepted, its line in the problems list says "The refused
 ParishSoft change was accepted once by …; waiting for the next full
 refresh" and is no longer counted among the problems that need attention
-(Home keeps the refusal's own line). Its rules (what the next full
+(nor does Home count it). Its rules (what the next full
 refresh must meet, how the acceptance ends, that a refusal is accepted only
 once and an empty load never, and the server operator's override as the
 emergency path) are in "i" toggletips. The preview, the refusals and the
@@ -15079,9 +15120,9 @@ switch stays set until it is cleared.
 
 1. Confirming sets the switch: one durable row with who, when and the
    session's sign-in instant.
-2. **Every process that reaches the database honors it.** Today
-   `debug_logging_enabled()` reads the environment on every call. ADM-13
-   gives it an in-process override: a process that reads the switch as set
+2. **Every process that reaches the database honors it.** A process that
+   reads the switch as set removes `PARISHKIT_DEBUG_LOGGING` from its own
+   environment, which `debug_logging_enabled()` reads on every call, and so
    turns debug logging off for itself: its log formatter goes back to the
    normal form that drops message text and tracebacks, and its logger
    thresholds go back to INFO, so DEBUG records stop. Online processes
@@ -15130,7 +15171,7 @@ Each of its buttons is drawn only while it can act, never greyed
 the rule #1295 set), and the region shows the first of these that holds:
 
 1. While the switch is set, only the status line "Debug logging was turned
-   off by … at …" (without the address when it cannot be read), followed
+   off by … at …" (without the name when it cannot be read), followed
    in Testing by **Allow debug logging again**. Production never draws that
    button: only the server operator clears the switch there.
 2. While some service has debug logging in effect, the region's one-line
@@ -15204,8 +15245,8 @@ subject.
 ### Service status records
 
 The mail sender, debug logging and version panels need to know what each
-online process is doing, which today lives only inside each container
-(heartbeat files and the mail circuit). ADM-13 adds a small **service
+online process is doing, which its container's heartbeat files and mail
+circuit alone cannot tell them. So there is a small **service
 status** record, which each online application process (web, worker and
 its source process, scheduler, each mail consumer, and the configuration
 and credential installers) writes when it starts and then every 60 seconds:
@@ -15219,8 +15260,8 @@ and credential installers) writes when it starts and then every 60 seconds:
   in its halt record instead (see below).
 
 Each service's database login may write only its own service's rows, and
-the web login reads them. The installers' logins gain a write grant they do
-not have today, which PR 1's security review checks. A record holds no
+the web login reads them. The installers' logins hold that write grant
+too. A record holds no
 host name, address, message, recipient or credential. Housekeeping removes
 rows from processes that have not reported for a day. A process whose
 record is more than three minutes old is shown as not running.
@@ -15256,6 +15297,11 @@ running. A core service (web, worker, scheduler or mail dispatch) with no
 row at all "has not reported", which is a problem; the installers are shown
 only when they report.
 
+A stopped or hung scheduler or worker must also be
+[told to Administrators](../background-processing/spec.md#critical-errors-and-notification).
+Today nothing outside the portal says so, because those two make the alerts
+themselves ([#3764](https://github.com/epiphany40223/parishkit/issues/3764)).
+
 The record is for display: no refresh or backup decision reads it, and one
 sending decision does. The
 [server's own notice](../../host-tooling/spec.md#stewardship) of a failed
@@ -15276,10 +15322,9 @@ consumer acts only on a clear signal that names its current halt.
 | [Launch runbooks: Production activation](../../../guides/stewardship-launch-runbooks.md#production-activation) step 1, inspecting each container for `PARISHKIT_DEBUG_LOGGING` | The debug logging panel and **Turn off debug logging**. Recreating the services without the setting still removes it for good. |
 | Asking the operator which version is running | The version panel. |
 
-ADM-13 updates each guide in the pull request that adds the matching
-action, naming the portal step first and keeping the host step as the
-fallback. The backup pull request also names the request-mode cron entry in
-the nightly backup schedule, the restore steps and the restore drill's
+Each guide must name the portal step first and keep the host step as the
+fallback. The backup runbook also names the request-mode cron entry in the
+nightly backup schedule, the restore steps and the restore drill's
 warning.
 
 ### What stays on the host
@@ -15433,9 +15478,10 @@ Only Admins access the combined log screen. It supports:
   operational vocabularies and for types written directly by code and SQL
   triggers). Types built from a prefix and a state, such as
   `config_request_applied`, read as a sentence plus the state in words;
-- an actor column that names portal users by address and background worker
-  processes as "Background worker". Other audit actors are named by the actor
-  kind their entry recorded (a Family, the system itself or the server
+- an actor column that names portal users by name, linked to their
+  [Timeline](#user-timeline) (an account that is no current user by its
+  address, unlinked), and background worker processes as "Background
+  worker". Other audit actors are named by the actor kind their entry recorded (a Family, the system itself or the server
   operator), and any remaining identity as a service or former user;
 - recorded detail shown with each field named in words, such as "Lag
   microseconds", while exports keep the stored field names. A cancelled
@@ -15605,9 +15651,8 @@ types internal type names one at a time:
   out on Signed-in sessions, with the Administrator as actor;
 - `admin_login_refused`, a sign-in by a Google account that Google verified
   and policy then refused (no user with that address, a disabled identity,
-  or the SQL session guard finding the user gone at the session insert;
-  until the users code of #952 lands, no rule or a rule with no role stands
-  for no user). Its actor is that account's `PortalUser`, so the Actor column
+  or the SQL session guard finding the user gone at the session insert).
+  Its actor is that account's `PortalUser`, so the Actor column
   names the address, and it carries no context. It is recorded at most once
   per account every ten minutes, and at most 20 times per deployment in any
   ten minutes across all accounts. Anyone can create Google accounts
@@ -15633,7 +15678,7 @@ unticked gets an empty table that says to tick it. A typed type
 narrows further within the group. Every other filter, the snapshot paging,
 the 60-second read limit and the view's own count-only audit record apply as
 for any other view. Rows keep the log's columns, Time first in browser-local
-time, and the Actor column names the person by address. The same-actor icon
+time, and the Actor column names the person. The same-actor icon
 on an entry carries the choice, so it lists that person's sign-in activity. The
 choice is a link filter, so a bookmark or the page's own link keeps it, and the
 download carries it, so the file holds exactly the entries the page lists. The
@@ -15698,7 +15743,11 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   (`admin_cmd_campaign_confirm`), the first campaign's creation
   (`admin_cmd_campaign_create`), Share options changes
   (`admin_cmd_campaign_shares_confirm`), integration settings
-  changes and removals (`admin_cmd_integration_confirm`), the command line's backup folder checks (`admin_cmd_integration_backup_probe`) and key change dismissals (`admin_cmd_integration_dismiss`), Finish switching to a new key (`admin_cmd_integration_key_finish_switching`), the command line's key replacements (`admin_cmd_integration_key_replace`) and backup encryption key changes (`admin_cmd_integration_backup_key_confirm`) and confirmations that the newest backup opens with the kept private key (`admin_cmd_integration_backup_key_confirm_opened`; the page's own is `backup_key_opened`), hosted files (`hosted_file_*`), stored key
+  changes and removals (`admin_cmd_integration_confirm`), the command line's backup folder checks (`admin_cmd_integration_backup_probe`) and key change dismissals (`admin_cmd_integration_dismiss`), Finish switching to a new key (`admin_cmd_integration_key_finish_switching`), the command line's key replacements (`admin_cmd_integration_key_replace`) and backup encryption key changes (`admin_cmd_integration_backup_key_confirm`) and confirmations that the newest backup opens with the kept private key (`admin_cmd_integration_backup_key_confirm_opened`; the page's own `backup_key_opened` is in no group yet, [#3766](https://github.com/epiphany40223/parishkit/issues/3766)), report email changes
+  (`admin_cmd_report_email_confirm`), hosted files (`hosted_file_*`, and the
+  command line's `admin_cmd_files_*`), past campaigns' archives
+  (`campaign_archive_*` but its download, `admin_cmd_history_*`), a Campaign
+  setup step kept as it was (`campaign_setup_step_reviewed`), stored key
   replacements
   (`secret_replacement_requested`, `secret_request_*`,
   `credential_key_organization_mismatch`, `credential_consumer_acknowledged`) and initial setup, which is
@@ -15710,12 +15759,18 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   cancelled, resend authorized), the Administrator's resolutions
   (`delivery_resolution_*`, `delivery_held_*`, `delivery_bulk_resolved`,
   `restore_hold_resolved`, `admin_cmd_delivery_*`), cleared refused addresses
-  (`recipient_refusal_cleared`), skipped receipts
+  (`recipient_refusal_cleared`), reported bounces
+  (`recipient_bounce_reported`), whether an earlier report email counts as
+  sent (`report_email_coverage_*`), a Family send stopped or sent to the
+  rest (`family_send_stopped`, `family_send_rest_requested`), the command
+  line's part in these and in pauses (`admin_cmd_send_*`), emails to
+  Ministry leaders (`user_leader_emails_requested`,
+  `admin_cmd_users_email_leaders`), skipped receipts
   (`submission_receipt_skipped`), delivery pauses and the first live send
   (`campaign_pause`, `campaign_resume`, `campaign_first_delivery`), test
   emails (`family_mail_test_*`, `campaign_mail_*`, `admin_cmd_test_sample`,
-  `admin_cmd_test_families`) and the operational `delivery_unknown` and
-  `mail_provider_failed`. An
+  `admin_cmd_test_families`) and the operational `delivery_unknown`,
+  `mail_provider_failed` and `retry_refusal_unrecorded`. An
   `outbox_*` record does not say whom its email was for, so staff report and
   alert emails are listed too; the page's help says so.
 - **ParishSoft refreshes** (`parishsoft`): refreshes (past quick updates
@@ -15727,7 +15782,9 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   leaders](../data/spec.md#ministry-leader-changes)), `chair_reconciled`,
   `admin_cmd_refresh_start`
   and the setup load (`setup_source_started`, `setup_source_completed`,
-  `setup_source_voided`), and
+  `setup_source_voided`) and organization choice
+  (`setup_parishsoft_organization_chosen`), a refused large change accepted
+  once (`source_drop_accepted`, `admin_cmd_system_refresh_accept`), and
   the operational failures and holds (`source_refresh_invalid`,
   `source_provider_failed`, `source_credential_failed`,
   `source_tenant_mismatch`, `source_destructive_change`,
@@ -15754,16 +15811,18 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   exports requested, made, cancelled or downloaded (`export_requested`,
   `export_cancelled`, `export_downloaded`, every `*_exported`,
   `weekly_manual_requested` for sends before #1786,
-  `report_email_manual_requested` after), and the same from the command
-  line (`admin_cmd_export_*`, `admin_cmd_digest_weekly_request` until the
-  Report emails page ships, `admin_cmd_report_email_send_now` after). Opening a report
+  `report_email_manual_requested` after), a report email's test copy
+  (`report_email_test_sent`), and the same from the command
+  line (`admin_cmd_export_*`, `admin_cmd_report_email_send_now`, and in older
+  entries `admin_cmd_digest_weekly_request`). Opening a report
   page (`*_viewed`) downloads nothing and is in no group.
 - **Security events** (`security`, audit records only): a settings change that
   widened access or replaced the backup encryption key
   (`policy_security_event`, also in Configuration changes, the one type in two
   groups) and its acknowledgement (`security_event_acknowledged`), automation
   sessions (`automation_session_approved`, `automation_session_refused`,
-  `automation_session_ended`, `automation_fresh_gate`), restored access
+  `automation_session_ended`, `automation_fresh_gate`), what the command
+  line posted to a page (`admin_cmd_post`), restored access
   (`operator_admin_recovered`, `limiter_recovered`) and the installation's
   own encryption keys (`credential_key_activated`, `credential_keys_retired`,
   `credential_cipher_batch_migrated`). Sign-in refusals stay in Sign-in
@@ -15775,7 +15834,8 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   `campaign_first_submission`), invalid links (`family_link_invalid`), Family
   links prepared or replaced (`family_tokens_*`, `family_link_rotated`,
   `family_link_population_extended`) and the portal closed for maintenance
-  (`family_maintenance_started`, `family_maintenance_ended`).
+  (`family_maintenance_started`, `family_maintenance_ended`, and the command
+  line's `admin_cmd_portal_maintenance_set`).
 - **Refused input** (`refused_input`, operational entries only): every
   refused Admin page request, from the browser or the command line
   (`admin_input_refused`;
@@ -15795,7 +15855,7 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   `capped` also says that the person's further refusals at that level were
   not kept here for the rest of the window (see the
   [cap](../operations/spec.md#admin-input-refusals)). The Actor column
-  names the refused user by address, read from the entry's `PortalUser` id
+  names the refused user, read from the entry's `PortalUser` id
   like any other actor, and the same-actor icon lists that person's
   refusals.
 

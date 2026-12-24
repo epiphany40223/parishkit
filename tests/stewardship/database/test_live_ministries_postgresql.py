@@ -309,6 +309,7 @@ def test_campaign_settings_reviews_a_ministry_change_with_its_impact(
         and "DUID" not in body
     )
     assert "Families with a form open now" in body
+    assert "is left out of Memberships to renew for it" in body
     token = re.search(r'name="preview" value="([^"]+)"', review.content.decode())
     before = set(ConfigurationChangeRequest.objects.values_list("pk", flat=True))
     confirmed = post(
@@ -352,6 +353,26 @@ def test_campaign_settings_reviews_a_ministry_change_with_its_impact(
     refused = live_post(browser, page, ["4", "123"])
     assert refused.status_code == 400
     assert "Select a valid choice." in unescape(refused.content.decode())
+
+
+def test_a_live_campaign_keeps_a_ministry(response_service, google):
+    """Emptying a live campaign's list is refused at the field and records
+    nothing (#3787). One already empty holds back no other setting: its
+    leader roles are still reviewed."""
+    harness = setup(response_service)
+    browser, _ = signed_in()
+    url = reverse("admin:campaign_settings")
+    requests = ConfigurationChangeRequest.objects.count()
+    refused = live_post(browser, browser.get(url), [])
+    assert refused.status_code == 400
+    assert "Choose at least one Ministry.</li>" in refused.content.decode()
+    assert ConfigurationChangeRequest.objects.count() == requests
+    assert selected(harness) == [4, 9]
+    assert applied(select(harness, []))
+    page = browser.get(url)
+    review = live_post(browser, page, [], ministry_leader_roles=["Chairperson"])
+    assert review.status_code == 200, review.content
+    assert "Ministry leader roles" in review.content.decode()
 
 
 def test_a_live_ministry_review_is_refused_in_the_dialog(response_service, google):

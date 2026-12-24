@@ -26,7 +26,8 @@ Apply step indicator the view places (which the template leaves out inside
 the wizard, #2976), saving to itself (answered with
 ``APPLIED``) and going on to ``CONTENT``; ``DIRECT_SETTINGS_REFUSED`` is that
 page drawn again with the campaign name's error, which a test answers a save
-with (status 400).
+with (status 400). ``DIRECT_SETTINGS_EMPTY`` is that page for a draft saved
+with Ministry stewardship on and no Ministry (#3787).
 
 The sub-pages that save directly (#1404 PR 4b): ``EDITOR_DIRECT`` is the
 editor as the wizard draws it, saving to itself (answered with ``APPLIED``)
@@ -136,6 +137,7 @@ DIRECT = "/campaign-stepper-direct"
 DIRECT_RETRY = "/campaign-stepper-direct-retry"
 DIRECT_SETTINGS = "/campaign-stepper-direct-settings"
 DIRECT_SETTINGS_REFUSED = "/campaign-stepper-direct-settings-refused"
+DIRECT_SETTINGS_EMPTY = "/campaign-stepper-direct-settings-empty"
 EDITOR_DIRECT = "/campaign-stepper-editor-direct"
 EDITOR_DIRECT_REFUSED = "/campaign-stepper-editor-direct-refused"
 EDITOR_KEEP = "/campaign-stepper-editor-keep"
@@ -575,6 +577,7 @@ def components(context, admin):
         DIRECT_RETRY: share({"settings"}, direct=True, page=DIRECT_RETRY),
         DIRECT_SETTINGS: settings(_form(FINANCIAL_VALUES)),
         DIRECT_SETTINGS_REFUSED: settings(refused),
+        DIRECT_SETTINGS_EMPTY: settings(_form(FINANCIAL_VALUES | {"ministry": True})),
         CONTENT: content(
             "content-catalog.html",
             {

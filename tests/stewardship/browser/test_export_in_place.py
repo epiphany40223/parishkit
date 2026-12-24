@@ -34,7 +34,7 @@ from .review_work_components import LEADER_PATH
 from .sign_in_components import DENIED
 from .test_charts import assert_clean, watch
 from .timeline_components import ADMIN as TIMELINE
-from .waits import has_count, has_text, visible
+from .waits import eventually, has_count, has_text, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -224,6 +224,45 @@ def test_a_queued_export_is_busy_and_says_its_status(page, component_origin):
         )
     assert "Preparing your file" in line.inner_text()
     assert line.evaluate("node => node.getBoundingClientRect().height") == after
+
+
+# Answers the page's first status read with headers and a body that never
+# comes (a route can only leave the whole answer out), as fetch() would:
+# ending the read ends its body. Counted in __hung.
+HANG_FIRST_READ = """(address) => {
+    const real = window.fetch;
+    window.__hung = 0;
+    window.fetch = (input, init) => {
+        const read = String(input).includes(address) && !init.method;
+        if (!read || window.__hung) return real(input, init);
+        window.__hung = 1;
+        const body = new ReadableStream({start(controller) {
+            init.signal.addEventListener("abort", () =>
+                controller.error(new DOMException("Ended", "AbortError")));
+        }});
+        return Promise.resolve(
+            new Response(body, {headers: {"Content-Type": "text/html"}}));
+    };
+}"""
+
+
+def test_a_status_read_whose_answer_never_ends_is_read_again(page, component_origin):
+    """A queued export's status read that stops halfway is ended after 30
+    seconds and read again, so the file still arrives (#3785)."""
+    page.clock.install()
+    page.goto(component_origin + "/family-directory")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    seen = _serve_status(page, component_origin, ["pending", "ready"])
+    _answer_export(page, component_origin, _action(button), queued=True)
+    page.evaluate(HANG_FIRST_READ, STATUS)
+    with page.expect_download(timeout=20_000) as download:
+        button.click()
+        # The jump is made only once the hung read, and so its limit, started.
+        eventually(page, "window.__hung", 1)
+        page.clock.fast_forward(31_000)
+    assert download.value.path().read_bytes() == FILE
+    assert seen[-1] == ("download", "POST")
 
 
 @pytest.mark.parametrize(

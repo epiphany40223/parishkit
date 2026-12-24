@@ -5,8 +5,9 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from django.urls import reverse
 
-from parishkit.stewardship.accounts import go_live_configuration
+from parishkit.stewardship.accounts import go_live_configuration, go_live_views
 from parishkit.stewardship.accounts.go_live_configuration import configuration_readiness
 
 from .campaign_factory import campaign, financial, schedule
@@ -145,6 +146,23 @@ def test_missing_ministry_recipient_or_integration_is_explicitly_reported():
         "integration_configuration_incomplete",
         "admin_recipient_required",
     )
+
+
+def test_ministry_stewardship_without_a_ministry_blocks_readiness():
+    """A draft saved with no Ministry is a problem to fix (#3787), in the
+    field's own words, with a link to Campaign settings; a campaign that
+    doesn't ask about Ministries needs none."""
+    document, owner = configured()
+    values = document["sections"]["campaigns"][0]["values"]
+    assert values["ministry_duids"] == [] and check(document, owner).ready
+    values.update(modules=["census", "ministry"])
+    result = check(document, owner)
+    assert result.problems == ("ministry_selection_required",)
+    ((line),) = go_live_views._problems(result)
+    assert line["text"] == "Choose at least one Ministry."
+    assert line["links"] == [(reverse("admin:campaign_settings"), "Campaign settings")]
+    values.update(ministry_duids=[1])
+    assert check(document, owner, ministries={1}).ready
 
 
 def test_selected_family_email_that_lost_its_code_blocks_readiness():
@@ -338,6 +356,7 @@ def test_the_conditions_that_can_block_going_live_are_unchanged():
         "initial_schedule_required",
         "page_reference_unavailable",
         "mail_template_unavailable",
+        "ministry_selection_required",
         "ministry_mapping_unavailable",
         "financial_mapping_incomplete",
         "integration_configuration_incomplete",
