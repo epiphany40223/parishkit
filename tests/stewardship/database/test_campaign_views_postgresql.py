@@ -813,18 +813,22 @@ def test_a_live_campaign_changes_its_leader_roles_on_the_page(auth_service, goog
 
 
 def test_a_draft_changes_its_leader_roles_with_its_other_settings(auth_service, google):
-    """A draft edits the roles with its other settings and Ministry stewardship."""
+    """A draft edits the roles with its other settings and Ministry stewardship,
+    which needs at least one Ministry (#3787)."""
+    publish(source())
     store = auth_service.store
     add_draft(store, store.active(), uuid4())
     row = Campaign.objects.get()
     browser, _ = signed_in()
     body = browser.get(url(row)).content.decode()
     assert 'id="id_ministry_leader_roles_0"' in body
-    review = post(
-        browser,
-        url(row),
-        fields(store, row, ministry=True, ministry_leader_roles=["Staff"]),
-    )
+    chosen = fields(store, row, ministry=True, ministry_leader_roles=["Staff"])
+    requests = ConfigurationChangeRequest.objects.count()
+    refused = post(browser, url(row), chosen)
+    assert refused.status_code == 400
+    assert "Choose at least one Ministry.</li>" in refused.content.decode()
+    assert ConfigurationChangeRequest.objects.count() == requests
+    review = post(browser, url(row), chosen | {"ministry_duids": ["4"]})
     assert "Ministry leader roles" in review.content.decode()
     confirmed = post(browser, url(row), {"action": "confirm", "preview": token(review)})
     apply(store, confirmed)

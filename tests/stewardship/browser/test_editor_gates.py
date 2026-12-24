@@ -311,6 +311,7 @@ def test_leader_roles_need_one_ticked(page, component_origin):
     ministry = page.get_by_label("Ministry stewardship")
     if not ministry.is_checked():
         ministry.check()
+    page.get_by_label("Included Ministries").select_option(["4"])
     roles = page.get_by_role("group", name="Ministry leader roles")
     for box in roles.get_by_role("checkbox").all():
         box.uncheck()

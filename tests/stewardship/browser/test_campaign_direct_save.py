@@ -23,6 +23,7 @@ from .stepper_components import (
     DIRECT,
     DIRECT_RETRY,
     DIRECT_SETTINGS,
+    DIRECT_SETTINGS_EMPTY,
     DIRECT_SETTINGS_REFUSED,
 )
 from .test_components import axe_violations
@@ -307,6 +308,39 @@ def test_campaign_settings_saves_directly_and_says_what_was_removed(
         line.inner_text().strip(),
     )
     assert failures == []
+
+
+def test_save_and_continue_waits_for_a_ministry(page, component_origin):
+    """Save and continue waits for a Ministry while Ministry stewardship is
+    on (#3787); with the change undone, Continue leaves the step as before."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + DIRECT_SETTINGS)
+    proceed, save, _ = primary(page)
+    ministry = page.get_by_label("Ministry stewardship")
+    ministry.check()
+    visible(save)
+    expect(save).to_be_disabled()
+    expect(page.locator("#settings-complete-hint")).to_have_text(
+        "Choose at least one Ministry."
+    )
+    page.get_by_label("Included Ministries").select_option(["4"])
+    available(save)
+    ministry.uncheck()
+    available(proceed)
+
+
+def test_a_step_saved_without_a_ministry_can_still_be_left(page, component_origin):
+    """A draft saved with Ministry stewardship on and no Ministry (Create the
+    campaign allows it) says what it needs, and Continue still leaves the
+    step while nothing on it changed (#3787)."""
+    page.goto(component_origin + DIRECT_SETTINGS_EMPTY)
+    proceed, save, _ = primary(page)
+    has_text(page.locator("#settings-complete-hint"), "Choose at least one Ministry.")
+    hidden(save)
+    available(proceed)
+    proceed.click()
+    page.wait_for_url(component_origin + CONTENT)
 
 
 def test_a_save_redrawn_in_place_says_nothing_was_lost(page, component_origin):

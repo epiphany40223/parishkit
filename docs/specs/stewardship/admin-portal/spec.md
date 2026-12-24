@@ -4601,7 +4601,23 @@ is named, never shown by its DUID), and the number of Families with a form open 
 Those forms still list the old Ministries and can be submitted: a join or a stop
 of a removed Ministry is left out, and the Family is told on the Thank You page
 ([last Submit wins](../data/spec.md#last-submit-wins)). No mail is
-sent.
+sent. With a Ministry to remove, the review also says "A Family that submits
+while a Ministry is removed is left out of Memberships to renew for it, even if
+you add it back.": [that report](../reports/spec.md#memberships-to-renew) reads
+a Family's latest response under the configuration it was submitted with.
+
+The last Ministry can't be removed. With Ministry stewardship on, Campaign
+settings refuses an empty list at the field, on a draft and on a live campaign,
+and Save waits for it with the same words: "Choose at least one Ministry."
+([#3787](https://github.com/epiphany40223/parishkit/issues/3787)). Families
+would otherwise be asked to join a Ministry from an empty list. Two cases are
+let be:
+
+- [Create the campaign](#create-the-campaign) takes an empty list, so
+  Ministries can be chosen later. [Go live](#production-transition) then lists
+  it as a problem, as it does for a draft saved so before.
+- A live campaign whose list is already empty keeps every other setting open.
+  SQL doesn't refuse an empty list.
 
 Confirming records a `campaign_ministries_requested` audit event for the
 configuration request (the request's own status records whether it applied): the Administrator, the selections before
@@ -4657,7 +4673,10 @@ described under
 [Bootstrap and first-Admin wizard](#bootstrap-and-first-admin-wizard),
 until at least one module is ticked. While Financial stewardship is ticked
 it also waits for the commitment and comparison periods and their funds.
-The server's checks are unchanged (#563).
+The server's checks are unchanged (#563). On Campaign settings, while Ministry
+stewardship is ticked, it also waits for
+[a Ministry](#changing-a-live-campaigns-ministries), which the server asks for
+too (#3787).
 
 The campaign editor includes:
 
@@ -7377,7 +7396,9 @@ through the [generic interface](../admin-automation/spec.md#generic-interface).
 
 Going live is a dedicated workflow, not a toggle. It requires:
 
-- valid, complete campaign configuration and no overlapping active campaign;
+- valid, complete campaign configuration, with at least one Ministry while
+  Ministry stewardship is on (`ministry_selection_required`), and no
+  overlapping active campaign;
 - a commit instant before the campaign closing instant, with the preview
   explicitly identifying whether the result will be `scheduled` or `active`;
 - a successful full ParishSoft refresh with expected-tenant and scope

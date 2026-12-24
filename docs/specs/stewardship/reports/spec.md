@@ -5042,7 +5042,7 @@ no end date, nearly every row is No end date.
 showed the Member, less the ones the response stops. What the form showed
 is read as the form drew it: from the ParishSoft snapshot the response was
 checked against (its validation snapshot, which the response pins, so it is
-never compacted), under the configuration it was drawn with, so a Ministry
+never compacted), under the configuration it was submitted with, so a Ministry
 added to the campaign or a role setting changed after the Family answered
 does not change its rows. It is the Member's current roster rows in that
 configuration's Ministries whose role counted there

@@ -142,6 +142,8 @@ def _form(values, *, data=None, open_fields=None, reason=None, reasons=None):
         CampaignSettingsForm(
             data,
             initial=values | {"ministry_leader_roles": DEFAULT_ROLES},
+            # A saved campaign, whose Ministry list may not be emptied (#3787).
+            previous={"ministry_duids": values.get("ministry_duids", [])},
             ministries=MINISTRY_CHOICES,
             funds=[("12", "Offertory")],
             leader_choices=ROLE_CHOICES,
@@ -255,6 +257,7 @@ def components(context, admin):
     late = live_form(
         {
             "end_date": "2054-11-15",
+            "ministry_duids": LIVE_VALUES["ministry_duids"],
             "ministry_leader_roles": DEFAULT_ROLES,
             "ministry_active_roles": COUNTING,
             "ministry_roles_offered": json.dumps(COUNTING),
