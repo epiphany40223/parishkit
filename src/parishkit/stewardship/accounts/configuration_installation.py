@@ -163,7 +163,7 @@ class DatabaseMaterializer:
         from .integration_selection import validate_installation as validate_credentials
 
         validate_branding(version.document(), actor_id=self.actor_id)
-        validate_credentials(version.document())
+        validate_credentials(version.document(), request=self.request)
         from parishkit.stewardship.campaigns.admission import validate_installation
 
         validate_installation(
@@ -770,7 +770,7 @@ def _install_request(store, *, request, correlation_id, admit_campaign=None):
                     validate_installation as validate_credentials,
                 )
 
-                validate_credentials(intent.candidate.document())
+                validate_credentials(intent.candidate.document(), request=request)
             except ConfigurationReadinessUnavailable:
                 # Retain the exact durable request for a later installer pass;
                 # unfinished normalization/replacement is not malformed intent.

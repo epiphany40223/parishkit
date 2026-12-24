@@ -9,6 +9,9 @@ from uuid import UUID, uuid4
 import pytest
 from django.db import connection
 
+from parishkit.stewardship.accounts.configuration_errors import (
+    ConfigurationReadinessUnavailable,
+)
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.credential_files import CredentialFiles
 from parishkit.stewardship.accounts.credential_handoff import PrivateHandoff
@@ -99,10 +102,16 @@ def records(value):
 
 
 def add_slack(slack, token, channel="C0123ABC"):
+    """Set Slack up with its first token; return the key's request."""
+    page = slack["browser"].get(URL)
+    assert page.status_code == 200 and b"Slack is not set up" in page.content
+    return save_slack(slack, token, channel)
+
+
+def save_slack(slack, token, channel):
     """Save a channel with a token on the Slack page; return the key's request."""
     browser, store = slack["browser"], slack["service"].store
     page = browser.get(URL)
-    assert page.status_code == 200 and b"Slack is not set up" in page.content
     with identity("pk_stewardship_web"):
         response = post(
             browser,
@@ -326,3 +335,147 @@ def test_a_refused_slack_set_up_keeps_its_token_required(slack):
     assert TOKEN.decode() not in html
     assert re.search(r'data-error-summary.*?<a href="#id_channel_id">', html, re.S)
     assert not SecretReplacementRequest.objects.exists()
+
+
+def selection_of(row):
+    """The selection request recorded by the save of ``row``'s key."""
+    return ConfigurationChangeRequest.objects.get(request_key=selection_key(row.pk))
+
+
+def refuse_key(slack, row):
+    """Let Slack refuse a staged token."""
+    refusing = CredentialInstaller(slack["installer"].files, validate=lambda _: False)
+    with identity("pk_stewardship_credential_slack"):
+        refusing.run_once()
+    row.refresh_from_db()
+    assert row.state == "failed"
+
+
+def set_up(slack):
+    """Set Slack up with TOKEN and the first channel, applied."""
+    row = add_slack(slack, TOKEN)
+    install_key(slack, row)
+    assert apply(slack, selection_of(row).pk).state == "applied"
+
+
+def channel_in_use(slack):
+    """The applied Slack channel."""
+    return records(slack)["slack"]["values"]["settings"]["channel_id"]
+
+
+def change_channel(slack, channel):
+    """Apply another channel without pasting a token."""
+    store = slack["service"].store
+    return change(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "update",
+                "section": "integrations",
+                "id": records(slack)["slack"]["id"],
+                "values": {"settings": {"channel_id": channel}},
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_the_same_token_with_a_new_channel_waits_for_its_check(slack, accepted):
+    """The token in use, pasted again with a new channel, is checked first (#3794).
+
+    The channel stays until that check's receipt is written, which happens
+    for an unchanged fingerprint too, and stays for good when Slack refuses.
+    """
+    browser = slack["browser"]
+    set_up(slack)
+    row = save_slack(slack, TOKEN, "C0456DEF")
+    assert row.expected_fingerprint == file_fingerprint(TOKEN)
+    selection = selection_of(row)
+    assert selection.patch[0]["operation"] == "update"
+    with pytest.raises(ConfigurationReadinessUnavailable):
+        apply(slack, selection.pk)
+    assert channel_in_use(slack) == "C0123ABC"
+    assert b"Checking and installing" in browser.get(URL).content
+    if accepted:
+        install_key(slack, row)
+        assert channel_in_use(slack) == "C0123ABC"
+        assert b"Switching to it now" in browser.get(URL).content
+        assert apply(slack, selection.pk).state == "applied"
+        assert channel_in_use(slack) == "C0456DEF"
+        assert b"Key updated." in browser.get(URL).content
+        return
+    refuse_key(slack, row)
+    result = apply(slack, selection.pk)
+    assert result.state == "failed" and result.failure_code == "invalid_candidate"
+    assert channel_in_use(slack) == "C0123ABC"
+    page = browser.get(URL).content
+    assert b"Slack did not accept the new bot token for this channel" in page
+    assert b"This save changed nothing." in page
+
+
+def test_an_earlier_check_does_not_admit_the_channel_slack_now_refuses(slack):
+    """The same token passed for this channel before, but not this time."""
+    set_up(slack)
+    row = save_slack(slack, TOKEN, "C0456DEF")
+    install_key(slack, row)
+    assert apply(slack, selection_of(row).pk).state == "applied"
+    assert change_channel(slack, "C0123ABC").state == "applied"
+    again = save_slack(slack, TOKEN, "C0456DEF")
+    refuse_key(slack, again)
+    result = apply(slack, selection_of(again).pk)
+    assert result.state == "failed" and result.failure_code == "invalid_candidate"
+    assert channel_in_use(slack) == "C0123ABC"
+
+
+def test_the_page_says_when_a_channel_saved_with_the_same_token_is_lost(slack):
+    """The check passed, but another change applied first (#3794).
+
+    The token in use is the installed one, so nothing is stopped and there is
+    no switch to finish: the page asks for the change again.
+    """
+    set_up(slack)
+    row = save_slack(slack, TOKEN, "C0456DEF")
+    install_key(slack, row)
+    store = slack["service"].store
+    base = store.active()
+    parish = base.document()["sections"]["parish"][0]
+    change(
+        store,
+        base,
+        uuid4(),
+        [
+            {
+                "operation": "update",
+                "section": "parish",
+                "id": parish["id"],
+                "values": {"name": "Renamed first"},
+            }
+        ],
+    )
+    result = apply(slack, selection_of(row).pk)
+    assert result.state == "failed" and result.failure_code == "stale_base"
+    assert channel_in_use(slack) == "C0123ABC"
+    page = slack["browser"].get(URL).content
+    assert b"The key was accepted, but the settings saved with it were not" in page
+    assert b"Key updated." not in page and b'value="finish"' not in page
+    # Made again without the token, the change is no longer asked for.
+    result = change_channel(slack, "C0456DEF")
+    assert result.state == "applied"
+    page = slack["browser"].get(URL).content
+    assert b"Key updated." in page and b"were not applied" not in page
+
+
+def test_a_refused_leftover_token_does_not_set_slack_up_again(slack):
+    """After Remove Slack, its old token's earlier check admits nothing."""
+    set_up(slack)
+    remove_slack(slack)
+    again = add_slack(slack, TOKEN)
+    assert again.expected_fingerprint == file_fingerprint(TOKEN)
+    refuse_key(slack, again)
+    page = slack["browser"].get(URL).content
+    assert b"This save changed nothing." in page and b"Slack is not set up" in page
+    result = apply(slack, selection_of(again).pk)
+    assert result.state == "failed" and result.failure_code == "invalid_candidate"
+    assert "slack" not in records(slack)

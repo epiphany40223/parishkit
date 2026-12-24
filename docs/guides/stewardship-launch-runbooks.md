@@ -778,7 +778,16 @@ describes the design.
 2. The page follows the change: "Checking and installing the new key", then
    "Switching to it now", then "Key updated." The isolated installer checks
    the key with the provider first and sends no message. A rejected key says
-   so, and the previous key stays in use.
+   so, and the previous key stays in use, with the settings it had: a mailbox
+   or channel saved with the key is not applied either.
+
+   A check that does not finish is undone after an hour, but only by that
+   provider's own installer. If the page stays at "Checking and installing the
+   new key" for longer, check that its service
+   (`credential-installer-google-workspace`, `credential-installer-parishsoft`
+   or `credential-installer-slack`) is running, and start it. Until the check
+   ends, no settings change can be applied, not even a correction of the
+   mailbox or channel saved with the key.
 3. If the page (or the Admin home page) instead says in red that switching to
    the new key did not finish, select **Finish switching to the new key** right
    away and confirm. After 15 minutes in this state `mail-dispatch` also logs

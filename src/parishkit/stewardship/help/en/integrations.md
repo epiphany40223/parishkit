@@ -31,8 +31,9 @@ key](help:backup-encryption-key).
 ## Change settings or a key {#change}
 
 Choose **Save**, check the changes, then choose **Apply**. A new key is
-checked with its service first, then switched to automatically; if the check
-fails, the current key stays in use.
+checked with its service first, then switched to automatically. Settings
+saved with a key wait for that check too, even if you paste the current key
+again. If the check fails, the current key and settings stay in use.
 
 The check doesn't prove that email or Slack alerts arrive. To check email,
 send a sample test from Preview and test email ([Pages and

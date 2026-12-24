@@ -108,7 +108,7 @@ def apply(store, operation, **fields):  # noqa: F811
 def unchecked_tokens(monkeypatch):
     """Let a token be selected without its installer's receipt."""
     monkeypatch.setattr(
-        integration_selection, "validate_installation", lambda document: None
+        integration_selection, "validate_installation", lambda *a, **k: None
     )
 
 

@@ -3424,19 +3424,33 @@ into; Google Workspace's key, a service-account key file, is named without
 them, since its last characters are the same in every file. It lists any
 other setting saved with it, old → new, and says what happens next: "The
 new key is checked with ParishSoft in the background. This usually takes a
-minute. If the check fails, the current key stays in use." Cancel changes
-nothing and keeps the key in its field. Apply posts the page's own form,
-key included, to the same key save as before, without a page load: the
-key is sealed for its installer and staged under the database's intake
-guard, and its selection is queued, exactly as before. A refusal at a field then closes
-the dialog and marks the field; any other is shown in the dialog. Once the
-key is staged the dialog closes and the page is redrawn in place: the
-status line says the new key is being installed, and the editor says the
-page updates by itself. When the check finishes the status line and the
-editor are redrawn in place again (no reload, no jump, focus kept): Key
-updated, or the failure with its cause and "The previous key is still in
-use." The key is never in the dialog's markup, its hidden fields, any
-response, log line or audit row.
+minute. If the check fails, the current key stays in use." (for Google
+Workspace and Slack, "the current key and settings" and "the current token
+and settings"). Cancel changes nothing and keeps the key in its field. Apply
+posts the page's own form, key included, to the same key save as before,
+without a page load: the key is sealed for its installer and staged under the
+database's intake guard, and its selection is queued, exactly as before. A
+refusal at a field then closes the dialog and marks the field; any other is
+shown in the dialog. Once the key is staged the dialog closes and the page is
+redrawn in place: the status line says the new key is being installed, and
+the editor says the page updates by itself. When the check finishes the
+status line and the editor are redrawn in place again (no reload, no jump,
+focus kept): Key updated, or the failure with its cause and "The previous
+key is still in use." (for Google Workspace and Slack, "This save changed nothing.", which
+stays true when the settings change again while the line shows, and when
+Slack was not set up). A setting saved with a key, such as a new mailbox or
+channel, applies only once that save's own check has passed, even when the
+key pasted is the one already in use
+([#3794](https://github.com/epiphany40223/parishkit/issues/3794)): until
+then the change waits, and a refused key refuses it too. If the check of the
+key already in use passes but the change then can't apply, because another
+change was applied first, the line says "The key was accepted, but the
+settings saved with it were not applied. Make that change again if you still
+need it.", or "Key updated." once those settings are in use after all. Nothing
+is stopped, so there is no switch to finish; but the key's last check was made
+with those settings, so unless the change is made again, the key must be
+checked again before Go live. The key is never in the dialog's markup, its
+hidden fields, any response, log line or audit row.
 
 On the ParishSoft page the fields are, in order: the ParishSoft
 organization line (text, not a field), the new ParishSoft API key (with its

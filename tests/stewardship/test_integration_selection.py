@@ -1,10 +1,18 @@
 """Explicit credential-reference format and closed provider-scope interpretation."""
 
+from datetime import timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from django.utils import timezone
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.accounts import integration_credentials as credentials
+from parishkit.stewardship.accounts import integration_selection as selection
+from parishkit.stewardship.accounts.configuration_errors import (
+    ConfigurationReadinessUnavailable,
+)
 from parishkit.stewardship.accounts.integration_selection import authentication_scope
 from parishkit.stewardship.accounts.request_patch import (
     CREDENTIAL_REQUEST_SCHEMA,
@@ -226,3 +234,399 @@ def test_finish_switching_is_a_privileged_confirm(monkeypatch):
     request = SimpleNamespace(FILES={}, POST={"request_id": str(uuid4())})
     views.confirm_finish(request, object(), object(), "slack")
     assert seen["privileged"] is True
+
+
+KEY = "a" * 64
+OLDER = "b" * 64
+# One integration's scope settings before and after the save, by kind.
+SETTINGS = {
+    "parishsoft": ({"organization_id": "12345"}, {"organization_id": "12345"}),
+    "google_workspace": (
+        {"delegated_email": "old@example.org"},
+        {"delegated_email": "new@example.org"},
+    ),
+    "slack": ({"channel_id": "C0123ABC"}, {"channel_id": "C0456DEF"}),
+}
+
+
+class Rows(list):
+    """The few query methods the receipt check uses, over plain rows."""
+
+    @property
+    def objects(self):
+        """A model's manager."""
+        return self
+
+    def filter(self, **wanted):
+        """Exact and ``__in`` lookups."""
+        return Rows(
+            row
+            for row in self
+            if all(
+                getattr(row, name[:-4]) in value
+                if name.endswith("__in")
+                else getattr(row, name) == value
+                for name, value in wanted.items()
+            )
+        )
+
+    def order_by(self, *names):
+        """Newest first; the rows are listed oldest first."""
+        return Rows(reversed(self))
+
+    def exists(self):
+        """Whether any row matched."""
+        return bool(self)
+
+    def first(self):
+        """The first row, or None."""
+        return self[0] if self else None
+
+    def get(self, **wanted):
+        """The one matching row."""
+        (row,) = self.filter(**wanted)
+        return row
+
+    def values_list(self, *names, flat=False):
+        """Rows as tuples, or as one bare value."""
+        return [
+            getattr(row, names[0])
+            if flat
+            else tuple(getattr(row, name) for name in names)
+            for row in self
+        ]
+
+
+class Install:
+    """A configured deployment and the save of one integration's key.
+
+    ``save`` records a key change and returns its selection request;
+    ``check`` runs the installer's receipt check on that request.
+    """
+
+    def __init__(self, monkeypatch, target, *, add=False):
+        """Every integration is applied with ``KEY``, except one being added."""
+        self.target, self.actor = target, uuid4()
+        self.ids = {kind: str(uuid4()) for kind in (*SETTINGS, "email")}
+        self.before = self.document(0)
+        if add:
+            self.before["sections"]["integrations"] = [
+                row
+                for row in self.before["sections"]["integrations"]
+                if row["values"]["kind"] != target
+            ]
+        self.changes, self.acknowledgements, self.contexts = Rows(), Rows(), Rows()
+        for name, rows in {
+            "AppliedConfigurationVersion": Rows(
+                [SimpleNamespace(digest="base", canonical_document=self.before)]
+            ),
+            "SecretReplacementRequest": self.changes,
+            "CredentialConsumerAcknowledgement": self.acknowledgements,
+            "ProviderValidationContext": self.contexts,
+        }.items():
+            monkeypatch.setattr(selection, name, rows)
+
+    def document(self, side, fingerprint=KEY):
+        """The configuration with the target's old (0) or new (1) settings."""
+        email = {"sender": "from@example.org", "reply_to": "reply@example.org"}
+        values = {
+            kind: {
+                "kind": kind,
+                "settings": pair[side if kind == self.target else 0],
+                "credential_fingerprint": fingerprint if kind == self.target else KEY,
+            }
+            for kind, pair in SETTINGS.items()
+        } | {
+            "email": {
+                "kind": "email",
+                "settings": email,
+                "credential_fingerprint": None,
+            }
+        }
+        return {
+            "predecessor_digest": "base",
+            "sections": {
+                "integrations": [
+                    {"id": self.ids[kind], "values": row}
+                    for kind, row in values.items()
+                ]
+            },
+        }
+
+    def save(self, state, *, expected=KEY, fingerprint=KEY, side=1):
+        """Record one key change in ``state``; return its selection request."""
+        records = selection.integration_records(self.document(side, fingerprint))
+        applied = state == "applied"
+        change = SimpleNamespace(
+            pk=uuid4(),
+            target=self.target,
+            requested_by_id=self.actor,
+            state=state,
+            expected_fingerprint=expected,
+            resulting_fingerprint=fingerprint if applied else None,
+            required_consumers=[
+                role.value
+                for role, names in selection.ALLOWED_SECRETS.items()
+                if self.target in names
+            ],
+        )
+        self.changes.append(change)
+        self.contexts.append(
+            SimpleNamespace(
+                request=change,
+                target=self.target,
+                settings=authentication_scope(
+                    self.target, records, recipient="test@example.org"
+                ),
+            )
+        )
+        if applied:
+            self.acknowledgements.extend(
+                SimpleNamespace(request=change, consumer=name, fingerprint=fingerprint)
+                for name in change.required_consumers
+            )
+        return self.request(
+            {"credential_fingerprint": fingerprint},
+            key=selection.selection_key(change.pk),
+        )
+
+    def request(self, values, *, key=None):
+        """A configuration request that changes the target to ``values``."""
+        return SimpleNamespace(
+            actor_id=self.actor,
+            request_key=key or uuid4(),
+            patch=[
+                {
+                    "operation": "update",
+                    "section": "integrations",
+                    "id": self.ids[self.target],
+                    "values": values,
+                }
+            ],
+        )
+
+    def check(self, request, *, fingerprint=KEY, side=1):
+        """The check both of the configuration installer's callers make."""
+        document = self.document(side, fingerprint)
+        selection.validate_installation(document, request=request)
+
+
+@pytest.mark.parametrize("target", sorted(SETTINGS))
+def test_a_key_pasted_again_waits_for_its_own_check(monkeypatch, target):
+    """The same key with new settings is held, then applied or refused (#3794)."""
+    install = Install(monkeypatch, target)
+    # The receipt of the key in use, from the save that first replaced it.
+    install.save("applied", expected=OLDER, side=0)
+    for state in selection.SECRET_PENDING:
+        request = install.save(state)
+        with pytest.raises(ConfigurationReadinessUnavailable):
+            install.check(request)
+        install.changes.pop()
+    for state in ("failed", "expired", "cancelled"):
+        with pytest.raises(ConfigError) as refused:
+            install.check(install.save(state))
+        # Refused for good: a wait would leave the request queued for ever.
+        assert not isinstance(refused.value, ConfigurationReadinessUnavailable)
+    install.check(install.save("applied"))
+
+
+@pytest.mark.parametrize("target", sorted(SETTINGS))
+def test_an_earlier_receipt_does_not_admit_a_refused_check(monkeypatch, target):
+    """The same key and settings passed once before; this save's check failed."""
+    install = Install(monkeypatch, target)
+    install.check(install.save("applied"))
+    refused = install.save("failed")
+    with pytest.raises(selection.StaleCredentialReceipt):
+        install.check(refused)
+
+
+def test_a_superseded_check_does_not_apply_its_settings(monkeypatch):
+    """Of two saves of the same key, only the newest one's settings apply."""
+    install = Install(monkeypatch, "slack")
+    first = install.save("applied", side=0)
+    second = install.save("applied")
+    with pytest.raises(ConfigError):
+        install.check(first, side=0)
+    install.check(second)
+
+
+def test_only_the_savers_own_key_change_is_matched(monkeypatch):
+    """Another Administrator's key change is never taken for this request's."""
+    install = Install(monkeypatch, "slack")
+    install.save("applied")
+    request = install.save("failed")
+    install.changes[-1].requested_by_id = uuid4()
+    install.check(request)
+
+
+def test_slack_is_not_added_back_with_a_refused_leftover_token(monkeypatch):
+    """A removed Slack's old receipt does not stand in for the new check."""
+    install = Install(monkeypatch, "slack", add=True)
+    install.save("applied", expected=None)
+    refused = install.save("failed")
+    with pytest.raises(selection.StaleCredentialReceipt):
+        install.check(refused)
+    install.check(install.save("applied"))
+
+
+def test_slack_added_back_without_a_key_looks_up_no_receipt(monkeypatch):
+    """A null fingerprint selects no key, so there is nothing to have checked."""
+    install = Install(monkeypatch, "slack", add=True)
+    install.check(install.request({"credential_fingerprint": None}), fingerprint=None)
+
+
+def test_finish_switching_needs_no_key_change_of_its_own(monkeypatch):
+    """A changed key still switches on the latest receipt, as before."""
+    install = Install(monkeypatch, "slack")
+    install.save("applied", fingerprint="c" * 64)
+    finish = install.request({"credential_fingerprint": "c" * 64})
+    install.check(finish, fingerprint="c" * 64)
+
+
+def test_settings_alone_and_setup_look_up_no_receipt(monkeypatch):
+    """A change without a key, and setup's own keys, are as before."""
+
+    def refuse(*args):
+        """No receipt may be asked for."""
+        raise AssertionError("A receipt was looked up.")
+
+    install = Install(monkeypatch, "google_workspace")
+    monkeypatch.setattr(selection, "current_receipt", refuse)
+    settings = SETTINGS["google_workspace"][1]
+    install.check(install.request({"settings": settings}))
+    install.check(None)
+    # Setup's predecessor has no ParishSoft yet.
+    install.before["sections"]["integrations"] = [
+        row
+        for row in install.before["sections"]["integrations"]
+        if row["values"]["kind"] != "parishsoft"
+    ]
+    install.check(install.request({"credential_fingerprint": KEY}))
+
+
+def test_preparing_the_files_repeats_the_check_for_its_request(monkeypatch):
+    """The installer's second check, before any file is chosen, has the request."""
+    from parishkit.stewardship.accounts import branding_validation
+    from parishkit.stewardship.accounts.configuration_installation import (
+        DatabaseMaterializer,
+    )
+
+    class Reached(Exception):
+        """Stops ``prepare`` once the credential check is reached."""
+
+    seen = {}
+
+    def check(document, *, request):
+        """Keep what the caller passed."""
+        seen["request"] = request
+        raise Reached
+
+    monkeypatch.setattr(
+        branding_validation, "validate_installation", lambda *a, **k: None
+    )
+    monkeypatch.setattr(selection, "validate_installation", check)
+    actor, version = uuid4(), configuration_version()
+    request = SimpleNamespace(
+        authority="admin",
+        actor_id=actor,
+        candidate_version_id=version.version_id,
+        candidate_digest=version.digest,
+    )
+    materializer = DatabaseMaterializer(
+        None, actor_id=actor, correlation_id=uuid4(), request=request
+    )
+    materializer._guard = SimpleNamespace(check=lambda: None)
+    with pytest.raises(Reached):
+        materializer.prepare(version)
+    assert seen["request"] is request
+
+
+@pytest.mark.parametrize(
+    ("state", "kind", "words"),
+    [
+        ("staged", "pending", "The new key is installed. Switching to it now."),
+        ("applied", "updated", "Key updated."),
+        (
+            "failed",
+            "failed",
+            "The key was accepted, but the settings saved with it were not "
+            "applied. Make that change again if you still need it.",
+        ),
+    ],
+)
+@pytest.mark.parametrize("settings", [True, False])
+def test_the_line_says_whether_the_settings_saved_with_the_key_applied(
+    monkeypatch, state, kind, words, settings
+):
+    """The fingerprint in use can't tell when the same key was pasted again."""
+    line = line_after(
+        monkeypatch, state, saved={"channel_id": "C0456DEF"} if settings else None
+    )
+    # Without other settings there is nothing left to apply.
+    assert line == ((kind, words) if settings else ("updated", "Key updated."))
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        # The lost change was made again, without the key.
+        {"current": {"channel_id": "C0456DEF"}},
+        # A changed key in use was selected later, by Finish switching.
+        {"expected": OLDER},
+        # So was the key of a Slack set up again with its removed token.
+        {"operation": "add"},
+    ],
+)
+def test_a_failed_selection_whose_key_and_settings_are_in_use_is_updated(
+    monkeypatch, case
+):
+    """Nothing is left to do, so the page does not ask for a change again."""
+    line = line_after(monkeypatch, "failed", saved={"channel_id": "C0456DEF"}, **case)
+    assert line == ("updated", "Key updated.")
+
+
+def test_settings_changed_to_something_else_do_not_hide_the_loss(monkeypatch):
+    """Only the settings saved with the key count as made again."""
+    saved, current = {"channel_id": "C0456DEF"}, {"channel_id": "C0789GHI"}
+    line = line_after(monkeypatch, "failed", saved=saved, current=current)
+    assert line[0] == "failed"
+
+
+def line_after(
+    monkeypatch, state, *, saved, current=None, expected=KEY, operation="update"
+):
+    """The Slack page's line, as its kind and words, once ``KEY`` is accepted.
+
+    ``saved`` are the settings saved with the key, whose selection request is
+    in ``state``; ``current`` are the settings in use now.
+    """
+    row = SimpleNamespace(
+        pk=uuid4(),
+        state="applied",
+        expected_fingerprint=expected,
+        resulting_fingerprint=KEY,
+        created_at=timezone.now(),
+        updated_at=timezone.now() - timedelta(minutes=1),
+    )
+    values = {"credential_fingerprint": KEY}
+    if saved:
+        values["settings"] = saved
+    own = SimpleNamespace(patch=[{"operation": operation, "values": values}])
+    rows = SimpleNamespace(
+        filter=lambda **k: SimpleNamespace(order_by=lambda *a: Rows([row]))
+    )
+    monkeypatch.setattr(
+        credentials, "SecretReplacementRequest", SimpleNamespace(objects=rows)
+    )
+    monkeypatch.setattr(credentials, "original_selection", lambda found: own)
+    monkeypatch.setattr(
+        credentials, "_status", lambda found: SimpleNamespace(state=state)
+    )
+    monkeypatch.setattr(credentials, "_dismissed", lambda found: False)
+    settings = current or {"channel_id": "C0123ABC"}
+    record = {
+        "id": str(uuid4()),
+        "values": {"credential_fingerprint": KEY, "settings": settings},
+    }
+    line = credentials.summary("slack", record)
+    return line.kind, str(line.message)
