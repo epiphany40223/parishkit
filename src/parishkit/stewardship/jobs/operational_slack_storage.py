@@ -18,7 +18,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .family_mail_dispatch import FamilyDeliveryHeld
 from .models import TaskRun
 from .operational_models import OperationalNotice
-from .operational_routing import notice_alert
+from .operational_routing import notice_alert, site_origin
 from .operational_slack_models import OperationalSlackAttempt, OperationalSlackResult
 from .ownership import database_now, lock_task_claim
 from .storage import _status
@@ -121,6 +121,7 @@ def begin_submission(claim, *, store, configuration_id, fingerprint):
             attempt.pk,
             attempt.channel_id,
             notice_alert(attempt.notice_id, SystemMode(runtime.mode), configuration_id),
+            site_origin(),
         )
         return attempt.pk, attempt.deadline_at, notification
 

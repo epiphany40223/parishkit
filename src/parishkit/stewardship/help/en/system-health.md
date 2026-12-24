@@ -306,6 +306,12 @@ So the server operator should still watch the disk on the server itself.
 "Free disk space could not be read" is no warning. If it stays, tell the server
 operator. On the server's command line, `pk-admin`, it always says so.
 
+## Links in alerts {#alert-links}
+
+Most alerts, by email and in Slack, end with a link to the page that shows the
+problem. Sign in first if you're asked to. If the link in Slack can't be
+tapped, copy the address into your browser.
+
 ## Alerts about updates {#update-alerts}
 
 Where automatic updates are set up, two alerts can come by email, and in Slack

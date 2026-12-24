@@ -97,8 +97,11 @@ def configured_routing(tmp_path, *, slack_fingerprint=None):
     return store, actor, OperationalNotice.objects.get().pk, records
 
 
-def test_current_exact_admin_envelopes_ignore_testing_and_restore_holds(routing):
+def test_current_exact_admin_envelopes_ignore_testing_and_restore_holds(
+    routing, settings
+):
     """Both private transports stay operational without a current campaign."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
     store, _, notice, _ = routing
     with work_transaction():
         instant = database_now()
@@ -118,6 +121,9 @@ def test_current_exact_admin_envelopes_ignore_testing_and_restore_holds(routing)
                     assert render.subject.startswith("[TESTING] CRITICAL:")
                     assert "test@example.org" not in render.text
                     assert mail.alert.mode is SystemMode.TESTING
+                    # The message links its page; the kept copy does not (#3766).
+                    assert mail.origin == settings.STEWARDSHIP_PUBLIC_ORIGIN
+                    assert "http" not in render.text and "href=" not in render.html
                 for denied in (
                     "staff@example.org",
                     "minister@example.org",
@@ -133,6 +139,7 @@ def test_current_exact_admin_envelopes_ignore_testing_and_restore_holds(routing)
                 slack = current_slack(store, notice_id=notice, delivery_id=uuid4())
                 assert slack.channel_id == "C123"
                 assert slack.alert.incident_id == mail.alert.incident_id
+                assert slack.origin == settings.STEWARDSHIP_PUBLIC_ORIGIN
                 assert all(
                     address not in slack.message()["text"]
                     for address in selected.admins

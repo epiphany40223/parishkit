@@ -6,6 +6,7 @@ bind the alert to its occurrence, current Admin recipient and configuration.
 Campaign templates, Family data, credentials and access URLs have no input slot.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -272,6 +273,77 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
 )
 
 
+# The Admin page each alert links, as (page name, address path) (#3766): one
+# that shows the problem in the state the site is in when the alert goes out.
+# Fixed text only: a page, a part of it or a fixed filter, never a Family, a
+# name or an identifier. test_operational_links.py holds each to the page's
+# real address.
+_HEALTH = ("System health", "/admin/system/health/")
+_MAIL_TILE = ("System health", "/admin/system/health/#health-mail")
+_SOURCE_TILE = ("System health", "/admin/system/health/#health-source")
+_BACKUPS_TILE = ("System health", "/admin/system/health/#health-backups")
+_VERSION_TILE = ("System health", "/admin/system/health/#health-version")
+_LOGS = ("System logs", "/admin/system/logs/")
+_HOME = ("Home", "/admin/")
+PAGES = MappingProxyType(
+    {
+        IncidentKind.DATABASE_UNAVAILABLE: _HEALTH,
+        IncidentKind.STORAGE_INTEGRITY: _LOGS,
+        # Unfiltered, the page lists only tasks that are not finished yet.
+        IncidentKind.TASK_FAILED: (
+            "Background work",
+            "/admin/system/background/?state=failed",
+        ),
+        # Any CRITICAL entry without a kind of its own. System logs always has
+        # it; System health may not know it, and does not open while the
+        # configured backup key cannot be read, which is one of the causes.
+        IncidentKind.SYSTEM_FAILURE: _LOGS,
+        IncidentKind.SOURCE_REFRESH_FAILED: _SOURCE_TILE,
+        IncidentKind.SOURCE_STALE: _SOURCE_TILE,
+        IncidentKind.SOURCE_TENANT_MISMATCH: _SOURCE_TILE,
+        IncidentKind.SOURCE_DESTRUCTIVE_CHANGE: _SOURCE_TILE,
+        IncidentKind.SOURCE_RETENTION_FAILING: _SOURCE_TILE,
+        IncidentKind.MAIL_PROVIDER_UNAVAILABLE: _MAIL_TILE,
+        # System health lists no late work; the entry says what is late.
+        IncidentKind.SCHEDULER_LAG: _LOGS,
+        IncidentKind.WORKER_UNAVAILABLE: _HEALTH,
+        IncidentKind.ADMIN_ABUSE: _LOGS,
+        IncidentKind.FAMILY_ABUSE: _LOGS,
+        IncidentKind.LIMITER_UNAVAILABLE: _LOGS,
+        IncidentKind.LIMITER_STATE_LOST: _LOGS,
+        IncidentKind.PUBLICATION_AMBIGUOUS: _HEALTH,
+        # The Prepare step, with Retry and Stop go-live: Production is not
+        # confirmed yet, so Production activation refuses to open.
+        IncidentKind.PRODUCTION_CLEANUP_FAILED: (
+            "Go live",
+            "/admin/campaign/go-live/preparing/",
+        ),
+        IncidentKind.BACKUP_RPO_BREACH: _BACKUPS_TILE,
+        IncidentKind.BACKUP_OFFSITE_FAILED: _BACKUPS_TILE,
+        IncidentKind.BACKUP_KEY_CHANGED: _BACKUPS_TILE,
+        IncidentKind.PURGE_INCONSISTENCY: _HEALTH,
+        IncidentKind.PURGE_CLEANUP_FAILED: _HEALTH,
+        IncidentKind.FAMILY_SUBMIT_FAILED: _VERSION_TILE,
+        IncidentKind.UPDATE_FAILED: _HOME,
+        IncidentKind.UPDATE_CHECKS_STOPPED: _HOME,
+        # The notices themselves, as Home links them (#1673).
+        **dict.fromkeys(
+            AUTOMATION_KINDS,
+            ("Automation access", "/admin/users/automation/#automation-notices"),
+        ),
+    }
+)
+# The site does not answer, so there is no page to open.
+NO_PAGE = frozenset({IncidentKind.WEB_UNHEALTHY})
+# Only a scheme, an ASCII host (or bracketed IPv6 address) and a port: no
+# sign-in name, path or query, and no character that HTML or a Slack link
+# would read as markup.
+_ORIGIN = re.compile(
+    r"https?://(?:[A-Za-z0-9][A-Za-z0-9.-]{0,253}|\[[0-9A-Fa-f:.]{2,45}\])"
+    r"(?::[0-9]{1,5})?"
+)
+
+
 # What the server's own notice says when an update left the site down (#3590;
 # update_notice). Never sent by the portal, so it has no SQL twin.
 UPDATE_DOWN_TITLE = "Stewardship is not working after an update"
@@ -412,6 +484,27 @@ def render_alert(alert):
         f"<dt>{escape(label)}</dt><dd>{escape(value)}</dd>" for label, value in rows
     )
     return OperationalContent(subject, html + "</dl>", text)
+
+
+def usable_origin(value):
+    """The site's address without its trailing slash, or None (#3766).
+
+    An alert must go out whatever the setting holds, so an address that is
+    missing or unusable means "no link" and is never an error.
+    """
+    if type(value) is not str:
+        return None
+    origin = value.removesuffix("/")
+    return origin if _ORIGIN.fullmatch(origin) else None
+
+
+def page_link(kind, origin):
+    """The page an alert of ``kind`` links, as (name, address), or None."""
+    origin = usable_origin(origin)
+    if origin is None or kind not in PAGES:
+        return None
+    name, path = PAGES[kind]
+    return name, origin + path
 
 
 def _incident_rows(alert, status):

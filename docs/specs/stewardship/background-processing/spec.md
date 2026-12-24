@@ -907,7 +907,8 @@ Administrator user's address, a security alert to the Administrators
 recorded when its event was raised. Optional Slack routing is likewise
 unchanged. Their subject identifies the current deployment mode, but their
 content contains no Family/Member data, credentials, rendered campaign content,
-or access links. Classification is fixed by notification type rather than an
+or access links; the one link in an incident alert opens an Admin page only
+after sign-in. Classification is fixed by notification type rather than an
 Admin-editable template or caller flag.
 
 ## ParishSoft refresh
@@ -3824,6 +3825,23 @@ repeats.
 CRITICAL and other privileged operational notifications follow the
 [operational routing exception](#mode-routing), including while the deployment
 is in Testing or restore review.
+
+Each incident alert, opened, repeated or resolved, ends in email and in Slack
+with a link to the Admin page to open
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)): "Open
+System health: …". It is the last line, after the facts. Each kind has one
+fixed page, or a fixed part or filter of one, in `PAGES` of
+`jobs/operational_content.py`: a page that opens and shows the problem in the
+state the site is in when the alert goes out. In Slack the bare address stays
+readable. `web_unhealthy` has none, because
+the site does not answer, and neither has
+[the server's own notice](#the-servers-updates) of a failed update, since the
+site may be down. The link holds only the deployment's public origin, never a
+request's host, and that fixed page: no Family, name, identifier or token. A
+missing or unusable origin drops the link and nothing else; it never holds,
+refuses or repeats an alert. The link is added when the message is built for
+sending, so the copy kept in the database, which SQL compares byte for byte,
+has none.
 
 Times in operational alerts (first and latest observation, in email and
 Slack) and in security alerts ("When") follow the

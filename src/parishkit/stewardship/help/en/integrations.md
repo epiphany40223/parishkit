@@ -90,6 +90,9 @@ channel ID**, not its name (a webhook URL doesn't work), invite the app's bot
 to it, and paste the bot token, which starts with `xoxb-`. Once Slack is set
 up, **Remove Slack** stops the alerts.
 
+Most alerts end with a link to the page to open. Others in the channel see your
+site's address, but the page opens only after signing in.
+
 ## Related {#related}
 
 - [Before the campaign: set up the system](help:before-the-campaign#set-up)

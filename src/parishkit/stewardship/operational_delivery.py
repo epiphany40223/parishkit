@@ -6,6 +6,7 @@ must separately admit the current recipient/channel and commit submission first.
 
 import smtplib
 from dataclasses import dataclass
+from html import escape
 from uuid import UUID
 
 from parishkit.config import ConfigError
@@ -14,13 +15,23 @@ from parishkit.email.base import Email, build_message
 from .accounts.integration_candidates import slack_candidate
 from .accounts.provider_context import validated_context
 from .family_delivery import _deliver_validated, delivery_settings
-from .jobs.operational_content import OperationalAlert, render_alert
+from .jobs.operational_content import (
+    OperationalAlert,
+    page_link,
+    render_alert,
+    usable_origin,
+)
 from .jobs.operational_payload import alert_payload, canonical_id, decode_alert
 from .jobs.outbox_validation import mailbox, recipients
 from .mail_layout import email_document
 from .provider_check_worker import CheckSession
 from .readiness_delivery import DeliveryOutcome
 from .readiness_notification import _post_notification
+
+
+def _origin_field(origin):
+    """The payload's address of the site, left out when there is no link."""
+    return {} if origin is None else {"origin": origin}
 
 
 @dataclass(frozen=True, repr=False)
@@ -32,9 +43,16 @@ class OperationalMail:
     reply_to: str
     recipients: tuple[str, ...]
     alert: OperationalAlert
+    # The site's address for the closing link (#3766). None sends the alert
+    # without one, as the updater's own notice does: the site may be down.
+    origin: str | None = None
 
     def __post_init__(self):
-        """Validate before credential exchange or any possible provider connection."""
+        """Validate before credential exchange or any possible provider connection.
+
+        An unusable origin only drops the link; it never refuses the alert.
+        """
+        object.__setattr__(self, "origin", usable_origin(self.origin))
         if not isinstance(self.semantic_key, UUID) or not isinstance(
             self.alert, OperationalAlert
         ):
@@ -54,14 +72,14 @@ class OperationalMail:
             "reply_to": self.reply_to,
             "recipients": list(self.recipients),
             "alert": alert_payload(self.alert),
-        }
+        } | _origin_field(self.origin)
 
     @classmethod
     def from_payload(cls, value):
         """Keep the operational exemption unavailable to ordinary mail payloads."""
         if (
             type(value) is not dict
-            or set(value)
+            or set(value) - {"origin"}
             != {"schema", "semantic_key", "sender", "reply_to", "recipients", "alert"}
             or value["schema"] != "operational-mail-v1"
             or type(value["recipients"]) is not list
@@ -73,18 +91,31 @@ class OperationalMail:
             value["reply_to"],
             tuple(value["recipients"]),
             decode_alert(value["alert"]),
+            value.get("origin"),
         )
 
     def message(self):
-        """Recompile fixed content after IPC; use shared MIME and stable message ID."""
+        """Recompile fixed content after IPC; use shared MIME and stable message ID.
+
+        The link joins here, not in ``render_alert``: SQL compares that
+        content byte for byte with its own, which knows no address (#3766).
+        """
         content = render_alert(self.alert)
+        html, text = content.html, content.text
+        link = page_link(self.alert.kind, self.origin)
+        if link is not None:
+            name, url = link
+            html += (
+                f'<p>Open {escape(name)}: <a href="{escape(url)}">{escape(url)}</a></p>'
+            )
+            text += f"\n\nOpen {name}: {url}"
         result = build_message(
             Email(
                 subject=content.subject,
                 sender=self.sender,
                 to=self.recipients,
-                html=email_document(content.html, family=False),
-                text=content.text,
+                html=email_document(html, family=False),
+                text=text,
             )
         )
         result["Reply-To"] = self.reply_to
@@ -101,9 +132,12 @@ class OperationalSlack:
     delivery_id: UUID
     channel_id: str
     alert: OperationalAlert
+    # As OperationalMail's.
+    origin: str | None = None
 
     def __post_init__(self):
         """Validate fixed schema before the private helper receives any credentials."""
+        object.__setattr__(self, "origin", usable_origin(self.origin))
         if not isinstance(self.delivery_id, UUID) or not isinstance(
             self.alert, OperationalAlert
         ):
@@ -120,14 +154,15 @@ class OperationalSlack:
             "delivery_id": str(self.delivery_id),
             "channel_id": self.channel_id,
             "alert": alert_payload(self.alert),
-        }
+        } | _origin_field(self.origin)
 
     @classmethod
     def from_payload(cls, value):
         """Reject readiness samples, arbitrary message text and unknown fields."""
         if (
             type(value) is not dict
-            or set(value) != {"schema", "delivery_id", "channel_id", "alert"}
+            or set(value) - {"origin"}
+            != {"schema", "delivery_id", "channel_id", "alert"}
             or value["schema"] != "operational-slack-v1"
         ):
             raise ValueError("Invalid operational Slack payload.")
@@ -135,14 +170,24 @@ class OperationalSlack:
             canonical_id(value["delivery_id"]),
             value["channel_id"],
             decode_alert(value["alert"]),
+            value.get("origin"),
         )
 
     def message(self):
         """Explicit mode remains visible; disable formatting and link expansion."""
         content = render_alert(self.alert)
+        text = content.subject + "\n\n" + content.text
+        link = page_link(self.alert.kind, self.origin)
+        if link is not None:
+            # Slack's explicit link form, since "parse": "none" stops Slack
+            # from linking a bare address. Whether "mrkdwn": False leaves this
+            # form a link is not documented: one real test alert after the
+            # deployment settles it. If it can't be tapped, the bare address
+            # must still be there to read and copy, so it has no link text.
+            text += f"\n\nOpen {link[0]}: <{link[1]}>"
         return {
             "channel": self.channel_id,
-            "text": content.subject + "\n\n" + content.text,
+            "text": text,
             "mrkdwn": False,
             "parse": "none",
             "unfurl_links": False,

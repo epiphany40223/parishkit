@@ -574,8 +574,9 @@ def test_an_answer_starts_the_count_again(telling):
     assert telling.run().status == 0 and len(telling.sent) == 6
 
 
-def test_slack_comes_straight_after_the_first_email(monkeypatch, tmp_path):
+def test_slack_comes_straight_after_the_first_email(monkeypatch, tmp_path, settings):
     """And first of all where no email can be sent."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
     route = SimpleNamespace(
         admins=("a@example.org", "b@example.org", "c@example.org"),
         mode=SystemMode.TESTING,
@@ -599,6 +600,8 @@ def test_slack_comes_straight_after_the_first_email(monkeypatch, tmp_path):
 
     def order():
         jobs = Telling(config, FACTS)._jobs(datetime(2054, 10, 2, 7, 5, tzinfo=UTC))
+        # No link, although the address is known: the site may be down (#3766).
+        assert all(job.args[-1].origin is None for job in jobs)
         return [job.func.__name__ for job in jobs]
 
     assert order() == ["_mail", "_slack", "_mail", "_mail"]
