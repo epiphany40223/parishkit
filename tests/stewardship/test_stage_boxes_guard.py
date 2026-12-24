@@ -226,8 +226,9 @@ def test_a_refresh_waiting_for_a_worker_says_the_queued_sentence(
     state, phase, current, total
 ):
     """While Start the load is In progress it carries the spinner, and the
-    line under the boxes says the one queued sentence every page with a
-    queued job says (ui-conventions "Stage boxes", #1916, #1947)."""
+    line under the boxes says the one queued sentence every page that
+    follows a ParishSoft load says (ui-conventions "Stage boxes", #1916,
+    #1947, #3806)."""
     html = status(refresh(state, phase, current, total))
     start = re.search(r'<li[^>]*data-refresh-stage="start"[^>]*>.*?</li>', html, re.S)
     assert 'data-stage-state="active"' in start.group(0)

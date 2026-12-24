@@ -10981,21 +10981,22 @@ On Edit, the button reads **Save** and its dialog, "Save this user change?",
 is a [compact review](../ui-conventions/spec.md#review-dialog) (#1356): one
 line per changed field, such as "Role: Staff → Ministry leader", since the
 old value is the one thing the page no longer shows (the Email never
-changes, and the page shows it), with a plain note when the change makes the
-person an Administrator or no longer one. A change of the designation is
-its own line, "Family pledges: No → Yes" (or "Yes → No"), and a role change
-that drops it shows that line too; an Administrator's line reads "Always"
+changes, and the page shows it), with a warning notice when the change makes
+the person an Administrator, or a plain note when they are no longer one. A
+change of the designation is its own line, "Family pledges: No → Yes" (or
+"Yes → No"), and a role change that drops it shows that line too; an
+Administrator's line reads "Always"
 ([#3018](https://github.com/epiphany40223/parishkit/issues/3018)). Granting
-it adds one plain sentence: the person will see each Family's pledge
+it adds one warning notice: the person will see each Family's pledge
 amounts, frequencies and share methods, Family codes and Open form. On New,
 the button reads **Add the user** and its dialog, "Add this user?", is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), since every
 value is on the form behind it: one sentence says the user is added and can
 then sign in with the account of that address, and the dialog adds only the
-note when the new user is an Administrator, or that same sentence when
-the new Staff user is designated. On both, the note or sentence that says
-what access is given is part of the dialog's description, so it is heard as
-the dialog opens
+same warning notice when the new user is an Administrator or a designated
+Staff user. On both, the notice that says what access is given has the
+warning icon (a [recorded exception](../ui/spec.md#exceptions)) and is part
+of the dialog's description, so it is heard as the dialog opens
 ([#3806](https://github.com/epiphany40223/parishkit/issues/3806)). The
 designation is part of the user's configuration change, so it is audited as
 a role change is. **Apply** records one configuration change. Review and

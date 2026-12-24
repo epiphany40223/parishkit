@@ -127,8 +127,9 @@ CHECKPOINT_FALLBACK_REASON = _("Failed: the configuration was not applied")
 
 # What the Start the load step, the configuration step and the final load
 # step say in each running state (#1916), each one short line (#2145). The
-# queued Start the load box keeps the shared sentence every queued job
-# says (``stages.QUEUED``, UX conventions "Stage boxes").
+# queued Start the load box keeps the shared sentence every page that
+# follows a ParishSoft load says (``stages.QUEUED``, UX conventions "Stage
+# boxes").
 START_TEXT = {
     "waiting": _("Starts after the configuration."),
     "active": stages.QUEUED,

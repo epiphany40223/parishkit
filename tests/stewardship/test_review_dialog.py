@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 from django.template.loader import render_to_string
+from django.templatetags.static import static
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.integration_views import _unchecked
@@ -180,6 +181,17 @@ def test_the_status_line_keeps_its_space_and_is_polite():
         assert line < source.index("<section id="), key
 
 
+def access_warning(name, words):
+    """The start of the warning notice, with its icon, that a user review
+    gives the access note ``name`` (UI-R-024's exception, #3806)."""
+    return (
+        f'<p class="notice notice-warning" id="user-review-{name}">'
+        '<svg class="icon" aria-hidden="true">'
+        f'<use href="{static("parishkit/icons.svg")}#i-warning"/></svg>'
+        f'<span class="notice-body">{words}'
+    )
+
+
 def review_fragment():
     """New user's review, as ``user_views._review`` draws it."""
     records = [user("admin@example.org", "administrator", "Admin, Ada")]
@@ -205,8 +217,9 @@ def test_the_user_review_is_a_fragment_for_the_dialog():
 
 
 def test_granting_family_pledges_is_in_the_dialogs_description():
-    """Granting the designation says what it shows, in a plain note that the
-    dialog's description names (#3806); a review without it has no note."""
+    """Granting the designation says what it shows, in a warning notice that
+    the dialog's description names (UI-R-024's exception, #3806), not the
+    irreversible caution; a review without it has no note."""
     records = [user(), user("ann@example.org", "staff", "Smith, Ann")]
     (change,), _patch = plan_changes(
         records, [{"id": records[1]["id"], "pledges": True}]
@@ -215,8 +228,8 @@ def test_granting_family_pledges_is_in_the_dialogs_description():
         "stewardship/user-review.html",
         {"change": change, "lines": review_lines(change), "preview": "signed"},
     )
-    note = '<p class="notice" id="user-review-pledges">This person will see each Family'
-    assert note in text
+    assert access_warning("pledges", "This person will see each Family") in text
+    assert "data-irreversible-caution" not in text
     assert 'data-review-describedby="user-review-summary user-review-pledges"' in text
     assert "notice" not in review_fragment()
 
@@ -224,7 +237,8 @@ def test_granting_family_pledges_is_in_the_dialogs_description():
 def test_new_user_confirms_without_repeating_the_form():
     """New user's Review is a confirmation (#1356): one sentence the dialog
     names as its description, and none of the form's values; making the
-    person an Administrator adds its note, named in the description (#3806)."""
+    person an Administrator adds its warning notice, named in the description
+    (UI-R-024's exception, #3806)."""
     text = review_fragment()
     assert '<p id="user-review-summary">This adds the user' in text
     assert "new@example.org" not in text and "Smith, Ann" not in text
@@ -237,10 +251,9 @@ def test_new_user_confirms_without_repeating_the_form():
     granted = render_to_string(
         "stewardship/user-review.html", {"change": change, "preview": "signed"}
     )
-    assert (
-        '<p class="notice" id="user-review-administrator">'
-        "This makes the person an Administrator" in granted
-    )
+    warning = access_warning("administrator", "This makes the person an Administrator")
+    assert warning in granted
+    assert "data-irreversible-caution" not in granted
     assert (
         'data-review-describedby="user-review-summary user-review-administrator"'
         in granted
@@ -255,8 +268,8 @@ def test_new_user_confirms_without_repeating_the_form():
 def test_edit_user_is_a_compact_review_of_each_changed_field():
     """Edit user (class A2, #1356): one "Field: old → new" line per changed
     field, the lines describing the dialog; no table and no email heading.
-    The Administrator removal warning stays, and an unchanged field has no
-    line."""
+    The Administrator removal note stays plain (UI-R-024), and an unchanged
+    field has no line."""
     records = [user(), user("ann@example.org", "administrator", "Smith, Ann")]
     (change,), _patch = plan_changes(
         records, [{"id": records[1]["id"], "name": "Jones, Ann", "role": "staff"}]

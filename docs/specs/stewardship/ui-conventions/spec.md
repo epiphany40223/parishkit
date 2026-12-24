@@ -4716,8 +4716,9 @@ The portals and the emails share one visual style
   nothing in it is a caution (Administrator, 2026-12-15,
   [#3227](https://github.com/epiphany40223/parishkit/issues/3227) D3;
   [UI-R-024](../../ui-conventions/spec.md#buttons-and-status) keeps the
-  warning look for cautions). A refusal is a warning only when
-  waiting clears it
+  warning look for cautions). A user review's notes about the access given
+  are warnings, a [recorded exception](../ui/spec.md#exceptions). A refusal
+  is a warning only when waiting clears it
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
   Each has its kind's icon beside its words
   ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), in the
@@ -5301,26 +5302,33 @@ read, and announces a change of state politely through the page's
 announcer, once per change, not on every poll; every state draws the same
 boxes and keeps the lines around them reserved, so an update moves nothing
 ([no layout shift](#no-layout-shift)).
-Work that waits in the background queue before a worker takes it starts
-with one more box, **Start the load**, ahead of its first real stage. It
-is In progress, with the spinner, from the moment the request is accepted,
-in the page's in-place answer to the button rather than after the first
-status read, and it says "Waiting for the background service to pick up
-the job. This can take a minute or two." (on Finishing setup that is the
-box's own detail line; on the other pages with this box it is the page's
-own line under the boxes, which keeps its place). It is Done as soon as
-a worker picks the job up, when the next box becomes In progress; a job
-that ends before any worker took it shows Failed on this box. The task's
-own state decides it: a worker's claim moves the task off its first
-phase, so no page guesses from elapsed time. Every page with a queued job
-in stage boxes draws this box and says that sentence, the one phrasing
-for a queued job. **Why.** The Administrator, 2026-10-21 (pk-local R40a):
-a load waited over a minute with every box Not started, and "if they have
-to wait 2-3 minutes before any visual progress occurs, they'll think
-something is wrong"; a first box "named ‘Setup’ or some benign name like
-that, and its spinner starts automatically. Then when the backend picks up
-and starts downloading from PS, it automatically completes the ‘Setup’
-pane and moves to the ‘Download from parishsoft’ pane"
+A load of ParishSoft data that waits in the background queue before a worker
+takes it starts with one more box, **Start the load**, ahead of its first
+real stage. It is In progress, with the spinner, from the moment the request
+is accepted, in the page's in-place answer to the button rather than after
+the first status read, and it says "Waiting for the background service to
+pick up the job. This can take a minute or two." (on Finishing setup that is
+the box's own detail line; on the other pages with this box it is the page's
+own line under the boxes, which keeps its place). It is Done as soon as a
+worker picks the job up, when the next box becomes In progress; a job that
+ends before any worker took it shows Failed on this box. The task's own
+state decides it: a worker's claim moves the task off its first phase, so no
+page guesses from elapsed time. Only the pages that follow a load of
+ParishSoft data draw this box, and each says that sentence: Load ParishSoft
+data, a ParishSoft refresh's Background task page, Refresh from ParishSoft
+and Finishing setup, which ends with such a load. On any other page with
+stage boxes "Queued" is enough, since "Start the load" would be wrong for a
+test email. Go live's Prepare step, although one of its stages is a
+ParishSoft refresh, and Production activation are such other pages
+(Administrator, 2026-12-24,
+[#3806](https://github.com/epiphany40223/parishkit/issues/3806)). **Why.**
+The Administrator, 2026-10-21 (pk-local R40a): a load waited over a minute
+with every box Not started, and "if they have to wait 2-3 minutes before any
+visual progress occurs, they'll think something is wrong"; a first box
+"named ‘Setup’ or some benign name like that, and its spinner starts
+automatically. Then when the backend picks up and starts downloading from
+PS, it automatically completes the ‘Setup’ pane and moves to the ‘Download
+from parishsoft’ pane"
 ([#1916](https://github.com/epiphany40223/parishkit/issues/1916)).
 **Why (the boxes).** The Administrator,
 2026-10-17, on the campaign wizard's Load ParishSoft data: "one box for
