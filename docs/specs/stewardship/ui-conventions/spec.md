@@ -806,19 +806,20 @@ bottom room, on a page with the review wizard's bottom row.
 than a script path plus a no-script fallback; Families use whatever device
 they have. **Shared code.** The family's `.js-required` and `.no-js-panel`
 classes (`parishkit.css`), switched by `theme.js`
-([UI-R-001](../../ui-conventions/spec.md#pages-and-navigation));
-`admin-gate-v1.js`; `test_admin_javascript_gate.py`. **Precedent.** #565.
+([UI-R-001](../../ui-conventions/spec.md#pages-and-navigation)), on
+`admin-page.html`; `test_admin_javascript_gate.py`. **Precedent.** #565.
 
 The Admin portal requires JavaScript and has no no-script fallback (#565).
 Every Admin page, including the sign-in pages, renders its content hidden
 behind a `js-required` class beside a plain-language panel: "The Admin portal
 needs JavaScript. Turn it on in your browser settings, then reload this page."
-The first-party Admin script removes the class at startup, and the hiding rule
-lives in the shared stylesheet, so the content security policy still allows
-no inline script or style. With script off, a page shows only the panel and
-offers no action. Links and forms keep real `href` and `action` attributes,
-because they are the targets the scripts request. Every action is still
-validated on the server, in the same view code the
+A first-party script in the page's head marks the page as running script
+before the first paint, and the rules that show the content and hide the
+panel live in the shared stylesheet, so the content security policy still
+allows no inline script or style. With script off, a page shows only the
+panel and offers no action. Links and forms keep real `href` and `action`
+attributes, because they are the targets the scripts request. Every action
+is still validated on the server, in the same view code the
 [Admin automation interface](../admin-automation/spec.md) runs; client-side
 checks are a convenience, never the only guard. The Family portal is not
 gated and keeps working without script
@@ -901,12 +902,12 @@ never scrolls to show it (Administrator, pk-local review of
   `data-in-place-quiet`), and if it gets no answer, or an error answer,
   the same address is loaded the ordinary way, without a jump to a panel,
   when a quiet read falls back (see **Errors and fallback** under
-  [in-place controls](#in-place-controls)). Because the chart,
-  statistics and export panels are all regions, paging or sorting the daily
-  table refreshes all three from the same answer: an open "Technical
-  details" returns to its default, as an ordinary load would leave it. A
-  disclosure marked `details[data-keep-open][id]` is the exception: one the
-  reader opened stays open in the fresh copy of its region, so a refresh
+  [in-place controls](#in-place-controls)). The Response dashboard's
+  figures, chart and daily table are one region, so paging or sorting the
+  table refreshes all of them from the same answer. A disclosure in a
+  refreshed region returns to its default, as an ordinary load would leave
+  it, unless it is marked `details[data-keep-open][id]`: one the
+  reader opened then stays open in the fresh copy of its region, so a refresh
   does not fold away what they were reading (the
   [Campaign comparison](../campaign-history/spec.md#page-layout)'s data
   notes,
@@ -932,11 +933,12 @@ never scrolls to show it (Administrator, pk-local review of
   failed again until the reader changes the box or its own request succeeds, so
   a server that cannot answer gets one attempt and the fallback, not a
   loop (Automation access's "Include ended sessions"). The periodic re-read
-  of Background work and Families on the form now re-reads the address
-  shown, so it keeps the reader's filter, sort, rows per page and page. A form's
-  submit button belongs to its form even outside it (`form="…"`); a table's
-  sort heading or navigator inside a `form[data-in-place]` (a selection form
-  around its table) is still a table control. A POST form should carry a
+  of a table (Background work, Families on the form now) re-reads the
+  address shown, so it keeps the reader's filter, sort, rows per page and
+  page. A form's submit button belongs to its form even outside it
+  (`form="…"`); a table's sort heading or navigator inside a
+  `form[data-in-place]` (a selection form around its table) is still a
+  table control. A POST form should carry a
   `data-in-place-message` ("Saved.") for the live region; without one the
   clicked button's text is announced. A form whose region reads out its own
   new state through a live-status announcer (`data-live-announcer`) is marked
@@ -971,9 +973,9 @@ never scrolls to show it (Administrator, pk-local review of
   and the backup key's "I opened the newest backup" (its status line)
   ([#3360](https://github.com/epiphany40223/parishkit/issues/3360)).
 - **Views the page script draws.** A view drawn by the page script from data
-  the page already holds (from #1656, the
+  the page already holds (the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s month
-  and, from #1808, its week)
+  and week, #1656 and #1808)
   changes with no request at all: the script redraws it, focus stays on the
   control, the new view is announced, and the address's parameter for
   that view is replaced (never added to the history), so reload, bookmarks
@@ -1098,13 +1100,17 @@ never scrolls to show it (Administrator, pk-local review of
   sweep relies on browsers numbering timers in sequence, as current engines
   do. A saving POST that got no answer at all may have been saved, so an
   alert at the top of its form says the server could not be reached and to
-  reload the page to check. A redirect to another page (elsewhere, or the
-  sign-in page) is followed by loading that page's address. A read (a GET)
-  that fails falls back to the ordinary load, except when the browser cut
-  it off because the reader is leaving the page: their own navigation goes
-  ahead. A save with no answer still shows its note then, since a download
-  link also starts leaving the page and the page stays. A read a page
-  script follows on the reader's behalf (a link marked
+  reload the page to check. Campaign setup's direct saves and its Keep as
+  is and go back don't meet this yet: their line says that nothing was
+  saved, or marked
+  ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
+  A redirect to another page (elsewhere, or the sign-in page) is followed
+  by loading that page's address. A read (a GET) that fails falls back to
+  the ordinary load, except when the browser cut it off because the reader
+  is leaving the page: their own navigation goes ahead. A save with no
+  answer still shows its note then, since a download link also starts
+  leaving the page and the page stays. A read a page script follows on the
+  reader's behalf (a link marked
   `data-in-place-quiet`: a report applying this browser's time zone, a
   status region's follow-up once its work settles, a page's re-read when
   it is shown again) falls back the same way, after no answer or an error
@@ -1135,12 +1141,8 @@ never scrolls to show it (Administrator, pk-local review of
   appear and the Upload panel comes back empty, with focus on its file
   field, since Upload waits for a file. A refused file (a wrong type, or too
   large for the server) is swapped in with its error beside the field and
-  in the summary, which takes focus. On the setup wizard's Pages and
-  emails step, Fill in and Reset each land on their own region, so focus
-  stays where the reader is (the notice that replaces Fill in; Reset's
-  heading, since its box comes back unticked), and the stepper and each
-  entry's state update. An answer without the region (a stale version's
-  error page) is shown whole.
+  in the summary, which takes focus. An answer without the region (a stale
+  version's error page) is shown whole.
 - **Real targets.** Every control is a real link or form with its `href`
   or `action` and fragment, which the script requests; when an ordinary load
   happens instead (a fallback above), the fragment, kept across a
@@ -1185,20 +1187,22 @@ never scrolls to show it (Administrator, pk-local review of
   status line: if it brings back a new key change in progress (another
   Administrator started one), the settings form and notes below it keep the
   state the page was loaded with until the next load.
-- **Withdrawn reviews and held heights (#532, #736).** The in-place
+- **Reviews in place, and held heights (#532, #736).** The in-place
   settings review panel of #532 is retired
   ([#1429](https://github.com/epiphany40223/parishkit/issues/1429)): every
-  settings editor reviews in the [review dialog](#review-dialog) (#750), and
-  Change status never follows back to a settings page. Two of its rules stay
-  for the in-place reviews that remain (Sent mail's bulk review). Editing the form after a review, or while its Review is
-  in flight, withdraws the review (`data-review-of`), so Apply never applies
-  values other than those shown: Apply is removed, the rest stays in place
-  greyed out at no less than its height (so nothing moves under the pointer),
-  and its last line says to review again (in the review's own words when it
-  has them, `data-stale-note`). Whenever a review or status region marked
-  `data-keep-height` changes (its own swaps, a withdrawn review and live
-  status updates alike: Restore review, Held emails and
-  Refresh from ParishSoft's latest run), it is held at just the height that
+  settings editor reviews in the [review dialog](#review-dialog) (#750),
+  where the form can't change while its review is shown. A review shown in
+  place beside a form that can still be edited is withdrawn at once by an
+  edit after the review, or while its Review is in flight, so Apply never
+  applies values other than those shown (`data-review-of` in
+  `ui-v1.js`). Pause and resume mail's three previews (pause, resume and
+  Resolve held messages) are the only ones left, and an edit doesn't
+  withdraw them yet: Confirm still does what was previewed
+  ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
+  Whenever a review or status region marked `data-keep-height` changes (its
+  own swaps and live status updates alike: Restore review, Held emails,
+  Update ParishSoft and Refresh from ParishSoft's latest run, for example),
+  it is held at just the height that
   keeps the page's foot at or below the bottom of the window where the
   reader is: a reader scrolled down to it at the foot of the page would
   otherwise see the page pulled down under the pointer when a shorter status
@@ -1217,16 +1221,14 @@ never scrolls to show it (Administrator, pk-local review of
   Share options' form, a region of its own, is redrawn after Apply with the
   applied list, which is then the saved list its Save compares with ("Change
   an option to save it.").
-- **Selection tables keep their ticks (#750).** Ministries once reviewed an
-  activity change of its row selection in place; it lists the catalog and
-  changes nothing now (#1267), so no page reviews a table selection in
-  place. Every redrawn selection table (Hosted files and Schedule settings)
-  keeps the ticks of the rows it still shows (selection is per page, so a
-  row on another page loses its tick). `ui-v1.js` shows the "were not kept"
+- **Selection tables keep their ticks (#750).** No page reviews a table
+  selection in place. Every redrawn selection table (Hosted files, Sent mail
+  and Dates and mail schedules, for example) keeps the ticks of the rows it
+  still shows (selection is per page, so a row on another page loses its
+  tick). `ui-v1.js` shows the "were not kept"
   line only when an answer the reader did not choose as a table view (the
   quiet refresh once a change is applied) drops a ticked row because it is
   no longer listed; a re-sort, page or filter they chose says nothing.
-  Select all / Clear selection withdraws a review on any page that has one.
 - **Review dialog: No-reminders WorkGroup (#750, #1356).** The No-reminders
   WorkGroup editor confirms in the [review dialog](#review-dialog): its one
   name field is in a form, a region of its own, whose **Save** waits for a
@@ -1495,9 +1497,10 @@ tabs and the Review work counts
   Focus
   returns to the same element in the fresh copy: by its id, or else by its
   nearest ancestor's id and its position among the elements alike there,
-  so focus on the bottom navigator's Next or on one row's Technical
-  details stays there, never on a twin. A status region waits while a
-  form control inside it (a button included) has focus or was edited, or
+  so focus on the bottom navigator's Next stays there, never on its twin
+  above the table. A status region waits while a
+  form control inside it (a button included) has focus or was edited, or,
+  for at most a minute, while
   text in it is selected (`live-status-v1.js`). A button that the page's own
   action leaves focus on (Go live's Check step, after its check) is marked
   `data-live-yield` and holds the region only while it is pressed or its
@@ -1558,7 +1561,8 @@ tabs and the Review work counts
   be a different list; Sent mail and System logs also carry the rows per
   page and their days; Financial stewardship carries the rows per
   page.
-  The directory, Sent mail, System logs and Financial stewardship do this
+  The directory, Sent mail, System logs, Financial stewardship and the
+  review worklists do this
   ([#1586](https://github.com/epiphany40223/parishkit/issues/1586)).
 - **Go-live pages.** The Go live page's steps, Check, Prepare, Confirm
   Production and Production activation, have no Refresh link
@@ -1575,8 +1579,9 @@ so a click never moves the next control the reader is about to use. **Why.**
 A control that jumps as the reader reaches for it causes mis-clicks on the
 wrong action. **Shared code.** The patterns already in `ui-v1.js` and
 `stewardship-parts.css`: the time entry's reading line keeps its height while empty
-([time entry](#time-entry)); a withdrawn in-place review stays greyed at no
-less than its height ([in-place controls](#in-place-controls)); a gate's hint
+([time entry](#time-entry)); a region marked `data-keep-height` keeps the
+height the reader's place needs ([in-place controls](#in-place-controls));
+a gate's hint
 sits after the button it holds, never on its line
 ([prerequisite gates](#prerequisite-gates)); the selection count and Select
 all sit after the bulk action buttons ([Admin tables](#admin-tables)); a
@@ -1593,7 +1598,7 @@ opens above controls that a scroll holds in place
 ([image previews](#image-previews), #3425); Finishing setup's failure panel
 does too, which `live-status-v1.js` holds through its polls (#3420); a
 field that a choice makes inapplicable stays in place, greyed, rather than disappearing, through `data-enabled-when` (#959)
-or `data-locked-when` (open #957) ([conditional
+or `data-locked-when` (#957) ([conditional
 fields](#conditional-fields)); each Admin status count at the top of the page
 (Background work, Families on the form now; in the header before
 [#2662](https://github.com/epiphany40223/parishkit/issues/2662), a small
@@ -1605,7 +1610,7 @@ retry." hint is visually
 hidden at the end of the link, so its accessible name starts with the
 visible words, and is also in the tooltip (#1643).
 **Precedent.** #736 and its review (Administrator, 2026-10-08), #563,
-open #957, #959, #1643.
+and #957, #959 and #1643.
 
 Clarification for disclosures. A disclosure moves only content after
 its toggle when it opens or closes, which this rule allows: the toggle
@@ -1626,10 +1631,8 @@ the grid. First user: the
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214)). A
 heading with more than one disclosure control beside it is such a row: the
 heading and the controls share it, and each opened content is a full-width
-band below it, in source order. (Ministry requests' old page panel and By
-Ministry were one, [#1653](https://github.com/epiphany40223/parishkit/issues/1653),
-until the panel went,
-[#3196](https://github.com/epiphany40223/parishkit/issues/3196).)
+band below it, in source order
+([#1653](https://github.com/epiphany40223/parishkit/issues/1653)).
 
 Named exception ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)): the Family form's
 [session-ending warning](../parishioner-portal/spec.md#form-state-and-navigation).
@@ -1793,15 +1796,19 @@ complete-before-submit gate below holds the form's button with that message
 as its hint; first used by Past campaigns' archive file (20 MiB). The server
 checks the size again.
 
-Wherever a form requires an acknowledgment checkbox (finishing setup, a test
-that may already have arrived, chosen-Family tests, withdrawal, refusal removal, bounce reports, manual reports, duplicate
-resends, resetting all pages and emails to their default text), the page
+Wherever a form requires an acknowledgment checkbox (finishing setup,
+another test when the last one may already have arrived, clearing a refused
+address, reporting a bounce, sending again an email that may have arrived,
+System health's Accept this change once), the page
 script keeps the form's primary button disabled until the box is checked,
 and the server refuses a missing acknowledgment. While the button waits, a
 short hint directly after it (named by the button's `aria-describedby`) says
 to tick the confirmation, so only content below the button moves when it
 clears. A form that arrives
-through an in-place update is gated the same way (#563).
+through an in-place update is gated the same way (#563). A tick box inside
+a review dialog holds Apply the same way, through `data-review-require`
+(below): replacing a past campaign's archive, Sent mail's Record as not
+sent, and a report email that sends after the campaign ends.
 
 More generally, a form whose fields depend on other choices keeps its submit
 button unavailable until every visible required field is complete, with a
@@ -1814,7 +1821,8 @@ Mail delivery and delivery refusal pages use this gate, as do the reason
 for cancelling go-live and the typed "Production" confirmation (which, like
 the server, ignores spaces around the word). Those two fields sit inside
 the Cancel go-live and Confirm Production review dialogs, whose answers
-mark them `data-review-require`: Apply waits for them, and the dialog's
+mark them `data-review-require`, as the answers with a tick box (above) and
+Sent mail's bulk actions' note do: Apply waits for them, and the dialog's
 reserved status line under the buttons says what is missing and describes
 Apply meanwhile. A dialog's own `fields_template` with
 `data-require-complete` is not used for them, because that gates a fields
@@ -1875,11 +1883,10 @@ never sends an older list. On the Off-site backups page,
 Test access is unavailable until Google Workspace mail is set up, since the
 check signs in as its mailbox user, and in the local environment whenever
 it does not reach Google Drive (without a mail redirect, or under the fake
-clock). In the Pages and emails editor, "Remove
-this selected content" is unavailable, with its reason as the box's help,
-while nothing is saved there or while mail schedules still send the email.
-The box is an action, not a setting, so its reason stays visible rather than
-in a tip; it takes the help line's place, adding no line.
+clock). In the Pages and emails editor, **Delete this email** or **Remove
+this page's text** is unavailable, with its reason in a line under it, when
+it can't be used now (while mail schedules still send the email, for
+example); its reason stays visible rather than in a tip.
 The server still checks each of these.
 
 The integration settings pages (other than ParishSoft, whose refresh
@@ -2150,9 +2157,8 @@ message and summary item, on the first edit of a field it marks (either
 end of a range), or when an in-place Apply is answered without it.
 **Shared code.** `web/filter_errors.py` (`FilterError`), the `filter_mark`
 and `filter_line` template tags; used by Financial stewardship, System
-logs
-and the Family directory's Exact Family code (shown in its gate's hint
-row).
+logs, and the Family directory's Exact Family code and Sent mail's
+Recipient (each shown in its gate's hint row).
 
 A file field marked `data-max-bytes` (with `data-max-bytes-message`, the
 server's own words) is refused at the field as soon as a file over that
@@ -2354,16 +2360,14 @@ it changes, and the configuration-change path gives every change one audit
 record, one signed preview and one concurrency check; autosave hides
 mistakes and needs its own conflict handling. **Shared code.** The
 configuration-change request path and Change status's passive read; the
-[review dialog](#review-dialog), which every editor moves to under #750 (until
-then, the separate Review and Change status pages); `data-review-of` in
-`ui-v1.js` for the [in-place reviews](#in-place-controls) that remain;
+[review dialog](#review-dialog), which every settings editor uses (#750);
 `data-submit-on-change` for view filters only.
 **Precedent.** #750 (review dialog, Administrator decision, 2026-10-11), #532
 (in-place review, retired by #1429), #523
 ([preview lifetimes](../admin-portal/spec.md#preview-lifetimes)), #882 (New and
 Edit pages follow it). **Exception.** A [wizard](#wizards) step that edits a
-draft nobody can see yet saves directly, with no Review step (wizard rule 5;
-built in the setup wizard, planned for the campaign wizard in #1404 PR 4).
+draft nobody can see yet saves directly, with no Review step (wizard rule 5,
+in the setup wizard and the campaign wizard).
 **Exception.** ParishKit Sync's module configuration saves directly when
 **Save** is pressed, with no Review step; its safety net is Preview (a dry
 run against the unsaved edits) and revision revert (see
@@ -2418,7 +2422,7 @@ fields, so the browser and the command line's generic `post` submit the
 same form
 ([admin automation](../admin-automation/spec.md#output-documents)). A field in the answer marked `data-review-require`
 (the Confirm Production dialog's typed word and the Cancel go-live
-dialog's reason) names Apply's form in its
+dialog's reason, for example) names Apply's form in its
 `form` attribute, so Apply posts it, and holds Apply until it is valid
 ([prerequisite gates](#prerequisite-gates)). An answer with nothing Apply
 could do marks its reason `data-review-unavailable` (Past campaigns' file
@@ -2448,8 +2452,7 @@ an upload editor, or a table's bulk action that is reviewed before it is
 applied. Each feature specification says what its own Review shows; this
 section says how every Review behaves. The exception is a
 [wizard](#wizards) step that edits a draft nobody can see yet: it saves
-directly, without the dialog (rule 5; built in the setup wizard, planned for
-the campaign wizard in #1404 PR 4).
+directly, without the dialog (rule 5).
 
 - **Review is available only for a real change.** Review changes is
   unavailable until the form differs from the saved values, and unavailable
@@ -2765,8 +2768,10 @@ the campaign wizard in #1404 PR 4).
 
 Recorded exceptions (Administrator decision, 2026-10-11):
 
-- **The setup wizard** keeps its stepwise Next and Back, with its own review
-  step ([Bootstrap and first-Admin
+- **The setup wizard** keeps its stepwise Back and Save and continue, with
+  no review dialog and no Review page
+  ([#2145](https://github.com/epiphany40223/parishkit/issues/2145)); Finish
+  setup takes the explicit confirmation ([Bootstrap and first-Admin
   wizard](../admin-portal/spec.md#bootstrap-and-first-admin-wizard)).
 - **Integrations' slow key install** shows its progress inside the
   integration's page while the key is checked and installed, not in the
@@ -2792,21 +2797,29 @@ the typed word inside the dialog), **Stop go-live** (a confirmation) and
 **Cancel go-live** (a full review, with its reason inside the dialog), as
 the [Go live page](../admin-portal/spec.md#go-live-page) describes
 (Administrator decision, 2026-10-17, on
-[#1585](https://github.com/epiphany40223/parishkit/issues/1585); built in
-its slices 2 to 5). Other operational actions that are not editors
-(pausing and resuming mail, Sent mail's bulk actions, test email sends, a
+[#1585](https://github.com/epiphany40223/parishkit/issues/1585)). So do Sent
+mail's bulk actions
+([#2296](https://github.com/epiphany40223/parishkit/issues/2296)) and Update
+ParishSoft's update and Run again
+([#1688](https://github.com/epiphany40223/parishkit/issues/1688)). Other
+operational actions that are not editors
+(pausing and resuming mail, stopping a send, test email sends, a
 manual ParishSoft refresh, Family portal maintenance) keep the flows their
-own sections describe; whether any of them moves to the dialog is decided
-on [#750](https://github.com/epiphany40223/parishkit/issues/750).
+own sections describe.
 System health's Take a backup now, Turn off debug logging and Allow debug
 logging again confirm in the dialog
 ([#1356](https://github.com/epiphany40223/parishkit/issues/1356)), since
 their previews would only repeat the page; Accept this change once keeps its
-in-place preview of the counts.
+in-place preview of the counts, and clearing an email halt its own.
 
-Current state: Users' New user, Edit user and Import
-Ministry leaders, New and Edit scheduled email,
-[Pages and emails' editor](../admin-portal/spec.md#default-content),
+Current state: Users' New user, Edit user, Import
+Ministry leaders and Email Ministry leaders, New and Edit scheduled email,
+with Edit's Delete, a change of the campaign's dates on Dates and mail
+schedules, the Campaign calendar's Move…,
+[Report emails](../report-emails/spec.md#report-list)' New, Edit (with its
+Delete), Preview and Skip,
+[Pages and emails' editor](../admin-portal/spec.md#default-content), with
+its Delete this email or Remove this page's text,
 [Campaign settings](../admin-portal/spec.md#campaign-settings-page) (#1119),
 Share options, Campaign images, Parish logos, Parish settings, Create the
 campaign, No-reminders WorkGroup and Past campaigns' Add an archive file
@@ -2854,8 +2867,10 @@ around it, two gates keep it in place instead:
   `data-enabled-when` and `data-required-when` alike. First use: System
   logs' level boxes and Audit record across the
   [activity groups](../admin-portal/spec.md#activity-groups).
-  `data-locked-when` (#957) must match its rule the same way (`anyValue` in
-  `ui-v1.js`) when it lands.
+  `data-locked-when` (#957) compares one value, as text, which is enough for
+  its one use, a checkbox. Before a rule of its own lists alternatives or
+  names a number field, it must match as the others do (`anyValue` in
+  `ui-v1.js`).
 - A `data-show-when` group may sit inside another, and a control is sent
   only while every group around it is shown (#1785): showing the outer group
   never enables a control its inner rule hides. Two controls in groups whose
@@ -2872,29 +2887,22 @@ around it, two gates keep it in place instead:
 - Every gate compares a value the same way (`sameValue` in `ui-v1.js`): a
   number field's value is read as a number, as the server reads it, so
   `04321` matches a rule's `4321` and an empty number field matches no
-  number; any other control compares its value as text. Until #953 the
-  show and enabled gates compared a number field as text, which no rule in
-  use then depended on.
-- `data-locked-when` (open #957) shows a fixed value, disabled, while its
+  number; any other control compares its value as text.
+- `data-locked-when` (#957) shows a fixed value, disabled, while its
   rule holds, with the reason in the field's toggletip (never a line under
   the field), and gives back the reader's own value (kept in a hidden field)
   when the rule stops holding. First use:
   the directory's "Campaign mail can reach" while Include mailing columns is
   ticked. When the Administrator needs to see why a locked field cannot
   change, the reason may also be one line in the field's own hint slot (the
-  line a hint would take, so nothing shifts), as the locked ParishSoft
-  organization ID first showed
-  ([#1492](https://github.com/epiphany40223/parishkit/issues/1492); that
-  field is removed by
-  [#1554](https://github.com/epiphany40223/parishkit/issues/1554), which
-  shows the organization as text).
+  line a hint would take, so nothing shifts
+  ([#1492](https://github.com/epiphany40223/parishkit/issues/1492)).
 
-The two overlap, and are to be merged into one shared gate once both have
-landed. The Ministry follow-up request form greys its outcome and contact
+The Ministry follow-up request form greys its outcome and contact
 details with `data-enabled-when` (#1014); as with #959, a greyed field keeps
 what it shows, unsent, and its tip says when it is available and that a
-greyed value is not saved. **Precedent.** #563, #736,
-open #957, #959, #1014.
+greyed value is not saved. **Precedent.** #563, #736, #957, #959
+and #1014.
 
 Recorded exception: the hidden Advanced panel of an editor with
 [Basic and Advanced modes](#basic-and-advanced-modes) is still sent, with
@@ -2908,11 +2916,9 @@ Undo gives them back (#563,
 [#2995](https://github.com/epiphany40223/parishkit/issues/2995)). A new row
 with nothing in it has nothing to give back, so it goes at once.
 
-The Pages and emails editor greyed its fields while a "Remove this selected
-content" box was ticked (#563, #750). Since
-[#3268](https://github.com/epiphany40223/parishkit/issues/3268) a removal is a
-button with a form of its own
-([the content editor](../admin-portal/spec.md#the-content-editor)), so nothing
+In the Pages and emails editor a removal is a button with a form of its own
+([the content editor](../admin-portal/spec.md#the-content-editor),
+[#3268](https://github.com/epiphany40223/parishkit/issues/3268)), so no field
 is greyed for it.
 
 ### Binary choices
@@ -2935,30 +2941,33 @@ browser tests of each page that draws one. **Precedent.**
 (Administrator, 2026-10-17), from the Response dashboard's Production |
 Testing rehearsal.
 
-- **Where.** The Response dashboard's
-  [Families counted](#population-of-report-figures), the
+- **Where.** The Response dashboard's and Financial stewardship's
+  [Families counted](#population-of-report-figures), Sent mail's Production
+  or Testing, the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s
   Show (Upcoming emails | Include past emails), above Every email by date,
   and its View (Month | Week, #1808), before its Previous and Next. The
   household of Share options' What Families will see
   ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) picks
   words in a picture, not a view of the page, so its segments are buttons
-  (`aria-pressed`) and the address keeps no record of it.
+  (`aria-pressed`) and the address keeps no record of it. So are those of a
+  report email's Preview (Email | Plain text), inside its dialog.
 - **Links.** Each segment is a link to the page's own address with that
   choice (`a[data-in-place]`, marked `aria-current="page"` when chosen), so
   each view has a real address that a reload or bookmark keeps. The link
   carries the page's other view state (a table's sort and page size, the
   browser's time zone), and the pair is redrawn with every in-place answer
   (`data-table-sync` or inside a region), so its links always match the
-  page shown. On a page whose filters are private POST state (the family
-  directory), a link cannot carry them, so each segment is instead a small
-  POST form holding the applied filters as hidden fields, as a POST table's
-  navigator does, with one button marked `aria-current="page"` when chosen;
-  it looks and acts the same, and the address bar then shows the page's own
-  link-safe address. When both views are drawn by the page script (the
-  Campaign calendar's View), the script follows the segments itself with no
-  request, as [views the page script draws](#in-place-controls) change, and
-  sets their links to match the view shown.
+  page shown. On a page whose filters are private POST state (Sent mail,
+  Financial stewardship), a link cannot carry them, so each segment is
+  instead a small POST form holding the applied filters as hidden fields,
+  as a POST table's navigator does, with one button marked
+  `aria-current="page"` when chosen; it looks and acts the same, and the
+  address bar then shows the page's own link-safe address. When both views
+  are drawn by the page script (the Campaign calendar's View), the script
+  follows the segments itself with no request, as
+  [views the page script draws](#in-place-controls) change, and sets their
+  links to match the view shown.
 - **Beside a filter form.** When the page also has a filter form, the pair
   sits outside it, before it, and each segment carries the filters the page
   shows (not ones typed but not yet applied) and goes back to the first
@@ -3021,9 +3030,8 @@ Testing rehearsal.
   its reason, and a stored two-way setting's form field whose choices are
   exactly two drawn as anything but the shared pair, on each page listed by
   name in the guard test. A menu built from a loop cannot be counted that
-  way, so the test also checks each converted page by name: it draws the shared pair
-  and has no menu for that choice, and its view no longer hands the
-  template the choice's options. Any other menu built from a loop is
+  way, so the test checks by name that the family directory, which once
+  drew one, has no such choice; any other menu built from a loop is
   checked in review.
 
 ### Tabs
@@ -3131,11 +3139,7 @@ tests in `browser/test_tabs.py` and
   scrolls sideways inside its own container, and the page never does; a
   load scrolls only that container to show the chosen tab. Only the row
   carries the family's tab look, never the panels, so a link inside a
-  panel still looks like a link. The classic look (the chosen tab filled
-  in the accent colour) went once Ministries, the last classic page with
-  tabs, converted
-  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)): no
-  classic page draws tabs.
+  panel still looks like a link.
 - **Script.** Tabs need the script, as the whole Admin portal does
   ([JavaScript requirement](#javascript-requirement)); there is no
   no-script fallback.
@@ -3181,9 +3185,7 @@ names, in each engine and at phone, tablet and laptop widths.
 
 Clear filters puts every filter back to the page's default in one step and
 shows the result in place. No filter form names its apply button otherwise
-(the Ministries list's Filter, Background work's Show tasks, Refused
-addresses' Show refusals, Roster changes' Apply and the Timeline's Show
-lines became Apply filters, #1651). **Why.** Clearing each field by hand,
+(#1651). **Why.** Clearing each field by hand,
 or editing the address, is slow and easy to get wrong; a reload or a link
 to the bare page would lose the reader's sort, rows per page and view
 choices (Administrator, pk-local review,
@@ -3214,7 +3216,8 @@ tests of the pages it names. **Precedent.** #1651.
   Production or Testing is a segmented pair, so its filter form carries
   the choice as a kept hidden field; such a choice drawn as a visible
   control in a filter form is kept too, and is then marked `data-view`.
-  Roster changes' Show, also a segmented pair, is kept the same way.
+  Financial stewardship's Families counted, also a segmented pair, is kept
+  the same way.
   (Coordinator default on
   [#1651](https://github.com/epiphany40223/parishkit/issues/1651); the
   Administrator can override it.)
@@ -3276,10 +3279,13 @@ through `components/confirm-dialog.html`) and `ParishEditorMode` in
 the toggle and the Basic panel out of the change gate; `test_editor_mode.py`
 tests it on a component page. Each editor registers its adapter by the name
 in `data-editor-modes="<name>"`, so it still applies after an in-place
-answer redraws the editor. **Precedent.** #1121 (Administrator, 2026-10-12); first
-adopters #1122 (the
-[ParishSoft refresh schedule](../admin-portal/spec.md#parishsoft-refresh-schedule-settings))
-and #1062 (Parish logos), then the scheduling editors of #1129.
+answer redraws the editor. **Precedent.** #1121 (Administrator, 2026-10-12);
+used by the
+[ParishSoft refresh schedule](../admin-portal/spec.md#parishsoft-refresh-schedule-settings)
+(#1122), Parish logos (#1062), Create the campaign's Families in this
+campaign (#1393) and a repeating
+[report email](../report-emails/spec.md#new-and-edit-report-email)'s
+schedule (#1786).
 
 - **Where and how it looks.** The toggle sits at the top of the editor,
   above both modes, so switching never moves it. It is a segmented pair,
@@ -3394,7 +3400,8 @@ and #1062 (Parish logos), then the scheduling editors of #1129.
   - First used by New and Edit scheduled email
     ([#1129](https://github.com/epiphany40223/parishkit/issues/1129)),
     which replaced it with [Once or Repeating](#schedules)
-    ([#2022](https://github.com/epiphany40223/parishkit/issues/2022)).
+    ([#2022](https://github.com/epiphany40223/parishkit/issues/2022)). No
+    editor is additive now.
 
 A setting that can't change in the page's present state (rather than one
 that does not apply to the choices made) stays where it is, disabled, with
@@ -3616,10 +3623,11 @@ an old tab or a typed address) says why, in the menu entry's own words, and
 offers a way forward; never a generic error such as "This information
 changed". Its heading names the page ("Share options isn't available right
 now"), its message is the entry's reason, and it links the entry that
-changes that reason when the viewer's menu offers it (Campaign settings for a missing module, Go-live
-readiness while Production is not confirmed or in Testing mode, Production
-activation once the campaign has gone live, Refresh from ParishSoft before
-the first ParishSoft download), besides the usual
+changes that reason when the viewer's menu offers it (Campaign settings for
+a missing module, Go live while Production is not confirmed or in Testing
+mode, Production activation once the campaign has gone live, whether or not
+it has started, Refresh from ParishSoft before the first ParishSoft
+download), besides the usual
 [way back or Home](#error-page-ways-on). The answer is HTTP 409 Conflict
 (the state does not allow it now, never 404 or 403), and scripts get the
 closed `not_available` code (not `unavailable`, which means an outage to
@@ -3635,8 +3643,10 @@ opens one page per kind of reason. **Precedent.** #1128.
 - **One check, for every greyable entry.** The access gate runs it once,
   before the view, for a GET or HEAD of any menu page whose reason check
   returns a reason; a new entry with a reason check is covered without
-  further code. A POST keeps its page's own refusal; the Share options editor
-  refuses a form sent after the campaign went live with the same reason;
+  further code. A POST keeps its page's own refusal. The Share options editor
+  refuses a form sent while its entry is greyed out with the same reason
+  (a live campaign's entry is not greyed: the page then changes only the
+  short labels, and refuses any other change in its own words, #1569);
   for an archived campaign, Pages and emails refuses its editors, revisions
   and Delete (#1255), and Dates and mail schedules every page under it (New,
   Edit, the calendar, date changes, Delete and their confirmations, #1258),
@@ -3826,16 +3836,15 @@ registry and the rendered pages.
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
    (Users, Dates and mail schedules), with the
-   [review dialog](#review-dialog)'s short status line there (until #750
-   converts a page, its separate status page returns there); Preview and test email returns to the page it was
+   [review dialog](#review-dialog)'s short status line there; Preview and
+   test email returns to the page it was
    opened from, remembered in the signed-in session as a change's origin is
    (never in the URL); a manual ParishSoft refresh stays on Refresh from
    ParishSoft and shows its progress there; a report email's Send now stays
    on Report emails, its status line linking the saved copy; Cancel returns to the page it
    was pressed on, never Home unless the flow started there. In a
    [wizard](#wizards), a completed step opens the next step not done yet
-   instead (rule 8; in the campaign wizard built for Continue, and planned
-   for its saves in #1404 PR 4).
+   instead (rule 8).
 6. **Messages link what they name.** A message that tells the reader to use
    another page links that page when the viewer may open it. A page is linked
    only when the viewer may open it now: an in-page link to a page the menu
@@ -3857,10 +3866,9 @@ registry and the rendered pages.
    non-page, not a page.
 10. **No multi-campaign controls.** An installation runs one campaign
     ([decision 31](../admin-portal/spec.md#navigation-decisions)), so no page
-    offers a control whose only purpose is multi-campaign work. Until #145
-    they were greyed out with the tip "Disabled; will be removed with the
-    single-campaign change (#145)"; Copy campaign, the last of them, was
-    removed with its page and route. The server refuses the matching
+    offers a control whose only purpose is multi-campaign work; Copy
+    campaign, the last of them, was removed with its page and route
+    (#145). The server refuses the matching
     actions: creating a second campaign, and choosing a campaign other than
     the current one for a report. The retired
     chooser addresses are gone (404, #864). New campaign is removed outright ([decision
@@ -3899,8 +3907,8 @@ a step dropped the wizard. The setup wizard and the Family portal's steps did
 not have those faults, so one set of rules makes every wizard behave like
 them. **Shared code.** The step model (`setup_wizard.Step` and `Wizard`, which
 `campaign_wizard.py` reuses), the stepper (`stepper-steps.html`, see
-[step bars](#step-bars)) and the action rows (`setup-navigation.html`,
-`campaign-step-actions.html`, which #1404 makes one shared row, laid out as
+[step bars](#step-bars)) and the action rows (`setup-navigation.html` and
+`campaign-step-actions.html`, both laid out by `stewardship-stepper.css` as
 the [stepper button row](#stepper-button-row)).
 **Precedent.** #1404 (Administrator, 2026-10-15), #142 (the setup and
 campaign split), #1322 (the campaign stepper), #1402 (the shared stepper).
@@ -3965,10 +3973,10 @@ match.
    load finished, a test accepted). The completion is stored, so a reload,
    another browser or another Administrator sees the same. A step completed
    by a save or by Continue stays completed: a later change elsewhere never
-   undoes it. A step whose purpose is a check (a final Review, a parish-data
+   undoes it. A step whose purpose is a check (a parish-data
    load, a test email) is completed only while its check holds for the
    current state, so it is required again when what it checked changes (a
-   later edit to the draft, a changed credential, a new revision of the
+   setting the test used, a changed credential, a new revision of the
    tested email). Defaults that another step or the creation wrote never
    complete a step by themselves; pressing Continue on them does.
 8. **Never land on a completed step.** Once a step completes, the wizard
@@ -4014,43 +4022,42 @@ keeps the [stepper button row](#stepper-button-row)'s fixed slots (Previous,
 Finish, Next), pinned to the bottom of the screen as the Family form's row
 is, and [no layout shift](#no-layout-shift).
 
-Status: these rules are the target; the wizards reach them in steps, as #1404's
-plan lays out. The setup wizard meets rules 2, 4, 5, 7, 8 and 12, and
-rule 1 except the "Next:" line: a saved page stays completed, while its
-Review is asked for again after any later edit of the draft and its parish
-data load goes stale when the ParishSoft credential changes. Its button
-keeps the single label Save and continue on an unchanged page (rule 3),
-while the Off-site backups (optional) step meets rule 9 with
-**Continue without off-site backups for now**
-([#2200](https://github.com/epiphany40223/parishkit/issues/2200)), and
-it has no Leave setup in its summary (rule 11) and no sub-pages. The
-campaign wizard meets rules 1, 7, 9, 11 and 12 and the Return to *step*
-link of rule 10 ([#1407](https://github.com/epiphany40223/parishkit/pull/1407)):
-Create the campaign is its step 1 before the campaign exists (#1404 PR 3),
-and loading the campaign's ParishSoft data is its step 2 (#1404 PR 5),
-completed only while the campaign has its Families;
-an applied change or a Continue stays completed, while Preview and test
-email counts only for a test of the invitation's current revision. It meets
-rule 8 for Continue, which opens the next step not done yet. Campaign
-settings and Share options meet rules 3 to 5 and 8 (#1404 PR 4), and
-Campaign images too (#1404 PR 4c), where a chosen image is the change: their
-Save and continue saves directly, follows the change and opens the next
-step not done yet. Dates and mail schedules meets rule 9's empty step with
-its suggested schedules (#1404 PR 6a): Add these schedules and continue
-saves them directly, and Continue without schedules for now keeps the
-step as is. The sub-pages that save (an email's editor, New and
-Edit scheduled email) meet rule 10's Save and go back (#1404 PR 4b): it
-saves directly and returns to the step, whose status line says what was
-saved. Pages and emails' editor also meets rule 10's Keep as is and go back
-(#1404 PR 6b): it marks the item Kept as is and returns to the list, with
-focus on the item's row; New and Edit scheduled email store no item mark,
-so Return to *step* is their way back while unchanged. Rule 6 is met in the
-campaign wizard (#1404 PR 7,
-[#1942](https://github.com/epiphany40223/parishkit/issues/1942)): a page holds a change while a change-gated form differs from
-its saved values, an image is chosen on Campaign images, or a directly
-saved form differs from what it was drawn with. The setup wizard's pages
-have no change gate, so its Back does not ask yet. Each part's precedent
-moves into the rule above when it lands.
+Status: how the wizards meet these rules (#1404).
+
+- **The campaign wizard** meets rules 1, 6 to 9, 11 and 12, rules 3 to 5 on
+  its steps with a form of their own (Campaign settings, Share options and
+  Campaign images), rule 2, except that Load ParishSoft data shows no
+  primary control while its load runs, and rule 10 but for one part (below).
+  Create the campaign is its step 1 before the campaign exists, and loading
+  the campaign's ParishSoft data is its step 2, completed only while the
+  campaign has its Families. Preview and test email counts only for a test
+  of the invitation's current revision. On Campaign images, a chosen image
+  is the change (rule 3). Dates and mail schedules meets rule 9's empty
+  step with its suggested schedules: Add these schedules and continue saves
+  them directly, and Continue without schedules for now keeps the step as
+  is. Pages and emails' editor marks an item Kept as is (rule 10). For rule
+  6, a page holds a change while a change-gated form differs from its saved
+  values, an image is chosen on Campaign images, or a directly saved form
+  differs from what it was drawn with
+  ([#1942](https://github.com/epiphany40223/parishkit/issues/1942)).
+- **The setup wizard** meets rules 2, 4, 5, 7, 8 and 12, and has no
+  sub-pages (rule 10). A saved step stays completed, while its tests are
+  asked for again when a setting or key they used changes, and Check parish
+  data when the ParishSoft key or organization does. Its Off-site backups
+  (optional) step meets rule 9 with **Continue without off-site backups for
+  now** ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+- **What falls short.** The setup wizard has no "Next:" line (rule 1),
+  keeps the one label Save and continue on an unchanged page (rule 3),
+  doesn't ask before Back or a step's link discards typing, since its pages
+  have no change gate (rule 6,
+  [#3782](https://github.com/epiphany40223/parishkit/issues/3782)), and has
+  no Leave setup (rule 11). In the campaign wizard, the Campaign calendar's
+  Move… and the date-change review of Dates and mail schedules still open
+  the review dialog on a draft (rule 5), and New and Edit scheduled email
+  store no item mark, so they offer Return to *step* and no Keep as is and
+  go back (rule 10). Removing an email or a page's text opens its review
+  there too, as [the content editor](../admin-portal/spec.md#the-content-editor)
+  says it should.
 
 ## Admin page layout and help
 
