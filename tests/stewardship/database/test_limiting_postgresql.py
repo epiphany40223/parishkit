@@ -249,12 +249,18 @@ def test_failed_health_probes_are_throttled_without_weakening_admission(
 
 
 def test_rate_limited_family_link_retries_family_not_admin(auth_service):
-    """A public-link denial keeps parishioners on their own sign-in flow."""
+    """A public-link denial keeps parishioners on their own sign-in flow: its
+    button opens the same link again, which works in a second (#3802)."""
     for _ in range(auth_service.limiter.limits.access_burst):
         auth_service.limiter.bucket("access", "127.0.0.1")
     response = Client().get("/access/invalid")
-    assert response.status_code == 429
-    assert b'href="/"' in response.content
+    assert response.status_code == 429 and response["Retry-After"] == "1"
+    assert b"Wait a few seconds, then choose Try again" in response.content
+    assert response.content.count(b'<a href="/access/invalid"') == 1
+    assert b">Try again</a>" in response.content
+    assert b'href="/"' not in response.content
+    assert response["Referrer-Policy"] == "no-referrer"
+    assert response["Cache-Control"] == "no-store"
     assert b"/admin/login" not in response.content
 
 

@@ -853,6 +853,32 @@ def _throttled(monkeypatch, service):
     monkeypatch.setattr(service.service.limiter, "bucket", lambda *args: 30)
 
 
+def _busy(monkeypatch, service):
+    """Report the client as over that budget for a second, the usual wait."""
+    monkeypatch.setattr(service.service.limiter, "bucket", lambda *args: 1)
+
+
+def test_a_busy_link_signs_in_when_its_button_is_pressed(family_service, monkeypatch):
+    """#3802: a real and an unknown link get one page but for the address,
+    with no session or cookie; the button's address then signs in."""
+    links = ["/access/" + family_service.token, "/access/" + "x" * 43]
+    client = Client()
+    _busy(monkeypatch, family_service)
+    pages = []
+    for link in links:
+        response = client.get(link)
+        assert response.status_code == 429 and not response.cookies
+        assert response["Referrer-Policy"] == "no-referrer"
+        address = f'href="{link}"'.encode()
+        assert response.content.count(address) == 1
+        pages.append(response.content.replace(address, b""))
+    assert pages[0] == pages[1]
+    assert not FamilySession.objects.exists()
+    monkeypatch.undo()
+    opened = client.get(links[0])
+    assert opened.status_code == 302 and opened["Location"] == "/family/"
+
+
 def _lookup_fails(error):
     """Make the link lookup raise ``error`` with the token in its message."""
 
@@ -881,6 +907,7 @@ def _revoked(monkeypatch, service):
         (_limiter_down, 503),
         (_lookup_fails(ConfigError), 503),
         (_throttled, 429),
+        (_busy, 429),
         (_revoked, 403),
         (_lookup_fails(RuntimeError), 500),
     ],
@@ -889,6 +916,7 @@ def _revoked(monkeypatch, service):
         "limiter-outage",
         "config-error",
         "throttled",
+        "busy",
         "revoked",
         "unexpected-error",
     ],

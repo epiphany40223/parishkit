@@ -188,6 +188,7 @@ def test_family_and_admin_refusals_take_their_own_base():
     [
         ("code", 'class="notice notice-danger" role="alert"'),
         ("link", 'class="notice notice-danger" role="alert"'),
+        ("busy_link", 'class="notice notice-warning" role="status"'),
         ("unavailable", 'class="notice notice-warning" role="status"'),
         ("unfinished", 'class="notice notice-warning" role="status"'),
         ("rate_limited", 'class="notice notice-warning" role="status"'),
@@ -198,7 +199,8 @@ def test_a_family_refusal_notice_has_its_levels_role(kind, role):
     """The Family refusal page's one notice carries the role of its level,
     as the Family error pages do (#3083; #3100's mapping): a refused code
     or link is an alert, anything else a status."""
-    page = login_denial(kind=kind).content.decode()
+    link = {"link_address": "/access/x"} if kind == "busy_link" else {}
+    page = login_denial(kind=kind, **link).content.decode()
     assert page.count('class="notice ') == 1 and role in page
 
 

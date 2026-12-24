@@ -421,13 +421,15 @@ Early middleware also applies a coarse token bucket to every
 `/access/<token>` exchange, before token digest computation or database lookup:
 120 requests per trusted source IP per minute with a burst of 30. Valid and
 invalid tokens consume the same bucket and excess requests receive a generic
-`429` with bounded `Retry-After`; limiter keys and telemetry contain only a
-short-lived keyed source-address fingerprint, never the path or token. Valkey
-is authoritative during normal operation. If Valkey is unavailable, each web
-process immediately uses an equivalent bounded in-memory bucket so secure links
-remain available with a per-process rather than deployment-wide ceiling. The
-fallback resets on process restart, does not weaken the separate readiness/
-CRITICAL signal, and returns to Valkey automatically when it recovers.
+`429` with bounded `Retry-After`, whose page for a wait of a few seconds
+[says so](../parishioner-portal/spec.md#availability-and-entry); limiter keys
+and telemetry contain only a short-lived keyed source-address fingerprint,
+never the path or token. Valkey is authoritative during normal operation. If
+Valkey is unavailable, each web process immediately uses an equivalent bounded
+in-memory bucket so secure links remain available with a per-process rather
+than deployment-wide ceiling. The fallback resets on process restart, does not
+weaken the separate readiness/CRITICAL signal, and returns to Valkey
+automatically when it recovers.
 
 Public authentication failures use bounded, sampled durable audit signals: at
 most one event per deployment per five minutes independently for invalid secure

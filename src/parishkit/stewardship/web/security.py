@@ -115,7 +115,9 @@ def private_response(message, *, status=200):
 
 # Denial kinds select only the fixed message category, never a reason within
 # it. "code" and "link" are the Family portal's generic credential failures;
-# "unavailable" is a limiter/configuration outage, or a Family rate limit.
+# "unavailable" is a limiter/configuration outage, or a Family rate limit;
+# "busy_link" is the one Family rate limit that ends within seconds, the
+# emailed links' (#3802).
 # The Admin sign-in kinds (#2116) say what kind of refusal it was, because
 # Google does the authentication: "no_access" (Google verified the account
 # but it has no Admin access), "unfinished" (Google sign-in didn't complete)
@@ -123,7 +125,16 @@ def private_response(message, *, status=200):
 # original generic text used by signed-in Admin refusals and by Family fetch
 # endpoints whose bodies are never displayed.
 DENIAL_KINDS = frozenset(
-    {"", "code", "link", "unavailable", "no_access", "unfinished", "rate_limited"}
+    {
+        "",
+        "code",
+        "link",
+        "busy_link",
+        "unavailable",
+        "no_access",
+        "unfinished",
+        "rate_limited",
+    }
 )
 
 
@@ -137,8 +148,16 @@ def login_denial(
     csrf_token=None,
     branding=None,
     admin_return=False,
+    link_address="",
 ):
     """Accessible error with a fixed retry route, never an input redirect.
+
+    The one exception is ``busy_link``, whose "Try again" opens
+    ``link_address``: the address this very request was for, an emailed link
+    refused before its token was read (#3802). The caller checks that it has
+    a link's shape and nothing else (SEC-R-002). The browser already has it in
+    its address bar and history, and the page is ``no-store`` and, under
+    /access/, ``no-referrer``.
 
     Callers choose ``kind`` from ``DENIAL_KINDS`` by denial category alone, so
     every reason within one category renders the same content. ``no_access``
@@ -171,6 +190,8 @@ def login_denial(
         branding = request_branding()
     if kind == "no_access" and not (admin and account and csrf_token):
         raise ValueError("A no-access denial needs its verified account.")
+    if (kind == "busy_link") != bool(link_address) or (admin and link_address):
+        raise ValueError("A busy-link denial, and no other, needs its link.")
     response = HttpResponse(
         render_to_string(
             # The Admin page is on the JavaScript-gated Admin base (#565);
@@ -178,7 +199,7 @@ def login_denial(
             "stewardship/denied.html" if admin else "stewardship/family-denied.html",
             {
                 "admin": admin,
-                "retry_path": "/admin/login" if admin else "/",
+                "retry_path": link_address or ("/admin/login" if admin else "/"),
                 "public_content": public_content,
                 "kind": kind,
                 "account": account if kind == "no_access" else "",

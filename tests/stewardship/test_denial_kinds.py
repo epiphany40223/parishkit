@@ -115,6 +115,200 @@ def test_access_gate_rate_limits_and_outages_use_the_family_route(status):
     assert b'href="/"' in response.content
 
 
+BUSY_LINK = (
+    b"<p>Many people are signing in at once. Wait a few seconds, then choose "
+    b"Try again.</p>"
+)
+
+
+class _LinkBudget:
+    """A limiter whose every source has ``delay`` seconds left to wait."""
+
+    def __init__(self, delay):
+        self.delay, self.failures = delay, 0
+
+    def bucket(self, kind, source):
+        """The link budget's answer, which is never given the address."""
+        assert kind == "access"
+        return self.delay
+
+    def failed(self, kind, source):
+        """Count the refusal, as the real detector does."""
+        self.failures += 1
+
+
+def _button_address(html):
+    """The address of the page's one Try again button, as written."""
+    import re
+
+    (address,) = re.findall(r'<a href="([^"]*)"[^>]*>Try again</a>', html)
+    return address
+
+
+def _open_link(rf, monkeypatch, delay, path):
+    """The real middleware's refusal of ``path``, and its limiter."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import authentication
+
+    limiter = _LinkBudget(delay)
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+    request = rf.get(path)
+    request.client_address = "192.0.2.1"
+
+    def view(request):
+        """A refused link never gets as far as the page that reads its token."""
+        raise AssertionError("the link's view ran")
+
+    return authentication.AuthLimitMiddleware(view)(request), limiter
+
+
+@pytest.mark.parametrize("delay", [1, 5])
+def test_a_link_refused_for_seconds_says_so_and_opens_itself_again(
+    rf, monkeypatch, delay
+):
+    """#3802: the wait is seconds, so the button is the same link, once, and
+    neither the Family code page nor anything automatic."""
+    path = "/access/Abc_def-123?from=mail&x=1"
+    response, limiter = _open_link(rf, monkeypatch, delay, path)
+    html = response.content.decode()
+    assert response.status_code == 429 and response["Retry-After"] == str(delay)
+    assert response["Cache-Control"] == "no-store" and limiter.failures == 1
+    assert BUSY_LINK in response.content
+    assert not any(text in response.content for text in TEXTS.values())
+    assert html.count("<h1>") == 1 and "<h1>Sign-in is busy right now</h1>" in html
+    assert html.count("Abc_def-123") == 1
+    assert _button_address(html) == "/access/Abc_def-123?from=mail&amp;x=1"
+    assert 'href="/"' not in html
+    assert "<script" not in html and "http-equiv" not in html
+    # Never in a header, which a proxy may log.
+    assert "Abc_def-123" not in str(dict(response.items()))
+
+
+def test_a_busy_links_page_is_the_same_for_every_link(rf, monkeypatch):
+    """The page differs only by the address asked for, valid link or not."""
+    pages = set()
+    for token in ("Abc_def-123", "never-issued", "x"):
+        response, _ = _open_link(rf, monkeypatch, 1, f"/access/{token}")
+        address = f'href="/access/{token}"'.encode()
+        assert response.content.count(address) == 1
+        pages.add(response.content.replace(address, b""))
+    assert len(pages) == 1
+
+
+@pytest.mark.parametrize("delay", [6, 30, 60])
+def test_a_link_refused_for_longer_keeps_the_general_words(rf, monkeypatch, delay):
+    """ "A few seconds" is never said of a longer wait (a lowered budget, or
+    the in-memory fallback with no room for a new address)."""
+    response, _ = _open_link(rf, monkeypatch, delay, "/access/Abc_def-123")
+    assert response.status_code == 429 and response["Retry-After"] == str(delay)
+    assert TEXTS["unavailable"] in response.content
+    assert BUSY_LINK not in response.content
+    assert b'href="/"' in response.content and b"Abc_def" not in response.content
+
+
+def test_the_default_link_budget_is_a_wait_of_seconds():
+    """The words are true of the shipped limits: the 31st link of one moment
+    waits 1 second, and works after it."""
+    from parishkit.stewardship.accounts.authentication import BUSY_LINK_SECONDS
+    from parishkit.stewardship.accounts.limiting import LocalBuckets
+    from parishkit.stewardship.authentication_policy import AuthenticationLimits
+
+    limits, now = AuthenticationLimits(), [0]
+    budget = {"rate": limits.access_per_minute / 60, "burst": limits.access_burst}
+    buckets = LocalBuckets(clock=lambda: now[0])
+    opened = [buckets.consume("a", **budget) for _ in range(limits.access_burst + 1)]
+    assert opened == [0] * limits.access_burst + [1]
+    assert opened[-1] <= BUSY_LINK_SECONDS
+    now[0] += 1
+    assert buckets.consume("a", **budget) == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/access/",
+        "/access/.",
+        "/access/..",
+        "/access/%2E%2E",
+        "/access/.%2e",
+        "/access/%252E%252E",
+        "/access/Abc.def",
+        "/access/Abc/",
+        "/access/Abc/../../admin/logout",
+        "/access/x%2F..%2F..%2Fadmin%2Flogout",
+        "/access/x%2F%2E%2E%2F%2E%2E%2Fabout%2F",
+        "/access/x%2F..%2F..%2F%2Fevil.test",
+        "/access//evil.test/x",
+        "/access/%2F%2Fevil.test",
+        "/access/..%5C..%5Cadmin",
+        "/access/%5C%5Cevil.test",
+        "/access/Abc%0A",
+        "/access/%09..",
+        "/access/Abc%00",
+        "/access/%20Abc",
+        "/access/Abc%3Fx",
+        "/access/Abc%23x",
+        "/access/Abc%3Bx",
+        "/access/%22%3E%3Cb%3E",
+        "/access/javascript%3Aalert(1)",
+        "/access/%C3%A9",
+        "/access/%EF%BC%8E%EF%BC%8E",
+        "/access/%FF",
+    ],
+)
+def test_an_address_that_is_not_one_link_is_never_offered_again(rf, monkeypatch, path):
+    """SEC-R-002: a browser may resolve such an address to another page, and
+    it can't be a link, so the general page, the same for all, answers it."""
+    response, limiter = _open_link(rf, monkeypatch, 1, path)
+    general = _open_link(rf, monkeypatch, 60, "/access/Abc")[0]
+    assert response.status_code == 429 and response["Retry-After"] == "1"
+    assert limiter.failures == 1
+    assert TEXTS["unavailable"] in response.content
+    assert response.content == general.content
+    assert b'href="/"' in response.content and b"/access/" not in response.content
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["next=//evil.test", "a=/../../admin/", "a=%22%3E%3Cb%3E", 'a="><b>', "a=\\\\x"],
+)
+def test_a_busy_links_query_cannot_change_where_its_button_leads(
+    rf, monkeypatch, query
+):
+    """SEC-R-002: the query stays a query, escaped, on the link's own path."""
+    from urllib.parse import urljoin, urlsplit
+
+    response, _ = _open_link(rf, monkeypatch, 1, "/access/Abc_def-123?" + query)
+    html = response.content.decode()
+    address = _button_address(html)
+    assert address.startswith("/access/Abc_def-123?") and "\\" not in address
+    target = urlsplit(urljoin("https://parish.test/access/x", address))
+    assert (target.netloc, target.path) == ("parish.test", "/access/Abc_def-123")
+    assert "<b>" not in html
+
+
+def test_every_emailed_link_has_the_shape_that_is_offered_again():
+    """No real token falls outside the check, whatever its 32 bytes are."""
+    from parishkit.stewardship.accounts.authentication import LINK_PATH
+    from parishkit.stewardship.accounts.cryptography import encode
+
+    for byte in range(256):
+        assert LINK_PATH.fullmatch("/access/" + encode(bytes([byte]) * 32))
+
+
+def test_only_a_busy_link_denial_takes_an_address():
+    """No other refusal, and no Admin page, can be given a way back."""
+    with pytest.raises(ValueError):
+        login_denial(kind="busy_link")
+    with pytest.raises(ValueError):
+        login_denial(kind="link", link_address="/access/x")
+    with pytest.raises(ValueError):
+        login_denial(admin=True, kind="busy_link", link_address="/access/x")
+
+
 # A current Admin session whose role lacks the page (#1924): one wording per
 # role level, never the sign-in prompt.
 ROLE_TEXTS = {

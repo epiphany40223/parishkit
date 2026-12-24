@@ -32,6 +32,7 @@ PAGES = {
     "/family-login": "Family sign-in",
     "/denied-code": "Family code not accepted",
     "/denied-link": "Family link not accepted",
+    "/denied-busy-link": "Sign-in is busy right now",
     "/denied-unavailable": "Sign-in temporarily unavailable",
     "/family-not-yet": "This campaign hasn't opened yet",
     "/family-ended": "Sorry, the campaign is over",
@@ -105,12 +106,35 @@ def test_each_page_works_without_javascript(browser_engine, component_origin, pa
         context.close()
 
 
+def test_a_busy_links_button_opens_the_same_address_without_a_new_history_entry(
+    page, component_origin
+):
+    """#3802: Try again loads the page's own address again, only when chosen,
+    and Back does not lead to a second copy of the link."""
+    loads = []
+    page.on(
+        "request",
+        lambda request: (
+            loads.append(request.url) if request.is_navigation_request() else None
+        ),
+    )
+    open_page(page, component_origin, "/denied-busy-link", 390)
+    address = component_origin + "/denied-busy-link"
+    assert loads == [address]
+    before = page.evaluate("history.length")
+    with page.expect_navigation():
+        page.get_by_role("link", name="Try again", exact=True).click()
+    assert loads == [address, address] and page.url == address
+    assert page.evaluate("history.length") == before
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [304, 320])
 # The ended page with parish content has no notice (#3089), so the
 # not-yet page stands for the availability page here.
 @pytest.mark.parametrize(
-    "path", ["/denied-code", "/family-not-yet", "/family-maintenance"]
+    "path",
+    ["/denied-code", "/denied-busy-link", "/family-not-yet", "/family-maintenance"],
 )
 def test_a_notice_keeps_its_icon_beside_its_text_at_320(
     page, component_origin, path, width, scheme

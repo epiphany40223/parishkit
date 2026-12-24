@@ -6,6 +6,7 @@ endpoints and never persists SocialAccount, SocialToken or Django User objects.
 """
 
 import logging
+import re
 import secrets
 import sys
 from collections.abc import Callable
@@ -105,14 +106,36 @@ def runtime():
     return value
 
 
-def denial(*, status=403, retry=None, admin=True, sign_in=False, account=None):
+# The longest wait, in seconds, that the busy-link page's "a few seconds" is
+# true of (#3802). By default a link refused by the link budget is admitted
+# again after 1 second; a budget set much lower, or the in-memory fallback
+# with no room for a new address (60 seconds), keeps "try again later".
+BUSY_LINK_SECONDS = 5
+# The path of an emailed link: one segment, in the characters its token is made
+# of (cryptography.encode). It has no dot, slash, backslash, control or encoded
+# character, so a browser opens it exactly as written (SEC-R-002).
+LINK_PATH = re.compile(r"/access/[A-Za-z0-9_-]+")
+
+
+def denial(
+    *,
+    status=403,
+    retry=None,
+    admin=True,
+    sign_in=False,
+    account=None,
+    link_address="",
+):
     """Retryable response, with no provider details, naming its refusal kind.
 
     The kind follows the status first: an outage (503) uses the
     temporary-unavailability text; a rate limit (429) reads "Too many
     sign-in attempts" on the Admin side (every Admin 429 is a sign-in
     route's) and the temporary text on the Family side, as Family
-    ``denied()`` does. Report views answer an outage with
+    ``denied()`` does, except an emailed link's short wait (#3802).
+    ``link_address`` is that link request's own address: when ``retry`` is at
+    most ``BUSY_LINK_SECONDS``, the page says to wait a few seconds and its
+    button opens the same address again. Report views answer an outage with
     ``web.report_errors.report_unavailable`` instead, so Admins see a report
     error rather than this sign-in wording.
 
@@ -163,7 +186,10 @@ def denial(*, status=403, retry=None, admin=True, sign_in=False, account=None):
     # Callers deny from inside an except block; record what actually failed.
     debug_swallowed("admin request denied")
     extra = {}
-    if status == 503 or (status == 429 and not admin):
+    if status == 429 and link_address and retry and retry <= BUSY_LINK_SECONDS:
+        kind = "busy_link"
+        extra = {"link_address": link_address}
+    elif status == 503 or (status == 429 and not admin):
         kind = "unavailable"
     elif status == 429:
         kind = "rate_limited"
@@ -254,7 +280,18 @@ class AuthLimitMiddleware:
                 elif access:
                     with suppress(LimiterUnavailable):
                         limiter.failed("family", request.client_address)
-                return denial(status=429, retry=delay, admin=admin)
+                # Decided before the token is read, so a refusal says nothing
+                # of whether the link is valid. This runs before URL matching,
+                # so the path can be anything under /access/, even one that a
+                # browser resolves to another page ("x%2F..%2F..%2Fadmin");
+                # only a link's own shape is offered again (SEC-R-002).
+                link = LINK_PATH.fullmatch(request.path)
+                return denial(
+                    status=429,
+                    retry=delay,
+                    admin=admin,
+                    link_address=request.get_full_path() if link else "",
+                )
         except LimiterUnavailable:
             return denial(status=503, retry=5, admin=admin)
         return self.get_response(request)

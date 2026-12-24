@@ -32,7 +32,8 @@ category, never a reason within it. The kinds and their callers:
 | --- | --- | --- |
 | `code` | This Family code cannot be found or used. | Manual code entry, 403 |
 | `link` | This secure Family link cannot be found or used. | `/access/<token>`, 403 |
-| `unavailable` | Sign-in is temporarily unavailable. Please try again later. | Any Family 429; any 503, Family or Admin |
+| `busy_link` | Many people are signing in at once. Wait a few seconds, then choose Try again. | `/access/<token>`, 429 with a wait of at most 5 seconds ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)) |
+| `unavailable` | Sign-in is temporarily unavailable. Please try again later. | Any other Family 429; any 503, Family or Admin |
 | `no_access` | You signed in with Google as the verified address, but that address doesn't have access to the Administration portal. | Admin sign-in refused by policy after Google verified the address, 403 |
 | `unfinished` | Signing in with Google didn't complete. | Other Admin sign-in refusals (cancelled, provider error, used or expired state, local test link), 403 |
 | `rate_limited` | Too many sign-in attempts. Try again later. | Every Admin 429 |
@@ -42,8 +43,11 @@ category, never a reason within it. The kinds and their callers:
   manual entry limiter checks, including the failure that crosses the limit,
   and the outage handlers of code entry, link exchange, the portal shell,
   keepalive and presence.
-- The `/access/` rate-limit and outage gate in the authentication middleware,
-  and the access-gate outage path on Family routes, use `unavailable`.
+- The `/access/` outage gate in the authentication middleware, and the
+  access-gate outage path on Family routes, use `unavailable`. The
+  middleware's `/access/` rate limit uses `busy_link` when it ends within
+  seconds and the address has a link's shape (#3802), otherwise
+  `unavailable`.
 - Every Admin 503 uses `unavailable` too, since the architecture
   specification gives Admin OAuth and Family code entry the same generic
   temporary-unavailability response. That reaches the sign-in routes, the
@@ -99,10 +103,10 @@ help still reads the configuration.
   `Retry-After: 5` on the Family routes.
 - PostgreSQL, public help: configured access-denied help stays identity-free
   on both the code and link pages, and rejected codes stay byte-identical.
-- Pure: each kind renders only its own text with `no-store` and a fixed retry
-  link, Admin's default text and route are unchanged, Admin 429 and 503
-  refusals render the temporary text while a 403 keeps the default, and an
-  unknown kind is rejected.
+- Pure: each kind renders only its own text with `no-store` and, except
+  `busy_link`, a fixed retry link, Admin's default text and route are
+  unchanged, Admin 429 and 503 refusals render the temporary text while a 403
+  keeps the default, and an unknown kind is rejected.
 - Browser: the three new denial pages pass the accessibility and responsive
   component checks in Chromium, Firefox and WebKit.
 
