@@ -286,7 +286,7 @@ def test_email_review_lists_schedules_in_order_by_name_and_sent_apart(
     failed = reminders[2]["id"]
     monkeypatch.setattr(
         content_views,
-        "work_summary",
+        "shown_summary",
         lambda _campaign: {sent: {"delivered": 3}, failed: {"failed": 2}},
     )
     monkeypatch.setattr(

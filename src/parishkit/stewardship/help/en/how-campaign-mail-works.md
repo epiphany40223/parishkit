@@ -64,7 +64,8 @@ take it for some addresses and refuse others.
   time passes first, it is skipped for that Family.
 - Cancelled: prepared, then cancelled before it went, for example because the
   schedule changed or the Family responded. The Family also counts as Not
-  needed or Couldn't be emailed.
+  needed, Couldn't be emailed or Stopped.
+- Stopped: an Administrator stopped the send before the Family's email went.
 
 Families in the [No-reminders WorkGroup](page:reminder_workgroup) get no
 reminders. An address the mail service refuses for good gets no more campaign

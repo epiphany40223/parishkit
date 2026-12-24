@@ -12,9 +12,11 @@ its status and its last send, and which of them are read-only. It never
 changes what the forms post or how the server validates, previews and
 applies a schedule change.
 
-Status comes from the counts-only ``schedule_preview.work_summary`` (the
+Status comes from the counts-only ``schedule_preview.shown_summary`` (the
 same aggregate the review page reads), keyed by schedule ID, so the page
-never reads Family recipients or email content.
+never reads Family recipients or email content. A caller that needs only
+which rows are read-only may pass ``work_summary``'s, which can say Sending
+for a send whose emails left all failed (both are read-only).
 """
 
 from dataclasses import dataclass, replace
@@ -28,6 +30,7 @@ from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
 from parishkit.stewardship.web.tables import Sorting
 
 from .schedule_forms import schedule_labels
+from .schedule_preview import all_failed, still_waiting
 
 STATUS_LABELS = {
     "upcoming": _("Upcoming"),
@@ -204,7 +207,9 @@ def status(kind, due, counts, now):
     uncertain result) is checked first: before the send time it is
     preparing, after it sending. Otherwise an initial invitation or reminder
     is upcoming until its time; after it, the schedule is sending while any
-    of its work is still pending or running. Once that work is finished it is sent
+    of its work is still pending or running, except an email that failed
+    before it was sent (``stuck``, #3741), which counts as a failure.
+    Once that work is finished it is sent
     when any email of it was delivered or prepared, failed when its only
     results are failures, and done when it ran but settled every Family
     without an email of its own (the work summary's ``covered`` also counts
@@ -216,11 +221,11 @@ def status(kind, due, counts, now):
         return "preparing" if due > now else "sending"
     if due > now:
         return "upcoming"
-    if counts.get("cancellable"):
+    if still_waiting(counts):
         return "sending"
     if counts.get("delivered"):
         return "sent"
-    if counts.get("failed"):
+    if all_failed(counts):
         return "failed"
     if counts.get("outboxes"):
         return "sent"
@@ -259,7 +264,7 @@ def schedule_rows(previous, campaign, summary, now, names=None, repeats=None):
                 email=(names or {}).get(values["template_version"], values["subject"]),
                 due=plan.one_time_due,
                 delivered=counts.get("delivered", 0),
-                failed=counts.get("failed", 0),
+                failed=all_failed(counts),
                 repeat=(repeats or {}).get(str(record["id"]), ""),
             )
         )

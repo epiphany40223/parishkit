@@ -13,6 +13,7 @@ from parishkit.stewardship.campaigns.readiness_families import (
     FamilyImpactEvidence,
     family_impact,
 )
+from parishkit.stewardship.campaigns.report_values import REPORT_LIMIT
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
@@ -24,9 +25,11 @@ from .confirmation_readiness import (
     collect_readiness,
     impact_revision,
 )
+from .schedule_forms import Schedules
 
-# The campaign permits 100 Family schedules plus one daily and one weekly digest.
-MAX_CONFIRMATION_SCHEDULES = 102
+# Every kind of schedule a campaign can hold: its invitation and reminders,
+# plus its report emails, each at its own limit (#3741).
+MAX_CONFIRMATION_SCHEDULES = Schedules.max_num + REPORT_LIMIT
 
 
 @dataclass(frozen=True)

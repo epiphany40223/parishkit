@@ -61,7 +61,7 @@ from .email_order import campaign_email_names
 from .schedule_calendar_events import calendar_events
 from .schedule_entry_views import ERRORS, _recheck, added_on, year_month
 from .schedule_forms import schedule_order
-from .schedule_preview import work_summary
+from .schedule_preview import shown_summary
 from .schedule_reads import campaign_schedules, schedule_state
 from .schedule_table import ScheduleRow, schedule_rows
 
@@ -333,7 +333,7 @@ def schedule_calendar(request, campaign_id):
             sends = calendar_sends(
                 family,
                 values,
-                work_summary(campaign.pk),
+                shown_summary(campaign.pk),
                 now,
                 campaign_email_names(configuration.active_configuration, campaign.pk),
             )

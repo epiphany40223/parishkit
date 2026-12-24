@@ -22,6 +22,10 @@ still go out, and so may email already being handed to the mail service.
 Each step asks for a reason and shows a preview. Nothing changes until you
 confirm it.
 
+**Failed before they were sent** counts emails whose automatic tries have
+ended. They aren't queued or held, and neither waiting nor resuming sends them:
+open each one on [Sent mail](page:deliveries), under Failed, to see what to do.
+
 ## Resume {#resume}
 
 Choose **Preview resume**. In Testing mode it releases everything held to the

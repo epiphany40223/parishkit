@@ -53,7 +53,7 @@ from .schedule_forms import (
     schedule_action,
     schedule_order,
 )
-from .schedule_preview import work_summary
+from .schedule_preview import shown_summary
 from .schedule_reads import campaign_schedules, live_end_at, schedule_state
 from .schedule_table import SORTING, attach, schedule_rows
 from .series_edits import rule_text
@@ -136,7 +136,7 @@ def _list(
     rows = schedule_rows(
         previous,
         values,
-        work_summary(campaign.pk),
+        shown_summary(campaign.pk),
         now,
         names,
         repeats=series_rules(configuration, campaign.pk),
@@ -250,7 +250,7 @@ def _page(
     rows = attach(
         schedules,
         campaign.active_configuration.values,
-        work_summary(campaign.pk),
+        shown_summary(campaign.pk),
         timezone.now(),
         email_names(schedulable(records)),
     )

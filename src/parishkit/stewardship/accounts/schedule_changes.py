@@ -32,7 +32,13 @@ from .content_forms import EMAIL_LABELS
 from .email_order import campaign_email_names
 from .past_sends import past_sends
 from .request_patch import build_candidate
-from .schedule_preview import fingerprint, work_summary
+from .schedule_preview import (
+    all_failed,
+    fingerprint,
+    shown_summary,
+    still_waiting,
+    work_summary,
+)
 from .schedule_reads import refuse_archived
 from .series_schema import SECTION as SERIES
 from .series_schema import upkeep
@@ -449,7 +455,7 @@ def build_preview(
             ),
         )
         return None
-    summary = work_summary(campaign.pk)
+    summary = shown_summary(campaign.pk)
     # Each side lists its next sends after the database's one now, held
     # while the campaign's email is paused (#1129), in either mode (#531).
     shown = {
@@ -470,6 +476,10 @@ def build_preview(
             ),
             "after": describe(row.get("values"), window.values(), **shown),
             "impact": summary.get(row["id"], {}),
+            # An email that failed before it was sent is a failed send, not
+            # one still to come (#3741); the change replaces either.
+            "waiting": still_waiting(summary.get(row["id"], {})),
+            "failed": all_failed(summary.get(row["id"], {})),
             "label": EMAIL_LABELS[(row.get("values") or prior[row["id"]])["kind"]],
         }
         for row in schedule_changes

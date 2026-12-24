@@ -2,13 +2,22 @@
 
 from datetime import UTC, datetime
 
+from parishkit.stewardship.accounts.confirmation_preview import (
+    MAX_CONFIRMATION_SCHEDULES,
+)
 from parishkit.stewardship.accounts.schedule_forms import Schedules
+from parishkit.stewardship.accounts.schedule_preview import (
+    all_failed,
+    fingerprint,
+    still_waiting,
+)
 from parishkit.stewardship.accounts.schedule_table import (
     SORTING,
     attach,
     schedule_rows,
     status,
 )
+from parishkit.stewardship.campaigns.report_values import REPORT_LIMIT
 from parishkit.stewardship.web.tables import whole_table
 
 from .campaign_factory import campaign, schedule
@@ -61,6 +70,56 @@ def test_status_follows_due_time_and_work_counts():
     # and locked as Preparing rather than Upcoming.
     assert status("reminder", due, {"blocking": 1}, BEFORE) == "preparing"
     assert status("initial", due, {}, AFTER) == "missed"
+
+
+def test_an_email_that_failed_before_it_was_sent_counts_as_failed():
+    """The stuck part of the planned work is a failure (#3741): it keeps no
+    schedule at Sending, and the last send counts it. Other work still to
+    come, or blocking work, still reads Sending."""
+    due = datetime(2054, 10, 1, 13, tzinfo=UTC)
+    stuck = {"cancellable": 2, "stuck": 2}
+    assert (still_waiting(stuck), all_failed(stuck)) == (0, 2)
+    assert status("reminder", due, stuck, AFTER) == "failed"
+    assert status("reminder", due, stuck | {"delivered": 4}, AFTER) == "sent"
+    assert status("reminder", due, stuck | {"cancellable": 3}, AFTER) == "sending"
+    assert status("reminder", due, stuck | {"blocking": 1}, AFTER) == "sending"
+    rows = saved()
+    summary = {rows[2]["id"]: stuck | {"delivered": 4, "failed": 1}}
+    shown = schedule_rows(rows, VALUES, summary, AFTER)
+    (sent,) = [row for row in shown if row.id == rows[2]["id"]]
+    assert (sent.delivered, sent.failed) == (4, 3)
+
+
+def test_the_signed_work_leaves_out_what_only_the_page_shows():
+    """A preview drawn with ``shown_summary`` confirms against
+    ``work_summary``; any count that both read still changes the answer."""
+    counts = {"occurrences": 3, "cancellable": 2}
+    bound = fingerprint("domain", {"a": counts})
+    assert fingerprint("domain", {"a": counts | {"stuck": 2}}) == bound
+    assert fingerprint("domain", {"a": counts | {"cancellable": 1}}) != bound
+
+
+def test_a_report_emails_review_binds_its_preparations_too(monkeypatch):
+    """The report emails' reviews sign the same summary and their own work."""
+    from parishkit.stewardship.reports import report_email_changes
+
+    work = []
+    monkeypatch.setattr(report_email_changes, "report_work", lambda _campaign: work)
+    summary = {"a": {"occurrences": 3, "cancellable": 2}}
+
+    def signed(summary):
+        return report_email_changes.work_fingerprint(("domain",), 1, summary)
+
+    bound = signed(summary)
+    assert signed({"a": summary["a"] | {"cancellable": 1}}) != bound
+    work.append(["b", "planned"])
+    assert signed(summary) != bound
+
+
+def test_confirmation_admits_as_many_schedules_as_a_campaign_can_have():
+    """Every Family schedule the form admits and every report email (#3741)."""
+    assert Schedules.max_num + REPORT_LIMIT == MAX_CONFIRMATION_SCHEDULES
+    assert Schedules.max_num == 100 and REPORT_LIMIT > 2
 
 
 def test_rows_follow_sending_order_and_number_reminders():
@@ -191,7 +250,7 @@ def test_content_review_rows_leave_out_report_emails(monkeypatch):
 
     report_email = {"id": "report-1", "values": report(campaign_id=OWNER["id"])}
     records = saved() + [report_email]
-    monkeypatch.setattr(content_views, "work_summary", lambda _campaign: {})
+    monkeypatch.setattr(content_views, "shown_summary", lambda _campaign: {})
     monkeypatch.setattr(content_views.timezone, "now", lambda: BEFORE)
     # No send is stopped (the stop lookup reads the database).
     monkeypatch.setattr(content_views, "_stopped", lambda rows, campaign, mode: [])

@@ -47,7 +47,8 @@ Email already sent is never recalled.
 ## Read the list {#list}
 
 Status shows where each schedule is, such as Upcoming or Sent. Last send
-counts the emails delivered and failed.
+counts the emails delivered and failed. An email that failed before it was sent
+counts as failed, so it doesn't keep a schedule at Sending.
 
 A draft links to **Change the dates in Campaign settings**, a live campaign
 to **Change the end date in Campaign settings**. **Campaign calendar** shows

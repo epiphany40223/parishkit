@@ -22,9 +22,11 @@ from parishkit.stewardship.accounts import google_account_help
 from parishkit.stewardship.accounts.leader_emails import (
     EMAIL_SORTING,
     LeaderFacts,
+    _outcome,
     facts_digest,
     plan_emails,
 )
+from parishkit.stewardship.jobs.delivery_metadata import STATE_LABELS
 from parishkit.stewardship.jobs.leader_email_content import (
     LeaderEmailFacts,
     LeaderMinistry,
@@ -38,6 +40,7 @@ from parishkit.stewardship.jobs.leader_email_owner import LEADER, leader_owner
 from parishkit.stewardship.jobs.operational_owner import OPERATIONAL
 from parishkit.stewardship.jobs.outbox_validation import DeliveryIdentity
 from parishkit.stewardship.jobs.security_owner import SECURITY
+from parishkit.stewardship.web.tables import whole_table
 from parishkit.stewardship.web.weekly_digest_content import validate_weekly_body
 from parishkit.stewardship.weekly_delivery import WeeklyDeliveryMail
 
@@ -308,6 +311,64 @@ def test_the_review_digest_matches_only_the_same_recorded_facts():
     fewer = json.loads(json.dumps(RECIPIENTS[:1]))
     del fewer[0]["ministries"][0]
     assert plan.digest != facts_digest(recorded_ministries(fewer))
+
+
+@pytest.mark.parametrize(
+    ("state", "preparation", "words", "failed"),
+    [
+        (None, None, "Still sending (queued)", False),
+        (None, "running", "Still sending (queued)", False),
+        (None, "retry_wait", "Still sending (queued)", False),
+        (None, "abandoned", "Still sending (queued)", False),
+        (None, "failed", "Failed (before it was sent)", True),
+        (None, "cancelled", "Cancelled: the mode or Testing recipient changed", False),
+        ("stuck", "succeeded", "Failed (before it was sent)", True),
+        ("permanent_failure", "succeeded", "Failed", True),
+        ("delivered", "succeeded", "Delivered", False),
+        # A failed preparation's own emails never go out: they wait for the
+        # complete set, then mail dispatch cancels them.
+        ("pending", "failed", "Failed (before it was sent)", True),
+        ("retry_wait", "failed", "Failed (before it was sent)", True),
+        ("stuck", "failed", "Failed (before it was sent)", True),
+        ("cancelled", "failed", "Failed (before it was sent)", True),
+        # Otherwise an email that was made speaks for itself.
+        ("pending", "succeeded", "Still sending (queued)", False),
+        ("cancelled", "succeeded", str(STATE_LABELS["cancelled"]), False),
+        # A leader who may have the email is never told to send a new one.
+        ("delivered", "failed", "Delivered", False),
+        ("submitting", "failed", str(STATE_LABELS["submitting"]), False),
+        ("delivery_unknown", "failed", "Not sure it arrived", False),
+    ],
+)
+def test_last_emailed_says_when_an_email_failed_for_good(
+    state, preparation, words, failed
+):
+    """A preparation that ended as failed sends none of its emails, so every
+    leader of the request reads Failed, never Still sending (#3741)."""
+    label, gone = _outcome(state, preparation)
+    assert (str(label), gone) == (words, failed)
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_a_failed_leader_email_says_how_to_send_a_new_one(failed):
+    """No page sends it again, so the row names the one thing that works."""
+    leader = {
+        "name": "Jones, Ann",
+        "email": "ann@example.org",
+        "last_login": None,
+        "last_emailed": None,
+        "emailed_label": "Outcome",
+        "emailed_failed": failed,
+    }
+    html = render_to_string(
+        "stewardship/users-emails.html",
+        {
+            "emails": whole_table([leader], sorting=EMAIL_SORTING, sort="name"),
+            "emails_url": "/emails",
+        },
+    )
+    hint = "To send a new one, select this leader and use Email selected."
+    assert "Outcome" in html and (hint in html) is failed
 
 
 def review(**context):

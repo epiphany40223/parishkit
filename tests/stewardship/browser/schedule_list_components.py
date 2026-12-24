@@ -1069,6 +1069,7 @@ def _dates_review(owner, first):
                     "before": _side(first["values"], owner["values"]),
                     "after": _side(first["values"], owner["values"]),
                     "impact": {"cancellable": 3, "occurrences": 1},
+                    "waiting": 3,
                 }
             ],
             "window_changes": {"end_date"},
@@ -1396,6 +1397,7 @@ def components(context, admin):
                 "before": _side(first["values"], owner["values"]),
                 "after": _side(first["values"] | {"time": "13:30:00"}, owner["values"]),
                 "impact": {"cancellable": 3, "occurrences": 1, "outboxes": 3},
+                "waiting": 3,
             }
         ],
         new=False,
@@ -1410,6 +1412,7 @@ def components(context, admin):
                 "before": _side(first["values"], owner["values"]),
                 "after": _side(first["values"] | {"time": "13:30:00"}, owner["values"]),
                 "impact": {"delivered": 4, "cancellable": 3, "occurrences": 2},
+                "waiting": 3,
             }
         ],
         new=False,
@@ -1469,6 +1472,7 @@ def components(context, admin):
             "before": _side(row["values"], owner["values"]),
             "after": None,
             "impact": {"cancellable": 3, "occurrences": 1},
+            "waiting": 3,
         }
         for row in reminders
     ]

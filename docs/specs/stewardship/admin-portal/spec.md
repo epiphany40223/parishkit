@@ -5138,7 +5138,12 @@ running. Once that work is finished it is Sent when any of its email was
 delivered or prepared, "Sent (failed)" when its only results are failures (with
 the same link), and Done when it settled every Family without an email of its
 own (the coalesced and empty dispositions). Otherwise it is "Not sent yet" (the
-scheduler, a hold or catch-up may still send it). The
+scheduler, a hold or catch-up may still send it). An email that
+[failed before it was sent](#emails-that-failed-before-they-were-sent), or
+whose preparation failed for good, counts as a failure in the status and in the
+last send, not as work still to come; the review lists it under Sends that
+failed, and a change replaces it too
+([#3741](https://github.com/epiphany40223/parishkit/issues/3741)). The
 status reads the same counts-only schedule work summary as the review, never
 Family data. A short line under the table states the rules between schedules.
 
@@ -7645,8 +7650,12 @@ review step (D10).
   test emails requested for …. Their progress updates below by itself."),
   which takes focus; **Test emails**, this send's tests by Family name, each
   with a status badge (Delivered, Still sending, Not sure it arrived,
-  Waiting, Failed) and a help line; then the numbered panel **Next: open the
-  email and try the form** (open the Testing recipient's inbox, find the
+  Waiting, Failed) and a help line. A test that failed before its email was
+  made or sent is Failed, and its help line says to send a new one, since no
+  page tries a Family test again; one whose email exists still counts toward
+  the ten at once, which the line says
+  ([#3741](https://github.com/epiphany40223/parishkit/issues/3741)). Then the
+  numbered panel **Next: open the email and try the form** (open the Testing recipient's inbox, find the
   email whose subject starts with [TEST] and greets the Family, select its
   link, fill the form in, and delete these emails when done, since their
   codes keep working after go-live), whose help line points to Sent mail
@@ -8216,7 +8225,7 @@ it and shows the updated step, never "Check this value.":
 - "Another Administrator stopped go-live." or "Another Administrator already
   confirmed Production." when the request moved on in another tab.
 
-**Freshness during a go-live.** Each Start, and each **Refresh and prepare
+**Freshness during a go-live.** Each Start, and each **Refresh and check
 again** below, begins an **attempt**, numbered from 1 within the transition
 request. An attempt queues one full refresh, the attempt's refresh. From
 the attempt's start,
@@ -8514,12 +8523,25 @@ production attempt crosses the pause.
 Every Admin page shows a persistent "Live campaign email delivery is paused."
 banner ("Testing email is paused." in Testing); for an Administrator it also names who paused and why, since when
 (and for how long), the held, still-being-handed-to-the-mail-service and
-not-sure-it-arrived counts, and links to Pause and resume mail, which shows the
-held counts by message type. Each type, there and in the choices and preview
-of Resolve held messages, reads by the name Sent mail gives it (Submission
+not-sure-it-arrived counts, any that failed before they were sent, and links to
+Pause and resume mail, which shows the held counts by message type. Each type,
+there and in the choices and preview of Resolve held messages, reads by the name Sent mail gives it (Submission
 receipt, Report email), never its internal key
 ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation),
 [#3421](https://github.com/epiphany40223/parishkit/issues/3421)).
+
+An email that
+[failed before it was sent](#emails-that-failed-before-they-were-sent) is
+counted apart, in total and by type, as **Failed before they were sent**, never
+as queued or held, with a link to Sent mail's Failed emails: neither waiting,
+resuming nor releasing sends it
+([#3741](https://github.com/epiphany40223/parishkit/issues/3741)). The pause,
+resume and release previews say so too. Only the words change: a pause still
+holds such an email, Resolve held messages counts and cancels it with the others
+of its type (each choice says how many of them it includes), and the preview
+binds the inventory itself. The recovery counts of a resume in Production
+(Overdue Family email and Overdue report emails) still include it as one to
+send, since only their SQL could leave it out; the page says that they can.
 
 Resume requires a passed sender check when one is
 needed, an exact backlog preview, and explicit confirmation.
@@ -9364,9 +9386,23 @@ Held. Each row is counted by the Family send panel's own code, so the two
 always agree;
 see [Family send progress](#family-send-progress) for what each count and
 the total mean. A row also shows **Cancelled**: the send's emails that were
-prepared and then cancelled before sending (by a schedule edit, a response
-or the close). Those Families are also counted under Not needed or Couldn't
-be emailed, so Cancelled is not added to anything. A send still in
+prepared and then cancelled before sending (by a schedule edit, a response,
+a stop or the close). Those Families are also counted under Not needed,
+Couldn't be emailed or Stopped, so Cancelled is not added to anything.
+
+A send that an Administrator [stopped](#stop-this-send) says **Stopped** with
+the time, and **Stopped** in the list counts the Families the stop skipped
+([#3741](https://github.com/epiphany40223/parishkit/issues/3741)): the emails
+it cancelled, which the panel's Stopped counts, and the Families that planning
+had not reached, as the stop recorded them. "At least" stands before the number
+when the stop could not count those. While the Mail queue's
+[Send to the rest](#send-to-the-rest) line names the send, the row says how many
+Families were not reached, in that line's words, with a link to it; when Send to
+the rest is not available now, the link says to see why there. A send already
+sent to the rest says only that it was stopped, and its new send has its own
+row.
+
+A send still in
 progress says so. Only the send the Family send panel is showing links to
 the Mail queue (the panel shows one send: the in-progress send that fell
 due most recently); another send still in progress, such as an
@@ -9378,9 +9414,10 @@ the Admin menu
 ([#931](https://github.com/epiphany40223/parishkit/issues/931)). **When**
 comes first and lists the scheduled time, the first email, the latest
 result and the duration as labelled lines. **Email** names the send, with
-its mode, a later schedule change and In progress as muted lines under the
-name. **Total**, **Sent**, **Failed** and **Not sure it arrived** follow,
-then **Not in the total**, a labelled list of Cancelled, Not needed,
+its mode, a later schedule change, In progress and Stopped as muted lines
+under the name. **Total**, **Sent**, **Failed** and **Not sure it arrived**
+follow, then **Not in the total**, a labelled list of Cancelled, Stopped (only
+for a stopped send), Not needed,
 Couldn't be emailed, Skipped: No-reminders WorkGroup and Held. Times and counts
 never wrap; labels wrap only between words. On a phone the table scrolls
 inside its own region and the page never scrolls sideways.
@@ -9404,7 +9441,9 @@ Family occurrences (through the definition index) and counts only the shown
 page's sends, each with the Family send panel's statements plus one count of
 its emails by state. A campaign has a handful of sends, so the list is
 paged in memory, 25 rows at a time (at most 100; there is no All, since
-every shown send is counted). It reads everything in one read-only
+every shown send is counted). While a shown send of the current mode is
+stopped, it also reads the Mail queue's Send to the rest line, once for the
+page. It reads everything in one read-only
 snapshot. The filter on Sent mail checks only the named send's
 occurrences, reads the send's email ids the same way and finds the emails
 by primary key; like the rest of Sent mail, it reads its page statement
@@ -9775,10 +9814,21 @@ What each place shows for such an email:
   emailed, say Failed.
 - **System health**'s Waiting to retry, and the count of emails that wait in
   [Clear a halted mail sender](#clear-a-halted-mail-sender), leave it out.
+- **[Pause and resume mail](#live-delivery-pause)** counts it as failed, not as
+  queued or held. So does the pause banner, which shows the count when there is
+  one.
+- **[Dates and mail schedules](#dates-and-mail-schedules)**, its review and the
+  Campaign calendar count it as a failed send.
+- **Try this email as real Families** says Failed for such a test.
 
-Not yet changed, and still reading the stored state, so that such an email
-counts there as waiting: Pause and resume mail, Dates and mail schedules and
-its review, and the page of a chosen-Family test.
+A send's emails are first prepared, by another task. An email whose preparation
+failed for good is usually not made, and so not on Sent mail; the Family send
+panel, Family email history, Dates and mail schedules and its review, the page
+of a chosen-Family test and a Ministry leader's Last emailed count or show it as
+Failed too ([#3741](https://github.com/epiphany40223/parishkit/issues/3741)).
+
+Still counted as an email to send: a resume's recovery plan on Pause and resume
+mail, whose page says so.
 
 The status bar's and Home's review counts are not changed: they count only
 emails that may not have arrived. A notice or Ministry leader email is
@@ -11287,8 +11337,16 @@ emailed that address, and how that email has ended so far, in the words
 Outgoing mail uses for a delivery state ("Delivered", "Not sure it
 arrived" and the rest), "Cancelled: the mode or Testing recipient changed"
 when the mode or Testing recipient changed between Apply and the emails'
-preparation (nothing was sent), or "Never". It counts only the emails sent
-in the site's current mode: in Testing, Testing ones; in Production,
+preparation (nothing was sent), or "Never". When the preparation of a
+request's emails failed for good, each of its leaders reads "Failed (before it
+was sent)", also one whose email was made before it failed: none of them goes
+out, because sending waits for the whole request, and mail dispatch then
+cancels those that were made. Sent mail lists those by their own state, still
+sending and then cancelled. Under each failed outcome a line says how to send a
+new email: select the leader and use Email selected. That is the only way, since no page
+sends a failed leader email again
+([#3741](https://github.com/epiphany40223/parishkit/issues/3741)). It counts
+only the emails sent in the site's current mode: in Testing, Testing ones; in Production,
 Production ones, so an email sent in Testing, which reached the Testing
 recipient alone, never looks as if the leader was emailed
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). Going

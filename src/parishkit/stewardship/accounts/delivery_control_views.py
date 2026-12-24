@@ -67,6 +67,8 @@ def control(request, campaign_id):
         elif request.method == "POST":
             # No sources: an unknown action value, not an unexpected field.
             raise unexpected_fields()
+        if "preview" in context:
+            context["preview"] = commands.shown_preview(campaign_id, context["preview"])
         return _checked(
             request,
             service,

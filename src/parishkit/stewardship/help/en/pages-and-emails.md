@@ -236,7 +236,8 @@ opens **Try this email as real Families**.
 2. Open and try. The page lists each test email with its progress, then says
    what to do: open the Testing recipient's inbox, find the email whose
    subject starts with [TEST], and select its link to fill in the form as
-   that Family. **Try more Families** starts again.
+   that Family. **Try more Families** starts again. A test that says Failed
+   isn't tried again; send a new one.
 
 When a search lists only one Family, the list closes once that Family is
 added, ready for your next search.

@@ -651,6 +651,7 @@ def test_the_stop_guard_admits_only_an_exact_live_administrator_stop(
 
 
 PAGE = "/admin/mail/queue/"
+HISTORY = "/admin/mail/family-history/"
 
 
 def post(client, **fields):
@@ -1055,7 +1056,39 @@ def test_an_unknown_count_of_families_not_reached_is_not_known_yet(
         assert stops.binding(token)["impact"]["unreached"] is None
         done = post(admin, action="stop_confirm", token=token)
         assert done.status_code == 200 and "data-stop-done" in done.content.decode()
+        # Family email history can then only say the least it was (#3741).
+        history = admin.get(HISTORY).content.decode()
+        assert f"<dt>Stopped</dt><dd>At least {EXTRA + 1}</dd>" in history
     assert FamilySendStop.objects.get().impact["unreached"] is None
+
+
+def test_family_email_history_shows_a_stopped_send(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+):
+    """Its row says Stopped, counts the Families skipped and links to the
+    Mail queue's Send to the rest line (#3741), all as the web login."""
+    harness, _ = families
+    admin, _ = signed_in()
+
+    def history():
+        """The history page, as the web login serves it."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page = admin.get(HISTORY)
+        assert page.status_code == 200
+        return page.content.decode()
+
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        assert "<dt>Stopped</dt>" not in history()
+        stop(harness.campaign)
+        after = history()
+    assert '<span class="cell-detail">Stopped <time' in after
+    assert f"<dt>Stopped</dt><dd>{EXTRA + 1}</dd>" in after
+    assert f'href="{PAGE}#send-stop"' in after
+    assert "In progress" not in after
 
 
 def test_a_stop_refusal_names_another_administrator_only_for_their_preview(

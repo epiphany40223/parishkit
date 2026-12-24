@@ -36,6 +36,15 @@ Failed, Not sure it arrived, Cancelled, Not needed, Couldn't be emailed and
 Held mean. An email that failed before it was prepared has no email to list:
 find it on [Background work](page:background).
 
+## A stopped send {#stopped}
+
+A send that an Administrator stopped says **Stopped** and when. **Stopped**
+under Not in the total counts the Families it skipped, including those whose
+emails weren't prepared yet. While the skipped Families can still be emailed,
+the row links to [Send to the rest](help:mail-queue#stop) on Mail queue.
+
+## Reminder numbers and live sends {#numbers}
+
 Reminders are numbered by their current scheduled time, in either mode, so
 Reminder 1 is the earliest on
 [Dates and mail schedules](page:schedule_settings). A removed reminder has no

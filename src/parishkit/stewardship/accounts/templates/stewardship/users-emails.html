@@ -2,7 +2,8 @@
 The Users page's Email leaders tab: Email Ministry leaders (#1592;
 users.html, leader_email_views.emails_context, admin-portal spec "Email
 Ministry leaders"), listing every Ministry leader user with their Last
-emailed outcome. Its form posts the ticked addresses for the Email Ministry
+emailed outcome; one that failed for good (#3741) adds what to do, since no
+page sends that same email again. Its form posts the ticked addresses for the Email Ministry
 leaders review, which opens in the shared review dialog (#750,
 data-review-open): the review lists each leader with their Ministries and
 open requests, read now, and anyone skipped. The dialog's Apply posts the
@@ -42,7 +43,7 @@ no count. Nothing here is ever sent automatically.
       <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
       <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
       <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
-      <td>{% if row.last_emailed %}<time class="nowrap" datetime="{{ row.last_emailed|instant }}" data-local-instant data-compact>{{ row.last_emailed|instant }}</time> · {% endif %}{{ row.emailed_label }}</td>
+      <td>{% if row.last_emailed %}<time class="nowrap" datetime="{{ row.last_emailed|instant }}" data-local-instant data-compact>{{ row.last_emailed|instant }}</time> · {% endif %}{{ row.emailed_label }}{% if row.emailed_failed %} <span class="cell-detail">{% translate "To send a new one, select this leader and use Email selected." %}</span>{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="5">{% translate "No user has the role Ministry leader, so there is nobody to email. Import some on the Leaders to add tab, or give a user that role." %}</td></tr>{% endfor %}
     </tbody>
   </table>

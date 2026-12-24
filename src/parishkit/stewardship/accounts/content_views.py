@@ -79,7 +79,7 @@ from .schedule_forms import (
     excerpt,
     schedule_order,
 )
-from .schedule_preview import work_summary
+from .schedule_preview import shown_summary
 from .schedule_table import schedule_rows
 from .sessions import authenticated_admin
 
@@ -947,7 +947,7 @@ def _affected_rows(affected, campaign, document, mode, names=None):
         for row in schedule_rows(
             saved,
             campaign.active_configuration.values,
-            work_summary(campaign.pk),
+            shown_summary(campaign.pk),
             timezone.now(),
             names,
         )

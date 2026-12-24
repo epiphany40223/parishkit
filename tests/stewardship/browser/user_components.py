@@ -290,6 +290,7 @@ def email_row(email, name, *, login=None, emailed=None, label="Never"):
         "last_login": login,
         "last_emailed": emailed,
         "emailed_label": label,
+        "emailed_failed": label.startswith("Failed"),
     }
 
 

@@ -9,6 +9,7 @@ renders are checked.
 import re
 from contextlib import contextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 from uuid import UUID
 
@@ -17,7 +18,12 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
 from parishkit.stewardship.jobs import send_history
-from parishkit.stewardship.jobs.send_history import ListedSend, SendKey, SendRow
+from parishkit.stewardship.jobs.send_history import (
+    ListedSend,
+    SendKey,
+    SendRow,
+    mark_rest,
+)
 from parishkit.stewardship.jobs.send_progress import progress
 from parishkit.stewardship.web.tables import paginate
 
@@ -354,6 +360,79 @@ def test_an_unknown_total_says_so():
     html = render(row(live=True, remaining=2, unplanned=None))
     assert "total not known yet" in html and "Not known yet" in html
     assert "None yet" not in html
+
+
+def stopped_row(**values):
+    """An invitation stopped after some emails, 40 of them planned by then."""
+    halt = dict(stopped_at=NOW, stopped_revision=FIRST, stopped=40, stop_unreached=7)
+    return row(**(halt | values))
+
+
+def offer(**values):
+    """The Mail queue's Send to the rest offer for ``stopped_row``."""
+    named = dict(
+        definition_id=INVITATION,
+        revision_id=FIRST,
+        stopped_revision=FIRST,
+        state="ready",
+        families=47,
+    )
+    return SimpleNamespace(**(named | values))
+
+
+def test_a_stopped_send_says_so_and_counts_the_families_it_skipped():
+    """The emails it stopped and the Families planning had not reached
+    (#3741); "at least" when the stop could not count those."""
+    html = render(stopped_row())
+    # The time never breaks across lines, as in every other cell.
+    said = '<span class="cell-detail">Stopped <time class="nowrap" datetime='
+    assert said in html
+    assert "<dt>Stopped</dt><dd>47</dd>" in html
+    unknown = render(stopped_row(stop_unreached=None))
+    assert "<dt>Stopped</dt><dd>At least 40</dd>" in unknown
+    # Stopped before any email was planned: still said, still counted.
+    early = stopped_row(sent=0, failed=0, not_needed=0, stopped=0, emails={})
+    assert "<dt>Stopped</dt><dd>7</dd>" in render(early)
+    assert "Stopped" not in render(row())
+
+
+def test_the_rest_goes_to_the_row_the_mail_queue_names():
+    """Only the current stopped send the offer names carries it, also when a
+    change to its email carried the stop to a newer revision (#2553)."""
+    stopped = stopped_row()
+    assert mark_rest([stopped], None) == [stopped]
+    named = offer()
+    assert mark_rest([stopped], named)[0].rest is named
+    carried = offer(revision_id=MOVED)
+    assert mark_rest([stopped], carried)[0].rest is carried
+    for other in (
+        row(),
+        stopped_row(current=False),
+        stopped_row(key=SendKey(REMINDER, FIRST, "production", 1)),
+        stopped_row(key=SendKey(INVITATION, LATER, "production", 1)),
+    ):
+        assert mark_rest([other], named)[0].rest is None
+
+
+@pytest.mark.parametrize(
+    ("values", "words", "links"),
+    [
+        ({}, "47 Families not reached.", True),
+        ({"families": 1}, "1 Family not reached.", True),
+        ({"families": None}, "Families not reached: not known yet.", True),
+        ({"state": "pending"}, "Send to the rest is being applied", False),
+        ({"state": "nobody"}, "No Family is left to email.", False),
+        ({"state": "paused"}, "not available now: see why on Mail queue", True),
+    ],
+)
+def test_a_stopped_send_offers_the_way_to_the_rest(values, words, links):
+    """The Mail queue's line in its words, linked while there is something to
+    do or to read there; a send without the offer has no such line."""
+    link = 'href="/admin/mail/queue/#send-stop"'
+    (shown,) = mark_rest([stopped_row()], offer(**values))
+    html = render(shown)
+    assert words in html and (link in html) is links
+    assert link not in render(stopped_row())
 
 
 def test_no_sends_yet_says_so():

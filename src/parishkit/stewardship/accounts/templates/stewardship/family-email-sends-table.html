@@ -9,6 +9,11 @@
   name; and the counts that are not part of the total are one labelled
   list. Times and counts never wrap; on a phone the table scrolls inside
   its region.
+
+  A stopped send (#531, #3741) says when it was stopped, how many Families
+  the stop skipped and, while the Mail queue's Send to the rest line names
+  it (``row.rest``), that line's answer in its words, with the link to it.
+  The page never updates itself, so these lines move nothing (UI-R-011).
 {% endcomment %}{% translate "Family email send pages" as navigator_label %}
 <div id="{{ table.anchor }}" data-table-region>
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
@@ -35,13 +40,16 @@
     <th scope="row"><span class="cell-line">{{ row.listed.name }}</span>
       <span class="cell-detail">{{ row.listed.key.mode|delivery_label }}{% if row.earlier %} {% translate "(before a return to Testing)" %}{% endif %}</span>
       {% if row.listed.replaced %}<span class="cell-detail">{% translate "Schedule changed later" %}</span>{% endif %}
-      {% if row.send.active %}<span class="cell-detail">{% if row.live %}<a href="{% url 'admin:mail_queue' %}">{% translate "In progress: watch it live" %}</a>{% else %}{% translate "In progress" %}{% endif %} ({% if row.send.total is None %}{% translate "total not known yet" %}{% else %}{% blocktranslate with remaining=row.send.counts.remaining|number %}{{ remaining }} to send{% endblocktranslate %}{% endif %})</span>{% endif %}</th>
+      {% if row.send.active %}<span class="cell-detail">{% if row.live %}<a href="{% url 'admin:mail_queue' %}">{% translate "In progress: watch it live" %}</a>{% else %}{% translate "In progress" %}{% endif %} ({% if row.send.total is None %}{% translate "total not known yet" %}{% else %}{% blocktranslate with remaining=row.send.counts.remaining|number %}{{ remaining }} to send{% endblocktranslate %}{% endif %})</span>{% endif %}
+      {% if row.stopped %}<span class="cell-detail">{% translate "Stopped" %} <time class="nowrap" datetime="{{ row.send.counts.stopped_at|instant }}" data-local-instant data-compact>{{ row.send.counts.stopped_at|instant }}</time></span>{% endif %}
+      {% if row.rest %}<span class="cell-detail">{% if row.rest.state == "ready" %}{% if row.rest.families is None %}{% translate "Families not reached: not known yet." %}{% else %}{% blocktranslate with number=row.rest.families|number count count=row.rest.families trimmed %}{{ number }} Family not reached.{% plural %}{{ number }} Families not reached.{% endblocktranslate %}{% endif %} <a href="{% url 'admin:mail_queue' %}#send-stop">{% translate "Send to the rest on Mail queue" %}</a>{% elif row.rest.state == "pending" %}{% translate "Send to the rest is being applied" %}{% elif row.rest.state == "nobody" %}{% translate "No Family is left to email." %}{% else %}<a href="{% url 'admin:mail_queue' %}#send-stop">{% translate "Send to the rest is not available now: see why on Mail queue" %}</a>{% endif %}</span>{% endif %}</th>
     <td class="numeric nowrap">{% if row.send.total is None %}{% translate "Not known yet" %}{% else %}{{ row.send.total|number }}{% endif %}</td>
     <td class="numeric nowrap">{% include "stewardship/family-email-send-outcome.html" with outcome=row.sent %}</td>
     <td class="numeric nowrap">{% include "stewardship/family-email-send-outcome.html" with outcome=row.failed %}</td>
     <td class="numeric nowrap">{% include "stewardship/family-email-send-outcome.html" with outcome=row.not_sure %}</td>
     <td><dl class="cell-pairs cell-counts">
       <dt>{% translate "Cancelled" %}</dt><dd>{% include "stewardship/family-email-send-outcome.html" with outcome=row.cancelled %}</dd>
+      {% if row.stopped or row.skipped %}<dt>{% translate "Stopped" %}</dt><dd>{% if row.skipped_known %}{{ row.skipped|number }}{% else %}{% blocktranslate with number=row.skipped|number %}At least {{ number }}{% endblocktranslate %}{% endif %}</dd>{% endif %}
       <dt>{% translate "Not needed" %}</dt><dd>{{ row.send.counts.not_needed|number }}</dd>
       <dt>{% translate "Couldn't be emailed" %}</dt><dd>{{ row.send.counts.unreachable|number }}</dd>
       <dt>{% reminder_workgroup_name as workgroup %}{% blocktranslate %}Skipped: {{ workgroup }}{% endblocktranslate %}</dt><dd>{{ row.send.counts.workgroup|number }}</dd>
