@@ -3270,12 +3270,13 @@ field (the WorkGroup's name as ParishSoft shows it; empty turns it off),
 saved through the [review dialog](../ui-conventions/spec.md#review-dialog)
 (#750) as a confirmation (#1356): **Save** opens "Save the No-reminders
 WorkGroup?", which repeats neither the typed name nor the current one shown
-under "Now" and says only that, from the next ParishSoft refresh, Families
-in this WorkGroup get no Reminder emails (or, when it is cleared, that every
-eligible Family that has not responded gets them again). When the newest
-refresh already read the name, it says instead that the change applies at once
-([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is editable while the campaign is live because staff mark Families
-in ParishSoft during the campaign. Below that, the page says what the
+under "Now" and says that Families in this WorkGroup get no Reminder emails
+(or, when it is cleared, that every eligible Family that has not responded
+gets them again), and when that starts: from the next ParishSoft refresh, or
+at once when the newest refresh already read the name
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is
+editable while the campaign is live because staff mark Families in ParishSoft
+during the campaign. Below that, the page says what the
 newest refresh found: no WorkGroup set, the name not read yet (it takes
 effect at the next refresh; meanwhile the page says how many Families of
 the previous WorkGroup the newest refresh found and still skips, or that no
@@ -3283,7 +3284,10 @@ Family is skipped), no ParishSoft WorkGroup by that name (with how many
 Families skipped before are still skipped until a refresh finds it), or how
 many Families are in it. The review says when the change applies: a clear at
 once, the name the newest refresh read at once, and any other name at the
-next refresh, with the Families still skipped until then (#1305). What the exclusion does and when it
+next refresh, with the Families still skipped until then (#1305). As a known
+fault, the sentence for a WorkGroup that is set always begins "From the next
+ParishSoft refresh", also when the change applies at once
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). What the exclusion does and when it
 applies is in the background-processing specification's
 [No-reminders WorkGroup](../background-processing/spec.md#family-invitations-and-reminders)
 rules; nothing else about those Families changes.
@@ -3296,16 +3300,24 @@ through the shared [row actions and confirmation](#row-actions-and-confirmation)
 The page and its rules are defined by the
 [hosted files specification](../hosted-files/spec.md#admin-page).
 
-Integration pages expose connection status, last check, safe fingerprint, and
-Replace/Test actions. Secret replacement (also from a full-scope
-[automation session](../admin-automation/spec.md#secret-replacement)) and
+The ParishSoft, Google Workspace mail and Slack pages show the integration's
+settings, a field for a new key and, while a key changes and for an hour
+after (below), one status line about that change, never the key in use or any
+key's fingerprint. Outgoing email addresses has settings only. The
+Integrations list (above) shows each integration's state. Of the integration
+pages, only Off-site backups has a test, **Test access**. A changed delegated
+mailbox, From address or Reply-to address should be tried before it is relied
+on; as a known fault, one saved without a new key goes into use untried and
+without a warning
+([#3773](https://github.com/epiphany40223/parishkit/issues/3773)). Secret replacement (also from a
+full-scope [automation session](../admin-automation/spec.md#secret-replacement)) and
 reviewing, confirming or removing a settings change, such as the reply-to
 address, the backup folder or Slack, need an Administrator's current session
 but no recent sign-in
 ([#1547](https://github.com/epiphany40223/parishkit/issues/1547)).
-The UI seals the submitted value to its target-specific installer, shows
-staged/testing/installing/consumer-acknowledged progress, and never redisplays
-it; a typed key or token has the shared
+The UI seals the submitted value to its target-specific installer, says that
+the new key is being checked and installed and then that it is being switched
+to, and never redisplays it; a typed key or token has the shared
 [Show control](../ui-conventions/spec.md#secret-fields). Failure or expiry destroys sealed staging and leaves the old working
 credential installed. Slack is optional; its token and channel must be
 supplied/removed together, so while Slack is not set up its token field is
@@ -4106,8 +4118,9 @@ the same checks on save.
 - A skip that matches no refresh: at that skip row ("This matches no
   refresh"), so a mistyped time is not silently ignored.
 - A rule whose last time is before its start time, or a skip range whose
-  end is not after its start (both would cross midnight): at that row ("Use
-  two ranges: one up to 23:45 and one from 00:00"). A rule whose last time
+  end is not after its start (both would cross midnight): at that row ("A
+  rule can't cross midnight. Use two rules: one up to 23:45 and one from
+  00:00."; a skip's message says to use two skips). A rule whose last time
   equals its start time is allowed and gives that one time.
 - Problems of the schedule as a whole (no full rule, more refreshes a day
   than there is room for, more rows than the cap) have no row: the line
@@ -4597,12 +4610,12 @@ applies to it. The whole panel costs the home page one query, and one more, for
 all of them, while a missing Ministry's removal is older than the changes above.
 
 No System logs entry is written: the closed operational-event list is enforced
-in SQL, so a new event would be a schema change. A durable
-`ministry_catalog_changed` event can be added after the schema freeze.
+in SQL, so a new event would need a migration.
 ParishSoft's own Ministry active/inactive flag is not compared. It is not
 reliable enough to decide visibility (see above), but a Ministry turned
-inactive there may signal retirement; adding it to the notice is tracked in
-[#342](https://github.com/epiphany40223/parishkit/issues/342).
+inactive there may signal retirement. Adding it to the notice, and a System
+logs event for catalog changes, are ideas kept in
+[#3775](https://github.com/epiphany40223/parishkit/issues/3775).
 
 #### Changing a live campaign's Ministries
 
@@ -4738,7 +4751,9 @@ The campaign editor includes:
   (**Commitment period start** and **Commitment period end**, which may
   start before, during or after the campaign) with its explicit **Pledge funds**
   multi-select, and the comparison period with its funds;
-- campaign Ministry multi-select, initially all active Ministries;
+- campaign Ministry multi-select: ticking Ministry stewardship for the first
+  time on Create the campaign selects every Ministry in the ParishSoft
+  catalog; when it is first turned on later, in a draft, none is selected;
 - Ministry leader roles (see [Ministry leader roles](#ministry-leader-roles));
 - the roles that count as active in a Ministry (see
   [Roles that count as active](#roles-that-count-as-active));
@@ -5088,9 +5103,8 @@ installer moves it, as the installer's log says.
   ([AUTO-R-016](../../automation/spec.md#page-documents)). So the generic
   `post` reaches it like any other page action, as a destructive
   [confirmation](../admin-automation/spec.md#command-line-confirmation)
-  that needs `--yes`, and
-  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) then
-  removes the command.
+  that needs `--yes`. It replaced the command, which
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed.
 
 ### Campaign settings page
 
@@ -6412,7 +6426,7 @@ the default roles
 Ministry leader sees the reports and follow-up of each Ministry where they
 hold one of these ParishSoft Ministry roles, matched by an email address
 their ParishSoft Member record lists, and that signing in still needs a
-sign-in rule. At least one role is required. Leaving
+user. At least one role is required. Leaving
 the roles in effect unchanged writes nothing, so a campaign keeps following
 the default until someone changes it.
 
@@ -6463,22 +6477,21 @@ or a page opened before this setting existed, changes nothing it didn't show.
 
 Pages and emails start with built-in, parish-neutral default text.
 [Create the campaign](#create-the-campaign) fills every applicable page and
-email slot in the same versioned save as the campaign, and a later campaign save fills only slots that
-became applicable (for example, a newly enabled module). It never replaces
-text the Admin saved, and it keeps a slot the Admin explicitly cleared empty.
-The content page can also fill every empty applicable slot, including cleared
-ones, and, after an explicit confirmation, reset every applicable slot to its
-default in one versioned save; schedules that send a replaced email follow
-its new revision. A fill result names each slot it kept because it holds the
-Admin's own text, and the content list marks every slot as default,
-edited or empty, and
+email slot in the same versioned save as the campaign. No later save fills a
+slot: a page that applies only since a module or Collect additional
+information was turned on in the draft is Empty until an Administrator
+writes its text or starts from the default text, and a slot the Admin
+cleared stays empty. Nothing fills or resets every slot at once; each
+editor does it for its own text
+([the content editor](#the-content-editor), "The whole text"). The content
+list marks every slot as default, edited or empty, and
 [flags saved text the sanitizer now cleans](../data/spec.md#content-and-email-templates).
 Each default passes the normal content validation described under
 [content and email templates](../data/spec.md#content-and-email-templates).
 
 On Pages and emails, each mail type's emails are a short Admin table shown
 whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
-subject (linking to its editor, with its copy number when an earlier email
+subject (with its copy number when an earlier email
 of that type has the same subject, the name a schedule's **Email to send**
 list uses, [#3421](https://github.com/epiphany40223/parishkit/issues/3421)),
 the start of its plain text, the saved schedules that
@@ -6892,8 +6905,8 @@ no-campaign text instead.
 
 **First page.** It collects the campaign's basics in the ordinary campaign
 form: name, modules, start and end dates, Ministries (from the loaded catalog,
-initially all active ones) and, for Financial stewardship, the commitment
-and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below).
+all selected when Ministry stewardship is first ticked) and, for Financial
+stewardship, the commitment and comparison periods and their funds, and [Families in this campaign](#families-in-this-campaign) (below).
 Ticking Financial stewardship the first time fills the two empty period
 starts with suggestions, the next calendar year's January 1 and, for the
 comparison period, this year's (in the Parish zone), and each end follows
@@ -11130,11 +11143,6 @@ never contact data.
   campaign and the outcome only), as that page does, so a later review sees
   who looked at which Family whichever page showed it. No address enters a
   URL, a log line or an audit record.
-- **Sent mail and Mail message links.** Linking a user's address on Sent
-  mail's Recipient and on the Mail message page to the user's Timeline
-  follows once Sent mail's Recipient links land
-  ([#1885](https://github.com/epiphany40223/parishkit/issues/1885), after
-  [#1821](https://github.com/epiphany40223/parishkit/issues/1821)).
 
 ### User change checks and alerts
 

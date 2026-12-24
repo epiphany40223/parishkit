@@ -214,8 +214,10 @@ Deployment configuration required to reach PostgreSQL is changed by the
 documented operator workflow, not the web installer. Dynamic runtime state is
 never exported to YAML merely because it names a parish or campaign.
 
-Secret UI controls show only presence, last replacement time, and a fingerprint
-safe for identification. They never return an existing secret. Replacement is
+Of an installed secret, secret UI controls show only whether it is set up, the
+state and time of a recent or unfinished change and, for the backup encryption
+key, its public key's fingerprint. They never return an existing secret.
+Replacement is
 submitted over the authenticated TLS page, immediately sealed to the public
 handoff key for that secret type, and retained only as an expiring ciphertext
 linked to a `SecretReplacementRequest`. The web process does not retain
