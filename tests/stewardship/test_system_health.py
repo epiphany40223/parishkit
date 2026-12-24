@@ -17,10 +17,18 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.runtime_health import (
+    FAMILY_LAG_MINUTES,
+    FAMILY_SLOW_REQUESTS,
+    FAMILY_SLOW_SECONDS,
+    FAMILY_WINDOW_MINUTES,
+    StepSpeed,
+)
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
     BACKUP_SUMMARIES,
+    BANNER_PROBLEMS,
     BLOCKS_PAGE,
     DEBUG_SUMMARIES,
     INCIDENTS,
@@ -358,6 +366,7 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "not_reported",
         "submit_failed",
         "slack_alert_failed",
+        "family_pages_slow",
         "source_failing",
         "source_failed",
         "source_late",
@@ -1192,6 +1201,131 @@ def test_a_failed_slack_alert_is_a_warning_that_says_what_to_do():
         ("/admin/system/integrations/slack/", "Slack notifications"),
         (f"/admin/system/background/{task}/", "See the failed alert"),
     ]
+
+
+def step(name, *, count=FAMILY_SLOW_REQUESTS, slow=0, average=2.0):
+    """One step's figures."""
+    return StepSpeed(name, count, round(count * average * 1000), slow)
+
+
+def slow_step(name):
+    """A step whose every request was slow."""
+    return replace(step(name, slow=FAMILY_SLOW_REQUESTS, average=7), mostly_slow=True)
+
+
+SLOW_TIMES = {
+    "form": "to open the form.",
+    "submit": "to submit the form.",
+    "both": "to open the form, and to submit it.",
+}
+
+
+@pytest.mark.parametrize("which", list(SLOW_TIMES))
+def test_a_slow_family_form_is_a_warning_naming_the_slow_step(which):
+    """#3802: in Version and services, saying which step, what to leave alone
+    and what helps; it promises nothing of the pause."""
+    speed = tuple(
+        slow_step(name) if which in {name, "both"} else step(name)
+        for name in ("form", "submit")
+    )
+    found = find_problems(
+        mode="production",
+        processes=(),
+        missing=(),
+        schema_current=False,
+        incidents={},
+        refresh=None,
+        backup_at=None,
+        slack_failure=SlackFailure(str(uuid4()), NOW),
+        speed=speed,
+    )
+    assert [problem.kind for problem in found] == [
+        "slack_alert_failed",
+        "family_pages_slow",
+        "schema_mismatch",
+    ]
+    problem = found[1]
+    assert problem.tiles == ("version",) and problem.severity == "warning"
+    assert problem.detail == which
+    assert problem.summary == "The Family form is slow"
+    assert "family_pages_slow" not in BANNER_PROBLEMS.values()
+    alone = dashboard(health(problems=(problem,)))
+    assert (alone.state, alone.warnings[0].key) == ("warning", "version")
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert " ".join(re.sub(r"<[^>]+>", "", body).split()) == (
+        f"In about the last {FAMILY_WINDOW_MINUTES} minutes, most Families waited "
+        f"longer than {FAMILY_SLOW_SECONDS} seconds {SLOW_TIMES[which]} This "
+        "usually ends once invitations or reminders are sent; until then, don't "
+        "change settings or refresh from ParishSoft. If Families call, you can pause "
+        "all campaign email, confirmations included, and resume it later: Pause and "
+        f"resume mail. If this still shows {FAMILY_LAG_MINUTES} minutes after the "
+        "last email went out, tell the server operator."
+    )
+    href = reverse("admin:delivery_control")
+    assert f'<a href="{href}">Pause and resume mail</a>' in body
+
+
+def test_few_unknown_or_quick_family_requests_are_no_problem():
+    """Not known is no problem, nor is too little to judge by."""
+    few = FAMILY_SLOW_REQUESTS - 1
+    for speed in (
+        None,
+        (step("form", count=0), step("submit", count=0)),
+        (step("form", count=few, slow=few), step("submit", slow=5)),
+        # Slow only in the running slot, which is not judged yet.
+        (step("form", slow=FAMILY_SLOW_REQUESTS), step("submit")),
+    ):
+        assert "family_pages_slow" not in problems(speed=speed)
+
+
+def speed_table(speed):
+    """The version panel's speed rows as cell texts, and the line below."""
+    body = render_to_string(
+        "stewardship/system-health-panel-version.html",
+        {"health": health(speed=speed)},
+    )
+    part = body[body.index("data-family-speed") :]
+    assert part.count("Speed of the Family form, about the last 15 minutes") == 1
+    rows = [
+        [
+            " ".join(re.sub(r"<[^>]+>", "", cell).split())
+            for cell in re.findall(r"<t[hd][ >].*?</t[hd]>", row, re.DOTALL)
+        ]
+        for row in re.findall(r"<tr>.*?</tr>", part, re.DOTALL)
+    ]
+    return rows, " ".join(re.sub(r"<[^>]+>", "", part.split("</div>")[1]).split())
+
+
+def test_the_speed_table_keeps_its_rows_in_every_state():
+    """Figures, no Family yet, and not read: the same two rows (UI-R-011),
+    the same line below, and what could not be read is never a 0."""
+    measured = "Measured at the server. A slow phone or connection adds to it."
+    head = ["Step", "How often", "On average", "Longer than 5 seconds"]
+    figures = (step("form", count=1084, slow=6, average=2.84), slow_step("submit"))
+    assert speed_table(figures) == (
+        [
+            head,
+            ["Opening the form", "1,084", "2.8 seconds", "6"],
+            ["Submit", "10", "7.0 seconds", "10"],
+        ],
+        measured,
+    )
+    none = (step("form", count=0), step("submit", count=0))
+    assert speed_table(none) == (
+        [
+            head,
+            ["Opening the form", "0", "None yet", "None yet"],
+            ["Submit", "0", "None yet", "None yet"],
+        ],
+        measured,
+    )
+    unread = ["(not read)"] * 3
+    assert speed_table(None) == (
+        [head, ["Opening the form", *unread], ["Submit", *unread]],
+        measured,
+    )
 
 
 def test_a_failed_family_submit_is_a_problem_naming_the_family():

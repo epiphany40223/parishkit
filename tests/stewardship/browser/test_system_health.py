@@ -42,6 +42,8 @@ from .system_health_components import (
     MAIL,
     PAGE,
     RECHECK,
+    SPEED,
+    SPEED_STATES,
     STALE,
     STALE_STATUS,
     STATUS,
@@ -602,6 +604,69 @@ def test_a_change_only_in_a_times_datetime_updates_the_tiles(
     expect(since).to_have_text("1 hour ago")
 
 
+SPEED_CELLS = {
+    "figures": ["84", "2.8 seconds", "6", "31", "3.4 seconds", "4"],
+    "none": ["0", "None yet", "None yet", "0", "None yet", "None yet"],
+    "unread": ["(not read)"] * 6,
+    "slow": ["84", "7.2 seconds", "70", "31", "3.4 seconds", "4"],
+}
+
+
+@pytest.mark.parametrize("state", SPEED_STATES)
+def test_the_family_forms_speed_fits_a_phone_in_every_state(
+    page, component_origin, axe_source, state
+):
+    """#3802: the table shows with figures, with none and while they could
+    not be read, and only a slow form turns the tile to Warning."""
+    page.set_viewport_size({"width": 320, "height": 900})
+    page.goto(component_origin + SPEED + state)
+    expect(_word(page, "version")).to_have_text(
+        "Warning" if state == "slow" else "Working"
+    )
+    if state == "slow":
+        expect(_said(page, "version")).to_contain_text("The Family form is slow")
+    else:
+        _toggle(page, "version").click()
+    band = _band(page, "version")
+    expect(band).to_be_visible()
+    table = band.locator("[data-family-speed]")
+    expect(table.locator("td")).to_have_text(SPEED_CELLS[state])
+    expect(band.locator('[data-problem="family_pages_slow"]')).to_have_count(
+        int(state == "slow")
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # The click may have scrolled a control half under the sticky top bar,
+    # where axe measures only what is left of it (AXE_WRAPPER, #2952).
+    page.evaluate("scrollTo(0, 0)")
+    assert _axe(page, axe_source) == []
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_poll_of_the_speed_keeps_the_details_place_and_height(
+    page, component_origin, poll, width
+):
+    """#3802, UI-R-011: figures that a poll could not read change the cells'
+    words, never where the table is or how tall, nor anything below it."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + SPEED + "figures")
+    _toggle(page, "version").click()
+    band = _band(page, "version")
+    table = band.locator("[data-family-speed]")
+    expect(table).to_be_visible()
+    _away(page)
+
+    def places():
+        """The top and height of the table and of the whole details."""
+        boxes = [table.bounding_box(), band.bounding_box()]
+        return [box[side] for box in boxes for side in ("y", "height")]
+
+    before, tops = places(), page.evaluate(TOPS)
+    poll()
+    expect(table.locator("td")).to_have_text(SPEED_CELLS["unread"])
+    assert same_place(places(), before)
+    assert same_place(page.evaluate(TOPS), tops)
+
+
 def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
     page, component_origin, poll
 ):
@@ -617,7 +682,7 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
         "'#health-version-details .table-scroll table { min-width: 900px }',"
         " sheet.cssRules.length))(document.styleSheets[0])"
     )
-    table = page.locator("#health-version-details .table-scroll")
+    table = page.locator("#health-version-details .table-scroll").first
     assert table.evaluate("(node) => node.scrollWidth > node.clientWidth")
     table.evaluate("(node) => { node.scrollLeft = 40; }")
     # The heading's Help control, outside the tiles and the polled region.
@@ -629,7 +694,7 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
         page.locator("#health-version-details td", has_text="Not running")
     ).to_have_count(0)
     expect(outside).to_be_focused()
-    swapped = page.locator("#health-version-details .table-scroll")
+    swapped = page.locator("#health-version-details .table-scroll").first
     assert swapped.evaluate("(node) => node.scrollLeft") == 40
 
 

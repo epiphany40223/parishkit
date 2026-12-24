@@ -588,6 +588,44 @@ def waiting_request():
     )
 
 
+def test_a_slow_family_form_on_home_and_the_page(auth_service, google, monkeypatch):
+    """#3802: one more warning on both pages, for no query, and none while the
+    speed is not known; the table always shows."""
+    from django.test.utils import CaptureQueriesContext
+
+    from parishkit.stewardship.accounts import family_maintenance
+    from parishkit.stewardship.runtime_health import StepSpeed
+
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 3600)
+    running_services()
+    browser, _ = signed_in()
+    kind = "family_pages_slow"
+
+    def pages(speed):
+        """Home, the status fragment and Home's statements with ``speed``."""
+        monkeypatch.setattr(system_health, "_speed", lambda: speed)
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            with CaptureQueriesContext(connection) as queries:
+                home = browser.get("/admin/").content.decode()
+            # Before the next request, whose start empties the log.
+            count = len(queries)
+            return home, browser.get(STATUS).content.decode(), count
+
+    pages(None)  # Fill per-process caches first.
+    home, status, unknown = pages(None)
+    assert kind not in listed(status)
+    assert status.count("(not read)") == 6
+    counted = len(listed(status))
+    assert (home_count(home) or (0,))[0] == counted
+    form = StepSpeed("form", 12, 90000, 11, mostly_slow=True)
+    slow = (form, StepSpeed("submit", 3, 6000, 0))
+    home, status, known = pages(slow)
+    assert kind in listed(status)
+    assert "seconds to open the form." in status and "7.5 seconds" in status
+    assert home_count(home)[0] == len(listed(status)) == counted + 1
+    assert known == unknown > 0
+
+
 def listed(body):
     """The problem kinds a body lists, in order."""
     import re

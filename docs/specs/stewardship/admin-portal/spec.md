@@ -13533,9 +13533,11 @@ landed.
   panels below say which explanations go there.
 - **Cost.** A status read uses one read-only snapshot, takes no lock (in
   particular not the global work-order lock that sending takes), and reads
-  only small rows and indexed counts. It never calls ParishSoft, Google or
-  Slack. The only checks that reach an outside service are the ones an
-  action's preview starts, which the actions below describe.
+  only small rows and indexed counts, and asks Valkey once for the
+  [speed of the Family form](#speed-of-the-family-form). It never calls
+  ParishSoft, Google or Slack. The only checks that reach an outside
+  service are the ones an action's preview starts, which the actions below
+  describe.
 - **Shared service code.** A new service module,
   `parishkit.stewardship.system_health`, holds one read model
   (`SystemHealth`) and one function for each action, each taking an
@@ -13758,7 +13760,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
 
 **Take a backup now** and **Turn off debug logging** have regions that are
 always drawn, whatever the tile's state, and never removed. Take a backup
@@ -13885,6 +13887,27 @@ in registry order, so the page and Home cannot disagree.
     the same. It reads the Slack alerts alone, never the whole task
     history. The configuration applied when the alert's last try began, and
     the one applied now, give the channel and the token's fingerprint.
+- **A slow Family form** ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)).
+  `family_pages_slow` ("The Family form is slow") is a warning while, for
+  opening the form or for Submit, the three finished slots of the
+  [window](#speed-of-the-family-form) hold at least 10 requests and more
+  than half of them took longer than 5 seconds. That limit is well above the
+  [performance targets](../architecture/spec.md#availability-and-performance),
+  since a large send may miss those the whole time.
+  - The running slot is left out, though the table counts it, so near the
+    limit the warning changes at most once in five minutes, not with each
+    request. It comes up to five minutes later for that.
+  - The sentence names only the step that is slow, or both. It says that it
+    usually ends with the send, what not to do meanwhile, that a pause holds
+    confirmations too, and to tell the server operator when it still shows
+    20 minutes after the last email: the window holds slow requests that
+    long. It links Pause and resume mail; the help holds the rest.
+  - It writes no log entry and opens no incident, so there is no email, Slack
+    message or banner: one would come during every large send. It ends by
+    itself as the window moves on.
+  - A speed that could not be read is no problem, and neither is one with too
+    few requests to judge. No last answer is kept, so one failed read takes
+    the warning away until the next read.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to
@@ -14683,7 +14706,8 @@ This panel answers "what is running?" (ADM-40):
   only a newer version by itself. It is no problem, so the tile stays
   Working;
 - whether the database's schema matches what the running version expects;
-- the deployment mode (Testing or Production).
+- the deployment mode (Testing or Production);
+- the [speed of the Family form](#speed-of-the-family-form).
 
 No host name, address, container identifier or image registry path is shown.
 
@@ -14703,6 +14727,37 @@ first of these that holds:
 
 1. "Version 1.12.0, Production, all services running";
 2. "No service has reported its version".
+
+##### Speed of the Family form
+
+The panel's last part is a table, "Speed of the Family form, about the last
+15 minutes" ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)),
+with a row for each counted step: "Opening the form" (`POST /family/form`) and
+"Submit" (`POST /family/submit`). Its columns say how often the step was
+done, how long it took on average, and how many took longer than 5 seconds.
+Under it: "Measured at the server. A slow phone or connection adds to it."
+
+- **What counts.** Answers 2xx and 5xx, in Testing and from Open form too.
+  Refusals (4xx) don't: they are quick, and would hide slow successes. Other
+  Family pages aren't counted, because they don't wait for the work-order
+  lock. A request counts when it finishes, and the wait for a free web thread
+  is not in its time, so on a very busy server the figures can be too low.
+- **Where the times are kept.** In Valkey, in slots of five minutes that end
+  after an hour, as the operations specification's
+  [counters](../operations/spec.md#counters-for-the-speed-of-the-family-form)
+  describe. The window is the current slot and the three before it. No Family
+  is recorded.
+- **Always drawn.** Both rows show in every state, so a poll moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md)). With no request the row says 0
+  and "None yet" twice. When the figures can't be read, the cells say
+  "(not read)", never 0. The line under the table is the same in every
+  state.
+- **Cost.** Home, Integrations and each status read ask Valkey once, within
+  the limits the counters have (50 ms for each step of the connection, but
+  not for looking up its name), and run no SQL for it.
+- **On the command line** the views run without the web server's Valkey
+  connection, so there the speed could not be read, and Home's count leaves
+  this warning out.
 
 ### Health actions
 
