@@ -13109,8 +13109,10 @@ come from the row that gives its actions, through the shared includes
 (`review-stage.html`, `review-now.html`), and are never computed again. The
 line and the value take no width of the column and, on a New Member's
 addition line, follow its actions, so the row's own buttons don't move on a
-click ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). A row with
-actions keeps room for one line, so a decision that adds one line doesn't move the
+click ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). An email
+address too long for the column breaks before its "@" or a dot, not in the
+middle of a word unless one part alone is wider than the column ([#3759](https://github.com/epiphany40223/parishkit/issues/3759)).
+A row with actions keeps room for one line, so a decision that adds one line doesn't move the
 rows below it; one that adds or drops more, as deciding a Conflict does, still
 can, as on Census changes. A change whose stored
 state has no stage (one the SQL guards never store) shows no chip and is
@@ -13173,7 +13175,9 @@ hub still shows such a request on the Member's tab, with its stage, and its
 note says how to find it there (the Member's standing is read as Ministry
 requests reads it, `stewardship_ministry_request_member_status_v1`).
 
-**Columns.** One table, **Ministry joins and leaves**: **Ministry** (its name
+**Columns.** One table, **Ministry joins and leaves**, whose caption is the
+part's only heading and its name for a screen reader, as Changed fields' is
+([#3759](https://github.com/epiphany40223/parishkit/issues/3759)): **Ministry** (its name
 in the current catalog, or the shared "Ministry" and DUID fallback),
 **Baseline** ("In this Ministry" for a leave, "Not in this Ministry" for a
 join: the roster the Family answered from), **Family's answer** (**Join** or
@@ -13185,8 +13189,8 @@ Member no longer current in ParishSoft. The Not seen in ParishSoft flag and
 changes the Family asked for: the Ministries a Member stays in are not
 requests, so there is no Show unchanged list (each Ministry's roster is on
 the Ministry pages). A Member with no request says "No Ministry joins or
-leaves requested." Each request offers the row actions it has on Ministry
-requests ([hub row actions](#hub-row-actions)).
+leaves requested." under the heading Ministry joins and leaves. Each request
+offers the row actions it has on Ministry requests ([hub row actions](#hub-row-actions)).
 
 **Reads.** Only the chosen Member tab reads them, so they add nothing to the
 other tabs: one statement for the Member's requests, each with its latest

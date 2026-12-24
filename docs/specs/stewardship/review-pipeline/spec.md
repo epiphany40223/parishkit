@@ -2795,7 +2795,9 @@ offers any action the bar has. The bulk bar offers Accept,
 Ignore, Back to review and Entered by hand / Handled, and on Census changes
 Withdraw while the page lists a change the parish added (#2041)
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
-the exact count in the dialog. Edit, Add and a New Member's Member DUID
+the exact count in the dialog, whose words for Entered by hand speak of one
+item or of several
+([#3759](https://github.com/epiphany40223/parishkit/issues/3759)). Edit, Add and a New Member's Member DUID
 correction are one item at a time. The
 typical flow the Administrator described is a handful of Edits, then select
 all on the page and Accept; pledges work the same way.

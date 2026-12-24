@@ -9,7 +9,9 @@ from dataclasses import replace
 from html import unescape
 
 from django.urls import reverse
+from django.utils.safestring import mark_safe
 
+from parishkit.stewardship.accounts.templatetags.stewardship import address_breaks
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
 from parishkit.stewardship.reports.hub_census import FieldRow
@@ -105,7 +107,7 @@ def test_a_change_shows_what_parishsoft_holds_now_where_it_is_in_question():
     for a read empty one, as Census changes does; any other stage does not, nor
     a value that was not read (#3751)."""
     drawn, _ = family_rows(execution="conflict", current_value="new@example.org")
-    assert f"{NOW}new@example.org</span>" in drawn
+    assert f"{NOW}{address_breaks('new@example.org')}</span>" in drawn
     drawn, _ = family_rows(execution="conflict", current_value="")
     assert f'{NOW}<span class="cell-blank">(blank)</span>' in drawn
     drawn, _ = family_rows(execution="conflict", current_available=False)
@@ -116,6 +118,27 @@ def test_a_change_shows_what_parishsoft_holds_now_where_it_is_in_question():
     drawn, _ = family_rows(handling="manual", **entered, shaped={"not_seen": True})
     flag = '<span class="status-word">Not seen in ParishSoft</span>'
     assert flag in drawn and NOW in drawn
+
+
+def test_an_address_under_a_stage_breaks_only_between_its_parts():
+    """Before its "@" and its dots, not before the full stop after it; other
+    words, markup and escaping stay as they are (#3759)."""
+    from django.template.loader import render_to_string
+
+    drawn = address_breaks("Entered: <b> pat.lee@example.org. Check it. 1.5")
+    assert drawn == (
+        "Entered: &lt;b&gt; "
+        '<span class="email-address">pat<wbr>.lee<wbr>@example<wbr>.org.</span>'
+        " Check it. 1.5"
+    )
+    chip = mark_safe('<i title="a@b.c">x</i>')
+    assert address_breaks(chip) == chip
+    assert address_breaks("") == ""
+    # The line under the stage draws it too, not only ParishSoft now.
+    row = FieldRow("Email address", "", True, item_id=HOME_ID)
+    row = attach(row, items({**family_rows()[1], "entry_note": "Was a@example.org."}))
+    drawn = render_to_string("stewardship/hub-stage.html", {"row": row})
+    assert f'<span class="help">{address_breaks("Was a@example.org.")}</span>' in drawn
 
 
 def test_a_new_members_line_says_its_facts_after_its_buttons():

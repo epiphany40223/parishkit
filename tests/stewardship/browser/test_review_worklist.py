@@ -260,6 +260,59 @@ def test_bulk_buttons_wait_for_rows_that_all_offer_them(page, component_origin):
     assert page.evaluate(MARKED) == "kept"
 
 
+@pytest.mark.parametrize("width", [1280, 1920])
+def test_ticking_rows_never_moves_the_table_on_a_desktop(page, component_origin, width):
+    """The reason line holds each of its texts on one line, so the table
+    stays where it is as rows are ticked (UI-R-011, #3759)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PATH)
+    table = page.locator(".table-scroll")
+    line = page.locator("[data-selection-hint]")
+    has_text(line, "Tick changes on this page to decide them together.")
+    before = (top(table), line.bounding_box()["height"])
+    # One row: some buttons do not fit it, so the longest text shows.
+    page.get_by_label(f"Select {name(0)}").check()
+    has_text(
+        line,
+        "Not every ticked row offers that action. Tick changes at the same "
+        "stage, or use each row's own buttons.",
+    )
+    visible(line)
+    assert (top(table), line.bounding_box()["height"]) == before
+    page.get_by_role("button", name="Select all").click()
+    visible(page.get_by_role("button", name="Clear selection"))
+    assert (top(table), line.bounding_box()["height"]) == before
+
+
+def test_the_bulk_mark_speaks_of_one_row_or_of_several(page, component_origin):
+    """Entered by hand on one ticked row says "this", on two "them" (#3759)."""
+    page.goto(component_origin + PATH)
+    mark = page.locator(".bulk-bar").get_by_role(
+        "button", name="Entered by hand", exact=True
+    )
+    dialog = page.locator("#worklist-bulk-dialog")
+    body = dialog.locator("[data-confirm-body]")
+    page.get_by_label(f"Select {name(3)}").check()
+    available(mark)
+    mark.click()
+    has_text(
+        body,
+        "Record that you typed this into ParishSoft. Check ParishSoft first; "
+        "choose Entered by hand again to undo the mark.",
+    )
+    dialog.get_by_role("button", name="Cancel").click()
+    hidden(dialog)
+    page.get_by_label(f"Select {name(5)}").check()
+    available(mark)
+    mark.click()
+    has_text(dialog.locator("h2"), "Mark 2 changes entered by hand?")
+    has_text(
+        body,
+        "Record that you typed them into ParishSoft. Check ParishSoft first; "
+        "choose Entered by hand again on a row to undo its mark.",
+    )
+
+
 def test_reopening_an_ignored_item_takes_an_optional_note(page, component_origin):
     """Back to review on an Ignored item (its pressed Ignore chosen again,
     #2131), as on an accepted one, records with no note (#1889). A bulk Back

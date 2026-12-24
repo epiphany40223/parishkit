@@ -40,6 +40,17 @@ AXE = """async () => (await axe.run(document, {
 })).violations.map(({id, impact, nodes}) => ({
   id, impact, html: nodes.map(node => node.html.slice(0, 300))
 }))"""
+# The parts of an address (the text between its line-break opportunities)
+# that are drawn on more than one line, those with a hyphen left out.
+BROKEN_PARTS = """node => [...node.childNodes]
+  .filter((part) => part.nodeType === Node.TEXT_NODE && !part.data.includes('-'))
+  .filter((part) => {
+    const range = document.createRange();
+    range.selectNodeContents(part);
+    const tops = [...range.getClientRects()].filter((box) => box.width > 0.5)
+      .map((box) => Math.round(box.top));
+    return new Set(tops).size > 1;
+  }).map((part) => part.data)"""
 CENSUS = "/admin/reports/census/"
 PLEDGES = "/admin/reports/financial/pledges/"
 NOTICE = "Home address for Family DUID 1234 accepted."
@@ -153,6 +164,9 @@ def test_a_conflicts_facts_come_and_go_without_moving_its_buttons(
     # The block's words wrap inside the Stage cell, a long address too.
     visible(facts.get_by_text(LONG_NOTE))
     assert facts.evaluate("node => node.scrollWidth <= node.clientWidth")
+    # The address breaks between its parts, never inside one (#3759); a
+    # hyphenated part may break at its hyphen.
+    assert facts.locator(".email-address").first.evaluate(BROKEN_PARTS) == []
     accept = row.locator("[data-row-action='accept']")
     before = accept.bounding_box()["y"]
     accept.click()

@@ -6785,7 +6785,8 @@
     const body = dialog.querySelector("[data-confirm-body]");
     if (body) {
       if (body.dataset.default === undefined) body.dataset.default = body.textContent;
-      body.textContent = opener.dataset.confirmBody || body.dataset.default;
+      body.textContent = (chosen.length > 1 && opener.dataset.confirmBodyMany)
+        || opener.dataset.confirmBody || body.dataset.default;
     }
     // A consequence the opener says on its own (confirm-dialog.html warning):
     // its own error notice, hidden while this opener carries none (#2041).

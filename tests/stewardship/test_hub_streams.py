@@ -343,6 +343,9 @@ def test_member_panels_add_ministry_joins_and_leaves():
     assert 'id="hub-member-1-changed-caption"' in drawn
     assert 'id="hub-member-1-ministry-caption"' in drawn
     assert drawn.index("hub-member-1-changed-caption") < drawn.index("Adult Choir")
+    # The caption is the part's one heading and names its region (#3759).
+    assert drawn.count("Ministry joins and leaves") == 1
+    assert 'aria-labelledby="hub-member-1-ministry-caption"' in drawn
     assert '<span class="help">Stayed in the Ministry</span>' in drawn
     # Neither part points at its stream page (#3180).
     assert "Open Census changes" not in drawn and "Open Ministry requests" not in drawn
@@ -366,6 +369,8 @@ def test_member_panels_add_ministry_joins_and_leaves():
     assert "<h2" in drawn and "Adams, Bo" in drawn
     assert "Census changes" not in drawn and "Show unchanged" not in drawn
     assert "No Ministry joins or leaves requested." in drawn
+    # With no table the part has a heading of its own.
+    assert "Ministry joins and leaves</h3>" in drawn
     assert 'aria-disabled="true"' not in page
     # The Family tab never draws a Ministry part.
     page = render("family", sections=("family", "members"), census=census)

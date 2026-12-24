@@ -221,6 +221,20 @@ def test_bulk_buttons_follow_the_role():
     assert back["title_many"] == "Send {count} changes back to review?"
 
 
+def test_the_bulk_mark_speaks_of_one_item_or_of_several():
+    """Entered by hand's bulk words for several rows are their own (#3759);
+    one ticked row keeps the row's words, and so does every other action."""
+    buttons = {b["value"]: b for b in bulk_buttons("census", STAFF)}
+    mark = buttons.pop("entered_by_hand")
+    assert mark["body"] == worklist.BODIES[Action.ENTERED_BY_HAND]
+    assert mark["body"].startswith("Record that you typed this into ParishSoft.")
+    assert mark["body_many"] == (
+        "Record that you typed them into ParishSoft. Check ParishSoft first; "
+        "choose Entered by hand again on a row to undo its mark."
+    )
+    assert {b["body_many"] for b in buttons.values()} == {None}
+
+
 def test_stage_choices_count_each_stage_and_end_with_every_stage():
     """To review first, the Not seen flag when counted, then Every stage."""
     choices = stage_choices(

@@ -292,6 +292,16 @@ BULK_BODY = (
     "Each item is recorded as its own button would record it. If someone "
     "else changed one of them first, nothing is recorded."
 )
+# What a bulk action says instead of ``BODIES``'s words, which are for one
+# item, when several rows are ticked (#3759). The bar's own button is no
+# toggle (its Back to review undoes several marks), so these words name each
+# row's own button.
+BULK_MANY_BODIES = {
+    Action.ENTERED_BY_HAND: (
+        "Record that you typed them into ParishSoft. Check ParishSoft first; "
+        "choose Entered by hand again on a row to undo its mark."
+    ),
+}
 
 
 def words_for(action, stage):
@@ -592,6 +602,7 @@ def bulk_buttons(stream, roles, *, items="items", silent=frozenset()):
                 "done_one": "{name} " + words.done,
                 "done_many": f"{{count}} {items} {words.done}",
                 "body": BODIES.get(action, BULK_BODY),
+                "body_many": BULK_MANY_BODIES.get(action),
                 # Undoing a terminal step needs a reason (spec, "Undoing a
                 # terminal stage"); reopening an Ignored item does not
                 # (#1889): the note is required while a ticked row needs

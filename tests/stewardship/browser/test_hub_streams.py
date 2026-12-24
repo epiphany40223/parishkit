@@ -91,12 +91,16 @@ def test_a_member_tab_lists_its_ministry_joins_and_leaves(page, component_origin
     ushers = table.get_by_role("row", name="Ushers")
     visible(ushers.locator(".stage-chip", has_text="Ignored"))
     visible(ushers.get_by_text("Stayed in the Ministry"))
+    # The table's caption is the part's one heading and names its region.
+    visible(panel.get_by_role("region", name="Ministry joins and leaves"))
+    assert panel.get_by_text("Ministry joins and leaves", exact=True).count() == 1
     # No sentence links Census changes or Ministry requests (#3180).
     assert panel.get_by_role("link").count() == 0
-    # A Member with no request says so.
+    # A Member with no request says so, under a heading (no table names it).
     tab(page, "Adams, Dee").click()
     moved = page.get_by_role("tabpanel", name="Adams, Dee")
     visible(moved.get_by_text("No Ministry joins or leaves requested."))
+    visible(moved.get_by_role("heading", name="Ministry joins and leaves"))
     assert_clean(page, errors)
 
 
