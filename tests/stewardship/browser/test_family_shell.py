@@ -33,6 +33,7 @@ PAGES = {
     "/denied-code": "Family code not accepted",
     "/denied-link": "Family link not accepted",
     "/denied-busy-link": "Sign-in is busy right now",
+    "/denied-wrong-codes": "Family codes are paused for now",
     "/denied-unavailable": "Sign-in temporarily unavailable",
     "/family-not-yet": "This campaign hasn't opened yet",
     "/family-ended": "Sorry, the campaign is over",
@@ -134,7 +135,13 @@ def test_a_busy_links_button_opens_the_same_address_without_a_new_history_entry(
 # not-yet page stands for the availability page here.
 @pytest.mark.parametrize(
     "path",
-    ["/denied-code", "/denied-busy-link", "/family-not-yet", "/family-maintenance"],
+    [
+        "/denied-code",
+        "/denied-busy-link",
+        "/denied-wrong-codes",
+        "/family-not-yet",
+        "/family-maintenance",
+    ],
 )
 def test_a_notice_keeps_its_icon_beside_its_text_at_320(
     page, component_origin, path, width, scheme

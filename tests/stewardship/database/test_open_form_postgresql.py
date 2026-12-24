@@ -334,10 +334,12 @@ def test_a_throttled_hand_off_leads_back_to_the_admin_portal(
     throttled = redeem(admin, secret)
     assert throttled.status_code == 429
     assert throttled.content.count(BACK) == 1
+    assert b"Sign-in temporarily unavailable" in throttled.content
     assert b'href="/"' not in throttled.content
     assert FamilySession.objects.count() == sessions
     _, family_page = as_web(login, harness.code)
     assert family_page.status_code == 429
+    assert b"Family codes are paused for now" in family_page.content
     assert b"Try signing in again" in family_page.content
     assert b"/admin" not in family_page.content
 

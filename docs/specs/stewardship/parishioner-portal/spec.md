@@ -100,14 +100,38 @@ heading "Sign-in is busy right now" it says "Many people are signing in at
 once. Wait a few seconds, then choose Try again." Its one button, **Try
 again**, opens the same address again; the page never tries by itself. These
 words are shown only while the wait is at most 5 seconds (1 second with the
-default limits); a longer one, and every throttled Family code, keeps the
-"Sign-in temporarily unavailable" page. The refusal comes before the token is read, so every link gets the same answer,
-valid or not. An address under `/access/` that isn't one segment of a link
-token's characters can't be a link, so it is never offered again and gets the
-"Sign-in temporarily unavailable" page
+default limits); a longer one keeps the "Sign-in temporarily unavailable"
+page. The refusal comes before the token is read, so every link gets the same
+answer, valid or not. An address under `/access/` that isn't one segment of a
+link token's characters can't be a link, so it is never offered again and gets
+the "Sign-in temporarily unavailable" page
 ([SEC-R-002](../../security/spec.md#return-addresses)). The page holds only
 the address the browser already asked for, and, like every `/access/` answer,
 is never stored and sends no Referer.
+
+A Family code sent from a network that has used up its
+[allowance of wrong codes](../architecture/spec.md#family-credential-security)
+is refused (status `429`) even when it is right
+([#3753](https://github.com/epiphany40223/parishkit/issues/3753)). Under the
+heading "Family codes are paused for now" its notice says "Too many wrong
+codes were entered from this network, perhaps by other people. We didn't check
+your code." Under the notice it says "Wait ten minutes, then try again. If you
+got an invitation email, try the personal link in it now." It says "if"
+because some Families get their code by post, and "try" because, though this
+limit never refuses a link, a link opens the form only while the campaign is
+open. Its one button, **Try signing in again**, opens the sign-in page. Ten
+minutes is the allowance's whole window, so waiting that long is enough unless
+more wrong codes come from there; the page doesn't give the time left, and
+`Retry-After` is a backoff, usually shorter than that time. A right code that
+the campaign doesn't admit at that moment, and a refused Open form hand-off,
+count toward the allowance too.
+The refusal comes before the code is read, so a right, a wrong and a malformed
+code get the same answer. The sign-in page itself is never refused by this
+limit. Two other refusals for too many attempts keep the "Sign-in
+temporarily unavailable" page: a wrong code that itself reaches a limit (the
+network's, or the one for one code tried over and over), and
+[Open form](../reports/spec.md#open-form)'s hand-off, which shares the
+network's allowance.
 
 An explicit Cancel and sign out action is available throughout: centered in
 the button row of every editing page, and on Review drawn as a quiet link

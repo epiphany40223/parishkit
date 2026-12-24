@@ -143,15 +143,17 @@ def denied(kind="", *, status=403, retry=None, branding=None, assisted=False):
 
     ``kind`` names only the denial category ("code" or "link"), never the
     reason, so every rejected credential of one category renders identically.
-    Rate limiting (429) and outages (503) always use the generic temporary
+    Rate limiting (429) and outages (503) use the generic temporary
     unavailability text instead: the status already distinguishes them, and a
-    Family that is merely throttled must not be told its code is wrong.
+    Family that is merely throttled must not be told its code is wrong. The
+    one exception is "wrong_codes" (#3753), the 429 of a network whose
+    wrong-code allowance is spent, decided before the code is read.
     ``branding`` (``parish_branding``'s values) puts the parish in the header.
     ``assisted`` is for Open form's hand-off alone, which only Staff post
     (#3114): its page leads back to the Admin portal, and it leaves out the
     parish's help for Families, which tells a Family how to sign in.
     """
-    if status in {429, 503}:
+    if status == 503 or (status == 429 and kind != "wrong_codes"):
         kind = "unavailable"
     response = login_denial(
         status=status,
@@ -637,7 +639,11 @@ def entry(request):
         delay = service.limiter.counters([ip])
         if delay:
             service.limiter.failed("family", request.client_address)
-            return denied(status=429, retry=delay)
+            # The code is not read yet, so a right and a wrong one get the same
+            # answer. The page says ten minutes, _ip_counter's whole window:
+            # ``delay`` is only a backoff (usually 30 seconds), not the time
+            # until a code is accepted (#3753).
+            return denied("wrong_codes", status=429, retry=delay)
         code = canonical_code(request.POST.get("code"))
         pair, fingerprint = None, ""
         if code is not None:
@@ -663,6 +669,7 @@ def entry(request):
         service.limiter.failed("family", request.client_address, candidate=fingerprint)
         record_login_rejection("family_login_failed")
         if delay:
+            # A wrong code, over either limit: the general words (#3753).
             return denied(status=429, retry=delay)
         return _rejected(request, service, "code")
     except (LimiterUnavailable, CryptographicError, ConfigError):

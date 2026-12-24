@@ -1888,6 +1888,12 @@ def component_responses():
             "family-denied",
             {"retry_path": "/denied-busy-link", "kind": "busy_link"},
         ),
+        # A code from a network that sent too many wrong ones (#3753).
+        (
+            "/denied-wrong-codes",
+            "family-denied",
+            {"retry_path": "/", "kind": "wrong_codes"},
+        ),
         (
             "/denied-unavailable",
             "family-denied",

@@ -15,13 +15,17 @@
   danger notice has role="alert" and a warning role="status". The way back
   is the page's one button. "busy_link" (#3802) is an emailed link refused
   for a few seconds because its network opened many at once: its button
-  opens that link again, not the Family code page. Open form's hand-off
+  opens that link again, not the Family code page. "wrong_codes" (#3753) is
+  a Family code refused, unread, because its network sent too many wrong
+  ones; emailed links are not under that limit. What to do is a paragraph
+  under its notice, as in family-error.html. It says "try" the link, since
+  a link opens no form before the campaign or after it. Open form's hand-off
   (``admin_return``, #3114) is posted only by Staff, so its "too many
   attempts" and "unavailable" answers lead back to the Admin portal, as its
   refused page does (family-assist-refused.html), never to the Family code
   page.
 {% endcomment %}
-{% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "busy_link" %}{% translate "Sign-in is busy right now" %}{% elif kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
+{% block title %}{% if kind == "code" %}{% translate "Family code not accepted" %}{% elif kind == "link" %}{% translate "Family link not accepted" %}{% elif kind == "busy_link" %}{% translate "Sign-in is busy right now" %}{% elif kind == "wrong_codes" %}{% translate "Family codes are paused for now" %}{% elif kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
 {% block content %}
   {% if kind == "code" %}
   <h1>{% translate "Family code not accepted" %}</h1>
@@ -32,6 +36,10 @@
   {% elif kind == "busy_link" %}
   <h1>{% translate "Sign-in is busy right now" %}</h1>
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Many people are signing in at once. Wait a few seconds, then choose Try again." %}</p></div></div>
+  {% elif kind == "wrong_codes" %}
+  <h1>{% translate "Family codes are paused for now" %}</h1>
+  <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Too many wrong codes were entered from this network, perhaps by other people. We didn't check your code." %}</p></div></div>
+  <p>{% translate "Wait ten minutes, then try again. If you got an invitation email, try the personal link in it now." %}</p>
   {% elif kind == "unavailable" %}
   <h1>{% translate "Sign-in temporarily unavailable" %}</h1>
   <div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Sign-in is temporarily unavailable. Please try again later." %}</p></div></div>

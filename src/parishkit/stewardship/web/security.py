@@ -117,7 +117,8 @@ def private_response(message, *, status=200):
 # it. "code" and "link" are the Family portal's generic credential failures;
 # "unavailable" is a limiter/configuration outage, or a Family rate limit;
 # "busy_link" is the one Family rate limit that ends within seconds, the
-# emailed links' (#3802).
+# emailed links' (#3802), and "wrong_codes" the one a network's wrong Family
+# codes cause, whether the code now typed is right or wrong (#3753).
 # The Admin sign-in kinds (#2116) say what kind of refusal it was, because
 # Google does the authentication: "no_access" (Google verified the account
 # but it has no Admin access), "unfinished" (Google sign-in didn't complete)
@@ -130,6 +131,7 @@ DENIAL_KINDS = frozenset(
         "code",
         "link",
         "busy_link",
+        "wrong_codes",
         "unavailable",
         "no_access",
         "unfinished",
