@@ -291,6 +291,13 @@ TEMPLATE_NAME = re.compile(r"[\w./-]+\.html")
 # A "templates" path segment as source text shows it: inside quotes or
 # beside a slash (reads_template_files' cheap first look).
 TEMPLATES_SEGMENT = re.compile(r"""["'/]templates["'/]""")
+# The workflow files (#3854). The database jobs run from CI_WORKFLOW alone;
+# another one can reach them only when that one calls it (``uses:``) or a
+# test reads it (``other_workflow``). ci.yml calls none today, and
+# test_selection_workflows.py fails once it does: the called file could call
+# a third, which other_workflow does not follow.
+WORKFLOW_FILES = (".github/workflows/*.yml", ".github/workflows/*.yaml")
+CI_WORKFLOW = ".github/workflows/ci.yml"
 # Calls that read a file or list a directory. A test module that makes one
 # and names a "templates" path segment may read template sources as text,
 # which no render records (``reads_template_files``).
@@ -1008,6 +1015,20 @@ def _named(path, reach, mentions):
     return selected, None
 
 
+def other_workflow(path, workflow):
+    """Whether ``path`` is a workflow file that ``workflow``, the text of
+    ``CI_WORKFLOW``, does not name outside its comment lines.
+
+    A name anywhere else counts, not only in ``uses:``: a step may read or
+    start the file. ``CI_WORKFLOW`` itself never is one.
+    """
+    if not _matches(path, WORKFLOW_FILES) or path == CI_WORKFLOW:
+        return False
+    name = PurePosixPath(path).name
+    lines = (line for line in workflow.splitlines() if name in line)
+    return all(line.lstrip().startswith("#") for line in lines)
+
+
 def needles(path):
     """The strings whose presence in a test's source may mean it reads ``path``.
 
@@ -1015,13 +1036,17 @@ def needles(path):
     file's name; its directory's name, so a test that globs or builds
     the path from parts (``ROOT / "tools" / "stewardship-ops"``) still
     counts; and for Python, the module name, for a test that imports it by
-    name. Matching too much only selects more.
+    name. Matching too much only selects more. A workflow file goes by its
+    file name or ``.github``.
 
     A template is named by its Django name (``stewardship/...``) or its
     file name; its directory's name (``stewardship``, ``components``) would
     match nearly every test.
     """
     pure = PurePosixPath(path)
+    if _matches(path, WORKFLOW_FILES):
+        # "workflows" alone is a package of Stewardship's too.
+        return {".github", pure.name}
     if _template_file(path):
         return {template_name(path), pure.name}
     found = {pure.name, pure.parent.name}
@@ -1435,6 +1460,7 @@ def select(
     global_change=_no_global_change,
     reach=None,
     mentions=None,
+    workflow=None,
     database=None,
     templates=None,
     modules=None,
@@ -1462,6 +1488,11 @@ def select(
     (``quality_paths.database_modules``); a changed top-level test module
     outside it is skipped, as the group decision skips it. None, when the
     closure is unknown, judges every changed top-level test module (#2981).
+
+    ``workflow`` (#3854) is the text of ``CI_WORKFLOW``. With it, ``reach``
+    and ``mentions``, a changed workflow file that one does not name
+    (``other_workflow``) selects only the database test files naming it, as
+    a data file does; without it, every workflow file runs the whole group.
 
     ``templates`` (a ``TemplateRules``, shadow-measured only) judges each
     changed template file; without it, a template has no coverage record.
@@ -1493,6 +1524,12 @@ def select(
     by_module, module_files, module_judged = set(), set(), {}
     for path in paths:
         if _matches(path, SYNC_OWN):
+            continue
+        if workflow is not None and other_workflow(path, workflow):
+            dependents, reason = _named(path, reach, mentions)
+            if dependents is None:
+                return None, reason
+            changed |= dependents
             continue
         if _matches(path, ALWAYS_RUN):
             return None, f"{path} always runs every test"
@@ -4005,6 +4042,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             changed,
             reach=reach,
             mentions=mentions,
+            workflow=ci_workflow,
             database=loaded(paths),
             templates=rules,
             modules=modules,
@@ -4013,6 +4051,11 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
     source = f"map from run {identifier} ({commit[:12]})"
     on_map = changed_since(commit, "the map")
+    try:
+        ci_workflow = (root / CI_WORKFLOW).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        ci_workflow = None
+
     strict, refined = both(paths, on_map, f"{source}: ")
     stamp = tool(root, "git", "log", "-1", "--format=%ct", commit)
     try:
