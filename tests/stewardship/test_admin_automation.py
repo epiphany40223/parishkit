@@ -216,6 +216,25 @@ def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits)
     assert [method for method, _ in sent] == ["post"]
 
 
+def test_help_prints_the_help_centres_topics_as_an_administrator_reads_them():
+    """#3805: every topic an Administrator sees is listed and prints as plain
+    text, with no database; an unknown name is a usage error."""
+    from parishkit.automation import errors
+    from parishkit.stewardship.help import access
+    from parishkit.stewardship.help.topics import load_topics
+
+    adapter = admin_automation.StewardshipAdapter()
+    seen = access.visible(access.reader("administrator"), load_topics().values())
+    assert adapter.help_topics() == {topic.slug: topic.title for topic in seen}
+    for topic in seen:
+        title, summary, *body = adapter.help_text(topic.slug).split("\n")
+        assert (title, summary) == (topic.title, topic.summary)
+        assert body and "<" not in "".join(body), topic.slug
+    with pytest.raises(errors.UsageError) as unknown:
+        adapter.help_text("no-such-topic")
+    assert "no-such-topic" not in unknown.value.detail
+
+
 def reading(view, checks=True, started=True):
     """A dispatcher whose every request ``view`` answers, middleware aside.
 

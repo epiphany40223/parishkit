@@ -251,6 +251,27 @@ def test_pages_and_help_describe_the_interface():
     assert code == 2 and document["error"]["code"] == "usage"
 
 
+def test_a_product_with_help_topics_lists_them_beside_the_usage():
+    """AUTO-R-004: the topics never take the usage's place (#3805)."""
+
+    class Helpful(FakeAdapter):
+        """A product with one help topic."""
+
+        def help_topics(self):
+            """Its one topic."""
+            return {"pausing": "Pause the mail"}
+
+        def help_text(self, topic):
+            """The topic's text."""
+            return f"All about {topic}."
+
+    code, document = run(["help"], Helpful())
+    assert code == 0 and document["usage"].startswith("pk-fake pages")
+    assert document["topics"] == [{"topic": "pausing", "title": "Pause the mail"}]
+    code, document = run(["help", "pausing"], Helpful())
+    assert code == 0 and document["text"] == "All about pausing."
+
+
 @pytest.mark.parametrize(
     "argv",
     [

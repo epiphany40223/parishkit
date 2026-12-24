@@ -557,6 +557,44 @@ class StewardshipAdapter(SessionAdapter):
         """The ``confirm`` kind of a form this adapter names."""
         return CONFIRM.get((page, form.get("id")))
 
+    # ---------------------------------------------------------------- help
+
+    @staticmethod
+    def _help():
+        """The help centre's topics by name, as an Administrator reads them.
+
+        Only an Administrator approves an automation session, and ``help``
+        reads no database, so the reader is the role's stand-in.
+        """
+        from .help import access
+        from .help.topics import load_topics
+
+        reader = access.reader("administrator")
+        seen = access.visible(reader, load_topics().values())
+        return reader, {topic.slug: topic for topic in seen}
+
+    def help_topics(self):
+        """The help centre's topics: each one's name and title."""
+        return {name: topic.title for name, topic in self._help()[1].items()}
+
+    def help_text(self, topic):
+        """One topic as plain text: its title, its summary and its body."""
+        from parishkit.automation.render import page_text
+
+        from .help.rendering import topic_html
+
+        reader, topics = self._help()
+        found = topics.get(topic)
+        if found is None:
+            raise errors.UsageError(
+                "Unknown help topic.",
+                detail="There is no help topic of that name; help lists them.",
+            )
+        # The panel's form has no icon to look up. A line break in a topic's
+        # file is only a space, so each block becomes one line of text.
+        body = " ".join(topic_html(topic, reader, panel=True).split())
+        return "\n".join([found.title, found.summary, page_text(body)])
+
     # ------------------------------------------------------------ options
 
     def add_arguments(self, parser):

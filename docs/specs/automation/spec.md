@@ -229,8 +229,8 @@ spec and decided its two open points on 2026-12-06
     adds a route.
   - Where the product has help topics
     ([UI-R-006](../ui-conventions/spec.md#help-topics)), `help` lists them
-    and `help TOPIC` prints one as people read it; otherwise `help` prints
-    the verbs' usage.
+    and `help TOPIC` prints one as people read it. `help` prints the verbs'
+    usage too, for every product.
   - A `get` of the product's home route (Stewardship: `index`) includes
     the menu.
   - *Why:* an agent can start from nothing and find any page the way a

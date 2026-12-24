@@ -954,19 +954,14 @@ def pages_document(adapter, search=None):
 
 
 def help_document(adapter, topic=None):
-    """The help topics, or one topic's text (AUTO-R-004).
-
-    A product without help topics gets the verbs' usage instead.
-    """
-    topics = adapter.help_topics()
+    """The verbs' usage and the help topics, or one topic's text (AUTO-R-004)."""
     if topic is None:
-        document = {
+        topics = adapter.help_topics()
+        return {
             "schema": HELP_SCHEMA,
             "topics": [{"topic": key, "title": title} for key, title in topics.items()],
+            "usage": USAGE.replace("<command>", adapter.program),
         }
-        if not topics:
-            document["usage"] = USAGE.replace("<command>", adapter.program)
-        return document
     return {"schema": HELP_SCHEMA, "topic": topic, "text": adapter.help_text(topic)}
 
 

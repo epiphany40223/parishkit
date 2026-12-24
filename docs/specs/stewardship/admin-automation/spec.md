@@ -176,9 +176,10 @@ locks as the page; the throughput work is
 - **One generic interface** (decision 20): `pages` lists the Admin pages,
   `get` and `post` run a page's real view in process under the command
   session and print its [page document](#output-documents), and `help`
-  prints the verbs' usage. A preview's response offers its confirm form with
-  the same signed token as the page, which `post --from … --form` submits;
-  a typed value or acknowledgement is an ordinary field that needs `--yes`.
+  prints the verbs' usage and the help topics. A preview's response offers
+  its confirm form with the same signed token as the page, which `post
+  --from … --form` submits; a typed value or acknowledgement is an ordinary
+  field that needs `--yes`.
   The per-page commands were deprecated (decision 21) and
   [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed
   them.
@@ -1210,13 +1211,14 @@ registry and naming rules, in this order:
 
 A page that shows Family-level personal data has `personal_data` true; an
 [excluded page](#excluded-pages) is listed with `excluded` and its reason.
-`--search` matches the title, purpose and name, case ignored. `help` is to
-list the help topics and `help TOPIC` to print one as plain text
-(`AUTO-R-004`). Today `help` prints only the verbs' usage and `help TOPIC`
-is a usage error (exit 2; left for later in
-[#3754](https://github.com/epiphany40223/parishkit/issues/3754)); the help
-centre is read as pages, with `get help` and `get help_topic
-topic=TOPIC`. Home is
+`--search` matches the title, purpose and name, case ignored. `help` prints
+the verbs' usage and lists the [help centre's](../ui/spec.md#help) topics,
+each with its name and title, and `help TOPIC` prints one as plain text, as
+an Administrator reads it: its title, its summary and its body
+(`AUTO-R-004`,
+[#3805](https://github.com/epiphany40223/parishkit/issues/3805)). An unknown
+topic is a usage error (exit 2). `get help_topic topic=TOPIC` reads the same
+topic as a page, with its links. Home is
 `index`; `get index` includes the menu. `pages` and `help`
 read no database: they check the preamble's form and print.
 

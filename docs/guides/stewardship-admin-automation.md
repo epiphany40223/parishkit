@@ -164,6 +164,8 @@ Stewardship's choices are in
 
 ```sh
 pk-admin pages --search pause
+pk-admin help
+pk-admin help pause-and-resume-mail
 pk-admin get delivery_control > controls.json
 pk-admin post --from controls.json --form preview_pause reason=- \
     < reason.txt > preview.json
@@ -179,6 +181,8 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
     --secret candidate=slack.key --yes
 ```
 
+- **Help.** `help` prints the verbs' usage and the name and title of each
+  topic of the help centre; `help TOPIC` prints that topic as plain text.
 - **Reading.** `get PAGE` prints the page as one JSON document (schema
   `pk-page/1`): its notices, tables, links and forms, each form with
   everything needed to submit it. `--html` or `--text` prints the rendered
@@ -1863,6 +1867,8 @@ automation session named.
 
 ## Output changelog
 
+- `pk-help/1` (#3805): additive. `topics` lists the help centre's topics, which
+  was empty, beside `usage`, and `help TOPIC` prints one, which was exit 2.
 - `pk-page/1` (#3805): a change of meaning, kept on version 1. A `get` that
   gives a page a query parameter the page never looks at is exit 2
   (`usage`), with the names it looked for in `error.detail`, where the name
