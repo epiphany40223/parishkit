@@ -32,8 +32,17 @@ import logging
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
+from time import time
 
 from . import update_status
+from .runtime_health import (
+    FAMILY_LAG_MINUTES,
+    FAMILY_SLOW_SECONDS,
+    FAMILY_STEPS,
+    FAMILY_WINDOW_MINUTES,
+    RuntimeHealth,
+    family_speed,
+)
 from .service_status import NOT_RUNNING_SECONDS
 
 # A process whose record is older than this is shown as not running.
@@ -126,6 +135,8 @@ REGISTRY = {
     # A warning: alerts are also sent by email, which has problems of its
     # own (#3457).
     "slack_alert_failed": ("version", "warning"),
+    # Opening the form or Submit takes long for most Families (#3802).
+    "family_pages_slow": ("version", "warning"),
     "source_failing": ("source", "warning"),
     "source_failed": ("source", "warning"),
     "source_late": ("source", "warning"),
@@ -183,6 +194,12 @@ UNLINKED_EVENTS = frozenset({"mail_provider_failed"})
 # these by their own sentence instead, with no link
 # (system-health-home-line.html), and its count line then links nothing.
 BLOCKS_PAGE = frozenset({"backup_key_unchecked"})
+# The numbers in the words about the Family form's speed (#3802).
+SPEED_WORDS = {
+    "seconds": FAMILY_SLOW_SECONDS,
+    "minutes": FAMILY_WINDOW_MINUTES,
+    "lag": FAMILY_LAG_MINUTES,
+}
 # How bad each tile state is, for "worst of".
 RANK = {"working": 0, "warning": 1, "error": 2}
 
@@ -376,7 +393,8 @@ class Problem:
     "Name (ID)" (#1554), which a refused organization's
     (``source_tenant_mismatch``) words name. ``task_id`` is the failed
     Slack alert's task (``slack_alert_failed``, #3457), which its sentence
-    links.
+    links. For ``family_pages_slow`` (#3802) ``detail`` is the slow step,
+    "form" or "submit", or "both".
     """
 
     kind: str
@@ -426,6 +444,11 @@ class Problem:
         return RUNBOOKS
 
     @property
+    def speed_words(self):
+        """The numbers that ``family_pages_slow``'s sentence says."""
+        return SPEED_WORDS
+
+    @property
     def summary(self):
         """A few plain words naming the problem, for a tile and the announcement."""
         from django.utils.translation import gettext as _
@@ -458,6 +481,7 @@ class Problem:
             # The critical-problems banner's words too (#3317).
             "submit_failed": _("A Family's response was not saved in full"),
             "slack_alert_failed": _("Slack alert failed"),
+            "family_pages_slow": _("The Family form is slow"),
             "versions_differ": _("versions differ"),
             "schema_mismatch": _("database does not match"),
         }.get(self.kind, self.kind)
@@ -846,6 +870,7 @@ def find_problems(
     submit_failures=None,
     slack_failure=None,
     key_refused_at=None,
+    speed=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -877,6 +902,8 @@ def find_problems(
     alert while it failed and nothing has settled that (#3457), else None.
     ``key_refused_at`` is ``HealthFacts.key_refused_at``: when ParishSoft
     refused the key, while that is the newest refresh failure (#3765).
+    ``speed`` is ``family_speed``'s answer (#3802), None when it is not known,
+    which is no problem.
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -948,6 +975,10 @@ def find_problems(
                 task_id=slack_failure.task_id,
             )
         )
+    slow = [step.step for step in speed or () if step.mostly_slow]
+    if slow:
+        detail = slow[0] if len(slow) == 1 else "both"
+        problems.append(Problem("family_pages_slow", detail=detail))
     if refresh is not None:
         connection = refresh.connection
         # A refresh refused because the key sees another organization did
@@ -1070,7 +1101,8 @@ class SystemHealth:
     ``preparation_failed`` whether preparing go-live's mail has failed, which
     holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
     the release a person went back from (``update_status.RolledBack``,
-    #3835), or None.
+    #3835), or None. ``speed`` is how long the Family form took lately
+    (``family_speed``, #3802), or None when that is not known.
     """
 
     checked_at: datetime
@@ -1106,6 +1138,25 @@ class SystemHealth:
     links_missing: bool = False
     preparation_failed: bool = False
     rolled_back: object = None
+    speed: tuple | None = None
+
+    @property
+    def speed_words(self):
+        """The numbers in the words around the speed table."""
+        return SPEED_WORDS
+
+    @property
+    def speed_rows(self):
+        """The speed table's rows as ``(label, StepSpeed or None)``.
+
+        Always both steps, also while the speed is not known, so the table
+        keeps its height as polls come in (UI-R-011).
+        """
+        from django.utils.translation import gettext as _
+
+        labels = {"form": _("Opening the form"), "submit": _("Submit")}
+        found = {step.step: step for step in self.speed or ()}
+        return tuple((labels[step], found.get(step)) for step in FAMILY_STEPS.values())
 
     @property
     def running(self):
@@ -2448,6 +2499,21 @@ def failing_services(rows, now):
     return names + (("mail-halted",) if halted else ())
 
 
+def _speed():
+    """How long the Family form took lately (``family_speed``), else None.
+
+    One Valkey round trip within the counters' own 50 ms limits, and no SQL.
+    The Admin command line runs these views without a health runtime, so there
+    it is not known.
+    """
+    from django.conf import settings
+
+    runtime = getattr(settings, "STEWARDSHIP_HEALTH_RUNTIME", None)
+    if not isinstance(runtime, RuntimeHealth):
+        return None
+    return family_speed(runtime.counters, time())
+
+
 def shared_inputs(configuration, facts, now, *, key_fallback=False):
     """``find_problems``'s inputs from ``HEALTH_SQL``'s facts, but ``refresh``.
 
@@ -2456,7 +2522,8 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
     already loaded with its settings. Every input comes from the facts or
     from the applied configuration, so none costs a query, but the loaded
     ParishSoft organization's name, read only while a refused organization
-    is open (#1554). A configured
+    is open (#1554), and the Family form's speed, which is not in the
+    database (``_speed``). A configured
     backup key that cannot be read raises ``ConfigError`` (the page's 503),
     unless ``key_fallback``: Home then lists ``backup_key_unchecked``.
     """
@@ -2490,6 +2557,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "submit_failures": facts.submit_failures,
         "slack_failure": facts.slack_failure,
         "key_refused_at": facts.key_refused_at,
+        "speed": _speed(),
     }
 
 
@@ -2681,6 +2749,7 @@ def read_health(store):
         drop_acceptance=drop_acceptance,
         links_missing=links_missing,
         rolled_back=update_status.read(now).rolled_back,
+        speed=inputs["speed"],
     )
     return model, page
 

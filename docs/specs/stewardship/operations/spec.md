@@ -3643,8 +3643,10 @@ task duration/failure, scheduler lag, outbox age/delivery, ParishSoft snapshot
 age, database/broker health, disk usage, backup age, and TLS expiry. In v1
 `/metrics` (`runtime_health.py`) exposes only readiness per dependency, free
 bytes in the reports and media stores, the database's connection count, and
-HTTP responses by status class with a request-duration histogram; the rest
-are deferred with the
+HTTP responses by status class with a request-duration histogram
+(the
+[speed of the Family form](#counters-for-the-speed-of-the-family-form)
+is counted beside them, for System health alone); the rest are deferred with the
 [Phase 7 hardening cuts](../../../plans/stewardship/v1-launch.md#reduced-for-v1),
 and Administrators see backup age, ParishSoft data age and the mail
 sender's state on [System health](../admin-portal/spec.md#system-health)
@@ -3913,6 +3915,29 @@ bundles, or the database.
 No health or metrics endpoint exposes parish names, Family/Member data, emails,
 tokens, campaign content, or credentials. Caddy never proxies any of these three
 internal paths, even when a caller supplies a valid metrics credential.
+
+### Counters for the speed of the Family form
+
+System health says how long the Family form takes
+([#3802](https://github.com/epiphany40223/parishkit/issues/3802),
+`runtime_health.py`). The counters behind `/metrics` cover all pages since the
+broker's data began, so they can't say whether the Family form is slow now.
+The one Valkey call that adds a finished request to them therefore also adds
+it, when it opened the form or submitted it, to that step's figures for the
+current five minutes: how many, their total time, and how many were slow. It
+adds no call to a request. The answer is made before the call, which has a
+50 ms limit for each step and whose failure is ignored.
+
+- A slot's key is `stewardship:ops:v1:family:<limit>:<slot>`, under the prefix
+  the web login already has, and ends an hour after its last use. It holds the
+  step's name and three totals, never a Family, address or link.
+- The limit in seconds is part of the key, so while an update that changes it
+  runs, the old and the new web processes count apart.
+- The limit, the least number of requests and the share that is too much are
+  three constants (`FAMILY_SLOW_SECONDS`, `FAMILY_SLOW_REQUESTS` and
+  `FAMILY_SLOW_PERCENT`). The portal's
+  [table and warning](../admin-portal/spec.md#speed-of-the-family-form) use
+  them. `/metrics` does not show these figures.
 
 ### Status for an outside monitor
 

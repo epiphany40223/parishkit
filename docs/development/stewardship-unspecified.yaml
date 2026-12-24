@@ -76,11 +76,9 @@ not_yet_specified:
     - /admin/system/logs/export/
     - /admin/users/automation/notices/
   family_routes:
-    - /family/form
     - /family/keepalive
     - /family/logout
     - /family/presence
-    - /family/submit
   pk_stewardship_commands:
     - backup
     - healthcheck

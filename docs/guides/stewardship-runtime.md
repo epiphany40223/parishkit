@@ -270,6 +270,17 @@ connections and receives only its individual SQL/Valkey
 credentials plus the mail key inventory. The three provider credential installers
 have outbound access for their bounded validation and setup delivery checks;
 other target installers remain on the internal backend network.
+System health's
+[speed of the Family form](../specs/stewardship/admin-portal/spec.md#speed-of-the-family-form)
+comes from Valkey counters that the web processes add to as they answer. It
+needs no setup and no change to the Valkey ACL. After Valkey loses its data
+the table starts again at 0. It also falls to 0 while Valkey can be read but
+refuses writes, as with a full disk. "(not read)" in every check means that
+web gets no answer from Valkey within 50 ms: see whether `health` reports
+`valkey`, though a Valkey that is only slow still passes that check. To change
+when the warning shows, change the three `FAMILY_SLOW_...` constants in
+`runtime_health.py`, and the numbers in the help topic and the admin portal
+specification, which a test compares.
 Metrics omit dependency samples while no observation is available; readiness
 still fails closed. A missing sample is not manufactured into a dependency-down
 value. Loopback Host aliases are admitted only for internal health/metrics probes,
