@@ -331,7 +331,6 @@ NOT_ADMIN_HELP = (
     # Drawn by no view.
     "cleanup-state.html",
     "components/progress.html",
-    "components/table.html",
 )
 
 

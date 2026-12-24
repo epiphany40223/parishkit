@@ -12,7 +12,11 @@ from parishkit.stewardship.storage import (
 
 
 class DeploymentCredentialState(MutableRecord):
-    """Restore rotates the global link fence before any Family route resumes."""
+    """The deployment's one Family-link epoch, which token generations must match.
+
+    Nothing changes it: a restore keeps the restored epoch, generations and
+    tokens, and never replaces a Family code or link (data spec).
+    """
 
     family_link_epoch = models.UUIDField(default=uuid4)
     restore_id = models.UUIDField(null=True)

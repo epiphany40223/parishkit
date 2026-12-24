@@ -902,7 +902,7 @@ def kill_group(process, group):
 class SourceConsumer(SiblingConsumer):
     """The worker container's second consumer process: source work only (#336).
 
-    ParishSoft refreshes and setup source loads take minutes. On the general
+    ParishSoft refreshes and the final setup load take minutes. On the general
     consumer, which runs one message at a time, exports and operational
     collection waited behind them; this sibling consumes only the source
     queue.

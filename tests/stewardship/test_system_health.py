@@ -3576,16 +3576,9 @@ def home_page(dashboard):
 def test_home_counts_problems_in_one_line_linking_system_health():
     """Home shows only the count of System health problems, in the danger
     notice when any is an error, else the warning one (#2757), linking
-    System health (#1673); a viewer who
-    may not open System health gets the one ParishSoft line instead, and
-    neither sees the problem sentences, the refresh block or the off-site
-    line, which System health carries."""
-    other = home_page({"refresh_stale": True})
-    assert "data-home-health" not in other
-    assert "ParishSoft data may be out of date" in other
-    assert "The most recent full ParishSoft reload" not in other
-    assert "Copying the newest backup failed." not in other
-    assert "Run a full refresh now" not in other
+    System health (#1673), which carries the problem sentences, the refresh
+    block and the off-site line."""
+    assert "data-home-health" not in home_page({})
     problems = (
         Problem("source_failed", at=NOW - timedelta(hours=1)),
         Problem("backup_offsite_failed", at=NOW),
@@ -3596,7 +3589,8 @@ def test_home_counts_problems_in_one_line_linking_system_health():
     assert "2 system problems." in line
     assert 'href="/admin/system/health/">See System health</a>' in line
     assert "The most recent full ParishSoft reload" not in admin
-    assert "ParishSoft data may be out of date" not in admin
+    assert "Copying the newest backup failed." not in admin
+    assert "Run a full refresh now" not in admin
     assert '<span class="status-word">Warning</span>' in line
     errors = home_page({"health_problems": problems[:1], "health_severity": "error"})
     assert 'class="notice notice-danger" data-home-health' in errors
@@ -3626,13 +3620,12 @@ def test_home_states_a_problem_that_keeps_system_health_from_opening():
 
 def test_every_home_problem_line_leads_with_its_state():
     """Each Home line that reports a problem is a status indicator (#1673,
-    ui-conventions "Overview pages"): the failed tasks and out-of-date data
-    lines lead with the error icon and word."""
-    page = home_page({"refresh_stale": True, "failed_tasks": 2})
-    for marker in ("data-home-refresh", "data-home-failed-tasks"):
-        line = re.search(rf"<li [^>]*{marker}>.*?</li>", page, re.S).group(0)
-        assert "level-icon-error" in line, marker
-        assert '<span class="status-word">Error</span>' in line, marker
+    ui-conventions "Overview pages"): the failed tasks line leads with the
+    error icon and word."""
+    page = home_page({"failed_tasks": 2})
+    line = re.search(r"<li [^>]*data-home-failed-tasks>.*?</li>", page, re.S).group(0)
+    assert "level-icon-error" in line
+    assert '<span class="status-word">Error</span>' in line
 
 
 @pytest.mark.parametrize(

@@ -12336,8 +12336,10 @@ shared confirmation dialog and its optional note):
   ([roster entry](#roster-entry-on-ministry-requests)); its dialog has no
   note, since a tick records none, and clearing a tick stays on the request
   page.
-- A Confirmed request offers nothing. A request for a Member no longer in
-  ParishSoft offers only Entered by hand, at To enter by hand.
+- A Confirmed request offers only Back to review, with a required note, to
+  Staff and Administrators ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage)).
+  A request for a Member no longer in ParishSoft offers only Entered by hand,
+  at To enter by hand.
 
 **Names.** Icons, dialogs and notices name a row "Member — Ministry". Rows that
 would share a name also say what they ask, for example "(join)" beside "(edited

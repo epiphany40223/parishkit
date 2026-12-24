@@ -233,7 +233,10 @@ class CampaignFactPointer(MutableRecord):
 
 
 class CampaignFactPin(MutableRecord):
-    """An explicit retained report/digest/work parent; file expiry never ends it."""
+    """An explicit report/digest/work parent that keeps a fact generation.
+
+    An export's pins are released when the export ends (``ExportDiscard``).
+    """
 
     fact_set = models.ForeignKey(CampaignDailyFactSet, on_delete=models.PROTECT)
     parent_kind = models.CharField(max_length=16)

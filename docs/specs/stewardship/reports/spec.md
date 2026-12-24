@@ -300,9 +300,8 @@ and email image keep their own renderer):
 - **On the server**, vl-convert-python renders the same specification to PNG
   (at twice its CSS size, for the report emails' `cid:` images) and SVG, without
   Node or a browser, and reports the image's CSS width and height. These are
-  the engine's two formats; how a report page offers the downloads above is
-  specified in a later increment (the [response dashboard](#response-dashboard)
-  does not offer them yet). A report email's
+  the engine's two formats; a report page offers neither as a download
+  ([charts](../ui-conventions/spec.md#charts)). A report email's
   [participation charts block](../report-emails/spec.md#participation-charts-block)
   is the participation graph's renderer. The
   [Compared with past campaigns](../campaign-history/spec.md#digest-section)

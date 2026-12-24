@@ -30,8 +30,8 @@ __all__ = [
 ]
 
 # The one API key the fake accepts. It is a code constant, not a secret: `up`
-# installs it as the LOCAL `parishsoft` credential, and the fake answers 401 to
-# anything else.
+# prints it, the setup wizard installs it as the LOCAL `parishsoft` credential,
+# and the fake answers 401 to anything else.
 LOCAL_PARISHSOFT_KEY = "local-fake-parishsoft-key"
 # The synthetic parish's ParishSoft organization, entered in the setup wizard.
 LOCAL_ORGANIZATION_ID = 1001

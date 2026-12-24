@@ -7,9 +7,6 @@ Testing epoch, and an obsolete preparation may only cancel itself. Unlike a
 digest, a campaign has up to 20 report emails, so a preparation names its
 definition, and a report may send before its campaign starts and after it
 closes, until the site is taken down (stored as `until: archive`).
-
-Nothing allocates a preparation until the conversion compiles the producer
-into the scheduler and admits ``report`` schedules.
 """
 
 from datetime import UTC

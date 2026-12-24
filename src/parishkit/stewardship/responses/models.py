@@ -77,9 +77,9 @@ class FamilyFormBaseline(MutableRecord):
     # the reviewed Family form, and then one entry per census, Ministry or
     # pledge item naming which immutable value it showed. Both are fixed
     # when the baseline is issued and copied, unchanged, to the Submission,
-    # so the submit judges the form by the rule it was drawn under. Nothing
-    # sets them until #1705's last slice turns the reviewed form on; every
-    # baseline until then is false with no entries.
+    # so the submit judges the form by the rule it was drawn under. Every
+    # new baseline is drawn as the reviewed form (``baselines._shown``); one
+    # from before #1705 turned it on is false with no entries.
     reviewed_view = models.BooleanField(default=False, db_default=False)
     shown_items = models.JSONField(null=True)
 

@@ -16,8 +16,8 @@ planner), ``publication_plans`` (the plan record) and
 Both run in the general worker on the source queue (the provider-bound
 ParishSoft consumer, which refresh shares; publication also shares its
 ``SourceMutationLease``), and only the web login creates them (frozen
-migration 0101's task-type maps). The web side is three calls, for the
-later Publish page:
+migration 0101's task-type maps). The web side is three calls, made by the
+Update ParishSoft page (``reports.census_publication_views``):
 
 - ``request_preflight`` queues a preflight for an Administrator (Check
   ParishSoft on Update ParishSoft, #1688);

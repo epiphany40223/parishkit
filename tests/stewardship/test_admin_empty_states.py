@@ -116,7 +116,7 @@ def test_the_guard_catches_a_bare_message(bare):
 
 def test_the_guard_passes_a_message_with_a_next_step():
     """The same message with a next step passes, and a caller's message
-    (a variable, as in components/table.html) is not read as literal text."""
+    (a variable) is not read as literal text."""
     good = (
         '{% empty %}<tr><td>{% translate "No users yet. Select New user." %}</td></tr>'
     )

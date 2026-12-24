@@ -13,9 +13,10 @@ class WorkQueue(StrEnum):
     """Separate consumers never receive another service's secret-bearing work."""
 
     GENERAL = "general"
-    # Long, provider-bound ParishSoft work (refresh and setup source loads) has
-    # its own consumer process in the worker container, so it never holds up
-    # exports and operational collection on the general queue (#336).
+    # Long, provider-bound ParishSoft work (refresh, the final setup load and
+    # census publication) has its own consumer process in the worker container,
+    # so it never holds up exports and operational collection on the general
+    # queue (#336).
     SOURCE = "general-source"
     MAIL = "mail-dispatch"
     BACKUP = "backup-worker"
