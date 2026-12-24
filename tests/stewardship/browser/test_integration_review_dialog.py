@@ -20,6 +20,8 @@ import re
 import pytest
 
 from .integration_dialog_components import (
+    ADDRESSES,
+    ADDRESSES_REVIEW,
     NEW_CHANNEL,
     PARISHSOFT_KEY,
     PARISHSOFT_KEY_REVIEW,
@@ -41,6 +43,7 @@ from .integration_dialog_components import (
 )
 from .refresh_schedule_components import BASIC, CHECK, check_answer
 from .review_helpers import answer_reviews
+from .test_components import axe_violations
 from .test_in_place import MARK, MARKED, count_requests
 from .waits import (
     available,
@@ -368,6 +371,39 @@ def test_remove_slack_is_a_confirmation_redrawn_in_place(page, component_origin)
     # down once, by that line; it never moves up under the reader.
     assert page.evaluate(PLACE, "integration-form")[1] >= form[1]
     assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_unchecked_addresses_are_said_without_holding_apply(
+    page, component_origin, axe_source, width
+):
+    """New sending addresses on a live campaign (#3773): the notice is in the
+    dialog and its description, links to the pages it names, fits a phone
+    and passes axe, and Apply stays available."""
+    answer_reviews(page, component_origin, ADDRESSES_REVIEW, address=ADDRESSES)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + ADDRESSES)
+    failures = watch(page)
+    page.get_by_label("From address").fill("new@example.org")
+    page.get_by_label("Reply-to address").fill("replies@example.org")
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = dialog_of(page, "Save the Outgoing email addresses settings?")
+    notice = dialog.locator("#integration-review-unchecked")
+    visible(notice)
+    assert notice.inner_text().startswith("The new addresses aren't checked")
+    has_attribute(
+        dialog,
+        "aria-describedby",
+        "integration-review-summary integration-review-unchecked",
+    )
+    link = notice.get_by_role("link", name="Pause and resume mail")
+    has_attribute(link, "href", "/admin/mail/controls/")
+    link = notice.get_by_role("link", name="System health")
+    has_attribute(link, "href", "/admin/system/health/")
+    assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert dialog.get_by_role("button", name="Apply").is_enabled()
+    assert axe_violations(page, axe_source) == []
     assert not failures
 
 

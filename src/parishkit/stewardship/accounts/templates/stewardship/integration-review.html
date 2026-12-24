@@ -16,6 +16,11 @@ old value"):
 
 - "compact": an ordinary settings edit, one line per changed setting
   (components/compact-review.html), the dialog asking "Save the … settings?".
+  A new mailbox, From or Reply-to address on a live campaign adds a notice,
+  part of the dialog's description, that it isn't checked, with the steps for
+  the state the site is in (``unchecked``, #3773). They name each page, since
+  Apply closes the dialog and its links; while email is paused, the status
+  line after Apply names the next step too.
 - "schedule": a refresh schedule change (ParishSoft), the full review under
   the dialog's own title: any other changed setting's line, then the
   schedule's differences in words, never its stored settings.
@@ -59,8 +64,15 @@ old value"):
 <p class="help">{% translate "The new schedule takes effect when the change is applied. Until then, refreshes run as they do now." %}</p></section>
 {% reviewapply id="integration-review-apply" confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>
-{% else %}{% if kind == "compact" %}{% blocktranslate asvar question %}Save the {{ label }} settings?{% endblocktranslate %}{% blocktranslate asvar done %}{{ label }} settings changed.{% endblocktranslate %}{% elif kind == "setup" %}{% translate "Turn on off-site copies?" as question %}{% translate "Off-site copies turned on." as done %}{% elif target == "backup" %}{% translate "Turn off off-site copies?" as question %}{% translate "Off-site copies turned off." as done %}{% else %}{% translate "Remove Slack?" as question %}{% translate "Slack removed." as done %}{% endif %}<div data-review-answer data-review-done="{{ done }}" data-review-title="{{ question }}" data-review-describedby="integration-review-summary">
+{% else %}{% if kind == "compact" %}{% blocktranslate asvar question %}Save the {{ label }} settings?{% endblocktranslate %}{% if unchecked.paused %}{% blocktranslate asvar done %}{{ label }} settings changed. Next, send a sample test from Pause and resume mail.{% endblocktranslate %}{% else %}{% blocktranslate asvar done %}{{ label }} settings changed.{% endblocktranslate %}{% endif %}{% elif kind == "setup" %}{% translate "Turn on off-site copies?" as question %}{% translate "Off-site copies turned on." as done %}{% elif target == "backup" %}{% translate "Turn off off-site copies?" as question %}{% translate "Off-site copies turned off." as done %}{% else %}{% translate "Remove Slack?" as question %}{% translate "Slack removed." as done %}{% endif %}<div data-review-answer data-review-done="{{ done }}" data-review-title="{{ question }}" data-review-describedby="integration-review-summary{% if unchecked %} integration-review-unchecked{% endif %}">
 {% if kind == "compact" %}{% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-summary" %}
+{% if unchecked %}{% url 'admin:delivery_control' as pause_url %}{% url 'admin:system_health' as health_url %}<p class="notice" role="note" id="integration-review-unchecked">{% if unchecked.paused %}{% blocktranslate count count=unchecked.count trimmed %}The new address isn't checked when you apply it.{% plural %}The new addresses aren't checked when you apply them.{% endblocktranslate %}
+{% blocktranslate trimmed %}Live email delivery is paused: after you apply this change, send a sample test from <a href="{{ pause_url }}">Pause and resume mail</a>.{% endblocktranslate %}
+{% else %}{% blocktranslate count count=unchecked.count trimmed %}The new address isn't checked when you apply it, and the next email sent uses it.{% plural %}The new addresses aren't checked when you apply them, and the next email sent uses them.{% endblocktranslate %}
+{% blocktranslate trimmed %}If sending has halted, apply this change now, then choose Clear the halt on <a href="{{ health_url }}">System health</a>. Otherwise, to try it first, choose Cancel, pause live email delivery on <a href="{{ pause_url }}">Pause and resume mail</a>, make this change again, then send a sample test from that page.{% endblocktranslate %}
+{% endif %}{% if unchecked.reply_to %}{% translate "Reply to the test, and check that your reply arrives." %}
+{% endif %}{% if unchecked.closed %}{% translate "Then use Resolve held messages on that page; email stays held until you do." %}{% else %}{% translate "Then resume delivery on that page; email stays held until you do." %}{% endif %}{% if unchecked.paused %}
+{% blocktranslate trimmed %}If sending has also halted, choose Clear the halt on <a href="{{ health_url }}">System health</a> too.{% endblocktranslate %}{% endif %}</p>{% endif %}
 {% elif kind == "setup" %}<p id="integration-review-summary">{% translate "From the next backup, each backup is also copied to this Google Drive folder." %}</p>
 {% elif target == "backup" %}<p id="integration-review-summary">{% translate "Backups continue on the server; copies already in Google Drive are left there." %}</p>
 {% else %}<p id="integration-review-summary">{% translate "Slack alerts stop at once; to set Slack up again later, save the channel ID with the app's bot token on this page." %}</p>{% endif %}

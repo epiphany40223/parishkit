@@ -3368,6 +3368,35 @@ the settings form is redrawn at the applied version, with the status line
 under it saying what was applied. The signed preview, the configuration
 request and its audit are unchanged.
 
+A delegated mailbox, From or Reply-to address changed without pasting a key
+is applied unchecked
+([#3773](https://github.com/epiphany40223/parishkit/issues/3773)). An
+automatic check would need a migration: the database lets the installer act
+only as the applied mailbox, or check a newly sealed key. So while the
+campaign is live (Production; scheduled, active or closed), the compact review
+of such a change adds a plain notice, part of the dialog's description: "The
+new address isn't checked when you apply it". It never says that the address
+is untried, since it may be one used before. It then gives the steps, naming
+each page, because Apply closes the dialog and its links:
+
+- Email not paused: the next email sent uses the address. If sending has
+  halted, apply now, then Clear the halt on System health, which signs in to
+  the new mailbox first; neither the change nor Resume lifts a halt. Otherwise,
+  to try it first: Cancel, pause live email delivery (a sample test is refused
+  while it runs), make the change again and send a sample test.
+- Email already paused: apply, then send a sample test from Pause and resume
+  mail, which the status line after Apply repeats. If sending has also halted,
+  Clear the halt too.
+- Both end with how email starts again: resume delivery or, on a closed
+  campaign, which has no Resume, use Resolve held messages.
+- A new Reply-to address adds "Reply to the test, and check that your reply
+  arrives.", since an accepted test proves nothing about that address.
+
+The notice never holds Apply: a parish may have to change an address because
+the old mailbox stopped working. A changed From name has no notice, and
+neither has any change before Go live, which itself needs a key check and an
+accepted sample test made with the current addresses.
+
 Save with a new key pasted (ParishSoft, Google Workspace mail and Slack) is
 a confirmation in the same dialog
 ([#1568](https://github.com/epiphany40223/parishkit/issues/1568); the

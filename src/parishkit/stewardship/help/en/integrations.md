@@ -58,6 +58,30 @@ service-account key (JSON)** takes the whole key file.
 **From name** defaults to the Parish name. **Reply-to address** should be one
 someone reads, such as the parish office.
 
+## Try a changed address {#try-address}
+
+An address changed without pasting a key isn't checked. A changed **Delegated
+mailbox**, **From address** or **Reply-to address** is used for the next email
+sent.
+
+If the old mailbox has stopped working, apply the change at once. If sending
+has halted, then choose **Clear the halt** on [System
+health](page:system_health): it signs in to the new mailbox first.
+
+Otherwise, once there is a campaign, send a sample test with the change:
+
+1. If the campaign is live, first pause its email on [Pause and resume
+   mail](page:delivery_control). A sample test can't be sent while live email
+   is going out.
+2. Apply the change, then [send a sample
+   test](help:pages-and-emails#test).
+3. When it arrives, check that it comes from the right From address. Reply to
+   it, and check that your reply reaches the Reply-to address.
+4. If you paused live email, [resume it](help:pause-and-resume-mail#resume)
+   within 30 minutes of the test, or the page may ask for another. After the
+   campaign closes, [resolve the held
+   messages](help:pause-and-resume-mail#closed) instead.
+
 ## Slack notifications {#slack}
 
 Alerts that need an Administrator go to one Slack channel. Enter its **Slack

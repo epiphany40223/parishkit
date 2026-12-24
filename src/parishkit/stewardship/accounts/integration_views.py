@@ -41,6 +41,7 @@ from .admin_editing import (
     sign_preview,
 )
 from .authentication import runtime
+from .campaign_mail import PAUSED_STATES
 from .handoff_discovery import public_handoff
 from .integration_credentials import (
     dismiss,
@@ -1175,6 +1176,7 @@ def _preview(request, service, actor, target):
             "target": target,
             "label": LABELS[target],
             "changes": _changed_settings(form, before, settings),
+            "unchecked": _unchecked(configuration, target, before, settings),
             # The schedule's differences in words, never its stored keys.
             "schedule_changes": (
                 differences(
@@ -1206,6 +1208,44 @@ def _changed_settings(form, before, settings):
         for name in form.fields
         if name != "base_digest" and before.get(name, "") != settings.get(name, "")
     ]
+
+
+# The addresses every email is sent with, by settings page: a save without a
+# key applies them unchecked (#3773). The From name is presentation.
+SENDING_ADDRESSES = {
+    "google_workspace": ("delegated_email",),
+    "email": ("sender", "reply_to"),
+}
+
+
+def _unchecked(configuration, target, before, settings):
+    """What the review says of new sending addresses on a live campaign (#3773).
+
+    Without a pasted key nothing checks them with Google. An automatic check
+    would need a migration: the database lets the installer act only as the
+    applied mailbox, or check a newly sealed key. None when no such address
+    changes, or without a live campaign: Go live itself needs a key check and
+    a sample test made with the current addresses. Otherwise how many change,
+    whether the Reply-to does, whether live delivery is paused, since a sample
+    test is sent only then (``campaign_mail.admits_test_mail``), and whether
+    the campaign is closed, when a pause ends by resolving what it holds.
+    """
+    changed = [
+        name
+        for name in SENDING_ADDRESSES.get(target, ())
+        if before.get(name) != settings.get(name)
+    ]
+    if not changed or configuration.mode != "production":
+        return None
+    campaign = configuration.current_campaign
+    if campaign is None or campaign.state not in PAUSED_STATES:
+        return None
+    return {
+        "count": len(changed),
+        "reply_to": "reply_to" in changed,
+        "paused": campaign.delivery_paused,
+        "closed": campaign.state == "closed",
+    }
 
 
 def _shown(field, value):
