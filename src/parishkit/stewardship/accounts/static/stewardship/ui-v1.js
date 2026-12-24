@@ -186,7 +186,11 @@
       if (select.disabled || unknownZone) return;
       const values = Array.from(select.options, (option) => option.value).filter(Boolean);
       const match = values.includes(zone) ? zone : values.find((value) => resolved(value) === zone);
-      if (match) select.value = match;
+      if (!match) return;
+      select.value = match;
+      // A zone this script chose is no typing to lose (#3782): it stands for
+      // the drawn value, so only another choice counts as a change.
+      select.dataset.savedValue = match;
     });
     if (!zone || zone === "UTC") return;
     root.querySelectorAll("select[data-browser-timezone]").forEach((select) => {
@@ -3793,11 +3797,23 @@
   // typed values and returns focus to the link. An unchanged page, and a
   // click that opens a new tab or window (which discards nothing), are left
   // to the browser. Leave campaign setup and the Admin menu leave as always.
+  //
+  // The setup wizard asks the same (setup-wizard.html, #3782), before its
+  // Back, its step links, its overview link and a blocked credential step's
+  // Go to that step (#credential-prerequisite). Its pages have no change
+  // gate, so the form a step saves is marked data-setup-save: it holds a
+  // change while it differs from what it was drawn with, or a file is
+  // chosen, or a refused save drew it again (data-setup-save="refused"),
+  // when what it was drawn with is itself unsaved typing.
+  const setupHoldsChange = (form) => form.dataset.setupSave === "refused"
+    || [...form.elements].some((node) => node.type === "file" && node.files?.length > 0)
+    || changedNames(form, formState(form, true)).size > 0;
   const stepHoldsChange = () => chosenUploads().length > 0
     || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")]
       .some((form) => (form.hasAttribute("data-require-change")
         ? form.hasAttribute("data-holds-change")
-        : changedNames(form, formState(form, true)).size > 0));
+        : changedNames(form, formState(form, true)).size > 0))
+    || [...document.querySelectorAll("form[data-setup-save]")].some(setupHoldsChange);
   const askBeforeDiscard = (dialog, link) => {
     wireDialog(dialog);
     if (!dialog.parishDiscard) {
@@ -3838,8 +3854,9 @@
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
-    const link = event.target.closest(
-      "a[href][data-campaign-step-back], #campaign-stepper .setup-track a[href], #campaign-stepper .setup-steps a[href]");
+    const link = event.target.closest("a[href][data-campaign-step-back], a[href].setup-back, "
+      + ".setup-stepper .setup-track a[href], .setup-stepper .setup-steps a[href], .setup-overview-link a[href], "
+      + "#credential-prerequisite a[href]");
     const dialog = document.getElementById("campaign-step-discard");
     if (!link || !(dialog instanceof HTMLDialogElement) || !stepHoldsChange()) return;
     event.preventDefault();

@@ -1572,9 +1572,9 @@ insert guard (only the applied delegated mailbox user).
   and Back; the folder and private-key fields appear only while the box is
   ticked; the primary's label switch moves nothing; Save and continue waits
   for both fields; the skip and the save open Finish setup; the local
-  environment's unavailable switch. The setup wizard does not yet ask
-  before Back discards changes (wizard rule 6, its
-  [Status](../ui-conventions/spec.md#wizards)), so neither does this step.
+  environment's unavailable switch. Like every setup step, it asks before
+  Back discards changes
+  ([wizard rule 6](../ui-conventions/spec.md#wizards)).
 
 ## Navigation and home
 

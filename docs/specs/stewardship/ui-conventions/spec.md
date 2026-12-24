@@ -3972,7 +3972,8 @@ match.
    window is never asked about, since it discards nothing. The wizard never
    uses the browser's own leave-page prompt: its wording cannot be the
    dialog's, and it would also fire on the wizard's own saves. Leave
-   *wizard* and the Admin menu leave as always.
+   *wizard* and the Admin menu leave as always; the setup wizard's Setup
+   overview and cancellation, and a blocked step's Go to that step, ask.
 7. **Completed means saved or reviewed.** A step is completed once its own
    save has been applied or its Continue has been pressed (reviewed and kept
    as is), or, on a step whose purpose is a check, once that check passes (a
@@ -4046,18 +4047,20 @@ Status: how the wizards meet these rules (#1404).
   values, an image is chosen on Campaign images, or a directly saved form
   differs from what it was drawn with
   ([#1942](https://github.com/epiphany40223/parishkit/issues/1942)).
-- **The setup wizard** meets rules 2, 4, 5, 7, 8 and 12, and has no
+- **The setup wizard** meets rules 2, 4 to 8 and 12, and has no
   sub-pages (rule 10). A saved step stays completed, while its tests are
   asked for again when a setting or key they used changes, and Check parish
   data when the ParishSoft key or organization does. Its Off-site backups
   (optional) step meets rule 9 with **Continue without off-site backups for
   now** ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+  For rule 6, a page holds a change while the form its step saves differs
+  from what it was drawn with, a logo file is chosen, or a refused save drew
+  the form again with what was typed. The boxes ticked before a test or
+  Finish setup save nothing, so they don't count
+  ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
 - **What falls short.** The setup wizard has no "Next:" line (rule 1),
-  keeps the one label Save and continue on an unchanged page (rule 3),
-  doesn't ask before Back or a step's link discards typing, since its pages
-  have no change gate (rule 6,
-  [#3782](https://github.com/epiphany40223/parishkit/issues/3782)), and has
-  no Leave setup (rule 11). In the campaign wizard, the Campaign calendar's
+  keeps the one label Save and continue on an unchanged page (rule 3), and
+  has no Leave setup (rule 11). In the campaign wizard, the Campaign calendar's
   Move… and the date-change review of Dates and mail schedules still open
   the review dialog on a draft (rule 5), and New and Edit scheduled email
   store no item mark, so they offer Return to *step* and no Keep as is and

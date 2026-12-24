@@ -5,6 +5,9 @@ stepper-steps.html, which the Campaign setup stepper shares. Each bar
 segment of a step that can open is a link to it (#1402); the list stays an
 <ol> with aria-current="step" and a text status per step, so color is never
 the only signal. ``stepper_open`` opens the list (the setup overview page).
+On a step's page the question that Back, the step links and the overview
+link ask while its form holds typing follows it (step-discard.html, #3782);
+the page's saving form is marked data-setup-save.
 {% endcomment %}{% if wizard %}
 <nav class="setup-stepper" aria-labelledby="setup-stepper-heading">
 <h2 id="setup-stepper-heading" class="setup-sr-only">{% translate "Setup progress" %}</h2>
@@ -15,4 +18,4 @@ the only signal. ``stepper_open`` opens the list (the setup overview page).
 </div>
 {% translate "Setup steps" as track_label %}{% translate "All setup steps" as list_summary %}{% include 'stewardship/stepper-steps.html' with track_label=track_label list_id='setup-stepper-list' list_summary=list_summary list_open=stepper_open %}
 </nav>
-{% endif %}
+{% if wizard.current %}{% include "stewardship/step-discard.html" only %}{% endif %}{% endif %}
