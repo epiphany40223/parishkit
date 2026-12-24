@@ -46,6 +46,7 @@ from parishkit.stewardship.system_health import (
     SubmitFailures,
     SystemHealth,
     Unrecorded,
+    _processes,
     attention,
     banner_tile,
     dashboard,
@@ -131,6 +132,19 @@ def test_a_process_that_stopped_reporting_is_not_running():
     (line,) = group_processes([row("scheduler", age=181)], NOW)
     assert not line.running
     assert problems((line,)) == ["not_running"]
+
+
+def test_a_service_that_keeps_restarting_is_not_running_here_either():
+    """The page, Home and /status read the processes through one function,
+    which also leaves out a second process given up (#3764)."""
+    starts = [row("worker", age=60 * n, started=60 * n + 5) for n in range(4)]
+    processes, _ = _processes([row(), *starts], NOW)
+    assert problems(processes) == ["not_running"]
+    gone = row("mail-dispatch", "mail", age=900, started=4000)
+    processes, _ = _processes([row("mail-dispatch"), gone], NOW)
+    assert [(line.service, line.process) for line in processes] == [
+        ("mail-dispatch", "main")
+    ]
 
 
 def test_processes_follow_the_deployments_order():

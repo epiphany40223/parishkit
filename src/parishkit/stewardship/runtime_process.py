@@ -1030,17 +1030,22 @@ def serve_background(configuration, lease, *, source=False, mail=False):
         with suppress(OSError):
             clear_stopped(MAIL_SYSTEMIC_STOP)
 
-    def heartbeat():
-        """Long task renewal and idle loop progress both retain lifecycle evidence.
-
-        The status record is written here only on a connection this thread
-        already holds (a lease renewal's, the scheduler's or a bulk send's),
-        never on a timer thread's new one; see ServiceStatusReporter.report.
-        """
+    def alive():
+        """The lifecycle evidence alone, for the container's own probe."""
         lease.check()
         publish_heartbeat(
             None if this_sibling is None else this_sibling.heartbeat_path()
         )
+
+    def heartbeat():
+        """Long task renewal and idle loop progress both retain lifecycle evidence.
+
+        The status record is written here only on a connection this thread
+        already holds (a lease renewal's, the scheduler's, a bulk send's or a
+        finished task's), never on a timer thread's new one; see
+        ServiceStatusReporter.report.
+        """
+        alive()
         status.report()
 
     def idle_status():
@@ -1172,6 +1177,7 @@ def serve_background(configuration, lease, *, source=False, mail=False):
             lease=lease,
             stop=stop,
             heartbeat=heartbeat,
+            alive=alive,
             produce=produce,
             drained=drained_task_types(configuration),
         )

@@ -16,6 +16,36 @@ Three checks in a row failed, so the page shows what it last knew and keeps
 trying. It turns current again by itself once a check works. See
 [System health](help:system-health).
 
+## How do I hear that the site itself has stopped? {#outside-monitor}
+
+Alerts come from the site's own services, so they stop when those do. Let an
+outside monitoring service ask, which also notices when the whole site is
+away. Any will do. Enter:
+
+- the address: your site's own, with /status at the end, such as
+  `https://stewardship.example.org/status`;
+- how often: once a minute, or every five minutes at most;
+- when to alert: after three failures in a row if it asks every minute, or two
+  if every five minutes. A failure is any answer but 200, or none within 10
+  seconds.
+
+Also have it watch the site's certificate. The address says only “ok” or “not
+ok”, never why, since anyone can open it.
+
+When it reports a failure, open [System health](page:system_health): Version
+and services, and Mail, name what isn't running. If Mail says Halted, don't
+restart anything: fix the cause, then [clear the
+halt](help:system-health#mail). If the page doesn't open, call the server
+operator. A failure during an update of the server ends by itself within
+minutes.
+
+A halted mail sender counts only in Production, while a campaign is scheduled
+or open. The address says nothing of a paused campaign, mail that Google
+limits, a refused email that halts nothing, a task that hangs or a full disk.
+
+On the day of a send, also watch the send's progress: “ok” means that the
+services run, not that emails arrive.
+
 ## Why is Family email waiting when nothing is wrong? {#mail-waiting}
 
 Some waits are deliberate: a pause, the daily limit, Gmail's limit, a

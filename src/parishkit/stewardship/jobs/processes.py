@@ -8,12 +8,14 @@ options, module names or broker headers can expand the compiled task registry.
 import logging
 import signal
 from threading import Event, current_thread, main_thread
+from time import monotonic
 
 from django.db import connections
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import emit_failure
+from parishkit.stewardship.service_status import NOT_RUNNING_SECONDS
 
 from .broker import BrokerRuntime, publish_hint
 from .due_work_health import DueWorkScan
@@ -178,7 +180,15 @@ EARLY_SCAN_ROWS = 20
 
 
 def serve_scheduler(
-    runtime, *, handlers, lease, stop, heartbeat, produce, drained=frozenset()
+    runtime,
+    *,
+    handlers,
+    lease,
+    stop,
+    heartbeat,
+    produce,
+    drained=frozenset(),
+    alive=None,
 ):
     """Own one SQL session for the entire loop; failed hints remain durable work.
 
@@ -187,6 +197,13 @@ def serve_scheduler(
     without singleton ownership. Known failed hints reappear in later sweeps.
     ``drained`` names the task types the bulk Family send works through
     itself (#430); see RecentHints.
+
+    ``alive`` is ``heartbeat`` without the service status record. It is called
+    instead once every pass has failed for NOT_RUNNING_SECONDS: a step raised,
+    or Valkey took none of the hints that were due. Such a scheduler queues
+    nothing, so System health and /status must come to show it as not running
+    (#3764); the container's probe still sees a live loop, since a restart
+    would not help. One pass that works ends it.
     """
     if (
         not isinstance(runtime, BrokerRuntime)
@@ -196,9 +213,18 @@ def serve_scheduler(
     ):
         raise ConfigError("An isolated scheduler and compiled producer are required.")
     cursor, delay, since = None, 2, None
+    # This pass's hints that Valkey took and did not, and since when every
+    # pass has failed (None: the last one worked).
+    published, unconfirmed, failing_since = 0, 0, None
     health = DueWorkScan()
     # In memory only: a restarted scheduler hints every due row again.
     recent = RecentHints(drained=frozenset(drained))
+
+    def count(result):
+        """Add one scan's hints to this pass's."""
+        nonlocal published, unconfirmed
+        published += result.published
+        unconfirmed += result.unconfirmed
 
     def publish(hint):
         """Verify offline exclusion before each bounded publication."""
@@ -212,7 +238,7 @@ def serve_scheduler(
         next scan continues from where this one stopped.
         """
         nonlocal cursor
-        cursor = scan_once(
+        result = scan_once(
             guard,
             handlers=handlers,
             publish=publish,
@@ -221,7 +247,9 @@ def serve_scheduler(
             health=health,
             recent=recent,
             **limit,
-        ).cursor
+        )
+        cursor = result.cursor
+        count(result)
 
     def newest(guard):
         """Publish the newest few newly due hints (#1921); keep the window going.
@@ -238,6 +266,7 @@ def serve_scheduler(
             since=since,
             stop=stop,
         )
+        count(result)
         if not stop.is_set():
             since = result.now
         if result.published or result.unconfirmed:
@@ -291,7 +320,7 @@ def serve_scheduler(
                 # together: the loop backs off (doubling up to 60 s) once per
                 # loop in which any step failed, as it did when there was one
                 # scan, and returns to 2 s after a clean loop.
-                failures = 0
+                failures = published = unconfirmed = 0
                 # First, on every loop, the newest few rows that fell due
                 # since the last one (#1921). The fair sweep below pages due
                 # rows oldest first, and every row it refuses (a paused
@@ -342,7 +371,18 @@ def serve_scheduler(
                 # if a producer or failed query happened to reconnect.
                 guard.check()
                 lease.check()
-                heartbeat()
+                if not failures and (published or not unconfirmed):
+                    failing_since = None
+                elif failing_since is None:
+                    failing_since = monotonic()
+                if (
+                    alive is not None
+                    and failing_since is not None
+                    and monotonic() - failing_since >= NOT_RUNNING_SECONDS
+                ):
+                    alive()
+                else:
+                    heartbeat()
                 stop.wait(delay)
         return 0
     finally:

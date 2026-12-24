@@ -161,11 +161,17 @@ class BrokerRuntime:
         )
 
 
-def build_broker(*, endpoint, password, service, handlers, stop=None, queues=None):
+def build_broker(
+    *, endpoint, password, service, handlers, stop=None, queues=None, heartbeat=None
+):
     """Construct a lazy authenticated broker client without a password-bearing URL.
 
     ``queues`` narrows a consumer to a non-empty subset of its role's queues;
-    it can never add one.
+    it can never add one. ``heartbeat`` runs after each message, on its
+    thread and before its connection is given up: a consumer that is busy with
+    one short task after another has no idle moment, and none of them lives
+    until its first lease renewal, so nothing else would refresh the process's
+    status record (#3764).
     """
     if not isinstance(service, ServiceRole) or service not in ROLE_QUEUES:
         raise ConfigError("This service cannot access background queues.")
@@ -305,6 +311,8 @@ def build_broker(*, endpoint, password, service, handlers, stop=None, queues=Non
                     stop=stop,
                     queues=consumed,
                 )
+                if heartbeat is not None:
+                    heartbeat()
                 failed = False
             except FATAL_FAILURES as error:
                 # Not a task failure: this process can no longer prove that

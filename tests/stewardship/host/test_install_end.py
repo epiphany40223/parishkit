@@ -485,7 +485,7 @@ It holds a secret, and Stewardship has its own copy.
 {start}. Try a backup: on {SITE}/admin/system/health/, open Backups, choose Take a \
 backup now, then Apply. After ten minutes, Backups must say "Last backup finished at" \
 and a new time. If it does not after half an hour, ask for help.
-{start + 1}. Have an uptime service on the Internet watch {SITE}/admin/login and its \
+{start + 1}. Have an uptime service on the Internet watch {SITE}/status and its \
 certificate.
 {delete * given}\
 {start + 2 + given}. Save these where you keep the backup's private key, never only on \

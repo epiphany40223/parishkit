@@ -204,13 +204,14 @@ def web_headroom(budget):
     The web login's limit is its serving processes' share plus
     ``web_spare_connections`` (``RuntimeBudget.login_limit``, #2333). The
     serving share is held whole while the service runs, so only the spare
-    connections are free for the check's readers, less one for each serving
-    process's private timeout-log connection and one for each container's
+    connections are free for the check's readers, less two for each serving
+    process (its private timeout-log connection and /status's read,
+    ``outside_status``) and one for each container's
     gunicorn master's kill record (``web_supervisor``): at saturation those
     are when timeout entries fire, so their durable copies keep a slot.
     """
     serving = budget.web_processes * budget.replicas
-    return budget.web_spare_connections - serving - budget.replicas
+    return budget.web_spare_connections - 2 * serving - budget.replicas
 
 
 def effective_concurrency(requested, web_threads, headroom):

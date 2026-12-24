@@ -651,6 +651,7 @@ def configure_background(configuration, *, stop, heartbeat, queues=None):
         handlers=handlers,
         stop=stop,
         queues=queues,
+        heartbeat=heartbeat,
     )
     connections.close_all()
     return BackgroundRuntime(

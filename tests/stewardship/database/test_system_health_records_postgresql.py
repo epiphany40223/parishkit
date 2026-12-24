@@ -10,6 +10,7 @@ and they never change.
 
 from contextlib import contextmanager
 from datetime import timedelta
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -21,8 +22,10 @@ from parishkit.stewardship.accounts.credential_database import (
 )
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.service_status_models import ServiceStatus
+from parishkit.stewardship.outside_status import failing_parts
 from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
 from parishkit.stewardship.service_status import (
+    NOT_RUNNING_SECONDS,
     ServiceStatusReporter,
     prune_service_status,
 )
@@ -174,6 +177,33 @@ def test_web_reports_and_reads_every_record():
         # Web has no delete grant at all.
         with pytest.raises(DatabaseError):
             raw("DELETE FROM stewardship_service_status WHERE id=%s", [reporter.id])
+
+
+def test_status_reads_the_records_as_the_web_login():
+    """/status (#3764) needs no grant web lacks, and no session: the login's own
+    read says which services have stopped, and whether a halted mail sender
+    counts, which it does not in Testing."""
+
+    def stopped():
+        """The failing parts; the read's SQL limits must not outlive it here."""
+        with web_login():
+            try:
+                return failing_parts(Mock(ping=Mock(return_value=True)))
+            finally:
+                with connection.cursor() as cursor:
+                    cursor.execute("RESET statement_timeout")
+                    cursor.execute("RESET lock_timeout")
+
+    assert stopped() == {"worker": {}, "scheduler": {}, "mail-dispatch": {}}
+    insert_row("worker", age=timedelta(seconds=30))
+    insert_row("scheduler", age=timedelta(seconds=30))
+    sender = ServiceStatusReporter("mail-dispatch", sender=lambda: ("halted", None))
+    with task_login(ServiceRole.MAIL_DISPATCH):
+        assert sender.report(connect=True)
+    assert stopped() == {}
+    ServiceStatus.objects.filter(service="scheduler").delete()
+    insert_row("scheduler", age=timedelta(seconds=NOT_RUNNING_SECONDS + 20))
+    assert stopped() == {"scheduler": {}}
 
 
 def test_a_credential_installer_is_admitted_and_reports_by_target():

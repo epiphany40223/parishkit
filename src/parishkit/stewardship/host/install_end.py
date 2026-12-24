@@ -324,7 +324,8 @@ def steps(answers, wizard, drive):
         "backup now, then Apply. After ten minutes, Backups must say "
         '"Last backup finished at" and a new time. If it does not after half an hour, '
         "ask for help.",
-        f"Have an uptime service on the Internet watch {sign_in} and its certificate.",
+        "Have an uptime service on the Internet watch "
+        f"{site + paths.OUTSIDE_STATUS} and its certificate.",
     ]
 
 

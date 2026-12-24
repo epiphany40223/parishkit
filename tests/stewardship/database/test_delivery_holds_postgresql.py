@@ -6,6 +6,7 @@ already reads; it never reads a refused address.
 """
 
 from datetime import timedelta
+from unittest.mock import Mock
 
 import pytest
 from django.db import connection, transaction
@@ -16,6 +17,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs.delivery_reads import read_sending_holds
+from parishkit.stewardship.outside_status import failing_parts
 from parishkit.stewardship.service_status import ServiceStatusReporter
 
 from .campaign_builders import campaign_clock
@@ -100,6 +102,43 @@ def test_only_the_current_campaign_and_mode_are_counted(family_mail):  # noqa: F
             assert holds() is None
             transaction.set_rollback(True)
     assert holds()["throttled"] == 1
+
+
+def test_status_counts_a_halt_only_while_families_emails_are_due(
+    family_mail,  # noqa: F811
+):
+    """/status (#3764), by web's own login: a halted sender is "not ok" in
+    Production with a campaign that is scheduled or open, and nowhere else."""
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.campaigns.models import Campaign
+
+    def halted():
+        """Whether /status counts the halt; its SQL limits end here."""
+        with web_login():
+            failing = failing_parts(Mock(ping=Mock(return_value=True)))
+            with connection.cursor() as cursor:
+                cursor.execute("RESET statement_timeout")
+                cursor.execute("RESET lock_timeout")
+        assert "database" not in failing
+        return "mail-halted" in failing
+
+    report("main", ("halted", None))
+    assert not halted()
+    for state, expected in (
+        ("draft", False),
+        ("scheduled", True),
+        ("active", True),
+        ("closed", False),
+    ):
+        # As above: the guards admit only real transitions, and this test
+        # only needs the values to read.
+        with transaction.atomic(), connection.cursor() as cursor:
+            for table in ("stewardship_system_configuration", "stewardship_campaign"):
+                cursor.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+            SystemConfiguration.objects.update(mode="production")
+            Campaign.objects.update(state=state)
+            assert halted() is expected, state
+            transaction.set_rollback(True)
 
 
 def test_running_senders_report_the_daily_and_gmail_limits():

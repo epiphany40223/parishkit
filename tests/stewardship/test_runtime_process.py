@@ -1149,7 +1149,11 @@ def test_each_background_process_reports_its_own_status(
         assert status.report.call_args_list == [((), {"connect": True})]
         heartbeat()
         assert status.report.call_args_list[-1] == ((), {})
-        if role is not ServiceRole.SCHEDULER:
+        if role is ServiceRole.SCHEDULER:
+            # Once its every pass fails: the container's evidence, no record.
+            kwargs["alive"]()
+            assert status.report.call_count == 2
+        else:
             kwargs["idle"]()
             # No halt was lifted, so the record is written when due (#1555).
             assert status.report.call_args_list[-1] == (

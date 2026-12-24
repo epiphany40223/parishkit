@@ -2104,7 +2104,7 @@ once, and nothing more (#2333). `RuntimeBudget.login_limit` defines them and
 
 | Login | Limit | What it can open at once |
 | --- | --- | --- |
-| web | 32 | 2 processes × (8 request threads + 3 observers: readiness, metrics, authentication health) = 22, plus 10 spare (`web_spare_connections`) for `pk-admin` sessions and the Testing load check's readers |
+| web | 32 | 2 processes × (8 request threads + 3 observers: readiness, metrics, authentication health) = 22, plus 10 spare (`web_spare_connections`) for `pk-admin` sessions, the Testing load check's readers and [`/status`](#status-for-an-outside-monitor)'s read (at most one per process, for a moment). The load check leaves two for each process free, for that read and a timeout's log entry |
 | download | 4 | 2 processes × a pool of 2 |
 | worker, mail dispatch | 6 each | 2 consumer processes × (task, lease renewal, timeout log) |
 | scheduler, config installer, 12 credential installers | 2 each (28) | the loop's connection plus its timeout log |
@@ -3661,7 +3661,7 @@ A [service status record](../admin-portal/spec.md#service-status-records)
 write stopped by its own statement or lock limit is a WARNING
 `task_timed_out` that names no task, even when the write ran on a task's
 thread, because no task was stopped. Each one is recorded; a process tries
-the write at most once a minute, which spaces them. There are five
+the write at most once a minute, which spaces them. There are six
 exceptions to the durable entry, which go to the process log only:
 
 - an online service's `startup_database_wait` timeout, because the database
@@ -3676,6 +3676,10 @@ exceptions to the durable entry, which go to the process log only:
 - a failed Family submit's durable write (`submit_log_write`), for the same
   reason (see
   [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed));
+- the limits of [`/status`](#status-for-an-outside-monitor)'s own read,
+  because the database is what does not answer. The line that names the
+  database gives the limit and the elapsed seconds, once until the database
+  answers again;
 - the limit of the one-off that tells of a failed update (`update_notice`),
   because the site is down and the updater keeps that command's own log (see
   [`notify`](../../host-tooling/spec.md#stewardship)).
@@ -3868,6 +3872,135 @@ bundles, or the database.
 No health or metrics endpoint exposes parish names, Family/Member data, emails,
 tokens, campaign content, or credentials. Caddy never proxies any of these three
 internal paths, even when a caller supplies a valid metrics credential.
+
+### Status for an outside monitor
+
+A site cannot report its own end: the scheduler queues each alert, the worker
+makes it and the database holds it
+([#3764](https://github.com/epiphany40223/parishkit/issues/3764)). So an
+ordinary outside monitoring service asks one public address, `/status`. It
+answers 200 and `ok` while the site can do its work, and 503 and `not ok`
+while it cannot. No vendor is needed or assumed. The
+[launch runbooks](../../../guides/stewardship-launch-runbooks.md#outside-monitor)
+say what to enter in one, and what to do when it reports a failure.
+
+**What it judges** (`outside_status.py`): that the database answers, that
+Valkey answers, that the worker, the scheduler and mail dispatch, each
+with every process it runs, are not "not running" or "not reported" by
+System health's own rules and limit
+([service status records](../admin-portal/spec.md#service-status-records)),
+and that no running mail sender is halted while Families' emails are due.
+System health and this answer share one function for the services
+(`system_health._processes`). It reads only, through the web login's existing
+rights, and needs no session.
+
+| State | Answer | How fast |
+| --- | --- | --- |
+| The scheduler, worker or mail sender stopped, or hangs and no longer reports | not ok | within about 3½ minutes of its last report |
+| One of them keeps restarting | not ok, until its last start is three minutes old | after its fourth start in ten minutes |
+| The scheduler runs, but its every pass fails: a step raises, or Valkey takes none of the hints that are due | not ok | about 6 to 7 minutes after it began |
+| A mail sender is halted in Production, with a campaign that is scheduled or open | not ok | within about 1½ minutes; ok again within a minute of **Clear the halt** |
+| The database refuses, or is gone | not ok | within about 20 seconds |
+| The database is too slow: the read passes its limit of 2 seconds, or 1 for a lock | not ok | within about 20 seconds |
+| The check takes more than 3 seconds, or hangs | not ok | once the last answer is a minute old; so at once for a monitor that asks once a minute or less often |
+| Valkey is down while web runs: new sign-ins with a code are refused, and background work does not start | not ok | within about 25 seconds |
+| Web is stopped | 503, Caddy's maintenance page | within about 5 seconds |
+| Web hangs, or the server, its network or its certificate fails | none; the monitor's own time limit | at once |
+| The worker, scheduler or mail sender restarts | ok, since the record it left is still current when the new one is written | |
+| The whole server starts | not ok until each service has reported, usually seconds after web answers | |
+| An update, or maintenance by the operator | see below | |
+| PostgreSQL, Valkey or web restarts | not ok, or no answer, if it is asked meanwhile | until it answers again |
+| A person paused the mail, or a mail sender is held at a limit or waiting out an outage | ok | |
+| A mail sender is halted in Testing, or with no campaign scheduled or open | ok | |
+| Mail dispatch is set to one sender | ok, but for a minute or two at the change | |
+| Before setup, or an integration is not set up | ok: the services run and report all the same | |
+| Testing mode | as in Production, but for a halt | |
+| Restore review | ok once the background services are started; the answer says nothing of the review | |
+| The Family portal is closed for maintenance | ok: an Administrator chose it | |
+| The disk is full | not judged, see below | |
+
+- **A halted mail sender** ends its halt only when a person acts, and the
+  alert emails of the site usually fail for the same cause (not when the
+  [emails themselves are refused](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)).
+  It counts only in
+  Production with a campaign that is scheduled or open (the campaign's state,
+  paused or not), when Families' emails are due: a bad key or relay rule
+  during a test, or between campaigns, would otherwise alarm day and night,
+  and its monitor be ignored. A site without its mail key has no halt. The
+  record holds only the Family sender's state, so a fault met only by alerts,
+  security notices and leaders' mail is not seen here.
+- **A service that keeps restarting** writes a current record at each start,
+  before it does any work, so the starts are counted. An update starts each
+  service once, an abandoned one twice. One that runs for more than three
+  minutes before each end is not seen here. After a short stop of Valkey, the
+  services may count as restarting for three minutes more.
+- **A scheduler whose every pass fails** keeps its container's heartbeat, but
+  after three minutes it stops writing its record, until one pass works. A
+  pass with no hint due counts as one that works, and so does one in which a
+  single producer failed: that failure is in the log.
+- **A busy consumer** also refreshes its record after each task, on the
+  task's own connection, so a backlog of short tasks does not make it look
+  stopped.
+- **A task that hangs** while its lease is still renewed keeps its process
+  reporting, so it is not seen here. The task's own time limits, and the
+  banner about late work, are for that. In the other direction, a ParishSoft
+  promotion renews nothing while it runs, so one that takes more than about
+  90 seconds can read "not ok".
+- **An update** stops the background services for its backup while web still
+  serves, then web itself. The answer is "not ok" from 1½ to 3 minutes
+  after the first of them stops until all have reported again, which is no
+  longer than the work is really stopped. Web cannot tell a planned stop from
+  a fault, and one that lasts is a fault, so the code allows no time for one.
+  The runbook says how many failures in a row the monitor waits for, and
+  suggests its own maintenance window for a planned update by hand.
+- **A process taken away for good** (mail dispatch set to one sender) is
+  ignored, here and on System health, once its service's main process has run
+  for three minutes without it. A main process ends itself when a second one
+  that it did start ends or falls silent, so this hides no fault.
+- **The clock** is the database's for every time. If it jumps forward by more
+  than three minutes, the services read as stopped until they next report.
+- **The disk is left out**, and is part of
+  [#3768](https://github.com/epiphany40223/parishkit/issues/3768).
+  Web sees only the filesystem with the reports and
+  uploaded files. The database's directory is not mounted into web, may be on
+  another disk, and web cannot tell whether it is, so "enough space" could be
+  said while the database's disk is full. To judge it, web would need a
+  read-only mount of an empty directory on the database's filesystem, whose
+  free space it could then read, and one limit shared with a new line on
+  System health. Until #3768 does that, a full disk shows here only once it stops the
+  database or the services' reports.
+
+**What the answer holds.** Two words, and never which part, a version, a time
+or a name. It has `Cache-Control: no-store` and sets no cookie of its own. The
+reason is on System health while that opens, and in web's process log: one
+`request_completed` ERROR with a `failure_kind` that starts `outside_status_`
+for each part when it fails, one for a check that passed its 3 seconds
+(`outside_status_check_hung`, with the limit and the time so far), which may
+never have a result to log, and one INFO, `outside_status_ok_again`, when all
+is well. None is repeated while the failure lasts. Each web process logs its own. No ask adds a line to it or counts in
+the HTTP metrics; Caddy's access log has its usual line without the address.
+
+**Asking.** GET and HEAD get the same status; any other method gets 405. The
+site's ordinary rules hold: Caddy redirects plain HTTP to HTTPS, and only the
+canonical host is served.
+
+**Many asks at once,** a flood included, cost no more than one check. Each web
+process checks at most every 15 seconds, with one check at a time on a
+connection of its own, and keeps "not ok" as long as "ok". Whoever starts a
+check waits at most 3 seconds for it. In that time everyone else gets the last
+answer at once, however old it is, so a monitor that asks from several places
+hears the same from each. After it, the last answer still serves until it is a
+minute old, and then the answer is "not ok" until the check ends. So a dead or
+hanging database has at most one asker for each web process, and holds one
+request thread for 3 seconds in every 15 or more.
+
+A web process that has just started has no last answer. Until its first check
+ends, once in its life and for at most 3 seconds, its askers wait for that
+check together; if it takes longer, they get "not ok". There is no limit for
+each caller: the answer costs less than any public page.
+
+`/health/live`, `/health/ready` and the container health checks keep their
+meaning and stay internal, so nothing is restarted because of `/status`.
 
 ### Admin input refusals
 

@@ -114,7 +114,7 @@ def test_metrics_failure_does_not_change_request_behavior(settings, monkeypatch)
     middleware = HttpMetricsMiddleware(lambda request: HttpResponse("ok"))
     assert middleware(RequestFactory().get("/private-path?q=secret")).status_code == 200
     assert record.call_count == 1
-    for path in ("/health/live", "/health/ready", "/metrics"):
+    for path in ("/health/live", "/health/ready", "/metrics", "/status"):
         assert middleware(RequestFactory().get(path)).status_code == 200
     assert record.call_count == 1
 

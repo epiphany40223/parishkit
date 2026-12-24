@@ -4762,8 +4762,9 @@ Install hooks:
        (P-8);
     3. try a backup on System health and see that it is there (cron looks for a
        request every five minutes);
-    4. have an outside uptime service watch the sign-in page and its
-       certificate;
+    4. have an outside uptime service watch the site's
+       [`/status`](../stewardship/operations/spec.md#status-for-an-outside-monitor)
+       and its certificate;
     5. *(Proposed, #3685)* if the Google client's file was given, delete that
        file, which holds a secret;
     6. save, where the backup's private key is kept: the public name, the
