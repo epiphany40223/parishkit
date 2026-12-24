@@ -211,6 +211,12 @@ class FailureKind(StrEnum):
     # run left without a manifest (#2704): INFO, one line per directory,
     # process log only.
     BACKUP_FAILED_SET_REMOVED = "backup_failed_set_removed"
+    # A backup run started its dump and archive again because a file in the
+    # configuration or the credentials tree disappeared or changed, or the
+    # database's active configuration version did, before the archive was
+    # whole (#3805): INFO, one line per restart, process log only.
+    BACKUP_RESTARTED_CONFIG = "backup_restarted_config_changed"
+    BACKUP_RESTARTED_CREDENTIALS = "backup_restarted_credentials_changed"
     # A new integration key has been installed for a while but not selected,
     # so its consumers hold their work (#307 M1); it needs an Administrator.
     CREDENTIAL_SWITCH_UNFINISHED = "credential_switch_unfinished"

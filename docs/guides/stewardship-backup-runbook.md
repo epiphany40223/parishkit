@@ -453,6 +453,16 @@ overdue alert below fires after 24 hours without a completed backup, so a
 single nightly run would page on any late night. Where the clock changes
 for summer time, one gap a year is 11 hours and one is 13, well within that.
 
+A setting or key saved while a backup runs makes it start again, dump
+included, at most twice and within the same two hours. Each time an INFO
+`task_failed` line says `backup_restarted_config_changed` or
+`backup_restarted_credentials_changed`, and nothing needs doing. If the
+files still change after that, the run exits `2` with
+`filesystem_unavailable`: run it again once the change is finished. A backup
+also waits up to 30 seconds for a setting that is just being saved. On a
+site where a save was interrupted, or whose initial setup is not finished,
+it waits that long and then backs the site up as it is.
+
 Also schedule **request mode** every five minutes, so an Administrator's
 **Take a backup now** on the System health page runs soon after it is asked
 for:
@@ -2434,7 +2444,8 @@ sent again.
 - The backup is consistent for the database (one `pg_dump` snapshot) but the
   configuration, credentials and media archive is taken after it, not
   atomically with it; all three change rarely and by operator or Admin
-  action.
+  action. A setting or key saved meanwhile makes the run
+  [start again](#the-nightly-backup).
 - Off-host copy other than to Google Drive, the escrow workflow and
   automated restore are the operator's by hand; the deferred remainder is
   listed in the launch scope.

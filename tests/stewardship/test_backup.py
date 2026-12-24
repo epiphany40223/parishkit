@@ -5,6 +5,7 @@ stand-in that streams known bytes; the sealing, the archive, the manifest, the
 record, the retention and every refusal are the real code.
 """
 
+import errno
 import io
 import json
 import shutil
@@ -14,12 +15,14 @@ import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
 from parishkit.config import ConfigError
 from parishkit.stewardship import backup, backup_sealing, observability
 from parishkit.stewardship import runtime_provisioning as provisioning
+from parishkit.stewardship.accounts.authority import SCHEMA_VERSION
 from parishkit.stewardship.accounts.key_files import read_private, write_private
 from parishkit.stewardship.audit import schemas
 from parishkit.stewardship.audit import timeouts as audit_timeouts
@@ -63,11 +66,45 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setattr(
         backup,
         "dump_database",
-        lambda configuration, sink, *, recipient: backup_sealing.seal(
+        lambda configuration, sink, *, recipient, seconds: backup_sealing.seal(
             io.BytesIO(DUMP), sink, recipient=recipient, kind="database"
         ),
     )
+    # No database here: as before the first setup, neither side has a version.
+    monkeypatch.setattr(backup, "database_version", lambda: None)
     return _service_config(configuration, ServiceRole.BACKUP_WORKER)
+
+
+class Clock:
+    """``time`` for the backup module: it moves only when told to, or asleep."""
+
+    def __init__(self):
+        """Start at zero, with no sleep yet."""
+        self.now, self.slept = 0, []
+
+    def monotonic(self):
+        """The current second."""
+        return self.now
+
+    def sleep(self, seconds):
+        """Pass the time at once and keep the length."""
+        self.now += seconds
+        self.slept.append(seconds)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Run the backup on a ``Clock``, so no wait is a real one."""
+    clock = Clock()
+    monkeypatch.setattr(backup, "time", clock)
+    return clock
+
+
+def archived(configuration, sink):
+    """Archive the trees as they are now."""
+    return backup.archive_files(
+        configuration, sink, before=backup.tree_states(configuration)
+    )
 
 
 def opened(path, key):
@@ -162,12 +199,12 @@ def test_a_media_file_removed_during_the_backup_is_left_out(deployment, monkeypa
 
     monkeypatch.setattr(backup, "_file", vanishing)
     sink = io.BytesIO()
-    backup.archive_files(deployment, sink)
+    archived(deployment, sink)
     with tarfile.open(fileobj=io.BytesIO(sink.getvalue())) as archive:
         names = set(archive.getnames())
     assert "media/branding/kept.png" in names
     assert "media/branding/removed.png" not in names
-    # Outside media a vanishing file is a real fault, not a race to tolerate.
+    # Outside media a vanishing file is never left out.
     web = RuntimeLayout(deployment).service_directory / "web.yaml"
 
     def missing(archive, name, path, **options):
@@ -178,7 +215,320 @@ def test_a_media_file_removed_during_the_backup_is_left_out(deployment, monkeypa
 
     monkeypatch.setattr(backup, "_file", missing)
     with pytest.raises(FileNotFoundError):
-        backup.archive_files(deployment, io.BytesIO())
+        archived(deployment, io.BytesIO())
+
+
+def changing(monkeypatch, clock, passes, change):
+    """Run ``change(pass number)`` inside the archive of each named pass.
+
+    It runs as the first file is archived: after the dump and before the
+    configuration files are read. Each dump takes a minute of ``clock``.
+    Returns the list of ``seconds`` each was given, one per pass.
+    """
+    dumps = []
+    dump, file = backup.dump_database, backup._file
+
+    def counted(configuration, sink, *, recipient, seconds):
+        """The fixture's dump, counted."""
+        dumps.append(seconds)
+        clock.now += 60
+        return dump(configuration, sink, recipient=recipient, seconds=seconds)
+
+    def interrupted(archive, name, path, **options):
+        """Change the tree once, as the provisioning record is archived."""
+        if name == backup.PROVISIONING_RECORD and len(dumps) in passes:
+            change(len(dumps))
+        return file(archive, name, path, **options)
+
+    monkeypatch.setattr(backup, "dump_database", counted)
+    monkeypatch.setattr(backup, "_file", interrupted)
+    return dumps
+
+
+def restarted(caplog):
+    """The (level, category) of each logged restart, in order."""
+    return [
+        (record.levelname, kind)
+        for record in caplog.records
+        if (kind := str(getattr(record, "extra", {}).get("failure_kind"))).startswith(
+            "backup_restarted_"
+        )
+    ]
+
+
+@pytest.mark.parametrize("passes", [(1,), (1, 2)])
+def test_a_replaced_credential_starts_the_set_again(
+    deployment, tmp_path, clock, monkeypatch, caplog, passes
+):
+    """A key saved during the archive is in the set, beside a newer dump."""
+    key = RuntimeLayout(deployment).credential_directory("parishsoft") / "credential"
+    private_directory(key.parent, create=True)
+    write_private(key, b"made-up key 0")
+    dumps = changing(
+        monkeypatch,
+        clock,
+        passes,
+        lambda n: write_private(key, b"made-up key %d" % n),
+    )
+    records = []
+    with caplog.at_level("INFO"):
+        manifest = backup.run_backup(
+            deployment, migrations=MIGRATIONS, record=lambda **f: records.append(f)
+        )
+    assert len(dumps) == len(passes) + 1 and len(records) == 1
+    # Every pass, and the pause before it, shares the one dump limit.
+    assert dumps == [7200, 7125, 7050][: len(dumps)]
+    assert clock.slept == [backup.RESTART_PAUSE_SECONDS] * len(passes)
+    assert restarted(caplog) == [
+        ("INFO", "backup_restarted_credentials_changed")
+    ] * len(passes)
+    assert "made-up key" not in caplog.text and str(key) not in caplog.text
+    (directory,) = deployment.paths["backups"].iterdir()
+    assert {path.name for path in directory.iterdir()} == {
+        backup.DUMP,
+        backup.FILES,
+        backup.MANIFEST,
+    }
+    for name, part in ((backup.DUMP, "database"), (backup.FILES, "files")):
+        _, count, digest, plain = opened(directory / name, tmp_path / "private")
+        assert manifest[part]["plaintext_sha256"] == digest
+        assert manifest[part]["plaintext_bytes"] == count
+    with tarfile.open(fileobj=io.BytesIO(plain)) as archive:
+        member = f"credentials/{key.relative_to(deployment.paths['credentials'])}"
+        assert archive.extractfile(member).read() == b"made-up key %d" % passes[-1]
+
+
+def test_files_that_keep_changing_fail_the_run_as_before(
+    deployment, clock, monkeypatch, caplog
+):
+    """Two restarts, then the missing-file refusal; no archive, no record."""
+    web = RuntimeLayout(deployment).service_directory / "web.yaml"
+    dumps = changing(
+        monkeypatch,
+        clock,
+        (1, 2, 3),
+        lambda n: write_private(web, b"changed: %d" % n),
+    )
+    records = []
+    with caplog.at_level("INFO"), pytest.raises(FileNotFoundError) as refused:
+        backup.run_backup(
+            deployment, migrations=MIGRATIONS, record=lambda **f: records.append(f)
+        )
+    assert len(dumps) == 3 and records == []
+    assert restarted(caplog) == [("INFO", "backup_restarted_config_changed")] * 2
+    assert observability.failure_kind_of(refused.value) == (
+        observability.FailureKind.FILESYSTEM
+    )
+    (directory,) = deployment.paths["backups"].iterdir()
+    assert [path.name for path in directory.iterdir()] == [backup.DUMP]
+
+
+def test_a_key_saved_during_the_first_dump_starts_again(
+    deployment, clock, monkeypatch, caplog
+):
+    """No pass may pair its dump with files saved after it."""
+    key = RuntimeLayout(deployment).credential_directory("parishsoft") / "credential"
+    private_directory(key.parent, create=True)
+    write_private(key, b"made-up key 0")
+    dumps = changing(monkeypatch, clock, (), None)
+    counted = backup.dump_database
+
+    def saved_meanwhile(configuration, sink, **options):
+        """Save a key while the first dump runs."""
+        result = counted(configuration, sink, **options)
+        if len(dumps) == 1:
+            write_private(key, b"made-up key 1")
+        return result
+
+    monkeypatch.setattr(backup, "dump_database", saved_meanwhile)
+    with caplog.at_level("INFO"):
+        backup.run_backup(deployment, migrations=MIGRATIONS, record=lambda **f: None)
+    assert len(dumps) == 2
+    assert restarted(caplog) == [("INFO", "backup_restarted_credentials_changed")]
+
+
+def test_no_restart_that_could_not_finish(deployment, clock, monkeypatch, caplog):
+    """A restart needs time for its waits and a pass as long as the last."""
+    web = RuntimeLayout(deployment).service_directory / "web.yaml"
+    monkeypatch.setattr(backup, "DUMP_SECONDS", 60 + 45 + 59)
+    dumps = changing(monkeypatch, clock, (1,), lambda n: write_private(web, b"changed"))
+    with caplog.at_level("INFO"), pytest.raises(FileNotFoundError):
+        backup.run_backup(deployment, migrations=MIGRATIONS, record=lambda **f: None)
+    assert len(dumps) == 1 and restarted(caplog) == [] and clock.slept == []
+
+
+class Saves:
+    """A site whose settings are saved: selected in the files, then activated.
+
+    ``snapshots`` holds the version active in the database at each dump.
+    """
+
+    def __init__(self, deployment, clock):
+        """Start with one version active on both sides."""
+        self.root = private_directory(deployment.paths["authority"], create=True)
+        self.clock = clock
+        self.active, self.due, self.snapshots = None, None, []
+        self.select(after=0)
+
+    def select(self, *, after=1):
+        """Save a new version, activated ``after`` seconds (None: never)."""
+        version = uuid4()
+        write_private(self.root / f"{version}.yaml", b"made-up: version")
+        write_private(
+            self.root / "active.yaml",
+            f"schema_version: {SCHEMA_VERSION}\nversion_id: {version}\n"
+            f"digest: {'a' * 64}\n".encode(),
+        )
+        self.due = None if after is None else (self.clock.now + after, version)
+
+    def database_version(self):
+        """What the database has active now."""
+        if self.due and self.clock.now >= self.due[0]:
+            self.active = self.due[1]
+        return self.active
+
+
+@pytest.fixture
+def saves(deployment, clock, monkeypatch):
+    """``Saves`` behind the backup's database read."""
+    saves = Saves(deployment, clock)
+    monkeypatch.setattr(backup, "database_version", saves.database_version)
+    return saves
+
+
+def saving(monkeypatch, saves, in_dump=(), in_archive=()):
+    """Save a setting during the named passes' dumps and archives."""
+    dumps = changing(monkeypatch, saves.clock, in_archive, lambda n: saves.select())
+    counted = backup.dump_database
+
+    def dump(configuration, sink, **options):
+        """Take the snapshot, then save while the dump goes on."""
+        saves.snapshots.append(saves.database_version())
+        if len(dumps) + 1 in in_dump:
+            saves.select()
+        return counted(configuration, sink, **options)
+
+    monkeypatch.setattr(backup, "dump_database", dump)
+    return dumps
+
+
+def selected_in_set(deployment, tmp_path):
+    """The ``active.yaml`` text in the one set's archive."""
+    (directory,) = deployment.paths["backups"].iterdir()
+    *_, plain = opened(directory / backup.FILES, tmp_path / "private")
+    with tarfile.open(fileobj=io.BytesIO(plain)) as archive:
+        (name,) = [n for n in archive.getnames() if n.endswith("/active.yaml")]
+        return archive.extractfile(name).read().decode()
+
+
+@pytest.mark.parametrize(
+    ("before", "in_dump", "in_archive", "passes", "slept"),
+    [
+        # Selected just before the run, activated a second later: waited for.
+        (1, (), (), 1, [1]),
+        # An interrupted save, activated only while the first dump runs.
+        (40, (), (), 2, [1] * 30 + [15]),
+        (None, (1,), (), 2, [15]),
+        (None, (), (1,), 2, [15]),
+        (None, (2,), (1,), 3, [15, 15]),
+    ],
+    ids=["before", "activated-late", "first-dump", "archive", "repeat"],
+)
+def test_a_set_holds_one_active_version(
+    deployment,
+    tmp_path,
+    saves,
+    monkeypatch,
+    caplog,
+    before,
+    in_dump,
+    in_archive,
+    passes,
+    slept,
+):
+    """Whenever a setting is saved, the files name the dump's active version."""
+    assert saves.database_version() is not None
+    if before is not None:
+        saves.select(after=before)
+    dumps = saving(monkeypatch, saves, in_dump, in_archive)
+    with caplog.at_level("INFO"):
+        backup.run_backup(deployment, migrations=MIGRATIONS, record=lambda **f: None)
+    assert len(dumps) == passes
+    assert f"version_id: {saves.snapshots[-1]}" in selected_in_set(deployment, tmp_path)
+    assert restarted(caplog) == [("INFO", "backup_restarted_config_changed")] * (
+        passes - 1
+    )
+    assert saves.clock.slept == slept
+    assert not any(str(version) in caplog.text for version in saves.snapshots)
+
+
+@pytest.mark.parametrize("site", ["halted", "unreadable", "missing"])
+def test_a_site_that_disagrees_for_good_is_still_backed_up(
+    deployment, tmp_path, saves, monkeypatch, caplog, site
+):
+    """After one bounded wait, which counts against the dump's limit."""
+    active = saves.database_version()
+    if site == "halted":
+        saves.select(after=None)
+    elif site == "unreadable":
+        write_private(saves.root / "active.yaml", b"made-up: damage")
+    else:
+        (saves.root / "active.yaml").unlink()
+    dumps = saving(monkeypatch, saves)
+    records = []
+    with caplog.at_level("INFO"):
+        backup.run_backup(
+            deployment, migrations=MIGRATIONS, record=lambda **f: records.append(f)
+        )
+    assert dumps == [backup.DUMP_SECONDS - backup.VERSIONS_WAIT_SECONDS]
+    assert len(records) == 1 and saves.snapshots == [active]
+    assert restarted(caplog) == []
+
+
+@pytest.mark.parametrize("change", ["remove", "add", "truncate"])
+def test_an_archive_of_a_changed_tree_is_refused(deployment, monkeypatch, change):
+    """A file that goes, appears or is cut short while read is noticed."""
+    services = RuntimeLayout(deployment).service_directory
+    web = services / "web.yaml"
+    real, add = backup._file, tarfile.TarFile.addfile
+
+    def between(archive, name, path, **options):
+        """Change the listed tree just before ``web.yaml`` is opened."""
+        if path == web and change == "remove":
+            web.unlink()
+        if path == web and change == "add":
+            # As a new configuration version: the listing misses it.
+            write_private(services / "new-version.yaml", b"new: 1")
+        return real(archive, name, path, **options)
+
+    def cut(archive, entry, stream=None):
+        """Empty ``web.yaml`` once its size has been taken."""
+        if change == "truncate" and entry.name.endswith("services/web.yaml"):
+            web.write_bytes(b"")
+        return add(archive, entry, stream)
+
+    monkeypatch.setattr(backup, "_file", between)
+    monkeypatch.setattr(tarfile.TarFile, "addfile", cut)
+    with pytest.raises(backup.FilesChanged) as refused:
+        archived(deployment, io.BytesIO())
+    assert refused.value.tree == "config"
+
+
+def test_a_real_read_error_is_not_a_changed_file(deployment, monkeypatch):
+    """An I/O error in a still tree ends the run at once, as before."""
+    web = RuntimeLayout(deployment).service_directory / "web.yaml"
+    real = backup._file
+
+    def broken(archive, name, path, **options):
+        """Fail as a bad disk does."""
+        if path == web:
+            raise OSError(errno.EIO, "synthetic")
+        return real(archive, name, path, **options)
+
+    monkeypatch.setattr(backup, "_file", broken)
+    with pytest.raises(OSError) as refused:
+        archived(deployment, io.BytesIO())
+    assert not isinstance(refused.value, backup.FilesChanged)
 
 
 def test_the_size_bound_refuses_before_reading_a_file(deployment, monkeypatch):
@@ -188,7 +538,7 @@ def test_the_size_bound_refuses_before_reading_a_file(deployment, monkeypatch):
     (branding / "large.png").write_bytes(b"x" * 4096)
     monkeypatch.setattr(backup, "MAX_FILES_BYTES", 2048)
     with pytest.raises(ConfigError, match="exceed the backup bound"):
-        backup.archive_files(deployment, io.BytesIO())
+        archived(deployment, io.BytesIO())
 
 
 def test_an_authority_outside_the_archived_trees_refuses_the_run(deployment, tmp_path):
@@ -606,7 +956,7 @@ def test_refusals_leave_no_record(deployment, tmp_path):
         )
     write_private(key, kept)
 
-    def failing(configuration, sink, *, recipient):
+    def failing(configuration, sink, *, recipient, seconds):
         raise ConfigError("The database dump did not complete.")
 
     backup.dump_database, original = failing, backup.dump_database
@@ -940,13 +1290,14 @@ def test_a_timed_out_backup_run_writes_no_manifest(deployment, monkeypatch):
     never trusted because the manifest, which names the files, is not there.
     """
     process = StalledDump(ends_on_term=True)
-    _stalled(monkeypatch, process)  # also undoes the fixture's dump fake
+    _stalled(monkeypatch, process)  # also undoes the fixture's fakes
     _durable(monkeypatch)
+    monkeypatch.setattr(backup, "database_version", lambda: None)
     real = backup.dump_database
     monkeypatch.setattr(
         backup,
         "dump_database",
-        lambda configuration, sink, *, recipient: real(
+        lambda configuration, sink, *, recipient, seconds: real(
             configuration, sink, recipient=recipient, seconds=0.05
         ),
     )
@@ -1275,7 +1626,7 @@ def test_backups_include_hosted_files(deployment):
     name = "0123456789abcdef0123456789abcdef"
     (directory / name).write_bytes(b"%PDF-hosted")
     sink = io.BytesIO()
-    backup.archive_files(deployment, sink)
+    archived(deployment, sink)
     with tarfile.open(fileobj=io.BytesIO(sink.getvalue())) as archive:
         member = archive.extractfile(f"media/hosted-files/{name}")
         assert member.read() == b"%PDF-hosted"

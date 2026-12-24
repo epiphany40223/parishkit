@@ -39,7 +39,7 @@ from pathlib import Path
 from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
-from .accounts.authority import _sync_directory
+from .accounts.authority import AuthorityStore, _sync_directory
 from .accounts.key_files import read_private
 from .backup_sealing import (
     Recipient,
@@ -88,6 +88,16 @@ FAILED_SET_KEPT = timedelta(days=1)
 # each, and the hosted-file library (#346) at most 200 MB in all. Anything
 # larger is not what this backup was designed for and stops before sealing.
 MAX_FILES_BYTES = 512 * 1024 * 1024
+# How often one run starts again when a configuration or credential file, or
+# the active version, changes under it (#3805); then the run fails.
+FILES_RESTARTS = 2
+# The wait before starting again. One key replacement writes its files in
+# bursts, and one burst must not use up every restart.
+RESTART_PAUSE_SECONDS = 15
+# How long a pass waits for a setting being saved to be active both in the
+# files and in the database (usually about a second), and between two looks.
+VERSIONS_WAIT_SECONDS = 30
+VERSIONS_POLL_SECONDS = 1
 # ASCII digits only: \d also matches other scripts' digits on str, which
 # strptime accepts too, so a non-ASCII name could pass as a set's time.
 SET_NAME = re.compile(r"^[0-9]{8}T[0-9]{6}Z$")
@@ -112,7 +122,8 @@ STREAM_WAIT_SECONDS = 30
 # wait, then the dump's limit with child_stop's grace and reap, then the two
 # thread joins after a stop (the sealer's and the stderr reader's). The files
 # step and the manifest come on top and have no bound of their own (the
-# files are capped by MAX_FILES_BYTES, a few seconds of work), so a caller
+# files are capped by MAX_FILES_BYTES, a few seconds of work; the waits, and
+# every pass but the last, count against DUMP_SECONDS instead), so a caller
 # adds its own margin for them; the margin is not part of this floor. A
 # timed-out dump skips them, and its durable timeout entry (at most a few
 # seconds: audit.timeouts' slot wait, connect and statement limits) takes
@@ -156,6 +167,50 @@ def _finish(stream):
 # rendered documents, every credential, and the uploaded branding the restored
 # database refers to.
 ARCHIVED_TREES = ("config", "credentials", "media")
+# The trees that must hold still from before the dump until they are archived,
+# each with the category its restart is logged under. Media may change
+# (``archive_files``).
+STILL_TREES = {
+    "config": FailureKind.BACKUP_RESTARTED_CONFIG,
+    "credentials": FailureKind.BACKUP_RESTARTED_CREDENTIALS,
+}
+
+
+class FilesChanged(FileNotFoundError):
+    """A configuration or credential file disappeared or changed (#3805).
+
+    ``run_backup`` starts again on it. It stays a ``FileNotFoundError`` so
+    that a run which gives up is reported as a missing file always was.
+    ``tree`` names the tree, never the file.
+    """
+
+    def __init__(self, tree):
+        super().__init__(f"The {tree} tree changed while it was backed up.")
+        self.tree = tree
+
+
+def tree_states(configuration):
+    """What each still tree holds now: every path, and each file's identity.
+
+    A save here writes a temporary file and renames it over the old one, so
+    it shows as another inode; size and time also show an edit in place. A
+    directory counts only by its presence: its time changes with any
+    temporary file, even one that is gone again.
+    """
+    states = {}
+    for name in STILL_TREES:
+        state = states[name] = {}
+        try:
+            for path in configuration.paths[name].rglob("*"):
+                found = path.lstat()
+                state[path] = (
+                    None
+                    if stat.S_ISDIR(found.st_mode)
+                    else (found.st_ino, found.st_size, found.st_mtime_ns)
+                )
+        except FileNotFoundError as error:
+            raise FilesChanged(name) from error
+    return states
 
 
 def _directory(archive, name, metadata):
@@ -190,7 +245,7 @@ def _file(archive, name, path, *, budget=MAX_FILES_BYTES):
     return metadata.st_size
 
 
-def archive_files(configuration, sink):
+def archive_files(configuration, sink, *, before):
     """Tar the archived trees and the provisioning record, regular files only.
 
     Symlinks, devices and anything else are refused rather than followed or
@@ -199,6 +254,12 @@ def archive_files(configuration, sink):
     each tree to wherever the deployment configures it. Online services write
     media while this runs, so a media file or directory that disappears
     before it is read is left out rather than failing the night's backup.
+
+    The configuration and credentials trees must stay as ``before``
+    (``tree_states``) says until the whole archive is written. Otherwise it
+    raises ``FilesChanged`` and ``sink`` holds nothing usable: a file may
+    have gone, or, unnoticed by the reads alone, the active-version file may
+    name a version saved after the tree was listed.
     """
     total = 0
     with tarfile.open(fileobj=sink, mode="w", format=tarfile.PAX_FORMAT) as archive:
@@ -222,10 +283,21 @@ def archive_files(configuration, sink):
                     total += _file(
                         archive, relative, path, budget=MAX_FILES_BYTES - total
                     )
-                except FileNotFoundError:
-                    if name != "media":
+                except OSError as error:
+                    gone = isinstance(error, FileNotFoundError)
+                    if name in STILL_TREES:
+                        # tarfile reports a file cut short under its reader
+                        # as an OSError without an errno; a real I/O error
+                        # has one and is not a reason to start again.
+                        if gone or error.errno is None:
+                            raise FilesChanged(name) from error
                         raise
-                    continue
+                    if not gone:
+                        raise
+    after = tree_states(configuration)
+    for name in STILL_TREES:
+        if after[name] != before[name]:
+            raise FilesChanged(name)
     return total
 
 
@@ -728,6 +800,130 @@ def recorded_image(configuration):
     return image
 
 
+def database_version():
+    """The ID of the configuration version active in the database, or None.
+
+    The backup login reads it as it reads everything it dumps.
+    """
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT active_configuration_id "
+            "FROM public.stewardship_system_configuration"
+        )
+        row = cursor.fetchone()
+    return None if row is None else row[0]
+
+
+def active_versions(configuration):
+    """The active configuration version's ID in the files and in the database.
+
+    A manifest that cannot be read counts as naming none: such a site can
+    still be backed up.
+    """
+    store = AuthorityStore(configuration.paths["authority"], None)
+    try:
+        reference = store.manifest_reference()
+    except ConfigError:
+        reference = None
+    selected = None if reference is None else reference[0]
+    return selected, database_version()
+
+
+def _settled_versions(configuration):
+    """``active_versions`` once both agree, or as they are after a bounded wait.
+
+    A save selects its version in the files and then, about a second later,
+    activates it in the database. A dump made in between, with the files as
+    they are, is a set a restored site refuses. Some sites disagree for good
+    (initial setup, a save that was interrupted, damage): those are backed
+    up as they are, after the wait.
+    """
+    began = time.monotonic()
+    while True:
+        versions = active_versions(configuration)
+        if (
+            versions[0] == versions[1]
+            or time.monotonic() - began >= VERSIONS_WAIT_SECONDS
+        ):
+            return versions
+        time.sleep(VERSIONS_POLL_SECONDS)
+
+
+def _write_pass(configuration, directory, recipient, *, seconds, versions):
+    """Dump, then archive, once; return each output's size, digest and time.
+
+    The configuration and credentials trees, and the active ``versions``,
+    must not change from before the dump to the end of the archive. The
+    archive is built in an unnamed temporary file and sealed into the set
+    only once it is whole, so ``FilesChanged`` leaves at most the sealed
+    dump in ``directory``.
+    """
+    before = tree_states(configuration)
+    clock = time.monotonic()
+    with _output_file(directory, DUMP) as sink:
+        database = dump_database(
+            configuration, sink, recipient=recipient, seconds=seconds
+        )
+        _finish(sink)
+    database_seconds = round(time.monotonic() - clock, 3)
+    clock = time.monotonic()
+    with tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024) as spool:
+        archive_files(configuration, spool, before=before)
+        # The files can hold still while a save that waited longer than
+        # _settled_versions does is activated in the database; and one could
+        # be selected between that look and ``before``.
+        if active_versions(configuration) != versions:
+            raise FilesChanged("config")
+        spool.seek(0)
+        with _output_file(directory, FILES) as sink:
+            files = seal(spool, sink, recipient=recipient, kind="files")
+            _finish(sink)
+    files_seconds = round(time.monotonic() - clock, 3)
+    return (*database, database_seconds), (*files, files_seconds)
+
+
+def _write_outputs(configuration, directory, recipient):
+    """``_write_pass``, started again while files change under it (#3805).
+
+    The dump is made again too. It is older than the archive, so an archive
+    repeated alone would hold the very change that interrupted it, beside a
+    database that does not know it: a selected configuration version that is
+    not the database's active one, which a restored site refuses, or a
+    credential file newer than its request.
+
+    At most ``FILES_RESTARTS`` restarts, each after a short pause and only
+    when what is left would fit another pass as long as the last.
+    Everything before the last archive, the waits included, shares the one
+    ``DUMP_SECONDS``, so the run's outer floor holds.
+    """
+    began = time.monotonic()
+    restarts = 0
+    while True:
+        versions = _settled_versions(configuration)
+        started = time.monotonic()
+        try:
+            return _write_pass(
+                configuration,
+                directory,
+                recipient,
+                seconds=int(DUMP_SECONDS - (started - began)),
+                versions=versions,
+            )
+        except FilesChanged as error:
+            now = time.monotonic()
+            left = DUMP_SECONDS - (now - began)
+            left -= RESTART_PAUSE_SECONDS + VERSIONS_WAIT_SECONDS
+            if restarts == FILES_RESTARTS or left < max(now - started, 1):
+                raise
+            tree = error.tree
+        restarts += 1
+        emit(Event.TASK_FAILED, level=logging.INFO, failure_kind=STILL_TREES[tree])
+        (directory / DUMP).unlink(missing_ok=True)
+        time.sleep(RESTART_PAUSE_SECONDS)
+
+
 def run_backup(configuration, *, record, migrations, recipient=None):
     """Write one sealed backup set and record it; return the manifest.
 
@@ -766,23 +962,10 @@ def run_backup(configuration, *, record, migrations, recipient=None):
         raise ConfigError("A backup set with this name already exists.")
     # Before the dump, so the space failed runs held is free for this one.
     _remove_failed_sets(backups, directory.name)
-    clock = time.monotonic()
-    with _output_file(directory, DUMP) as sink:
-        database_bytes, database_digest = dump_database(
-            configuration, sink, recipient=recipient
-        )
-        _finish(sink)
-    database_seconds = round(time.monotonic() - clock, 3)
-    clock = time.monotonic()
-    with tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024) as spool:
-        archive_files(configuration, spool)
-        spool.seek(0)
-        with _output_file(directory, FILES) as sink:
-            files_bytes, files_digest = seal(
-                spool, sink, recipient=recipient, kind="files"
-            )
-            _finish(sink)
-    files_seconds = round(time.monotonic() - clock, 3)
+    (
+        (database_bytes, database_digest, database_seconds),
+        (files_bytes, files_digest, files_seconds),
+    ) = _write_outputs(configuration, directory, recipient)
     check, check_code = key_check(recipient)
     manifest = {
         "version": 1,

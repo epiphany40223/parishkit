@@ -2,6 +2,7 @@
 
 import re
 from html import unescape
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -192,6 +193,11 @@ def test_admin_replaces_the_key_after_proving_the_private_key(auth_service, goog
     # The backup profile seals the next set to it.
     with backup_login(), transaction.atomic():
         assert backup.configured_recipient().fingerprint == fingerprint
+        # And it can compare the active version on both sides (#3805).
+        files, database = backup.active_versions(
+            SimpleNamespace(paths={"authority": store.root})
+        )
+        assert files == database == store.active().version_id
     # A second replacement updates the same record rather than adding one.
     private2, public2 = keypair(2)
     apply(
@@ -405,8 +411,6 @@ def test_the_backup_key_page_is_admin_only(auth_service, google, role):
 
 def test_the_web_reads_the_newest_backup_key_and_nothing_else():
     """The page's fallback fingerprint comes from the backup record (read only)."""
-    from types import SimpleNamespace
-
     recorded(recipient_fingerprint="f" * 16)
     configuration = SimpleNamespace(
         active_configuration=SimpleNamespace(canonical_document={"sections": {}})
