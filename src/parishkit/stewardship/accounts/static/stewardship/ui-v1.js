@@ -8340,7 +8340,17 @@
   //   the version they came from and only a new key is taken from the page.
   //   When the page cannot be read again (the sign-in ended), Save and
   //   continue is held (data-save-spent-gated) and the line says to reload.
-  const SAVE_UNREACHABLE = "The server could not be reached, so nothing was saved. Try again in a moment.";
+  // - A save that gets no answer at all may have been recorded, so the line
+  //   says that it isn't known (#3782). The same values saved again have
+  //   the same request key, so the server answers with the first save's
+  //   status and never records them twice (campaign_wizard.repeated_save).
+  //   Other values are a save of their own, refused as out of date if the
+  //   first was recorded, so the line says to try again before any change.
+  //   An image's upload that gets no answer only stages, so nothing was
+  //   saved then, and its own words say so.
+  const SAVE_UNREACHABLE = "The server could not be reached, so this may or may not have been saved. "
+    + "Try again in a moment, before you change anything else; it won't be saved twice.";
+  const UPLOAD_UNREACHABLE = "The server could not be reached, so nothing was saved. Try again in a moment.";
   // Campaign images' Save and continue (#1404 PR 4c) first stages each
   // chosen image at its slot's own upload address (data-wizard-upload),
   // one at a time, as an upload outside the wizard does; the answer is
@@ -8363,7 +8373,7 @@
         answer = await readPage(formUrl(upload), {method: "POST", body: new FormData(upload)});
       } catch { /* no answer: said below */ }
       if (!answer) {
-        finish(SAVE_UNREACHABLE);
+        finish(UPLOAD_UNREACHABLE);
         return false;
       }
       const parsed = new DOMParser().parseFromString(answer.text, "text/html");
@@ -8570,9 +8580,12 @@
   // kept as is and answers with Pages and emails, which then opens with
   // "<label> kept as is." in its status line and focus on the item's row
   // (data-kept-focus), as Save and go back's return does. A refusal (the
-  // item changed meanwhile, setup ended, the server unreachable) is said in
-  // the row's reserved status line, with nothing marked, and the page stays.
-  const KEEP_UNREACHABLE = "The server could not be reached, so nothing was marked. Try again in a moment.";
+  // item changed meanwhile, setup ended) is said in the row's reserved status
+  // line, with nothing marked, and the page stays. So it does with no
+  // answer, when the item may have been marked (#3782); marking it again
+  // records nothing twice.
+  const KEEP_UNREACHABLE = "The server could not be reached, so this may or may not have been marked as kept. "
+    + "Try again in a moment.";
   const keepItem = async (form, submitter) => {
     reviewing.add(form);
     const line = document.getElementById("campaign-step-status");

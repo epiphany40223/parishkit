@@ -157,3 +157,25 @@ def test_a_refused_keep_says_why_and_stays(page, component_origin):
     visible(keep)
     assert keep.get_attribute("aria-disabled") is None
     assert failures == []
+
+
+def test_a_keep_with_no_answer_may_have_been_marked(page, component_origin):
+    """A lost answer leaves the mark unknown: the line says so, never that
+    nothing was marked (#3782), and Keep as is can be pressed again."""
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.route(
+        lambda url: url.split("#")[0] == component_origin + CONTINUE,
+        lambda route: route.abort(),
+    )
+    page.goto(component_origin + EDITOR_KEEP)
+    keep, _ = primary(page)
+    keep.click()
+    has_text(
+        page.locator("#campaign-step-status"),
+        "The server could not be reached, so this may or may not have been "
+        "marked as kept. Try again in a moment.",
+    )
+    assert page.url == component_origin + EDITOR_KEEP
+    assert keep.get_attribute("aria-disabled") is None
+    assert failures == []
