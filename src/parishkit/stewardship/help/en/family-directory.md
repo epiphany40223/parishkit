@@ -41,6 +41,10 @@ If you choose "Cancel and sign out" in the form, that tab comes back to
 this page. After you submit, the thank-you page has a "Return to the Admin
 portal" button.
 
+If the new tab says "Sign-in temporarily unavailable", too many wrong codes
+may have come from your network: see
+[When Family codes are paused](help:families-and-codes#paused).
+
 After go-live, **Open form** is greyed until the campaign starts, and a line
 above the table gives the start date.
 

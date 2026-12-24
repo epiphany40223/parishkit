@@ -349,6 +349,7 @@ def _post(view, path, **headers):
 ORIGIN = {"HTTP_ORIGIN": "http://testserver"}
 # Stands in for the parish's sign-in help for Families (#3114).
 HELP_MARKER = "parish-help-marker-3114"
+UNAVAILABLE = "Sign-in temporarily unavailable"
 
 
 @pytest.mark.parametrize("throttled", [True, False])
@@ -399,8 +400,83 @@ def test_a_familys_throttled_or_unavailable_sign_in_never_names_the_admin_portal
         response = family_authentication.access(request, "x")
     assert response.status_code == (429 if throttled else 503)
     html = response.content.decode()
-    assert "Sign-in temporarily unavailable" in html
+    title = "Family codes are paused for now" if throttled else UNAVAILABLE
+    assert f"<h1>{title}</h1>" in html
     assert "Try signing in again" in html and 'href="/"' in html
     assert "/admin" not in html and "Admin portal" not in html
     # The parish's help for Families stays on the Family pages (#3114).
     assert HELP_MARKER in html
+
+
+class _Counting(_Throttled):
+    """A limiter that keeps what it is asked, and whose check, or only a
+    failure's recording (``crossed``), has a wait."""
+
+    limits = SimpleNamespace(family_ip=100, family_pair=5)
+
+    def __init__(self, delay=30, crossed=False):
+        self.delay, self.crossed, self.asked = delay, crossed, []
+
+    def counters(self, counters, failure=False):
+        """Keep the counters asked about; wait as this case says."""
+        self.asked.append((counters, failure))
+        return self.delay if failure or not self.crossed else 0
+
+
+def _enter(monkeypatch, limiter, data):
+    """POST ``data`` to the Family sign-in with ``limiter`` in place."""
+    service = SimpleNamespace(limiter=limiter)
+    monkeypatch.setattr(family_authentication, "runtime", lambda: service)
+    monkeypatch.setattr(family_authentication, "optional_public_help", lambda name: "")
+    request = RequestFactory().post("/", data, **ORIGIN)
+    request.client_address = "192.0.2.1"
+    return family_authentication.entry(request)
+
+
+@pytest.mark.parametrize("delay", [30, 3600])
+def test_a_paused_networks_answer_is_decided_before_the_code_is_read(
+    monkeypatch, delay
+):
+    """#3753: whatever was typed, the same bytes and headers, with no look at
+    the code; status and Retry-After stay the limiter's, and the page's ten
+    minutes is the window of the one counter that refused."""
+
+    def unread(*args, **kwargs):
+        """Neither the code's shape nor its Family may be looked at."""
+        raise AssertionError("the code was read")
+
+    monkeypatch.setattr(family_authentication, "canonical_code", unread)
+    monkeypatch.setattr(family_authentication, "lookup", unread)
+    answers = set()
+    for data in ({"code": "ABCDEFGH"}, {"code": "bad"}, {"code": "<b>"}, {}):
+        limiter = _Counting(delay)
+        response = _enter(monkeypatch, limiter, data)
+        assert response.status_code == 429
+        assert response["Retry-After"] == str(delay)
+        assert response["Cache-Control"] == "no-store" and not response.cookies
+        ((counter,), failure), *others = limiter.asked
+        assert (counter.name, counter.seconds) == ("family_ip", 600)
+        assert not failure and not others
+        answers.add((response.content, str(sorted(response.items()))))
+    assert len(answers) == 1
+    html = response.content.decode()
+    assert "perhaps by other people. We didn't check your code.</p></div></div>" in html
+    # Some Families have no email, and a link may open no form: "if", "try".
+    assert (
+        "<p>Wait ten minutes, then try again. If you got an invitation email, "
+        "try the personal link in it now.</p>"
+    ) in html
+    assert 'href="/"' in html and "<script" not in html
+
+
+def test_a_wrong_code_that_reaches_a_limit_keeps_the_general_words(monkeypatch):
+    """#3753: that answer follows a look at the code, and the limit may be the
+    one for a single code, so it does not say the network is paused."""
+    monkeypatch.setattr(family_authentication, "lookup", lambda *a, **k: None)
+    monkeypatch.setattr(family_authentication, "record_login_rejection", lambda n: None)
+    limiter = _Counting(crossed=True)
+    response = _enter(monkeypatch, limiter, {"code": "ABCDEFGH"})
+    assert response.status_code == 429 and response["Retry-After"] == "30"
+    assert [failure for _, failure in limiter.asked] == [False, True]
+    html = response.content.decode()
+    assert f"<h1>{UNAVAILABLE}</h1>" in html and "wrong codes" not in html

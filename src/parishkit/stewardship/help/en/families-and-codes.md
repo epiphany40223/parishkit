@@ -50,6 +50,27 @@ Only Administrators, and Staff an Administrator has designated to see
 individual Family pledges, see codes. No page or download shows the private
 part of a Family's link. Share a code only with its own Family.
 
+## When Family codes are paused {#paused}
+
+After too many wrong codes from one network, such as the parish office's, the
+site refuses every code from there for up to ten minutes, even a right one.
+The page says "Family codes are paused for now". That tells you nothing about
+the Family's code: it was not checked. Instead:
+
+- If a Family phones about this page, choose **Open form** for it in the
+  [Campaign Family directory](page:family_directory). The Family's network is
+  paused, and usually yours is not.
+- Or ask the Family to try the personal link in its campaign email. Links
+  are not paused.
+- Or enter the code on a device that isn't on the paused network, such as a
+  phone using mobile data.
+- Or wait ten minutes, then enter the code again. The pause can last
+  longer if more wrong codes come from that network.
+
+If your own network is paused, **Open form** is refused too. Its page says
+"Sign-in temporarily unavailable". Wait ten minutes, then choose
+**Open form** again.
+
 ## How mail reaches a Family {#reach}
 
 A Family can get campaign email when an active Family head has a valid

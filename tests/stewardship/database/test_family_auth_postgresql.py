@@ -466,7 +466,18 @@ def test_restored_deployment_epoch_invalidates_existing_family_session(family_se
 CODE_DENIAL = b"This Family code cannot be found or used."
 LINK_DENIAL = b"This secure Family link cannot be found or used."
 UNAVAILABLE = b"Sign-in is temporarily unavailable. Please try again later."
-DENIAL_TEXTS = (CODE_DENIAL, LINK_DENIAL, UNAVAILABLE, b"Sign-in is unavailable.")
+# A network that sent too many wrong codes (#3753).
+WRONG_CODES = (
+    b"Too many wrong codes were entered from this network, perhaps by other "
+    b"people. We didn't check your code."
+)
+DENIAL_TEXTS = (
+    CODE_DENIAL,
+    LINK_DENIAL,
+    WRONG_CODES,
+    UNAVAILABLE,
+    b"Sign-in is unavailable.",
+)
 
 
 def denial_kind(response):
@@ -791,6 +802,41 @@ def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
         # optional help is the only configuration read.
         assert brand(response) == NEUTRAL_BRAND
     assert limited.content == still_limited.content == outage.content
+
+
+def test_a_network_with_too_many_wrong_codes_is_told_so_and_links_still_work(
+    family_service, monkeypatch
+):
+    """#3753: the real limiter refuses a right, a wrong and a malformed code
+    with one answer and no session; the emailed link the page suggests signs
+    in from there, and so does the right code from another network."""
+    from dataclasses import replace
+
+    limiter = family_service.service.limiter
+    monkeypatch.setattr(limiter, "limits", replace(limiter.limits, family_ip=3))
+
+    def enter(code, address="192.0.2.30"):
+        """Send one code from ``address`` with a new browser."""
+        return Client().post("/", {"code": code}, REMOTE_ADDR=address)
+
+    wrong = [enter(code) for code in ("ZZZZZZZZ", "YYYYYYYY", "XXXXXXXX")]
+    # The wrong code that uses up the allowance keeps the general words.
+    assert [page.status_code for page in wrong] == [403, 403, 429]
+    assert denial_kind(wrong[-1]) == UNAVAILABLE
+    paused = [enter(code) for code in (family_service.code, "WWWWWWWW", "bad")]
+    for page in paused:
+        assert page.status_code == 429 and not page.cookies
+        assert denial_kind(page) == WRONG_CODES
+        assert brand(page) == NEUTRAL_BRAND
+    assert len({page.content for page in paused}) == 1
+    # Every response has a random correlation ID of its own; the rest is equal.
+    assert len({page.headers.pop("X-Correlation-ID") for page in paused}) == 3
+    assert len({str(sorted(page.items())) for page in paused}) == 1
+    assert not FamilySession.objects.exists()
+    assert Client().get("/", REMOTE_ADDR="192.0.2.30").status_code == 200
+    link = Client().get("/access/" + family_service.token, REMOTE_ADDR="192.0.2.30")
+    assert link.status_code == 302 and link["Location"] == "/family/"
+    assert enter(family_service.code, "192.0.2.31").status_code == 302
 
 
 @pytest.fixture

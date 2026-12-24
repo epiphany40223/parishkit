@@ -8,6 +8,8 @@ TEXTS = {
     "": b"Sign-in is unavailable. Please try again.",
     "code": b"This Family code cannot be found or used.",
     "link": b"This secure Family link cannot be found or used.",
+    "wrong_codes": b"Too many wrong codes were entered from this network, "
+    b"perhaps by other people. We didn't check your code.",
     "unavailable": b"Sign-in is temporarily unavailable. Please try again later.",
     "unfinished": b"Signing in with Google didn't complete.",
     "rate_limited": b"Too many sign-in attempts. Try again later.",

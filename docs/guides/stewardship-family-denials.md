@@ -33,14 +33,17 @@ category, never a reason within it. The kinds and their callers:
 | `code` | This Family code cannot be found or used. | Manual code entry, 403 |
 | `link` | This secure Family link cannot be found or used. | `/access/<token>`, 403 |
 | `busy_link` | Many people are signing in at once. Wait a few seconds, then choose Try again. | `/access/<token>`, 429 with a wait of at most 5 seconds ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)) |
+| `wrong_codes` | Too many wrong codes were entered from this network, perhaps by other people. We didn't check your code. Then, under the notice: Wait ten minutes, then try again. If you got an invitation email, try the personal link in it now. | Manual code entry, 429 before the code is read ([#3753](https://github.com/epiphany40223/parishkit/issues/3753)) |
 | `unavailable` | Sign-in is temporarily unavailable. Please try again later. | Any other Family 429; any 503, Family or Admin |
 | `no_access` | You signed in with Google as the verified address, but that address doesn't have access to the Administration portal. | Admin sign-in refused by policy after Google verified the address, 403 |
 | `unfinished` | Signing in with Google didn't complete. | Other Admin sign-in refusals (cancelled, provider error, used or expired state, local test link), 403 |
 | `rate_limited` | Too many sign-in attempts. Try again later. | Every Admin 429 |
 | default | Sign-in is unavailable. Please try again. | Admin refusals such as report views for a reader without a current session (a signed-in reader's page load gets the [signed-in refusal page](../specs/stewardship/ui-conventions/spec.md#pages-the-role-may-not-open), #2165, and a signed-in reader's script its typed `denied` JSON, #2172); Family fetch 400/403 |
 
-- Family `denied()` maps any 429 or 503 to `unavailable`. That covers the
-  manual entry limiter checks, including the failure that crosses the limit,
+- Family `denied()` maps any 429 or 503 to `unavailable`, except the
+  `wrong_codes` its caller names: manual entry's first limiter check, for a
+  network whose wrong-code allowance is spent (#3753). `unavailable` covers
+  the wrong code that reaches either limit, Open form's hand-off,
   and the outage handlers of code entry, link exchange, the portal shell,
   keepalive and presence.
 - The `/access/` outage gate in the authentication middleware, and the
@@ -98,6 +101,11 @@ help still reads the configuration.
   rehearsal return 403 with one identical link page; the pair-limit 429, a
   repeat 429 and a limiter outage 503 render one identical
   temporary-unavailability page with no private diagnostic.
+- PostgreSQL, wrong codes from one network (#3753): once the allowance is
+  spent, a right, a wrong and a malformed code get one identical 429 page and
+  no session, while the emailed link, and the right code from another
+  network, sign in. Pure: that answer never reads the code, and a wrong code
+  that itself reaches a limit keeps the general words.
 - PostgreSQL, access gates: an invalid setup marker gives `/admin/`, `/`,
   `/family/` and `/access/` the temporary-unavailability text, with
   `Retry-After: 5` on the Family routes.

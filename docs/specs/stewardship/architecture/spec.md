@@ -690,9 +690,11 @@ before submission.
 The larger per-IP allowance accommodates different Families sharing parish
 Wi-Fi or another network egress address. Those Families still share the IP
 budget, and reaching it limits valid requests from that address until the
-window permits them again. The smaller pair limit constrains repeated attempts
-against one candidate without consuming the entire shared-network allowance
-after only a few mistakes. Both defaults remain deployment-configurable.
+window permits them again, on a page that
+[says so](../parishioner-portal/spec.md#availability-and-entry). The smaller
+pair limit constrains repeated attempts against one candidate without
+consuming the entire shared-network allowance after only a few mistakes. Both
+defaults remain deployment-configurable.
 
 The application also detects a distributed guessing burst when at least 100
 invalid attempts across at least 20 source IPs occur within five minutes.
