@@ -4340,12 +4340,16 @@ def test_a_swap_pending_backup_restores_into_the_same_state(
     manifest = tmp_path / "manifest.json"
 
     def run_backup(configuration, *, record, migrations, recipient):
-        """Write the set's manifest as the backup does, and record the run."""
+        """Write the set's manifest as the backup does, and record the run.
+
+        The version is this image's own, as a real backup's is: only its own
+        release's set is reported as swap_pending (#3728).
+        """
         manifest.write_text(
             json.dumps(
                 {
                     "version": 1,
-                    "application_version": FACTS["application_version"],
+                    "application_version": restore_check.APPLICATION_VERSION,
                     "image": "ghcr.io/example/stewardship@sha256:" + "c" * 64,
                     "migrations": sorted([app, name] for app, name in migrations),
                 }

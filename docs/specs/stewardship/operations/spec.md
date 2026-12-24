@@ -3280,23 +3280,21 @@ In v1 the application/schema compatibility check is the read-only
 before anything is restored: it compares the set's migration set (from its
 manifest, or for older sets from its decrypted dump's `django_migrations`
 rows) with the image's migration files, exits 0 on an exact match and 3 on
-a mismatch, and names the set's own image to use. A set is never
+a mismatch, and for every gap names the set's own image (`use_image`; null
+for a set from before the manifest recorded it). A set is never
 restored into a release that cannot take it: the operator re-installs the
 release that made it, the one `restore-check` names, and restores with that
 release (the Administrator, on
-[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A set
-whose only gap is the users swap and its dependents (#952) exits 4,
-`swap_pending`, and that has two causes, which `restore-check` does not tell
-apart yet ([#3728](https://github.com/epiphany40223/parishkit/issues/3728)):
-
-- an ordinary set of an older release, checked with a newer image, when
-  every migration it lacks depends on that swap, as nearly all later ones
-  do. The report then has no `use_image`, but its `backup.image` names the
-  set's own image. The rule above holds: restore it with that image; or
-- a set that a repeated deploy took under this same image after its
-  migrations had stopped partway. Only this one restores under this image,
-  into the same half-migrated state (see the backup runbook's
-  [Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
+[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). One gap
+exits 4, `swap_pending`: a set that a repeated deploy took under this same
+release after its migrations had stopped partway, so that it lacks only the
+users swap or its dependents (#952). Only such a set restores under this
+image, into the same half-migrated state (see the backup runbook's
+[Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
+An ordinary set of an older release usually lacks nothing else either, since
+nearly every later migration depends on that swap, but the manifest's
+`application_version` is not this image's, so it exits 3
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)).
 
 When the Administrator considers restoring a set onto a release with another
 schema, `pk-stewardship restore-compare` reports, value-free, how the set's

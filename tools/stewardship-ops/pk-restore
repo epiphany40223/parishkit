@@ -2082,10 +2082,20 @@ report=$(limited "$LIMIT_OFFLINE" "restore-check" "${isolated[@]}" \
 echo "    restore-check: $report"
 case $status in
     0) ;;
-    3) refuse "the set does not match $image; restore it with the image restore-check names (use_image)" ;;
-    # A repeated upgrade's step-1 set (#3191): never the restore point
-    # for going back, which is the first run's step-1 set.
-    4) refuse "the set lacks only migrations in the users swap's closure (a repeated upgrade's half-migrated step-1 set): to go back, restore the first run's step-1 set instead; to stay on this release, restore this one by hand (runbook, step 2)" ;;
+    3 | 4)
+        # Only the image that took the set restores it (runbook, step 2).
+        # An older image also answers 4 for an ordinary set of an earlier
+        # release (#3728), so the images are compared before the status.
+        own_image=$(jq -r '.image // empty' "$manifest")
+        [ -n "$own_image" ] ||
+            refuse "the set does not match $image; run again with --image and the image the operators' notes name for this set"
+        [ "$own_image" = "$image" ] ||
+            refuse "the set does not match $image; it was taken under $own_image: run again without --image"
+        [ "$status" -eq 4 ] || refuse "the set does not match its own image, $image; restore another set"
+        # A repeated upgrade's step-1 set (#3191): never the restore point
+        # for going back, which is the first run's step-1 set.
+        refuse "the set lacks only migrations in the users swap's closure (a repeated upgrade's half-migrated step-1 set): to go back, restore the first run's step-1 set instead (the first run's stewardship-upgrade-*.log names it); to stay on this release, restore this one by hand (runbook, step 2)"
+        ;;
     *) refuse "restore-check refused (exit $status)" ;;
 esac
 if [ "$replace" -eq 1 ]; then

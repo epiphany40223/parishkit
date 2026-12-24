@@ -1589,23 +1589,15 @@ for where its commands differ.
 
    It prints one JSON report. Exit 0 (`"result": "match"`) means the set's
    applied migrations are exactly the image's, so the services will start
-   on the restored database. Exit 3 (`"mismatch"`) lists `not_in_backup`
-   (migrations the image has and the set lacks) and `unknown_to_image`
-   (migrations the set has and the image lacks), and `use_image` names the
-   image the set was taken under: re-install that release and restore with
-   it instead, never with this one. Exit 4 (`"swap_pending"`) means the set
-   lacks only migrations among the users swap and what depends on it
-   (`not_in_backup` lists them). Nearly every later migration depends on it,
-   so an ordinary set of an older release, checked with a newer image, can
-   exit 4 too, and the report then has no `use_image`
-   ([#3728](https://github.com/epiphany40223/parishkit/issues/3728)).
-   Compare the report's `backup.image` with the IMAGE you ran the check in.
-   **If they differ, it is such an older set:** re-install the release
-   `backup.image` names, check the set again with that image and restore with
-   it, never with this one. If they are the same, the set was taken by a
-   repeated deploy whose
-   migrations had stopped partway, of the users release between that
-   upgrade's two migrations
+   on the restored database. After exit 3 (`"mismatch"`) or exit 4
+   (`"swap_pending"`), look at `backup.image` in the report. **If it is not
+   the IMAGE you ran the check in**, re-install the release it names, check
+   the set again with that image and restore with it, never with this one.
+   (`null`: use the image in the operators' notes.) **If it is the same image
+   and the exit is 3**, no image takes this set: restore another one. **If it
+   is the same image and the exit is 4**, the set was taken by a repeated
+   deploy whose migrations had stopped partway, of the users release between
+   that upgrade's two migrations
    ([Users upgrade](stewardship-deployment-runbook.md#users-upgrade-952)) or
    of any later release (*Migrations that stopped partway* under the
    deployment runbook's
@@ -1624,8 +1616,10 @@ for where its commands differ.
    service starts. A set taken before the manifest recorded its migrations
    needs its decrypted dump as well: also mount the output directory
    read-only (`target=/out,readonly`) and add `--dump /out/database.pgdump`.
-   Exit 2 is
-   a refusal and says why. Keep the report with the restore notes.
+   Exit 2 is a refusal and says why. The report also lists `not_in_backup`
+   (migrations the image has and the set lacks) and `unknown_to_image`
+   (migrations the set has and the image lacks). Keep it with the restore
+   notes.
 3. **Replacement host only: prepare it.** Never run `provision-runtime`
    here: it would generate new passwords that the restored roles and files
    do not have. Bring the operator's deployment YAML and the deployment UUID,
