@@ -1101,11 +1101,13 @@ as before:
   `quality_paths.database_modules`, to be known). It refuses:
   - a symlink, and a path that a symlink under `tests/` points at or into;
   - test-tree Python (`tests/**.py`) that is deleted, or that is a helper
-    (not named `test_*.py`) the database tests load or outside
-    `tests/stewardship/browser/`;
+    (not named `test_*.py`) the database tests load or outside the test
+    trees no database test loads (`quality_select.APART_TREES`: the
+    browser, Sync, Statements and host tooling tests);
   - Python whose stem one of the sources below names in an import or a
     string, as a whole word;
-  - any path whose file name appears in a string in one of those sources;
+  - any path whose file name appears in a string in one of those sources,
+    unless the string puts it in another directory;
   - a test module (`test_*.py`) the database tests load, only when the
     import graph cannot tell the whole story (see below).
 
@@ -1124,12 +1126,12 @@ running a browser-tree script; a data file that only a helper run by path
 names; and a database-tree symlink to a non-database test module.
 
 Helpers are what tests run by path, and a helper may load a module or read
-a file in turn, so the rule refuses every changed helper outside the
-browser tree and every path that the database tests' modules or any
-helper names. A conftest is not read as a helper: pytest loads one only for
+a file in turn, so the rule refuses every changed helper outside those
+trees and every path that the database tests' modules or any helper that
+counts names. A conftest is not read as a helper: pytest loads one only for
 the tests under it, and the database tests' conftests are in their closure.
-A browser-tree file that nothing names is let through, because only the
-browser job runs that tree.
+A file of those trees that nothing names is let through, because no
+database test runs it.
 
 The check was broader at first and kept most pull requests whole, so
 [#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed
@@ -1163,9 +1165,27 @@ it in three ways:
   test files is not covered: see the
   [second gap](#shadow-selection-on-pull-requests) of the own-diff decision.
 
-`tests/conftest.py` lists some test modules by path to steer collection, for
-example the container-only ones. A change to one of those still runs the
-whole group: the scan cannot tell that list from a path the conftest runs.
+[#3854](https://github.com/epiphany40223/parishkit/issues/3854) removed
+three more false alarms:
+
+- **The top conftest's lists of test files name nothing**
+  (`quality_select.COLLECTION_LISTS`). `tests/conftest.py` lists the
+  container-only files and the shared tests Sync's run collects.
+  Collection only compares paths with those lists.
+  `test_selection_path_check.py` pins where the conftest reads them, so a
+  new use fails that test. A change to the lists is a change to the
+  conftest, which runs everything.
+- **A path in another directory is another file**
+  (`quality_select._elsewhere`). `tests/conftest.py` in a string does not
+  name `tests/stewardship/browser/conftest.py`. A name with no directory,
+  or with one the scan cannot be sure of (a piece of an f-string, a
+  placeholder such as `$DIR` or `%s`, `..`, a wildcard), still counts.
+- **The helpers of the Sync, Statements and host tooling tests count only
+  once something else names them**, as the browser tree's do. Their stems
+  are common words (`guard`, `tiers`), so a stem counts only in a file
+  that also names its directory (`quality_select._apart_named`).
+  `test_quality_paths.py` keeps the host tooling out of the database tests'
+  closure, and a helper that is in the closure is still refused.
 
 Over the 37 pull requests that ran the database group from 2026-12-10 to
 2026-12-12, the applied selection with the broad check narrows 4 and saves
