@@ -234,7 +234,8 @@ def wait_until(what, condition, *, limit=DEFAULT_WAIT_SECONDS, sleep=time.sleep)
                 limit,
                 elapsed,
             )
-            raise SeedFailed(f"Timed out waiting for {what}.")
+            detail = "" if unmet == what else f" Left: {unmet}."
+            raise SeedFailed(f"Timed out waiting for {what}.{detail}")
         sleep(min(POLL_SECONDS, limit - elapsed))
 
 
@@ -275,6 +276,33 @@ def fatal_conditions(since, *, tolerate=frozenset()):
     return found
 
 
+def prepared_ahead(now):
+    """The filter for messages prepared for a time after ``now`` (#3833).
+
+    A Production reminder is prepared up to two hours early (BG-12) and its
+    delivery task is queued for the due time. A task that was tried and
+    deferred is in ``retry_wait``, not ``queued``, so its message still counts
+    as unfinished. The message's own ``not_before`` is only for its retries.
+    """
+    from django.db.models import Q
+
+    return Q(state="pending", task__state="queued", task__not_before__gt=now)
+
+
+def ahead_note(now, since):
+    """What a stopped wait says of the messages it did not wait for, or None."""
+    from django.db.models import Count, Max
+
+    from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+
+    ahead = OutboxMessage.objects.filter(prepared_ahead(now), created_at__gte=since)
+    found = ahead.aggregate(count=Count("pk"), until=Max("task__not_before"))
+    if not found["count"]:
+        return None
+    until = found["until"].isoformat(timespec="seconds")
+    return f"not waited for: {found['count']} message(s) prepared ahead, until {until}"
+
+
 def unsettled_conditions(now, since, *, tolerate=frozenset()):
     """What still keeps work from being settled at fake instant ``now``.
 
@@ -283,7 +311,8 @@ def unsettled_conditions(now, since, *, tolerate=frozenset()):
     succeeded or skipped (or in a ``tolerate`` state, which phase 4 uses for
     the late-added Family's ``coalesced`` recovery rows: they are final, not
     unfinished); all among rows created since ``since``, so earlier history
-    (the setup wizard's) is never waited on.
+    (the setup wizard's) is never waited on. A message prepared for a time
+    still to come is not waited on either (``prepared_ahead``).
     """
     from django.db.models import Q
 
@@ -300,8 +329,10 @@ def unsettled_conditions(now, since, *, tolerate=frozenset()):
     count = tasks.count()
     if count:
         reasons.append(f"{count} task(s) queued, running or due for retry")
-    messages = OutboxMessage.objects.filter(created_at__gte=since).filter(
-        Q(state__in=("pending", "submitting")) | due_retry
+    messages = (
+        OutboxMessage.objects.filter(created_at__gte=since)
+        .filter(Q(state__in=("pending", "submitting")) | due_retry)
+        .exclude(prepared_ahead(now))
     )
     count = messages.count()
     if count:
@@ -330,14 +361,17 @@ def settle(
     """Wait until work has settled; fail at once on a fatal condition."""
 
     def condition():
-        """Settled, or the first reason it is not; fatal conditions raise."""
+        """Settled, or every reason it is not; fatal conditions raise."""
         from django.db import connections
 
         fatal = fatal_conditions(since, tolerate=tolerate)
         if fatal:
             LOGGER.error("seed stopped: %s", "; ".join(fatal))
             raise SeedFailed("A fatal work state appeared: " + "; ".join(fatal))
-        reasons = unsettled_conditions(database_now(), since, tolerate=tolerate)
+        now = database_now()
+        reasons = unsettled_conditions(now, since, tolerate=tolerate)
+        if reasons and (note := ahead_note(now, since)):
+            reasons.append(note)
         connections.close_all()
         return True if not reasons else "; ".join(reasons)
 
@@ -627,9 +661,10 @@ def pending_configuration_requests(since):
 # readable and the self-verifying shape (RAISE EXCEPTION unless the condition
 # holds) is the same for every check.
 # The order the real code writes them in: an occurrence's due instant, then
-# the outbox delivery it produced, then the fulfillment that records it; a
+# the sending of its message, then the fulfillment that records it; a
 # Family's session, then its form baseline, then its submission, then the
-# receipt.
+# receipt. The message itself may be written up to two hours before the due
+# instant (family_schedule_planning.PREPARE_AHEAD; a test pins the two).
 MONOTONE_CHECKS = (
     (
         "SELECT count(*) FROM stewardship_schedule_fulfillment f "
@@ -648,7 +683,8 @@ MONOTONE_CHECKS = (
     (
         "SELECT count(*) FROM stewardship_outbox_message m "
         "JOIN stewardship_schedule_occurrence o ON o.outbox_id = m.id "
-        "WHERE m.created_at < o.due_at",
+        "WHERE m.created_at < o.due_at - interval '2 hours' "
+        "OR m.submitted_at < o.due_at",
         "messages before their occurrence",
     ),
     (
