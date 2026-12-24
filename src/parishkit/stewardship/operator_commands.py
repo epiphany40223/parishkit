@@ -514,8 +514,9 @@ def restore_begin_command(configuration, *, backup_at, reason):
 
     Run after the database is restored and before web starts. Family access,
     Family mail and ordinary background work stay stopped until an
-    Administrator releases the site from the Restore review page. No Family
-    code or link changes. Prints the new review's id and the backup time.
+    Administrator releases the site from the Restore review page. Every
+    restored Admin and Family session and pending sign-in ends (#3727). No
+    Family code or link changes. Prints the new review's id and the backup time.
     Re-running it for the backup whose review is open changes nothing and
     reports that review as already open (#799).
     """

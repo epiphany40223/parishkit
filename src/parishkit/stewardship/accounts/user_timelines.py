@@ -105,8 +105,8 @@ SESSION_WORDS = {
 SESSION_DETAILS = {
     "admin_reauthenticated": _("replaced by a new sign-in"),
     "admin_revoked": _(
-        "access was removed, all sessions were signed out, or an "
-        "Administrator signed it out"
+        "access was removed, all sessions were signed out, the site was "
+        "restored from a backup, or an Administrator signed it out"
     ),
     "admin_privileges_changed": _("the roles changed"),
     "admin_login_refused": _(

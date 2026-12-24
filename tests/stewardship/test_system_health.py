@@ -851,6 +851,11 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
             "Family links are not made yet",
         ),
         (
+            health(preparation_failed=True, planning_held=True),
+            "preparation_failed",
+            "Preparing mail failed",
+        ),
+        (
             health(planning_held=True, retry_waiting=3, send_active=True),
             "planning_held",
             "Planning is held",
@@ -870,6 +875,40 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
         # Every wait is deliberate, so the tile stays Working and names it.
         assert dashboard(model).tiles[0].state == "working", kind
         assert mail_said(model) == words, kind
+
+
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("state", [None, "preparing", "failed"])
+def test_a_failed_go_live_preparation_is_not_a_send_in_progress(state, held):
+    """After go-live's mail preparation fails nothing goes out until its
+    Retry, so the Mail tile says that, never Sending (#3724)."""
+    from parishkit.stewardship.system_health import _send_facts
+
+    send = SimpleNamespace(active=True, counts=SimpleNamespace(held=held))
+    failed = state == "failed"
+    facts = _send_facts({"send": send, "preparation": state})
+    assert facts == {
+        "send_active": not failed,
+        "planning_held": held,
+        "preparation_failed": failed,
+    }
+    body = tiles({"health": health(**facts)})
+    assert ("A Family email send is in progress." in body) is not failed
+    assert ("Scheduled mail waits until you choose Retry on" in body) is failed
+    if failed:
+        assert f'href="{reverse("admin:production_progress")}"' in body
+        assert "Nothing is holding Family email back" not in body
+
+
+def test_no_family_send_and_no_preparation_say_nothing():
+    """With no send, or the system unavailable, every fact is false; a
+    failed preparation counts without a send too (#3724)."""
+    from parishkit.stewardship.system_health import _send_facts
+
+    for progress in (None, {"send": None, "preparation": None}):
+        assert not any(_send_facts(progress).values())
+    alone = _send_facts({"send": None, "preparation": "failed"})
+    assert alone["preparation_failed"] and not alone["send_active"]
 
 
 def test_mail_summary_times_are_browser_local_clock_times():

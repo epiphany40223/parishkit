@@ -5181,17 +5181,22 @@ the Status column keeps its natural width so email names wrap later.
 A schedule that has run or has work prepared (Preparing, Sending, Sent, "Sent
 (failed)" or Done) is read-only: its row is muted and has no selection box and
 no actions, because moving or removing a send that already happened would make
-a new revision and plan it again. Every other row has **Edit** and **Delete**.
+a new revision and plan it again. Work prepared means the work that blocks a
+change (above): a reminder whose emails were
+[prepared ahead](../background-processing/spec.md#preparing-ahead-of-the-due-time)
+and only wait for their time is still Upcoming, and changing or deleting it
+cancels them. Every other row has **Edit** and **Delete**.
 Edit opens the [Edit scheduled email page](#new-and-edit-scheduled-email)
 for that schedule. Delete, and **Delete selected** for the ticked rows, open the
 confirmation dialog. It names the schedule ("Delete Reminder 2?") or the count
 ("Delete 3 scheduled emails?"). Only when a chosen schedule has already sent
-email (the same sent count as the review's notice, so in practice an Admin
-digest that has run) does it also say that email already sent is not recalled
-and that emailed Family codes and links keep working. Confirming removes the
-schedules in one configuration change. The server builds the change as the
-review does (the same validation of the remaining schedules, the same blocking
-work count and the same signed intent, rechecked under the work lock when it is
+email (the same sent count as the review's notice; rare, since a schedule that
+has sent is read-only until a new campaign time zone moves its time ahead
+again) does it also say that email already sent is not recalled and that
+emailed Family codes and links keep working. Confirming removes the schedules
+in one configuration change. The server builds the change as the review does
+(the same validation of the remaining schedules, the same blocking work count
+and the same signed intent, rechecked under the work lock when it is
 recorded) and refuses, changing nothing, when a chosen schedule is unknown or
 read-only, when another schedule would break a rule without it (reminders left
 without an initial invitation), or when any of its sends is in progress or
@@ -5232,8 +5237,8 @@ server converts each posted row back to the campaign's zone with the browser's
 zone the page sends. A row posted as it was shown keeps its saved values, and
 without a usable zone Review changes stays unavailable and the server refuses
 the post. The campaign dates are calendar dates and are not converted. A draft
-campaign's time zone may change in the same review. A schedule whose send date,
-time and day of the week are left as shown (even if its email changed) then
+campaign's time zone may change in the same review. A schedule whose send date
+and time are left as shown (even if its email changed) then
 keeps its campaign wall-clock time in the new zone, as a time zone change always
 has, so its send moves and the review lists the moved sends. A schedule whose
 send date or time changed converts from the typed browser time into the new
@@ -5357,10 +5362,11 @@ has no Basic and Advanced toggle: Sends is its progressive disclosure.
   the browser's zone, then a line for each proposed date ("Campaign end
   date: October 26, 2026 → November 2, 2026."), any report emails whose
   sends move with the dates, and "Nothing is sent now." It lists no
-  Current or Proposed schedule. A change to a saved schedule, a digest,
-  sends that block the change, or an email with a
-  [send time already past](#a-send-time-already-past) keep the full review. Apply and Cancel, the signed preview and its audit are the same
-  either way (`schedule_views.pane_confirmation`).
+  Current or Proposed schedule. A change to a saved schedule, sends that
+  block the change, or an email with a
+  [send time already past](#a-send-time-already-past) keep the full review.
+  Apply and Cancel, the signed preview and its audit are the same either way
+  (`schedule_views.pane_confirmation`).
 - **A repeating schedule is one scheduled email that becomes its
   reminders.** It is never stored as one schedule: Review posts one
   ordinary reminder per date the rule gives, so the dialog lists each date
@@ -5406,12 +5412,13 @@ has no Basic and Advanced toggle: Sends is its progressive disclosure.
 
 **New scheduled email** (`/admin/campaign/schedules/addition/`) and **Edit
 scheduled email** (`/admin/campaign/schedules/<schedule>/`, opened by a row's
-Edit) are one page: the mail type, send date, send time, day of the week and
-Email to send of one schedule, with the rules above. Its review and Apply follow the
-[review dialog](../ui-conventions/spec.md#review-dialog); once the change is applied the reader returns to
-Dates and mail schedules, whose status line says what was applied (a New
-opened by the calendar's [Add on a day](#editing-from-the-calendar) returns to
-the calendar instead). Inside
+Edit) are one page: the mail type, send date, send time and Email to send of
+one schedule, with the rules above. Its review and Apply follow the
+[review dialog](../ui-conventions/spec.md#review-dialog); once the change is
+applied the reader returns to Dates and mail schedules, whose status line
+says what was applied (a New opened by the calendar's
+[Add on a day](#editing-from-the-calendar) returns to the calendar instead).
+Inside
 the campaign wizard it saves directly instead, with Save and go back
 ([guided steps](#create-the-campaign), #1404 PR 4b). Edit opens it filled in
 from the saved schedule, whose mail type is fixed; a schedule that is unknown or
@@ -5455,15 +5462,14 @@ unknown field.
 - **Edit** shows the fields of the schedule's fixed type, with no Sends (a
   saved schedule is one send; a repeat is offered on New only). Edit of a
   reminder or invitation shows Edit this schedule's email under Email to
-  send, and on Edit of a series' reminder its "Part of" line and Change
-  scope, which decides what the Edit changes. Edit of a Daily or Weekly
-  report has neither.
+  send, and on Edit of a series' reminder its "Part of" line and **Apply
+  this edit to**, which decides what the Edit changes.
 - **A page drawn again** (a refused Review) is drawn as it was posted:
   Sends as chosen, and the parts the mail type and Sends show drawn shown,
   so nothing flashes. When the browser shows the page again from its
   history, the parts are worked out again from their values (`pageshow`).
 
-The send date, time and day of the week are shown and typed in the browser's
+The send date and time are shown and typed in the browser's
 time zone, like every Admin time ([#558](https://github.com/epiphany40223/parishkit/issues/558),
 the [browser-local time rule](../ui-conventions/spec.md#dates-and-times)); a note
 beside the fields names the zone, and no field or help text names the
@@ -5506,7 +5512,7 @@ one place after the button, one at a time, so neither moves the button. It
 sends the page to the same review as every schedule
 change: the server builds the complete set of schedules (the saved ones
 unchanged, plus this one added or changed) and validates, previews and signs
-it exactly as the schedule commands do. A refusal of the values posted keeps
+it as one change. A refusal of the values posted keeps
 the review dialog shut and marks the form, each problem at its field (or,
 for a rule between schedules, in the error summary); any other refusal (a
 stale page, a schedule that has run meanwhile) shows in the dialog. The
@@ -5519,9 +5525,9 @@ nothing exists yet, so the dialog, "Add this scheduled email?", repeats none
 of the form's values and no counts (all zero for an add) and says only
 "This schedules the email to send once, at the date and time chosen;
 nothing is sent now." (or, when that time has passed,
-[when it goes out](#a-send-time-already-past)). A recurring schedule, a
-repeat or an edited email keeps the full review, since its send times,
-generated reminders or email sample are not on the page. While sends block the change it says so and offers
+[when it goes out](#a-send-time-already-past)). A repeat or an edited email
+keeps the full review, since its generated reminders or email sample are
+not on the page. While sends block the change it says so and offers
 no Apply. **Apply** records the change, with the same signed preview,
 blocking-work recheck and audit as before; reminder planning and emailed
 Family codes and links are unaffected by how the review is shown.
@@ -5536,10 +5542,12 @@ Nothing changes; the Administrator chooses a later time and reviews again.
 The check is made when Apply records the change; the installer activates
 it moments later. This check only refuses: it never moves a time and
 never sends. A send time the change leaves as it was is not checked, and
-neither is one already past at Review (the edited reminder itself, which
-the ordinary Edit may move into the past). The same check applies to every schedule review that Apply
-confirms on Dates and mail schedules, including series edits and the
-date-change review.
+neither is one already past at Review, which is accepted: the ordinary Edit
+may move an invitation or reminder into the past, and New with Once may add
+one there. The review says when such an email goes out
+([A send time already past](#a-send-time-already-past)).
+The same check applies to every schedule review that Apply confirms on
+Dates and mail schedules, including series edits and the date-change review.
 **Cancel** on the page returns to the list without saving.
 
 New (once a mail type is chosen) and Edit (of a reminder or invitation)
@@ -5954,8 +5962,8 @@ opens the [review dialog](../ui-conventions/spec.md#review-dialog), titled
 the schedule to Delete scheduled emails
 (`/admin/campaign/schedules/deletion/`, `action=preview`), and the server
 builds the review exactly as for any schedule change (the complete set of
-schedules without it, validated, previewed and signed as the schedule
-commands do). The dialog lists each schedule removed with its affected work:
+schedules without it, validated, previewed and signed as one change). The
+dialog lists each schedule removed with its affected work:
 emails already sent (not recalled), planned sends not started yet (cancelled)
 and sends that block. **Apply** confirms on Dates and mail schedules with the
 same signed preview, work-lock recheck and audited change request as every
@@ -6081,9 +6089,9 @@ page with that send's slot key (`?send=2054-11-03`), so it can offer
 not a date is refused as an unknown address.
 A muted send is told apart by its status, in words in the table and read to
 screen readers in the grid. Beside the sends the grids draw read-only
-[operational events](#operational-events-on-the-calendar); changing a
-series' rule from the Admin page is planned in
-[#1808](https://github.com/epiphany40223/parishkit/issues/1808).
+[operational events](#operational-events-on-the-calendar). A series' rule
+is changed on Edit, with **Change the repeat**, for This and following or
+The whole series ([New and Edit scheduled email](#new-and-edit-scheduled-email)).
 
 ##### Week view
 
@@ -7801,23 +7809,15 @@ gate.
 
 #### Go live page
 
-> **Status:** this subsection is the target of
-> [#462](https://github.com/epiphany40223/parishkit/issues/462), whose page
-> design [#1585](https://github.com/epiphany40223/parishkit/issues/1585)
-> amends (Administrator decision, 2026-10-17). #462's server side is built:
-> attempts, the refresh hold and the scheduler's go-live producer. The page
-> lands in #1585's slices: 2, the Check step and the Start go-live dialog;
-> 3, the Prepare step, where Start begins attempt 1 so the
-> [go-live sequencing](../background-processing/spec.md#go-live-sequencing)
-> runs, and the Testing cleanup and Family links pages retire; 4, the
-> Confirm Production step; 5, the Activation step and the Cancel go-live
-> dialog; 6, the
-> [launch runbook](../../../guides/stewardship-launch-runbooks.md#production-activation)
-> and the command-line parity map. All six slices have landed.
-> Slice 2 renamed the page from Go-live readiness to Go live in the
-> [page-name table](#page-names-and-placement) and in the code together;
-> the other rows change with the slices that retire their pages. The page
-> follows the shared stage boxes
+> **Status:** built, from
+> [#462](https://github.com/epiphany40223/parishkit/issues/462) and the page
+> design of [#1585](https://github.com/epiphany40223/parishkit/issues/1585)
+> (Administrator decision, 2026-10-17), whose slices the text below still
+> names. What the server does between the two clicks is
+> [go-live sequencing](../background-processing/spec.md#go-live-sequencing),
+> and the operator's steps are in the
+> [launch runbook](../../../guides/stewardship-launch-runbooks.md#production-activation).
+> The page follows the shared stage boxes
 > ([#1517](https://github.com/epiphany40223/parishkit/pull/1517)) and the
 > rule that pages update themselves
 > ([#1586](https://github.com/epiphany40223/parishkit/issues/1586)): the
@@ -8268,7 +8268,7 @@ until the attempt's **hold end**, which that section defines: 60 minutes
 after the attempt's refresh has promoted and cleanup has completed, and
 never later than 3 hours after the attempt started (the cap, for a refresh
 that never promotes). The exact rule, used by every
-go-live check after Start (the links step, the confirmation readiness
+go-live check after Start (the Prepare step, the confirmation readiness
 re-check in `collect_readiness`, and the confirmation deadline) in place of
 today's `source_stale_seconds` expiry, is: the source is ready when the
 current full snapshot is the attempt's refresh or a later full refresh that
@@ -8286,31 +8286,31 @@ the hold end has passed, readiness reports `go_live_hold_ended`.
 
 **After the hold ends.** When the hold end passes before confirmation,
 whether 60 minutes after the refresh or at the 3-hour cap, scheduled
-refreshes resume, the system stops preparing links for that attempt, and
-Prepare or Confirm Production shows "ParishSoft refreshes resumed while
-this waited" with **Refresh and check again** as its primary, which
-starts the next attempt (a new refresh, a new 60-minute hold measured from
-its promotion and capped 3 hours after it started, and new link
-preparation, without a second cleanup), and **Stop go-live** as its
-secondary. There is no limit on attempts; each needs the Administrator's
-click.
+refreshes resume. Unless cleanup failed or the campaign has ended, Prepare
+then says "Going live needs a new ParishSoft refresh." and Confirm
+Production "ParishSoft refreshes resumed while this waited.", each with
+**Refresh and check again** as its primary, which starts the next attempt (a
+new refresh, which adds any missing Family link, and a new 60-minute hold
+measured from its promotion and capped 3 hours after it started, without a
+second cleanup), and **Stop go-live** as its secondary. There is no limit on
+attempts; each needs the Administrator's click.
 
-**Stop go-live.** Prepare and Confirm Production offer **Stop go-live** as
-their secondary action in every state, never as the primary. It confirms in
-the shared dialog (a confirmation): title "Stop going live?"; one sentence
-worded for the state ("Testing data deletion stops at the next safe
-point." or "The prepared Family links are discarded."), always followed by
-"The campaign stays a Testing draft and Testing work can start again.";
-then the caution "Testing data already deleted is not restored." in the
-family's irreversible caution
+**Stop go-live.** While a go-live is in progress, Prepare offers **Stop
+go-live** as its secondary action in every state, and Confirm Production in
+every state but "Prepare not done"; it is never the primary. It confirms in
+the shared dialog (a confirmation): title "Stop going live?"; while
+cleanup is unfinished, "Testing data deletion stops at the next safe
+point."; always "The campaign stays a Testing draft and Testing work can
+start again."; then the caution "Testing data already deleted is not
+restored." in the family's irreversible caution
 ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), which the
-dialog's description includes; **Apply** and **Cancel**. Apply cancels cleanup and any link preparation through their
-existing cancellation and discard paths, releases the gate and the refresh
-hold, and opens Check, which shows **Stopping** until cleanup has stopped
-and the links are discarded, then the status line ("Go-live stopped at 3:42
-PM."). When another Administrator stops go-live, an open Prepare or Confirm
-Production page moves to Check in the same way, with the line "Another
-Administrator stopped go-live."
+dialog's description includes; **Apply** and **Cancel**. Apply cancels
+cleanup through its existing cancellation path (it discards no Family link)
+and opens Check, which shows **Stopping** until cleanup has stopped. The gate
+and the refresh hold are then released, and Check shows the status line
+("Go-live stopped at 3:42 PM."). When another Administrator stops go-live, an
+open Prepare or Confirm Production page moves to Check in the same way, with
+the line "Another Administrator stopped go-live."
 **Cancel go-live** remains the name of the pre-start withdrawal after
 confirmation, described above.
 
@@ -8880,7 +8880,7 @@ the current campaign (the invitation, or one reminder) in the current mode
 and, in Production, the current Production cycle. Every Family's occurrence
 of that revision is one email of the send, and so is every Family that
 planning still owes it (below). Moving or editing a schedule makes a new
-revision and so a new send. The earlier revision's emails stay on Outgoing
+revision and so a new send. The earlier revision's emails stay on Sent
 mail but are not counted in the new send. Each Family counts once, by its
 newest occurrence of the revision, so a deliverability recovery that
 replaces a failed invitation is not counted twice.
@@ -8994,7 +8994,7 @@ its outbox message state, or, before preparation, by its occurrence:
   any other reason, such as the Family having responded, a later email
   replacing this one, or the campaign closing.
 
-The total is sent, failed, uncertain and remaining; the last three
+The total is sent, failed, uncertain and remaining; the other
 categories are shown beside it, not in it. The scheduler plans Families a
 few at a time, so for most of a send many Families have no occurrence yet.
 The total counts them from the start. A Family is owed the send when the
@@ -9021,7 +9021,17 @@ still count, but the panel says **Held** instead of showing the send as
 sending. Planning is held during a restore review or a campaign change in
 progress, and while the campaign has not started or is not in a sending
 state. A Family whose planning keeps failing stays owed; Background work
-shows the failure.
+shows the failure. While go-live's
+[catch-up](../background-processing/spec.md#activation-catch-up) is
+unfinished, the panel says that mail is being prepared and none of it goes
+out yet, where it would say that it is sending or waiting for the next
+emails; once the catch-up's task has failed for good, it says so instead, in
+place of any other state line, with a link to Production activation and its
+Retry
+([#3724](https://github.com/epiphany40223/parishkit/issues/3724)). Every
+state line has room reserved for the tallest one, so a change of state moves
+nothing ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); with
+no send in progress that room is last in the panel.
 
 A labelled progress bar shows the finished share (sent, failed and
 uncertain), which reaches 100% only when nothing remains. The current rate
@@ -9044,13 +9054,12 @@ failed one) moves it; this is accepted for v1.
 re-read with it (see [Mail queue](#mail-queue)), so a page left open with
 no send in progress switches to the next send by itself, in Testing as in
 Production. In Production the panel also says it is waiting for the next
-emails while the campaign's activation catch-up is unfinished, or while an
-invitation or reminder is due within an hour either side of now and nothing
-is scheduled for it yet. That wording hedges: a reminder no Family still
-needs schedules nothing, and an activation catch-up that keeps failing never
-schedules the invitations, so while waiting the panel points to Background
-work. Screen readers hear one short polite announcement when the send
-passes each quarter, pauses, is held or is no longer in progress.
+emails while an invitation or reminder is due within an hour either side of
+now and nothing is scheduled for it yet. That wording hedges: a reminder no
+Family still needs schedules nothing, so while waiting the panel points to
+Background work. Screen readers hear one short polite announcement when the
+send passes each quarter, pauses, is held or is no longer in progress, and
+when go-live's mail starts being prepared or preparing it fails.
 
 **Cost.** Every read uses only rows and columns the web login already reads,
 runs in one read-only snapshot and takes no lock, in particular not the
@@ -9142,8 +9151,8 @@ the signed-out refusal. None of these stops anything. No page reload and no
 jump: both forms post in place, and focus moves to the outcome.
 
 **Nothing moves under the pointer.** A poll can change the panel's height
-(the "not prepared yet" part going, a Held line coming, the send
-finishing), which would move the button or the preview below it. So, by
+(the "not prepared yet" part going, a reminder's Held count coming, the
+send finishing), which would move the button or the preview below it. So, by
 the [no layout shift](../ui-conventions/spec.md#no-layout-shift) rule, the
 panel's polls wait while the pointer is over the button or the preview,
 and while a preview is open, and the copy of the button the polls keep
@@ -9349,7 +9358,7 @@ preview offers no confirm button, and the server refuses a confirmation,
 so Send to the rest never sends text other than what the preview showed.
 
 **Confirming** records the schedule change as a
-[configuration request](#review-apply-and-change-status), exactly as a
+[configuration request](../ui-conventions/spec.md#review-apply-and-change-status), exactly as a
 reviewed schedule edit is recorded, and it applies the same way, usually
 within a minute. The outcome takes the region's heading, **Send to the rest
 recorded**, which takes focus, and its line: "Send to the rest recorded for
@@ -9422,7 +9431,8 @@ see [Family send progress](#family-send-progress) for what each count and
 the total mean. A row also shows **Cancelled**: the send's emails that were
 prepared and then cancelled before sending (by a schedule edit, a response,
 a stop or the close). Those Families are also counted under Not needed,
-Couldn't be emailed or Stopped, so Cancelled is not added to anything.
+Couldn't be emailed, the WorkGroup's count or Stopped, so Cancelled is not
+added to anything.
 
 A send that an Administrator [stopped](#stop-this-send) says **Stopped** with
 the time, and **Stopped** in the list counts the Families the stop skipped
@@ -9436,10 +9446,9 @@ the rest is not available now, the link says to see why there. A send already
 sent to the rest says only that it was stopped, and its new send has its own
 row.
 
-A send still in
-progress says so. Only the send the Family send panel is showing links to
-the Mail queue (the panel shows one send: the in-progress send that fell
-due most recently); another send still in progress, such as an
+A send still in progress says so. Only the send the Family send panel is
+showing links to the Mail queue (the panel shows one send: the in-progress
+send that fell due most recently); another send still in progress, such as an
 invitation still sending when a reminder falls due, says In progress
 without the link.
 
@@ -9493,9 +9502,10 @@ Sent mail, a restore review that begins while it renders withholds it.
 
 Sent mail (`/admin/mail/sent/`, Administrators only) lists every email the
 system has sent or is about to send, of every kind: invitations, reminders,
-receipts, chosen-Family test sends, daily and weekly Administrator reports,
-operational notices, security notices and the emails telling Ministry
-leaders they can sign in
+receipts, chosen-Family test sends, [report
+emails](../report-emails/spec.md) and their tests (and the daily and weekly
+Administrator reports they replaced), operational notices, security notices
+and the emails telling Ministry leaders they can sign in
 ([#1562](https://github.com/epiphany40223/parishkit/issues/1562),
 [#1592](https://github.com/epiphany40223/parishkit/issues/1592)). It was
 called Outgoing mail at `/admin/mail/outgoing/`; that address, and the Mail
@@ -9645,8 +9655,9 @@ a phone, without sideways scrolling) holds:
   [System health](#system-health)'s Waiting to retry counts,
   [#1632](https://github.com/epiphany40223/parishkit/issues/1632)); or one
   kind (Initial invitation, Reminder, Submission receipt, Selected-Family
-  test, Daily Administrator report, Weekly Administrator report,
-  Operational notice, Security notice, Ministry leader email).
+  test, Daily Administrator report, Weekly Administrator report (both for
+  past emails only), Report email, Report email test, Operational notice,
+  Security notice, Ministry leader email).
 - **From** and **Through**: whole days in the browser's zone, as on
   [System logs](#logs). From starts at that day's midnight and Through
   includes its whole day; the server converts both to UTC bounds with the
@@ -11368,7 +11379,7 @@ The section's table lists every user whose role is Ministry leader, in the
 selection checkbox, Name (the row header), Email, Last successful sign-in
 (as the users table shows it) and **Last emailed**: when this section last
 emailed that address, and how that email has ended so far, in the words
-Outgoing mail uses for a delivery state ("Delivered", "Not sure it
+Sent mail uses for a delivery state ("Delivered", "Not sure it
 arrived" and the rest), "Cancelled: the mode or Testing recipient changed"
 when the mode or Testing recipient changed between Apply and the emails'
 preparation (nothing was sent), or "Never". When the preparation of a
@@ -14049,7 +14060,11 @@ reason ends (if known), and a link to act on it:
   Planning is
   held meanwhile for the same reason, so **Planning is held** is not also
   listed.
-- **Planning is held:** the same reasons, in the same words, for which
+- **Preparing mail failed:** go-live's mail preparation failed, so
+  scheduled mail waits for its Retry, linking Production activation
+  ([#3724](https://github.com/epiphany40223/parishkit/issues/3724)). The
+  panel and the summary then don't say that a send is in progress.
+- **Planning is held:** the same reasons for which
   the [Family send progress](#family-send-progress) panel shows **Held**.
 - **Waiting to retry:** how many Family invitations and reminders of the
   operating mode wait to retry after a temporary refusal, and when the next
@@ -14084,10 +14099,11 @@ Administrator's pause holds everything else back
 3. "Held at Gmail's limit until 4:00 PM", likewise, with the earliest
    time when both mail senders are held until different times;
 4. "Family links are not made yet";
-5. "Planning is held";
-6. "3 emails waiting to retry";
-7. "Sending", during a Family email send;
-8. "Nothing due".
+5. "Preparing mail failed";
+6. "Planning is held";
+7. "3 emails waiting to retry";
+8. "Sending", during a Family email send;
+9. "Nothing due".
 
 Each time is a browser-local clock time, with "tomorrow" or the full date
 when it falls on another day. A limit held only by a sender that is not

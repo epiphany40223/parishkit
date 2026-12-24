@@ -124,8 +124,8 @@ DESCRIPTIONS = {
     ),
     "admin_revoked": _(
         "A portal user's session was ended because their access was removed, "
-        "all sessions were signed out, or an Administrator signed it out on "
-        "Signed-in sessions."
+        "all sessions were signed out, the site was restored from a backup, or "
+        "an Administrator signed it out on Signed-in sessions."
     ),
     # Recorded beside that session's admin_revoked, naming who did it (#953).
     "admin_session_signed_out": _(

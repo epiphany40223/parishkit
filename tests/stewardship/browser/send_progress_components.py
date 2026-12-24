@@ -60,6 +60,22 @@ STOP_STATUS = "/mail-queue-stop/status"
 STOPPED_STATUS = "/mail-queue-stop/stopped-status"
 # A poll of the running send that makes the panel taller: a Held line comes.
 STOP_TALLER_STATUS = "/mail-queue-stop/taller-status"
+# Go-live's mail preparation (#3724): the running send's page while it is
+# unfinished, and once it has failed, each with the greyed Stop this send,
+# and the poll that brings the failure. Both pages poll STOP_STATUS.
+PREPARING_PAGE = "/mail-queue-preparing"
+PREPARE_FAILED_PAGE = "/mail-queue-prepare-failed"
+PREPARE_FAILED_STATUS = "/mail-queue-prepare-failed/status"
+# The Family send panel in each of its states (#3724): a send in progress,
+# then none in progress. Stopped's time is as wide as a real one gets.
+SEND_STATES = {
+    state: f"/mail-queue-state/{state}"
+    for state in ("sending", "preparing", "failed", "paused", "held", "stopped")
+}
+IDLE_STATES = {
+    state: f"/mail-queue-state/idle-{state}"
+    for state in ("none", "waiting", "preparing", "failed")
+}
 STOP_PREVIEW = "/mail-queue-stop/preview"
 STOP_DONE = "/mail-queue-stop/done"
 # Send to the rest (#2546): the page with a stopped send, its polls before
@@ -222,8 +238,47 @@ def components(context, admin):
             ),
         )
 
-    stop_pages = {
+    def preparation(state):
+        """The values the view adds while go-live's preparation is ``state``."""
+        return {
+            "preparation": state,
+            "stop_waits": True,
+            "announcement": _announcement(running, state),
+        }
+
+    late = _send(now, remaining=10, stopped=590, stopped_at=REST_STOPPED_AT)
+    sends = {
+        "sending": (running, {}),
+        "preparing": (running, preparation("preparing")),
+        "failed": (running, preparation("failed")),
+        "paused": (progress(running.counts, paused=True), {"paused": True}),
+        "held": (_send(now, held=True), {}),
+        "stopped": (late, {"stopped_by": STOPPER}),
+    }
+    idle = {
+        "none": {},
+        "waiting": {"upcoming": True},
+        "preparing": {"preparation": "preparing"},
+        "failed": {"preparation": "failed"},
+    }
+    state_pages = {
+        SEND_STATES[state]: stop_page(send, STOP_STATUS, **extra)
+        for state, (send, extra) in sends.items()
+    } | {
+        IDLE_STATES[state]: stop_page(finished, STOP_STATUS, **extra)
+        for state, extra in idle.items()
+    }
+    stop_pages = state_pages | {
         STOP_PAGE: stop_page(running, STOP_STATUS),
+        PREPARING_PAGE: stop_page(running, STOP_STATUS, **preparation("preparing")),
+        PREPARE_FAILED_PAGE: stop_page(running, STOP_STATUS, **preparation("failed")),
+        PREPARE_FAILED_STATUS: (
+            "text/html",
+            render_to_string(
+                "stewardship/mail-queue-status.html",
+                values(running, **preparation("failed")),
+            ),
+        ),
         STOP_PREVIEW: stop_page(
             running,
             STOP_STATUS,

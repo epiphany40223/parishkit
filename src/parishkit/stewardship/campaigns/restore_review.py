@@ -6,7 +6,8 @@ the ordinary planner would send them again. The review is the pause between:
 
 1. ``begin_review`` (the operator's ``restore-begin`` command, after the
    restore and before web starts) closes the site: Family access, Family mail
-   and ordinary background work stop (the existing restore gate).
+   and ordinary background work stop (the existing restore gate). It also
+   ends every restored sign-in (#3727).
 2. ``list_held_emails`` holds every Production invitation and reminder that was
    due at the restore and may have gone out after the backup
    (``stewardship_restore_hold_candidates_v1``). A hold only suppresses.
@@ -125,16 +126,22 @@ def begin_review(*, backup_at, reason, correlation_id):
     time not in the future, and a new restore id, so a second restore starts
     a new review. Mode, campaign and every Family credential stay as restored.
 
+    The same transaction ends every sign-in the backup holds (#3727): the
+    Admin sessions here, and each Family session and pending Google sign-in
+    by the new transition itself (``accounts.sessions.last_restore_at``).
+
     Re-running it while a review of the same backup is open (a recovery
-    restart, say) writes nothing and reports that review (#799): a new
-    transition would replace its restore id and move its held-email cutoff.
-    The SQL guard refuses that insert too, so a caller that skipped this
-    check still fails closed.
+    restart, say) writes nothing, ends no session made since, and reports
+    that review (#799): a new transition would replace its restore id and move
+    its held-email cutoff. The SQL guard refuses that insert too, so a caller
+    that skipped this check still fails closed.
     """
     if not isinstance(backup_at, datetime) or backup_at.tzinfo is None:
         raise TypeError("The backup time must be timezone-aware.")
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 1024:
         raise ValueError("A restore review needs a short reason.")
+    from parishkit.stewardship.accounts.sessions import end_restored_admin_sessions
+
     with _review_transaction(correlation_id) as runtime:
         # The work-order lock is held, so no other transition can open or
         # release a review between this read and the insert below.
@@ -156,6 +163,7 @@ def begin_review(*, backup_at, reason, correlation_id):
             actor_id=None,
             correlation_id=correlation_id,
         )
+        end_restored_admin_sessions(correlation_id=correlation_id)
         return ReviewStart(transition.restore_id, backup_at, True, transition)
 
 

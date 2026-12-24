@@ -146,8 +146,12 @@ def begin(backup_at=BACKUP):
 
 
 def administrator():
-    """The signed-in Administrator's newest live session."""
-    return PortalSession.objects.order_by("-authenticated_at").first()
+    """The signed-in Administrator's newest live session.
+
+    A restore ends every earlier one (#3727), so a test signs in after it.
+    """
+    live = PortalSession.objects.filter(revoked_at__isnull=True)
+    return live.order_by("-authenticated_at").first()
 
 
 def as_web(function, **values):
@@ -337,11 +341,11 @@ def test_only_the_operator_starts_a_review(auth_service, google):
 def test_held_emails_cover_what_may_have_gone_out(auth_service, google):
     """Due, unrecorded invitations and reminders of reachable Families are held."""
     live_campaign(auth_service)
-    signed_in()
     third = FamilyCampaign.objects.get(family_duid=3)
     first = FamilyCampaign.objects.get(family_duid=1)
     with campaign_clock(NOW):
         begin()
+        signed_in()
         added = as_web(list_held_emails_for)
         # Family 1: two reminders (its invitation is recorded as delivered).
         # Families 2 and 3: the invitation and two reminders each. Family 2
@@ -384,9 +388,9 @@ def test_settling_needs_a_live_administrator_and_is_audited(auth_service, google
     """Each decision is versioned, append-only and audited; a sign-in instant
     other than the live session's fails."""
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
         as_web(list_held_emails_for)
     hold = held().order_by("target", "definition__kind").first()
     arguments = dict(
@@ -480,9 +484,9 @@ def test_settling_needs_a_live_administrator_and_is_audited(auth_service, google
 def test_release_reopens_the_site_and_keeps_unsettled_holds(auth_service, google):
     """Release lists late arrivals first, clears the gate, and is audited."""
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
     runtime = SystemConfiguration.objects.get()
     # Release is refused until the held emails are found: every hold must be
     # made during the review, where it can still be decided.
@@ -593,9 +597,9 @@ def test_restoring_the_same_backup_after_release_starts_a_new_review(
     time after release is another restore, with a new restore id and cutoff.
     """
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         first = begin()
+        signed_in()
     runtime = SystemConfiguration.objects.get()
     released_at = NOW + timedelta(hours=1)
     with campaign_clock(released_at):
@@ -624,9 +628,9 @@ def test_restoring_the_same_backup_after_release_starts_a_new_review(
 def released_with_holds(auth_service):
     """Release a review of the live campaign leaving all 8 holds undecided."""
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
         as_web(list_held_emails_for)
         as_web(
             release_review,
@@ -752,9 +756,9 @@ def test_release_needs_a_live_administrator(auth_service, google):
     """Another sign-in instant or another login cannot release; the gate stays
     closed."""
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
     runtime = SystemConfiguration.objects.get()
     current = administrator()
     with (
@@ -795,7 +799,6 @@ def test_inventory_leaves_out_what_cannot_be_resent_or_is_in_flight(
 ):
     """Ended-before-backup work is not held; in-flight work goes to resolution."""
     live_campaign(auth_service)
-    signed_in()
     third = FamilyCampaign.objects.get(family_duid=3)
     initial = ScheduleDefinition.objects.get(kind="initial")
     reminder = (
@@ -809,6 +812,7 @@ def test_inventory_leaves_out_what_cannot_be_resent_or_is_in_flight(
     restored_occurrence(reminder, third, "failed")
     with campaign_clock(NOW):
         begin()
+        signed_in()
         as_web(list_held_emails_for)
     assert list(
         held(target=f"family:{third.pk}").values_list("definition__kind", flat=True)
@@ -821,14 +825,15 @@ def test_an_earlier_restores_hold_keeps_its_email_and_blocks_a_resend(
 ):
     """A slot still kept back is not held again, and cannot be resent around."""
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
         first = as_web(list_held_emails_for)
         earlier = held().first()
         # A second restore: every slot is still kept back by the first one's
         # undecided holds, so nothing new is held.
         begin(BACKUP - timedelta(hours=1))
+        signed_in()
         assert as_web(list_held_emails_for) == 0
         assert first == 8
         # Even a hold of this restore on the same email (loaded directly) cannot
@@ -878,9 +883,9 @@ def test_a_testing_restore_holds_nothing(auth_service, google):
     """Testing email goes only to the testing address: nothing is held."""
     store, actor = auth_service.store, uuid4()
     add_draft(store, store.active(), actor)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
         assert as_web(list_held_emails_for) == 0
     assert not RestoreDeliveryHold.objects.exists()
 
@@ -926,12 +931,12 @@ def test_an_invitation_a_deliverability_change_would_retry_is_held(
 ):
     """Failed or undeliverable invitations can be revived after release: hold them."""
     live_campaign(auth_service)
-    signed_in()
     third = FamilyCampaign.objects.get(family_duid=3)
     initial = ScheduleDefinition.objects.get(kind="initial")
     restored_occurrence(initial, third, state, reason)
     with campaign_clock(NOW):
         begin()
+        signed_in()
         as_web(list_held_emails_for)
     assert held(target=f"family:{third.pk}", definition=initial).exists() is held_now
 
@@ -939,9 +944,9 @@ def test_an_invitation_a_deliverability_change_would_retry_is_held(
 def test_emails_due_during_the_review_are_not_held(auth_service, google):
     """The cutoff is the restore: what falls due later was never sent."""
     live_campaign(auth_service)
-    signed_in()
     with campaign_clock(NOW):
         begin()
+        signed_in()
     # Listed three weeks later: the October 20 reminder is due by now, but
     # was not due when the site was restored, so nobody could have sent it.
     with campaign_clock(NOW + timedelta(days=21)):
@@ -963,7 +968,6 @@ def test_work_of_a_replaced_revision_or_old_cycle_is_not_this_emails_history(
     import json
 
     live_campaign(auth_service)
-    signed_in()
     third = FamilyCampaign.objects.get(family_duid=3)
     initial = ScheduleDefinition.objects.select_related("current_revision").get(
         kind="initial"
@@ -999,6 +1003,7 @@ def test_work_of_a_replaced_revision_or_old_cycle_is_not_this_emails_history(
         restored_occurrence(initial, third, "skipped", "schedule_replaced", cycle=other)
     with campaign_clock(NOW):
         begin()
+        signed_in()
         as_web(list_held_emails_for)
     assert held(target=f"family:{third.pk}", definition=initial).exists()
 

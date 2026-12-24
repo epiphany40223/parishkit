@@ -365,6 +365,7 @@ CONVERTED_PARTS_GROUPS = {
     # A5m.
     "mail": {
         "family-send-progress.html",
+        "family-send-preparation.html",
         "mail-queue-stop.html",
         "mail-queue-rest.html",
         "mail-queue-status.html",

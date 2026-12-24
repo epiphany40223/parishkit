@@ -470,6 +470,8 @@ def offline_columns(role):
     those columns (#389 L6), never the session key, so a compromised
     recovery run cannot read or rewrite a live session. Its SELECT columns
     are the configuration installer's (``SESSION_COLUMNS``) plus ``version``.
+    ``restore-begin`` ends every restored Admin session through the same
+    columns (#3727), so narrowing them would break a restore.
     """
     if role is ServiceRole.BOOTSTRAP:
         return {}

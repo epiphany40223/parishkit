@@ -41,6 +41,7 @@ from .delivery_metadata import other_mode
 from .delivery_reads import read_sending_holds
 from .delivery_views import UNAVAILABLE, _database_error, _error, _principal
 from .ownership import database_now
+from .send_progress import PREPARATION_FAILED
 from .send_reads import audited_count, read_mail_queue
 
 # How often an open page re-reads the status while emails remain, in ms.
@@ -51,8 +52,16 @@ POLL_MILLISECONDS = 5000
 GIVE_UP_MILLISECONDS = 3 * 60 * 60 * 1000
 
 
-def _announcement(sent):
-    """The short sentence screen readers hear when the coarse status changes."""
+def _announcement(sent, preparation=None):
+    """The short sentence screen readers hear when the coarse status changes.
+
+    ``preparation`` is go-live's unfinished mail preparation (#3724), said
+    whenever the panel says it.
+    """
+    if preparation == PREPARATION_FAILED:
+        return _("Preparing mail failed.")
+    if preparation and (sent is None or not sent.active):
+        return _("Preparing mail after going live.")
     if sent is None:
         return ""
     if not sent.active:
@@ -61,6 +70,8 @@ def _announcement(sent):
         return _("Family email send paused.")
     if sent.counts.held:
         return _("Family email send held.")
+    if preparation:
+        return _("Preparing mail after going live.")
     if sent.percent is None:
         return _("Family email send in progress; the total is not known yet.")
     return _("Family email send in progress, %(percent)s%% done.") % {
@@ -97,18 +108,24 @@ def _tiles(queue, paused):
     )
 
 
-def _running(queue, send, upcoming):
+def _running(queue, send, upcoming, preparation=None):
     """Whether the Mail queue's sending is still under way (#2830).
 
     Email of the operating mode queued, being sent or waiting to retry, a
     Family send in progress and not paused, or a Production send about to
     start. Paused email waits for the Administrator, so it alone is not
-    running. The page draws ``data-live-running`` from it, which ``pk-admin
+    running, nor is a send held by a mail preparation that failed (#3724).
+    The page draws ``data-live-running`` from it, which ``pk-admin
     get mail_queue --watch`` follows; the page's own polling (``follow``)
     goes on regardless, so a browser still shows the next emails.
     """
     waiting = sum(queue.column(name) for name in ("queued", "sending", "retry_wait"))
-    sending = send is not None and send.active and not send.paused
+    sending = (
+        send is not None
+        and send.active
+        and not send.paused
+        and preparation != PREPARATION_FAILED
+    )
     return bool(waiting or sending or upcoming)
 
 
@@ -131,8 +148,8 @@ def _load():
         "tiles": _tiles(queue, data["paused"]),
         "other_mode": other_mode(queue.mode),
         "follow": True,
-        "running": _running(queue, data["send"], data.get("upcoming")),
-        "announcement": _announcement(data["send"]),
+        "running": _running(queue, data["send"], data["upcoming"], data["preparation"]),
+        "announcement": _announcement(data["send"], data["preparation"]),
         "poll_interval": POLL_MILLISECONDS,
         "give_up": GIVE_UP_MILLISECONDS,
     }

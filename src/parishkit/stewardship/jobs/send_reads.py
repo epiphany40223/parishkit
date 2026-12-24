@@ -14,7 +14,6 @@ from dataclasses import replace
 
 from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-from parishkit.stewardship.campaigns.family_send_stop import stop_waits
 from parishkit.stewardship.campaigns.runtime import _now as campaign_now
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.web.tables import WINDOW_SIZES, paginate
@@ -22,7 +21,13 @@ from parishkit.stewardship.web.tables import WINDOW_SIZES, paginate
 from .mail_queue import read_queue
 from .ownership import database_now
 from .send_history import count_row, list_sends, mark_live, mark_rest
-from .send_progress import progress, read_send, upcoming
+from .send_progress import (
+    PREPARING,
+    mail_preparation,
+    progress,
+    read_send,
+    upcoming,
+)
 from .send_rest_offer import read_offer
 
 # Sends per history page. A campaign has a handful (the invitation and each
@@ -51,9 +56,11 @@ def read_progress():
 
     Returns ``campaign``, ``testing``, ``paused``, ``send`` (a
     ``send_progress.SendProgress`` or None), ``upcoming`` (a Production
-    send about to start) and ``stopped_by`` (the Administrator who stopped
-    the send shown, an ``actor_names.Actor``, or None; #531), or None when
-    the system is unavailable. System health reads its Family send line
+    send about to start), ``preparation`` (go-live's unfinished mail
+    preparation, ``send_progress.mail_preparation``'s state, or None; #3724)
+    and ``stopped_by`` (the Administrator who stopped the send shown, an
+    ``actor_names.Actor``, or None; #531), or None when the system is
+    unavailable. System health reads its Family send line
     through it too.
     """
     with read_transaction():
@@ -66,7 +73,7 @@ def read_progress():
         # pause control itself, since messages are held one by one as
         # workers reach them.
         paused = bool(campaign and campaign.delivery_paused)
-        sent = soon = stopper = None
+        sent = soon = stopper = preparation = None
         if campaign is not None:
             cycle = campaign.production_cycle if production else 0
             now = database_now()
@@ -74,14 +81,22 @@ def read_progress():
             sent = None if counts is None else progress(counts, paused=paused)
             if counts is not None and counts.stopped_at is not None:
                 stopper = actor_of(actor_names([counts.stopped_by]), counts.stopped_by)
+            preparation = mail_preparation(campaign.pk, configuration.mode)
             if sent is None or not sent.active:
-                soon = upcoming(campaign, configuration.mode, cycle, now)
+                # While go-live's preparation is unfinished it decides: once
+                # it has failed, no send starts until it is retried (#3724).
+                soon = (
+                    preparation == PREPARING
+                    if preparation
+                    else upcoming(campaign, configuration.mode, cycle, now)
+                )
         return {
             "campaign": campaign,
             "testing": not production,
             "paused": paused,
             "send": sent,
             "upcoming": bool(soon),
+            "preparation": preparation,
             "stopped_by": stopper,
         }
 
@@ -109,8 +124,8 @@ def read_mail_queue():
         if campaign is not None:
             cycle = campaign.production_cycle if mode == "production" else 0
             shown = data["send"].counts if data["send"] else None
-            # Read only while the button is drawn.
-            waits = bool(shown and shown.stoppable) and stop_waits(campaign.pk, mode)
+            # The unfinished catch-up that stop_waits refuses a stop for.
+            waits = bool(shown and shown.stoppable and data["preparation"])
             # The campaign clock, as Send to the rest's preview reads it: the
             # new send time and the reminder rule are campaign times.
             rest = read_offer(campaign, mode, cycle, campaign_now(), shown)
