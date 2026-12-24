@@ -372,10 +372,13 @@ longer true. There is no visible summary, a
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
-setup wizard's has one button per step: each is named by its step, shows a
-"Step N of M" tooltip on hover or keyboard focus, and jumps to that page on
-click or tap. Every Family, first-time or returning, must view every page in
-the current visit before Review opens, so the bar never jumps ahead: segments
+setup wizard's has one button per step: each is named "Step N of M: name" with
+its status (today by its title alone, until
+[#3780](https://github.com/epiphany40223/parishkit/issues/3780) is fixed),
+shows the same words in a tooltip on hover or keyboard focus, and jumps to
+that page on click or tap. Every Family, first-time or returning, must view
+every page in the current visit before Review opens, so the bar never jumps
+ahead: segments
 up to and including the furthest page reached stay available (a Family can go
 back and then forward again to where it was), while later segments and "Review
 and submit" are marked unavailable (`aria-disabled`, described to assistive

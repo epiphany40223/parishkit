@@ -26,7 +26,7 @@ decides by a page's base template:
 |---|---|---|
 | `admin-page.html` | A converted Admin page | ParishKit UI conventions and this spec |
 | `family-base.html` | A Family portal or public page, once converted | ParishKit UI conventions and this spec |
-| `base.html` | The error and availability pages outside both portals | [UX conventions](../ui-conventions/spec.md) |
+| `base.html` | The error page of an address outside both portals, and the availability page of a Family address (`/`, `/family/…`, `/access/…`) while the site is not set up yet or a restore is reviewed | [UX conventions](../ui-conventions/spec.md) |
 
 - `admin-page.html` is built
   ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)); the
@@ -101,9 +101,10 @@ decides by a page's base template:
     the sign-in card. Their refusal is one notice at its refusal level;
     their buttons are the
     [error page's ways on](../ui-conventions/spec.md#error-page-ways-on).
-    Outside the Admin
-    portal both pages stay classic, as before; a failed page load on a
-    Family address is a [Family error page](#family-error-pages).
+    Outside the Admin portal both pages stay classic: the availability page
+    on a Family address, and the error page on an address outside both
+    portals. A failed page load on a Family address is a
+    [Family error page](#family-error-pages).
 - **The Campaign setup stepper.** Every Campaign setup step draws the
   same stepper and action row, from the same templates, which keep the
   markup they had on the classic pages. `stewardship-stepper.css`, which

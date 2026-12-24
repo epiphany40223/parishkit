@@ -23,7 +23,8 @@ product it belongs to
     [Stewardship UX conventions](../stewardship/ui-conventions/spec.md).
     Since every Admin page converted
     ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)), only
-    the error and availability pages outside both portals are classic
+    the error page outside both portals and a Family address's availability
+    page are classic
     ([which pages](../stewardship/ui/spec.md#which-pages-this-governs)).
 - **Shared by default.** ParishKit's web products have one common theme,
   language and look and feel. When it is unclear whether a UI component,

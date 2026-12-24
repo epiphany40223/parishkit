@@ -3,8 +3,13 @@
 This specification governs Stewardship's classic pages until every page has
 converted in the Stewardship revamp
 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)), and then
-only [Stewardship's own rules](../ui/spec.md#stewardships-own-rules). A page
-on a new base template follows the
+only [Stewardship's own rules](../ui/spec.md#stewardships-own-rules). Every
+Admin page has converted, and every Family page but one. The classic pages
+left are the two on `base.html`
+([which pages](../ui/spec.md#which-pages-this-governs)): the availability
+page that a Family address (`/`, `/family/…`, `/access/…`) shows while the
+site is not set up yet or a restore is reviewed, and the error page of an
+address outside both portals. A page on a new base template follows the
 [ParishKit UI conventions](../../ui-conventions/spec.md) and the
 [Stewardship UI spec](../ui/spec.md) instead; the
 [precedence rule](../../ui-conventions/spec.md#scope-and-precedence) says how
@@ -22,9 +27,10 @@ Within its scope above, this specification has the highest precedence for
 general, portal-wide UX rules (Administrator decision, 2026-10-10,
 [#956](https://github.com/epiphany40223/parishkit/issues/956)). When another
 Stewardship specification disagrees with it on a general UX rule, this one
-wins, and the other is corrected to match. The one exception is the
-[Stewardship UI spec](../ui/spec.md#stewardships-own-rules), which wins on a
-converted page.
+wins, and the other is corrected to match. On a converted page two
+specifications come before it, in the
+[Stewardship UI spec's order](../ui/spec.md#stewardships-own-rules): the
+ParishKit UI conventions, then that spec.
 
 - **General rules live here only.** A change to a general or portal-wide UX
   principle of classic pages, or to one of Stewardship's own rules, is made
@@ -79,10 +85,12 @@ when it lands.
   [addresses and legacy URLs](#addresses-and-legacy-urls),
   [forms refused before any view](#forms-refused-before-any-view),
   [not-found pages](#not-found-pages),
+  [error page ways on](#error-page-ways-on),
   [unavailable menu pages](#unavailable-menu-pages),
   [pages the role may not open](#pages-the-role-may-not-open),
   [navigation rules](#navigation-rules), [wizards](#wizards).
 - Admin page layout: [page help](#page-help),
+  [no Technical details panes](#no-technical-details-panes),
   [button labels](#button-labels), [button emphasis](#button-emphasis),
   [review pipeline terms](#review-pipeline-terms),
   [campaign Families wording](#campaign-families-wording),
@@ -105,13 +113,17 @@ when it lands.
   [new pages and in-page panes](#new-pages-and-in-page-panes),
   [column order](#table-column-order),
   [default row order](#default-row-order),
+  [order of a Family's Members](#order-of-a-familys-members),
   [Family and Member names](#family-and-member-names),
+  [Admin users who acted](#admin-users-who-acted),
   [Members and Families no longer in ParishSoft](#members-and-families-no-longer-in-parishsoft),
   [table fit and row height](#table-fit-and-row-height),
   [review work tables](#review-work-tables),
   [short labels in tables](#short-labels-in-tables).
-- [Downloaded files](#downloaded-files) and the
-  [Family portal](#family-portal).
+- [Downloaded files](#downloaded-files):
+  [downloads happen in place](#downloads-happen-in-place),
+  [point-in-time downloads](#point-in-time-downloads).
+- [Family portal](#family-portal).
 
 ## Portal-wide presentation
 
@@ -242,12 +254,10 @@ form's annual pledge (`family-v1.js`). **Precedent.**
 **Rule.** Every Admin page shows and takes dates and times in the browser's
 own time zone, stored as UTC; no page labels a time "UTC" or asks the reader
 to think in the campaign's or the parish's zone. Exception: the ParishSoft
-refresh times stay in the refresh schedule's time zone (permanent, below). The
-date-change review's dated exception (Administrator decision, 2026-10-10)
-ended when it moved to the browser's zone under
-[#558](https://github.com/epiphany40223/parishkit/issues/558). **Why.** Staff read
-and type their own wall-clock time; a campaign-zone or UTC time on a page is a
-conversion the reader has to do in their head. **Shared code.**
+refresh times stay in the refresh schedule's time zone (permanent, below).
+**Why.** Staff read and type their own wall-clock time; a campaign-zone or
+UTC time on a page is a conversion the reader has to do in their head.
+**Shared code.**
 `data-local-instant` elements filled by `date-format-v1.js`;
 `web/dates.py` and the `parish_date` and `parish_time` template filters
 (`accounts/templatetags/stewardship.py`); the hidden
@@ -256,8 +266,12 @@ browser-zone field (`data-browser-zone`) that `ui-v1.js` fills; the
 **Precedent.** #558 (Administrator decision, 2026-10-04).
 
 The rule covers schedule send times, campaign and financial date-times and
-report day buckets too (Administrator decision, 2026-10-04,
-[#558](https://github.com/epiphany40223/parishkit/issues/558)). A pure date
+the day filters of reports too (Administrator decision, 2026-10-04,
+[#558](https://github.com/epiphany40223/parishkit/issues/558)). A campaign
+day is a definition, not a time to convert: the participation chart and its
+daily table count by the campaign's own day, and the chart's axis names that
+zone (#558, the correction of 2026-10-04;
+[participation graph](../reports/spec.md#participation-graph)). A pure date
 with no time stays a calendar date and is never shifted. A download never
 asks for a time zone: its times are in the browser's zone, except on a page
 that lets the reader view its times in UTC
@@ -280,38 +294,21 @@ follow the same rule (Administrator decision, 2026-10-10,
 use the parish profile's time zone and date format, with the zone
 abbreviation, such as "October 10, 2026 at 9:15 PM EDT"
 ([alert times](../background-processing/spec.md#critical-errors-and-notification)).
-Pages and emails move to these rules one
-group at a time in the #558 PRs; the Ministry follow-up contact attempt is the
-first ([Admin portal](../admin-portal/spec.md#follow-up-workflows)), the System
-logs date filters the second ([Admin portal](../admin-portal/spec.md#logs)),
-New and Edit scheduled email the third ([Admin
-portal](../admin-portal/spec.md#new-and-edit-scheduled-email)), and the
-submitted-date filters of the Additional information and Ministry reports the
-fourth ([Reports](../reports/spec.md#additional-information); the Additional
-information page no longer has one, #1888), then the
-date-change review ([Admin
-portal](../admin-portal/spec.md#dates-and-mail-schedules)) and the Financial
-stewardship response-date filters
-([Reports](../reports/spec.md#financial-stewardship-detail)). A schedule review
-shows each send only as a moment in the browser's zone, never as the saved
-campaign-local date and time with the campaign's zone.
-Until a page's PR lands, it keeps its current zone, including the campaign
-zone for campaign date-times and report day buckets (the
-participation chart still buckets by campaign time). One field is a recorded
-exception that stays in the refresh schedule's own time zone (the current
-campaign's, else the parish's, as the scheduler reads it) after every #558 PR:
-the ParishSoft full-refresh times (Administrator decision). A refresh schedule is
-a recurring wall-clock schedule: the parish's own daylight-saving changes
-decide when each refresh runs and when the reminders it avoids are due, and a
-time entered in another zone and converted with today's offset would move
-against the parish's clock twice a year when the two zones change on
-different dates. The settings page names that zone, and the
+A schedule review shows each send only as a moment in the browser's zone,
+never as the saved campaign-local date and time with the campaign's zone.
+One field is a recorded exception that stays in the refresh schedule's own
+time zone (the current campaign's, else the parish's, as the scheduler reads
+it): the ParishSoft full-refresh times (Administrator decision). A refresh
+schedule is a recurring wall-clock schedule: the parish's own daylight-saving
+changes decide when each refresh runs and when the reminders it avoids are
+due, and a time entered in another zone and converted with today's offset
+would move against the parish's clock twice a year when the two zones change
+on different dates. The settings page names that zone, and the
 [time entry](#time-entry) reads them as it does any
 other. This is decision 18 of the
-[refresh schedule plan](../../../plans/stewardship/refresh-schedule.md#open-decisions),
-which designs the whole refresh schedule. Local-day conversion must
-handle daylight-saving gaps and folds without running an occurrence twice
-([schedules](#schedules)).
+[refresh schedule plan](../../../plans/stewardship/refresh-schedule.md#open-decisions).
+Local-day conversion must handle daylight-saving gaps and folds without
+running an occurrence twice ([schedules](#schedules)).
 
 ### Date format
 
@@ -356,7 +353,7 @@ spreadsheet-native export, stores native dates in Excel's built-in
 locale-aware formats (14 for dates, 22 for timestamps). Operational and
 security alert emails use the parish date format in the parish's time zone,
 with the zone named, like every other email
-([dates and times](#dates-and-times); open
+([dates and times](#dates-and-times);
 [#967](https://github.com/epiphany40223/parishkit/issues/967)).
 
 ### Accessibility and client behavior
@@ -384,7 +381,7 @@ CSRF check has [its own page](#forms-refused-before-any-view).
 **Refusal levels.** The levels are ParishKit's
 [UI-R-025](../../ui-conventions/spec.md#buttons-and-status): a refusal
 that only waiting clears is the warning notice, every other refusal the
-error notice. In Stewardship every Admin error page, classic or converted,
+error notice. In Stewardship every Admin error page
 says what was refused in one family notice at the level its HTTP status
 gives it ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)),
 an export form already used being an error like any other. The portal's
@@ -426,9 +423,12 @@ and the Admin sign-in refusals take the same levels:
   page script that says the reason in its own live region cancels it
   (Try this email as real Families' Add a Family status line,
   `find-family-v1.js`), and the notice then has no role at either level
-  and nothing else is said. A region the
-  server redraws with its refusal in it (System health's Accept this
-  change once and Clear the halt, Mail queue's Stop this send and Send to
+  and nothing else is said. An in-place save that gets no answer is a
+  warning in the same way, since only waiting clears it; its notice does not
+  follow this yet: it is an error without an icon, at the form's top
+  ([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). A
+  region the server redraws with its refusal in it (System health's Accept
+  this change once and Clear the halt, Mail queue's Stop this send and Send to
   the rest, the restore review and Held emails) draws it through the shared
   notice with the status its view answers with, so their "changed since
   you looked" (409) refusals are the error notice with the error icon. A
@@ -516,13 +516,15 @@ report email editor's [blocks](../report-emails/spec.md#blocks-field)
 A checkbox or radio button sits on the same line as its own label, the
 box or circle first and the words beside it, and any help or reason for
 that one choice goes under the words, never between the control and its
-label. **Shared code.** The stylesheet lays out every form or fieldset
-`div` that holds one checkbox or radio and its `label` this way (and a
-`label` wrapping its control), so a template never adds its own rule
-(#1656, Edit scheduled email's Apply this edit to and Delete this
-scheduled email). The boxes of a group that needs one ticked
-(`data-require-one`) are laid out the same way, so a list of options, such
-as Campaign settings' modules, lines every box up first, in the same place
+label. **Shared code.** `stewardship-parts.css` lays out, on every Admin
+page, a `label` that wraps its checkbox or radio and, in a form
+(`.form-fields`), a `div` that holds one checkbox and its `label`. A radio
+beside its label is laid out by its page's sheet
+(`stewardship-schedules.css` for Edit scheduled email's Apply this edit to
+and Delete this scheduled email, #1656). The boxes of a group that needs one
+ticked (`data-require-one`) are laid out the same way, so a list of options,
+such as Campaign settings' modules, lines every box up first, in the same
+place
 ([#2144](https://github.com/epiphany40223/parishkit/issues/2144)).
 
 Client validation improves feedback but never replaces server validation.
@@ -530,7 +532,10 @@ Browser-local timezone conversion uses UTC ISO timestamps supplied by the
 server. The Admin portal [requires
 JavaScript](#javascript-requirement) and shows a plain
 notice without it. The Family multi-step flow may require JavaScript but must
-show a clear supported-browser message rather than silently fail. A browser
+show a clear supported-browser message rather than silently fail; today's
+message names fewer browsers than the
+[browser floor](../../ui-conventions/spec.md#supported-browsers) supports
+([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). A browser
 too old for the Family flow's JavaScript likewise gets a plain notice asking
 the Family to update the device's software or use another device or browser; a
 small ES5 feature check reveals it and never alters the form.
@@ -546,10 +551,14 @@ that repeats the name on hover and keyboard focus and moves nothing
 opened opens it, and doing so only opens that step: it saves, discards
 and submits nothing, like Back and Next. A segment whose step cannot open
 yet stays focusable but is `aria-disabled`, and its name and tooltip say
-why; clicking or tapping it only shows that tooltip. Color is never the
+why; clicking or tapping it only says so: the Admin steppers show that
+tooltip, and the Family form writes the same words beside its navigation
+buttons, since a phone tap shows no tooltip there. Color is never the
 only signal: the "Step N of M" line and `aria-current` name the current
-step, and each status is text. **Why.** Readers expect to click a step
-to reach it (Administrator, 2026-10-15, on
+step, and each status is text. The Family form's bar does not meet this yet:
+a step's name is its title alone, and a done step is told by color only
+([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). **Why.**
+Readers expect to click a step to reach it (Administrator, 2026-10-15, on
 [#1402](https://github.com/epiphany40223/parishkit/issues/1402): the
 setup wizard's bars were not clickable, unlike the Family portal's); a
 step that silently refuses a click, or a hover-only explanation, leaves
@@ -602,7 +611,7 @@ page does not follow
 ([#2976](https://github.com/epiphany40223/parishkit/issues/2976)). Merging
 them was rejected (they count different things), and so was hiding the
 stepper (it is the wizard's navigation). **Shared code.**
-`admin-flow-steps.html`, which both Admin bases include, draws nothing
+`admin-flow-steps.html`, which `admin-page.html` includes, draws nothing
 while `admin_chrome.campaign_wizard` is set; the view still places its
 flow.
 
@@ -665,21 +674,21 @@ never on the step's labels, so every step of the flow looks the same.
   Next holds the step's one primary control
   ([wizards](#wizards) rule 2): Continue to *next step*, Save and continue,
   Save and go back, or the step's own submit (such as Check parish data or
-  Check readiness), and is empty while the step has none. The middle holds
-  the step's secondary alternative where it has one (Continue without
-  schedules for now beside the suggested schedules, Stop go-live on Go
-  live's Prepare and Confirm Production) and is empty otherwise; no Leave or
-  Save and exit button is added, since the stepper's Leave campaign setup
-  and the Admin menu already lead away and Back and Continue never save or
-  discard. Their labels are longer than the Family form's (Add these
-  schedules and continue), so a side slot is never narrower than its own
-  label: on the one step whose labels need it, the middle sits a little off
-  center rather than the primary wrapping. They also differ from step to
-  step, so a first word alone would not say what they do: up to 48rem wide
-  (a phone, a narrow window) Back and Next share the first line, a longer
-  label (Next, or a sub-page's Return to *step*) wraps inside its own
-  button, and the middle action, on the steps that have one, takes its own
-  centered line below them.
+  Check readiness and finish setup), and is empty while the step has none.
+  The middle holds the step's secondary alternative where it has one
+  (Continue without schedules for now beside the suggested schedules, Stop
+  go-live on Go live's Prepare and Confirm Production) and is empty
+  otherwise; no Leave or Save and exit button is added, since the stepper's
+  Leave campaign setup and the Admin menu already lead away and Back and
+  Continue never save or discard. Their labels are longer than the Family
+  form's (Add these schedules and continue), so a side slot is never
+  narrower than its own label: on the one step whose labels need it, the
+  middle sits a little off center rather than the primary wrapping. They
+  also differ from step to step, so a first word alone would not say what
+  they do: up to 48rem wide (a phone, a narrow window) Back and Next share
+  the first line, a longer label (Next, or a sub-page's Return to *step*)
+  wraps inside its own button, and the middle action, on the steps that have
+  one, takes its own centered line below them.
 - **The review wizard.** Previous, Finish and Next, short labels in the
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).
@@ -721,8 +730,7 @@ which `family.html` provides) and the Admin action rows
 [#3075](https://github.com/epiphany40223/parishkit/issues/3075)), drawn by
 `setup-navigation.html`, `setup-test-actions.html`,
 `campaign-step-actions.html`, Create the campaign and the Go live pages),
-whose controls name their slot with `data-nav-slot`. **Status.** The Family
-form and the Admin wizards meet this rule.
+whose controls name their slot with `data-nav-slot`.
 
 ### Charts
 
@@ -738,10 +746,12 @@ box instead) and at its cell's top (Administrator decision, 2026-12-21,
 All charts have a title, a legend (or, for a chart of separate panels, a
 title on each panel naming its series), labeled axes with units, accessible
 color/line patterns, hover/focus values, and equivalent data tables or values
-drawn in the chart ([chart engine](../reports/spec.md#chart-engine)). They download as
-PNG or PDF. A chart never has a second y-axis: dollar and count series, or two
-series of very different size, go in separate panels on a shared axis, each
-with its own labeled scale
+drawn in the chart ([chart engine](../reports/spec.md#chart-engine)). A chart
+has no download of its own: the Response dashboard and Campaign comparison
+draw theirs in their [export's](#downloaded-files) PDF. Only a daily digest's
+saved page still offers its original chart as a PNG. A chart never has a
+second y-axis: dollar and count series, or two series of very different size,
+go in separate panels on a shared axis, each with its own labeled scale
 ([participation graph](../reports/spec.md#participation-graph)).
 A chart's caption never repeats figures its table, legend or drawn values
 already show; it keeps only what they don't, such as a scope note, and the
@@ -7294,15 +7304,14 @@ envelope numbers, are not internal references and stay. **Why.** Staff print
 and share these files; internal references mean nothing to a reader, and a
 column that is in one format and not another makes the files disagree about
 what the report holds. Troubleshooting uses the audit log and `pk-admin`,
-not a download; the recorded exceptions are the System logs
-export and the command line's Census changes JSON Lines below. Every data export is offered as CSV, XLSX and PDF unless a
+not a download; the recorded exception is the System logs
+export below. Every data export is offered as CSV, XLSX and PDF unless a
 recorded technical or design reason says otherwise (Administrator decision,
 2026-10-10); a page may add a format, such as System logs' JSON Lines. The
-Response dashboard's export drops the participation chart's PNG
-([#1537](https://github.com/epiphany40223/parishkit/issues/1537)): its page
-holds more than one chart, and the PNG is still accepted from the command
-line. An export is its row of export buttons (below); it carries no explanation of how each format writes dates or money
-(Administrator decision, 2026-10-17,
+Response dashboard's export has no PNG of its participation chart
+([#1537](https://github.com/epiphany40223/parishkit/issues/1537)). An export
+is its row of export buttons (below); it carries no explanation of how each
+format writes dates or money (Administrator decision, 2026-10-17,
 [#1538](https://github.com/epiphany40223/parishkit/issues/1538)). **Shared code.** `reports/pdf_design.py` and
 `reports/xlsx_design.py`; `web/design_tokens.py`. The format rules for each file type (CSV neutralizing,
 money, headers) are in the reports'
@@ -7334,11 +7343,9 @@ beside that part). The Ministry report's lists were the first case: the page's
 demographics" was Gender, Age, Email, Phones and Known primary Family address
 (Administrator decision, 2026-10-11, on
 [#932](https://github.com/epiphany40223/parishkit/issues/932)). Those lists
-were retired (#1157); Ministry requests' Export these requests splits its
-Status cell ("Resolved: Joined the Ministry") into Status and Outcome the
-same way, and a Family cell with its
+were retired (#1157); a Family cell with its
 [ParishSoft status](#members-and-families-no-longer-in-parishsoft) badge is
-Family and ParishSoft status (#1216).
+Family and ParishSoft status the same way (#1216).
 
 A download of a page with more than one table carries every section of the
 page, in page order, each section with the same columns in every format:
@@ -7364,11 +7371,12 @@ Recorded exceptions to the rule above:
   [#966](https://github.com/epiphany40223/parishkit/issues/966)). Its CSV
   and XLSX headings are still plain names; JSON Lines
   keeps program keys.
-- **Ministry requests, Export these requests:** the queue's columns, then
-  each request's contact details from its request page (Email, Phones, Known
-  primary Family address, Gender, Age, Current Ministry role) and Submitted.
+- **Ministry requests, Export these requests:** the worklist's columns and
+  the roster-entry ones, then each request's contact details from its request
+  page (Email, Phones, Known primary Family address, Gender, Age, Current
+  Ministry role).
   The contact details are what the export is for: they replaced the retired
-  Members joining and leaving exports, and the queue keeps them to each
+  Members joining and leaving exports, and the worklist keeps them to each
   request's page so its rows stay one line (Administrator decision,
   2026-10-12, on
   [#1157](https://github.com/epiphany40223/parishkit/issues/1157);
@@ -7378,11 +7386,11 @@ Recorded exceptions to the rule above:
   Family heads and head emails its CSV and XLSX carry. Labels are what the
   PDF is printed for; the CSV is the word processor's merge source
   (Administrator decision, 2026-10-11, on #966).
-- **Census changes:** CSV, XLSX and PDF, by the rule above. The JSON
-  Lines of the retired `pk-admin export census --format jsonl`
-  ([#463](https://github.com/epiphany40223/parishkit/issues/463)) are gone
-  with it (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
-
+- **A Ministry leader's My review work:** XLSX and PDF, no CSV
+  ([#2405](https://github.com/epiphany40223/parishkit/issues/2405)):
+  [its download step](../admin-portal/spec.md#a-ministry-leaders-my-review-work)
+  is kept to two choices, a spreadsheet and a PDF of the same information.
+  Review in bulk still offers CSV.
 - **Ministries, Leaders and Leaders by Ministry:** CSV and XLSX, no PDF
   ([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). The
   Administrator asked for those two formats (2026-12-02); the tabs are
@@ -7466,7 +7474,7 @@ UTC the other choice. The only such page is System logs, whose export offers
 "Times in" UTC or this browser's zone
 ([Admin portal](../admin-portal/spec.md#logs)). The servers keep accepting an
 explicit `timezone` field, which wins over the browser's zone where a download
-took one before, so a tab opened before this change still works. **Why.** The
+took one before #1679. **Why.** The
 reader reads the page in their own zone, so a file in the same zone needs no
 question, and a menu of hundreds of zones beside every export was a choice
 that rarely changed anything (Administrator request, 2026-10-18, replacing the
@@ -7479,23 +7487,27 @@ with a zone choice. **Precedent.**
 [#1679](https://github.com/epiphany40223/parishkit/issues/1679), replacing
 [#1127](https://github.com/epiphany40223/parishkit/issues/1127).
 
-The deprecated commands keep their own `--timezone` options until #2780:
-a host command has no browser, so it uses the parish's zone unless
-`--timezone` is given. Through the generic interface a download's zone is
-its form's own field, given like any other.
+Through the command line's
+[generic page interface](../admin-automation/spec.md#uploads-and-downloads)
+there is no browser to fill the hidden field, and a caller cannot set one, so
+a download's times are in the parish's zone. Two differ: the Response
+dashboard's export uses the `timezone` its page was read with (UTC without
+one), and System logs' uses UTC.
 
 **Default format.** Every data export's row puts Export XLSX first; the other
 formats it offers (CSV, PDF, and a page's own such as JSON Lines) follow, so
-CSV stays available wherever it was. A download posted without a format,
-from the page or the command line, produces XLSX too. Document downloads keep their own
-first choice: the Campaign comparison's PDF summary, which is read rather
-than sorted, puts Export PDF first. **Why.** Most
+CSV stays available wherever it was. An
+[in-memory export](#downloads-happen-in-place) posted without a format
+produces XLSX too; a queued export needs one. Ministry requests' does not
+meet this yet: it refuses the request
+([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). Document
+downloads keep their own first choice: the Campaign comparison's PDF summary,
+which is read rather than sorted, puts Export PDF first. **Why.** Most
 readers open the file in a spreadsheet, and one rule for every form means no
 page picks its own default (Administrator request, 2026-10-12). **Shared
-code.** `web.exports.DEFAULT_EXPORT_FORMAT`, the `export_actions` template tag
-(which orders the buttons, keeps a document's own order with `own_order`, and
-with `disabled=` shows one offered format as unavailable), and
-`admin_cli.DEFAULT_EXPORT_FORMAT` (spelled out, kept equal by a test);
+code.** `web.exports.DEFAULT_EXPORT_FORMAT` and the `export_actions` template
+tag (which orders the buttons, keeps a document's own order with `own_order`,
+and with `disabled=` shows one offered format as unavailable);
 `tests/stewardship/test_export_default_format.py` and `test_export_actions.py`
 guard every export row.
 **Precedent.** [#1190](https://github.com/epiphany40223/parishkit/issues/1190).
@@ -7533,9 +7545,9 @@ opens a separate "prepare, then download" page. This holds for both kinds:
   and a download answered busy is tried again a few times rather than
   starting a new export. After 30 minutes the page stops checking and
   says the file is taking longer than usual.
-- **In-memory exports** (Limitations, Census changes, Ministry requests'
-  Export these requests, Roster changes to enter, the Ministries page's
-  leaders tabs and System logs) answer
+- **In-memory exports** (Limitations, Census changes, Pledges, Memberships
+  to renew, Ministry requests' Export these requests and My review work's
+  download of them, the Ministries page's leaders tabs and System logs) answer
   the request with the file, which is downloaded in place too. The
   button stays busy until the file arrives, not for a fixed time.
 
@@ -7556,7 +7568,10 @@ phone), and it shows at most two sentences, so nothing moves
   ended, or no answer came (the export may still have been started). When
   the answer is a sign-in refusal's page, its words are about signing in,
   so the line says that the sign-in may have ended, or that the server
-  can't do it right now, instead.
+  can't do it right now, instead. The line does not show its
+  [refusal level](#accessibility-and-client-behavior) yet: every refusal is
+  red, without an icon
+  ([#3780](https://github.com/epiphany40223/parishkit/issues/3780)).
 
 Each start renews the form's one-time request key, whatever its answer,
 so the next click is a new export. The server is unchanged: snapshot freezing, auditing, owner
@@ -7585,12 +7600,13 @@ each kind of export and receives the file without leaving the page.
 it is asked for; the portal keeps no copies and no history of earlier
 downloads, and no page lists them. A download made in the background (an
 export) is asked for and downloaded in place from its report
-([downloads happen in place](#downloads-happen-in-place)). Its status page
-remains for its short life only for the exports the command line asks for
-and for an address opened directly: it says the file is
-being prepared, starts the download once when the file is ready, offers
-Cancel while preparing and Retry after a failed run (until the export
-ends), and says until when the file can be downloaded again, in
+([downloads happen in place](#downloads-happen-in-place)). No report page
+leads to its status page, which remains for its short life for an export
+asked for through the command line's generic page interface, for a retained
+export that a retired command asked for, and for an address opened directly:
+it says the file is being prepared, starts the download once when the file is
+ready, offers Cancel while preparing and Retry after a failed run (until the
+export ends), and says until when the file can be downloaded again, in
 [browser-local time](#dates-and-times): the window's computed end, never a
 later recorded `expires_at`. There is no Regenerate. Once the
 export has ended (its window is over, it was cancelled, or a failed run
