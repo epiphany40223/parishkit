@@ -1676,11 +1676,14 @@ layout's full stop, at most 10 minutes, ends first), with an
 number. A run that fails or is interrupted before the retarget first starts
 again what it had stopped, which may take up to 50 minutes; a further signal
 does not end that. Its last line then says what started again or, if some
-did not, what is still stopped and the command that starts it. Never use
-`kill -9`: it ends the run at once, with the services still stopped and no
-last line. The host half refuses to start (exit 2) when one of HUP, INT,
-TERM or CHLD was ignored when it started (under `nohup`, for example), since
-an interrupt could then not stop it cleanly. A dropped ssh session, or a
+did not, what is still stopped and the command that starts it. (When the
+updater ran it, that command leaves the scheduler out: whether to start that,
+the updater's own last lines say, on its screen and in
+`/var/log/parishkit/stewardship-update.log`.) Never use `kill -9`: it ends
+the run at once, with the services still stopped and no last line. The host
+half refuses to start (exit 2) when one of HUP, INT, TERM or CHLD was
+ignored when it started (under `nohup`, for example), since an interrupt
+could then not stop it cleanly. A dropped ssh session, or a
 Ctrl-C where the script was started from, ends only the view and delivers no
 signal: the running command finishes or reaches its limit, the run ends at
 its next output and starts services again as above, and its last lines are
@@ -2536,7 +2539,33 @@ site for a person. It ends in one of these ways:
 - **Done:** the new release runs.
 - **Failed:** the site is held for a person, and every later update is
   refused. The last lines name the transcript to read and what to run next.
-  Read it, then either:
+  Read it, then do one of these. (To find those lines again later:
+  `sudo grep -A 20 "What to do next" /var/log/parishkit/stewardship-update.log`;
+  the last ones shown count.)
+  - **Start the services again,** only if "What to do next" gives "The
+    shortest way back", and no restore, rollback or upgrade by hand was
+    begun since. The update had then only stopped services and changed
+    nothing, but could not start them all again (because the disk was full,
+    for example):
+    1. Put right what failed, such as the full disk.
+    2. Wait until `sudo docker ps` shows no one-off container of the
+       project, as **Go back** below says.
+    3. Run the `sudo /usr/bin/docker compose … up …` command that the
+       message gives. It starts every service of the site, the scheduler
+       too, and also one that was stopped before the update. If one was
+       stopped on purpose, mail-dispatch above all, decide about it first.
+    4. Run `sudo parishkit-stewardship-update --record-running`. It checks
+       that the site serves as before, and ends the hold.
+
+    The newer release stays marked as failed here, so the timer does not
+    install it. Install it with
+    `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
+
+    If "What to do next" gives no such command, do not start the services by
+    guess, the scheduler above all: they may be stopped on purpose. A later
+    run that finds an update cut short gives none, since it did not see how
+    the site was left. It names `--record-running`, which says what does not
+    run and starts nothing.
   - **Go on with the change,** once its cause is gone:
     `sudo parishkit-stewardship-update --resume` runs the upgrade again to
     the same release, and `--resume --to stewardship-vX.Y.Z` to a newer
@@ -2562,8 +2591,9 @@ site for a person. It ends in one of these ways:
     without updating. After a `--resume`, the same words say instead that
     the failed change's record holds the site, and give the command that
     starts what is stopped: run that, then `--resume` again.
-  - **"What to do next":** as **Failed**. The change's record is marked
-    failed, so `--resume` and the scripts take it.
+  - **"What to do next":** as **Failed**, also when it goes on to say that
+    nothing was changed. The change's record is marked failed, so `--resume`
+    and the scripts take it.
   - **Neither:** the run stopped before the upgrade began, and the
     scheduler may be stopped. The next run, or `--record-running`, starts
     it again, as above.
@@ -2620,12 +2650,17 @@ site for a person. It ends in one of these ways:
    container each of `web`, `worker`, `mail-dispatch` and the scheduler, of
    that release's image, and, after an update whose migrations began, the
    database as that release expects. If it does not, nothing changes and
-   its last lines say why. Then it asks this server for the site's sign-in
-   page over HTTPS, trying again for up to a minute and a half. If that
-   fails, it prints a line that starts with `Warning:` and records the
-   release all the same: open the site in a browser, and mend what the
-   line names. Last, it removes a failed change's record. After a
-   rollback, go on to the release with the fix once there is one:
+   its last lines say why. They name every service that has no running
+   container, and say where to read what to do: in the last lines of the
+   restore, rollback or upgrade by hand that stopped it, or else of the
+   failed update. It starts nothing itself and gives no command that does,
+   since a service may be stopped on purpose (after a restore, until the
+   Restore review is released). Then it asks this server for the site's
+   sign-in page over HTTPS, trying again for up to a minute and a half. If
+   that fails, it prints a line that starts with `Warning:` and records the
+   release all the same: open the site in a browser, and mend what the line
+   names. Last, it removes a failed change's record.
+   After a rollback, go on to the release with the fix once there is one:
    `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`. If
    that is refused at `prune`, the release you went back to may be too old
    for it: see **"prune: removing old release images failed"** below.

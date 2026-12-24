@@ -138,12 +138,13 @@ def main(version):
 def module(source):
     """Stewardship's hooks, for one run, whose releases are ``source``
     (``published.Releases``)."""
-    product = release.PRODUCT
+    product, changes = release.PRODUCT, change.Change(source)
+    asked = changes.asked(before.Before().hooks())
     return hooks.Module(
         product.name,
         paths.LAYOUT,
         paths.FILES,
-        before.Before().hooks() | change.Change(source).hooks() | notice.HOOKS,
+        asked | changes.hooks() | notice.HOOKS,
         product.image_field,
         limits=before.LIMITS | change.LIMITS,
         covers={"change": change.COVERS},

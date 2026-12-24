@@ -1487,6 +1487,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       a run cut short names the installed updater there, as any run that
       clears one does (HT-R-051's **Cut short**).
     - The failed mark is cleared, as on success (HT-R-032).
+    - *(Proposed, [#3832](https://github.com/epiphany40223/parishkit/issues/3832))*
+      It starts nothing. A product may have it name what does not run, but
+      never give a command that starts it
+      ([Stewardship's](#the-host-half-under-the-updater), "The way back of
+      a change that only stopped services").
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
     failed and state it cannot read, goes on from a failed record, leaves
@@ -5316,6 +5321,46 @@ from the timer or by hand with `update --now`
       that could not be stopped, since no `rollback` runs then; and after a
       signal during the wait for one-off containers that follows the host
       half, or later in `change`.
+  - **The way back of a change that only stopped services.** *(Proposed,
+    [#3832](https://github.com/epiphany40223/parishkit/issues/3832))* A
+    failed change whose last phase is `background` or `stopped` changed
+    nothing, but its clean-up could not start everything again (a full
+    disk, say). A person then needs neither `--resume` nor a rollback:
+    starting every service, the scheduler too, and `--record-running` are
+    enough. These are words only; nothing starts by itself.
+    - *"What to do next"* is a message a line, each command alone on its
+      own. For such a change it says that nothing was changed, and that the
+      site may be down after `phase=stopped`. Before `--resume` and the
+      rollback it gives those two commands, the first whole, to be run once
+      the cause is put right and no one-off container is left, unless a
+      restore, rollback or upgrade by hand was begun since. It warns that the first
+      also starts a service stopped before the update, and says so of the
+      scheduler when the record's `barrier` is false. The failure's
+      message, and so the notice, says that nothing changed, that the site
+      may be down after `phase=stopped`, and names the update log.
+    - *Only the run that saw the change fail* gives the command. A later run
+      that judges its file did not see how the site was left: it says that
+      the change only stopped services, gives no command that starts them,
+      and names `--record-running` as the way to find out what does not run.
+    - *`--record-running`* never gives a command that starts services, with a
+      failed record or without one. When a service has no running container
+      it names every such service, says to start nothing by guess, and says
+      where what to do stands: in the last lines of the restore, rollback or
+      upgrade by hand that stopped it, or else, behind a failed record, of
+      the failed update. Then it refuses as before. It cannot know what was
+      done to the site since. A restore stops the services that send until
+      its review is released, and leaves the updater's progress file as it
+      was.
+    - *No invitation to start the scheduler* where it may be stopped on
+      purpose: from `phase=offline` on, with `migrations` or `resumed=yes`
+      in the file, after a damaged file, and in a resume, whose earlier try
+      may have gone further.
+    - *The host half,* run by the updater, cannot know of an earlier try. So
+      its last line says that the scheduler is stopped too, leaves it out of
+      the command, and says where the updater says whether to start it.
+    - *Test:* each text, and its absence, by last phase, in a resume and in
+      a later run; the two commands end the hold; `--record-running` gives
+      no command, whatever runs.
 - **`notify`:** *(Proposed,
   [#3590](https://github.com/epiphany40223/parishkit/issues/3590))* a
   one-off in the `mail-dispatch` service, so with that service's login

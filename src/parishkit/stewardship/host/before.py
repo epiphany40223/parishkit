@@ -89,6 +89,10 @@ TOO_OLD = (
 )
 
 
+class NotRunning(HookFailed):
+    """A service has no running container at all."""
+
+
 def site(context, *names):
     """The named fields of ``state.json`` that say where this installation
     is: ``project`` (Compose's), ``root``, ``yaml`` (P-13) and
@@ -117,7 +121,8 @@ def container(context, service, call="find"):
     ``runs``)."""
     found = runs(context, service, call)
     if len(found) != 1:
-        raise HookFailed(f"{len(found)} containers of {service} run, not one")
+        kind = HookFailed if found else NotRunning
+        raise kind(f"{len(found)} containers of {service} run, not one")
     return docker.valid("container", found[0], f"the ID Docker gave for {service}")
 
 

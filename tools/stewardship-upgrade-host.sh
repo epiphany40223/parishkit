@@ -248,6 +248,12 @@ start_again() {
     else
         down=" not known" site="Nor is it known whether web runs: Docker does not answer."
     fi
+    if [ "$under_update" = 1 ]; then
+        # The command below leaves the scheduler out: after an earlier try
+        # that went further it is stopped on purpose, which only the updater
+        # knows (#3832).
+        site+=" The scheduler is stopped too. Do not start it from here: the updater's own last lines, on its screen and in /var/log/parishkit/stewardship-update.log, say whether to."
+    fi
     tell "==> NOT everything started again. Still stopped:$down. $site Once \`docker ps\` answers: ${dc[*]} up --detach --wait $*"
 }
 finish() {

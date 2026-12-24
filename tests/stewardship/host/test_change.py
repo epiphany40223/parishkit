@@ -48,7 +48,7 @@ from parishkit.stewardship.host import (
 from ..test_update_health import DAY, watched
 from ..test_update_health import FAILED as UPDATE_FAILED
 from ..test_update_health import STOPPED as UPDATE_CHECKS_STOPPED
-from .fakedocker import FAILED, GOOD, PROJECT, SCRIPTS, Image
+from .fakedocker import COMPOSE, FAILED, GOOD, PROJECT, SCRIPTS, Image
 from .test_before import (
     NEXT,
     OWN,
@@ -277,9 +277,10 @@ def test_one_that_failed_is_left_for_a_person_with_the_next_command(
     assert "scheduler" not in host.docker.running
     assert read(host, paths.FILES.state)["failed"]["release"] == TARGET.tag
     # The next commands, and where the reason is (#3577).
-    (note,) = [text for text in said(host, "note") if "What to do next" in text]
-    assert "update --resume, or" in note and "update --resume --to TAG" in note
-    assert "then update --record-running" in note and paths.TRANSCRIPTS in note
+    note = next_steps(host)
+    assert f"\n{change.UPDATE} --resume\n" in note and paths.TRANSCRIPTS in note
+    assert f"\n{change.UPDATE} --resume --to TAG\n" in note
+    assert f"\n{change.RECORD_RUNNING}\n" in note
     # HT-R-047: before the scripted rollback, a person waits for the one-off
     # containers, which the updater waited for only if it judged the file.
     assert "once sudo docker ps shows no one-off container" in note
@@ -293,7 +294,37 @@ def test_one_that_failed_is_left_for_a_person_with_the_next_command(
     assert read(host, paths.FILES.changing) == kept
 
 
-OLD_NEXT = change.NEXT.format(transcripts=paths.TRANSCRIPTS)
+START_ALL = (
+    f"sudo /usr/bin/docker compose -f {COMPOSE} -p {PROJECT} up --detach --wait "
+    "--wait-timeout 900 --no-recreate --pull never"
+)
+
+
+def next_steps(host):
+    """What the last run said from "What to do next" on, a message a line,
+    without the notes of its later steps (the notice's)."""
+    notes = [each for each in events(host) if each["event"] == "note"]
+    starts = [each["message"].startswith("What to do next") for each in notes]
+    found = notes[len(starts) - 1 - starts[::-1].index(True) :]
+    step = found[0]["step"]
+    return "\n".join(each["message"] for each in found if each["step"] == step)
+
+
+def lines_of(*lines):
+    """The whole advice of any failed change, ``lines`` last."""
+    return "\n".join((change.LOOK, *change.OTHERWISE, *lines))
+
+
+def way_back(down, already=""):
+    """The whole advice of a failed change that only stopped services."""
+    words = {"down": change.MAYBE_DOWN if down else "", "before": already}
+    way = [line.format(**words, start=START_ALL) for line in change.WAY_BACK]
+    return "\n".join((change.LOOK, *way, *change.OTHERWISE))
+
+
+def unchanged(down):
+    """How the failure's own message says that the scheduler is stopped."""
+    return change.WAITS_UNCHANGED.format(site=change.SITE_TOO if down else "")
 
 
 def told_that_it_waits(host, out):
@@ -301,15 +332,21 @@ def told_that_it_waits(host, out):
     do (#3664): in its end event, "What to do next", the terminal and the
     notice's cause alike; or in none of them, "What to do next" then saying
     that it may be."""
-    message, notes = ended(host)["message"], said(host, "note")
-    (note,) = [text for text in notes if text.startswith("What to do next")]
+    message, note = ended(host)["message"], next_steps(host)
     (given, _, _) = host.docker.notices[-1]
     # As the e-mail has it: only plain words, 300 characters at most.
     cause = update_notice.read_facts(io.BytesIO(json.dumps(given).encode())).cause
-    waits = change.WAITS in message
-    assert note == OLD_NEXT + (change.NEXT_WAITS if waits else change.MAY_WAIT)
+    # One that only stopped services has words of its own (#3832).
+    back = "Nothing changed" in message
+    down = "last phase: stopped" in message
+    words = unchanged(down) if back else change.WAITS
+    waits = words in message
+    if back:
+        assert note == way_back(down)
+    else:
+        assert note == lines_of(change.NEXT_WAITS if waits else change.MAY_WAIT)
     assert note in out and message in out
-    assert (change.WAITS in cause) is waits
+    assert (words in cause) is waits
     if not waits:
         assert "scheduler is stopped" not in message + cause
         assert "the message before says more. The site is held" in message
@@ -345,6 +382,190 @@ def test_a_failure_that_leaves_the_scheduler_stopped_says_so(
     phase = change.progress("".join(f"{x}\n" for x in reports).encode())["phase"]
     said_first = f"change: the upgrade did not finish (its last phase: {phase})."
     assert ended(host)["message"].startswith(said_first)
+
+
+@pytest.mark.parametrize(
+    ("reports", "half", "back"),
+    [
+        ((*GOOD[:3], "outcome=failed"), None, True),
+        ((*GOOD[:4], "outcome=failed"), None, True),
+        # Past the point of no return, or ``web`` was down before.
+        ((*GOOD[:3], "migrations=started", "outcome=failed"), None, False),
+        ((*GOOD[:5], "outcome=failed"), None, False),
+        (GOOD[:5], Outcome(137), False),
+        ((*GOOD[:8], "outcome=failed"), None, False),
+        ((*GOOD[:9], "outcome=failed"), None, False),
+        ((*GOOD[:2], "resumed=yes", *GOOD[2:4], "outcome=failed"), None, False),
+        (("contract=1", "phase=later"), None, False),
+    ],
+)
+def test_only_a_change_that_stopped_services_alone_gives_the_short_way_back(
+    host, reports, half, back
+):
+    # #3832: two commands, before --resume and the rollback; from the
+    # retarget on, nobody is told to start the scheduler by hand.
+    host.docker.reports, host.docker.half = reports, half
+    out = started(host, "--now")[1]
+    note = next_steps(host)
+    assert ("Nothing was changed" in note, START_ALL in out) == (back, back)
+    assert ("Nothing changed" in ended(host)["message"]) is back
+    if back:
+        lines = note.splitlines()  # each command alone on its line
+        ways = ("sudo docker ps", START_ALL, change.RECORD_RUNNING)
+        places = [lines.index(way) for way in (*ways, f"{change.UPDATE} --resume")]
+        assert places == sorted(places)
+
+
+@pytest.mark.parametrize("lines", [3, 4])
+def test_a_site_that_may_be_down_is_said_to_be(host, lines):
+    # The e-mail's table says that the site does not work; its cause too.
+    host.docker.reports = (*GOOD[:lines], "outcome=failed")
+    started(host, "--now")
+    (given, _, _) = host.docker.notices[-1]
+    cause = update_notice.read_facts(io.BytesIO(json.dumps(given).encode())).cause
+    assert unchanged(lines == 4) in cause
+    assert ("site may be down" in cause) is given["site_down"] is (lines == 4)
+    assert ("site may be down" in next_steps(host)) is (lines == 4)
+
+
+def test_a_scheduler_stopped_before_the_update_is_said_to_be(host):
+    host.docker.running.pop("scheduler")
+    host.docker.reports = (*GOOD[:3], "outcome=failed")
+    started(host, "--now")
+    assert next_steps(host) == way_back(False, change.WAS_STOPPED)
+
+
+def test_what_cannot_be_started_again_after_a_cut_gives_the_way_back_too(host):
+    host.docker.reports, host.docker.half = GOOD[:4], Outcome(137)
+    host.docker.ends["compose up all"] = FAILED
+    assert started(host, "--now")[0] == 2
+    assert next_steps(host) == way_back(True)
+
+
+def test_a_wait_that_fails_after_only_stops_gives_the_way_back_too(host):
+    host.docker.reports, host.docker.half = GOOD[:3], Outcome(137)
+    half = host.docker.host_half
+
+    def leaves_one(argv, call):
+        host.docker.one_offs = ["e" * 64]
+        return half(argv, call)
+
+    host.docker.host_half, host.docker.ends["wait"] = leaves_one, FAILED
+    assert started(host, "--now")[0] == 2
+    assert next_steps(host) == way_back(False)
+    assert unchanged(False) in ended(host)["message"]
+
+
+def test_a_run_stopped_after_a_clean_up_that_failed_gives_the_way_back(host):
+    host.docker.reports, host.docker.half = (*GOOD[:3], "outcome=failed"), SIGNAL
+    started(host, "--now")
+    assert ended(host)["outcome"] == "interrupted"
+    assert next_steps(host) == way_back(False)
+
+
+def test_a_later_run_gives_no_command_but_how_to_find_out(host):
+    # It did not see how the site was left, and believes the file before
+    # Docker is asked (#3574).
+    lines = (*GOOD[:3], "outcome=failed")
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    statefiles.write_changing(host.durable(), paths.FILES, record | {"stage": "change"})
+    host.place(paths.PROGRESS, "".join(f"{x}\n" for x in lines).encode(), fresh=True)
+    host.docker.stop(None)
+    host.docker.versions[OWN] = "1.60.0"
+    host.docker.done = []
+    status, out, _ = started(host, "--now")
+    whole = (change.LOOK, *change.FIND_OUT, *change.OTHERWISE)
+    assert (status, next_steps(host)) == (1, "\n".join(whole))
+    # The first question is the notice's, once the change was judged.
+    assert host.docker.done[0] == "is-active"
+    # What it names does say which service does not run, and no command.
+    status, again, _ = started(host, "--record-running")
+    assert status == 1 and not_running("scheduler") in again
+    assert "compose" not in out + again
+
+
+@pytest.mark.parametrize("lines", [3, 4])
+def test_a_resume_that_only_stopped_services_gives_no_way_back(host, lines):
+    # The try before it went online: its scheduler is stopped on purpose.
+    failed_once(host, (*GOOD[:9], "outcome=failed"))
+    host.docker.running = dict.fromkeys(("web", "worker", "mail-dispatch"), NEXT)
+    host.docker.running["postgres"] = PAIRED["postgres_image"]
+    host.docker.down = {}
+    host.docker.reports = (*GOOD[:lines], "outcome=failed")
+    status, out, _ = started(host, "--resume")
+    assert status == 2 and "compose" not in out
+    assert change.WAITS in ended(host)["message"]
+
+
+def not_running(*names, failed=True):
+    """What ``--record-running`` says when these services do not run."""
+    where = change.NO_GUESS + (change.AS_FAILED if failed else "")
+    return f"{change.NOT_RUNNING.format(names=', '.join(names))}\n{where}\n"
+
+
+@pytest.mark.parametrize("lines", [3, 4])
+def test_the_way_back_works_as_it_says(host, lines):
+    # The rehearsal of #3832: the advice's two commands record the release
+    # and end the hold; --record-running alone only names what is missing.
+    host.docker.versions[OWN] = "1.60.0"
+    kept = failed_once(host, (*GOOD[:lines], "outcome=failed"))
+    host.docker.down["worker"] = host.docker.running.pop("worker")
+    status, out, _ = started(host, "--record-running")
+    names = ("worker", "scheduler") if lines == 3 else ("web", "worker", "scheduler")
+    assert status == 1 and not_running(*names) in out and "compose" not in out
+    assert "containers of w" in ended(host)["message"]  # web or worker
+    assert read(host, paths.FILES.changing) == kept
+    assert "compose up all" not in host.docker.done  # only words
+    host.docker.up_all(START_ALL.split()[2:])
+    assert started(host, "--record-running")[0] == 0
+    assert host.read(paths.FILES.changing) is None
+    assert read(host, paths.FILES.state)["release"] == RUNNING.tag
+
+
+@pytest.mark.parametrize("failed", [True, False])
+@pytest.mark.parametrize("web", [True, False])
+def test_record_running_never_gives_a_command_that_starts_services(host, failed, web):
+    # After a restore, say, whose review is open: what it stopped on purpose
+    # would send mail again, whatever an earlier failed change left (#3832).
+    host.docker.versions[OWN] = "1.60.0"
+    if failed:
+        failed_once(host, (*GOOD[:4], "outcome=failed"))
+    host.docker.running = {"web": OWN} if web else {}
+    status, out, _ = started(host, "--record-running")
+    names = ("web", "worker", "mail-dispatch", "scheduler")[web:]
+    assert status == 1 and not_running(*names, failed=failed) in out
+    assert "compose" not in out and " up " not in out
+
+
+def test_a_docker_that_does_not_answer_hides_no_reason(host):
+    host.docker.versions[OWN] = "1.60.0"
+    failed_once(host, (*GOOD[:3], "outcome=failed"))
+    real = host.docker.ps
+
+    def once(words):
+        """Docker stops answering once the scheduler was found missing."""
+        if "label=com.docker.compose.service=scheduler" in words:
+            host.docker.ends["ps"] = FAILED
+        return real(words)
+
+    host.docker.ps = once
+    status, out, _ = started(host, "--record-running")
+    assert status == 1 and "No container runs for" not in out
+    assert change.NO_GUESS + change.AS_FAILED in out
+    assert "0 containers of scheduler run, not one" in ended(host)["message"]
+
+
+def test_only_record_running_names_what_does_not_run(host):
+    host.docker.down["web"] = host.docker.running.pop("web")
+    status, out, _ = started(host, "--now")
+    assert status == 1 and "0 containers of web run" in out
+    assert "No container runs for" not in out and change.NO_GUESS not in out
+
+
+def test_a_resume_of_a_site_that_is_down_names_no_command(host):
+    failed_once(host, (*GOOD[:4], "outcome=failed"))
+    out = started(host, "--resume")[1]
+    assert "What runs cannot be read" in out and "No container runs for" not in out
 
 
 def test_a_resume_that_fails_in_the_last_checks_says_that_work_waits(host):
@@ -654,7 +875,7 @@ def test_a_run_cut_short_that_finished_is_marked_failed_by_the_next(host):
     assert f"{ways}update --resume runs it again to the end" in message
     assert "and is marked failed" in message and "This run marked it so" in message
     # A later run did not see what happened since (#3664).
-    assert OLD_NEXT + change.MAY_WAIT in notes
+    assert lines_of(change.MAY_WAIT) in "\n".join(notes)
     kept = read(host, paths.FILES.changing)
     assert (kept["failed"], kept["migrations"]) == (True, "finished")
     assert "compose up" not in host.docker.done
@@ -690,8 +911,7 @@ def test_a_run_stopped_once_the_host_half_changed_the_site_is_marked_failed(
     )
     kept = read(host, paths.FILES.changing)
     assert {**kept, **HELD, **left} == kept
-    notes = said(host, "note")
-    assert OLD_NEXT + change.NEXT_WAITS in notes  # #3664
+    assert next_steps(host) == lines_of(change.NEXT_WAITS)  # #3664
     found = read(host, paths.FILES.status)
     assert (found["held_for_person"], found["running"]) == (True, None)
     assert "scheduler" not in host.docker.running
@@ -966,6 +1186,9 @@ def test_record_running_with_no_failed_record_records_only_a_site_that_serves(ho
     host.docker.running.pop("mail-dispatch")
     assert started(host, "--record-running")[0] == 1
     assert "0 containers of mail-dispatch run" in ended(host)["message"]
+    assert "\n".join(said(host, "note")) + "\n" == not_running(
+        "mail-dispatch", failed=False
+    )
     assert read(host, paths.FILES.state) == STATE
 
 

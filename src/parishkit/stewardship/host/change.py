@@ -29,11 +29,18 @@ session, TERM) stops it, and its clean-up runs to its end first
 does next. No call can be made then, so what only stopped is left for the
 next run's ``undo`` (#3577), which reads the same file after a run cut
 short at ``change`` and undoes what it can, as above, or says why not.
+
+A failed change that only stopped services has a short way back (#3832):
+start them, then ``--record-running``. ``advise`` alone gives it, in the
+run that saw the change fail. ``--record-running`` names what does not run
+and where to read what to do (``missing``), never a command: a restore or
+an upgrade by hand may have stopped services on purpose since.
 """
 
+import contextlib
 import re
 
-from parishkit.hosttools import supervise
+from parishkit.hosttools import engine, supervise
 from parishkit.hosttools.hooks import ABANDONED, DONE, FAILED, HookFailed, Unchanged
 from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import Interrupted
@@ -84,18 +91,74 @@ WAITING = (
     "A one-off container of the project still works: waiting until none is "
     "left, up to {limit:.0f} minutes, before going on."
 )
-NEXT = (
-    "What to do next: read the last lines of the newest {transcripts}. To go on "
-    "with the change: update --resume, or, to a newer release that carries a fix, "
-    "update --resume --to TAG. To go back instead: once sudo docker ps shows no "
-    "one-off container of the project (named PROJECT-upgrade-..., or with run in "
-    "its name), since one may still be working, the scripted rollback (the "
-    "deployment runbook, On a server with the updater), then update "
-    "--record-running. Until then every update is refused."
+# What a person types to run the updater.
+UPDATE = "sudo parishkit-stewardship-update"
+RECORD_RUNNING = f"{UPDATE} --record-running"
+# What a person does next, a message a line (``advise``), each command alone
+# on its own: copied from the terminal or the log, it has no word or full
+# stop after it.
+LOOK = f"What to do next: read the last lines of the newest {paths.TRANSCRIPTS}."
+OTHERWISE = (
+    "To go on with the change, once what failed is put right:",
+    f"{UPDATE} --resume",
+    "Or, to a newer release that carries a fix:",
+    f"{UPDATE} --resume --to TAG",
+    "To go back to the release before: once sudo docker ps shows no one-off "
+    "container of the project (named PROJECT-upgrade-..., or with run in its "
+    "name), since one may still be working, do the scripted rollback (the "
+    "deployment runbook, On a server with the updater), then:",
+    RECORD_RUNNING,
+    "Until then every update is refused.",
+)
+# Said between the two where the failed change only stopped services
+# (``only_stopped``, #3832), by the run that saw it fail. ``{down}`` is
+# ``MAYBE_DOWN`` or nothing, ``{before}`` ``WAS_STOPPED`` or nothing.
+WAY_BACK = (
+    "Nothing was changed. But services may be stopped still, the scheduler "
+    "too{down}. Refreshes, reminders and other tasks wait until you act.",
+    "The shortest way back, unless a restore, a rollback or an upgrade by hand "
+    "was begun since:",
+    "1. Put right what failed, such as a full disk.",
+    "2. Wait until this shows no one-off container of the project (named "
+    "PROJECT-upgrade-..., or with run in its name):",
+    "sudo docker ps",
+    "3. Start the services. This starts every service of the site, also one "
+    "that was stopped before the update. If one was stopped on purpose, "
+    "mail-dispatch above all, decide about it first.{before}",
+    "{start}",
+    "4. Check that the site serves as before, which ends the hold. The timer "
+    "does not try the failed release again by itself.",
+    RECORD_RUNNING,
+)
+MAYBE_DOWN = ", so the site may be down"
+WAS_STOPPED = (
+    " The scheduler was stopped before the update already: go on only if the "
+    "reason for that is gone."
+)
+# The same by a later run, which did not see how the site was left: no
+# command that starts services, but how to find out.
+FIND_OUT = (
+    "That change had only stopped services: it changed nothing. But they may be "
+    "stopped still, the scheduler too, so the site may be down, and refreshes, "
+    "reminders and other tasks may wait.",
+    "This run did not see how the site was left. Do not start services by "
+    "guess. This says which do not run, and starts nothing:",
+    RECORD_RUNNING,
+    "If all run as before, it ends the hold. If not, do one of these.",
+)
+# What ``--record-running`` says when a service does not run (``missing``).
+NOT_RUNNING = "No container runs for: {names}."
+NO_GUESS = (
+    "Do not start anything by guess: it may be stopped on purpose. If a restore, a "
+    "rollback or an upgrade by hand stopped it, do as its own last lines say."
+)
+AS_FAILED = (
+    " If not, do as the failed update's own last lines say, from \"What to do "
+    f'next" on, in {paths.UPDATE_LOG}.'
 )
 # Said too where the scheduler is known to be stopped (``idle``, #3664):
 # in the failure, which the terminal, the log and the e-mail all give, and
-# at the end of ``NEXT``. The scheduler starts every queued task, so those
+# at the end of ``OTHERWISE``. The scheduler starts every queued task, so those
 # that people ask for wait as well. ``WAITS`` is in plain words, since the
 # e-mail leaves out any other (``update_facts.plain_cause``: no option, no
 # "ParishSoft"), and short enough for a hook's reason (``output.shown``).
@@ -104,13 +167,19 @@ WAITS = (
     "The scheduler is stopped, so data refreshes, reminders and other tasks wait. "
     "Find what failed in the server's transcript, fix it, then resume"
 )
+# The same where the change only stopped services: the update log has the way
+# back (``WAY_BACK``). ``{site}`` is ``SITE_TOO`` or nothing.
+WAITS_UNCHANGED = (
+    "Nothing changed, but the scheduler is stopped{site}, so tasks wait. "
+    "Fix what failed, then do as the server's update log says"
+)
+SITE_TOO = " and the site may be down"
 NEXT_WAITS = (
-    " The scheduler is stopped too, so the ParishSoft refresh, reminders and every "
-    "other task, such as an export somebody asks for, wait until a person acts: "
-    "fix what failed, if anything did, then update --resume."
+    "The scheduler is stopped too, so the ParishSoft refresh, reminders and every "
+    "other task, such as an export somebody asks for, wait until a person acts."
 )
 MAY_WAIT = (
-    " The scheduler may be stopped too; while it is, refreshes, reminders and other "
+    "The scheduler may be stopped too; while it is, refreshes, reminders and other "
     "tasks wait."
 )
 # What a signal left stopped, where nothing past the point of no return
@@ -190,6 +259,17 @@ def idle(found):
     return found is not DAMAGED and found.get("phase", PHASES[0]) != PHASES[0]
 
 
+def only_stopped(found, failed):
+    """Whether a failed change with this file only stopped services, nothing
+    retargeted or migrated, so that a person may simply start them again
+    (#3832), however it ended. Not where ``web`` was down before it
+    (``resumed``), nor in a resume (``failed``, the record's), whose earlier
+    try may have changed more: the scheduler may then be stopped on
+    purpose."""
+    more = {"resumed", "migrations"} & set(found)
+    return not failed and not more and found.get("phase") in STOPS
+
+
 def command(name, files):
     """The call ``name``, whole, as a person types it after ``sudo``."""
     return " ".join(docker.argv(name, **files))
@@ -198,16 +278,52 @@ def command(name, files):
 class Change:
     """The hooks, for one run. ``releases`` (``published.Releases``) has
     the run's store, which reads the host half's file. ``idle`` is whether
-    the scheduler is known to be stopped since this run's host half."""
+    the scheduler is known to be stopped since this run's host half,
+    ``back`` the lines of a change that only stopped services (``way_back``),
+    none for any other, and ``waits`` how a failure's own message says that
+    the scheduler is stopped."""
 
     def __init__(self, releases):
         self.releases = releases
-        self.idle = False
+        self.idle, self.back, self.waits = False, (), WAITS
 
     def hooks(self):
         """The hooks, by name."""
         mine = (self.change, self.rollback, self.schema_read, self.undo)
         return {hook.__name__: hook for hook in mine}
+
+    def asked(self, found):
+        """``Before``'s hooks ``found``, by name, whose two that
+        ``--record-running`` asks say there, when a service has no running
+        container, which do not and where to read what to do (``missing``,
+        #3832); their answers and failures are unchanged."""
+
+        def telling(hook):
+            """``hook``, with that."""
+
+            def told(context, *inputs):
+                """Ask it."""
+                try:
+                    return hook(context, *inputs)
+                except before.NotRunning:
+                    if self.releases.run.kind == engine.RECORD:
+                        self.missing(context)
+                    raise
+
+            return told
+
+        names = ("running_release", "serving")
+        return found | {name: telling(found[name]) for name in names}
+
+    def missing(self, context):
+        """Name every service that does not run, if Docker says, and where
+        it stands what to do. Never a command that starts them: nothing
+        here knows what was done to the site since the failed change."""
+        with contextlib.suppress(HookFailed):  # why it failed is said anyway
+            gone = [name for name in before.SERVING if not before.runs(context, name)]
+            if gone:
+                context.note(NOT_RUNNING.format(names=", ".join(gone)))
+        context.note(NO_GUESS + (AS_FAILED if context.record else ""))
 
     def change(self, context, target, copy):
         """Wait for the project's one-off containers, run the target's
@@ -227,7 +343,9 @@ class Change:
         try:
             found = self.judged(context, files)
         except HookFailed:  # a wait that failed: nothing was started since
-            self.idle = idle(progress(self.read()))
+            found = progress(self.read())
+            self.idle = idle(found)
+            self.way_back(context, files, found)
             raise
         how, phase = outcome(found), found.get("phase", "nothing")
         context.note(
@@ -243,6 +361,7 @@ class Change:
                 said = "the upgrade stopped early and changed nothing more"
                 still = ". The scheduler is still stopped" if idle(found) else ""
             raise HookFailed(f"{said}; {paths.TRANSCRIPTS} says why{still}", ABANDONED)
+        self.way_back(context, files, found)
         if early(found):
             self.start_all(context, files)
             said = f"the upgrade was cut short in its phase {phase}, before it changed "
@@ -252,7 +371,7 @@ class Change:
         context.report(**record(found))
         if how == FAILED:
             said = f"the upgrade did not finish (its last phase: {phase})"
-            raise HookFailed(f"{said}. {WAITS}" if self.idle else said)
+            raise HookFailed(f"{said}. {self.waits}" if self.idle else said)
         self.idle = False  # from its start on, nobody knows
         self.scheduler(context, target, files)
 
@@ -310,6 +429,7 @@ class Change:
             context.note(CUT_EARLY.format(then=then))
             return Unchanged(interrupt.signum)
         self.idle = idle(found)  # also once done: only ``change`` starts it
+        self.way_back(context, files, found)
         context.report(**record(found))
         self.advise(context)
         return interrupt
@@ -353,6 +473,7 @@ class Change:
             self.start_all(context, files)
             return
         context.report(**record(found))
+        self.way_back(context, None, found)
         self.advise(context)
         if how == DONE:
             # The new scheduler was never started, so --record-running
@@ -399,19 +520,39 @@ class Change:
         docker.answer(context.run, "start new", starting, **files)
         before.check_serving(context, target)
 
+    def way_back(self, context, files, found):
+        """Keep what is said of a change that only stopped services
+        (``only_stopped``), if this is one: ``WAY_BACK``, with the command
+        that starts them all, or, in a later run (no ``files``),
+        ``FIND_OUT``."""
+        if not only_stopped(found, context.record["failed"]):
+            return
+        down = found["phase"] == "stopped"
+        self.waits = WAITS_UNCHANGED.format(site=SITE_TOO if down else "")
+        self.back = FIND_OUT
+        if files:
+            words = {"down": MAYBE_DOWN if down else ""}
+            already = context.record.get("barrier") is False
+            words["before"] = WAS_STOPPED if already else ""
+            words["start"] = f"sudo {command('start all', files)}"
+            self.back = tuple(line.format(**words) for line in WAY_BACK)
+
     def advise(self, context):
-        """Say what a person does next (``NEXT``), and that work waits
-        until then (``NEXT_WAITS``), or may (``MAY_WAIT``)."""
-        said = NEXT.format(transcripts=paths.TRANSCRIPTS)
-        context.note(said + (NEXT_WAITS if self.idle else MAY_WAIT))
+        """Say what a person does next, a message a line: the way back of a
+        change that only stopped services, then the others (``OTHERWISE``);
+        for any other change these alone, and that work waits until then
+        (``NEXT_WAITS``), or may (``MAY_WAIT``)."""
+        last = () if self.back else (NEXT_WAITS if self.idle else MAY_WAIT,)
+        for line in (LOOK, *self.back, *OTHERWISE, *last):
+            context.note(line)
 
     def rollback(self, context, failure, report):
         """Nothing goes back by itself yet: say what a person does, and
         that the scheduler is stopped if the failure itself did not: that
         first, since the e-mail cuts a cause's end off."""
         self.advise(context)
-        if self.idle and WAITS not in failure.message:
-            raise HookFailed(f"{WAITS}. Nothing is undone by itself")
+        if self.idle and self.waits not in failure.message:
+            raise HookFailed(f"{self.waits}. Nothing is undone by itself")
         raise HookFailed("nothing is undone by itself; the message before says more")
 
     def schema_read(self, context, release):

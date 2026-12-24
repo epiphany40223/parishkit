@@ -44,7 +44,7 @@ TABLE = {
     # The hooks (#3549), the table of the calls they make, and the releases
     # the engine asks about: pure logic over the run they are given.
     "docker": set(),
-    "change": set(),
+    "change": set(words("import:contextlib contextlib.suppress")),
     "published": set(),
     # The notice of a failed update (#3590): logic over the run it is given.
     "notice": set(),
