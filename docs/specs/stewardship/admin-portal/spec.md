@@ -8802,6 +8802,16 @@ still being prepared is checked only by the server, when the preview is built.
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 
+An edit of the form after a preview of a pause, a resume or a held-message
+resolution [withdraws that preview](../ui-conventions/spec.md#in-place-controls)
+and its Confirm button, and the preview says to preview again
+([#3782](https://github.com/epiphany40223/parishkit/issues/3782)). So does a
+changed value the browser restores, such as after Back. An edit made while
+Confirm is on its way changes nothing, since what was confirmed still goes
+through; if no answer comes within ten seconds, the edit then withdraws the
+preview. Drawn with its preview, Resolve held messages keeps the decision and
+types that were previewed.
+
 #### Pause and resume in Testing
 
 In Testing, Pause and resume mail works on the current draft campaign's
