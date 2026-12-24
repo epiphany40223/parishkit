@@ -97,6 +97,33 @@ def test_the_parish_text_comes_first_in_full_then_the_answer(
     assert errors == []
 
 
+@pytest.mark.parametrize("assisted", [False, True])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_welcome_ends_with_the_shared_computer_line(
+    page, component_origin, axe_source, width, assisted
+):
+    """The line stands last on Welcome, under the answer's panel, and on no
+    other page; Staff's Open form session has none (#3737)."""
+    page.set_viewport_size({"width": width, "height": 844})
+    prepare(page, component_origin, form=welcome_form(), assisted=assisted)
+    expect(page.locator('[data-page="intro"]')).to_be_visible()
+    line = page.locator("#family-shared-computer")
+    if assisted:
+        expect(line).to_have_count(0)
+        return
+    expect(line).to_have_text(
+        "On a shared computer, sign out if you leave before you submit."
+    )
+    line.scroll_into_view_if_needed()
+    expect(line).to_be_visible()
+    assert line.evaluate("e => e.previousElementSibling.matches('.welcome-panel')")
+    assert line.evaluate("e => e === e.parentElement.lastElementChild")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(line).to_be_hidden()
+
+
 @pytest.mark.parametrize(
     ("html", "shown"),
     [

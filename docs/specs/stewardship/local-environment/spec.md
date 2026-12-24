@@ -1089,10 +1089,12 @@ shared clock that the operator script controls.
   so a probe may fail once around a jump; that is expected and is retried.
 - **Browser cookies.** In fake-clock mode Django computes cookie `Expires`
   dates in fake time, about 17 days in the past. Browsers honour `Max-Age`
-  over `Expires`, so sessions still work. Verified (PR 5b, 2026-10-04): the
-  session middleware and the namespaced CSRF middleware set `Max-Age` on
-  every Admin and Family cookie, and a response from the faked web through
-  Caddy carried `Max-Age=31449600` with a fake-time `Expires`.
+  over `Expires`, so sessions still work: the Admin session cookie and both
+  CSRF cookies carry `Max-Age`, and the Family session cookie carries
+  [neither](../architecture/spec.md#identity-and-session-security). Verified
+  (PR 5b, 2026-10-04, when the Family cookie still had both): a response from
+  the faked web through Caddy carried `Max-Age=31449600` with a fake-time
+  `Expires`.
 
 ## Seeded campaign and responses
 
