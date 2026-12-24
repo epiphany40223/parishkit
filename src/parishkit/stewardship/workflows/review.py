@@ -268,10 +268,11 @@ class MinistryDecisions:
         A request someone else changed first (its version, its stage, its
         roster tick, or its Member leaving ParishSoft) is a
         ``StaleDecision`` naming it, and nothing is recorded, as for one set
-        aside with its ignored New Member, which the notice says (#3307); a
-        request outside the reader's scope is a PermissionError; anything the
-        request's stage does not offer, or a malformed field, is a
-        ValueError.
+        aside with its ignored New Member, which the notice says (#3307). A
+        repeat of a decision recorded before either gets its notice again
+        (#3836). A request outside the reader's scope is a PermissionError;
+        anything the request's stage does not offer, or a malformed field,
+        is a ValueError.
         """
         actor = principal.identity
         if len(decision.note) > MAX_NOTE:
@@ -298,12 +299,15 @@ class MinistryDecisions:
             roles = reader_roles(principal)
             try:
                 # The roster tick is recorded for a Member no longer in
-                # ParishSoft too: the roster work may still be real.
+                # ParishSoft too: the roster work may still be real. A repeat
+                # of a recorded decision goes on to ``_one``, which checks
+                # that it asks the same and writes nothing (#3836).
                 targets = _targets(
                     self.store,
                     actor,
                     versions,
                     gone_ok=decision.action is Action.ENTERED_BY_HAND,
+                    recorded=lambda: self._replayed(actor, decision, versions),
                 )
             except PermissionError:
                 # A replay, or a post outdated by someone else's decision,
@@ -362,7 +366,11 @@ class MinistryDecisions:
         return self._notice(decision, targets)
 
     def _replayed(self, actor, decision, versions):
-        """Whether this actor already recorded every request of ``decision``."""
+        """Whether this actor already recorded every request of ``decision``.
+
+        Each under its own key: a key bound to another request says nothing
+        about these.
+        """
         keys = [
             bulk_key_for(decision.key, request) if decision.bulk else decision.key
             for request in versions
@@ -372,7 +380,9 @@ class MinistryDecisions:
             if decision.action is Action.ENTERED_BY_HAND
             else MinistryWorkflowRevision
         )
-        found = written.objects.filter(actor_id=actor, request_key__in=keys)
+        found = written.objects.filter(
+            actor_id=actor, request_key__in=keys, request_id__in=versions
+        )
         return found.count() == len(versions)
 
     def _one(

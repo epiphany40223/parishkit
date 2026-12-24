@@ -785,14 +785,73 @@ def test_record_words_a_race_as_the_notice():
     decision = WorklistDecision(Action.ACCEPT, {"1": 1}, "", UUID(KEY))
     assert record(Service(), "staff", decision) == "Done."
     # A decision that stands is marked saved for pk-admin (AUTO-R-018,
-    # #2780); a race's notice is not.
+    # #2780); a race's notice is marked refused, with its reason (#3836).
     assert record(Service(), "staff", decision).saved
     stale = record(Service(StaleDecision("Phone for Pat")), "staff", decision)
     assert stale == "Phone for Pat: not recorded, changed by someone else."
     assert not getattr(stale, "saved", False)
+    assert stale.refused == "stale_version"
+    ignored = StaleDecision("Pat", because="this New Member is Ignored")
+    ignored = record(Service(ignored), "staff", decision)
+    assert ignored == "Pat: not recorded, this New Member is Ignored."
+    assert ignored.refused == "stale_version"
     assert record(Service(StaleDecision()), "staff", decision) == (
         "A chosen item: not recorded, changed by someone else."
     )
+
+
+def test_pk_admin_reads_why_a_decision_was_not_recorded():
+    """The drawn notice line gives ``pk-admin post`` its outcome: a race is
+    refused (exit 1) as out of date, with the line's words; a decision that
+    stands is saved; a page with no notice keeps the convention's none
+    (AUTO-R-018, #3836)."""
+    from types import SimpleNamespace
+
+    from django.template.loader import render_to_string
+
+    from parishkit.automation import errors
+    from parishkit.automation.extract import extract
+    from parishkit.stewardship.admin_automation import StewardshipAdapter
+
+    class Raced:
+        """A stream's decisions that lost the race."""
+
+        def decide(self, principal, decision):
+            """Someone else changed the item first."""
+            raise StaleDecision("Phone for Pat")
+
+    adapter = StewardshipAdapter()
+    answered = SimpleNamespace(status=200, redirected=False, first=None)
+
+    def outcome(notice):
+        """The outcome of a decision answered in place with ``notice``."""
+        table = paginate(rows(), {"size": "25"}, carry=[("stage", "all")])
+        html = render_to_string(
+            "stewardship/components/review-worklist.html",
+            {
+                "worklist": made(shown=table.rows),
+                "table": table,
+                "csrf_token": "x",
+                "notice": notice,
+            },
+        )
+        found = extract(
+            f"<main>{html}</main>",
+            markup=adapter.markup,
+            resolve_link=lambda href: {"url": href},
+        )
+        return adapter.read_outcome("post", answered, found)
+
+    refused = outcome(record(Raced(), "staff", None))
+    assert refused == {
+        "result": "refused",
+        "reason": "stale_version",
+        "message": "Phone for Pat: not recorded, changed by someone else.",
+    }
+    code = adapter.refusal_code(refused["reason"])
+    assert code == "stale_version" and adapter.exit_of(code) == errors.REFUSED
+    assert outcome(record_notice("Phone for Pat accepted."))["result"] == "saved"
+    assert outcome(None)["result"] == "none"
 
 
 def test_a_withheld_action_is_left_out_of_one_row():

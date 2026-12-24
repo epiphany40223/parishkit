@@ -303,3 +303,167 @@ def test_a_pledges_run_leaves_out_cannot_contribute(monkeypatch):
         for stream in review_streams.STREAMS
         if stream.key != "pledges"
     )
+
+
+LIVE_ITEM = '<tr data-live-item="abcdefgh" data-live-token="{}">'
+
+
+@pytest.fixture
+def open_page(monkeypatch):
+    """``ask(query, token=..., open=..., allowed=...)`` answers a GET of a
+    run's page 1 whose one item is drawn with ``token``; ``ask.audits``
+    holds each audited view's count and whether it was automatic."""
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    from parishkit.stewardship.reports import review_wizard_views as views
+
+    audits, run_id = [], UUID(int=3803)
+    reader = SimpleNamespace(roles=("staff",), identity=1)
+
+    def ask(query, *, token="AAAAAA", open=True, allowed=True, method="get"):
+        """The page's answer to one request."""
+
+        def principal(request, store, *, read_only=False):
+            """The stream page's own check."""
+            if not allowed:
+                raise PermissionError("Refused.")
+            return reader
+
+        def audit(principal, campaign, outcome, count, values, *, automatic=False):
+            """Record what the stream's view event would hold."""
+            audits.append((count, automatic))
+
+        def render(request, campaign, check, context, *, on_close, answer, **_):
+            """The guarded render, over one drawn item."""
+            check()
+            context()
+            html = LIVE_ITEM.format(token)
+            response = HttpResponse(answer(html) if answer else html)
+            on_close(True)
+            return response
+
+        stream = SimpleNamespace(principal=principal, audit=audit)
+        run = SimpleNamespace(pk=run_id, stream="s", size=1, filters={})
+        real = views._run
+        monkeypatch.setattr(views, "BY_KEY", {"s": stream})
+        monkeypatch.setattr(views, "_render", render)
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                views.ReviewRun,
+                "objects",
+                SimpleNamespace(
+                    filter=lambda **_: SimpleNamespace(
+                        first=lambda: run if open else None
+                    )
+                ),
+            )
+            assert views._run is real
+            request = getattr(RequestFactory(), method)(f"/x/?run={run_id}{query}")
+            return views.page(request, 1, 1)
+
+    section = SimpleNamespace(count=1)
+    monkeypatch.setattr(views, "runtime", lambda: SimpleNamespace(store=None))
+    monkeypatch.setattr(views, "_reader", lambda *args, **kwargs: reader)
+    monkeypatch.setattr(views, "admit_report_read", lambda campaign_id: None)
+    monkeypatch.setattr(
+        views, "_page_context", lambda *args: {"section": section, "listed": True}
+    )
+    ask.audits = audits
+    return ask
+
+
+def test_an_open_page_is_answered_only_when_an_item_changed(open_page):
+    """A check of an unchanged item is answered with nothing and is not
+    audited; of a changed one with the page, audited as automatic. A page
+    the reader opens is audited as ever (#3803)."""
+    assert b"data-live-item" in open_page("").content
+    assert open_page.audits == [(1, False)]
+    same = open_page("&live=abcdefgh.AAAAAA")
+    assert (same.status_code, same.content) == (200, b"")
+    assert open_page.audits == [(1, False)]
+    changed = open_page("&live=abcdefgh.AAAAAA", token="BBBBBB")
+    assert b'data-live-token="BBBBBB"' in changed.content
+    assert open_page.audits == [(1, False), (1, True)]
+
+
+@pytest.mark.parametrize(
+    ("query", "options", "status"),
+    [
+        # The run was finished or replaced: the page stops and says reload.
+        ("&live=abcdefgh.AAAAAA", {"open": False}, 410),
+        # The reader may no longer open the stream's page.
+        ("&live=abcdefgh.AAAAAA", {"allowed": False}, 403),
+        ("&live=short.x", {}, 400),
+        ("&live=abcdefgh.AAAAAA&stage=all", {}, 400),
+        ("&live=abcdefgh.AAAAAA", {"method": "post"}, 400),
+    ],
+)
+def test_a_check_is_refused_as_the_page_is(open_page, query, options, status):
+    """A check passes the page's own checks, and records nothing refused."""
+    response = open_page(query, **options)
+    assert response.status_code == status
+    assert b"data-live-item" not in response.content
+    assert open_page.audits == []
+
+
+@pytest.mark.parametrize(
+    ("query", "activity"), [("?run=1", True), ("?run=1&live=", False)]
+)
+def test_a_check_never_extends_the_sign_in(monkeypatch, query, activity):
+    """The page's first look at the reader is passive for a check, whatever
+    its headers say; every stream's own check is so already."""
+    from django.test import RequestFactory
+
+    from parishkit.stewardship.reports import review_wizard_views as views
+
+    asked = []
+
+    def admin(request, *, store, activity, read_only):
+        """Record how the sign-in was read."""
+        asked.append(activity)
+        return object()
+
+    monkeypatch.setattr(views, "authenticated_admin", admin)
+    views._reader(RequestFactory().get(f"/x/{query}"), None)
+    assert asked == [activity]
+
+
+def test_every_stream_marks_a_checks_audit_automatic(monkeypatch):
+    """Each stream's view event carries ``automatic`` for a check alone."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.audit.schemas import Outcome
+    from parishkit.stewardship.reports import (
+        census_change_views,
+        information_views,
+        limitation_views,
+        ministry_followup_views,
+        pledge_review_views,
+    )
+    from parishkit.stewardship.reports.review_streams import STREAMS
+
+    marks = []
+
+    def audit(*args, automatic=False, **_):
+        """A stream page's own audit; Limitations' takes it in its choices."""
+        choices = args[-1] if isinstance(args[-1], dict) else {}
+        marks.append(automatic or choices.get("automatic", False))
+
+    for module in (
+        census_change_views,
+        information_views,
+        limitation_views,
+        ministry_followup_views,
+        pledge_review_views,
+    ):
+        monkeypatch.setattr(module, "_audit", audit)
+    for stream in STREAMS:
+        for automatic in (False, True):
+            stream.audit(
+                SimpleNamespace(), 1, Outcome.SUCCEEDED, 1, {}, automatic=automatic
+            )
+    assert marks == [False, True] * len(STREAMS)

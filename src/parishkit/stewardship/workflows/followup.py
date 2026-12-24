@@ -226,7 +226,7 @@ def write_revision(actor_id, target, intent, request_key, system):
     return revision
 
 
-def _targets(store, actor_id, versions, *, gone_ok=False):
+def _targets(store, actor_id, versions, *, gone_ok=False, recorded=None):
     """Lock requests in one stable order and authorize each Ministry.
 
     Each must be one whose answer may be reviewed now: live, or the current
@@ -238,6 +238,11 @@ def _targets(store, actor_id, versions, *, gone_ok=False):
     real for such a Member (admin-portal spec, "Roster entry on Ministry
     requests"). Last, refuse it if any is set aside with its ignored New Member
     (``RequestSetAside``, #3307), the tick too.
+
+    ``recorded`` says whether this very post was recorded before the Member
+    left or was Ignored. Then neither refuses its repeat, which the caller
+    answers from what was recorded, writing nothing (#3836). It is asked
+    last, so never for a request outside the actor's scope.
     """
     rows = list(
         MinistryRequest.objects.select_for_update(of=("self",))
@@ -258,11 +263,9 @@ def _targets(store, actor_id, versions, *, gone_ok=False):
         if gone_ok
         else _not_in_source([row.pk for row in rows if row.entity_kind == "member"])
     )
-    if gone:
-        raise MemberNotInSource(gone[0])
     aside = set_aside([row.pk for row in rows if row.entity_kind == "proposed_member"])
-    if aside:
-        raise RequestSetAside(aside[0])
+    if (gone or aside) and not (recorded and recorded()):
+        raise MemberNotInSource(gone[0]) if gone else RequestSetAside(aside[0])
     return rows
 
 

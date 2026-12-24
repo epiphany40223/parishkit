@@ -189,8 +189,9 @@ EVENTS = tuple(sorted({item.value for item in Action} | {item.value for item in 
 #   an Administrator, restoring Administrator access or sign-in limiting,
 #   and the installation's own encryption keys.
 # - Family portal activity: Families signing in, out and responding,
-#   invalid links, preparing and replacing Family links, and closing the
-#   Family portal for maintenance.
+#   invalid links, preparing and adding Family links, and closing the
+#   Family portal for maintenance. ``family_link_rotated`` is no longer
+#   written (#3710); it stays so the filter finds any stored record.
 # - Refused input (#2114): every refused Admin page request and pk-admin
 #   command (#1403). Operational entries only, the reverse of the
 #   audit-only groups (``OPERATIONAL_ONLY_ACTIVITIES``).

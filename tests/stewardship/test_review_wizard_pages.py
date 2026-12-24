@@ -13,11 +13,18 @@ the Family on the smaller line under it ("Wizard pages").
 import re
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from django.template.loader import render_to_string
+
+from parishkit.stewardship.reports.review_wizard_views import page_url
+from parishkit.stewardship.web import review_live
 
 from .browser.review_wizard_components import (
     LEADER,
+    MINISTRY_JOIN,
+    RUN,
     STAFF,
+    ministry_context,
     page_context,
     start_context,
 )
@@ -52,7 +59,7 @@ def start_page(reader, only=None):
     )
 
 
-def run_page(position, **values):
+def run_page(position, /, **values):
     """Page ``position`` of the fixtures' run (1: Family, 2: Member, 3: New
     Member), as Staff see it, with ``values`` over its context."""
     configuration, admin_chrome = chrome(ADMIN, STAFF, {})
@@ -150,3 +157,40 @@ def test_the_start_and_wizard_pages_name_their_help_section():
     assert hook.format("leader-start") in start_page(LEADER, only="ministry")
     assert hook.format("start") in start_page(STAFF)
     assert hook.format("pages") in run_page(1)
+
+
+def drawn(page):
+    """The items a page drew for its check, as ``{key: token}``."""
+    return dict(re.findall(r'data-live-item="([^"]+)" data-live-token="([^"]+)"', page))
+
+
+@pytest.mark.parametrize("position", [1, 2, 3])
+def test_a_pages_section_is_checked_while_it_is_open(position):
+    """The section is a whole review region at the page's own address, and
+    each of its items (a New Member's addition line too) is drawn with its
+    key and token, which follow a colleague's decision (#3803)."""
+    page = run_page(position)
+    address = page_url(RUN, position)
+    assert f'data-live-items="{address}" data-live-whole data-review-section' in page
+    assert "data-review-page data-live-hold" in page
+    items = drawn(page)
+    changes = page_context(position)["section"].dialogs[0].rows
+    assert set(items) == {review_live.item_key(row["id"]) for row in changes}
+    assert review_live.changed_count(run_page(position), items) == 0
+    decided = run_page(position, **page_context(position, decision="approved"))
+    assert review_live.changed_count(decided, items) == 1
+
+
+def test_contact_details_are_redrawn_with_their_requests():
+    """A Ministry page's Contact details are part of its first request's
+    row, so both show the same when either changes (#3803)."""
+    page = run_page(2, **ministry_context(None))
+    key = review_live.item_key(MINISTRY_JOIN)
+    section = re.search(r'<section id="review-ministry-contact"[^>]*>', page)[0]
+    assert f'data-live-part="{key}"' in section
+    assert key in drawn(page)
+
+
+def test_a_page_with_nothing_listed_checks_nothing():
+    """A subject no longer listed draws no item, so its page sends none."""
+    assert drawn(run_page(2, listed=False, heading=None)) == {}

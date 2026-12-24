@@ -375,8 +375,8 @@ def reconcile_families(
         raise ValueError("Family reconciliation requires unique validated statuses.")
     with key_set_lock(general, mac):
         # Follow lifecycle/restore order before locking the population or any
-        # Family row. Token preparation/rotation takes deployment before those
-        # same rows; reversing that order can deadlock a source promotion.
+        # Family row. Token preparation takes deployment before those same
+        # rows; reversing that order can deadlock a source promotion.
         with connection.cursor() as cursor:
             cursor.execute("SELECT id FROM stewardship_system_configuration FOR SHARE")
             cursor.execute("SELECT id FROM stewardship_credential_deployment FOR SHARE")

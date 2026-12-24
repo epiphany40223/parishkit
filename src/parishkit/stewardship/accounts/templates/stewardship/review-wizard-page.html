@@ -17,7 +17,10 @@
   by the shared section components (review-wizard-section.html), with the
   hub's row dialogs and its decisions labelled (labelled=True, #2768), as on
   the stream's worklist; the Family hub keeps its icons; its region redraws from this page's address after a
-  decision, so nothing reloads. A subject no longer listed for the reader
+  decision, so nothing reloads, and is checked while the page is open, as a
+  hub tab's is (#3803: data-live-items, data-live-whole; ui-v1.js, "Review
+  regions"). data-live-hold keeps that check from moving the bottom row, or
+  the page's foot, under the pointer. A subject no longer listed for the reader
   (``listed`` false: none of its items is in the stream's scoped read any
   more) is not named at all: the heading and the section say only that.
   A run that is finished, or replaced by a newer start (``closed``), says
@@ -50,10 +53,10 @@
 {% block data_line %}{% if not closed and listed and heading.member %}{% with h=heading %}{% include "stewardship/components/review-wizard-family.html" %}{% endwith %}{% endif %}{% endblock %}
 {% block content %}{% if closed %}
 <p data-review-closed>{% translate "This review is no longer open." %} <a href="{{ start_url }}">{% translate "Start a review" %}</a></p>
-{% else %}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% if leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% endif %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-section="pages">
+{% else %}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% if leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% endif %}<div class="review-wizard-page" data-review-page data-live-hold data-review-stream="{{ stream.key }}" data-help-section="pages">
 <div class="review-wizard-body">
 {% include "stewardship/components/review-wizard-nav.html" with where="top" focus_previous=focus.previous_top focus_next=focus.next_top %}
-<div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-review-section>{% include "stewardship/components/review-wizard-section.html" with labelled=True %}</div>
+<div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-live-items="{{ here_url }}" data-live-whole data-review-section>{% include "stewardship/components/review-wizard-section.html" with labelled=True %}</div>
 </div>
 {% include "stewardship/components/review-wizard-nav.html" with where="bottom" focus_previous=focus.previous_bottom focus_next=focus.next_bottom %}
 </div>{% endif %}{% endblock %}

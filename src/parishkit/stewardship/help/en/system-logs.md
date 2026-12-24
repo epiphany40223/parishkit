@@ -76,7 +76,7 @@ names one at a time.
   Administrator access or sign-in limiting restored; and the installation's
   encryption keys changed.
 - Family portal activity: Families signing in and out, sessions ending,
-  responses, invalid links, Family links prepared or replaced, and the Family
+  responses, invalid links, Family links prepared or added, and the Family
   portal closed for maintenance.
 - Refused input: each Admin page request or `pk-admin` command the system
   refused, with the page or command, the fields and why. Nothing typed is

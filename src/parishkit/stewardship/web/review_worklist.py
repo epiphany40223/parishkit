@@ -43,6 +43,7 @@ from parishkit.stewardship.pipeline import (
     undo_needs_note,
     undo_stage,
 )
+from parishkit.stewardship.web.contracts import ErrorCode
 from parishkit.stewardship.web.refusals import Refusal
 
 # The row actions in their one order, so an action keeps its place from row
@@ -1448,10 +1449,22 @@ class Recorded(str):
     The worklist marks its notice line ``data-pk-outcome="saved"``
     (AUTO-R-018, #2780), since a decision answers in place with 200, which
     pk-admin's outcome convention would otherwise read as nothing changed.
-    A race's notice is a plain string, so its line stays unmarked.
+    A race's notice is ``NotRecorded``.
     """
 
     saved = True
+
+
+class NotRecorded(str):
+    """The notice of a decision that lost a race: nothing was recorded.
+
+    The worklist marks its notice line ``data-pk-outcome="refused"`` with
+    ``refused`` as the closed reason, so pk-admin's post exits 1 and says
+    why (AUTO-R-018, #3836). The reason is the one a stale edit's 409 page
+    has.
+    """
+
+    refused = ErrorCode.STALE.value
 
 
 def record(service, principal, decision):
@@ -1465,8 +1478,8 @@ def record(service, principal, decision):
     except StaleDecision as error:
         name = error.name or "A chosen item"
         if error.because:
-            return f"{name}: not recorded, {error.because}."
-        return STALE.format(name=name)
+            return NotRecorded(f"{name}: not recorded, {error.because}.")
+        return NotRecorded(STALE.format(name=name))
 
 
 # A drawn form sent again with other choices after its first answer was

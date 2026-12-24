@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts import admin_context
 from parishkit.stewardship.accounts.campaign_ministry_changes import impact
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
@@ -233,6 +234,50 @@ def test_a_decision_from_an_old_page_is_refused(response_service):
             )
     assert MinistryWorkflowRevision.objects.count() == revisions
     assert not MinistryRosterEntry.objects.exists()
+
+
+def test_a_repeat_of_a_recorded_decision_is_not_refused(response_service):
+    """A decision recorded before the Ignore, posted again with its key, gets its
+    notice again and writes nothing, for one request and in bulk (#3836). A first
+    post is still refused, and so is the key from another person, for another
+    request, for a bulk only partly recorded, or with another decision."""
+    home = with_leaders(response_service)
+    key = home.add(4, 9)
+    lead = actor(home.harness, {"ministry_leader"}, (4, 9))
+    choir = actor(home.harness, {"ministry_leader"}, (4,))
+    one, two = home.request(key, 9), home.request(key, 4)
+    other = home.request("3", 9)
+    alone, bulk = uuid4(), uuid4()
+
+    def post(who, action, targets, used):
+        """A page drawn at the first version, posted with its key."""
+        for target in targets:
+            target.version = 1
+        return decide_ministry(home.harness, who, action, *targets, key=used)
+
+    first = post(home.staff, "accept", [one], alone)
+    both = post(lead, "ignore", [two, other], bulk)
+    home.decide_person(key, "ignore")
+    revisions = MinistryWorkflowRevision.objects.count()
+    events = AuditEvent.objects.count()
+    assert post(home.staff, "accept", [one], alone) == first
+    assert post(lead, "ignore", [two, other], bulk) == both
+    for who, action, targets, used in (
+        (home.staff, "accept", [one], uuid4()),
+        (lead, "ignore", [two, other], uuid4()),
+        (lead, "accept", [one], alone),
+        (home.staff, "accept", [two], alone),
+        (lead, "ignore", [one, two], bulk),
+    ):
+        with pytest.raises(StaleDecision) as raised:
+            post(who, action, targets, used)
+        assert raised.value.because == "this New Member is Ignored"
+    with pytest.raises(ValueError, match="already bound"):
+        post(home.staff, "ignore", [one], alone)
+    with pytest.raises(PermissionError):
+        post(choir, "accept", [one], alone)
+    assert MinistryWorkflowRevision.objects.count() == revisions
+    assert AuditEvent.objects.count() == events
 
 
 def test_the_notice_says_why():

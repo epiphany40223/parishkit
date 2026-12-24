@@ -16,14 +16,14 @@ from django.db import transaction
 from django.db.models import F
 from django.test import Client
 
-from parishkit.stewardship.accounts.cryptography import CodeMacKeyring, Key
+from parishkit.stewardship.accounts.cryptography import CodeMacKeyring, Key, new_token
 from parishkit.stewardship.accounts.family_authentication import _mint_session
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
     FamilyCodeFingerprint,
     FamilySession,
 )
-from parishkit.stewardship.campaigns.link_tokens import rotate_token, token_context
+from parishkit.stewardship.campaigns.link_tokens import token_context
 
 from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, close_campaign
@@ -83,18 +83,16 @@ def test_a_superseded_generation_link_is_refused(production):
     assert FamilySession.objects.count() == 1
 
 
-def test_a_rotated_link_is_refused_and_its_replacement_admitted(production):
-    """Rotation revokes the previous link value in SQL as well as Python."""
-    _, ring, family, _, row, token = production
-    rotate_token(token_id=row.pk, public=ring.public, admit=lambda *args: True)
-    row.refresh_from_db()
-    replacement = ring.private.decrypt(
-        row.ciphertext, context=token_context(row.pk)
-    ).decode()
+def test_a_link_value_no_family_holds_is_refused(production):
+    """A well-formed link that matches no stored digest is refused in SQL as
+    well as Python, and the Family's own link still signs in."""
+    _, _, family, _, _, token = production
+    unknown = new_token()
     with web_login():
-        assert link(token) == 403
-        assert mint(family=family.pk, token=token) is None
-        assert link(replacement) == 302
+        assert link(unknown) == 403
+        assert mint(family=family.pk, token=unknown) is None
+        assert not FamilySession.objects.exists()
+        assert link(token) == 302
     assert FamilySession.objects.count() == 1
 
 

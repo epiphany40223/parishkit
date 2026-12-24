@@ -307,39 +307,57 @@ def _limitations_principal(request, store, *, read_only=False):
 # ---------------------------------------------------------------- the audit
 
 
-def _census_audit(principal, campaign_id, outcome, count, values):
+def _census_audit(principal, campaign_id, outcome, count, values, *, automatic=False):
     """Audited as a view of Census changes: a count only."""
     from parishkit.stewardship.audit.schemas import Action
 
     from .census_change_views import _audit
 
-    _audit(Action.CENSUS_CHANGES_VIEWED, principal, campaign_id, outcome, count)
+    _audit(
+        Action.CENSUS_CHANGES_VIEWED,
+        principal,
+        campaign_id,
+        outcome,
+        count,
+        automatic=automatic,
+    )
 
 
-def _ministry_audit(principal, campaign_id, outcome, count, values):
+def _ministry_audit(principal, campaign_id, outcome, count, values, *, automatic=False):
     """Audited as a view of Ministry requests (whose view has no count)."""
     from .ministry_followup_views import _audit
 
-    _audit(principal, campaign_id, outcome)
+    _audit(principal, campaign_id, outcome, automatic=automatic)
 
 
-def _pledges_audit(principal, campaign_id, outcome, count, values):
+def _pledges_audit(principal, campaign_id, outcome, count, values, *, automatic=False):
     """Audited as a view of Pledges: a count only."""
     from parishkit.stewardship.audit.schemas import Action
 
     from .pledge_review_views import _audit
 
-    _audit(Action.PLEDGES_TO_ENTER_VIEWED, principal, campaign_id, outcome, count)
+    _audit(
+        Action.PLEDGES_TO_ENTER_VIEWED,
+        principal,
+        campaign_id,
+        outcome,
+        count,
+        automatic=automatic,
+    )
 
 
-def _information_audit(principal, campaign_id, outcome, count, values):
+def _information_audit(
+    principal, campaign_id, outcome, count, values, *, automatic=False
+):
     """Audited as a view of Additional information (whose view has no count)."""
     from .information_views import _audit
 
-    _audit(principal, campaign_id, outcome)
+    _audit(principal, campaign_id, outcome, automatic=automatic)
 
 
-def _limitations_audit(principal, campaign_id, outcome, count, values):
+def _limitations_audit(
+    principal, campaign_id, outcome, count, values, *, automatic=False
+):
     """Audited as a view of Limitations: a count and its closed choices
     (``limitation_views.audit_choices``' keys, never the search text)."""
     from parishkit.stewardship.audit.schemas import Action
@@ -350,6 +368,8 @@ def _limitations_audit(principal, campaign_id, outcome, count, values):
         "search_used": bool(values.get("search_used")),
         "report_filter": values.get("show", "any"),
     }
+    if automatic:
+        choices["automatic"] = True
     _audit(
         Action.TALENTS_REPORT_VIEWED, principal, campaign_id, outcome, count, choices
     )
@@ -487,7 +507,8 @@ class ReviewStream:
     them. ``read(campaign_id, values, principal, scope=...)`` returns the
     matching ``Item`` rows; ``principal(request, store, read_only=...)`` is the
     stream page's own check; ``audit(principal, campaign_id, outcome,
-    count, values)`` records the stream page's view event; ``context`` and
+    count, values, automatic=...)`` records the stream page's view event,
+    marked automatic for an open page's own check (#3803); ``context`` and
     ``stages`` draw the Advanced filters. ``search_help`` is Basic's help
     under Search name: what the stream's search matches (its table's own
     search) and that a blank search means every waiting item.

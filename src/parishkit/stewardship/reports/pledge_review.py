@@ -192,10 +192,10 @@ def reader_roles(principal):
     return frozenset(principal.roles) & frozenset(ROLES)
 
 
-# Actions a stage offers that the stream withholds: Entered incorrectly's
-# Entered by hand again comes with #1737; until then a refresh confirms the
-# pledge once ParishSoft holds the reviewer's amount. Its Back to review
-# undoes the mark like any terminal step's (#1840).
+# Actions a stage offers that the stream withholds. Unlike a census change, a
+# pledge at Entered incorrectly offers no second Entered by hand: staff correct
+# ParishSoft and the next refresh confirms the pledge (#3803). Its Back to
+# review undoes the mark like any terminal step's (#1840).
 WITHHELD = {Stage.ENTERED_INCORRECTLY: frozenset({Action.ENTERED_BY_HAND})}
 # Why a Back to review needing a note (a terminal step's undo; reopening
 # an Ignored pledge takes an optional one, #1889) was refused without one.

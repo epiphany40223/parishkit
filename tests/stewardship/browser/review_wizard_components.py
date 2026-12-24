@@ -87,6 +87,13 @@ HELP_HOME_PATH = "/page-help/my-review-work"
 # import it from here.
 ACCEPTED_PATH = "/review-wizard-1-accepted"
 MEMBER_ACCEPTED_PATH = "/review-wizard-2-accepted"
+# The New Member page once its addition is accepted, and the Family page once
+# its change is accepted and offers nothing more (#3803).
+NEW_MEMBER_ACCEPTED_PATH = "/review-wizard-3-accepted"
+SETTLED_PATH = "/review-wizard-1-settled"
+# The New Member page drawn while the campaign was held: its line offers
+# nothing, so the page has no decision dialog.
+NEW_MEMBER_HELD_PATH = "/review-wizard-3-held"
 FOCUS_PATH = "/review-wizard-2-from-next"
 BACK_PATH = "/review-wizard-2-from-previous"
 PLEDGE_PATH = "/review-wizard-pledge"
@@ -95,6 +102,12 @@ PLEDGE_EDITED_PATH = "/review-wizard-pledge-edited"
 PLEDGE_WIDE_PATH = "/review-wizard-pledge-wide"
 MINISTRY_PATH = "/review-wizard-ministry"
 MINISTRY_LEADER_PATH = "/review-wizard-ministry-leader"
+# The same page with its Leave accepted by a colleague: its Join replaced by a
+# request of another id, so the Leave comes first; and, for the page with the
+# Leave alone, with a request the page never listed first (#3803).
+MINISTRY_REPLACED_PATH = "/review-wizard-ministry-replaced"
+MINISTRY_ALONE_PATH = "/review-wizard-ministry-alone"
+MINISTRY_JOINED_PATH = "/review-wizard-ministry-joined"
 # A Family page and a Member page of the same run whose names are long
 # (#3422): a 30-letter double-barrelled surname, the Family with a long
 # DUID and envelope. ``LONG_PATHS`` are Staff's, the names linked (to the
@@ -113,6 +126,7 @@ NOT_LISTED_PATH = "/review-wizard-not-listed"
 # The Ministry page's two requests, the ids their worklist items carry.
 MINISTRY_JOIN = "22222222-0000-4000-8000-000000000009"
 MINISTRY_LEAVE = "22222222-0000-4000-8000-000000000004"
+MINISTRY_NEW = "22222222-0000-4000-8000-000000000012"
 # The hub unit tests' deceased Member 5 and its two changes, with the ids
 # their census worklist items carry, and the Member the Family added (its
 # addition is timeline_components' NEW_MEMBER_CHANGE, as the hub's).
@@ -212,19 +226,22 @@ def start_context(reader=STAFF, only=None):
     }
 
 
-def family_section(**values):
-    """The Family page's census section: the home address change, acting.
+def family_section(mutable=True, **values):
+    """The Family page's census section: the home address change, acting
+    (without ``mutable`` it offers no action).
 
     Shaped and decorated as ``review_sections`` does it, from the hub unit
     tests' rows: the hub's Family subject given Census changes' row actions
     under the wizard's prefix.
     """
-    worklist = census_worklist(HOME_CHANGE | values, prefix="review-family-census")
+    worklist = census_worklist(
+        HOME_CHANGE | values, prefix="review-family-census", mutable=mutable
+    )
     acted = census_subject(hub_shape(ANSWERS, NAMES, hub_rows()).family, worklist)
     return Section(
         listed=True,
         parts=(Part("census", "review-family", subject=acted),),
-        dialogs=(acted.actions,),
+        dialogs=(acted.actions,) if acted.acting else (),
         filtered_out=1,
     )
 
@@ -250,18 +267,22 @@ def member_section(**values):
     )
 
 
-def new_member_section():
-    """The New Member page's section: the addition To review and the
-    Family's answers for the Member."""
+def new_member_section(mutable=True, **values):
+    """The New Member page's section: the addition To review (``values``
+    decorate it; without ``mutable`` it offers no action) and the Family's
+    answers for the Member."""
     census = hub_shape(ANSWERS, NAMES, hub_rows())
     member = next(m for m in census.members if m.entity == ("proposed_member", ADDED))
     acted = census_subject(
-        member, census_worklist(NEW_MEMBER_CHANGE, prefix="review-member-census")
+        member,
+        census_worklist(
+            NEW_MEMBER_CHANGE | values, prefix="review-member-census", mutable=mutable
+        ),
     )
     return Section(
         listed=True,
         parts=(Part("census", "review-member", subject=acted),),
-        dialogs=(acted.actions,),
+        dialogs=(acted.actions,) if acted.acting else (),
     )
 
 
@@ -288,23 +309,26 @@ def pledge_context(fresh, wide=False):
     }
 
 
-def ministry_context(contact):
+def ministry_context(contact, requests=None, accepted=()):
     """A Ministry requests Member page (#2398): Member 2's join and leave,
     drawn as review_sections draws them, after the Member's ``contact``
-    (as ``member_contact`` gives it)."""
+    (as ``member_contact`` gives it). ``requests`` are its requests' ids
+    instead, each a Food pantry join but the leave, and ``accepted`` the
+    ones already accepted."""
     from .followup_components import CONTACTS, REQUEST
 
-    rows = (
-        FieldRow("Food pantry", "Join", True, item_id=MINISTRY_JOIN),
-        FieldRow("Choir", "Leave", True, item_id=MINISTRY_LEAVE),
+    requests = requests or (MINISTRY_JOIN, MINISTRY_LEAVE)
+    rows = tuple(
+        FieldRow("Choir", "Leave", True, item_id=item)
+        if item == MINISTRY_LEAVE
+        else FieldRow("Food pantry", "Join", True, item_id=item)
+        for item in requests
     )
     worklist = census_worklist(
         *(
             {"id": HOME_ID, "shaped": {"id": item}}
-            for item in (
-                MINISTRY_JOIN,
-                MINISTRY_LEAVE,
-            )
+            | ({"decision": "approved"} if item in accepted else {})
+            for item in requests
         ),
         prefix="review-ministry",
     )
@@ -509,6 +533,36 @@ def components(context, admin):
             base | page_context(2, decision="approved"),
         ),
     )
+    for path, position, values in (
+        (NEW_MEMBER_ACCEPTED_PATH, 3, {}),
+        (SETTLED_PATH, 1, {"mutable": False}),
+    ):
+        pages[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/review-wizard-page.html",
+                base | page_context(position, decision="approved", **values),
+            ),
+        )
+    pages[NEW_MEMBER_HELD_PATH] = (
+        "text/html",
+        render_to_string(
+            "stewardship/review-wizard-page.html",
+            base | page_context(3, mutable=False),
+        ),
+    )
+    for path, requests, accepted in (
+        (MINISTRY_REPLACED_PATH, (MINISTRY_LEAVE, MINISTRY_NEW), (MINISTRY_LEAVE,)),
+        (MINISTRY_ALONE_PATH, (MINISTRY_LEAVE,), ()),
+        (MINISTRY_JOINED_PATH, (MINISTRY_NEW, MINISTRY_LEAVE), (MINISTRY_LEAVE,)),
+    ):
+        pages[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/review-wizard-page.html",
+                base | ministry_context(None, requests, accepted),
+            ),
+        )
     for path, focus in ((FOCUS_PATH, "next-bottom"), (BACK_PATH, "previous-top")):
         pages[path] = (
             "text/html",

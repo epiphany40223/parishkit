@@ -1221,6 +1221,7 @@ DIRECT_AUDIT_TYPES = frozenset(
         "credential_keys_retired",
         "family_link_population_extended",
         "family_assisted_login",
+        # No longer written (#3710); kept so any stored record stays explained.
         "family_link_rotated",
         "family_login",
         "family_logout",

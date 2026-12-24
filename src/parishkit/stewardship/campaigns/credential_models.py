@@ -221,6 +221,9 @@ class FamilyAccessToken(MutableRecord):
     ciphertext = models.TextField(null=True)
     digest = models.CharField(max_length=64, null=True)
     destroyed_at = UTCDateTimeField(null=True)
+    # No longer written (#3710): nothing replaces a Family's link, so that an
+    # emailed one keeps working. Kept because dropping it needs a migration
+    # that gains nothing.
     rotated_at = UTCDateTimeField(null=True)
 
     class Meta(MutableRecord.Meta):

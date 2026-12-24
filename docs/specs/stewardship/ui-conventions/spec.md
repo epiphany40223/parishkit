@@ -1429,7 +1429,10 @@ tabs and the Review work counts
   re-sort, appear or disappear: an item that no longer matches the filters
   keeps its place with its new state until the reader's own next redraw.
   Besides the waits below, the region waits while focus is in it or the
-  pointer is over it, and checks again 5 seconds later. A read that brings
+  pointer is over it, and checks again 5 seconds later. A page whose
+  controls around the region could move with its height also waits while the
+  pointer is over those (`data-live-hold`,
+  [review wizard](../review-pipeline/spec.md#wizard-concurrency)). A read that brings
   no change records nothing; one that brings changes records the page's
   audited view marked `automatic`. The review regions are the precedent; the
   [review pipeline](../review-pipeline/spec.md#concurrency) has their

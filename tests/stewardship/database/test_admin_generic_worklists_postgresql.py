@@ -20,6 +20,7 @@ from decimal import Decimal
 
 import pytest
 
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
 from parishkit.stewardship.reports.pledge_models import PledgeReview
 from parishkit.stewardship.responses.limitation_review import answer_id
@@ -38,7 +39,7 @@ from .admin_cli_helpers.generic import form, from_browser, out
 from .auth_builders import signed_in
 from .response_builders import activate_response_service, start
 from .test_information_limitation_review_postgresql import submit_everyone
-from .test_ministry_followup_postgresql import edit, requests
+from .test_ministry_followup_postgresql import edit, member_gone, requests
 from .test_ministry_reports_postgresql import actor, setup
 from .test_ministry_review_postgresql import decide, withdraw_leave
 from .test_pledge_review_postgresql import pledged, state
@@ -90,6 +91,14 @@ def posted(run, secret, document, form_id, *fields):
         *fields,
         secret=secret,
     )
+
+
+def audited():
+    """The outcome word of each post's audit event, oldest first."""
+    events = AuditEvent.objects.filter(event_type="admin_cmd_post")
+    return [
+        event.auditcontext.context["outcome"] for event in events.order_by("created_at")
+    ]
 
 
 def offered(found):
@@ -359,7 +368,7 @@ def test_a_saved_page_does_not_undo_a_colleagues_mark(
 ):
     """A page saved at To enter by hand holds that stage in its row's form
     (#3752). Once a colleague marked the request, its Back to review records
-    nothing, with a note or without."""
+    nothing, with a note or without, and the command says why (#3836)."""
     harness = setup(response_service)
     signed_in()
     run, secret = from_browser(monkeypatch, tmp_path)
@@ -373,10 +382,48 @@ def test_a_saved_page_does_not_undo_a_colleagues_mark(
     decide(harness, staff, "entered_by_hand", join)
     undo = ("--submit", "decide=back_to_review")
     for note in ((), ("note=Wrong Ministry",)):
-        _, _, summary = posted(run, secret, page, row["id"], *undo, *note)
-        assert summary["outcome"]["result"] != "saved", summary
+        code, answer, summary = posted(run, secret, page, row["id"], *undo, *note)
+        # A refusal under --out writes no document; the summary has the reason.
+        assert code == 1 and answer is None, summary
+        assert summary["outcome"]["result"] == "refused", summary
+        assert summary["error"]["code"] == "stale_version", summary
+        assert summary["error"]["reason"] == "stale_version", summary
+        assert "changed since it was read" in summary["error"]["message"], summary
+        assert audited()[-1] == "denied"
     assert MinistryRosterEntry.objects.filter(request=join).count() == 1
     assert MinistryWorkflowRevision.objects.filter(request=join).count() == 1
+
+
+def test_a_stale_bulk_post_records_nothing_and_a_repeat_is_saved(
+    response_service, google, monkeypatch, tmp_path
+):
+    """One request a colleague decided first refuses the whole bulk post. A row's
+    decision that was recorded, posted again after its Member left ParishSoft,
+    reads as saved and not as refused (#3836)."""
+    harness = setup(response_service)
+    signed_in()
+    run, secret = from_browser(monkeypatch, tmp_path)
+    join, leave = requests()
+    page = read(run, secret, "ministry_report")
+    decide(harness, actor(harness, {"staff"}, ()), "accept", join)
+    items = [f"item={target.pk}:1:to_review" for target in (join, leave)]
+    code, answer, summary = posted(
+        run, secret, page, "requests-bulk", "bulk=ignore", *items
+    )
+    assert code == 1 and answer is None, summary
+    assert summary["outcome"]["result"] == "refused", summary
+    assert summary["error"]["reason"] == "stale_version", summary
+    assert audited()[-1] == "denied"
+    assert not MinistryWorkflowRevision.objects.filter(request=leave).exists()
+
+    accept = (f"requests-decide-{leave.pk}", "--submit", "decide=accept")
+    code, _, summary = posted(run, secret, page, *accept)
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
+    member_gone(harness, "missing")
+    code, _, summary = posted(run, secret, page, *accept)
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
+    assert audited()[-1] == "succeeded"
+    assert MinistryWorkflowRevision.objects.filter(request=leave).count() == 1
 
 
 def test_an_edited_request_is_read_under_its_edit(

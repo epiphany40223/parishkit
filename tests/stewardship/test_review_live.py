@@ -355,8 +355,9 @@ def test_a_check_is_any_request_naming_live():
         "stewardship/hub-other-panel.html",
     ],
 )
-def test_only_the_hub_tabs_are_whole_regions(template):
-    """A hub tab's answer is its own whole page: its region alone is marked
-    ``data-live-whole``, which ui-v1.js may redraw whole for a misfit."""
+def test_the_hub_tabs_are_whole_regions(template):
+    """A hub tab's answer is its own whole page, so its region is marked
+    ``data-live-whole``, which ui-v1.js may redraw whole for a misfit (as
+    Review one at a time's is: test_review_wizard_pages.py)."""
     source = (TEMPLATES / template).read_text()
     assert 'data-live-items="{{ hub_tab_url }}" data-live-whole' in source
