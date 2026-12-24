@@ -583,3 +583,58 @@ def test_back_passes_over_the_optional_step_while_it_cannot_open():
     assert states(untested)["backup"] == "locked"
     assert untested.previous.key == "source"
     assert untested.previous.url is not None
+
+
+def test_a_steps_page_draws_the_campaign_wizards_discard_question():
+    """Back, the step links and the overview link ask in the dialog the
+    campaign wizard uses (Wizards rule 6, #3782). The overview, which is no
+    step and saves no typing, draws none."""
+    from django.template.loader import render_to_string
+
+    def page(current):
+        """The stepper as ``current``'s page draws it."""
+        wizard = build(draft({"mail": VALUES["mail"]}), current)
+        return render_to_string("stewardship/setup-wizard.html", {"wizard": wizard})
+
+    question = render_to_string("stewardship/step-discard.html")
+    assert "Discard your changes and go back?" in question
+    assert question.strip() in page("testing")
+    assert "<dialog" not in page(None)
+
+
+def test_a_blocked_credential_steps_link_is_one_of_the_ways_out():
+    """Go to that step drops a pasted key like Back does, so the page script
+    names its line's id among the links that ask (#3782)."""
+    from pathlib import Path
+
+    import parishkit.stewardship.accounts as accounts
+
+    folder = Path(accounts.__file__).parent
+    script = (folder / "static/stewardship/ui-v1.js").read_text(encoding="utf-8")
+    template = (folder / "templates/stewardship/setup-credential.html").read_text(
+        encoding="utf-8"
+    )
+    assert '"#credential-prerequisite a[href]")' in script
+    assert template.count('id="credential-prerequisite"') == 2
+    assert template.count('<a href="{{ prerequisite.1 }}">') == 2
+
+
+def test_each_saving_step_form_is_marked_for_the_discard_question():
+    """The forms whose typing a step saves are marked, and one that a refused
+    save drew again says so: its drawn values were typed, not saved."""
+    from django.template.loader import render_to_string
+
+    from parishkit.stewardship.accounts.setup_forms import FORMS
+
+    def form_tag(form):
+        """The Testing recipient step's form, opening tag only."""
+        html = render_to_string(
+            "stewardship/setup-step.html",
+            {"form": form, "step": "testing", "step_label": "Testing recipient"},
+        )
+        return html.split('name="version"')[0].rsplit("<form ", 1)[1].split(">")[0]
+
+    fresh = form_tag(FORMS["testing"](initial=VALUES["testing"]))
+    assert "data-setup-save " in fresh
+    refused = form_tag(FORMS["testing"]({"testing_recipient": "nobody"}))
+    assert 'data-setup-save="refused"' in refused

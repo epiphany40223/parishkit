@@ -1711,6 +1711,7 @@ def component_responses():
             "setup-credential",
             {
                 "draft": setup_draft,
+                "wizard": wizard,
                 "form": SetupCredentialForm("google_workspace"),
                 "target": "google_workspace",
                 "label": "Google Workspace",

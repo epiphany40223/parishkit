@@ -1,0 +1,8 @@
+{% load i18n %}{% comment %}
+The question both Admin wizards ask before Back or a step link discards
+typing (ui-conventions Wizards rule 6; #1942, #3782): the shared
+confirmation dialog, which posts nothing. ui-v1.js opens it
+(askBeforeDiscard) while the page holds a change. Drawn once, by the
+campaign wizard's action row (campaign-step-actions.html) and by the setup
+wizard's stepper (setup-wizard.html).
+{% endcomment %}{% translate "Discard your changes and go back?" as discard_title %}{% translate "Your changes on this page are not saved. Leaving the page discards them." as discard_body %}{% translate "Discard and go back" as discard_accept %}{% translate "Stay" as discard_stay %}{% include "stewardship/components/confirm-dialog.html" with dialog_id="campaign-step-discard" form_id="" fallback="" title_one=discard_title title_many=discard_title body=discard_body caution="" accept=discard_accept cancel=discard_stay done_one="" done_many="" only %}
