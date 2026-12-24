@@ -33,7 +33,7 @@ from parishkit.stewardship.web.refusals import (
     annotate,
 )
 
-from .admin_editing import error_response
+from .admin_editing import error_response, read_only_read
 from .authentication import runtime
 from .limiting import LimiterUnavailable
 from .policy import role_level
@@ -56,10 +56,13 @@ REGION = "X-ParishKit-Region"
 def _reader(request):
     """The signed-in person, whatever their role; refused without a session.
 
-    An automatic read (the Help panel's) renews no sign-in (UI-S-003).
+    An automatic read (the Help panel's) renews no sign-in (UI-S-003), nor
+    does a read-only session of the operator's command, which may not (#3805).
     """
     actor = authenticated_admin(
-        request, store=runtime().store, activity=not automatic_read(request)
+        request,
+        store=runtime().store,
+        activity=not automatic_read(request) and not read_only_read(request),
     )
     if actor is None:
         raise signed_out()

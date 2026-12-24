@@ -58,7 +58,7 @@ from .role_refusal import role_denied, signed_out
 from .sessions import authenticated_admin, record_policy_change, sign_in_instant
 
 
-def _read_only_read(caller):
+def read_only_read(caller):
     """Whether ``caller`` is a read-only automation session's GET of a page.
 
     The admin-automation spec's Scopes give such a session ``get`` of every
@@ -87,7 +87,7 @@ def principal(
     value = authenticated_admin(
         caller,
         store=service.store,
-        activity=not passive and not read_only and not _read_only_read(caller),
+        activity=not passive and not read_only and not read_only_read(caller),
         read_only=read_only,
     )
     if value is None:
