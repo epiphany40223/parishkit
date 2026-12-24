@@ -35,8 +35,8 @@ and is sanitized on input and output.
 
 Production Compose contains:
 
-- `web` (plus `web-1` … `web-7` when the runtime budget sets more replicas,
-  up to eight): Gunicorn-hosted Django application;
+- `web`: Gunicorn-hosted Django application, always one container (the
+  renderer refuses a runtime budget with more replicas);
 - `config-installer`: the only online service with write access to the Stewardship
   configuration-authority directory;
 - target-specific `credential-installer-*` workers, each able to decrypt only
@@ -52,8 +52,9 @@ Production Compose contains:
   network with no route out
   ([#235](https://github.com/epiphany40223/parishkit/issues/235));
 - `backup-uploader`: the one-shot off-site uploader, which alone copies the
-  sealed sets to the configured Google Drive folder with the backup-target
-  credential, from its own network plus `application-egress`
+  sealed sets to the configured Google Drive folder with the same Google
+  Workspace key that `mail-dispatch` uses, from its own network plus
+  `application-egress`
   ([operations](../operations/spec.md#logins-and-their-sources));
 - `mail-dispatch`: a dedicated Celery worker for provider submission;
 - `token-key-rotation`: a planned maintenance profile, not rendered yet, that
@@ -61,23 +62,39 @@ Production Compose contains:
   ([replacing a stored key](#replacing-a-stored-key));
 - `scheduler`: exactly one scheduler process that materializes due work;
 - `postgres`: PostgreSQL with a durable volume, accepting each SQL login only
-  from the network identity of the service that uses it (planned, see
-  [database connection sources](../operations/spec.md#database-connection-sources));
+  from the network identity of the service that uses it
+  ([database connection sources](../operations/spec.md#database-connection-sources));
 - `valkey`: broker/cache with a durable local volume, though task correctness
   cannot depend on broker persistence;
-- `caddy`: Caddy on ports 80/443 with durable ACME state; and
+- `caddy`: Caddy on ports 80/443 with durable ACME state;
 - `migration`: a one-shot maintenance service (profile `migration`) that applies
-  forward migrations and then exits.
+  forward migrations and then exits;
+- `database-provision`: the operator's one-shot profile that creates the SQL
+  logins and applies their grants as the database superuser
+  ([logins and their sources](../operations/spec.md#logins-and-their-sources));
+  and
+- `admin-recovery`: the operator's one-shot profile for
+  [offline Admin-access recovery](../operations/spec.md#offline-admin-access-recovery).
 
 Initial provisioning uses the separate operator-only, one-shot
 [offline bootstrap profile](../operations/spec.md#offline-bootstrap-profile).
 Its narrowly scoped write exception does not expand online service mounts.
 
-The Development profile uses the same service topology without Caddy/TLS,
-bind-mounts the checkout into the Python containers, and enables development
-reload. It supports Linux, macOS, and Windows Docker hosts. Optional development
-profiles may add a local mail catcher, but must not create an authentication
-bypass that can be enabled in production.
+Of the application's services, only `web`, `worker`, `mail-dispatch`,
+`backup-uploader` and the ParishSoft, Google Workspace and Slack credential
+installers have a route out (`application-egress`). The scheduler,
+`config-installer`, the other installers and every other one-shot profile
+have none.
+
+A provisioned Development site uses the same service topology without
+Caddy/TLS. It can bind-mount the checkout's source into the Python containers
+(`provision-runtime --checkout`), and its `web` reloads when that source
+changes. The checked-in development Compose files start only `web`,
+PostgreSQL and Valkey. Development supports Linux, macOS, and Windows Docker
+hosts. The local mail catcher belongs to the separate
+[LOCAL profile](../local-environment/spec.md#the-local-deployment-profile).
+Neither Development nor LOCAL may create an authentication bypass that can be
+enabled in production.
 
 ## Package boundary
 
@@ -112,6 +129,8 @@ The human-facing interface consists of:
 - `/family/...`: authenticated wizard steps and final submission endpoint;
 - `/files/<token>`: unauthenticated hosted files for parishioners, defined by
   [hosted files](../hosted-files/spec.md#public-serving);
+- `/branding/<uuid>.png`: the parish's retained branding images, served
+  without sign-in once setup is complete;
 - `/about/`, `/privacy/` and `/terms/`: the public About, Privacy policy and
   Terms of use pages, defined by
   [public information pages](#public-information-pages);
@@ -161,8 +180,10 @@ Configuration and runtime state are intentionally distinct:
 3. **Secret material**: files below `<root>/credentials`, written atomically as
    owner-only files. This includes Django signing/general-encryption keys,
    private email-link token keys, Google OAuth client secret, Workspace service-
-   account JSON, ParishSoft API key, Slack bot token, backup-target credentials,
-   and the public key that backups are sealed to (not itself secret). The
+   account JSON, ParishSoft API key, Slack bot token, and the public key that
+   backups are sealed to (not itself secret). A separate backup-target
+   credential has a place and an installer but is never installed or read:
+   the off-site uploader uses the Workspace key. The
    private key that opens backups is held off-host and never belongs to this
    directory.
 4. **PostgreSQL runtime state and applied snapshots**: runtime mode/lifecycle,
@@ -219,12 +240,16 @@ likewise signs with its one active key, and a `verify-only` key only verifies.
 Reusable email-link tokens and credential-bearing mail substitutions use a
 separate versioned public/private sealed-box keyring from a maintained
 cryptographic library. Ciphertexts carry format version and recipient key ID.
-`web` and general workers receive only active public encryption keys; they may
-generate and seal a new random token but cannot recover any retained plaintext.
-Only `mail-dispatch` receives the private decryption-key ring, as the planned
-`token-key-rotation` profile will. The `backup-worker` profile also
-reads it, only to seal it into each backup set
-([runtime storage](../operations/spec.md#runtime-storage)). This keyring is
+`web`, `worker` and `scheduler` receive only the public encryption keyring;
+`web` and `worker` may generate and seal a new random token, but none of the
+three can recover any retained plaintext.
+Only `mail-dispatch` may decrypt with the private decryption-key ring, as the
+planned [`token-key-rotation`](#replacing-a-stored-key) profile will. Only
+three others may read it: the `backup-worker` profile, only to seal it into
+each backup set ([runtime storage](../operations/spec.md#runtime-storage));
+the ring's own credential installer, which holds that directory writable; and
+the [offline bootstrap profile](../operations/spec.md#offline-bootstrap-profile),
+which creates it. No other service may receive it. This keyring is
 independent of the general application and Family-code MAC keyrings.
 
 Family-code lookup uses a distinct versioned MAC keyring. Every fingerprint row
@@ -366,8 +391,18 @@ application additionally detects 100 failed or denied Admin callbacks across at
 least 10 source IPs or identity fingerprints within five minutes. Crossing that
 deployment-wide threshold emits one deduplicated WARNING/Admin notification and
 increases progressive backoff; sustained abuse for three windows becomes
-CRITICAL. Local and production deployments exercise the identical application
-limits. The proxy's non-participation in authentication limiting is owned by the
+CRITICAL.
+
+Today a WARNING notifies nobody: the application records one WARNING incident
+per five-minute window, with its audit event, and only CRITICAL sends
+Administrators a notice. Who hears of a first burst awaits the Administrator's
+decision ([#3760](https://github.com/epiphany40223/parishkit/issues/3760)).
+The increased backoff doubles the `Retry-After`, still at most one hour, of a
+failed or denied callback that reaches a limit; a callback already over a
+limit gets the ordinary value.
+
+Local and production deployments exercise the identical application limits. The
+proxy's non-participation in authentication limiting is owned by the
 [production ingress specification](../operations/spec.md#production-ingress-and-tls).
 
 The deployment-wide counter includes callback attempts rejected by either
@@ -566,14 +601,15 @@ in bulk. Versioned HMAC fingerprint rows support unique lookup without
 decryption scans. Email links contain an independent 256-bit random token. The
 reusable token is stored in a versioned sealed-box ciphertext
 envelope alongside an unkeyed SHA-256 lookup digest over a domain-separation
-prefix and the token bytes; its entropy makes a rotatable lookup MAC
-unnecessary. Incoming exchange uses only the digest. Only `mail-dispatch` (and
-the planned [`token-key-rotation`](#replacing-a-stored-key)) may decrypt the
-token ciphertext; Admin pages,
-reports, exports, logs, and general workers cannot. `mail-dispatch` has no
-read grant on the ciphertext columns: a database function gives it one
-message's own token only while it holds that unsent message's delivery task
-under a live lease, so it cannot read every Family's token at once.
+prefix, the campaign's identity and the token bytes; its entropy makes a
+rotatable lookup MAC unnecessary. Incoming exchange uses only the digest.
+Only `mail-dispatch` (and the planned
+[`token-key-rotation`](#replacing-a-stored-key)) may decrypt the token
+ciphertext; Admin pages, reports, exports, logs, and general workers cannot.
+`mail-dispatch` has no read grant on the ciphertext columns: a database
+function gives it one message's own token only while it holds that unsent
+message's delivery task under a live lease, so it cannot read every Family's
+token at once.
 
 Tokens are campaign-bound, reusable until invalidated, and rejected whenever
 the campaign is closed or the Family is ineligible. A storage primitive can
@@ -606,10 +642,12 @@ friendly delimiters cannot create distinct credentials.
 
 Access-token routes never log token path segments. Successful exchange rotates
 the session, redirects to a clean URL, and emits `Referrer-Policy: no-referrer`.
-Every other response uses `Referrer-Policy: same-origin`: nothing is sent to
-another site, and browsers keep sending the real `Origin` with same-site form
-POSTs, which the CSRF check requires (under `no-referrer` they send
-`Origin: null`).
+Hosted files under `/files/` send `no-referrer` too, since a document may link
+to another site.
+Every other response from the application uses `Referrer-Policy: same-origin`:
+nothing is sent to another site, and browsers keep sending the real `Origin`
+with same-site form POSTs, which the CSRF check requires (under `no-referrer`
+they send `Origin: null`).
 Family pages and responses use `Cache-Control: no-store`.
 The security middleware sets `Cache-Control: no-store` on every response
 except static assets and two public, anonymous byte routes whose views choose
@@ -656,13 +694,22 @@ Distinct candidate-fingerprint count is diagnostic information only, never a
 prerequisite for detection; repeated guesses from a small dictionary count
 toward the same attempt threshold. Crossing that deployment-wide
 threshold emits one deduplicated WARNING/Admin notification, temporarily
-tightens the per-IP limit, and adds progressive delay to unsuccessful responses;
-valid codes continue to succeed. Abuse sustained for three consecutive windows
-becomes CRITICAL. Recovery expires the elevated controls automatically and may
-send one resolved notification. Thresholds are deployment-configurable, but
-production startup warns about values weaker than these defaults. Counter keys,
-logs, and notifications never contain plaintext codes. Error messages and
-timing do not distinguish unknown, inactive, or non-Parishioner codes.
+halves the per-IP limit (from 100 to 50 by default), and adds progressive delay
+to unsuccessful responses. Valid codes continue to succeed, except from an
+address over that halved limit; emailed links are not affected. Abuse sustained
+for three consecutive windows becomes CRITICAL. Recovery expires the elevated
+controls automatically and may send one resolved notification. Thresholds are
+deployment-configurable, but production startup warns about values weaker than
+these defaults. Counter keys, logs, and notifications never contain plaintext
+codes. Error messages and timing do not distinguish unknown, inactive, or
+non-Parishioner codes.
+
+Two of these are not built. As for Admin sign-in, a WARNING today records one
+incident per five-minute window, with its audit event, and only CRITICAL
+notifies Administrators
+([#3760](https://github.com/epiphany40223/parishkit/issues/3760)). Unsuccessful
+responses get no added delay, which the pre-launch gate lists among its
+[known limitations](../../../guides/stewardship-prelaunch-gate.md#known-limitations-for-the-humans-approval).
 
 Attempts rejected by either Family-code sliding-window limiter still contribute
 exactly once to the deployment-wide detector, using only the same keyed,
@@ -671,15 +718,19 @@ aggregate WARNING/CRITICAL detection or causes a plaintext candidate to be
 retained.
 
 Valkey limiter storage is required for public routes that accept guessable
-credentials. If it is unavailable, Admin OAuth initiation/callback and manual
-Family-code submission fail closed before credential evaluation with the same
+credentials. If it is unavailable, the Admin login page, Admin OAuth
+initiation/callback and manual Family-code submission fail closed before
+credential evaluation with the same
 generic temporary-unavailability response and bounded `Retry-After`. Existing
 authenticated sessions, authorized Admin/Staff Family-code reports/search, and
 `/access/<token>` exchange remain available because they do not expose a public
 guessing oracle; token exchange uses the bounded per-process anti-flood fallback
-above. Limiter-store unavailability
-makes readiness unhealthy and creates one deduplicated durable CRITICAL event;
-notification delivery resumes from PostgreSQL-backed work when workers can run.
+above. Today that holds only for a web process that is already running: one
+cannot start while Valkey is unavailable
+([#3758](https://github.com/epiphany40223/parishkit/issues/3758)).
+Limiter-store unavailability makes readiness unhealthy and creates one
+deduplicated durable CRITICAL event; notification delivery resumes from
+PostgreSQL-backed work when workers can run.
 
 Rate-limit windows are intentionally ephemeral. A Valkey restart or eviction may
 start affected windows empty; the application records that loss but does not
@@ -1281,10 +1332,13 @@ and its [site footer](../ui-conventions/spec.md#site-footer).
 
 ## Availability and performance
 
-Production targets a recoverable single VM, not high availability. All
-services use health checks and restart policies. A web or worker restart may
-delay work but must not lose an accepted submission, approved review decision,
-or outbox item.
+Production targets a recoverable single VM, not high availability. Every
+online service has a health check and a restart policy: Docker restarts it when
+its process exits. One-shot profiles have neither and are never restarted. A
+failing health check restarts nothing: it marks the container unhealthy
+([observability and health](../operations/spec.md#observability-and-health)).
+A web or worker restart may delay work but must not lose an accepted
+submission, approved review decision, or outbox item.
 
 At a reference size of 10,000 Members, 5,000 Families, 500 Ministries, and 100
 concurrent Family sessions:
@@ -1349,11 +1403,20 @@ Because these holders all serialize with each other, a Family login waits too.
 A login takes the runtime row `FOR SHARE`, so it waits for every admission
 transaction that holds that row `FOR UPDATE`.
 
-Changes 1 and 2 change this baseline for Family mail only. Its admission takes
-the runtime and credential rows `FOR SHARE`, so logins no longer wait for it,
-and a message joins the lock fewer times: the PREPARING progress commits with
-the effect, and the SQL in-flight check runs at most once a second, so a
-typical half-second send needs none.
+Changes 1 and 2 change this baseline for Family mail only. Its sending
+admission takes the runtime and credential rows `FOR SHARE`, so logins no
+longer wait for sending, and a message joins the lock fewer times: the
+PREPARING progress commits with the effect, and the SQL in-flight check runs
+at most once a second, so a typical half-second send needs none. Preparing
+the messages still locks the runtime row `FOR UPDATE`, so logins do wait for
+that.
+
+Scheduled Family mail has since moved to the
+[bulk Family send](../background-processing/spec.md#bulk-family-send), with no
+switch back since #2520: one hold of the lock covers several messages and aims
+to stay within 0.75 seconds. The per-message steps above remain for a message
+that a batch cannot finish, and for all sending (not planning or preparing)
+while the operator's `per_message` transport fallback is on.
 
 #### Invariants
 
@@ -1368,7 +1431,7 @@ Any narrower scheme must keep what the lock provides today:
    source promotion.
 3. **Exclusion around shared mutable state.** Examples are the source pointer,
    the per-campaign submission sequence, and the runtime row.
-4. **SQL guards stay the backstop.** About 50 SQL functions take the lock
+4. **SQL guards stay the backstop.** Nearly 60 SQL functions take the lock
    themselves, and most guards on writer tables refuse a transaction that does
    not hold it in `ExclusiveLock` mode.
 
@@ -1423,10 +1486,10 @@ responsiveness, against risk.
 
 | Rank | Change | Schema | Risk |
 | --- | --- | --- | --- |
-| 1 | Family mail admission locks the runtime and credential rows `FOR SHARE`, so logins stop waiting for mail | no | low |
+| 1 | Family mail sending admission locks the runtime and credential rows `FOR SHARE`, so logins stop waiting for mail | no | low |
 | 2 | Fewer lock takes per Family message: the PREPARING progress joins the effect, and the SQL in-flight check runs at most once a second | no | low |
 | 3 | Source fetch admission and staging batches leave the work lock: lock the task, lease and snapshot rows, and read admission without locks | no | medium |
-| 4 | The scheduler does not re-admit a due row it hinted within the last minute, while keeping the due-work health proof | no | medium |
+| 4 | The scheduler does not re-admit a due row it hinted within the last 45 seconds, while keeping the due-work health proof | no | medium |
 | 5 | Family schedule sweep skips, without the lock, Families whose groups cannot change, with a periodic full sweep | no | medium |
 | 6 | Task steps (claim, progress, heartbeat, settle, in-flight check, scheduler admission) in shared mode with a per-task key | yes | high |
 | 7 | Family form issue and submission in shared mode with a per-Family key, plus a campaign row lock for the submission sequence | yes | high |

@@ -136,7 +136,8 @@ it into each backup set, on a network with no route out. Apart from that
 profile, token public keys are available to `web`, `worker`, `scheduler` and
 `mail-dispatch`, while
 token private keys are mounted only into `mail-dispatch` (and the
-`token-key-rotation` profile, once it exists), except for initial
+`token-key-rotation` profile, once it exists) and their own credential
+installer, which holds that directory writable, except for initial
 provisioning by the
 [offline bootstrap profile](#offline-bootstrap-profile), and the Google
 Workspace credential only into `mail-dispatch`, the one-shot
