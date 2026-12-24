@@ -1677,8 +1677,8 @@ number. A run that fails or is interrupted before the retarget first starts
 again what it had stopped, which may take up to 50 minutes; a further signal
 does not end that. Its last line then says what started again or, if some
 did not, what is still stopped and the command that starts it. (When the
-updater ran it, that command leaves the scheduler out: whether to start that,
-the updater's own last lines say, on its screen and in
+updater ran it, that line gives no command. The updater's own last lines say
+what to do, on its screen and in
 `/var/log/parishkit/stewardship-update.log`.) Never use `kill -9`: it ends
 the run at once, with the services still stopped and no last line. The host
 half refuses to start (exit 2) when one of HUP, INT, TERM or CHLD was
@@ -2541,10 +2541,12 @@ site for a person. It ends in one of these ways:
   refused. The last lines name the transcript to read and what to run next.
   Read it, then do one of these. (To find those lines again later:
   `sudo grep -A 20 "What to do next" /var/log/parishkit/stewardship-update.log`;
-  the last ones shown count.)
+  the last ones shown count. But if a `--resume` was begun after them, they
+  no longer hold: read the log's last lines instead, and go on with the
+  change or go back, as below.)
   - **Start the services again,** only if "What to do next" gives "The
-    shortest way back", and no restore, rollback or upgrade by hand was
-    begun since. The update had then only stopped services and changed
+    shortest way back", and no `--resume`, restore, rollback or upgrade by
+    hand was begun since. The update had then only stopped services and changed
     nothing, but could not start them all again (because the disk was full,
     for example):
     1. Put right what failed, such as the full disk.
@@ -2571,7 +2573,10 @@ site for a person. It ends in one of these ways:
     the same release, and `--resume --to stewardship-vX.Y.Z` to a newer
     release that carries a fix. It ends in the same ways as `--now`, and
     waits for a send in progress as `--now` does; a failure leaves the site
-    held again. It refuses, changing nothing, if another release runs than
+    held again. One that is cut short starts nothing again by itself, so the
+    site may be down, and says "This try changed nothing more" if it had only
+    stopped services. Start nothing by hand then: run it again, or go back.
+    It refuses, changing nothing, if another release runs than
     the one the change went from or to.
   - **Go back:** wait until `sudo docker ps` shows no one-off container of
     the project (one named `PROJECT-upgrade-…`, or with `run` in its name),
@@ -2588,15 +2593,19 @@ site for a person. It ends in one of these ways:
     is started. The next `sudo parishkit-stewardship-update --now` starts it
     again before anything else, then goes on with the update;
     `sudo parishkit-stewardship-update --record-running` starts it now,
-    without updating. After a `--resume`, the same words say instead that
-    the failed change's record holds the site, and give the command that
-    starts what is stopped: run that, then `--resume` again.
+    without updating.
+  - **"This try changed nothing more"** (after a `--resume`): services may
+    be stopped still, so the site may be down. Do not start them by hand: an
+    earlier try may have changed the database, on which the old release must
+    not run. Run `sudo parishkit-stewardship-update --resume` again, or do
+    as **Go back** above says.
   - **"What to do next":** as **Failed**, also when it goes on to say that
     nothing was changed. The change's record is marked failed, so `--resume`
     and the scripts take it.
   - **Neither:** the run stopped before the upgrade began, and the
     scheduler may be stopped. The next run, or `--record-running`, starts
-    it again, as above.
+    it again, as above. After a `--resume`, neither does: start nothing by
+    hand, and run `sudo parishkit-stewardship-update --resume` again.
 
 1. **Keep the updater from starting by itself.** Otherwise its timer could
    update the site between the steps below, or after a tool that failed

@@ -20,7 +20,9 @@ is only logged:
   the engine starts the scheduler and the update is put off;
 - cut short in a phase that only stopped services (``STOPS``), nothing
   retargeted: those are started again (``start all``), and it counts as
-  abandoned;
+  abandoned; but in a resume nothing is started, and it has failed
+  (#3834), since an earlier try may have changed the database, on which
+  the old release must not run;
 - ``failed``, or cut short later: left for a person.
 
 A signal to the updater while the host half runs (Ctrl-C, a dropped
@@ -29,6 +31,8 @@ session, TERM) stops it, and its clean-up runs to its end first
 does next. No call can be made then, so what only stopped is left for the
 next run's ``undo`` (#3577), which reads the same file after a run cut
 short at ``change`` and undoes what it can, as above, or says why not.
+After a resume no run undoes it: a person runs ``--resume`` again, and is
+never given a command that starts services (``RESUME_AGAIN``, #3834).
 
 A failed change that only stopped services has a short way back (#3832):
 start them, then ``--record-running``. ``advise`` alone gives it, in the
@@ -116,8 +120,8 @@ OTHERWISE = (
 WAY_BACK = (
     "Nothing was changed. But services may be stopped still, the scheduler "
     "too{down}. Refreshes, reminders and other tasks wait until you act.",
-    "The shortest way back, unless a restore, a rollback or an upgrade by hand "
-    "was begun since:",
+    "The shortest way back, unless a --resume, a restore, a rollback or an "
+    "upgrade by hand was begun since:",
     "1. Put right what failed, such as a full disk.",
     "2. Wait until this shows no one-off container of the project (named "
     "PROJECT-upgrade-..., or with run in its name):",
@@ -152,9 +156,12 @@ NO_GUESS = (
     "Do not start anything by guess: it may be stopped on purpose. If a restore, a "
     "rollback or an upgrade by hand stopped it, do as its own last lines say."
 )
+# A resume that fails prints no "What to do next": the last one in the log is
+# then an earlier try's (#3834).
 AS_FAILED = (
-    " If not, do as the failed update's own last lines say, from \"What to do "
-    f'next" on, in {paths.UPDATE_LOG}.'
+    " If not, and a --resume was begun since the update failed, run --resume "
+    "again. Otherwise do as the failed update's own last lines say, from \"What "
+    f'to do next" on, in {paths.UPDATE_LOG}.'
 )
 # Said too where the scheduler is known to be stopped (``idle``, #3664):
 # in the failure, which the terminal, the log and the e-mail all give, and
@@ -183,22 +190,34 @@ MAY_WAIT = (
     "tasks wait."
 )
 # What a signal left stopped, where nothing past the point of no return
-# changed (``cut_short``), and how it is started again: by the next run
-# (``undo``), or, behind a failed change's record, by a person.
+# changed (``cut_short``), and that the next run starts it again (``undo``),
+# a message a line.
 STOPPED = (
     "Nothing was changed: what ran before still runs, but its scheduler is "
-    "stopped, so scheduled sends and tasks wait. {then}"
+    "stopped, so scheduled sends and tasks wait."
 )
 CUT_EARLY = (
     "Nothing past the point of no return changed, but what the host half stopped "
-    "is stopped still, so the site may be down. {then}"
+    "is stopped still, so the site may be down."
 )
 THEN_NEXT = (
-    "The next run starts it again before anything else; to start it now, without "
-    "updating: update --record-running."
+    "The next run starts it again before anything else. To start it now, without "
+    "updating:",
+    RECORD_RUNNING,
 )
-THEN_RESUME = (
-    "The failed change's record holds the site: update --resume runs the change again."
+# The same in a resume, whatever cut its host half short: never a command that
+# starts services, however little this try did, since an earlier one may have
+# changed the database, on which the old release must not run (#3834).
+RESUME_AGAIN = (
+    "This try changed nothing more. But services may be stopped still, the "
+    "scheduler too, so the site may be down, and scheduled sends and tasks may "
+    "wait.",
+    "Do not start them by hand: an earlier try may have gone further, and changed "
+    "the database. The failed change's record holds the site. This runs the change "
+    "again:",
+    f"{UPDATE} --resume",
+    "Other ways on, such as a newer release or going back: the deployment "
+    "runbook, On a server with the updater.",
 )
 
 
@@ -244,8 +263,9 @@ def record(found):
 def early(found):
     """Whether a host half was cut short having only stopped services,
     nothing retargeted (HT-R-047, "Undoing a run cut short"), so that
-    starting them again undoes it. Not after its own ``outcome=``, nor
-    where ``web`` was down before it (``resumed``)."""
+    starting them again undoes it, but for a resume, whose earlier try the
+    file does not tell of. Not after its own ``outcome=``, nor where
+    ``web`` was down before it (``resumed``)."""
     cut = not {"outcome", "resumed"} & set(found)
     return cut and found.get("phase") in STOPS
 
@@ -363,10 +383,15 @@ class Change:
             raise HookFailed(f"{said}; {paths.TRANSCRIPTS} says why{still}", ABANDONED)
         self.way_back(context, files, found)
         if early(found):
-            self.start_all(context, files)
-            said = f"the upgrade was cut short in its phase {phase}, before it changed "
-            said += "anything, and what it stopped runs again as before"
-            raise HookFailed(said, ABANDONED)
+            if not context.record["failed"]:
+                self.start_all(context, files)
+                said = f"the upgrade was cut short in its phase {phase}, before it "
+                said += "changed anything, and what it stopped runs again as before"
+                raise HookFailed(said, ABANDONED)
+            # A resume starts nothing, so the site is not as it was found:
+            # failed, below, which also tells the Administrators (#3834).
+            for line in RESUME_AGAIN:
+                context.note(line)
         self.idle = idle(found)  # also once done, until it is started below
         context.report(**record(found))
         if how == FAILED:
@@ -400,7 +425,8 @@ class Change:
 
     def start_all(self, context, files):
         """Start again every service the host half stopped, each in the
-        container it had (HT-R-047, "Undoing a run cut short")."""
+        container it had (HT-R-047, "Undoing a run cut short"). Never in a
+        resume (#3834)."""
         what = "starting again what the upgrade stopped"
         docker.answer(context.run, "start all", what, **files)
         context.note("Everything the upgrade stopped runs again, as before.")
@@ -421,27 +447,16 @@ class Change:
         if files is not None:
             said = f"Stopped while the upgrade's host half ran: {how}, its last phase "
             context.note(f"{said}{phase}.")
-        if how == ABANDONED:
-            context.note(STOPPED.format(then=self.then(context, files, "start")))
-            return Unchanged(interrupt.signum)
-        if early(found):
-            then = self.then(context, files, "start all")
-            context.note(CUT_EARLY.format(then=then))
+        if how == ABANDONED or early(found):
+            lines = (STOPPED if how == ABANDONED else CUT_EARLY, *THEN_NEXT)
+            for line in RESUME_AGAIN if context.record["failed"] else lines:
+                context.note(line)
             return Unchanged(interrupt.signum)
         self.idle = idle(found)  # also once done: only ``change`` starts it
         self.way_back(context, files, found)
         context.report(**record(found))
         self.advise(context)
         return interrupt
-
-    def then(self, context, files, name):
-        """How what a signal left stopped is started again: by the next
-        run, or, behind a failed change's record (a resume's), by a person,
-        with the call ``name`` once the Compose file is known."""
-        if not context.record["failed"]:
-            return THEN_NEXT
-        start = f" To start it now: sudo {command(name, files)}" if files else ""
-        return THEN_RESUME + start
 
     def undo(self, context):
         """The next run's, for a run cut short at ``change`` whose record is

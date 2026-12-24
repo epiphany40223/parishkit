@@ -5012,7 +5012,8 @@ from the timer or by hand with `update --now`
     and the step). It waits for an hour at most, the longest a
     migration may plausibly run; a wait that ends with one left fails
     the run. A run cut short before the change began starts every
-    online service again (`up`) and ends abandoned. The next run's
+    online service again (`up`) and ends abandoned, but a resume starts
+    nothing and fails (HT-R-047, #3834). The next run's
     `undo` reads the cut-short run's progress file. *(Proposed, #3574)*
     One that says the change began is believed at once, before anything
     is asked of Docker, since a wait that failed would leave the record
@@ -5225,7 +5226,8 @@ from the timer or by hand with `update --now`
   `barrier` as false when no scheduler runs, so that the run after one cut
   short starts none either (HT-R-046). One exception: after a host half
   cut short with services stopped, every online service is started, the
-  scheduler among them (HT-R-047), whoever had stopped it. When that run
+  scheduler among them (HT-R-047), whoever had stopped it; never in a
+  resume (#3834). When that run
   finds the scheduler running since before the `changing` record was
   written, it stops it before it starts it, which waits for one still
   stopping from the cut-short run's signal; a start alone would find it
@@ -5271,7 +5273,13 @@ from the timer or by hand with `update --now`
       is left unmarked, for the next run to undo (#3577), and the log
       says so: the next run starts again what is stopped, or
       `--record-running` does at once without updating. Behind a resume's
-      failed record no run starts it, so the log gives the command.
+      failed record no run starts it. *(Proposed,
+      [#3834](https://github.com/epiphany40223/parishkit/issues/3834))* The
+      log then gives no command that starts services, whatever the last
+      phase, since an earlier try may have changed the database: it says to
+      start nothing by hand, and to run `--resume` again. It says the same
+      in a resume whose host half was cut short without a signal to the
+      updater (HT-R-047, "Undoing a run cut short").
     - Otherwise the record is marked failed, as HT-R-046's next run would
       mark it, so that the recovery tools take it
       ([#3550](https://github.com/epiphany40223/parishkit/issues/3550)),
@@ -5333,11 +5341,13 @@ from the timer or by hand with `update --now`
       site may be down after `phase=stopped`. Before `--resume` and the
       rollback it gives those two commands, the first whole, to be run once
       the cause is put right and no one-off container is left, unless a
-      restore, rollback or upgrade by hand was begun since. It warns that the first
-      also starts a service stopped before the update, and says so of the
-      scheduler when the record's `barrier` is false. The failure's
-      message, and so the notice, says that nothing changed, that the site
-      may be down after `phase=stopped`, and names the update log.
+      `--resume`, restore, rollback or upgrade by hand was begun since. (A
+      resume that fails prints no "What to do next", so the last one in the
+      log is still this one; #3834.) It warns that the first also starts a
+      service stopped before the update, and says so of the scheduler when
+      the record's `barrier` is false. The failure's message, and so the
+      notice, says that nothing changed, that the site may be down after
+      `phase=stopped`, and names the update log.
     - *Only the run that saw the change fail* gives the command. A later run
       that judges its file did not see how the site was left: it says that
       the change only stopped services, gives no command that starts them,
@@ -5347,8 +5357,9 @@ from the timer or by hand with `update --now`
       it names every such service, says to start nothing by guess, and says
       where what to do stands: in the last lines of the restore, rollback or
       upgrade by hand that stopped it, or else, behind a failed record, of
-      the failed update. Then it refuses as before. It cannot know what was
-      done to the site since. A restore stops the services that send until
+      the failed update, unless a `--resume` was begun since, which is then
+      to be run again (#3834). Then it refuses as before. It cannot know
+      what was done to the site since. A restore stops the services that send until
       its review is released, and leaves the updater's progress file as it
       was.
     - *No invitation to start the scheduler* where it may be stopped on
@@ -5356,8 +5367,9 @@ from the timer or by hand with `update --now`
       in the file, after a damaged file, and in a resume, whose earlier try
       may have gone further.
     - *The host half,* run by the updater, cannot know of an earlier try. So
-      its last line says that the scheduler is stopped too, leaves it out of
-      the command, and says where the updater says whether to start it.
+      its last line says what is stopped, the scheduler too, gives no command
+      that starts anything (*Proposed, #3834*), and says where the updater
+      says what to do.
     - *Test:* each text, and its absence, by last phase, in a resume and in
       a later run; the two commands end the hold; `--record-running` gives
       no command, whatever runs.
@@ -5779,7 +5791,18 @@ is shown.
     run that fails starts only what it stopped itself. So the core starts
     every online service of the Compose file (`up`), the scheduler among
     them, before it calls the change undone (HT-R-046). With
-    `resumed=yes` it starts nothing: the change stays failed.
+    `resumed=yes` it starts nothing: the change stays failed. *(Proposed,
+    [#3834](https://github.com/epiphany40223/parishkit/issues/3834))*
+    Nor does it start anything in a resume (`--resume`), whatever the file
+    says: the earlier try may have changed the database, and the containers
+    left may be the old release's, whose scheduler and mail service must not
+    run on it. The resume has then failed, not been abandoned, since the
+    site is not as it was found: the record stays marked failed, the site
+    stays held, maybe down, the notice goes as for any failed resume, and
+    the log says to start nothing by hand and to run `--resume` again.
+    - *Test:* a host half cut short in each of the two phases, killed or
+      ended by itself: a first try starts all again, a resume starts nothing
+      and a further one goes through.
   - **A line that cannot be written.** Up to `phase=offline` the script
     stops before the act and starts again what it had stopped. From the
     retarget on it goes on, since stopping would only leave the site down.

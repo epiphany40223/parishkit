@@ -620,22 +620,77 @@ def test_an_abandoned_resume_does_not_say_that_the_old_release_runs(
     assert "old release" not in message and message in out
 
 
-def test_a_resume_cut_short_before_the_change_names_no_old_release(host):
-    failed_once(host, (*GOOD[:9], "outcome=failed"))
-    host.docker.reports, host.docker.half = GOOD[:3], Outcome(137)
+# Killed outright, or ended by itself with a disk too full for its last lines.
+@pytest.mark.parametrize("half", [Outcome(137), None], ids=["killed", "full disk"])
+@pytest.mark.parametrize("lines", [3, 4])
+def test_a_resume_cut_short_before_the_change_starts_nothing(host, lines, half):
+    # #3834: the try before went online and failed in its last checks, so
+    # the scheduler's container is still the old release's, which must not
+    # run on the changed database. A first try does start all again:
+    # test_one_cut_short_before_the_change_starts_all_again_and_is_put_off.
+    kept = failed_once(host, (*GOOD[:9], "outcome=failed"))
+    host.docker.running.update(dict.fromkeys(("web", "worker", "mail-dispatch"), NEXT))
+    host.docker.down = {"scheduler": OWN}
+    host.docker.reports, host.docker.half = GOOD[:lines], half
+    host.docker.notices = []
     status, out, _ = started(host, "--resume")
-    assert (status, ended(host)["outcome"]) == (1, "abandoned")
-    assert "what it stopped runs again as before" in ended(host)["message"]
-    assert "Everything the upgrade stopped runs again, as before." in out
-    assert "old release" not in ended(host)["message"] + "".join(said(host, "note"))
+    end = ended(host)
+    assert (status, end["outcome"]) == (2, "failed")
+    done = host.docker.done
+    assert not [kind for kind in done[done.index("host half") :] if " up" in kind]
+    assert host.docker.down["scheduler"] == OWN
+    assert "scheduler" not in host.docker.running
+    # It says so, without a command that starts anything, and to resume.
+    assert "\n".join(change.RESUME_AGAIN) in out and "compose" not in out
+    assert "runs again" not in out and "old release" not in out
+    assert change.WAITS in end["message"] and engine.HELD_NEXT in end["message"]
+    # Held as before; the resume, which may have left the site worse, is
+    # told as a trouble of its own.
+    now = read(host, paths.FILES.changing)
+    assert (now["failed"], now["writers_stopped"]) == (True, True)
+    assert (now["run"], now["migrations"]) == (kept["run"], "partial")
+    ((given, _, _),) = host.docker.notices
+    assert given["run"] != kept["run"] and change.WAITS in given["cause"]
+    assert given["site_down"] is ("web" not in host.docker.running) is (lines == 4)
+    # Every other run is refused, --record-running starts nothing either,
+    # and another resume goes through to the end.
+    host.docker.versions |= {OWN: "1.60.0", NEXT: "1.61.0"}
+    for option in ("--now", "--record-running"):
+        assert started(host, option)[0] == 1
+        assert "scheduler" not in host.docker.running
+    assert read(host, paths.FILES.changing)["failed"] is True
+    host.docker.reports, host.docker.half = GOOD, None
+    assert started(host, "--resume")[0] == 0
+    assert {host.docker.running[name] for name in SITE_UP} == {NEXT}
+    assert host.read(paths.FILES.changing) is None
+
+
+def test_the_old_advice_says_that_a_resume_ends_it(host):
+    # #3834: the first try only stopped services, and gave the way back;
+    # the resume migrated and failed, and prints no "What to do next". So
+    # the last one in the log is the first try's, which must not be done.
+    host.docker.versions[OWN] = "1.60.0"
+    failed_once(host, (*GOOD[:4], "outcome=failed"))
+    host.docker.reports = (*GOOD[:6], "outcome=failed")
+    status, out, _ = started(host, "--resume")
+    assert (status, "What to do next" in out, "compose" in out) == (2, False, False)
+    assert read(host, paths.FILES.changing)["migrations"] == "partial"
+    lines = next_steps(host).splitlines()
+    (above,) = [line for line in lines if line.startswith("The shortest way back")]
+    assert "unless a --resume, a restore, a rollback or an upgrade by hand" in above
+    assert lines.index(above) < lines.index(START_ALL)
+    status, out, _ = started(host, "--record-running")
+    assert status == 1 and not_running("web", "scheduler") in out
+    assert "a --resume was begun since the update failed, run --resume again." in out
+    assert "compose" not in out
 
 
 def test_a_resume_stopped_with_nothing_changed_names_no_old_release(host):
     failed_once(host, (*GOOD[:9], "outcome=failed"))
     host.docker.reports, host.docker.half = UNDONE, SIGNAL
     started(host, "--resume")
-    (note,) = [text for text in said(host, "note") if "Nothing was changed" in text]
-    assert "its scheduler is stopped" in note and "old release" not in note
+    notes = "\n".join(said(host, "note"))
+    assert "\n".join(change.RESUME_AGAIN) in notes and "old release" not in notes
 
 
 def test_one_cut_short_that_found_web_down_starts_nothing(host):
@@ -795,8 +850,8 @@ def test_a_run_stopped_while_the_host_half_changed_nothing_is_undone_next(
     assert read(host, paths.FILES.changing)["failed"] is False
     found = read(host, paths.FILES.status)
     assert (found["held_for_person"], found["running"]) == (True, RUNNING.tag)
-    (note,) = [text for text in said(host, "note") if "scheduler is stopped" in text]
-    assert note.endswith(change.THEN_NEXT) and note in out
+    whole = "\n".join((change.STOPPED, *change.THEN_NEXT))
+    assert whole in "\n".join(said(host, "note")) and whole in out
     assert "scheduler" not in host.docker.running
     # The next run starts it again in the container it had, removes the
     # record, says so, and goes on to update.
@@ -848,8 +903,8 @@ def test_a_run_stopped_with_services_only_stopped_leaves_them_to_the_next(host, 
     started(host, "--now")
     assert ended(host)["outcome"] == "interrupted"
     assert read(host, paths.FILES.changing)["failed"] is False
-    (note,) = [text for text in said(host, "note") if "stopped still" in text]
-    assert note.endswith(change.THEN_NEXT)
+    whole = "\n".join((change.CUT_EARLY, *change.THEN_NEXT))
+    assert whole in "\n".join(said(host, "note"))
     host.docker.reports, host.docker.half, host.docker.done = GOOD, None, []
     assert started(host, "--now")[0] == 0
     done = host.docker.done
@@ -1017,16 +1072,59 @@ def test_a_resume_that_fails_again_keeps_the_record_failed(host):
     assert any(t.startswith("What to do next") for t in said(host, "note"))
 
 
-def test_a_resume_cut_short_before_the_change_names_the_command_to_start_all(host):
-    # Behind a failed record no next run starts anything, so the note
-    # gives a person the command itself, whole.
+@pytest.mark.parametrize("web", [True, False])
+@pytest.mark.parametrize(
+    "reports",
+    [
+        None,  # stopped before its first line
+        GOOD[:2],
+        GOOD[:3],
+        GOOD[:4],
+        UNDONE,
+        (*GOOD[:3], "outcome=failed"),
+        (*GOOD[:4], "outcome=failed"),
+        (*GOOD[:2], "resumed=yes", "phase=stopped"),
+        GOOD[:5],
+        GOOD,
+    ],
+)
+def test_a_resume_stopped_by_a_signal_never_says_to_start_services(host, reports, web):
+    # #3834: the try before it may have changed the database, on which the
+    # old release's scheduler and mail service must not run.
     failed_once(host)
-    host.docker.reports, host.docker.half = GOOD[:3], SIGNAL
-    assert started(host, "--resume")[0] != 0
-    (note,) = [text for text in said(host, "note") if "stopped still" in text]
-    assert change.THEN_RESUME in note and "{" not in note
-    assert note.endswith("--pull never")
+    if web:
+        host.docker.running["web"] = NEXT
+    if reports is None:
+        host.docker.ends["host half"] = SIGNAL
+    else:
+        host.docker.reports, host.docker.half = reports, SIGNAL
+    status, out, _ = started(host, "--resume")
+    assert status != 0 and ended(host)["outcome"] == "interrupted"
+    assert "host half" in host.docker.done
+    assert "compose" not in out and " up " not in out
+    assert "Nothing was changed" not in out and change.THEN_NEXT[0] not in out
+    assert f"{change.UPDATE} --resume" in said(host, "note")
+    # Either these words, or "What to do next" of a change that went further.
+    nothing_more = reports in (None, *(GOOD[:n] for n in (2, 3, 4)), UNDONE)
+    assert ("\n".join(change.RESUME_AGAIN) in out) is nothing_more
     assert read(host, paths.FILES.changing)["failed"] is True
+
+
+def test_a_resume_stopped_before_its_host_half_never_says_to_start_services(host):
+    # While the hook still asks Compose for the project's file.
+    failed_once(host)
+    real = host.docker.act
+
+    def stopped(kind, said, call):
+        """A signal at that question, once the run has come to the change."""
+        if (kind, events(host)[-1]["step"]) == ("compose ls", "change"):
+            host.docker.ends[kind] = SIGNAL
+        return real(kind, said, call)
+
+    host.docker.act = stopped
+    status, out, _ = started(host, "--resume")
+    assert status != 0 and "host half" not in host.docker.done
+    assert "\n".join(change.RESUME_AGAIN) in out and "compose" not in out
 
 
 def test_a_resume_to_a_release_that_needs_a_newer_updater_is_refused(host):
