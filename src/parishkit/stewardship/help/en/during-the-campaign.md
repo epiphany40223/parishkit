@@ -83,9 +83,10 @@ them.
 ## When something looks wrong {#wrong}
 
 [Data to fix in ParishSoft](page:parishsoft_fixes) lists problems that are
-corrected in ParishSoft. Once corrected, each one leaves the list after the
-next ParishSoft refresh. An Administrator can also clear a refused email
-address, once someone has checked that it works again.
+corrected in ParishSoft. Once corrected, wrong data leaves the list after the
+next ParishSoft refresh. A census change leaves once it is decided, and a
+roster change once it is marked Entered by hand. An Administrator can also
+clear a refused email address, once someone has checked that it works again.
 
 > **Ask IT:** For anything else, ask your IT person. They can look at
 > [System health](page:system_health), [Background work](page:background) and

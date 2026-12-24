@@ -120,7 +120,7 @@ def test_an_administrator_sees_every_section_counted(scenario, google):
     assert "None: every campaign Family can open the form." in text
     assert "1 refused email address is not cleared yet, from 1 Family." in text
     # The rename and the move, both To review.
-    assert "2 census changes that Families reported are still to be handled." in text
+    assert "2 census changes that Families reported are still to be decided." in text
     assert 'href="/admin/system/source-form/"' in text
     assert 'href="/admin/mail/refusals/"' in text
     assert 'href="/admin/reports/families/?reach=neither"' in text
@@ -145,7 +145,7 @@ def test_staff_see_only_the_sections_they_can_open(scenario, google):
         b"roster_changes",
     )
     text = body.decode()
-    assert "2 census changes that Families reported are still to be handled." in text
+    assert "2 census changes that Families reported are still to be decided." in text
     assert "refused" not in text.lower() and "source-form" not in text
     # The menu shows the Parish data group with this one entry.
     assert f'href="{PAGE}"' in text
@@ -209,7 +209,7 @@ def test_get_reads_the_page_counts(scenario, google, monkeypatch, tmp_path):
     assert code == 0, err
     assert "None: every campaign Family can open the form." in text
     assert "1 refused email address is not cleared yet, from 1 Family." in text
-    assert "2 census changes that Families reported are still to be handled." in text
+    assert "2 census changes that Families reported are still to be decided." in text
     # No Ministry request is resolved yet, so none is to enter by hand.
     assert "None: every accepted Ministry request has been entered" in text
     # Counts only: never an address.
@@ -292,7 +292,7 @@ def test_the_status_fragment_counts_passively(scenario, google, monkeypatch):
     assert "<title>" not in text and text.lstrip().startswith("<div")
     assert sections(fragment.content) == tuple(key.encode() for key in ORDER)
     assert "1 refused email address is not cleared yet, from 1 Family." in text
-    assert "2 census changes that Families reported are still to be handled." in text
+    assert "2 census changes that Families reported are still to be decided." in text
     # The refused address is cleared (its read now finds none): the next
     # poll reads the sections again and says so.
     monkeypatch.setitem(

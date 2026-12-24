@@ -11820,10 +11820,12 @@ rest of this section follows those decisions:
   "Open" plus that page's name. It is a short list of blocks, not an
   [Admin table](../ui-conventions/spec.md#admin-tables): five rows of
   different kinds have nothing to sort, filter or page. Its help topic
-  (`data-to-fix`) explains that each problem is corrected in ParishSoft and
-  shows here after the next refresh (linking Refresh from ParishSoft for
-  Administrators), except a refused address, which an Administrator may
-  also clear once the mailbox is verified.
+  (`data-to-fix`) explains that a problem corrected in ParishSoft leaves
+  the page after the next refresh (linking Refresh from ParishSoft for
+  Administrators); that a refused address may also be cleared by an
+  Administrator once the mailbox is verified; and that a refresh clears
+  neither census nor roster changes, which leave once decided and once
+  marked Entered by hand.
 
 ### Data to fix sections
 
@@ -11896,7 +11898,7 @@ Notes on the sections:
   and never extends the sign-in; only opening the page records
   `data_to_fix_viewed`. The counts are not read out on each check; a
   short sentence is announced only when it changes: how many problems
-  there are, or "Nothing to fix right now.", and, when a section's read
+  there are, or "Nothing counted here right now.", and, when a section's read
   failed, that some could not be counted, so a section that failed is
   never announced as a smaller number. Nothing on the page tells
   the reader to reload it. The page has no controls of its own, and a
@@ -11916,8 +11918,11 @@ Notes on the sections:
   page.
 - **Zero.** A section at zero keeps its block and its link and says what
   that means ("No refused addresses: campaign email reaches every address
-  it has tried"). When every shown section is zero, the data line adds
-  "Nothing to fix right now". An empty section never disappears, so the
+  it has tried"). Census changes counts only undecided changes, so at zero
+  it says that none are to decide and that accepted ones may still wait at
+  To enter by hand (in a Testing rehearsal, only that all are reviewed).
+  When every shown section is zero, the data line adds
+  "Nothing counted here right now". An empty section never disappears, so the
   page keeps one shape for a role.
 - **Audit.** A view records one `data_to_fix_viewed` event (the status
   fragment's checks record none, see above) whose count is
