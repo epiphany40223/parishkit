@@ -19,9 +19,13 @@ from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
+    CredentialKeyState,
+    DeploymentCredentialState,
     FamilyAccessToken,
     FamilyAccessTokenGeneration,
     FamilyCampaign,
+    FamilyCodeFingerprint,
 )
 from parishkit.stewardship.campaigns.family_identity import FamilyStatus
 from parishkit.stewardship.campaigns.lifecycle import Action
@@ -219,6 +223,70 @@ def test_operator_closes_the_site_and_nothing_else_changes(auth_service):
     with campaign_clock(NOW):
         second = begin(BACKUP - timedelta(days=1))
     assert second.started and second.restore_id != transition.restore_id
+
+
+def codes_and_links():
+    """Every stored fact a Family's code or link depends on, whole rows.
+
+    The sealed codes and their fingerprints, the links and their
+    generations, the key inventories, the epoch every link is checked
+    against and the campaign's pointer to its links.
+    """
+    rows = {
+        model.__name__: list(model.objects.order_by("pk").values())
+        for model in (
+            FamilyCampaign,
+            FamilyCodeFingerprint,
+            FamilyAccessToken,
+            FamilyAccessTokenGeneration,
+            CampaignCredentialState,
+            CredentialKeyState,
+            DeploymentCredentialState,
+        )
+    }
+    rows["Campaign"] = list(
+        Campaign.objects.order_by("pk").values("pk", "active_token_generation_id")
+    )
+    return rows
+
+
+def test_a_restore_and_its_release_change_no_family_code_or_link(auth_service, google):
+    """The codes and links Families were emailed keep working (#3728).
+
+    The site is closed for review and an Administrator finds the held
+    emails, assumes one sent, sends another again, leaves the rest and
+    releases it: every stored code and link stays exactly as the backup
+    held it. The load itself is not run here: a dump's rows come back as
+    they were.
+    """
+    live_campaign(auth_service)
+    before = codes_and_links()
+    # Not vacuous: the reachable Families have a code, and each has a link.
+    assert sum(bool(row["code_ciphertext"]) for row in before["FamilyCampaign"]) >= 2
+    assert before["FamilyCodeFingerprint"] and before["FamilyAccessToken"]
+    assert before["Campaign"][0]["active_token_generation_id"]
+    with campaign_clock(NOW):
+        begin()
+        assert codes_and_links() == before
+        signed_in()
+        as_web(list_held_emails_for)
+    for state in ("assumed_delivered", "resend_authorized"):
+        as_web(
+            settle_held_email,
+            hold_id=held(state="unreviewed").first().pk,
+            expected_version=1,
+            state=state,
+            evidence="Decided in the review.",
+        )
+    assert codes_and_links() == before
+    with campaign_clock(NOW):
+        as_web(
+            release_review,
+            request_id=uuid4(),
+            expected_runtime_version=SystemConfiguration.objects.get().version,
+        )
+    assert not SystemConfiguration.objects.get().restore_review_required
+    assert codes_and_links() == before
 
 
 def restore_begin_row(runtime, backup_at=BACKUP):

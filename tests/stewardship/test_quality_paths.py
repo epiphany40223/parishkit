@@ -1815,6 +1815,9 @@ CHECKOUT_READERS = {
     "tests/stewardship/database/test_ops_sql_postgresql.py": (
         "tools/stewardship-ops/predeploy.sql"
     ),
+    "tests/stewardship/database/test_source_drop_examples_postgresql.py": (
+        "tools/stewardship-ops/pk-restore"
+    ),
     "tests/stewardship/database/test_upgrade_parity_postgresql.py": (
         "tools/release_tags.py"
     ),
