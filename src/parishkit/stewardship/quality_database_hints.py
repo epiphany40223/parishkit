@@ -50,7 +50,8 @@ HINTS = (
 # Seconds a replayed job spends beside its tests, as #3334 measured them: a
 # partition's collection and schema, the carrier's baseline split, and each
 # baseline part's own start. They only shift the totals, the same for both
-# sets of hints, and decide whether a carrier's partition or parts end last.
+# sets of hints, and decide which of a full run's jobs end last. The split
+# runs in three processes since #3856 and should take less: measure it again.
 PARTITION_FIXED = 103
 BASELINE_SPLIT = 105
 PART_FIXED = 19
@@ -454,8 +455,9 @@ def replay(layout, tests, files, fallback):
 
     A database partition takes its tests' seconds (FALLBACK's for a test
     measured only as a partition's first) plus PARTITION_FIXED; a baseline
-    part its files' seconds plus the carrier's split and its own start. A
-    job's partitions and parts run at once, so it takes the longest. Return
+    part its files' seconds plus its own start. On a carrier both start after
+    its baseline split. A job's partitions and parts run at once, so it takes
+    the longest. Return
     [(label, seconds, [(partition or part label, seconds)])].
     """
     partitions, parts = layout
@@ -464,15 +466,15 @@ def replay(layout, tests, files, fallback):
     for job in range(1, sharding.job_count(count) + 1):
         pieces = []
         for index in job_partitions(job, count):
+            held = baseline_parts(index, count)
+            begins = BASELINE_SPLIT if held else 0
             seconds = sum(
                 tests[n] if n in tests else fallback[n] for n in partitions[index]
             )
-            pieces.append((f"partition {index}", seconds + PARTITION_FIXED))
-            for part in baseline_parts(index, count):
+            pieces.append((f"partition {index}", begins + PARTITION_FIXED + seconds))
+            for part in held:
                 seconds = sum(files.get(path, 0.0) for path in parts[part])
-                pieces.append(
-                    (f"baseline {part}", seconds + BASELINE_SPLIT + PART_FIXED)
-                )
+                pieces.append((f"baseline {part}", begins + PART_FIXED + seconds))
         result.append((job_label(job, count), max(s for _, s in pieces), pieces))
     return result
 
@@ -633,7 +635,7 @@ def spans(before, after):
     """Lines giving the baseline parts' and ordinary partitions' ranges.
 
     BEFORE and AFTER are ``replay`` results. The carriers' own database
-    partitions take half a share, so they are left out of the second range.
+    partitions take a smaller share, so they are left out of the second range.
     """
     count = sharding.DATABASE_PARTITIONS
     carriers = {f"partition {i}" for i in range(1, sharding.carriers(count) + 1)}

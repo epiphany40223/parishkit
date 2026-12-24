@@ -17,7 +17,7 @@ Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
 The ``validate`` and ``stewardship-baseline`` jobs therefore run the complete
 non-database suite, half each, whenever the PostgreSQL group is skipped, because
-shards one and two normally run that suite (``quality_ci baseline``, #3573).
+shards one to three normally run it (``quality_ci baseline``, #3573).
 Compose-core builds the image, smokes it, runs the few tests that need the
 image (#2790) and then its host-side container tests. It runs for what it can
 observe (``compose_inputs``, #2800): the image's inputs (``src/``, packaging,

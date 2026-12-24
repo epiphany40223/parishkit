@@ -699,25 +699,23 @@ CASE_SECONDS = {
 # mean on average across the runs, against 30% with the old hints. After
 # #3374 the tests without a hint took 2.3 s on average (median 1.4 s), and
 # with the modules above refitted around it (#3334) the rest average two.
-# The carriers no longer depend on it: their baseline parts, not their
-# database share, end last.
+# The carriers depend on it: since #3856 their database share, not their
+# baseline parts, ends last.
 DEFAULT_SECONDS = 2
 
 
 # The leading partitions that carry the CPU-heavy non-database baseline's
 # parts beside their database tests (quality_ci.baseline_parts and
-# run_with_baseline), each alone in its CI job. One runner carried them all
-# until December 2026, when its 4 vCPUs were saturated: a fourth part
-# (#2508) left the slowest part as slow as three had been, and parts reached
-# the deadline again (#2707). Two runners halve each one's baseline work.
-BASELINE_CARRIERS = 2
+# run_with_baseline), each alone in its CI job, so that no runner holds more
+# than three parts (quality_ci.BASELINE_PARTS; #2707, #3856). ci.yml names
+# the carriers' jobs: the contract tests say where.
+BASELINE_CARRIERS = 3
 # Each carrier's share of the database seconds, as a fraction of an ordinary
-# partition's. With an ordinary share partition one took 1,687 to 1,740 s of
-# the 1,800 s deadline in four full runs on 2026-10-23 and was killed at it
-# once, while the partitions on other runners took 910 to 1,720 s (#2065). It
-# once ran after the baseline under one shared deadline with a reservation
-# here (#961), then took an ordinary share beside it (#1200).
-FIRST_SHARE = Fraction(1, 2)
+# partition's: with a whole one beside the baseline, partition one was
+# stopped at its deadline (#2065). It was half until #3856. With the baseline
+# on three carriers, three quarters still end well inside the deadline, and
+# leave less for the other jobs, which are one fewer.
+FIRST_SHARE = Fraction(3, 4)
 
 
 def carriers(count):
@@ -736,7 +734,7 @@ def carriers(count):
 # fail naming what to change (the job starts one PostgreSQL cluster per
 # partition itself, quality_template). Three per job keeps a full run's
 # PostgreSQL group to thirteen of the account's twenty concurrent job slots
-# for DATABASE_PARTITIONS (#625, #2707, #3365). It also
+# for DATABASE_PARTITIONS (#625, #2707, #3365, #3856). It also
 # fits a 4 vCPU / 16 GB hosted runner: the partitions spend much of their
 # time waiting on PostgreSQL and on real lease and drain deadlines, and three
 # 2 GiB tmpfs clusters plus three pytest processes stay well inside 16 GB.
@@ -745,10 +743,10 @@ def carriers(count):
 # Each carrier job holds only its carrier partition and that carrier's
 # baseline parts, which need no cluster.
 PARTITIONS_PER_JOB = 3
-# A full run's partitions: the carriers and eleven jobs of three. The history
-# of the number is at quality_ci.SHARD_TIMEOUT. ci.yml repeats it and the job
-# matrix it needs; the contract tests compare them with this.
-DATABASE_PARTITIONS = 35
+# A full run's partitions: the carriers and ten jobs of three.
+# quality_ci.SHARD_TIMEOUT says when to raise it. ci.yml repeats it and the
+# job matrix it needs; the contract tests compare them with this.
+DATABASE_PARTITIONS = 33
 # The most partitions ``partition`` deals to: a bound on a mistyped count.
 MAX_PARTITIONS = 48
 

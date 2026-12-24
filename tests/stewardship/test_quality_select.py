@@ -41,9 +41,13 @@ pytestmark = pytest.mark.container_only
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = "tests/stewardship/database"
-# The shard jobs of a full run's FULL partitions; job 1 and 2 are the carriers.
+# The shard jobs of a full run's FULL partitions; the first are the carriers.
 FULL_JOBS = qs.job_count(FULL)
-NOT_CARRIERS = list(range(qs.carriers(FULL) + 1, FULL_JOBS + 1))
+CARRIERS = qs.carriers(FULL)
+NOT_CARRIERS = list(range(CARRIERS + 1, FULL_JOBS + 1))
+# The fewest a selection that runs tests is planned for: the carriers and one
+# job of three partitions.
+FEWEST, FEWEST_JOBS = CARRIERS + 3, CARRIERS + 1
 TESTS = [f"{DB}/test_a.py::test_one", f"{DB}/test_a.py::test_two", f"{DB}/test_b.py::t"]
 MAP = {
     "schema": 1,
@@ -2563,11 +2567,11 @@ def test_shadow_report_sizes_the_selection_against_the_whole_group():
     assert report["strict"] == {"decision": "all", "reason": "strict why"}
     assert report["whole"]["tests"] == 400 and report["whole"]["files"] == 40
     assert report["selected"]["tests"] == 15 and report["selected"]["files"] == 6
-    assert report["jobs"] == FULL_JOBS and report["would_jobs"] == 2
+    assert report["jobs"] == FULL_JOBS and report["would_jobs"] == CARRIERS
     assert f"{DB}/test_39.py" in report["selected_files"]
     line = qs.shadow_message(report)
     assert line.startswith("CI_DATABASE_SHADOW subset: 15 of 400 known tests")
-    assert f"about 2 of {FULL_JOBS} jobs; strict rules: all" in line
+    assert f"about {CARRIERS} of {FULL_JOBS} jobs; strict rules: all" in line
     assert "selector 12 s, map commit 5 h old" in line
     # Every known test selected scales to every job.
     selection["files"] = sorted({node.split("::")[0] for node in known})
@@ -2609,14 +2613,14 @@ def test_shadow_report_describes_the_own_diff_decision_beside_it():
     assert report["own"]["elapsed_seconds"] == 1.6
     each = qs.estimated_seconds(known[0])
     assert report["own"]["selected"] == {"tests": 5, "files": 5, "seconds": 5 * each}
-    assert report["own"]["would_jobs"] == 2
+    assert report["own"]["would_jobs"] == CARRIERS
     assert qs.shadow_message(report) == (
         "CI_DATABASE_SHADOW all: drift; selector 3 s, map commit 5 h old"
     )
     assert qs.own_message(report) == (
         "CI_DATABASE_SHADOW_OWN subset: 5 of 400 known tests in 5 of 40 files, "
         f"about {5 * each} of {400 * each:,} estimated seconds, "
-        f"about 2 of {FULL_JOBS} jobs; strict rules: all; own diff added 2 s"
+        f"about {CARRIERS} of {FULL_JOBS} jobs; strict rules: all; own diff added 2 s"
     )
     own["refined"] = (None, "map from run 7, own diff from b: x always runs")
     report = qs.shadow_report((None, "s"), (None, "drift"), FULL, 3, found, own)
@@ -2792,9 +2796,10 @@ def test_an_empty_own_selection_without_source_runs_only_the_carriers():
     assert "selects no database test" in reason
     line = qs.apply_message(skipped, reason, FULL)
     assert line.startswith("CI_DATABASE_APPLY carriers only: ")
-    assert "only shard jobs 1-2 (the non-database baseline) run" in line
+    assert f"only shard jobs 1-{CARRIERS} (the non-database baseline) run" in line
     assert (
-        f"jobs 3-{FULL_JOBS} never start" in line and "never release evidence" in line
+        f"jobs {CARRIERS + 1}-{FULL_JOBS} never start" in line
+        and "never release evidence" in line
     )
     # The fewest partitions with an ordinary job leave out just that one.
     skipped, reason = qs.carriers_only(own_with(EMPTY), "pull_request", 2)
@@ -2986,7 +2991,7 @@ def test_main_applies_the_empty_own_selection_on_a_pull_request(
     assert "CI_DATABASE_SHADOW all: drift" in summary
     assert "CI_DATABASE_SHADOW_OWN subset: 0 of 3 known tests" in summary
     assert "CI_DATABASE_APPLY carriers only: " in summary
-    assert f"jobs 3-{FULL_JOBS} never start" in summary
+    assert f"jobs {CARRIERS + 1}-{FULL_JOBS} never start" in summary
     assert "the empty own-diff selection applies" in summary
     assert "every database test still runs" not in summary
     out = capsys.readouterr().out
@@ -3035,7 +3040,7 @@ def test_main_never_leaves_jobs_out_beside_a_selection_that_runs_tests(
 ):
     """Should carriers_only ever leave shard jobs out for a selection that
     runs tests, main still writes no skipped job and no selection: the
-    tests in partitions 3 and up would never run (#2844 review 2)."""
+    tests outside the carriers would never run (#2844 review 2)."""
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own_with(selection))
     monkeypatch.setattr(qs, "carriers_only", lambda *a: ([3, 4], "a future fault"))
@@ -3142,8 +3147,8 @@ def test_paths_no_selection_can_speak_for_run_the_whole_group(
     assert why in decision["reason"]
 
 
-@pytest.mark.parametrize(("selection", "jobs"), [(EMPTY, 3), (SELECTION, 3)])
-def test_refused_src_paths_still_narrow(selection, jobs):
+@pytest.mark.parametrize("selection", [EMPTY, SELECTION])
+def test_refused_src_paths_still_narrow(selection):
     """A refused path under src/ does not run the whole group: path_refusals
     refuses most src files only because a test source names their stem,
     and coverage and the template map judge them (#2844 review A)."""
@@ -3154,25 +3159,26 @@ def test_refused_src_paths_still_narrow(selection, jobs):
     )
     decision = qs.apply_decision(own, "pull_request", FULL, "pr/topic")
     assert decision["selection"] is not None
-    assert decision["jobs"] == jobs
+    assert decision["jobs"] == FEWEST_JOBS
 
 
 @pytest.mark.parametrize(
     ("partitions", "extra", "count", "jobs"),
     [
-        # A small selection: the carriers (half a partition each) and one job
-        # of three partitions, four partitions' estimated seconds in all.
-        (0, 3, 5, 3),
-        (4, 0, 5, 3),
+        # A small selection: the carriers (three quarters of a partition
+        # each) and one job of three partitions, five and a quarter
+        # partitions' estimated seconds in all (a quarter is 187.5 s).
+        (0, 3, 6, 4),
+        (5, 187, 6, 4),
         # Each further three partitions' seconds needs one more job ...
-        (4, 1, 8, 4),
-        (7, 0, 8, 4),
-        (7, 1, 11, 5),
-        (13, 300, 17, 7),
+        (5, 188, 9, 5),
+        (8, 187, 9, 5),
+        (8, 188, 12, 6),
+        (14, 300, 18, 8),
         # ... up to a full run's partitions in all its jobs, which leaves
         # out none.
-        (31, 0, 32, 12),
-        (31, 1, FULL, FULL_JOBS),
+        (29, 187, 30, 12),
+        (29, 188, FULL, FULL_JOBS),
         (1000, 0, FULL, FULL_JOBS),
     ],
 )
@@ -3216,10 +3222,10 @@ def test_test_files_the_map_does_not_know_count_toward_the_jobs(tmp_path, monkey
     assert qs.unknown_seconds(tmp_path, selection) == 61 * 100
     own = own_templated(selection)
     # Known tests alone: test_a.py's two at 100 s, the carriers and one job.
-    assert qs.apply_decision(own, "pull_request", FULL)["jobs"] == 3
+    assert qs.apply_decision(own, "pull_request", FULL)["jobs"] == FEWEST_JOBS
     # With the new file's 61 tests (6,300 s in all): two jobs of three.
     decision = qs.apply_decision(own, "pull_request", FULL, root=tmp_path)
-    assert (decision["count"], decision["jobs"]) == (8, 4)
+    assert (decision["count"], decision["jobs"]) == (9, 5)
 
 
 def test_every_planned_count_runs_each_partition_and_baseline_part_once():
@@ -3232,7 +3238,7 @@ def test_every_planned_count_runs_each_partition_and_baseline_part_once():
         quality_sharding.selected_count(seconds, FULL)
         for seconds in range(0, 40_000, 250)
     }
-    assert counts == set(range(5, FULL + 1, 3))
+    assert counts == set(range(FEWEST, FULL + 1, 3))
     for count in counts:
         jobs = qs.job_count(count)
         assert jobs <= FULL_JOBS
@@ -3257,12 +3263,12 @@ def test_an_empty_applied_selection_runs_in_the_carriers_alone():
     not know still run."""
     decision = qs.apply_decision(own_templated(EMPTY), "pull_request", FULL)
     assert decision["selection"] == {**EMPTY, "count": FULL}
-    assert (decision["count"], decision["jobs"]) == (FULL, 2)
+    assert (decision["count"], decision["jobs"]) == (FULL, CARRIERS)
     assert decision["skipped"] == NOT_CARRIERS
     python = own_templated(EMPTY, [*NO_SOURCE, "src/parishkit/stewardship/forms.py"])
     decision = qs.apply_decision(python, "pull_request", FULL)
-    assert (decision["count"], decision["jobs"]) == (5, 3)
-    assert decision["skipped"] == list(range(4, FULL_JOBS + 1))
+    assert (decision["count"], decision["jobs"]) == (FEWEST, FEWEST_JOBS)
+    assert decision["skipped"] == list(range(FEWEST_JOBS + 1, FULL_JOBS + 1))
 
 
 @pytest.mark.parametrize(
@@ -3371,8 +3377,8 @@ def test_the_apply_line_names_tests_and_jobs(monkeypatch):
     which tools/ci/pr_ready.py reads (#2844)."""
     decision = qs.apply_decision(own_templated(SELECTION), "pull_request", FULL)
     assert qs.applied_message(decision) == (
-        f"CI_DATABASE_APPLY subset: 1 of 3 tests, 3 jobs (jobs 4-{FULL_JOBS} never "
-        "start); "
+        f"CI_DATABASE_APPLY subset: 1 of 3 tests, {FEWEST_JOBS} jobs "
+        f"(jobs {FEWEST_JOBS + 1}-{FULL_JOBS} never start); "
         "own template why; complete pull-request evidence, never release evidence"
     )
     decision["skipped"] = [11]
@@ -3399,20 +3405,21 @@ def test_main_applies_the_own_template_selection(tmp_path, monkeypatch, capsys):
         monkeypatch, (None, "strict"), (None, "drift"), own_templated(SELECTION)
     )
     assert qs.main(applying(tmp_path)) == 0
-    skip = ",".join(f'{{"job":{job}}}' for job in range(4, FULL_JOBS + 1))
+    skip = ",".join(f'{{"job":{job}}}' for job in range(FEWEST_JOBS + 1, FULL_JOBS + 1))
     assert (tmp_path / "output").read_text() == (
         "database_shadow=all\ndatabase_shadow_own=subset\n"
         "database_shadow_template=all\ndatabase_shadow_own_module=all\n"
-        "database_selection=subset\ndatabase_count=5\n"
+        f"database_selection=subset\ndatabase_count={FEWEST}\n"
         f"database_skip_jobs=[{skip}]\n"
     )
     assert json.loads((tmp_path / "selection.json").read_text()) == {
         **SELECTION,
-        "count": 5,
+        "count": FEWEST,
     }
     summary = (tmp_path / "summary").read_text()
     assert (
-        f"CI_DATABASE_APPLY subset: 1 of 3 tests, 3 jobs (jobs 4-{FULL_JOBS}" in summary
+        f"CI_DATABASE_APPLY subset: 1 of 3 tests, {FEWEST_JOBS} jobs "
+        f"(jobs {FEWEST_JOBS + 1}-{FULL_JOBS}" in summary
     )
     assert "CI_DATABASE_SHADOW_OWN_TEMPLATE" not in summary
     assert "CI_DATABASE_SHADOW_OWN_MODULE" in summary
@@ -3510,9 +3517,9 @@ def database_gate(outputs):
 @pytest.mark.parametrize(
     ("switch", "own", "running"),
     [
-        (False, own_templated(EMPTY), 2),
-        (True, own_templated(EMPTY), 2),
-        (True, own_templated(SELECTION), 3),
+        (False, own_templated(EMPTY), CARRIERS),
+        (True, own_templated(EMPTY), CARRIERS),
+        (True, own_templated(SELECTION), FEWEST_JOBS),
     ],
 )
 def test_the_gate_passes_what_main_writes_either_way(
@@ -3909,7 +3916,7 @@ def test_a_test_module_database_tests_import_still_narrows(tmp_path, changed, fi
     _, own, _, _ = own_decisions(tmp_path, {}, changes, None, IMPORTED)
     assert own["template"][0]["files"] == sorted(files)
     assert own["refused_paths"] == []
-    assert qs.apply_decision(own, "pull_request", FULL)["jobs"] == 3
+    assert qs.apply_decision(own, "pull_request", FULL)["jobs"] == FEWEST_JOBS
 
 
 BASE = f"{DB}/test_base_postgresql.py"
@@ -4188,7 +4195,7 @@ def test_real_tree_src_change_narrows_unless_beside_the_helper(tmp_path):
     assert selection is not None and selection["tests"] == [TESTS[2]], why
     assert [item.partition(",")[0] for item in own["refused_paths"]] == [GRANTS]
     decision = qs.apply_decision(own, "pull_request", FULL, "pr/topic", root=ROOT)
-    assert decision["selection"] is not None and decision["jobs"] == 3
+    assert decision["selection"] is not None and decision["jobs"] == FEWEST_JOBS
     own = own_for([GRANTS, HELPER], tmp_path / "both")
     assert own["template"][0] is not None
     decision = qs.apply_decision(own, "pull_request", FULL, "pr/topic", root=ROOT)
@@ -5001,7 +5008,8 @@ def test_shadow_report_describes_the_template_aware_decisions():
         "CI_DATABASE_SHADOW_TEMPLATE all: map template why; template rules added 2 s",
         "CI_DATABASE_SHADOW_OWN_TEMPLATE subset: 5 of 400 known tests in 5 of "
         f"40 files, about {5 * each} of {400 * each:,} estimated seconds, "
-        f"about 2 of {FULL_JOBS} jobs; refined rules: all; template rules added 2 s",
+        f"about {CARRIERS} of {FULL_JOBS} jobs; refined rules: all; "
+        "template rules added 2 s",
     ]
     assert json.loads(json.dumps(report)) == report
     # Without template-aware decisions there is nothing to describe or log.

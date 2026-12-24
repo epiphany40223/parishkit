@@ -281,16 +281,24 @@ def test_replay_places_every_test_once_and_takes_each_jobs_longest():
     result = hints.replay(layout, tests, files, {})
     assert len(result) == sharding.job_count(sharding.DATABASE_PARTITIONS)
     pieces = [piece for _, _, job in result for piece in job]
-    database = sum(s - hints.PARTITION_FIXED for n, s in pieces if n[0] == "p")
+    # A carrier's partition, like its parts, starts only after its split.
+    split = {
+        f"partition {n}": hints.BASELINE_SPLIT
+        for n in range(1, sharding.BASELINE_CARRIERS + 1)
+    }
+    assert {
+        name: pytest.approx(seconds - hints.PARTITION_FIXED - split.get(name, 0))
+        for name, seconds in pieces
+        if name.startswith("partition")
+    } == {f"partition {n}": sum(map(tests.get, s)) for n, s in layout[0].items()}
     baseline = sum(
         s - hints.BASELINE_SPLIT - hints.PART_FIXED for n, s in pieces if n[0] == "b"
     )
-    assert database == pytest.approx(sum(tests.values()))
     assert baseline == pytest.approx(sum(files.values()))
     label, seconds, job = result[0]
-    assert label == "1 (carrier: partition 1, baseline parts 1, 3, 5)"
+    assert label == "1 (carrier: partition 1, baseline parts 1, 4, 7)"
     assert seconds == max(s for _, s in job)
-    assert result[2][0] == "3 (partitions 3 to 5)"
+    assert result[3][0] == "4 (partitions 4 to 6)"
 
 
 def test_proposal_prints_only_what_changes():
@@ -330,7 +338,7 @@ def test_proposal_prints_only_what_changes():
 
 def synthetic_logs(run, slow=1.0):
     """One full run's shard job logs: every job a database partition, and
-    the two carriers baseline parts. SLOW scales every second."""
+    the carriers baseline parts. SLOW scales every second."""
     jobs = sharding.job_count(sharding.DATABASE_PARTITIONS)
     result = []
     for job in range(1, jobs + 1):
@@ -345,8 +353,8 @@ def synthetic_logs(run, slow=1.0):
                 f"{stamp} [partition {job}] .CI_PROGRESS x END {node}"
                 f" elapsed={(n + 1) * slow}s"
             )
-        if job <= 2:
-            prefix = f"[partition {job}] [baseline {job}/6]"
+        if job <= sharding.BASELINE_CARRIERS:
+            prefix = f"[partition {job}] [baseline {job}/9]"
             lines.append(f"2026-12-18T10:00:00.0Z {prefix} collected 40 items")
             for n in range(4):
                 lines.append(

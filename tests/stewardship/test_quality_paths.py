@@ -41,10 +41,10 @@ SKIP_ALL_BUT_CARRIERS = json.dumps(
     [{"job": job} for job in range(carriers(FULL) + 1, job_count(FULL) + 1)],
     separators=(",", ":"),
 )
-# ... and every job after those a smaller partition count needs: 5
+# ... and every job after those a smaller partition count needs: 6
 # partitions are the carriers and one job of three.
-SKIP_AFTER_FIVE = json.dumps(
-    [{"job": job} for job in range(job_count(5) + 1, job_count(FULL) + 1)],
+SKIP_AFTER_SIX = json.dumps(
+    [{"job": job} for job in range(job_count(6) + 1, job_count(FULL) + 1)],
     separators=(",", ":"),
 )
 
@@ -52,9 +52,9 @@ SKIP_AFTER_FIVE = json.dumps(
 def skip_matches(skip, count):
     """Whether ``skip`` is exactly the selector's value for ``count``
     partitions (decide's database_count), white space aside."""
-    if count not in ("5", str(FULL)):
+    if count not in ("6", str(FULL)):
         return False
-    expected = SKIP_ALL_BUT_CARRIERS if count == str(FULL) else SKIP_AFTER_FIVE
+    expected = SKIP_ALL_BUT_CARRIERS if count == str(FULL) else SKIP_AFTER_SIX
     return "".join(skip.split()) == expected
 
 
@@ -63,7 +63,7 @@ def skip_matches(skip, count):
 # applied selection left out of the matrix, #2844), database_count (the
 # partitions that selection is planned for) and database_selection beside
 # its result and classification. Any value but the selector's own for the
-# count (one naming a carrier, job 1 or 2, a job as a float, or the jobs of
+# count (one naming a carrier, job 1 to 3, a job as a float, or the jobs of
 # another count) is a selector fault the gate refuses (#2844 reviews 1 and
 # 2).
 EXTRA = {
@@ -71,11 +71,11 @@ EXTRA = {
         "SKIP_JOBS": (
             "",
             SKIP_ALL_BUT_CARRIERS,
-            SKIP_AFTER_FIVE,
+            SKIP_AFTER_SIX,
             f'[{{"job":2}},{{"job":{job_count(FULL)}}}]',
-            SKIP_ALL_BUT_CARRIERS.replace('"job":3}', '"job":3.0}'),
+            SKIP_ALL_BUT_CARRIERS.replace('"job":4}', '"job":4.0}'),
         ),
-        "COUNT": (str(FULL), "5", ""),
+        "COUNT": (str(FULL), "6", ""),
         "SELECTION": ("subset", ""),
     },
 }
@@ -332,7 +332,7 @@ def test_gates_say_why_a_job_was_skipped(name, product, message):
 LEFT_OUT = "outside a ready pull request's applied selection"
 FAULT = "a selector fault"
 # The jobs after the carriers as JSON objects, each written by ``job`` (#2844 review 2).
-JOBS = range(3, job_count(FULL) + 1)
+JOBS = range(carriers(FULL) + 1, job_count(FULL) + 1)
 
 
 def skip_list(job=lambda n: f'{{"job":{n}}}', jobs=JOBS):
@@ -340,7 +340,7 @@ def skip_list(job=lambda n: f'{{"job":{n}}}', jobs=JOBS):
     return "[" + ",".join(job(n) for n in jobs) + "]"
 
 
-RAN_CARRIERS = "Only shard jobs 1 to 2 ran"
+RAN_CARRIERS = f"Only shard jobs 1 to {carriers(FULL)} ran"
 
 
 @pytest.mark.parametrize(
@@ -389,7 +389,7 @@ RAN_CARRIERS = "Only shard jobs 1 to 2 ran"
                 True,
                 f"Only shard jobs 1 to {job_count(count)} ran",
             )
-            for count in (3, 5, 8, 14, 29, FULL - 3)
+            for count in (4, 6, 9, 15, 29, FULL - 3)
         ),
         (
             "pull_request",
@@ -454,15 +454,15 @@ RAN_CARRIERS = "Only shard jobs 1 to 2 ran"
                 skip_list(jobs=[2]),
                 skip_list(jobs=JOBS[:-1]),
                 skip_list(jobs=[*JOBS, JOBS[-1] + 1]),
-                skip_list(jobs=[3, *JOBS]),
+                skip_list(jobs=[JOBS[0], *JOBS]),
                 skip_list(lambda n: f'{{"job":{n}.0}}'),
                 skip_list(lambda n: f'{{"job":"{n}"}}'),
                 skip_list(lambda n: f'{{"job":{n},"why":"x"}}'),
                 skip_list(lambda n: f'{{"job":1,"job":{n}}}'),
-                skip_list(lambda n: "true" if n == 3 else f'{{"job":{n}}}'),
+                skip_list(lambda n: "true" if n == JOBS[0] else f'{{"job":{n}}}'),
                 '[{"job":1,"why":"x"}]',
                 json.dumps([*JOBS]),
-                "jobs 3-13",
+                "jobs 4-13",
             ]
         ),
         # ... and so are jobs that do not match the partition count, or a
@@ -470,15 +470,17 @@ RAN_CARRIERS = "Only shard jobs 1 to 2 ran"
         *(
             ("pull_request", "false", "", "success", skip, count, False, FAULT)
             for skip, count in [
-                (skip_list(), "5"),
-                (skip_list(jobs=range(4, JOBS.stop)), str(FULL)),
-                (skip_list(jobs=range(5, JOBS.stop)), "5"),
-                (skip_list(jobs=range(4, JOBS.stop)), ""),
-                (skip_list(jobs=range(4, JOBS.stop)), "2"),
-                (skip_list(jobs=range(4, JOBS.stop)), str(FULL + 1)),
-                (skip_list(jobs=range(4, JOBS.stop)), "5.0"),
-                (skip_list(jobs=range(4, JOBS.stop)), " 5"),
-                (skip_list(jobs=range(4, JOBS.stop)), "x"),
+                (skip_list(), "6"),
+                (skip_list(jobs=JOBS[1:]), str(FULL)),
+                (skip_list(jobs=JOBS[2:]), "6"),
+                (skip_list(jobs=JOBS[1:]), ""),
+                (skip_list(jobs=JOBS[1:]), "2"),
+                # Three partitions have only two carriers.
+                (skip_list(), "3"),
+                (skip_list(jobs=JOBS[1:]), str(FULL + 1)),
+                (skip_list(jobs=JOBS[1:]), "6.0"),
+                (skip_list(jobs=JOBS[1:]), " 6"),
+                (skip_list(jobs=JOBS[1:]), "x"),
             ]
         ),
     ],
@@ -531,9 +533,9 @@ def gate_check():
     return run.split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
 
 
-@pytest.mark.parametrize("count", range(3, FULL + 1))
+@pytest.mark.parametrize("count", range(carriers(FULL) + 1, FULL + 1))
 def test_the_gate_expects_the_selectors_own_skip_list(count):
-    """For every partition count, the gate accepts exactly the jobs
+    """For every partition count beyond the carriers, the gate accepts exactly the jobs
     quality_select.apply_decision leaves out, by the same arithmetic as
     quality_sharding.job_count (#2844), and prints the jobs that ran; at
     FULL, the full run's count, only the carriers-only list (an empty
@@ -834,14 +836,14 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
         "needs.decide.outputs.baseline != 'false' }}"
     )
     assert complete["env"]["POSTGRESQL"] == "${{ needs.decide.outputs.postgresql }}"
-    # The second carrier's baseline parts, beside the fast contracts (#3334),
+    # validate's half of the baseline parts, beside the fast contracts (#3334),
     # under the test settings (quality_ci.run_baseline) ...
     assert (
         'if test "$POSTGRESQL" = false; then\n'
         "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
         '--index 2 --output "$RUNNER_TEMP/baseline" &\n'
     ) in complete["run"]
-    # ... and the first's, in a job of their own in exactly the same runs.
+    # ... and the others, in a job of their own in exactly the same runs.
     half = jobs["stewardship-baseline"]
     assert half["needs"] == "decide"
     assert half["if"] == (

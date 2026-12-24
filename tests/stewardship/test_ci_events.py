@@ -21,7 +21,7 @@ import yaml
 from parishkit.stewardship import quality_ci, quality_paths
 from parishkit.stewardship.quality_pytest import baseline_receipt
 from parishkit.stewardship.quality_sharding import (
-    DATABASE_PARTITIONS,
+    BASELINE_CARRIERS,
     baseline_partition,
     carriers,
     node_summary,
@@ -464,17 +464,18 @@ def test_the_two_halves_run_every_part_once(halves):
     assert found == [f"baseline-{part}.json" for part in parts]
     done = check_halves(halves)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "ran all 36 non-database tests, in 6 parts, each once" in done.stdout
-    # As the carriers deal them, so each job has three.
-    assert quality_ci.baseline_parts(1, DATABASE_PARTITIONS) == [1, 3, 5]
+    assert "ran all 36 non-database tests, in 9 parts, each once" in done.stdout
+    # Dealt in turn; validate, which runs its contracts too, has one fewer.
+    assert quality_ci.alone_parts(1) == [1, 3, 5, 7, 9]
+    assert quality_ci.alone_parts(2) == [2, 4, 6, 8]
 
 
 @pytest.mark.parametrize(
     ("spoil", "says"),
     [
-        ("lost part", "Parts [1, 2, 3, 5, 6] ran"),
-        ("part run twice", "Parts [1, 1, 2, 3, 4, 5, 6] ran"),
-        ("part in another's place", "Parts [1, 2, 3, 3, 5, 6] ran"),
+        ("lost part", "Parts [1, 2, 3, 5, 6, 7, 8, 9] ran"),
+        ("part run twice", "Parts [1, 1, 2, 3, 4, 5, 6, 7, 8, 9] ran"),
+        ("part in another's place", "Parts [1, 2, 3, 3, 5, 6, 7, 8, 9] ran"),
         ("short part", "must complete its whole share once"),
         ("other split", "split the non-database tests differently"),
         ("short split", "must complete its whole share once"),
@@ -593,30 +594,38 @@ GREW = json.dumps({**SPLIT, "universe": {"count": 4, "sha256": "v"}})
 
 
 @pytest.mark.parametrize(
-    ("first", "second", "third", "says"),
+    ("carried", "validates", "says"),
     [
-        (SAME, SAME, SAME, None),
-        (SAME, SWAPPED, SAME, "jobs 1 and 2 split the non-database tests differently"),
-        (SAME, GREW, SAME, "jobs 1 and 2 split the non-database tests differently"),
-        (SAME, SAME, SWAPPED, "validate and the shard jobs split the non-database"),
-        (SAME, SAME, GREW, "validate and the shard jobs split the non-database"),
-        (None, SAME, SAME, "job 1's split of the non-database tests is missing"),
-        (SAME, None, SAME, "job 2's split of the non-database tests is missing"),
-        (SAME, SAME, None, "::validate's split of the non-database tests is missing"),
-        (None, None, None, "job 1's split of the non-database tests is missing"),
-        ("", "", "", "job 1's split of the non-database tests is missing or unreadab"),
-        (SAME, SAME[:-9], SAME, "job 2's split of the non-database tests is missing"),
-        (SAME, SAME, SAME[:-9], "::validate's split of the non-database tests is mis"),
+        ([SAME] * 3, SAME, None),
+        ([SAME, SWAPPED, SAME], SAME, "jobs 1 and 2 split the non-database tests dif"),
+        ([SAME, GREW, SAME], SAME, "jobs 1 and 2 split the non-database tests differ"),
+        ([SAME, SAME, SWAPPED], SAME, "jobs 1 and 3 split the non-database tests dif"),
+        ([SAME, SAME, GREW], SAME, "jobs 1 and 3 split the non-database tests differ"),
+        ([SAME] * 3, SWAPPED, "validate and the shard jobs split the non-database"),
+        ([SAME] * 3, GREW, "validate and the shard jobs split the non-database"),
+        ([None, SAME, SAME], SAME, "job 1's split of the non-database tests is miss"),
+        ([SAME, None, SAME], SAME, "job 2's split of the non-database tests is miss"),
+        ([SAME, SAME, None], SAME, "job 3's split of the non-database tests is miss"),
+        ([SAME] * 3, None, "::validate's split of the non-database tests is missing"),
+        ([None] * 3, None, "job 1's split of the non-database tests is missing"),
+        (
+            [""] * 3,
+            "",
+            "job 1's split of the non-database tests is missing or unreadab",
+        ),
+        ([SAME, SAME[:-9], SAME], SAME, "job 2's split of the non-database tests is"),
+        ([SAME] * 3, SAME[:-9], "::validate's split of the non-database tests is mis"),
     ],
 )
 def test_the_database_gate_requires_one_baseline_split(
-    tmp_path, first, second, third, says
+    tmp_path, carried, validates, says
 ):
     """Each carrier splits the baseline itself (#3334): two splits that differ
     could leave a test file in no part, so a missing, unreadable or different
     one fails the gate, which says which and what to do. validate's, which the
     coverage step reads, is held to the same (#3367)."""
-    for job, text in ((1, first), (2, second), ("validate", third)):
+    assert len(carried) == BASELINE_CARRIERS
+    for job, text in [*enumerate(carried, start=1), ("validate", validates)]:
         if text is not None:
             directory = f"baseline-splits/stewardship-baseline-split-{job}"
             path = tmp_path / directory / quality_ci.BASELINE_SPLIT
@@ -637,7 +646,7 @@ def test_the_database_gate_requires_one_baseline_split(
     assert done.returncode == (1 if says else 0), done.stdout + done.stderr
     assert (says or "one split of the non-database tests") in done.stdout
     assert ("Re-run all jobs" in done.stdout) == bool(says)
-    if SWAPPED in (second, third):
+    if SWAPPED in (*carried, validates):
         assert "tests/test_a.py" in done.stdout
 
 
@@ -649,10 +658,13 @@ def test_every_carrier_keeps_its_split_for_the_gate():
     keep = named_steps("stewardship-postgresql-shard")[
         "Retain this carrier's baseline split"
     ]
-    assert keep["if"] == "${{ matrix.job <= 2 }}"
-    for count in range(3, 30):
-        assert carriers(count) == 2
-        assert [quality_ci.job_partitions(job, count) for job in (1, 2)] == [[1], [2]]
+    assert keep["if"] == f"${{{{ matrix.job <= {BASELINE_CARRIERS} }}}}"
+    jobs = range(1, BASELINE_CARRIERS + 1)
+    for count in range(BASELINE_CARRIERS + 1, 34):
+        assert carriers(count) == BASELINE_CARRIERS
+        assert [quality_ci.job_partitions(job, count) for job in jobs] == [
+            [job] for job in jobs
+        ]
     assert keep["with"] == {
         "name": "stewardship-baseline-split-${{ matrix.job }}",
         "path": "${{ runner.temp }}/stewardship-partitions/"

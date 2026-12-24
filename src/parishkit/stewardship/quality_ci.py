@@ -33,7 +33,6 @@ from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import STACK_DUMP_SIGNAL
 from .quality_select import SNAPSHOT_USE, TEMPLATE_USE, build_map, file_contexts
 from .quality_sharding import (
-    DATABASE_PARTITIONS,
     PARTITIONS_PER_JOB,
     carriers,
     job_count,
@@ -48,29 +47,13 @@ DATABASE_TESTS = "tests/stewardship/database"
 BASELINE_TESTS = "tests"
 # Parts the baseline is split into, run at once beside the database tests
 # of the carrier partitions (quality_sharding.carriers), each part with its
-# own SHARD_TIMEOUT (#1205). In October 2026 the whole baseline took 765 to
-# 1,310 s depending on the runner, and gained about 900 tests a day. By
-# 2026-10-23 each of two parts took 1,284 to 1,549 s, so there were three
-# (#2065). By 2026-12-01 three took 750 to 1,670 s, again mostly by runner;
-# the slowest part of a run took a median 9% over their mean, and one was
-# killed at the deadline (#2508), so there were four. All on job one's
-# 4 vCPUs beside partition one, the four took 900 to 1,742 s in ten full
-# runs of 2026-12-04 and 2026-12-05, no faster than three had been, and one
-# was killed (#2707): that runner was saturated, so more parts on it only
-# add collection, which already took 170 to 327 s a part. So there are six
-# on two carrier jobs, three each (baseline_parts), projected on that
-# slowest runner at about 1,010 s, or 1,270 s if halving each runner's work
-# freed no CPU. Those runs and projections predate #2675, which cut the
-# slowest case (the task-creator importer scan, up to 267 s) to under a
-# second, so they now err high; measure again before retuning the part or
-# carrier count. Each carrier holds only its own partition, with half a
-# database share (quality_sharding.FIRST_SHARE), which took 647 to 1,219 s.
-# When a part nears its deadline, add parts or carriers; combine requires
-# every part's evidence. Each part once collected the whole suite, 219 s
-# (median) of a carrier part's time; it now collects only its own files,
-# from one split (#2789). CI's validate job made that split for both
-# carriers; since #3334 they start beside validate, so each makes its own.
-BASELINE_PARTS = 6
+# own SHARD_TIMEOUT (#1205). Three beside a database run fill a carrier's
+# four CPUs: a fourth there made none of them shorter (#2707). So when a part
+# nears its deadline, refit the hints, then add a carrier and its parts, as
+# #3856 did when one of six was stopped. combine requires every part's
+# evidence. docs/guides/stewardship-test-efficiency.md ("PostgreSQL partition
+# packing") has the measurements behind this and SHARD_TIMEOUT.
+BASELINE_PARTS = 9
 # Collecting the whole baseline took about 35 s locally for 27,677 tests,
 # and about 53 s for 48,893 from a fresh checkout in December 2026. In CI,
 # 73 to 112 s for about 65,400 in fourteen runs of 2026-12-16 and 17, and
@@ -84,42 +67,25 @@ BASELINE_APART = (DATABASE_TESTS, "tests/stewardship/browser")
 # The split a carrier computes for itself when not given one (#2789).
 BASELINE_SPLIT = "baseline-split.json"
 # Each pytest child's deadline: a partition's database run, and each
-# baseline part beside a carrier's. Packed fourteen ways, partitions took
-# 1,120 to 1,690 s and the baseline 1,310 to 1,330 s in October 2026 (#1200);
-# sixteen partitions brought the heaviest to about 24 minutes. By
-# 2026-10-17 sixteen took 825 to 1,757 s, mostly by runner, and two were
-# killed here, so the workflow ran twenty-two, projected at most about
-# 1,330 s (#1529). By 2026-10-23 twenty-two took 910 to 1,720 s, again by
-# runner, so it runs twenty-eight, projected at 1,330 to 1,430 s on that
-# day's slow runners (#2065). In ten full runs of 2026-12-04 and 2026-12-05
-# the twenty-seven ordinary partitions took 606 to 1,488 s (95th percentile
-# 1,366 s), 17% under the deadline at most, so their count stayed (#2707);
-# the twenty-ninth partition is the second carrier. One job's three were
-# killed here on a runner about half again as slow as that day's other slow
-# runners, which more partitions would not have saved. From 2026-12-13 to 17
-# the suite grew from 9,150 to 10,010 tests and the ordinary partitions'
-# median from 895 to 1,032 s; that last day they took 672 to 1,666 s (95th
-# percentile 1,448 s, 80%), and one job's three were killed here on a runner
-# 1.8 times slower than usual. So there are thirty-five with refitted weights,
-# projected at a 95th percentile of about 1,235 s (69%), and 1,740 s on
-# that slowest runner (#3365). The margin absorbs
-# slow runners, not a slower suite: when a partition nears it, add
-# partitions; when a baseline part does, add parts (BASELINE_PARTS).
+# baseline part beside a carrier's. It absorbs slow runners, not a slower
+# suite: when report_margins' warnings become regular, add partitions
+# (quality_sharding.DATABASE_PARTITIONS), as #1529, #2065 and #3365 did; for
+# a baseline part see BASELINE_PARTS. Since #3856 took an ordinary job for a
+# third carrier, the slowest ordinary partition takes about 1,050 s on a
+# median runner, so one about 1.7 times slower reaches this. The next step is
+# a fourteenth job.
 SHARD_TIMEOUT = 30 * 60
+# The CI jobs that share the baseline when no shard runs it (alone_parts,
+# #3573): stewardship-baseline and validate.
+ALONE_JOBS = 2
 # Each baseline part's deadline when validate and stewardship-baseline run
-# them, three each, in place of the carriers, because the database group is
-# skipped (run_baseline, #2860, #3573). In four runs of 2026-12-20, all six
-# on validate's four CPUs, beside its fast contracts (seven processes), took
-# up to 1,509 s, 97% of this. On the carriers, also three beside one other
-# process but with coverage, they took 501 to 1,329 s in four full runs of
-# 2026-12-18 and 19. Split three a job, four processes in validate and three
-# in stewardship-baseline, they are projected at about half of this: the
-# six-part runs' slowest parts, 969 to 1,505 s, scaled by 4/7 come to about
-# 550 to 860 s. Both jobs' 35-minute limits leave room for the steps around
-# the parts. Like SHARD_TIMEOUT it absorbs slow runners: when report_margins
-# warns, add a carrier (quality_sharding.BASELINE_CARRIERS) and a CI job for
-# its parts, which the stewardship-postgresql gate's list of halves must
-# then name too, so that no runner holds more than three parts. More parts
+# them in place of the carriers, because the database group is skipped
+# (run_baseline, #2860). All of them on validate's four CPUs, beside its fast
+# contracts, came to 97% of this, so two jobs share them (#3573): in a run of
+# 2026-12-24 they took 281 to 664 s. Both jobs' 35-minute limits leave room
+# for the steps around the parts. Like SHARD_TIMEOUT it absorbs slow runners:
+# when report_margins warns, add a job (ALONE_JOBS) to ci.yml, which the
+# stewardship-postgresql gate's list of halves must then name too. More parts
 # (BASELINE_PARTS) alone would put more processes on each of the two jobs.
 ALONE_TIMEOUT = 26 * 60
 # The share of SHARD_TIMEOUT at which a child that still passed is flagged:
@@ -423,19 +389,31 @@ def baseline_label(part):
     return f"baseline {part}/{BASELINE_PARTS}"
 
 
-def baseline_parts(index, count):
-    """Return the baseline parts partition ``index`` of ``count`` runs.
+def dealt_parts(index, holders):
+    """Return the baseline parts holder ``index`` of ``holders`` runs.
 
-    The carriers (``quality_sharding.carriers``) deal the parts out in turn,
-    so the heaviest parts, which ``baseline_partition`` fills first, land on
-    different runners (#2707). Every other partition runs none.
+    They are dealt out in turn, so the heaviest parts, which
+    ``baseline_partition`` fills first, land on different runners (#2707).
+    An index that is no holder's runs none.
     """
-    light = carriers(count)
     return [
         part
         for part in range(1, BASELINE_PARTS + 1)
-        if index <= light and (part - 1) % light == index - 1
+        if (part - 1) % holders == index - 1
     ]
+
+
+def baseline_parts(index, count):
+    """Return the baseline parts partition ``index`` of ``count`` runs: a
+    carrier's (``quality_sharding.carriers``) share, or none."""
+    return dealt_parts(index, carriers(count))
+
+
+def alone_parts(index):
+    """Return the baseline parts job ``index`` of ALONE_JOBS runs when no
+    shard runs any. Fewer jobs than carriers share them: without coverage
+    or a database run beside them the parts take little over half as long."""
+    return dealt_parts(index, ALONE_JOBS)
 
 
 def child_status(result):
@@ -899,8 +877,8 @@ def run_baseline(root, output, *, split=None, index=None):
     """Run baseline parts at once on one runner, without coverage.
 
     When the database group is skipped, two CI jobs run this in place of the
-    database shards' carriers (#2860, #3573): ``index`` 1 or 2 runs the
-    parts of that carrier (``baseline_parts``), and none runs every part.
+    database shards' carriers (#2860, #3573): ``index`` 1 or 2 runs that
+    job's parts (``alone_parts``), and none runs every part.
     Each part has its own temporary root under ``output``
     and ALONE_TIMEOUT, its output relayed whole with its ``[baseline N/K]``
     prefix, as on a carrier. ``split`` is a split made beforehand
@@ -920,9 +898,9 @@ def run_baseline(root, output, *, split=None, index=None):
     """
     parts = list(range(1, BASELINE_PARTS + 1))
     if index is not None:
-        parts = baseline_parts(index, DATABASE_PARTITIONS)
+        parts = alone_parts(index)
     if not parts:
-        raise ValueError("No carrier of this index has baseline parts")
+        raise ValueError("No job of this index has baseline parts")
     digest = tree_digest(root)
     output = outside(root, output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)

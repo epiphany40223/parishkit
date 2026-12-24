@@ -199,14 +199,13 @@ are decided), and the database and browser tests and shared helpers that
 read files outside `src/` and `tests/`.
 
 Several non-database tests read documentation, workflows and deployment files,
-and shards one and two normally run that complete non-database suite, as six
-parts beside their database tests. When the `postgresql` group is skipped, two
-jobs run it instead, three parts each at once, each part with its own logged
-deadline (`quality_ci baseline --index`, `quality_ci.ALONE_TIMEOUT`):
-`stewardship-baseline` runs the first shard's parts (1, 3 and 5) and `validate`
-the second's (2, 4 and 6). `validate` takes the second shard's because they
-were the lighter half in all four measured runs (below), and it also runs the
-contracts. The suite cannot use
+and shards one to three normally run that complete non-database suite, as nine
+parts beside their database tests. When the `postgresql` group is skipped,
+two jobs run it instead, all of a job's parts at once, each part with its own
+logged deadline (`quality_ci baseline --index`, `quality_ci.ALONE_TIMEOUT`):
+`stewardship-baseline` runs parts 1, 3, 5, 7 and 9 and `validate` parts 2, 4, 6
+and 8 (`quality_ci.alone_parts`). `validate` takes the smaller share because it
+also runs the contracts. The suite cannot use
 `--require-no-skips`: on the host, the browser, container and other
 environment-gated tests skip by design.
 
@@ -217,13 +216,14 @@ contracts are among the suite's own files, but still run on their own too, for
 their `--require-no-skips` check and so that they fail early: the parts run at
 a lower priority (`nice`) and are stopped when the contracts fail, which fails
 `validate` and stops a pull request's run. The contracts' output lines start
-`[contracts]`, a part's `[baseline N/6]`. A release pull request's change
+`[contracts]`, a part's `[baseline N/9]`. A release pull request's change
 alone skips the whole step, and `stewardship-baseline` (`baseline`, below), and
 runs only the tests that read its files.
 
-`validate` once ran all six parts, seven processes with the contracts on four
-CPUs ([#3573](https://github.com/epiphany40223/parishkit/issues/3573)). In
-four pull request runs of 2026-12-20, the tests' own time was:
+`validate` once ran all the parts, then six: with the contracts, seven
+processes on four CPUs
+([#3573](https://github.com/epiphany40223/parishkit/issues/3573)). In four
+pull request runs of 2026-12-20, the tests' own time was:
 
 | Run | Slowest of parts 1, 3, 5 | Slowest of parts 2, 4, 6 | Contracts |
 | --- | --- | --- | --- |
@@ -237,24 +237,25 @@ and `validate` up to 29 minutes. On the carriers of four full runs of
 2026-12-18 and 19, also three parts beside one other process but with
 coverage, the parts took 501 to 1,329 s.
 
-Three parts a job are projected at about half of the limit, not measured:
+Three parts a job were projected at about half of the limit:
 `validate` then has four busy processes on four CPUs and `stewardship-baseline`
 three, where `validate` had seven, so the slowest parts above, scaled by 4/7,
-come to about 550 to 860 s. The first pull requests without the database group
-show the real times. The new job costs a second setup and split, about 5 to 8
-more runner minutes for each such run, and holds one more runner for about a
-quarter of an hour. Both jobs split the suite themselves, as the carriers do.
+come to about 550 to 860 s. In a pull request run of 2026-12-24 they took 281
+to 664 s. Since [#3856](https://github.com/epiphany40223/parishkit/issues/3856)
+the suite has nine parts, each about two thirds as long, so each job does the
+same work as before in more, shorter processes. The second job costs a second
+setup and split, about 5 to 8 more runner minutes for each such run, and holds
+one more runner for about a quarter of an hour. Both jobs split the suite
+themselves, as the carriers do.
 The `stewardship-postgresql` gate requires `stewardship-baseline` to pass in
 exactly these runs and to be skipped in every other, and compares the two
-splits and the six receipts: every part must have completed its whole share,
+splits and the nine receipts: every part must have completed its whole share,
 in one of the two jobs, once.
 
-If a part nears its limit again, add a carrier
-(`quality_sharding.BASELINE_CARRIERS`) and a job for its parts, and name that
-job in the gate's check of the halves ("Require every part of the
-non-database suite once"), so that no runner holds more than three parts. More
-parts (`BASELINE_PARTS`) alone would put more processes on each of the two
-jobs.
+If a part nears its limit again, add a job (`quality_ci.ALONE_JOBS`) and name
+it in the gate's check of the halves ("Require every part of the non-database
+suite once"). More parts (`BASELINE_PARTS`) alone would put more processes on
+each of the two jobs.
 
 ### Deciding first
 
@@ -303,9 +304,9 @@ pull request runs of 2026-12-15 and 16). So the decision is a job of its own:
 - **The carriers make the baseline split themselves**, because `validate`'s
   comes too late; see [PostgreSQL partition
   packing](#postgresql-partition-packing). Whenever the shards ran, the
-  `stewardship-postgresql` gate requires both carriers' splits to be there and
-  to be the same: each carrier runs only its own parts, so two splits that
-  differ could leave a test file in neither, with every shard green. Only
+  `stewardship-postgresql` gate requires every carrier's split to be there and
+  all of them to be the same: each carrier runs only its own parts, so splits
+  that differ could leave a test file in none, with every shard green. Only
   `combine` would notice, and a narrowed run skips it.
 
 `tests/stewardship/test_ci_events.py` follows a whole run for each kind of
@@ -827,7 +828,7 @@ all: reason` line, which `tools/ci/pr-ready` prints, and adds it to the job
 summary. A subset line gives the refined selection's known tests, test
 files and estimated seconds (`quality_sharding.estimated_seconds`) against
 the whole map, a rough count of the shard jobs it would need at today's
-per-job load (never fewer than the two baseline carriers), the strict
+per-job load (never fewer than the three baseline carriers), the strict
 decision, the selector's own time and the age of the map's commit. The
 `stewardship-database-shadow` artifact (kept 14 days) holds the full report,
 `database-shadow.json`, and the refined selection itself,
@@ -1029,14 +1030,14 @@ A selection runs in fewer partitions, packed into fewer shard jobs
 (`quality_sharding.selected_count`): each ordinary partition is planned at
 about 900 estimated seconds (`SELECTED_PARTITION_SECONDS`, a little under
 a full run's share, which leaves a margin under the shard timeout), the
-carriers take their half share, and whole jobs of three partitions take
+carriers take three quarters of that each, and whole jobs of three partitions take
 the rest, at least one such job so that tests the map does not know still
 run. The estimate counts the selection's known tests, plus one estimate
 for each test function in a selected test file the map knows nothing of,
 such as a new or renamed database test module
-(`quality_select.unknown_seconds`). So 5 partitions run
-in 3 jobs, 8 in 4, and so on up to the full 35 in 13. An empty selection
-that the carriers-only rule below accepts runs in the two carriers alone.
+(`quality_select.unknown_seconds`). So 6 partitions run
+in 4 jobs, 9 in 5, and so on up to the full 33 in 13. An empty selection
+that the carriers-only rule below accepts runs in the three carriers alone.
 The step writes the selection with its partition count, and the outputs
 `database_selection=subset`, `database_count` and `database_skip_jobs`
 (the jobs left out, as the matrix's `exclude` entries). The shard jobs run
@@ -1053,13 +1054,13 @@ is left out; the other rules stay shadow-only and keep their lines and
 would-be-miss checks. `stewardship-postgresql` accepts left-out jobs only
 for a ready pull request's applied selection, and only exactly the jobs
 after those its `database_count` needs (by `quality_sharding.job_count`;
-at 35, the full count, only the carriers-only list). Release evidence
+at 33, the full count, only the carriers-only list). Release evidence
 cannot accept such a run: it is a `pull_request` run, never a dispatched
 `CI (jobs: all)` run, and `quality_ci combine` refuses selected evidence.
 
 `quality_select.APPLY_PULL_REQUESTS` is the one switch. Off, `--apply`
 means `--apply-empty`: every rule is only reported again, apart from the
-empty selection below, which also writes `database_count` (35, the full
+empty selection below, which also writes `database_count` (33, the full
 count) for the gate, so no workflow change is needed to switch it off.
 
 ##### Applied empty own-diff selection
@@ -1073,8 +1074,8 @@ decisions the refined rules selected no database test at all 9 times. Those
 diffs changed only styles, scripts, documentation, browser tests and the
 non-database test module `tests/stewardship/test_converted_sheet_rules.py`.
 The `postgresql` group still ran for those pull requests because the shard
-jobs also carry the non-database baseline, and its eleven jobs cost about
-150 runner-minutes more than the two carriers alone.
+jobs also carry the non-database baseline, and its other jobs, then eleven,
+cost about 150 runner-minutes more than the carriers, then two, alone.
 
 The "Select database tests" step passes `--apply-empty` on pull requests
 only. It applies when all of these hold, and otherwise every shard job runs
@@ -1195,11 +1196,11 @@ and one of these:
 
 Then the step writes that empty selection as the
 `stewardship-database-selection` artifact, sets `database_selection` to
-`subset`, `database_count` to 35 and `database_skip_jobs` to the
+`subset`, `database_count` to 33 and `database_skip_jobs` to the
 non-carrier shard jobs as the
 shard matrix's `exclude` entries, so those jobs never start. Before it
 writes them, the step checks again that the selection is empty; if not,
-it names a selector fault and every shard job runs. Shard jobs 1 and 2,
+it names a selector fault and every shard job runs. Shard jobs 1 to 3,
 the carriers, run the complete non-database baseline as always, beside
 their partitions' share of the empty selection (tests added on `main`
 since the map, which any selection runs).
@@ -1255,9 +1256,9 @@ since the last green full run, which are the candidates.
 `stewardship-postgresql` accepts a matrix without its non-carrier jobs only
 for a ready pull request whose `postgresql` group ran, whose preflight
 passed and whose `database_selection` is `subset`, and only when
-`database_skip_jobs` parses as the one value the selector writes: jobs 3 to
+`database_skip_jobs` parses as the one value the selector writes: jobs 4 to
 13, each `{"job": N}` with `N` a JSON integer. Anything else is a selector
-fault and fails the gate: a carrier (job 1 or 2), another set of jobs, a
+fault and fails the gate: a carrier (jobs 1 to 3), another set of jobs, a
 float, a string, an extra or repeated key, or text that is not JSON. When
 the matrix passes, the gate says that only the carriers ran and that the
 run is pull-request evidence, never release evidence. A
@@ -1963,7 +1964,7 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
    `pr-ready` says so and checks that exactly jobs 1 to J ran. An
    `all: reason` line means every shard job ran. With
    `quality_select.APPLY_PULL_REQUESTS` off, `carriers only` means shard
-   jobs 1 and 2 ran by design
+   jobs 1 to 3 ran by design
    ([Applied empty own-diff selection](#applied-empty-own-diff-selection)).
    A narrowed run does not check the coverage floor, that every partition
    reported or that the baseline split covers the whole baseline; the next
@@ -2027,7 +2028,7 @@ cores at once, leaving one for the PostgreSQL backends. Three 2 GiB tmpfs
 clusters and three pytest processes stay well inside 16 GB; four would
 oversubscribe the CPUs whenever the partitions are all busy. The first job
 took the short remainder: partition one also ran the CPU-heavy non-database
-baseline (since #2707 each of two carrier partitions has a job to itself;
+baseline (since #2707 each carrier partition, now three, has a job to itself;
 see below). The partition deadline and job limit were raised to absorb sharing
 the runner, not to permit a slower suite.
 
@@ -2063,8 +2064,8 @@ thirteen successful full runs from October 11 to 13, it took 765 to 1,310 s,
 depending mostly on the runner. On slow runners that is about 78 ms a test,
 and the suite gained about 900 tests a day, so 25 minutes was days away. It was
 then split by node ID into two parts (`quality_ci.BASELINE_PARTS`, three
-since #2065, four since #2508 and six on two carriers since #2707; see
-below), which run at once beside partition one's database tests. Each part
+since #2065, four since #2508, six on two carriers since #2707 and nine on
+three since #3856; see below), which run at once beside partition one's database tests. Each part
 has its own deadline and its own coverage file. Job one then had three
 pytest processes, like the other jobs (each carrier job now has four; see
 below). The split first counted every
@@ -2083,7 +2084,7 @@ does](#what-the-coverage-gate-does); without one it collects the unsplit
 baseline itself) and requires each receipt to match. It also requires the
 shares to be disjoint and to add up to the whole collection.
 A missing, stale or partial part fails the gate. A stray receipt, such as
-`baseline-7.json` when there are six parts, is ignored, because each
+`baseline-10.json` when there are nine parts, is ignored, because each
 carrier's receipt lists only its own parts' receipts, by digest. When a part
 nears its deadline, raise `BASELINE_PARTS`. If a carrier job would then hold
 more than one pytest process beyond `PARTITIONS_PER_JOB`, the contract test
@@ -2181,10 +2182,12 @@ partition one took 647 to 1,219 s. Four parts were no faster than three had
 been, so job one's 4 vCPUs were saturated, and more parts on that runner
 would only add collection.
 
-So the baseline now runs on two carriers (`quality_sharding.carriers`),
+So the baseline moved to two carriers (`quality_sharding.carriers`),
 partitions one and two, each alone in its job with half a database share,
-and it has six parts. `quality_ci.baseline_parts` deals them out in turn,
-parts 1, 3 and 5 to partition one and 2, 4 and 6 to partition two, so the
+in six parts (three carriers and nine parts
+[since #3856](#baseline-parts-at-their-limit-again)).
+`quality_ci.baseline_parts` deals them out in turn, then parts 1, 3 and 5 to
+partition one and 2, 4 and 6 to partition two, so the
 heaviest hinted cases land on different runners. Each carrier's receipt
 lists only its own parts; `combine` checks each part's receipt against its
 share, then requires all the carriers' shares together to cover the suite
@@ -2243,7 +2246,8 @@ ordinary partitions, 1,800 s each) showed:
 - **A job costs about 3 minutes** before and after its tests: 57 s of setup,
   95 s of collection and template (inside the deadline), 15 s of upload.
 
-So the count is thirty-five (`quality_sharding.DATABASE_PARTITIONS`), on
+So the count became thirty-five (`quality_sharding.DATABASE_PARTITIONS`,
+[thirty-three](#baseline-parts-at-their-limit-again) since #3856), on
 thirteen jobs, and those weights are corrected. Replaying each test's median
 on every runner measured, with the weights fitted to half of the jobs and
 judged on the other half, gives for the suite of 2026-12-17:
@@ -2432,6 +2436,40 @@ shards skip, still come from one collection of the whole suite. The
 `stewardship-postgresql` gate and `combine` compare the carriers' with
 `validate`'s, so a test that only one way of collecting finds fails the run.
 
+Even at that, the slowest of six even parts would have passed 80% of the limit
+on that day's slowest runner. So job 3 of the thirteen became a third carrier
+(`quality_sharding.BASELINE_CARRIERS`), with nine parts
+(`quality_ci.BASELINE_PARTS`), three a carrier as before, thirty-three
+partitions instead of thirty-five, and three quarters of a database share on
+each carrier instead of half (`quality_sharding.FIRST_SHARE`). Replayed on
+eight full runs of that day, in seconds on a median runner, fixed costs
+included but not the faster split:
+
+| Layout | Baseline parts | Carriers' database run | Ordinary partitions | Longest | Machine minutes |
+| --- | --- | --- | --- | --- | --- |
+| 13 jobs, 2 carriers, six parts, as they were | 810-1,204 | 528-542 | 839-978 | 1,309 | 231 |
+| 13 jobs, 2 carriers, six parts, new hints | 969-1,083 | 528-542 | 839-978 | 1,188 | 228 |
+| 13 jobs, 3 carriers, six parts, new hints | 969-1,083 | 764-833 | 902-1,051 | 1,188 | 240 |
+| **13 jobs, 3 carriers, nine parts, new hints** | 617-710 | 764-833 | 902-1,051 | 1,051 | 229 |
+| 14 jobs, 3 carriers, nine parts, new hints | 617-710 | 691-750 | 864-988 | 988 | 228 |
+
+The day's slowest runners took 1.46 times the median runner's time. If they
+still do, with as many processes beside each other, the slowest part takes
+about 1,040 s there, and up to 1,160 s as the model came out 5 to 12% low for
+part 1: 58 to 65% of the limit, where it was stopped at 100%.
+
+The ordinary partitions pay for the carrier. On such a runner the slowest
+takes about 1,460 to 1,530 s, up to 85% of the limit, and a runner about 1.7
+times slower than the median one would reach it, where it took 1.84 times
+before. Scaled from the 98 full runs of 2026-12-21 to 24, about 4% of full
+runs would show a `report_margins` warning for one instead of 2%, and none
+would be stopped. A fourteenth job would take about 60 s off the slowest, for
+one more of the account's twenty slots: it is the next step, once those
+warnings become regular.
+
+A pull request's narrowed run holds one more job, for about as many machine
+minutes in all, and its carriers end sooner.
+
 ### Cheaper database tests
 
 [#3367](https://github.com/epiphany40223/parishkit/issues/3367) took the
@@ -2549,13 +2587,15 @@ The baseline parts went from 781 to 1,172 s to 955 to 1,015 s, and the
 ordinary partitions from 715 to 1,027 s to 826 to 969 s. Fitted on three of
 the runs and replayed on the fourth, the slowest job came down from 1,172 to
 1,251 s to 1,015 to 1,059 s: about 2.7 minutes off the database group's
-wall clock on average, before the runners' own differences. The carriers now
-end last by under a minute; their database partitions, at half a share, end
-well before their baseline parts.
+wall clock on average, before the runners' own differences. The carriers then
+ended last by under a minute, and their baseline parts well after their
+database partitions, at half a share. Since
+[#3856](#baseline-parts-at-their-limit-again) the ordinary partitions end
+last, and on a carrier its database partition.
 
 ### What the coverage gate does
 
-In a run that measured every test, `stewardship-postgresql` downloads the 35
+In a run that measured every test, `stewardship-postgresql` downloads the 33
 partitions' evidence after the last shard and runs `quality_ci combine`. It
 was usually the last job of a pull request to end
 ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)). In the 93
