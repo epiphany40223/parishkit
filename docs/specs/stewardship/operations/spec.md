@@ -4429,12 +4429,10 @@ Required suites include:
   ten minutes, the independent five-failure IP/code-pair limit per 15 minutes,
   configured overrides, and recovery as each sliding window expires;
 - restore-review tests that neither a restore nor its release writes a Family
-  code or link (today's test compares only the links, and only before the
-  release: [#3728](https://github.com/epiphany40223/parishkit/issues/3728)),
-  that a repeated `restore-begin` keeps the open review while another restore
-  starts a new one, that ambiguous attempts are not resent automatically, and
-  that a held email is sent only when an Administrator chooses to send it
-  again;
+  code or link, that a repeated `restore-begin` keeps the open review while
+  another restore starts a new one, that ambiguous attempts are not resent
+  automatically, and that a held email is sent only when an Administrator
+  chooses to send it again;
 - real-credential Testing tests for
   [#205](../architecture/spec.md#production-safety-with-real-testing-credentials): a real
   code and link sign in during Testing into a Testing session of the current
