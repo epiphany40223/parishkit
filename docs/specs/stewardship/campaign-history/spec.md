@@ -35,7 +35,7 @@ project.
 The readers are parish leadership: the pastor, the stewardship committee and
 staff. They are not technical and read pictures before numbers. Staff and
 Administrators open the page; the rest of leadership receive the
-[one-page summary](#downloads-and-sharing) or the
+[PDF summary](#downloads-and-sharing) or the
 [report email block](#digest-section) from the Administrator. The report
 therefore follows the visual, charts-first style of
 [#720](https://github.com/epiphany40223/parishkit/issues/720): a few large
@@ -930,11 +930,32 @@ and the average of all imported years:
   narrow SQL function, `stewardship_campaign_comparison_v1`, returning
   aggregates only, not from a second implementation in Python.
 - A figure that cannot be computed shows "—". On a headline tile a toggletip
-  gives the reason (no Family rows for last year, different id systems,
-  financial module off, no responders last year, no active Families on the
-  day, or no figure for the day yet). Every "—" has a reason, but today only a tile's own
-  value shows it: a "—" in a tile's comparison line or in the Every number
-  table does not.
+  gives the reason (this campaign's year not worked out, last year not
+  imported, no Family rows for last year, different id systems, no
+  responders last year, no active Families on the day, no pledge above
+  zero, or no figure for the day yet).
+- The page also gives the reason for every "—" in the Every number table,
+  each reason once, in a short list headed "Where the Every number table, or
+  a last-year line above, shows “—”, there is no figure:". Each line names
+  the rows it is for: "2024: The file was made before that campaign closed,
+  and it ends before this day." or "Renewal for 2025 and 2024: Family rows
+  were not kept for the year itself or the year before." A "—" in a tile's
+  last-year line is that year's cell in the table, so the same list explains
+  it, and the line has no toggletip of its own.
+- A reason is true of every row it names. A year with no pledge by the day
+  compared but some by its end says that only the day has no average, since
+  its final average and quartiles are in the same row. A year after the one
+  [left out](#page-layout) says that its year before is not compared, not
+  that it is not imported.
+- The list can change with the day compared, so it sits after the download
+  buttons, which it never moves
+  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); with no "—"
+  there is no list. Rejected: a toggletip on every cell, which would repeat
+  the same few reasons many times
+  ([#3804](https://github.com/epiphany40223/parishkit/issues/3804)).
+- Only the page gives reasons. The downloads show a blank cell (CSV and
+  XLSX) or "—" (PDF), and a report email's figures show "—": both draw a
+  stored capture, which keeps the figures without their reasons.
 
 ### Pledge distribution
 
@@ -1049,6 +1070,13 @@ heading's Help control opens.
    lines are in the region Compare on day redraws in place, so the day
    follows the day chosen; the population line is always drawn (before day
    1 ends, without a day), so nothing appears or goes.
+   **A year left out.** An import of the current campaign's own year is not
+   compared. Import refuses such a file, so this takes a later change of the
+   campaign's year. A line under the data line then says so ("2027 isn't
+   compared, because this campaign has the same year."), and otherwise there
+   is no such line. It never depends on the day compared. Only the page has
+   it: the downloads and report emails name the years they do compare
+   ([#3804](https://github.com/epiphany40223/parishkit/issues/3804)).
 2. **Headline tiles**, one per metric above, in that order, drawn as
    [stat tiles](../ui-conventions/spec.md#stat-tiles). Each shows the
    current figure large, then two lines: "Last year on day 12: 240 (↑ 12.5%
@@ -1111,7 +1139,8 @@ heading's Help control opens.
    day 1 date, days, Families at day N, percent at day N, pledges at day N,
    average pledge at day N, renewal at day N, final Families, final percent,
    final pledges, final average pledge, and the final first quartile, median
-   and third quartile.
+   and third quartile. After the download buttons under it, a list gives the
+   reason for each "—" ([metrics](#metrics)).
 7. **Data notes:** a disclosure whose summary, "Data notes", names the
    section, closed by default since the notes are long
    ([#1161](https://github.com/epiphany40223/parishkit/issues/1161)), and
@@ -1314,8 +1343,9 @@ committed.
   campaign's cohort; the average over years present at day
   N; percentage points versus relative change;
   average pledge; renewal against a DUID year, and "—" against a PDS-id year
-  or a year without Family rows; current figures equal the participation
-  graph's for the same day.
+  or a year without Family rows; every "—" of the table explained, each
+  reason once; current figures equal the participation graph's for the same
+  day.
 - **Pledge distribution:** band edges (a pledge exactly on an edge falls in
   the higher band), Families pledging zero left out, totals and shares per
   band, inclusive quartiles against hand-computed values, the band-set

@@ -29,6 +29,10 @@ from parishkit.stewardship.archive.workbook import (
 )
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.comparison import (
+    NO_PREVIOUS_YEAR,
+    PAIR_OTHER_ID_SYSTEM,
+)
 from parishkit.stewardship.reports.comparison_reads import current_figures
 from parishkit.stewardship.reports.materialization import materialize_fact_set
 from parishkit.stewardship.reports.models import CampaignDailyFact
@@ -333,6 +337,9 @@ def test_page_tiles_tables_notes_and_audit(scenario):
         assert "average: 33.3%" not in text
         # The pledge distribution shows this campaign's bands so far.
         assert "$1,000 to under $1,500" in text and "$1,984.50" in text
+        # The table's two missing renewals, each with its reason (#3804).
+        assert f"<li>Renewal for 2053: {PAIR_OTHER_ID_SYSTEM}</li>" in text
+        assert f"<li>Renewal for 2052: {NO_PREVIOUS_YEAR}</li>" in text
         # Data notes, each year's provenance.
         assert "Invented test cohort" in text and "Synthetic data for tests" in text
     contexts = list(
@@ -343,6 +350,35 @@ def test_page_tiles_tables_notes_and_audit(scenario):
     assert sorted(c["outcome"] for c in contexts) == ["started", "succeeded"]
     assert {c.get("count") for c in contexts} == {None, 2}
     assert start  # The campaign's day 1 is its start date.
+
+
+def test_an_import_of_this_campaigns_own_year_is_named_as_left_out(
+    scenario, monkeypatch
+):
+    """Once the campaign's year changes to an imported one, that year is not
+    compared and the page says so; until then it says nothing (#3804)."""
+    harness, _, browser, actor = scenario
+    store = harness.service.store
+    import_archive(store, actor, archive_bytes(CURRENT_YEAR - 1, [1, 2, 99]))
+    import_archive(store, actor, archive_bytes(CURRENT_YEAR - 2, [1, 99, 500]))
+    opened = harness.campaign.active_configuration.starts_at
+    route = reverse("admin:campaign_comparison")
+    line = (
+        f"{CURRENT_YEAR - 1} isn't compared, because this campaign has the same year."
+    )
+    with (
+        campaign_clock(opened + timedelta(days=2, hours=12)),
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+    ):
+        _, body = get(browser, route)
+        assert "comparison-left-out" not in body.decode()
+        monkeypatch.setattr(imports, "stewardship_year", lambda: CURRENT_YEAR - 1)
+        response, body = get(browser, route)
+        text = body.decode()
+        assert response.status_code == 200 and line in text
+        # The year before the changed one is now last year.
+        assert f'<th scope="row">{CURRENT_YEAR - 2}</th>' in text
+        assert f'<th scope="row">{CURRENT_YEAR - 1}</th>' not in text
 
 
 def chart_spec(text, key):

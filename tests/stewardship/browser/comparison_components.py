@@ -23,7 +23,7 @@ from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.comparison import (
     OLDER_BANDS,
-    OTHER_ID_SYSTEM,
+    PAIR_OTHER_ID_SYSTEM,
     Band,
     Comparison,
     Day,
@@ -187,7 +187,7 @@ def comparison(*, imported=True, financial=True, day=12, crowded=False):
                     {1: (15, 12, "15000"), 9: (150, 120, "180000")},
                     9,
                 ),
-                Renewal(reason=OTHER_ID_SYSTEM),
+                Renewal(reason=PAIR_OTHER_ID_SYSTEM),
                 day,
                 final=False,
             ),
@@ -211,7 +211,8 @@ def comparison(*, imported=True, financial=True, day=12, crowded=False):
                 day,
                 # The oldest was imported with an older pledge band set, so
                 # its pane shows the note in place of its bands (#1221).
-                distribution=Distribution(0, Decimal(0), (), None, OLDER_BANDS)
+                # As a real import does, it keeps its quartiles.
+                distribution=replace(_distribution(745), bands=(), reason=OLDER_BANDS)
                 if value == 2020
                 else None,
             )

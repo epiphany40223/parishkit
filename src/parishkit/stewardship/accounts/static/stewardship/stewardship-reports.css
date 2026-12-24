@@ -158,7 +158,9 @@ details.filter-panel > summary { display: flex; flex-wrap: wrap; min-height: var
 .band-panes > [data-pane]:not([data-shown]) { visibility: hidden; }
 .band-pane > .panel { margin-bottom: var(--s3); }
 
-/* The download row, then the data notes, closed by default and last. */
+/* The download row, then why the table shows "—" (#3804), then the data
+   notes, closed by default and last. */
+#comparison-dash-reasons { margin-top: var(--s4); }
 .export-pane { margin: var(--s4) 0 0; }
 .export-pane > form > .export-status { margin: var(--s2) 0 0; }
 .export-pane > .notice { margin-bottom: var(--s2); }
