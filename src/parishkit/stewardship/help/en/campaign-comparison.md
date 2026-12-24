@@ -12,7 +12,9 @@ covers:
 
 This page compares this campaign with the past campaigns an Administrator
 imported on [Past campaigns](page:past_campaigns). With none imported, it
-shows this campaign alone. Only Administrators and Staff can open it.
+shows this campaign alone. An imported year that is also this campaign's year
+isn't compared, and a line at the top says so. Only Administrators and Staff
+can open it.
 
 Testing answers are never counted here, even in
 [Testing mode](help:glossary#testing-mode).

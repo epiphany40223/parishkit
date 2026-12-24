@@ -280,16 +280,21 @@ def notes(archive):
 
 
 def _archives(current_year):
-    """The active imports, newest first, with their day and band rows."""
+    """The active imports, newest first, with their day and band rows.
+
+    Returns (archives, days, bands, left out): an import of the current
+    campaign's own year is not compared, and is the year left out, or None.
+    Import refuses such a file, so the campaign's year changed after it.
+    """
     from parishkit.stewardship.archive.workbook import BAND_SET_VERSION
 
     from .archive_models import CampaignArchive, CampaignArchiveBand, CampaignArchiveDay
 
-    archives = list(
-        CampaignArchive.objects.filter(state="active")
-        .exclude(campaign_year=current_year)
-        .order_by("-campaign_year")
+    active = list(
+        CampaignArchive.objects.filter(state="active").order_by("-campaign_year")
     )
+    archives = [archive for archive in active if archive.campaign_year != current_year]
+    left_out = current_year if len(archives) < len(active) else None
     days = {archive.pk: {} for archive in archives}
     for row in CampaignArchiveDay.objects.filter(archive__in=archives):
         days[row.archive_id][row.day] = row
@@ -300,7 +305,7 @@ def _archives(current_year):
         bands.setdefault(row.archive_id, []).append(
             Band(row.band, row.families, row.total)
         )
-    return archives, days, bands
+    return archives, days, bands, left_out
 
 
 def read_comparison(guard, campaign_id, *, day=None):
@@ -414,7 +419,7 @@ def compare(document, projection, latest, number, *, status, current_year):
     The page and the digest share this, so their figures cannot differ.
     """
     financial = (projection.values or {}).get("financial") is not None
-    archives, days, bands = _archives(current_year)
+    archives, days, bands, left_out = _archives(current_year)
     imported = _archive_years(archives, days, bands, number, financial)
     last_year = next(
         (
@@ -487,4 +492,5 @@ def compare(document, projection, latest, number, *, status, current_year):
         late=late_entries(document.days, projection.end_date, financial)
         if document is not None
         else None,
+        left_out=left_out,
     )

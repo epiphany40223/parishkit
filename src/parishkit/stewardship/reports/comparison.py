@@ -231,7 +231,9 @@ class Comparison:
     ``fact_set_id`` is the participation generation the figures come from
     (None when there is none), which the page's figures status compares
     with the newest (#1586). ``late`` is the responses Staff entered after
-    the campaign closed (``LateEntries``, #2298), or None.
+    the campaign closed (``LateEntries``, #2298), or None. ``left_out`` is
+    the imported year that is not compared because it is the current
+    campaign's own year (#3804), or None; only the page says so.
     """
 
     campaign_name: str
@@ -246,6 +248,7 @@ class Comparison:
     checksums: tuple = ()
     fact_set_id: UUID | None = None
     late: LateEntries | None = None
+    left_out: int | None = None
 
 
 # ---------------------------------------------------------------- metrics

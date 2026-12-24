@@ -444,6 +444,19 @@ def test_the_download_tip_promises_no_page_count():
     assert "on one page" not in html
 
 
+def test_a_year_left_out_is_named_and_only_then():
+    """An import of this campaign's own year is named as not compared
+    (#3804), and with no other import the page never says none exists."""
+    line = "2055 isn't compared, because this campaign has the same year."
+    none_imported = "No past campaigns are imported"
+    others = comparison([year(2054, day(3, 30))])
+    assert rendered_page(replace(others, left_out=2055)).count(line) == 1
+    assert "comparison-left-out" not in rendered_page(others)
+    alone = rendered_page(replace(comparison([]), left_out=2055))
+    assert "comparison-left-out" in alone and none_imported not in alone
+    assert none_imported in rendered_page(comparison([]))
+
+
 def test_data_notes_show_the_shared_notes_once_then_each_years_own():
     """Notes every year has alike show once; each year keeps only its own.
 

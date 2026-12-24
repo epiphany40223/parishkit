@@ -1049,6 +1049,13 @@ heading's Help control opens.
    lines are in the region Compare on day redraws in place, so the day
    follows the day chosen; the population line is always drawn (before day
    1 ends, without a day), so nothing appears or goes.
+   **A year left out.** An import of the current campaign's own year is not
+   compared. Import refuses such a file, so this takes a later change of the
+   campaign's year. A line under the data line then says so ("2027 isn't
+   compared, because this campaign has the same year."), and otherwise there
+   is no such line. It never depends on the day compared. Only the page has
+   it: the downloads and report emails name the years they do compare
+   ([#3804](https://github.com/epiphany40223/parishkit/issues/3804)).
 2. **Headline tiles**, one per metric above, in that order, drawn as
    [stat tiles](../ui-conventions/spec.md#stat-tiles). Each shows the
    current figure large, then two lines: "Last year on day 12: 240 (↑ 12.5%

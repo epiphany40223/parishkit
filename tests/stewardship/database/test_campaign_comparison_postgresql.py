@@ -345,6 +345,35 @@ def test_page_tiles_tables_notes_and_audit(scenario):
     assert start  # The campaign's day 1 is its start date.
 
 
+def test_an_import_of_this_campaigns_own_year_is_named_as_left_out(
+    scenario, monkeypatch
+):
+    """Once the campaign's year changes to an imported one, that year is not
+    compared and the page says so; until then it says nothing (#3804)."""
+    harness, _, browser, actor = scenario
+    store = harness.service.store
+    import_archive(store, actor, archive_bytes(CURRENT_YEAR - 1, [1, 2, 99]))
+    import_archive(store, actor, archive_bytes(CURRENT_YEAR - 2, [1, 99, 500]))
+    opened = harness.campaign.active_configuration.starts_at
+    route = reverse("admin:campaign_comparison")
+    line = (
+        f"{CURRENT_YEAR - 1} isn't compared, because this campaign has the same year."
+    )
+    with (
+        campaign_clock(opened + timedelta(days=2, hours=12)),
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+    ):
+        _, body = get(browser, route)
+        assert "comparison-left-out" not in body.decode()
+        monkeypatch.setattr(imports, "stewardship_year", lambda: CURRENT_YEAR - 1)
+        response, body = get(browser, route)
+        text = body.decode()
+        assert response.status_code == 200 and line in text
+        # The year before the changed one is now last year.
+        assert f'<th scope="row">{CURRENT_YEAR - 2}</th>' in text
+        assert f'<th scope="row">{CURRENT_YEAR - 1}</th>' not in text
+
+
 def chart_spec(text, key):
     """The Vega-Lite spec the page embeds for chart ``key``."""
     marker = f'<script id="comparison-{key}-spec" type="application/json">'
