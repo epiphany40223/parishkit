@@ -1418,6 +1418,15 @@ jobs:
         # few tests that run inside the image (#2494, #2790).
         run: docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web tests
 
+      - name: Run one whole update with the real updater
+        # The updater, its scripts and its lock holder together, as root in a
+        # container of its own made from the image above (#3830). The tests
+        # take about 45 seconds and the script stops them at 180; adding a
+        # server's packages to the image, at 120. That needs the network, so
+        # a fault of Debian's mirrors can fail this step.
+        timeout-minutes: 7
+        run: tools/ci/whole-update-test.sh tests/stewardship/test_whole_update.py
+
       - name: Verify real service mount isolation
         env:
           PARISHKIT_RUN_ISOLATION_TESTS: "1"

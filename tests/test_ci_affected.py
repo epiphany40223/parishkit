@@ -1881,6 +1881,69 @@ def test_sync_process_installs_the_cosign_the_hosts_pin():
     assert run.index("sha256sum -c") < run.index("/usr/local/bin/cosign")
 
 
+def test_the_whole_update_test_has_a_container_of_its_own():
+    """PS-R-018 and PS-R-019 for its recipe (#3830): run by compose-core
+    alone, once the image it starts from is built."""
+    recipe, test = (
+        "tools/ci/whole-update-test.sh",
+        "tests/stewardship/test_whole_update.py",
+    )
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    steps = yaml.safe_load(ci)["jobs"]["stewardship-compose-core"]["steps"]
+    runs = [step.get("run", "") for step in steps]
+    built = next(n for n, run in enumerate(runs) if run.endswith("build web tests"))
+    assert built < runs.index(f"{recipe} {test}")
+    assert ci.count(recipe) == 1
+    script = (ROOT / recipe).read_text()
+    command = script.partition("\ndocker run ")[2]
+    for part in (
+        "--rm --init ",
+        '--name "$name" ',
+        "--network none ",
+        "--pids-limit 512 ",
+        "--user 0:0 --env HOME=/root ",
+        "--cap-drop ALL ",
+        "--security-opt no-new-privileges ",
+        "source=$PWD,target=/checkout,readonly",
+        "--env PARISHKIT_RUN_WHOLE_UPDATE_TEST=1 ",
+        "--require-no-skips",
+    ):
+        assert part in command
+    # And nothing that would loosen it.
+    assert re.findall(r"--(?:cap-add|mount|security-opt)[ =](\S+)", command) == [
+        *("CHOWN", "DAC_OVERRIDE", "FOWNER", "no-new-privileges"),
+        '"type=bind,source=$PWD,target=/checkout,readonly"',
+    ]
+    for part in ("docker.sock", "--privileged", "--pid ", "--pid=", "--volume"):
+        assert part not in script
+    # A name no other run has; this build's own image, not the tag's; and the
+    # exception to PS-R-019, explained.
+    assert "$(date -u +%Y%m%dT%H%M%SZ)-$$" in script and '"$image" --signal' in command
+    words = script.replace("\n# ", " ")
+    assert "refuses anyone else" in words and "PS-R-019's proposed exception" in words
+    # The image's marker, without which the test touches nothing.
+    marker = re.search(r'^MARKER = Path\("(.+)"\)$', (ROOT / test).read_text(), re.M)
+    assert f"touch {marker[1]}\nDOCKERFILE\n" in script
+
+
+def test_a_change_to_what_the_whole_update_test_runs_runs_it():
+    """compose-core runs for a change to any of it (#3830). The test loads the
+    scripts and the modules it borrows from by their files' names, so that a
+    rename could drop them from the path rules with nothing said."""
+    runs = {
+        "tools/ci/whole-update-test.sh",
+        "tools/stewardship-prune-images.sh",
+        "tools/stewardship-upgrade-host.sh",
+        "tools/stewardship-ops/predeploy.sql",
+        "tests/stewardship/test_whole_update.py",
+        "tests/stewardship/test_prune_images_script.py",
+        "tests/stewardship/test_upgrade_script.py",
+    }
+    for path in runs:
+        assert (ROOT / path).exists(), path
+        assert paths.classify([path], inputs=pinned.inputs())["compose"], path
+
+
 def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
     """sync-podman (#2225) proves the Podman fact: conmon and aardvark-dns
     leave the Podman client's process group. It needs Podman, so it runs on

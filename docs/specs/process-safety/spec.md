@@ -404,6 +404,20 @@ rule exactly, where a clause here relaxes it, is written in Python.
   user namespace when the code under test refuses non-root, which the
   recipe records), and a unique name. It is removed by that exact name
   when done (PS-R-010).
+  - *Exception (Proposed,
+    [#3830](https://github.com/epiphany40223/parishkit/issues/3830); it
+    awaits the Administrator's approval):* one container, the one that
+    `tools/ci/whole-update-test.sh` makes for the
+    [whole-update test](../host-tooling/spec.md#periodic-installer-tests),
+    runs as root without a user namespace. The updater it tests refuses
+    anyone but root, Docker can give a single container no namespace of its
+    own (its `userns-remap` is the whole daemon's), and making one inside
+    needs a looser seccomp profile or `SYS_ADMIN`, which is worse. In
+    return the container is made for one run and thrown away after it, has
+    no network and no Docker socket, sees only the checkout, read-only,
+    keeps three capabilities (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`), can gain
+    no privileges, and has a time limit. The rest of this rule holds for it.
+    No other container may rely on this exception.
   - *Why:* without an init, orphans pile up as zombies until nothing new
     can start; without a limit, a runaway test can exhaust the host.
   - *Test:* a structural test reads the recipe that starts the container
