@@ -619,18 +619,20 @@ td > .live-changed:not([hidden]) + br { display: none; }
    another line. With words in it, it stays at the top of the window (under
    the shell's sticky top bar) while the rest of the tab scrolls, since the
    row that was decided can be a screen below it; a control that takes focus
-   stops clear of it, with a line to spare (UI-A-005). */
+   stops clear of it, with a line to spare (UI-A-005). Those rules name what
+   can follow the line, never `~ *`: with that, WebKit places other pages
+   differently after a swap (Hosted files' upload). */
 .decision-notice { max-width: none; min-height: calc(1lh + .3rem); margin: var(--s2) 0 0; padding: .15rem .5rem; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
 .decision-notice:not(:empty) { position: sticky; top: 0; z-index: 3; background: var(--warning-soft); color: var(--warning); }
 .decision-notice > .icon { width: 1em; height: 1em; margin-inline-end: var(--s1); }
-.decision-notice:not(:empty) ~ * :is(a, summary, [data-row-action]) { scroll-margin-top: 3.25rem; }
+.decision-notice:not(:empty) ~ :is(.review-contact, .census-addition, .table-scroll, .disclosure) :is(a, summary, [data-row-action]) { scroll-margin-top: 3.25rem; }
 @media (max-width: 70rem) {
   .decision-notice { min-height: calc(2lh + .3rem); }
-  .decision-notice:not(:empty) ~ * :is(a, summary, [data-row-action]) { scroll-margin-top: 4.5rem; }
+  .decision-notice:not(:empty) ~ :is(.review-contact, .census-addition, .table-scroll, .disclosure) :is(a, summary, [data-row-action]) { scroll-margin-top: 4.5rem; }
 }
 @media (max-width: 40rem) {
   .decision-notice { min-height: calc(3lh + .3rem); }
-  .decision-notice:not(:empty) ~ * :is(a, summary, [data-row-action]) { scroll-margin-top: 5.75rem; }
+  .decision-notice:not(:empty) ~ :is(.review-contact, .census-addition, .table-scroll, .disclosure) :is(a, summary, [data-row-action]) { scroll-margin-top: 5.75rem; }
 }
 @media (max-width: 59.99rem) { .decision-notice:not(:empty) { top: var(--topbar-h); } }
 .data-table tr:has(> .hub-stage) > :is(th, td) { vertical-align: top; }
