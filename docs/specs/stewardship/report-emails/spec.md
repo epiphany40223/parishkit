@@ -497,6 +497,37 @@ paused send as missed. A paused report's next send after Resume reports
 exactly what any send reports: its as-of moment and every open request then
 (decision 14), so nothing is lost by the pause.
 
+A send still owed from before the pause waits for Resume
+([#3779](https://github.com/epiphany40223/parishkit/issues/3779)): for
+example, one that a recipient's address refused, or one due just before the
+pause that the scheduler had not made. The scheduler makes nothing of a
+paused report (`ReportEmailProducer._due`), whatever it owes and whatever
+revision an edit, a skip or new campaign dates give it meanwhile. After Resume
+it makes one email for those sends, as after any other change
+([send times already passed](#send-times-already-passed)), and an address that
+already has them [is not sent them again](#catch-up-recovery-and-holds). An
+email that is already prepared, on its way or waiting to be tried again is not
+held: it keeps Pause from being chosen, as the next paragraph says. If one is
+prepared in the moment before the pause is applied, applying it cancels that
+email, and its send waits for Resume too. **Send now** is no scheduled send,
+so it still sends a paused report.
+
+Two limits:
+
+- What is owed from before the pause is read from the schedule as it is at
+  Resume, since a pause is kept as moments and a send as its day. So a new
+  time of day, time zone or campaign date set while the report is paused can
+  move a past send across the moment the pause began. A send on the pause's
+  first day that was owed at 7:00 AM, before a 1:00 PM pause, falls inside the
+  pause once the time is 2:00 PM, and is not made after Resume; a time moved
+  the other way makes that day's send owed. The change's review says when an
+  email then waits for Resume, but not that one is no longer owed.
+- Resuming [campaign mail](#catch-up-recovery-and-holds) still counts a paused
+  report's owed email among the report emails to send, although that email
+  waits for the report's own Resume. The count comes from a database view, so
+  [#3783](https://github.com/epiphany40223/parishkit/issues/3783) corrects it
+  with a migration after the campaign.
+
 Pausing is refused while a send of the report is in progress or uncertain,
 as every schedule change is. A paused one-time report whose time passes
 while paused never sends; its row keeps showing Paused, with "None while
@@ -555,7 +586,8 @@ Report sends use the shared machinery unchanged:
 - **Go live impact counts** (#2107). The Confirm Production preview of the
   [Go live page](../admin-portal/spec.md#go-live-page) counts the report
   sends due at once as the catch-up above makes them: at most one send per
-  report, however many of its sends are overdue. A send's messages are the
+  report, however many of its sends are overdue, and none of a report that is
+  [paused](#pause-and-resume), whose send waits for Resume. A send's messages are the
   addresses of the report's cohort now, or none when it would be skipped as
   empty ([Sending only when there is content](#sending-only-when-there-is-content)).
   A report whose `as_of` is the end of the previous day counts under "Daily
@@ -1260,8 +1292,9 @@ mail service certainly never had any of the report's such emails:
   cancelled email is never sent, so none goes out twice or with the old
   content. Their send then reads "Not sent: cancelled", unless
   one of its emails was delivered.
-- After an edit, the scheduler makes the missed send again at once, with
-  the new content, for the recipients who did not get it, if the changed
+- After an edit, the scheduler makes the missed send again at once (after
+  Resume, while the report is [paused](#pause-and-resume)), with the new
+  content, for the recipients who did not get it, if the changed
   schedule still includes that send. A Send now, a send whose day the
   change took out of the schedule, and a deleted report's send are not made
   again.
@@ -1275,9 +1308,9 @@ mail service certainly never had any of the report's such emails:
   from evidence stays possible.
 - **Send now** is not offered: its database guard refuses a send while an
   earlier one's email is unsettled.
-- **Pause** is not offered: the pause would cancel the email and make the
-  owed send again at once, although Pause says that no email is sent.
-  Skip and Send selected sends on Edit are refused for the same reason.
+- **Pause** is not offered: it would cancel the email, and leave its send to
+  Resume, without saying so. Skip and Send selected sends on Edit are refused
+  too: they would cancel it and make its send again.
 
 Each unavailable one says to choose Try again now on the email's Sent mail
 page first. "Certainly never had" is read from the email's journal: every
@@ -1582,6 +1615,13 @@ button reads **Apply and send**, and Apply needs `--yes`
   [schedule reviews' states](../admin-portal/spec.md#a-send-time-already-past),
   but a report does not wait for the Family links, and still sends after the
   campaign's end.
+- When the report itself is [paused](#pause-and-resume), its email waits for
+  Resume, whatever else holds it
+  ([#3779](https://github.com/epiphany40223/parishkit/issues/3779)): "One email
+  for them waits while the report is paused, and goes out after Resume, to the
+  recipients still owed it."
+- [Resume](#pause-and-resume-actions) has no review, so its confirmation says
+  the same.
 - For a report set to send only when there is something to report, it adds
   that nothing is sent if there is nothing.
 - An unfinished email that already made up for earlier send times is made
@@ -1591,7 +1631,8 @@ button reads **Apply and send**, and Apply needs `--yes`
   the changed values. When it finds nothing owed, the review adds nothing.
 - An edit that cancels a [failed email](#report-list)
   says that its send is made again; while the email waits it does not say "at
-  once". When nothing is owed, as after a failed Send now, it says that the
+  once", and while the report is paused it says "after Resume". When nothing
+  is owed, as after a failed Send now, it says that the
   email is not sent again by itself, and Apply stays **Apply**.
 - The review of changed campaign dates names each such report
   ([send time already past](../admin-portal/spec.md#a-send-time-already-past)).
@@ -1798,7 +1839,35 @@ refuses once any work for the report has changed since it was drawn.
 Resume. Each opens the row actions' one-step confirmation ("Pause Weekly
 report?"): Pause says that no email is sent while it is paused and that
 sends missed while paused are not made later; Resume names the day of the
-next send it makes (browser-local). Its button records the change at once,
+next send it makes (browser-local), or that no later send is ahead. When
+Resume itself then sends an email
+[owed from before the pause](#pause-and-resume)
+([#3779](https://github.com/epiphany40223/parishkit/issues/3779)), the
+confirmation asks "Resume Weekly report and send email now?", its irreversible
+caution says "Send times of this report from before the pause have already
+passed. One email for them goes out right after this change is applied, to the
+recipients still owed it, and cannot be recalled." (in Testing, "to the Testing
+recipient only"), its button reads **Resume and send**, and the command line
+needs `--yes`
+([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
+When that email waits for something else, such as a pause of campaign email, the
+confirmation says for what, its button stays **Resume**, and it needs no
+`--yes`. If the email then goes out by itself (go-live still preparing mail, a
+hold of the mail senders, a Testing draft's start), the irreversible caution
+says "Once that email goes out, it cannot be recalled." The list works this
+out only for a paused report.
+
+Resume posts what its confirmation said: the mode it was drawn in and, on the
+form that sends, that it sends. The server works out the email again and
+refuses the post as a stale page (409), recording nothing, when Resume would
+now send an email that the confirmation did not say it sends, or when an email
+is owed and the mode has changed, since the confirmation then named other
+recipients (the Testing recipient, before go-live). So a list left open while
+campaign mail resumes, or a page saved by `pk-admin`, never sends an email
+that nobody was told of. A confirmation that said more than now happens is
+accepted.
+
+The button records the change at once,
 in place ("Paused Weekly report."); the row's status becomes Paused, or
 returns to its schedule status. A paused report's row keeps its schedule
 shown, with "Paused since 9:00 AM, October 20" under its status and "None
@@ -2004,7 +2073,8 @@ removed with no redirect.
   one [catch-up](#catch-up-recovery-and-holds): its past slots that are not
   skipped or paused and that no send, fulfillment, restore hold or
   post-close resolution covers are coalesced into one send as soon as the
-  scheduler runs. Until that send starts the calendar shows it as one send
+  scheduler runs, or after Resume while the report is paused. Until that send
+  starts the calendar shows it (not while the report is paused) as one send
   at the current time, "Not sent yet", linked to the report's Edit page;
   the check is the scheduler's own (`report_email_ownership.covered_slots`)
   over every past slot. A send the scheduler finds otherwise (one already

@@ -27,10 +27,12 @@ TEMPLATES = (
 DIALOG = "stewardship/components/confirm-dialog.html"
 
 
-def caution(text):
+def caution(text, **context):
     """The family's irreversible caution saying ``text`` (UI-R-024), as the
     shared partial draws it."""
-    return render_to_string("parishkit/irreversible-caution.html", {"caution": text})
+    return render_to_string(
+        "parishkit/irreversible-caution.html", {"caution": text} | context
+    )
 
 
 def only_apply_form(text):
@@ -448,8 +450,9 @@ def test_delete_marks_only_a_schedule_that_has_sent_for_its_caution():
     """Delete scheduled email's caution is for sent email only (R40b): a
     row's Delete is marked data-confirm-caution only with sent email, and
     the dialog's caution starts hidden for ui-v1.js to show for marked
-    rows. Without caution_marked, a dialog's caution is always said. Either
-    way it is the family's irreversible caution (UI-R-024)."""
+    rows. Without caution_marked, a dialog's caution is always said, and is
+    in the dialog's description; a hidden one is not, so it is not heard.
+    Either way it is the family's irreversible caution (UI-R-024)."""
     from django.template import Context, Template
 
     actions = Template(
@@ -462,10 +465,15 @@ def test_delete_marks_only_a_schedule_that_has_sent_for_its_caution():
         DIALOG,
         {"dialog_id": "schedule-delete", "caution": "Never.", "caution_marked": True},
     )
-    wrapped = f"<div data-confirm-caution-marked hidden>{caution('Never.')}</div>"
-    assert wrapped in marked
+    drawn = caution("Never.", caution_id="schedule-delete-caution")
+    assert f"<div data-confirm-caution-marked hidden>{drawn}</div>" in marked
+    assert 'aria-describedby="schedule-delete-body"' in marked
     plain = render_to_string(DIALOG, {"dialog_id": "x", "caution": "Never."})
-    assert caution("Never.") in plain and "data-confirm-caution-marked" not in plain
+    assert caution("Never.", caution_id="x-caution") in plain
+    assert "data-confirm-caution-marked" not in plain
+    assert 'aria-describedby="x-body x-caution"' in plain
+    none = render_to_string(DIALOG, {"dialog_id": "x", "warning": True})
+    assert 'aria-describedby="x-body x-warning"' in none
     source = (TEMPLATES / "schedule-settings.html").read_text(encoding="utf-8")
     assert "{% if row.delivered %} data-confirm-caution{% endif %}" in source
     assert "caution=row.delivered %}" in source

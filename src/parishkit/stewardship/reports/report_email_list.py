@@ -36,7 +36,14 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
 from parishkit.stewardship.accounts.models import AddressRule
+from parishkit.stewardship.accounts.past_sends import (
+    REPORT_MAY_BE_EMPTY,
+    report_notice,
+    report_past,
+)
+from parishkit.stewardship.accounts.past_sends import When as Mailed
 from parishkit.stewardship.campaigns.models import ScheduleRevision
+from parishkit.stewardship.campaigns.report_values import paused_since
 from parishkit.stewardship.campaigns.schedule_evaluation import ReportPlan
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
@@ -183,14 +190,6 @@ def plan(values, campaign):
     return ReportPlan.from_values(values, campaign)
 
 
-def paused_since(values):
-    """When the report's open pause began (UTC), or None while not paused."""
-    ranges = values["paused_ranges"]
-    if ranges and ranges[-1]["end"] is None:
-        return datetime.fromisoformat(ranges[-1]["start"])
-    return None
-
-
 def next_send(values, campaign, now):
     """The report's next send after ``now`` (a ``ScheduleSlot``), or None.
 
@@ -199,11 +198,11 @@ def next_send(values, campaign, now):
     return plan(values, campaign).next_slot(after=now)
 
 
-def resumed_send(values, campaign, now):
-    """The send a Resume applied now would make next, or None.
+def resumed_values(values, now):
+    """The report's values as a Resume applied at ``now`` leaves them.
 
     The open pause is closed at ``now``, as Resume closes it (spec, "Pause
-    and resume"), so a send due inside the pause is not offered.
+    and resume"), so a send due inside the pause is never one.
     """
     ranges = list(values["paused_ranges"])
     if ranges and ranges[-1]["end"] is None:
@@ -212,7 +211,12 @@ def resumed_send(values, campaign, now):
             ranges.pop()
         else:
             ranges[-1] = ranges[-1] | {"end": now.astimezone(UTC).isoformat()}
-    return next_send(values | {"paused_ranges": ranges}, campaign, now)
+    return values | {"paused_ranges": ranges}
+
+
+def resumed_send(values, campaign, now):
+    """The send a Resume applied now would make next, or None."""
+    return next_send(resumed_values(values, now), campaign, now)
 
 
 def schedule_words(values, campaign, now):
@@ -773,8 +777,8 @@ def actions(row_status, *, archived, editable, stuck=None):
     ``stuck`` is the ``stuck_kind`` of the report's emails when only those
     hold a change (``open_sends``, #3734): Edit and Delete cancel a ``RELEASABLE`` email
     for good, so they are offered; Send now is refused by its database guard
-    while the email waits, and Pause would make the missed send again at
-    once, so both ask for Try again now first.
+    while the email waits, and Pause would cancel the email without saying
+    so, so both ask for Try again now first.
     """
     if archived:
         return {}
@@ -799,7 +803,7 @@ def actions(row_status, *, archived, editable, stuck=None):
     return offered
 
 
-def _dialog_text(values, revision, recipients, resumes):
+def _dialog_text(values, revision, recipients, resumes, past=None):
     """What a row's Send now and Resume dialogs say and post.
 
     Send now posts the revision the page drew (``revision``, a hidden field
@@ -808,7 +812,13 @@ def _dialog_text(values, revision, recipients, resumes):
     with the open requests block, that it lists requests earlier sends
     listed (spec, "Send now"). Resume names the day of the send it makes
     next: the instant in ``resume_body`` is written as this browser's day
-    (``data-local-day``, date-format-v1.js).
+    (``data-local-day``, date-format-v1.js). ``past`` is what Resume makes up
+    for from before the pause (``past_sends.report_past``, #3779), or None.
+    An email that waits is said first in ``resume_body``, and
+    ``resume_waits_caution`` marks the button of one that then goes out by
+    itself, so the dialog cautions that it cannot be recalled. For one that
+    Resume itself sends, ``resume_sends`` picks the page's Resume and send form
+    and dialog, whose own caution says it (``resume_caution``).
     """
     listed = any(
         entry["block"] == "additional_information" for entry in values["blocks"]
@@ -834,18 +844,41 @@ def _dialog_text(values, revision, recipients, resumes):
         "send_body": body,
         "resume_body": None,
         "resume_day": None,
+        "resume_sends": bool(past) and past["sends"] == "now",
+        "resume_waits_caution": False,
     }
     if resumes is not None:
         stamp = resumes.due_at.astimezone(UTC).isoformat()
         text["resume_day"] = stamp
         text["resume_body"] = str(
             _(
-                "Its next send is then on %(day)s. Sends missed while it was "
-                "paused are not made."
+                "Its next scheduled send is on %(day)s. Sends missed while it "
+                "was paused are not made."
             )
             % {"day": stamp}
         )
+    elif paused_since(values) is not None:
+        text["resume_body"] = str(
+            _("No later send is ahead. Sends missed while it was paused are not made.")
+        )
+    if past and text["resume_sends"]:
+        if values["content_required"]:
+            text["resume_body"] += " " + str(_(REPORT_MAY_BE_EMPTY))
+    elif past:
+        notices = [item["text"] for item in past["notices"]]
+        text["resume_body"] = " ".join([*notices, text["resume_body"]])
+        text["resume_waits_caution"] = any(item["caution"] for item in past["notices"])
     return text
+
+
+def resume_caution(mode):
+    """What the Resume and send dialog cautions, in ``mode`` (#3779).
+
+    One dialog serves every row, so its words are those of the only state in
+    which Resume itself sends; what differs by row is in its body.
+    """
+    when = Mailed.TESTING if mode == "testing" else Mailed.NOW
+    return report_notice(when, resuming=True)["text"]
 
 
 def report_rows(configuration, campaign, now, sends, opened, *, administrator):
@@ -888,12 +921,27 @@ def report_rows(configuration, campaign, now, sends, opened, *, administrator):
         stuck = None if held == IN_FLIGHT else held
         row_status = status(values, [newest] if newest else [], upcoming, stuck=stuck)
         resumes = resumed_send(values, values_of, now) if row_status == PAUSED else None
+        # Asked only for a paused report, so the page's usual reads stay.
+        past = (
+            report_past(
+                [(record["id"], resumed_values(values, now))],
+                mode=configuration.mode,
+                campaign=campaign,
+                window=values_of,
+                now=now,
+                named=False,
+                resuming=True,
+            )
+            if administrator and not archived and row_status == PAUSED
+            else None
+        )
         dialogs = (
             _dialog_text(
                 values,
                 revisions.get(UUID(record["id"])),
                 len(resolve_cohort(values, rules)),
                 resumes,
+                past,
             )
             if administrator
             else {}

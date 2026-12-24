@@ -6668,6 +6668,13 @@
         ? [...form.elements].some((box) => box.matches("input[data-select-row]:checked")
           && !box.disabled && box.hasAttribute("data-confirm-caution"))
         : opener.hasAttribute("data-confirm-caution"));
+      // In the dialog's description only while it is said (UI-R-024): a
+      // hidden element named there would still be read out.
+      const told = caution.querySelector("[data-irreversible-caution]").id;
+      const described = (dialog.getAttribute("aria-describedby") || "").split(" ")
+        .filter((id) => id && id !== told);
+      if (!caution.hidden) described.push(told);
+      dialog.setAttribute("aria-describedby", described.join(" "));
     }
     const body = dialog.querySelector("[data-confirm-body]");
     if (body) {

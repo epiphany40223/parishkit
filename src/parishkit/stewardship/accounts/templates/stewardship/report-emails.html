@@ -13,7 +13,10 @@ dialog; an action the row cannot take now stays in place, unavailable, with its
 reason in its tooltip. Each available row action is a real submitter of
 its form (form="…", name="report", the row's id as its value, drawn here),
 so pk-admin post submits the same form a dialog confirms (#2779 slice 2g):
-Pause, Resume and Delete share one form each; Send now has one form per
+Pause, Resume and Delete share one form each, and a Resume that itself sends
+an email owed from before the pause (row.resume_sends, #3779) has its own form
+and dialog, which say so and need --yes. Both Resume forms post what their
+dialog said (mode, and sends=now), which the server checks. Send now has one form per
 report (report-send-now-ID), which holds the revision the page drew and
 its own command id, and needs --yes (data-pk-confirm), since its email
 cannot be recalled; Delete needs it too, marked by its destructive
@@ -48,7 +51,8 @@ updates itself (test_report_email_list.py holds it to data-reread-every).
 {% if archived %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "This campaign is archived, so its report emails no longer send or change. Their past sends stay listed." %}</p></div>{% endif %}
 {% if administrator and not archived %}
 <form method="post" action="{{ change_url }}" id="report-pause">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="operation" value="pause"></form>
-<form method="post" action="{{ change_url }}" id="report-resume">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="operation" value="resume"></form>
+<form method="post" action="{{ change_url }}" id="report-resume">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="operation" value="resume"><input type="hidden" name="mode" value="{{ resume_mode }}"></form>
+<form method="post" action="{{ change_url }}" id="report-resume-send" data-pk-confirm="destructive">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="operation" value="resume"><input type="hidden" name="sends" value="now"></form>
 <form method="post" action="{{ change_url }}" id="report-delete">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="operation" value="delete"></form>
 <form method="post" action="{{ render_url }}" id="report-preview" data-review-open="report-preview-dialog">{% csrf_token %}</form>
 <form method="post" action="{{ test_url }}" id="report-test" data-report-test-form data-report-test-outcome="report-emails-outcome">{% csrf_token %}</form>
@@ -90,8 +94,11 @@ updates itself (test_report_email_list.py holds it to data-reread-every).
 {% translate "Preview — not sent" as preview_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="report-preview-dialog" title=preview_title apply_url=render_url fallback="report-emails-title" cancel=_("Close") %}
 {% translate "Pause {name}?" as title %}{% translate "No email is sent while it is paused, and sends missed while it is paused are not made later. Resume starts its sends again." as body %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="report-pause-dialog" form_id="report-pause" fallback="report-emails-title" title_one=title title_many=title body=body accept=_("Pause") plain_accept=True done_one=_("Paused {name}.") done_many=_("Paused {name}.") %}
-{% translate "Resume {name}?" as title %}{% translate "Its sends start again with the next one its schedule makes. Sends missed while it was paused are not made." as body %}
-{% include "stewardship/components/confirm-dialog.html" with dialog_id="report-resume-dialog" form_id="report-resume" fallback="report-emails-title" title_one=title title_many=title body=body accept=_("Resume") plain_accept=True done_one=_("Resumed {name}.") done_many=_("Resumed {name}.") %}
+{% translate "Resume {name}?" as title %}{% translate "Its sends start again with the next one its schedule makes. Sends missed while it was paused are not made." as body %}{% translate "Once that email goes out, it cannot be recalled." as waits_caution %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id="report-resume-dialog" form_id="report-resume" fallback="report-emails-title" title_one=title title_many=title body=body caution=waits_caution caution_marked=True accept=_("Resume") plain_accept=True done_one=_("Resumed {name}.") done_many=_("Resumed {name}.") %}
+{% translate "Resume {name} and send email now?" as title %}{% translate "Its sends start again. Sends missed while it was paused are not made." as body %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id="report-resume-send-dialog" form_id="report-resume-send" fallback="report-emails-title" title_one=title title_many=title body=body caution=resume_caution accept=_("Resume and send") plain_accept=True done_one=_("Resumed {name}.") done_many=_("Resumed {name}.") %}
+{# The mode of the caution's words, drawn with the dialog: the re-read redraws the form but not the dialog, so after go-live the server refuses the post instead of sending to people the dialog did not name (#3779). #}<input type="hidden" name="mode" value="{{ resume_mode }}" form="report-resume-send">
 {% translate "Delete {name}?" as title %}{% translate "Deleting stops this report email's sends that are still to come, and cancels any email of it that failed before it was sent. Sends already made are not recalled, and its past sends and their saved copies stay listed under Deleted report emails." as body %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="report-delete-dialog" form_id="report-delete" fallback="report-emails-title" title_one=title title_many=title body=body accept=_("Delete") done_one=_("Deleted {name}.") done_many=_("Deleted {name}.") %}
 {% translate "Send {name} now?" as title %}{% translate "It is sent to its recipients now, outside its schedule, and recorded as a Send now, not a scheduled send. Its schedule is unchanged." as body %}

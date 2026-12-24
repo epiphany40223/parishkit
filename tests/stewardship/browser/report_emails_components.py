@@ -15,12 +15,14 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.past_sends import When, report_notice
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.report_email_list import (
     ATTENTION_REASON,
     IN_PROGRESS_REASON,
     RESULT_LABELS,
     STATUS_LABELS,
+    resume_caution,
     sends_prefix,
 )
 from parishkit.stewardship.web.tables import paginate
@@ -34,6 +36,8 @@ LONG = "/report-emails-long"
 # (#3419), for an Administrator and for Staff.
 STATES = "/report-emails-states"
 STAFF_STATES = "/report-emails-staff-states"
+# Paused reports that owe an email from before the pause (#3779).
+OWED = "/report-emails-owed"
 NOW = datetime(2054, 10, 20, 12, 0, tzinfo=UTC)
 WEEKLY, DAILY, BUSY, GONE = (UUID(int=index) for index in (101, 102, 103, 104))
 
@@ -82,6 +86,8 @@ def _row(identifier, name, status, *, actions, sends, schedule, paused=None, **e
         "send_body": "It is sent now to its 3 recipients, outside its schedule.",
         "resume_body": None,
         "resume_day": None,
+        "resume_sends": False,
+        "resume_waits_caution": False,
     } | extra
 
 
@@ -151,7 +157,7 @@ def rows():
             sends=[_send(3, result="failed")],
             schedule=daily_words,
             paused=datetime(2054, 10, 18, 13, tzinfo=UTC),
-            resume_body="Its next send is then on 2054-10-21T11:00:00+00:00. "
+            resume_body="Its next scheduled send is on 2054-10-21T11:00:00+00:00. "
             "Sends missed while it was paused are not made.",
             resume_day="2054-10-21T11:00:00+00:00",
         ),
@@ -189,6 +195,24 @@ def state_rows():
             paused=NOW if status == "paused" else None,
         )
         for index, (status, result) in enumerate(drawn)
+    ]
+
+
+def owed_rows():
+    """Two paused reports that each owe an email from before the pause
+    (#3779): Resume sends the first one's; the second one's waits and then
+    goes out by itself."""
+    shown = rows()[2:] * 2
+    waiting = report_notice(When.HELD, resuming=True)["text"]
+    return [
+        shown[0] | {"resume_sends": True},
+        shown[1]
+        | {
+            "id": str(WEEKLY),
+            "name": "Weekly report",
+            "resume_body": f"{waiting} {shown[1]['resume_body']}",
+            "resume_waits_caution": True,
+        },
     ]
 
 
@@ -236,6 +260,8 @@ def _page(context, admin, *, administrator, paging=None, url=None, shown=None):
             "base_digest": "0" * 64,
             "configuration_id": UUID(int=8),
             "change_url": "/admin/mail/report-emails/changes/",
+            "resume_mode": "production",
+            "resume_caution": resume_caution("production"),
             "send_now_url": "/admin/mail/report-emails/manual-sends/",
             "render_url": RENDER,
             "test_url": TEST,
@@ -262,6 +288,10 @@ def components(context, admin):
         STATES: (
             "text/html",
             _page(context, admin, administrator=True, shown=state_rows()),
+        ),
+        OWED: (
+            "text/html",
+            _page(context, admin, administrator=True, shown=owed_rows()),
         ),
         STAFF_STATES: (
             "text/html",

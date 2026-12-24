@@ -535,8 +535,9 @@ def reports(monkeypatch):
     from parishkit.stewardship.campaigns import family_send_stop
     from parishkit.stewardship.reports import report_email_ownership
 
-    def answer(count=1, *, mode="production", owed=True, now=NOW, **facts):
-        """The answer for ``count`` reports in the state ``facts``."""
+    def answer(count=1, *, mode="production", owed=True, now=NOW, off=(), **facts):
+        """The answer for ``count`` reports in the state ``facts``, those whose
+        index is in ``off`` paused."""
         monkeypatch.setattr(report_email_ownership, "owes_send", lambda *_: owed)
         waits = facts.pop("preparing", False)
         monkeypatch.setattr(family_send_stop, "stop_waits", lambda *_: waits)
@@ -548,9 +549,15 @@ def reports(monkeypatch):
             active_token_generation_id=None,
         )
         shared = {"content_required": facts.get("content_required", False)}
+        pause = [{"start": now.isoformat(), "end": None}]
         return report_past(
             [
-                (index, shared | {"name": f"Report {index + 1}"})
+                (
+                    index,
+                    shared
+                    | {"name": f"Report {index + 1}"}
+                    | {"paused_ranges": pause if index in off else []},
+                )
                 for index in range(count)
             ],
             mode=mode,
@@ -581,6 +588,10 @@ def reports(monkeypatch):
             module.REPORT_WAITS_FOR_START,
             "later",
         ),
+        # Its own pause holds it, whatever else does (#3779).
+        ({"off": {0}}, module.REPORT_PAUSED, "later"),
+        ({"off": {0}, "paused": True}, module.REPORT_PAUSED, "later"),
+        ({"off": {0}, "mode": "testing"}, module.REPORT_PAUSED_TESTING, "later"),
         # A report still sends after the campaign's end.
         ({"now": datetime(2054, 12, 1, tzinfo=UTC)}, REPORT_WHEN[When.NOW], "now"),
     ],
@@ -597,6 +608,22 @@ def test_a_reports_passed_sends_follow_the_campaigns_state(
         + words % {"email": "One email for them"}
     )
     assert item["caution"] is ("cannot be recalled" in words)
+
+
+def test_changed_dates_say_which_reports_wait_for_their_own_resume(reports):
+    """New dates that move a paused report send nothing of it, while another
+    report's email goes out at once: each is named by what happens (#3779)."""
+    past = reports(3, off={1, 2})
+    assert past["sends"] == "now" and past["waits_for_resume"]
+    now, waits = (item["text"] for item in past["notices"])
+    assert "passed: Report 1. One email for them goes out right after" in now
+    assert waits == (
+        "Send times of these report emails have already passed: Report 2, Report 3. "
+        "One email for each waits while the report is paused, and goes out after "
+        "Resume, to the recipients still owed it."
+    )
+    assert [item["caution"] for item in past["notices"]] == [True, False]
+    assert not reports()["waits_for_resume"]
 
 
 def test_a_report_that_may_have_nothing_to_report_says_so(reports):

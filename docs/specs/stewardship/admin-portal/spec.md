@@ -6042,8 +6042,8 @@ that has passed never shows a send computed from a schedule's rule
   ([#1658](https://github.com/epiphany40223/parishkit/issues/1658)) shows
   "Skipped" or "Paused"; a send a report made shows its result in the
   report's [Past sends](../report-emails/spec.md#past-sends) words, and a
-  catch-up the scheduler still owes shows "Not sent yet". Every send of a
-  report email still to come is listed, however long the campaign, skipped
+  catch-up the scheduler still owes shows "Not sent yet" (not while the
+  report is paused). Every send of a report email still to come is listed, however long the campaign, skipped
   ones included.
   Above it, **Show** is a [binary
   choice](../ui-conventions/spec.md#binary-choices) (`?show=`): **Upcoming

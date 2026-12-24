@@ -226,6 +226,7 @@ def owes_catch_up(record, campaign, mode, now, sends):
     (``report_email_ownership.covered_slots``), paged through every past
     slot as the scheduler pages them. While a send of the report is being
     made (``sends``' "sending") that send is the catch-up, already listed.
+    A paused report makes none until Resume (#3779), so none is listed.
 
     It mirrors the scheduler's uncovered-slot half only, not its ``DUE``
     query (a pending occurrence with no preparation, or a replaced
@@ -233,11 +234,14 @@ def owes_catch_up(record, campaign, mode, now, sends):
     which only the scheduler's credential scope gives, and such a send is
     taken by the scheduler's next pass.
     """
+    from parishkit.stewardship.campaigns.report_values import paused_since
     from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
     from parishkit.stewardship.reports.report_email_list import plan
     from parishkit.stewardship.reports.report_email_ownership import covered_slots
 
     if any(send["result"] == "sending" for send in sends):
+        return False
+    if paused_since(record["values"]) is not None:
         return False
     rule = plan(record["values"], campaign.active_configuration.values)
     page = rule.page(through=now, limit=1000)

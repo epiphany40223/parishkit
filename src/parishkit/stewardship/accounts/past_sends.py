@@ -190,12 +190,41 @@ REPORT_MAY_BE_EMPTY = gettext_noop(
     "A report set to send only when there is something to report is not sent "
     "if there is nothing."
 )
+# A paused report makes no email until Resume, whatever else holds it (#3779).
+REPORT_PAUSED = gettext_noop(
+    "%(email)s waits while the report is paused, and goes out after Resume, to "
+    "the recipients still owed it."
+)
+REPORT_PAUSED_TESTING = gettext_noop(
+    "%(email)s waits while the report is paused, and goes out after Resume, to "
+    "the Testing recipient only."
+)
 # A Testing draft's scheduled reports wait for the campaign's start
 # (``report_email_ownership.waits_for_start``), whatever else holds them.
 REPORT_WAITS_FOR_START = gettext_noop(
     "%(email)s goes out once the campaign starts, to the Testing recipient "
     "only, and cannot be recalled."
 )
+# Resume's own words for an email that waits and then goes out by itself: its
+# dialog says that it cannot be recalled in the irreversible caution (UI-R-024),
+# not in the body these are part of. None is a Testing draft's start.
+REPORT_RESUMED = {
+    When.PREPARING: gettext_noop(
+        "Go-live is still preparing the mail already due. %(email)s goes out "
+        "once that is done, to the recipients still owed it."
+    ),
+    When.HELD: gettext_noop(
+        "Mail sending is on hold (System health says why). %(email)s goes out "
+        "once sending starts again, to the recipients still owed it."
+    ),
+    When.TESTING_HELD: gettext_noop(
+        "Mail sending is on hold (System health says why). %(email)s goes out "
+        "once sending starts again, to the Testing recipient only."
+    ),
+    None: gettext_noop(
+        "%(email)s goes out once the campaign starts, to the Testing recipient only."
+    ),
+}
 
 # The states in which Apply itself sends the email.
 SENDS_NOW = frozenset({When.NOW, When.TESTING})
@@ -491,15 +520,23 @@ def past_sends(
     }
 
 
-def report_notice(when, names=(), *, may_be_empty=False):
+def report_notice(when, names=(), *, may_be_empty=False, resuming=False):
     """One notice of report emails whose send times have passed (#3776).
 
-    ``when`` is a ``REPORT_WHEN`` state, or None while a Testing draft's
-    reports wait for the campaign's start. ``names`` are the reports' names, or
+    ``when`` is a ``REPORT_WHEN`` state, None while a Testing draft's reports
+    wait for the campaign's start, or the words themselves (``REPORT_PAUSED``)
+    of reports that wait for their own Resume. ``names`` are the reports' names, or
     empty in a review of one report, which names it already. ``may_be_empty``
-    adds that a report with nothing to report may not be sent.
+    adds that a report with nothing to report may not be sent. ``resuming`` is
+    for Resume of one report, which says beside this that the sends missed
+    during the pause are not made, so its words name the earlier ones, and one
+    that waits leaves its caution to the dialog (``REPORT_RESUMED``).
     """
-    if names:
+    if resuming:
+        first = _(
+            "Send times of this report from before the pause have already passed."
+        )
+    elif names:
         first = ngettext(
             "Send times of this report email have already passed: %(names)s.",
             "Send times of these report emails have already passed: %(names)s.",
@@ -508,7 +545,9 @@ def report_notice(when, names=(), *, may_be_empty=False):
     else:
         first = _("Send times of this report have already passed.")
     email = _("One email for each") if len(names) > 1 else _("One email for them")
-    words = REPORT_WAITS_FOR_START if when is None else REPORT_WHEN[when]
+    words = REPORT_WAITS_FOR_START if when is None else REPORT_WHEN.get(when, when)
+    if resuming:
+        words = REPORT_RESUMED.get(when, words)
     text = f"{first} {_(words) % {'email': email}}"
     if may_be_empty:
         text += " " + _(REPORT_MAY_BE_EMPTY)
@@ -538,16 +577,19 @@ def _report_when(mode, campaign, window, now):
     )
 
 
-def report_past(reports, *, mode, campaign, window, now, named=True):
+def report_past(reports, *, mode, campaign, window, now, named=True, resuming=False):
     """What a review says of report emails the change leaves owing an email.
 
     ``reports`` are ``(id, values)`` as the change leaves them, and ``window``
     the campaign's values after it. Every change of a report is a new
     revision, so a past send time that nothing settled is made up for at once,
-    with one email a report (``report_email_ownership.owes_send``). Returns
-    None when none is, else ``past_sends``'s answer. ``named`` is off in a
-    review of one report.
+    with one email a report (``report_email_ownership.owes_send``), unless the
+    change leaves the report paused: then it waits for Resume (#3779). Returns
+    None when none is owed, else ``past_sends``'s answer, with
+    ``waits_for_resume`` when a paused report owes one. ``named`` is off in a
+    review of one report, and ``resuming`` on for its Resume.
     """
+    from parishkit.stewardship.campaigns.report_values import paused_since
     from parishkit.stewardship.reports.report_email_ownership import owes_send
 
     owed = [
@@ -557,16 +599,26 @@ def report_past(reports, *, mode, campaign, window, now, named=True):
     ]
     if not owed:
         return None
-    when = _report_when(mode, campaign, window, now)
+    paused = [values for values in owed if paused_since(values) is not None]
+    due = [values for values in owed if paused_since(values) is None]
+    groups = []
+    if due:
+        groups.append((_report_when(mode, campaign, window, now), due))
+    if paused:
+        words = REPORT_PAUSED_TESTING if mode == "testing" else REPORT_PAUSED
+        groups.append((words, paused))
     return {
         "notices": [
             report_notice(
                 when,
-                [values["name"] for values in owed] if named else (),
-                may_be_empty=any(values.get("content_required") for values in owed),
+                [values["name"] for values in group] if named else (),
+                may_be_empty=any(values.get("content_required") for values in group),
+                resuming=resuming,
             )
+            for when, group in groups
         ],
-        "sends": "now" if when in SENDS_NOW else "later",
+        "sends": "now" if groups[0][0] in SENDS_NOW else "later",
+        "waits_for_resume": bool(paused),
     }
 
 

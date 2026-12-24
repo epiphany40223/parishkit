@@ -29,6 +29,7 @@ from parishkit.stewardship.campaigns.models import (
     CampaignWorkGate,
     RestoreDeliveryHold,
 )
+from parishkit.stewardship.campaigns.report_values import paused_since
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
@@ -312,7 +313,9 @@ def owes_send(definition_id, values, campaign, mode, now):
     not count. An unfinished send that had made up for earlier ones is made
     again too, even when no past day is left in ``values`` (``replaced_send``).
     ``campaign`` is the campaign's values after the change. A new report's
-    ``definition_id`` names no definition, so nothing settled it.
+    ``definition_id`` names no definition, so nothing settled it. A paused
+    report owes it all the same, but only makes it after Resume (``_due``),
+    which the caller says (``past_sends.report_past``).
     """
     from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
 
@@ -429,7 +432,14 @@ class ReportEmailProducer:
                 return False
 
     def _due(self, campaign_id, scope, epoch):
-        """The first report definition with a send to prepare, or None."""
+        """The first report definition with a send to prepare, or None.
+
+        A paused report has none, whatever it owes from before the pause
+        (#3779): Pause says that no email is sent while it lasts. Resume is a
+        new revision with the pause closed, under which the same questions
+        find what is owed, so nothing is lost and no send is made twice. A
+        Send now does not come through here, so it still goes out.
+        """
         mode = scope.runtime.mode
         epoch_id = epoch.pk if epoch else None
         open_roots = TaskRun.objects.filter(state__in=NONTERMINAL_STATES).values(
@@ -451,6 +461,8 @@ class ReportEmailProducer:
             .order_by("pk")
         )
         for definition in definitions:
+            if paused_since(definition.current_revision.values) is not None:
+                continue
             with connection.cursor() as cursor:
                 cursor.execute(
                     DUE,

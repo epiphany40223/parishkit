@@ -2682,7 +2682,9 @@ the campaign wizard in #1404 PR 4).
   review whose Apply sends an email with a
   [send time already past](../admin-portal/spec.md#a-send-time-already-past)
   (a schedule's, an email's new text or a report email's) reads
-  **Apply and send**.
+  **Apply and send**, and a report email's
+  [Resume](../report-emails/spec.md#pause-and-resume-actions) that sends one
+  reads **Resume and send**.
 - **Nothing left to do.** Users' Ministry leader reviews (Import Ministry
   leaders and Email Ministry leaders, #2419), when nobody is left to
   import or email (every chosen leader became a user, or was removed,

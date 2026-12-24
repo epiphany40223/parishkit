@@ -746,6 +746,8 @@ editor's [Skip and Send selected sends](../report-emails/spec.md#skip-and-unskip
 keys, as its [slot basis](../report-emails/spec.md#slot-keys) names them,
 that it never sends, and `paused_ranges`, the intervals in which it sent
 nothing ([pause and resume](../report-emails/spec.md#pause-and-resume)).
+While its last interval is open the scheduler makes nothing of the report at
+all, not even a missed send from before it.
 Skipping, pausing and resuming are revision replacements like any other
 edit, so old-revision work is cancelled and counted as above. Every
 evaluator leaves those sends out (`SchedulePlan.page` and `next_slot`

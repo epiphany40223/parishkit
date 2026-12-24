@@ -342,6 +342,40 @@ def test_a_changed_report_says_that_its_passed_sends_go_out(
         assert "data-review-accept" not in text and "data-pk-confirm" not in text
 
 
+def test_a_change_of_a_paused_report_waits_for_its_resume(
+    live_response_service, google, monkeypatch
+):
+    """Edit says so and needs no mark, and the change sends nothing (#3779)."""
+    harness = live_response_service
+    monkeypatch.setattr(report_email_changes, "database_now", lambda: WEEKLY_INSTANT)
+    with campaign_clock(WEEKLY_INSTANT):
+        admin = started(harness)
+        store = harness.service.store
+        report = add_digest(store, harness.campaign, weekly=True)
+        pause = {"start": WEEKLY_INSTANT.isoformat(), "end": None}
+        edit_report(store, report, paused_ranges=[pause])
+        change = report_fields(
+            name="Renamed report",
+            sends="repeat",
+            editor_mode="advanced",
+            frequency="weekly",
+            weekdays=["2", "4"],
+            from_kind="campaign_start",
+            until_kind="campaign_end",
+            time="10:30",
+            recipient=["group:administrators"],
+        )
+        path = reverse("admin:report_email_edit", args=[report])
+        answer = report_post(admin, path, change)
+        assert answer.status_code == 200, answer.content
+        text = unescape(answer.content.decode())
+        assert "One email for them waits while the report is paused, and goes" in text
+        assert "data-review-accept" not in text and "data-pk-confirm" not in text
+        assert prepare_due() == []
+        edit_report(store, report, name="Renamed report")
+        assert prepare_due() == []
+
+
 def test_a_send_that_made_up_for_earlier_ones_is_owed_after_an_edit(
     live_response_service,
 ):

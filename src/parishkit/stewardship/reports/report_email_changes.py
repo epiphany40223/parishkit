@@ -14,7 +14,8 @@ inside their own work transaction.
 - **Pause** adds an open pause interval and **Resume** closes it, each at
   the database's clock when the change is reviewed (a signed change cannot
   name the moment of its own Apply); Apply is refused once any work of the
-  report changed since, so no send falls between the two unnoticed.
+  report changed since, so no send falls between the two unnoticed. A send
+  still owed from before the pause waits for Resume, which makes it (#3779).
 - **Delete** removes the record; the definition keeps its history.
 - **Skip** adds the slot keys of one or more sends to ``skip_dates``, each
   send checked on its own: only a send of the report that is still ahead, not skipped

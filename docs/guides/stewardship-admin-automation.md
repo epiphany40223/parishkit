@@ -1496,6 +1496,8 @@ pk-admin post --from reports.json --form report-test --submit report=REPORT
 pk-admin post --from reports.json --form report-send-now-REPORT --yes
 pk-admin post --from reports.json --form report-pause --submit report=REPORT
 pk-admin post --from reports.json --form report-resume --submit report=REPORT
+pk-admin post --from reports.json --form report-resume-send \
+    --submit report=REPORT --yes
 pk-admin post --from reports.json --form report-delete \
     --submit report=REPORT --yes
 pk-admin get configuration_request request_id=ID --watch 5
@@ -1526,7 +1528,13 @@ pk-admin get configuration_request request_id=ID --watch 5
   configuration request, which the page then follows (`get
   configuration_request ... --watch 5`). Delete needs `--yes`, as its
   dialog's question is destructive. A send in progress or uncertain blocks
-  them, as on the page.
+  them, as on the page. A paused report that is owed an email from before the
+  pause is offered by the form `report-resume-send` instead of
+  `report-resume` when Resume itself sends that email, which cannot be
+  recalled, so it needs `--yes`. The page offers a report on only one of the
+  two. A saved page's Resume that would now send an email that the page did
+  not say it sends, or send it to other people since go-live, is refused
+  (`stale_version`): read the list again.
 
 ### New and Edit report email
 
@@ -1845,6 +1853,13 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3779): a change of meaning, kept on version 1. On Report
+  emails, a Resume that itself sends an email owed from before the pause is
+  offered by the new form `report-resume-send`, which needs `--yes` (exit 4
+  without it), and not by `report-resume` (exit 2, no such submitter). A
+  saved page's Resume that would send what the page did not say is refused
+  (`stale_version`). A change of a paused report no longer sends anything, so
+  it needs no `--yes` for an email that it owes.
 - `pk-page/1` (#3776): a change of meaning, kept on version 1. More Applies
   that send an email at once now say so in the review's `notices` and need
   `--yes` (exit 4 without it): a new text on Pages and emails for an

@@ -9,12 +9,13 @@ see no actions.
 """
 
 import json
+import re
 from uuid import UUID
 
 import pytest
 
 from .keyboard import tab_to_next, tab_to_previous
-from .report_emails_components import DAILY, PAGE, STAFF, WEEKLY
+from .report_emails_components import DAILY, OWED, PAGE, STAFF, WEEKLY
 from .test_components import axe_violations
 from .waits import focused, has_text, hidden, visible
 
@@ -238,7 +239,43 @@ def test_each_dialog_names_its_report(page, component_origin):
     visible(dialog.get_by_role("heading", name="Resume Daily report?"))
     text = dialog.inner_text()
     # The instant is written as this browser's day, never as UTC text.
-    assert "Its next send is then on" in text and "T11:00" not in text
+    assert "Its next scheduled send is on" in text and "T11:00" not in text
+    hidden(dialog.locator("[data-irreversible-caution]"))
+
+
+@pytest.mark.parametrize(
+    ("name", "dialog", "title", "caution"),
+    [
+        (
+            "Resume Daily report",
+            "report-resume-send-dialog",
+            "Resume Daily report and send email now?",
+            "goes out right after this change is applied",
+        ),
+        (
+            "Resume Weekly report",
+            "report-resume-dialog",
+            "Resume Weekly report?",
+            "Once that email goes out, it cannot be recalled.",
+        ),
+    ],
+)
+def test_a_resume_that_owes_an_email_cautions_as_it_opens(
+    page, component_origin, axe_source, name, dialog, title, caution
+):
+    """The caution is shown and is part of the dialog's description, so it is
+    heard as the dialog opens (UI-R-024, #3779)."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + OWED)
+    page.get_by_role("button", name=name, exact=True).click()
+    opened = page.locator(f"#{dialog}")
+    visible(opened.get_by_role("heading", name=title))
+    shown = opened.locator("[data-irreversible-caution]")
+    visible(shown)
+    assert caution in shown.inner_text()
+    expect(opened).to_have_accessible_description(re.compile(re.escape(caution)))
+    assert axe_violations(page, axe_source) == []
 
 
 REFUSED = json.dumps(
@@ -250,24 +287,45 @@ REFUSED = json.dumps(
 
 
 @pytest.mark.parametrize(
-    ("name", "dialog", "fields"),
+    ("address", "name", "dialog", "fields"),
     [
         (
+            PAGE,
             "Pause Weekly report",
             "report-pause-dialog",
             {"base_digest": "0" * 64, "operation": "pause", "report": str(WEEKLY)},
         ),
         (
+            PAGE,
             "Resume Daily report",
             "report-resume-dialog",
-            {"base_digest": "0" * 64, "operation": "resume", "report": str(DAILY)},
+            {
+                "base_digest": "0" * 64,
+                "operation": "resume",
+                "report": str(DAILY),
+                "mode": "production",
+            },
         ),
         (
+            OWED,
+            "Resume Daily report",
+            "report-resume-send-dialog",
+            {
+                "base_digest": "0" * 64,
+                "operation": "resume",
+                "report": str(DAILY),
+                "mode": "production",
+                "sends": "now",
+            },
+        ),
+        (
+            PAGE,
             "Delete Daily report",
             "report-delete-dialog",
             {"base_digest": "0" * 64, "operation": "delete", "report": str(DAILY)},
         ),
         (
+            PAGE,
             "Send Weekly report now",
             "report-send-now-dialog",
             {
@@ -280,7 +338,7 @@ REFUSED = json.dumps(
     ],
 )
 def test_each_dialog_posts_its_rows_form_once(
-    page, component_origin, name, dialog, fields
+    page, component_origin, address, name, dialog, fields
 ):
     """A row's action, now a real submitter of its form (#2779), still only
     opens its dialog: nothing is submitted until it is confirmed, the page
@@ -299,7 +357,7 @@ def test_each_dialog_posts_its_rows_form_once(
         request_route.fulfill(status=409, body=REFUSED, content_type="application/json")
 
     page.route(component_origin + "/admin/mail/report-emails/**", answer)
-    page.goto(component_origin + PAGE)
+    page.goto(component_origin + address)
     page.evaluate("window.parishNoReload = true")
     page.get_by_role("button", name=name, exact=True).click()
     opened = page.locator(f"#{dialog}")

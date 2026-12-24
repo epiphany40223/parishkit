@@ -293,3 +293,9 @@ def test_the_marked_caution_is_decided_before_the_dialog_shows(
     assert first["hidden"] is (not shown)
     page.wait_for_timeout(300)
     assert page.evaluate(SETTLED) == first
+    # Heard as the dialog opens only while it is said (UI-R-024): a hidden
+    # element named in the description would still be read out.
+    described = page.locator("#schedule-delete").get_attribute("aria-describedby")
+    assert described.split() == ["schedule-delete-body"] + (
+        ["schedule-delete-caution"] if shown else []
+    )

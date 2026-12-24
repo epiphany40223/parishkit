@@ -826,7 +826,7 @@ def test_report_emails_row_actions_are_submitters_of_their_forms():
     reason. Unavailable rows offer no submitter."""
     from datetime import UTC, datetime
 
-    from parishkit.automation import forms
+    from parishkit.automation import errors, forms
     from parishkit.automation.extract import extract
 
     from .browser import report_emails_components as listing
@@ -892,6 +892,67 @@ def test_report_emails_row_actions_are_submitters_of_their_forms():
     assert held["reason"] == listing.IN_PROGRESS_REASON
     # Two forms of one id would make a form ambiguous (AUTO-R-008).
     assert len(found) == len(document["forms"])
+    # A Resume that itself sends an email is on its own, marked form, with
+    # its own dialog; the usual one asks for nothing (#3779).
+    assert found["report-resume"]["confirm"] is None
+    assert offered("report-resume-send") == []
+    drawn = listing.rows()
+    drawn[-1]["resume_sends"] = True
+    html = listing._page(context, admin, administrator=True, shown=drawn)
+    document = extract(
+        html,
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"url": href},
+    )
+    found = {form["id"]: form for form in document["forms"]}
+    assert offered("report-resume") == []
+    assert offered("report-resume-send") == [("report", daily)]
+    resume = found["report-resume-send"]
+    assert resume["confirm"] == "destructive"
+    with pytest.raises(errors.ConfirmationRequired):
+        forms.submission(resume, {})
+    assert forms.submission(resume, {}, yes=True) == {
+        "base_digest": ["0" * 64],
+        "operation": ["resume"],
+        "report": [daily],
+        # What the dialog said, which the server checks: the mode is drawn
+        # with the dialog, outside the region that the re-read redraws.
+        "mode": ["production"],
+        "sends": ["now"],
+    }
+    region = html.split('<section id="report-emails-table"')[1]
+    region, _, rest = region.partition("</section>")
+    attached = '<input type="hidden" name="mode" value="production" form="{}">'
+    assert attached.format("report-resume-send") in rest
+    assert 'name="sends" value="now"' in region and 'name="sends"' not in rest
+    assert 'data-confirm-open="report-resume-send-dialog"' in html
+    dialog = html.split('<dialog id="report-resume-send-dialog"')[1]
+    dialog = dialog.split("</dialog>")[0]
+    assert "Resume {name} and send email now?" in dialog
+    assert "Resume and send" in dialog and "data-irreversible-caution" in dialog
+    # The usual Resume posts its mode only. An email that waits and then goes
+    # out by itself needs no --yes; its button marks the dialog's caution.
+    drawn = listing.rows()
+    assert "data-confirm-caution" not in html.replace("data-confirm-caution-marked", "")
+    drawn[-1]["resume_waits_caution"] = True
+    html = listing._page(context, admin, administrator=True, shown=drawn)
+    document = extract(
+        html,
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"url": href},
+    )
+    found = {form["id"]: form for form in document["forms"]}
+    assert forms.submission(found["report-resume"], {}) == {
+        "base_digest": ["0" * 64],
+        "operation": ["resume"],
+        "report": [daily],
+        "mode": ["production"],
+    }
+    buttons = html.replace("data-confirm-caution-marked", "")
+    assert buttons.count(" data-confirm-caution") == 1
+    dialog = html.split('<dialog id="report-resume-dialog"')[1].split("</dialog>")[0]
+    assert "data-confirm-caution-marked hidden" in dialog
+    assert "Once that email goes out, it cannot be recalled." in dialog
 
 
 # ------------------------------------------------- failure and refusal logs
