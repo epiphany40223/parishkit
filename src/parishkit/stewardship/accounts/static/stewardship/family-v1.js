@@ -818,8 +818,12 @@
   }
   function paintTrack(activeKey) {
     // One segment per step, like the setup wizard's track. Each segment is a
-    // real button (keyboard and tap), named by its step; the visible tooltip
-    // repeats "Step N of M: title" on hover and keyboard focus.
+    // real button (keyboard and tap), named "Step N of M: title. Status" as
+    // the Admin steppers' are (stepper-steps.html, #3780); the visible tooltip
+    // repeats that on hover and keyboard focus. A page seen before is
+    // "Completed"; Review never is, since only Submit completes it. A locked
+    // segment's reason is its description, so its name leaves it out and a
+    // screen reader says it once.
     //
     // Every Family, first-time or returning, goes through every page with Next
     // before Review (#330). So a segment opens only up to the furthest page
@@ -844,10 +848,12 @@
       const item = node("li", null, list);
       const state = step.key === activeKey ? "current" : visited.has(step.key) ? "done" : "todo";
       const open = step.key === activeKey || (step.key === "review" ? everyPage : index <= reached);
+      const place = "Step " + (index + 1) + " of " + total + ": " + step.title;
+      const name = !open ? place : place + (state === "current" ? ". Current step" :
+        state === "done" && step.key !== "review" ? ". Completed" : ". Not done yet");
       const attributes = {type: "button", class: "family-track-" + state +
         (index < total / 3 ? " family-tip-start" : index < 2 * total / 3 ? " family-tip-middle" : " family-tip-end"),
-        "data-tip": "Step " + (index + 1) + " of " + total + ": " + step.title +
-          (open ? "" : ". " + LOCKED_STEP)};
+        "data-tip": open ? name : place + ". " + LOCKED_STEP};
       if (!open) {
         attributes["aria-disabled"] = "true";
         attributes["aria-describedby"] = "family-track-locked";
@@ -858,7 +864,7 @@
       else attributes[activeKey === "review" ? "data-step-jump" : "data-step-link"] = step.key;
       if (step.key === activeKey) attributes["aria-current"] = "step";
       const button = node("button", null, item, attributes);
-      node("span", step.title, button, {class: "visually-hidden"});
+      node("span", name, button, {class: "visually-hidden"});
       button.addEventListener("click", () => {
         if (busy || finished || step.key === activeKey) return;
         if (!open) return navNote(LOCKED_STEP);
@@ -2716,8 +2722,12 @@
     page.element.querySelector("h1").textContent = title;
     const link = root.querySelector('[data-step-link="' + key + '"]');
     if (link) {
-      link.querySelector("span").textContent = title;
-      link.dataset.tip = link.dataset.tip.replace(": " + previous, ": " + title);
+      // The segment's name and tooltip keep their place and status. A
+      // function, since "$&" typed in a name is no replacement pattern.
+      const renamed = (words) => words.replace(": " + previous, () => ": " + title);
+      const name = link.querySelector("span");
+      name.textContent = renamed(name.textContent);
+      link.dataset.tip = renamed(link.dataset.tip);
     }
     if (currentPage === key) {
       const shown = root.querySelector("[data-step-title]");
