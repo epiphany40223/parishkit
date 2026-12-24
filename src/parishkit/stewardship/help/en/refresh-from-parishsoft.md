@@ -33,6 +33,10 @@ refresh waits to run may join that run.
   once it is later than the configuration's
   `operational_alerts.source_stale_seconds` (30 minutes by default). During a
   Family email send it is held, and runs when the send ends.
+- “held while the site goes live” replaces the next refresh's time while a
+  [go-live](help:go-live) holds it. Scheduled refreshes start again by
+  themselves, at most three hours after the go-live or its last Refresh and
+  check again started.
 - When a full refresh did not finish, **See what went wrong** opens its
   Background task. Changes made in ParishSoft since the last full refresh that
   finished appear after the next one.

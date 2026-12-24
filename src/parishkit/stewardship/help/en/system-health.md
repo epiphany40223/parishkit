@@ -123,7 +123,8 @@ A [full refresh](help:refresh-from-parishsoft) re-reads everything from
 ParishSoft. The summary says how current the data is (“Data as of” is when
 the newest data was read) and whether ParishSoft answers, or why refreshes are
 waiting. Daytime full refreshes wait while Family emails are being sent, and
-run when the send ends.
+run when the send ends. All scheduled refreshes are held during a
+[go-live](help:go-live).
 
 If the tile says ParishSoft refuses the API key, waiting won't help. Get a
 working key from ParishSoft, [replace the key](help:connect-parishsoft#key),

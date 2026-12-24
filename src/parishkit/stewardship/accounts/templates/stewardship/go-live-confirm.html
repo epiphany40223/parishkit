@@ -63,7 +63,7 @@
 <dt>{% translate "Weekly reports skipped (nothing new to report)" %}</dt><dd>{{ digests.empty_weekly_reports|number }}</dd></dl>
 </details>
 <p>{% translate "Who gets mail is checked again when it is actually prepared, so the actual counts may differ slightly from these." %}</p>
-{% elif confirm.state == 'hold_ended' %}<p>{% translate "Scheduled ParishSoft refreshes were paused while this waited, and the pause has ended, so the ParishSoft data may have changed. Refresh and check again gets current ParishSoft data, adds any missing Family link and checks the links again. It does not delete Testing data again." %}</p>
+{% elif confirm.state == 'hold_ended' %}<p>{% translate "Scheduled ParishSoft refreshes were held while this waited, and the hold has ended, so the ParishSoft data may have changed. Refresh and check again gets current ParishSoft data, adds any missing Family link and checks the links again. It does not delete Testing data again." %}</p>
 {% elif confirm.state == 'closed' %}<p>{% translate "Stop go-live, then review the campaign dates on Check." %}</p>
 {% elif confirm.state == 'moved' %}<p>{% translate "Prepare shows what is left to do." %}</p>
 {% elif confirm.state == 'confirmed' %}<p>{% translate "Production activation shows how going live is proceeding." %}</p>

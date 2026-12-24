@@ -51,6 +51,17 @@ REFRESH_HOLD = timedelta(minutes=60)
 ATTEMPT_CAP = timedelta(hours=3)
 # The request states that own the go-live gate.
 OPEN_STATES = frozenset(state.value for state in GATE_OWNING_PRODUCTION_STATES)
+# Whether a go-live might hold refreshes, as one column for a page's own
+# statement (#3793): the current Testing campaign has an open request. Only
+# ``current_hold`` decides that they are held; while this is false it would
+# say no, so the page need not ask and pays for no query.
+MAY_HOLD_SQL = (
+    "SELECT EXISTS(SELECT 1 FROM stewardship_system_configuration c "
+    "JOIN stewardship_production_request p ON p.campaign_id=c.current_campaign_id "
+    "WHERE c.mode='testing' AND p.state IN ("
+    + ",".join(f"'{state}'" for state in sorted(OPEN_STATES))
+    + "))"
+)
 
 
 def refresh_command_id(request_id, number):
@@ -196,15 +207,34 @@ def current_attempt(request):
     return found[-1] if found else None
 
 
+def current_hold(instant):
+    """The hold on scheduled refreshes at ``instant``: ``(since, until)``, or None.
+
+    On only while the current Testing campaign's request owns the go-live
+    gate and the current attempt's hold end has not passed. ``until`` is that
+    hold end: before both the refresh and cleanup finished it is the
+    attempt's cap, so it can only move earlier. ``since`` is when refreshes
+    began to be held without a break: an attempt begun before the last one's
+    hold ended carries that hold on.
+    """
+    request = open_request()
+    found = attempts(request) if request is not None else ()
+    if not found or not found[-1].holds(instant):
+        return None
+    since = found[-1].started_at
+    for earlier in reversed(found[:-1]):
+        if earlier.hold_end < since:
+            break
+        since = earlier.started_at
+    return since, found[-1].hold_end
+
+
 def refreshes_held(instant):
     """Whether a go-live holds scheduled refreshes at ``instant``.
 
-    On only while the current Testing campaign's request owns the go-live
-    gate and the current attempt's hold end has not passed. Read with no
-    lock, before the refresh producer joins the work order.
+    Read with no lock, before the refresh producer joins the work order.
     """
-    attempt = current_attempt(open_request())
-    return attempt is not None and attempt.holds(instant)
+    return current_hold(instant) is not None
 
 
 def held_until(overdue):

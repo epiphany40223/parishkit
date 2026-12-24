@@ -559,9 +559,9 @@ class SourceSummary:
     (``SystemHealth.source_summary``).
 
     ``kind`` is one of ``SOURCE_SUMMARIES``; ``at`` is the time it states
-    (until when refreshes are held, or what "data as of" is), and
-    ``connection`` the refresh status's ``Connection`` (or None) for the
-    ``data`` kind.
+    (until when a send holds refreshes, or what "data as of" is, for the
+    ``data`` and ``go_live`` kinds), and ``connection`` the refresh status's
+    ``Connection`` (or None) for the ``data`` kind.
     """
 
     kind: str
@@ -574,9 +574,20 @@ class SourceSummary:
 # refusal the Administrator already accepted is what the tile is waiting
 # on, a held refresh catching up once its send ended (its resume time
 # passed, so it is not named), then a hold during a send says why the data
-# is not moving, and a running refresh says it is about to; otherwise the
-# data's age and the connection.
-SOURCE_SUMMARIES = ("accepted", "catching_up", "held", "running", "data", "none")
+# is not moving, and a running refresh says it is about to; then a go-live's
+# hold (#3793), after a running refresh because the go-live's own refresh
+# runs during it, and with the data's age, which confirms that it finished;
+# otherwise the data's age and the connection. Neither of the send's two is
+# named while a go-live holds the refresh as well: it waits for the go-live.
+SOURCE_SUMMARIES = (
+    "accepted",
+    "catching_up",
+    "held",
+    "running",
+    "go_live",
+    "data",
+    "none",
+)
 
 
 @dataclass(frozen=True)
@@ -1221,12 +1232,15 @@ class SystemHealth:
             return SourceSummary("accepted")
         if status is None:
             return SourceSummary("none")
-        if status.held_for_send and status.catching_up:
-            return SourceSummary("catching_up")
-        if status.held_for_send:
+        going_live = status.go_live_hold_end is not None
+        if status.held_for_send and not going_live:
+            if status.catching_up:
+                return SourceSummary("catching_up")
             return SourceSummary("held", status.resume_at)
         if status.running:
             return SourceSummary("running")
+        if going_live:
+            return SourceSummary("go_live", status.data_as_of)
         if status.data_as_of is not None:
             return SourceSummary("data", status.data_as_of, status.connection)
         return SourceSummary("none")

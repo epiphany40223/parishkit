@@ -1496,7 +1496,9 @@ unchanged.
 > **Status:** built (`campaigns/go_live_sequencing.py`: the hold, its
 > logging and the data-age shift); the Go live page's **Start go-live**
 > begins attempt 1 since slice 3 of
-> [#1585](https://github.com/epiphany40223/parishkit/issues/1585).
+> [#1585](https://github.com/epiphany40223/parishkit/issues/1585), and the
+> pages say that refreshes are held since
+> [#3793](https://github.com/epiphany40223/parishkit/issues/3793).
 
 From the start of a go-live [attempt](../admin-portal/spec.md#go-live-page)
 (**Start go-live**, or **Refresh and check again**) until its hold end, the
@@ -1524,12 +1526,33 @@ It never writes, reuses or filters on the bulk-send hold's durable
 `source_refresh_held` entry with the `schedule` context, so the bulk-send
 health rules cannot mistake a go-live for a send.
 
+**What the pages say while held.** While the hold covers the next scheduled
+full refresh, the refresh status states no time for it. System health's
+[ParishSoft refresh panel](../admin-portal/spec.md#parishsoft-refresh-panel),
+the ParishSoft page and the refresh page say "Next scheduled full refresh:
+held while the site goes live, until TIME at the latest." instead, and a
+failure notice says "(held while the site goes live, until TIME at the
+latest)" where it names that time. TIME is the hold end as it stands at that
+read, in the browser's time zone. The ParishSoft refresh tile's summary says
+"Data as of TIME; scheduled refreshes held while the site goes live". The
+hold covers the next refresh when one falls due between the hold's start and
+its end (a slot that already fell due waits, and runs when the hold ends), or
+when one that a send held still waits; that send's hold is then not named.
+When the hold ends before the next refresh falls due, the pages show that
+refresh's time and say nothing of the hold.
+
+One function (`current_hold`) decides the hold for the pages and, through
+`refreshes_held`, for the scheduler. The pages ask it at each read, so the
+time returns by itself once the hold ends. The pages' own status statement
+says whether a go-live is open, so only then does a page make further queries.
+Home shows no next refresh. The [refresh schedule](#refresh-schedule) editor
+and the calendar show the planned times, which the hold does not change.
+
 **Health while held, and after.** While the hold is on, slots held by it do
 not count toward
 [ParishSoft data that is out of date](../operations/spec.md#parishsoft-data-age-and-connection),
 so neither the alarm nor the pages say of them that the data is late or not
-checked. No line says that the refreshes wait for go-live
-([#3793](https://github.com/epiphany40223/parishkit/issues/3793)).
+checked; the pages say that they are held, as above.
 Refresh failures still alert as usual: a failed attempt refresh, a failed
 manual refresh and a connection failure are reported as they are today.
 When the hold ends, the first scheduler loop creates the current slots'
@@ -1555,14 +1578,16 @@ A held daytime full refresh still runs mid-send once the send outlasts the
 [hold](#daytime-refreshes-wait-for-a-bulk-family-send). A full refresh also runs on
 initial setup and manual request. Scheduled refreshes
 never overlap: the mutation lease serializes execution and a waiting full load
-absorbs later requests. The Admin home page, the ParishSoft page and
-the manual refresh page show the last successful full refresh, a newer failed
+absorbs later requests. System health's ParishSoft refresh panel, the
+ParishSoft page and the manual refresh page show the last successful full refresh, a newer failed
 one, whether one is running and when the next
 scheduled full refresh is due (skipping any
-[excluded window](#skipped-around-family-emails)), with the data age and
+[excluded window](#skipped-around-family-emails)) or that a
+[go-live holds it](#refreshes-wait-for-go-live), with the data age and
 connection wording that
 [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection)
-defines. A failure notice links to the failed run's task
+defines. [Home](../admin-portal/spec.md#home-page) shows only how old the data
+is. A failure notice links to the failed run's task
 details, says that ParishSoft changes (new Families, status and Send No
 Mail changes, Members, Ministry rosters, Ministries and giving among them)
 wait for the next full refresh, and

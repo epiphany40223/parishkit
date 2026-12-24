@@ -14228,6 +14228,10 @@ might be held back:
   describes. The panel says so and gives the latest time at which they start
   again. Refreshes skipped around a scheduled Family email, which do not run
   later, are listed separately with their window.
+- **Refreshes held during a go-live**: "held while the site goes live, until
+  1:00 PM at the latest" in place of the next refresh's time, as
+  [refreshes wait for go-live](../background-processing/spec.md#refreshes-wait-for-go-live)
+  describes.
 - **A refused large change** (`source_destructive_change`, under the
   [full cycle](../background-processing/spec.md#full-cycle) rules): every
   recorded count with its before and after values (for example "Families
@@ -14307,13 +14311,17 @@ of these that holds:
    about to because its send ended or its resume time passed (no time is
    named, since it may already be past);
 3. "Refreshes held during the email send until about 4:30 PM";
-4. "Full refresh running";
-5. "Data as of 6:02 AM", in the words of
+4. "Full refresh running" (a go-live's own refresh included);
+5. "Data as of 10:04 AM; scheduled refreshes held while the site goes live"
+   (without its first part before any data), while a
+   [go-live](../background-processing/spec.md#refreshes-wait-for-go-live)
+   holds the next refresh; 2 and 3 are not named then;
+6. "Data as of 6:02 AM", in the words of
    [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection),
    followed by the connection line: "; connection working", "; connection
    not checked since 2:00 AM", "; connection failing since 9:15 AM" or
    "; connection not checked yet";
-6. "No ParishSoft data yet".
+7. "No ParishSoft data yet".
 
 Each time is a browser-local clock time, with the full date when it falls
 on another day.

@@ -260,3 +260,62 @@ def test_the_latest_hold_end_is_the_last_one_already_passed(go_live, monkeypatch
     refreshed(harness)
     first, second = attempts(request)
     assert last_hold_end(database_now()) == max(first.hold_end, second.hold_end)
+
+
+def test_the_pages_say_held_only_while_the_go_live_holds(go_live):
+    """The web login's refresh status says held, and until when, from the
+    attempt's start until its hold ends; outside a go-live it costs no query
+    more than the status without it (#3793)."""
+    from django.db import connection, transaction
+    from django.test.utils import CaptureQueriesContext
+
+    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.source.refresh_status import (
+        full_refresh_status,
+        refresh_schedule,
+    )
+
+    harness, admin, request = go_live
+    moment = timedelta(microseconds=1)
+
+    def read(now=None, *, notice=True):
+        """The status at ``now`` and how many statements it took."""
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            transaction.atomic(),
+        ):
+            configuration = SystemConfiguration.objects.select_related(
+                "active_configuration", "current_campaign"
+            ).get()
+            # A refresh every quarter hour, so one always falls due during
+            # the hold, whatever time of day the test runs.
+            schedule = refresh_schedule(configuration) | {"frequency": "quarter_hour"}
+            now = now or database_now()
+            with CaptureQueriesContext(connection) as queries:
+                found = full_refresh_status(schedule, now, notice=notice)
+        assert found.next_full_at is not None
+        return found.go_live_hold_end, len(queries)
+
+    # The request is open, but no attempt has begun: nothing is held.
+    assert read()[0] is None
+    start(request, admin)
+    # Until the refresh and cleanup finished, the cap ends the hold.
+    (attempt,) = attempts(request)
+    cap = attempt.started_at + ATTEMPT_CAP
+    assert read()[0] == cap
+    assert read(cap - moment)[0] == cap
+    assert read(cap)[0] is None
+    # Both finished: the hold ends an hour later, unconfirmed, with the
+    # request still open.
+    end = refreshed(harness).promoted_at + REFRESH_HOLD
+    assert read()[0] == end
+    assert read(end - moment)[0] == end
+    assert read(end)[0] is None
+    stored = current(request)
+    with unguarded():
+        ProductionTransitionRequest.objects.filter(pk=request.pk).update(
+            state="cancelled", version=stored.version + 1, updated_at=database_now()
+        )
+    held, count = read()
+    assert held is None
+    assert count == read(notice=False)[1]

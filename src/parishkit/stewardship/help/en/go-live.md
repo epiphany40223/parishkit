@@ -71,8 +71,8 @@ ParishSoft data makes them.
   refresh: it gets current ParishSoft data, adds any missing Family link and
   checks the links again. It doesn't delete Testing data again.
 
-Scheduled ParishSoft refreshes pause while you go live, until an hour after
-the refresh and deletion finish, and for three hours at most. If the pause
+Scheduled ParishSoft refreshes are held while you go live, until an hour after
+the refresh and deletion finish, and for three hours at most. If the hold
 ends before you confirm, choose Refresh and check again.
 
 ## Confirm Production {#confirm}
