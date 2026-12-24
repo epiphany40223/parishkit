@@ -261,4 +261,8 @@ not_yet_specified:
     - user_names_looked_up
     - weekly_digest_viewed
   email_kinds: []
-exceptions: {}
+exceptions:
+  audit_actions:
+    family_link_rotated: >-
+      No longer written (#3710), since nothing replaces a Family's link; kept
+      so any stored record stays explained and found.

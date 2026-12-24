@@ -4625,9 +4625,9 @@ Required suites include:
   `test.` links are refused in both modes after it;
 - reusable-token tests for digest-only exchange, public-key sealing,
   dispatch/rotation-only private-key mounts and decryption, failure to decrypt
-  from web/general-worker service profiles, repeat-mail rendering, atomic token
-  rotation, ineligibility/reactivation, and ciphertext destruction plus new-
-  token issuance across close/reopen;
+  from web/general-worker service profiles, repeat-mail rendering,
+  ineligibility/reactivation, and ciphertext destruction plus new-token
+  issuance across close/reopen;
 - code-report tests for Admin/Staff-only direct display, exact-code lookup,
   no-store responses, bulk CSV/XLSX/PDF inclusion, report/export audit without
   code values, denial to Ministry leaders, continued availability during

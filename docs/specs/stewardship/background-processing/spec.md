@@ -2560,7 +2560,7 @@ delivery never marks a live occurrence delivered.
 For each later Production Family message, dispatch decrypts the Family's primary reusable
 token ciphertext into memory, constructs the secure link, and seals that
 message's substitution. Scrubbing a terminal outbox substitution does not
-destroy the primary ciphertext; primary token rotation/closure follows the
+destroy the primary ciphertext; its destruction at campaign close follows the
 [credential lifecycle](../architecture/spec.md#family-credential-security).
 
 Each semantic delivery has a stable application idempotency key. The dispatch

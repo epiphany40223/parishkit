@@ -1338,8 +1338,8 @@ monitoring are owned by [housekeeping](../operations/spec.md#temporary-retention
   rows defined by the
   [credential specification](../architecture/spec.md#family-credential-security);
 - association with generation-scoped email-link token records containing
-  versioned ciphertext, domain-separated SHA-256 lookup digest, destruction
-  and rotation times;
+  versioned ciphertext, domain-separated SHA-256 lookup digest and
+  destruction time;
 - first live submission and current effective submission IDs; and
 - the instant of the Family's latest session activity (`last_activity_at`).
   The Admin "Families on the form now" indicator reads the Family session
@@ -1370,10 +1370,10 @@ intermediate SourceSnapshot from compaction.
 
 Codes are generated for every newly Portal-eligible ([campaign](#campaign-families)) Family during initial
 campaign population or snapshot promotion, even if the Family lacks eligible
-email. A code is never changed during that campaign. Token rotation does not
-change it. A non-null access-token lookup digest is unique within its campaign
-and backed by a database unique index; close-time destruction sets both token
-ciphertext and digest null without weakening retained audit metadata.
+email. A code is never changed during that campaign. A non-null access-token
+lookup digest is unique within its campaign and backed by a database unique
+index; close-time destruction sets both token ciphertext and digest null
+without weakening retained audit metadata.
 
 `FamilyAccessTokenGeneration` groups a Campaign's Family links, the same ones
 in Testing and Production. It stores the Campaign, initiating operation/Admin,

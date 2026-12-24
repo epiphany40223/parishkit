@@ -628,11 +628,9 @@ message's delivery task under a live lease, so it cannot read every Family's
 token at once.
 
 Tokens are campaign-bound, reusable until invalidated, and rejected whenever
-the campaign is closed or the Family is ineligible. A storage primitive can
-rotate one Family's token, atomically replacing ciphertext and digest, which
-invalidates every prior email link without changing the manual code; no page,
-command or task calls it, because Production codes and links stay valid for
-the rest of the campaign (see the
+the campaign is closed or the Family is ineligible. Nothing replaces one
+Family's token, because Production codes and links stay valid for the rest of
+the campaign (see the
 [bulk Family send's constraints](../background-processing/spec.md#bulk-send-work-outside-the-lock)).
 Campaign close destroys recoverable token ciphertext
 and digest while retaining non-secret generation/revocation audit metadata; a
@@ -1226,8 +1224,8 @@ These guards keep holding, and the code changes test each one:
    Production's SQL guard refuses while any Testing submission, baseline or
    digest or report snapshot remains or a rehearsal is current.
 3. **Every code, and every link emailed to a Family, keeps working this
-   campaign.** No path changes a code; the link rotation primitive keeps no
-   caller; go-live, Stop go-live, Cancel go-live and upgrades keep every
+   campaign.** No path changes a code, and nothing replaces one Family's
+   link; go-live, Stop go-live, Cancel go-live and upgrades keep every
    code and link; restore keeps every one its backup holds; and a
    generation discard or cancel keeps refusing the campaign's active
    generation ("Selected live links cannot be cancelled").

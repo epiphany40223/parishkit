@@ -16049,7 +16049,7 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   signing in and out and their sessions ending (`family_login`,
   `family_logout`, `family_session_ended`), responses (`family_submission`,
   `campaign_first_submission`), invalid links (`family_link_invalid`), Family
-  links prepared or replaced (`family_tokens_*`, `family_link_rotated`,
+  links prepared or added (`family_tokens_*`,
   `family_link_population_extended`) and the portal closed for maintenance
   (`family_maintenance_started`, `family_maintenance_ended`, and the command
   line's `admin_cmd_portal_maintenance_set`).
