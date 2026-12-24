@@ -1369,3 +1369,29 @@ def test_in_place_focus_lands_on_the_count_line_only_when_it_has_text(state):
     assert html.count("data-in-place-focus") == 1
     assert [name for name, attrs in tags if "data-in-place-focus" in attrs] == [target]
     assert (count_line(html) != "") == (target == "count")
+
+
+def test_only_an_uploads_lost_answer_says_nothing_was_saved():
+    """A save or a Keep as is that gets no answer may have been recorded, so
+    neither claims it was not (#3782); an image's upload only stages."""
+    from pathlib import Path
+
+    import parishkit.stewardship.accounts as accounts
+
+    script = (Path(accounts.__file__).parent / "static/stewardship/ui-v1.js").read_text(
+        encoding="utf-8"
+    )
+    words = {}
+    for name in ("SAVE", "UPLOAD", "KEEP"):
+        start = script.index(f"  const {name}_UNREACHABLE = ")
+        words[name] = script[start : script.index(";\n", start)]
+    unknown = "so this may or may not have been "
+    assert unknown + "saved." in words["SAVE"]
+    # An edited retry would be refused if the first save was recorded.
+    assert "Try again in a moment, before you change anything else;" in words["SAVE"]
+    assert unknown + "marked as kept." in words["KEEP"]
+    assert "so nothing was saved." in words["UPLOAD"]
+    uploads = script[script.index("  const stageUploads = ") :]
+    uploads = uploads[: uploads.index("\n  };\n")]
+    assert "finish(UPLOAD_UNREACHABLE);" in uploads
+    assert "SAVE_UNREACHABLE" not in uploads

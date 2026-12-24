@@ -7246,7 +7246,10 @@ live.
   a new revision, which shows its own state. The server refuses a mark for
   an item the list no longer shows ("That page or email has changed since
   this page was opened, so it was not marked.", with the link "Return to
-  Pages and emails, then open it again."), with nothing stored. The editor's preview,
+  Pages and emails, then open it again."), with nothing stored. A mark that
+  gets no answer may have been stored, so the editor's status line says "The
+  server could not be reached, so this may or may not have been marked as
+  kept. Try again in a moment." The editor's preview,
   Start from the default text and Remove stay as they are. The list's
   Continue is always available and accepts every item not yet edited as is;
   the per-item marks are optional and never complete the step, and Go-live
@@ -7360,7 +7363,13 @@ when the page cannot be read again
 to reload the page. A refusal (a value at
 its field, a stale page, background work, setup that ended meanwhile)
 stays on the page with its reason, and a draft's dates-only change with
-schedules still leads to Dates and mail schedules' combined review. On
+schedules still leads to Dates and mail schedules' combined review. A save
+that gets no answer may have been recorded, so the line says "The server
+could not be reached, so this may or may not have been saved. Try again in a
+moment, before you change anything else; it won't be saved twice." A save
+with other values is a request of its own, refused as a stale page if the
+first was applied
+([#3782](https://github.com/epiphany40223/parishkit/issues/3782)). On
 Campaign images (#1404 PR 4c) the change is a chosen image: once any slot's
 file field holds one, the primary is Save and continue, and Continue again
 once every chosen file is cleared. Save and continue first uploads each

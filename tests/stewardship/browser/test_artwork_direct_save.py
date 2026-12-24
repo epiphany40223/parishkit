@@ -261,3 +261,22 @@ def test_a_removal_keeps_its_confirmation_and_stays_on_the_step(page, component_
     assert page.url == component_origin + STEP
     assert page.evaluate(MARKED) == "kept"
     assert failures == []
+
+
+def test_an_upload_with_no_answer_saved_nothing(page, component_origin):
+    """An image's upload only stages it, so with no answer nothing was saved
+    and the line says so, unlike a save's own lost answer (#3782)."""
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.route(component_origin + UPLOAD, lambda route: route.abort())
+    page.goto(component_origin + STEP)
+    _, save, _ = primary(page)
+    slot(page, BANNER).get_by_label("Image").set_input_files(png())
+    save.click()
+    has_text(
+        page.locator("#campaign-step-status"),
+        "The server could not be reached, so nothing was saved. Try again in a moment.",
+    )
+    assert page.url == component_origin + STEP
+    available(save)
+    assert failures == []

@@ -1103,8 +1103,8 @@ never scrolls to show it (Administrator, pk-local review of
   warning, and a redraw that takes the form away takes its warning too. A
   polite live region says it once, as for a refusal that waiting clears
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)). Campaign setup's direct saves and its Keep as
-  is and go back don't meet this yet: their line says that nothing was
-  saved, or marked
+  is and go back say in their own status line that this may or may not have
+  been saved, or marked, and to try again, which records nothing twice
   ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
   A redirect to another page (elsewhere, or the sign-in page) is followed
   by loading that page's address. A read (a GET) that fails falls back to
