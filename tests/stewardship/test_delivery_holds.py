@@ -72,7 +72,8 @@ def test_a_send_that_a_policy_may_refuse_is_never_said_to_need_nothing():
     for on_queue in (False, True):
         html = note(on_queue=on_queue, throttled=1000)
         assert "No action is needed" not in html
-        assert "until about 17 hours after its first try" in html
+        assert "until about 17 hours after its first try, or after it" in html
+        assert "or after it was last sent again, and then shows as Failed" in html
         assert "which addresses were refused" in html
         assert "text or the sender" in html
         assert "sending limit" not in html and "slow down" not in html

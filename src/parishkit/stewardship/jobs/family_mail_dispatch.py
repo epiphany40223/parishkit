@@ -168,8 +168,9 @@ def family_retry_seconds(message_id, attempt, result):
     """``result_retry_seconds`` for a Family message, with its throttle schedule.
 
     The throttle step is indexed by the attempts that count against the
-    budget (``attempt`` less the spared limit and outage outcomes), so a
-    message that first waited out limits still starts at 15 minutes.
+    budget (``attempt`` less the spared ones, see ``limit_history``), so a
+    message that first waited out limits, or that somebody sent again after
+    it failed (#3750), still starts at 15 minutes.
     """
     counted = None
     if recipient_throttled(result):
@@ -295,8 +296,14 @@ def limit_history(message):
     crash between the two, the transition never happens and recovery retries
     the Task under a later fence (#382 L3). Only these holds write that
     phase after a submission in the same fence; admission holds write it
-    before any. Return a ``LimitHistory``: ``spared``, every spared outcome so
-    far; ``started``, the time of the first limit refusal in the current
+    before any. When somebody sends a failed message again
+    (``retry_failed``), every attempt before that is spared too, whatever its
+    outcome, so the message gets its full budget again (#3750);
+    ``message.attempt`` and the history keep the whole count. An uncertain
+    message's duplicate-risk resend (``authorize_resend``) restarts nothing.
+
+    Return a ``LimitHistory``: ``spared``, how many attempts so far are left
+    out of the budget; ``started``, the time of the first limit refusal in the current
     unbroken run of them; ``first``, the time of the message's first provider
     outcome since it was last retried by staff; and ``held``, the time of its
     first spared (limit or outage) outcome since then. Any other provider
@@ -345,12 +352,17 @@ def limit_run(events, limited):
     version order, ``shared`` marking a shared-outage result; ``limited`` is
     the set of ``(run, fence)`` pairs whose Task deferred as a hold.
     """
-    spared, started, first, held = 0, None, None, None
+    attempts = spared = 0
+    started = first = held = None
     for action, previous, run, fence, created, shared in events:
         if action == DeliveryAction.RETRY_FAILED.value:
-            # A staff retry starts the message's give-up clocks afresh.
+            # A staff retry starts the message's attempt budget (#3750) and
+            # its give-up clocks afresh.
+            spared = attempts
             started = first = held = None
         elif previous == "submitting":
+            # Each attempt leaves "submitting" exactly once.
+            attempts += 1
             first = first or created
             if shared:
                 # Outage deferrals are holds too, but never limit refusals.
@@ -396,6 +408,10 @@ def failure_identity(message_id):
 
 def budget_spent(message, result):
     """Whether this non-acceptance ends the message's automatic retries.
+
+    The budget is MAX_ATTEMPTS since the message was allocated or, if it
+    failed, since somebody last sent it again (#3750). A further attempt only
+    ever follows a definite non-acceptance, so no budget can send twice.
 
     Limit refusals and shared outages are not the message's fault: they are
     left out of the attempt budget. Instead a message refused at a limit

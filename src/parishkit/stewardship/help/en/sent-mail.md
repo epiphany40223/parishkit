@@ -78,7 +78,7 @@ A note says when some Family email is waiting to be sent, and links
 - Emails waiting longer than usual to retry are ones the mail service
   refuses for now. It may want fewer emails, or a policy may be against the
   email. Each is tried again by itself, usually until about 17 hours after its
-  first try, and then shows as Failed.
+  first try, or after it was last sent again, and then shows as Failed.
 
 If many emails wait to retry, [pause mail](page:delivery_control) before their
 tries run out. Open one to see which addresses were refused, then check the
@@ -122,9 +122,12 @@ trying again". In a delivered email, one that says only "refused for now"
 isn't sent this email again.
 
 If no address took the email, it is tried again as a whole, and shows as
-Failed when the tries run out. "Refused for now" can also mean the mail
-service has a policy against the email. That doesn't set the address aside.
-A test email refused by a policy shows as Failed at once.
+Failed when the tries run out. If you then send it again, it gets all its
+tries again.
+
+"Refused for now" can also mean the mail service has a policy against the
+email. That doesn't set the address aside. A test email refused by a policy
+shows as Failed at once.
 
 If a delivered Production Family email later bounces (a "delivery failed"
 reply reaches the sending mailbox), report the address under **Did this email
