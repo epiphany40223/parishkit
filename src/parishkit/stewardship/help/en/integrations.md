@@ -43,7 +43,7 @@ health](help:system-health#slack-alert) says so if it fails.
 
 If the page says in red that switching to a new key did not finish, choose
 **Finish switching to the new key** at once: the integration stops until you
-do.
+do. The confirmation lists any other setting that changes too.
 
 ## Google Workspace mail {#workspace}
 

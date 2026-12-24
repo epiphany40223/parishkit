@@ -996,7 +996,7 @@ def test_a_pasted_key_is_a_confirmation_without_any_field():
 
 def test_finish_switching_is_a_confirmation_carrying_its_key_change():
     """Finish switching's confirmation (#1568) says the integration is
-    stopped, lists the settings saved with the key and carries the signed
+    stopped, lists the settings the key was checked with and carries the signed
     preview and the key change's id that Apply posts."""
     from html import unescape
 
@@ -1021,7 +1021,7 @@ def test_finish_switching_is_a_confirmation_carrying_its_key_change():
     )
     assert 'data-review-title="Finish switching to the new key?"' in text
     assert "ParishSoft is stopped until you finish switching" in text
-    assert "Settings saved with the new key" in text
+    assert "Settings the new key was checked with" in text
     # Its own Apply form carries the action, the preview and the key change.
     assert re.findall(r'<input type="hidden" name="(\w+)"', text) == [
         "action",

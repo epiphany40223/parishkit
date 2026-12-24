@@ -47,7 +47,7 @@ old value"):
 </div>
 {% elif kind == "finish" %}{% blocktranslate asvar done %}{{ label }} switched to its new key.{% endblocktranslate %}<div data-review-answer data-review-done="{{ done }}" data-review-title="{% translate 'Finish switching to the new key?' %}" data-review-describedby="integration-review-summary">
 <p id="integration-review-summary">{% blocktranslate %}{{ label }} is stopped until you finish switching: nothing is refreshed or sent. Applying makes the new key, which is installed and confirmed, the one {{ label }} uses. This does not test sending email or Slack alerts.{% endblocktranslate %}</p>
-{% if changes %}<h3 id="integration-review-saved">{% translate "Settings saved with the new key" %}</h3>
+{% if changes %}<h3 id="integration-review-saved">{% translate "Settings the new key was checked with" %}</h3>
 {% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-lines" %}{% endif %}
 {% reviewapply id="integration-review-apply" confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
 <input type="hidden" name="request_id" value="{{ request_id }}">{% endreviewapply %}

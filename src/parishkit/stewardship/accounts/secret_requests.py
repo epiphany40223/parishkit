@@ -12,7 +12,7 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
@@ -50,6 +50,15 @@ class SecretRequestStatus:
     state: str
     version: int
     cleanup_reason: str
+
+
+def initial_staging_reference(request_id):
+    """The staging identity of a key that the setup wizard installs.
+
+    It is derived from the request's own, where a settings page's save has a
+    random one, so it also tells the two apart (#3795).
+    """
+    return uuid5(request_id, "initial-install-staging")
 
 
 def _identifiers(*values):

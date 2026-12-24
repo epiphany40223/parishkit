@@ -1,5 +1,6 @@
 """Explicit credential-reference format and closed provider-scope interpretation."""
 
+from contextlib import nullcontext
 from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -18,6 +19,8 @@ from parishkit.stewardship.accounts.request_patch import (
     CREDENTIAL_REQUEST_SCHEMA,
     build_candidate,
 )
+from parishkit.stewardship.accounts.secret_requests import initial_staging_reference
+from parishkit.stewardship.storage import StaleRecordError
 
 from .configuration_factory import configuration_version
 
@@ -592,26 +595,366 @@ def test_settings_changed_to_something_else_do_not_hide_the_loss(monkeypatch):
     assert line[0] == "failed"
 
 
+@pytest.mark.parametrize(
+    ("checked", "expected", "kind"),
+    [
+        ({"channel_id": "C0456DEF"}, KEY, "failed"),
+        # Saved with no other change, or changed again without the key.
+        ({"channel_id": "C0123ABC"}, KEY, "updated"),
+        # A changed key in use was selected later, by Finish switching.
+        ({"channel_id": "C0456DEF"}, OLDER, "updated"),
+    ],
+)
+def test_a_key_left_without_a_request_does_not_hide_lost_settings(
+    monkeypatch, checked, expected, kind
+):
+    """What the key was checked with says that its settings are not in use (#3795)."""
+    line = line_after(monkeypatch, None, saved=checked, expected=expected)
+    assert line[0] == kind
+
+
+def test_a_key_installed_by_setup_lost_no_settings(monkeypatch):
+    """Setup's keys have no request of their own, and setup applied them (#3795).
+
+    The server was set up again with the key it had, and the channel was
+    changed on purpose since.
+    """
+    line = line_after(
+        monkeypatch, None, saved={"channel_id": "C0456DEF"}, by_setup=True
+    )
+    assert line == ("updated", "Key updated.")
+
+
+def test_a_key_without_a_request_compares_only_its_own_settings(monkeypatch):
+    """An organization's type and the Outgoing email addresses don't count."""
+    row = SimpleNamespace(pk=uuid4())
+    context = SimpleNamespace(request=row, settings={"organization_id": 12345})
+    monkeypatch.setattr(credentials, "ProviderValidationContext", Rows([context]))
+    current = {"organization_id": "12345", "nightly_time": "04:15"}
+    assert credentials._checked_settings(row, current) == current
+    context.settings = {"delegated_email": "a@example.org", "sender": "b@example.org"}
+    for mailbox in ("a@example.org", "c@example.org"):
+        assert credentials._checked_settings(row, {"delegated_email": mailbox}) == {
+            "delegated_email": "a@example.org"
+        }
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.parametrize("target", sorted(SETTINGS))
+def test_finish_switching_takes_the_settings_a_key_was_checked_with(
+    monkeypatch, target, recorded
+):
+    """A changed key can be switched to after its settings changed (#3795).
+
+    Its own request, saved without another setting, names none; or the save
+    stopped before it was recorded.
+    """
+    install, changed = Install(monkeypatch, target), "c" * 64
+    own = install.save("applied", fingerprint=changed)
+    assert "settings" not in own.patch[0]["values"]
+    monkeypatch.setattr(
+        credentials, "original_selection", lambda found: own if recorded else None
+    )
+    monkeypatch.setattr(credentials, "ProviderValidationContext", install.contexts)
+    records = selection.integration_records(install.before)
+    (item,) = credentials.switch_patch(install.changes[0], records)
+    old, new = SETTINGS[target]
+    assert item["values"] == {"credential_fingerprint": changed} | (
+        {"settings": new} if new != old else {}
+    )
+    # The page's and the installer's own checks admit exactly that.
+    proposed = {"id": item["id"], "values": records[target]["values"] | item["values"]}
+    after = records | {target: proposed}
+    assert selection.current_receipt(target, changed, after) == install.changes[0]
+    install.check(install.request(item["values"]), fingerprint=changed)
+
+
+def test_finish_switching_refuses_settings_never_checked_with_the_key(monkeypatch):
+    """Outgoing email addresses changed since are not saved with the key."""
+    install, changed = Install(monkeypatch, "google_workspace"), "c" * 64
+    install.save("applied", fingerprint=changed)
+    records = selection.integration_records(install.document(1, changed))
+    records["email"]["values"]["settings"]["reply_to"] = "other@example.org"
+    with pytest.raises(selection.StaleCredentialReceipt):
+        selection.current_receipt("google_workspace", changed, records)
+
+
+@pytest.mark.parametrize(
+    ("by_setup", "age", "selected"),
+    [
+        (False, 1, True),
+        # Selected before Slack was removed; the token was pasted again since.
+        (False, 10, False),
+        # Setup records its request before its keys' rows.
+        (True, 10, True),
+    ],
+)
+def test_only_requests_made_since_a_key_was_staged_count(
+    monkeypatch, by_setup, age, selected
+):
+    """An earlier use of the same key says nothing about this save (#3795)."""
+
+    class Requests(Rows):
+        """Applied requests that select the key; only their time is filtered."""
+
+        def filter(self, **wanted):
+            """Apply a lower limit on the time, if there is one."""
+            since = wanted.get("created_at__gte")
+            return Requests(r for r in self if since is None or r.created_at >= since)
+
+        def select_related(self, *names):
+            """The rows are whole already."""
+            return self
+
+    now, identifier = timezone.now(), uuid4()
+    row = SimpleNamespace(
+        pk=identifier,
+        staging_reference=(
+            initial_staging_reference(identifier) if by_setup else uuid4()
+        ),
+        resulting_fingerprint=KEY,
+        created_at=now - timedelta(minutes=5),
+    )
+    request = SimpleNamespace(state="applied", created_at=now - timedelta(minutes=age))
+    monkeypatch.setattr(credentials, "ConfigurationChangeRequest", Requests([request]))
+    monkeypatch.setattr(credentials, "_status", lambda found: found)
+    assert credentials._was_selected(row) == selected
+
+
+@pytest.mark.parametrize(
+    ("operation", "kind"),
+    [
+        # Finish switching repeats the whole add.
+        ("add", "unselected"),
+        # Nothing recorded the add, or Slack was removed since.
+        (None, "failed"),
+        ("update", "failed"),
+    ],
+)
+def test_a_key_for_slack_not_set_up_offers_only_what_works(
+    monkeypatch, operation, kind
+):
+    """Finish switching is refused without a recorded add, so it isn't offered."""
+    line = line_after(
+        monkeypatch,
+        "failed" if operation else None,
+        saved={"channel_id": "C0456DEF"},
+        expected=OLDER,
+        operation=operation,
+        set_up=False,
+    )
+    assert line[0] == kind
+    assert ("Slack is not set up" in line[1]) == (kind == "failed")
+
+
+@pytest.mark.parametrize("state", ["failed", "applied"])
+@pytest.mark.parametrize(
+    ("accepted", "settled", "shown"),
+    [
+        # The configuration installer was stopped after the key was accepted.
+        (180, 5, True),
+        (180, 61, False),
+        # Another change made the settings fail while the key was checked.
+        (5, 61, True),
+    ],
+)
+def test_the_hour_counts_from_when_the_whole_save_finished(
+    monkeypatch, state, accepted, settled, shown
+):
+    """The later of the key's and its settings' own time counts (#3795)."""
+    line = line_after(
+        monkeypatch,
+        state,
+        saved={"channel_id": "C0456DEF"},
+        accepted=accepted,
+        settled=settled,
+        whole=True,
+    )
+    assert (line is not None) == shown
+    if shown:
+        age = timezone.now() - line.at
+        assert timedelta(minutes=5) <= age < timedelta(minutes=6)
+
+
+def test_a_request_status_carries_the_time_of_its_latest_state():
+    """The page counts its hour from this checkpoint."""
+    from parishkit.stewardship.accounts.configuration_requests import _status
+
+    at = timezone.now()
+    latest = SimpleNamespace(
+        state="failed", sequence=3, failure_code="stale_base", created_at=at
+    )
+    request = SimpleNamespace(
+        pk=uuid4(),
+        checkpoints=Rows([latest]),
+        base=SimpleNamespace(digest="base"),
+        candidate_version_id=uuid4(),
+        candidate_digest="candidate",
+    )
+    assert _status(request).recorded_at == at
+
+
+class Save:
+    """One save of a ParishSoft key, with every store and service replaced.
+
+    ``steps`` lists what happened, in order. ``files`` are the digests of the
+    configuration file as each read finds it, the last one repeated.
+    """
+
+    def __init__(self, monkeypatch, files, *, refusal=None):
+        """``refusal`` is what recording the selection request raises."""
+        self.steps, self.files, self.refusal = [], list(files), refusal
+        self.identifier = uuid4()
+        handoff = SimpleNamespace(seal=self.step("sealed"))
+        for name, stand_in in {
+            "transaction": SimpleNamespace(atomic=nullcontext),
+            "sign_in_instant": lambda *a, **k: None,
+            "credential_receipt": lambda *a: KEY,
+            "credential_request_schema": lambda document: "schema",
+            "sealed_secret_request": self.step("staged"),
+            "record_request": self.record,
+            "cancel_secret_request": self.step("cancelled"),
+        }.items():
+            monkeypatch.setattr(credentials, name, stand_in)
+        monkeypatch.setattr(
+            "parishkit.stewardship.accounts.handoff_discovery.public_handoff",
+            lambda target: handoff,
+        )
+
+    def step(self, name):
+        """A stand-in that only notes that it was called."""
+        return lambda *args, **kwargs: self.steps.append(name)
+
+    def record(self, **kwargs):
+        """Record the selection request, or refuse it."""
+        if self.refusal is not None:
+            raise self.refusal
+        self.steps.append("selected")
+
+    def active(self):
+        """The configuration file selected now."""
+        digest = self.files.pop(0) if len(self.files) > 1 else self.files[0]
+        return SimpleNamespace(digest=digest, document=dict)
+
+    def run(self):
+        """Save the key against the configuration ``base``."""
+        settings = {"organization_id": "12345"}
+        record = {
+            "id": str(uuid4()),
+            "values": {
+                "kind": "parishsoft",
+                "settings": settings,
+                "credential_fingerprint": KEY,
+            },
+        }
+        document = {"sections": {"integrations": [record]}}
+        return credentials.save_credential(
+            None,
+            SimpleNamespace(store=self),
+            SimpleNamespace(
+                active_configuration=SimpleNamespace(canonical_document=document),
+                testing_recipient=None,
+            ),
+            SimpleNamespace(identity=uuid4()),
+            target="parishsoft",
+            intent={
+                "request": str(self.identifier),
+                "staging": str(uuid4()),
+                "base": "base",
+            },
+            value=b"synthetic",
+            record=record,
+            settings=settings,
+        )
+
+
+def test_a_save_stages_its_key_and_records_its_request(monkeypatch):
+    """The ordinary save cancels nothing."""
+    save = Save(monkeypatch, ["base"])
+    assert save.run() == save.identifier
+    assert save.steps == ["sealed", "staged", "selected"]
+
+
+def test_a_save_that_meets_another_change_seals_nothing(monkeypatch):
+    """The newer file is selected before the database says so (#3795)."""
+    save = Save(monkeypatch, ["newer"])
+    with pytest.raises(StaleRecordError):
+        save.run()
+    assert save.steps == []
+
+
+@pytest.mark.parametrize(
+    ("files", "refusal"),
+    [
+        # Another change's file was selected while the key was staged.
+        (["base", "newer"], None),
+        (["base"], PermissionError("Not admitted.")),
+        (["base"], ConfigError("Refused.")),
+    ],
+)
+def test_any_refusal_after_the_staging_cancels_the_key(monkeypatch, files, refusal):
+    """No staged key is left without a request that selects it (#3795)."""
+    save = Save(monkeypatch, files, refusal=refusal)
+    with pytest.raises(type(refusal) if refusal else StaleRecordError):
+        save.run()
+    assert save.steps == ["sealed", "staged", "cancelled"]
+
+
 def line_after(
-    monkeypatch, state, *, saved, current=None, expected=KEY, operation="update"
+    monkeypatch,
+    state,
+    *,
+    saved,
+    current=None,
+    expected=KEY,
+    operation="update",
+    accepted=1,
+    settled=1,
+    whole=False,
+    by_setup=False,
+    set_up=True,
 ):
     """The Slack page's line, as its kind and words, once ``KEY`` is accepted.
 
     ``saved`` are the settings saved with the key, whose selection request is
-    in ``state``; ``current`` are the settings in use now.
+    in ``state``, or was never recorded when that is None; ``current`` are the
+    settings in use now. The key was accepted ``accepted`` minutes ago and its
+    request reached its state ``settled`` minutes ago. ``whole`` returns the
+    line itself, or None when the page shows none. ``by_setup`` is a key that
+    the setup wizard installed. Without ``set_up``, Slack has no settings.
     """
+    now = timezone.now()
+    identifier = uuid4()
     row = SimpleNamespace(
-        pk=uuid4(),
+        pk=identifier,
+        staging_reference=(
+            initial_staging_reference(identifier) if by_setup else uuid4()
+        ),
         state="applied",
         expected_fingerprint=expected,
         resulting_fingerprint=KEY,
-        created_at=timezone.now(),
-        updated_at=timezone.now() - timedelta(minutes=1),
+        created_at=now,
+        updated_at=now - timedelta(minutes=accepted),
     )
     values = {"credential_fingerprint": KEY}
     if saved:
         values["settings"] = saved
-    own = SimpleNamespace(patch=[{"operation": operation, "values": values}])
+    at = now - timedelta(minutes=settled)
+    checkpoint = SimpleNamespace(
+        state=state, sequence=1, failure_code="", created_at=at
+    )
+    own = SimpleNamespace(
+        pk=uuid4(),
+        patch=[{"operation": operation, "values": values}],
+        checkpoints=Rows([checkpoint]),
+        base=SimpleNamespace(digest="base"),
+        candidate_version_id=uuid4(),
+        candidate_digest="candidate",
+    )
+    if state is None:
+        own = None
+    context = SimpleNamespace(request=row, settings=saved)
+    monkeypatch.setattr(credentials, "ProviderValidationContext", Rows([context]))
     rows = SimpleNamespace(
         filter=lambda **k: SimpleNamespace(order_by=lambda *a: Rows([row]))
     )
@@ -619,14 +962,21 @@ def line_after(
         credentials, "SecretReplacementRequest", SimpleNamespace(objects=rows)
     )
     monkeypatch.setattr(credentials, "original_selection", lambda found: own)
-    monkeypatch.setattr(
-        credentials, "_status", lambda found: SimpleNamespace(state=state)
-    )
+    # The real status, except that an applied one also reads its activation.
+    if state == "applied":
+        status = SimpleNamespace(state=state, recorded_at=at)
+        monkeypatch.setattr(credentials, "_status", lambda found: status)
     monkeypatch.setattr(credentials, "_dismissed", lambda found: False)
     settings = current or {"channel_id": "C0123ABC"}
     record = {
         "id": str(uuid4()),
         "values": {"credential_fingerprint": KEY, "settings": settings},
     }
+    if not set_up:
+        # As the page's stand-in; no request selected or is selecting the key.
+        record = {"id": None, "values": {"credential_fingerprint": None}}
+        record["values"]["settings"] = {}
+        for name in ("_switching", "_was_selected"):
+            monkeypatch.setattr(credentials, name, lambda found: False)
     line = credentials.summary("slack", record)
-    return line.kind, str(line.message)
+    return line if whole else (line.kind, str(line.message))

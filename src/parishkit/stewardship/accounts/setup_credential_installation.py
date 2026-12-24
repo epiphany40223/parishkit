@@ -5,7 +5,7 @@ retain their rollback files until the atomic configured marker, not merely until
 the first consumer acknowledgement. No method here activates configuration.
 """
 
-from uuid import uuid4, uuid5
+from uuid import uuid4
 
 from django.db import connection
 
@@ -22,7 +22,7 @@ from .secret_models import (
     SealedCredentialStaging,
     SecretReplacementRequest,
 )
-from .secret_requests import _receipt
+from .secret_requests import _receipt, initial_staging_reference
 from .setup_install_models import SetupCredentialInstallation
 from .setup_models import SetupAttempt
 from .setup_readiness_models import SetupReadinessBinding
@@ -136,7 +136,7 @@ def stage_initial_credential(files):
         request = SecretReplacementRequest.objects.create(
             id=credential.pk,
             target=target,
-            staging_reference=uuid5(credential.pk, "initial-install-staging"),
+            staging_reference=initial_staging_reference(credential.pk),
             requested_by_id=attempt.owner_id,
             actor_id=attempt.owner_id,
             correlation_id=correlation_id,

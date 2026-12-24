@@ -15,6 +15,7 @@ recorded; installation rejects stale bases without implicit rebasing.
 import hashlib
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID, uuid4, uuid5
 
 from django.db import connection, transaction
@@ -55,6 +56,8 @@ class RequestStatus:
     # Why a refused live end-date change was not applied (#944), in the
     # page's words; only Change status's read fills it in.
     refusal: str = field(default="", compare=False)
+    # When the request reached ``state``, by the database's clock.
+    recorded_at: datetime | None = field(default=None, compare=False)
 
     def affected_values(self):
         """Load values lazily; state-only reads never revalidate full projections."""
@@ -125,6 +128,7 @@ def _status(request):
         applied_id,
         applied_digest,
         affected,
+        recorded_at=checkpoint.created_at,
     )
 
 
