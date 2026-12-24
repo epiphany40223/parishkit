@@ -10049,9 +10049,9 @@ that applies:
   [refused by a policy](../background-processing/spec.md#what-a-refusal-of-an-address-means)
   (#3747), or a Gmail limit answered that one message. The note says how many
   and, while it is still ahead, when the first retry is due; that each is
-  tried again usually until about 17 hours after its first try, and then
-  shows as Failed; and that, if many wait so, the email's text or the
-  sender's settings may be the cause.
+  tried again usually until about 17 hours after its first try, or after it
+  was last sent again (#3750), and then shows as Failed; and that, if many
+  wait so, the email's text or the sender's settings may be the cause.
 
 The sender states are read from the mail consumers'
 [service status records](#service-status-records), grouped as the
@@ -10496,7 +10496,10 @@ accept and confirm_unsent only, as for a chosen-Family test).
   - "I can't tell yet": "What have you checked so far?" → **Save note**
     (`note`); the email stays Not sure it arrived.
 - **Failed** asks "Send it again?":
-  - Yes: "Why send it again?" → **Send it again** (`retry_failed`).
+  - Yes: "Why send it again?" → **Send it again** (`retry_failed`). The
+    email gets its
+    [full number of tries](../background-processing/spec.md#what-a-refusal-of-an-address-means)
+    again.
   - No: "Why leave it as failed?" → **Save note** (`note`); it stays Failed.
 - **Not sent (cancelled)**, only for a report email that was once unknown
   and then cancelled and has no coverage decision yet (#1872), asks "Did it

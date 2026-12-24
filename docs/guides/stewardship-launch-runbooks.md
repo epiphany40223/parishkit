@@ -455,9 +455,9 @@ Nothing needs doing for one Family; Sent mail does not yet show the mail
 service's own words (#382). If most of a send waits so, Google is probably
 refusing the text or the sender: [pause delivery](stewardship-delivery-pause.md)
 and find out why before the tries run out. An email that failed this way can
-be sent again from Sent mail, but is then tried only once, so fix the cause
-first. Until a Family's failed invitation is sent again, the Family gets no
-reminder.
+be sent again from Sent mail, and then gets all its tries again, so it takes
+another 17 hours or so to fail. Fix the cause first. Until a Family's failed
+invitation is sent again, the Family gets no reminder.
 
 ## Backup encryption key changed
 

@@ -124,6 +124,17 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   That phase is written in the transaction that records the outcome, so a
   crash before the Task's retry transition keeps it (#382); recovery then
   retries the Task as a hold.
+- The attempt budget (`MAX_ATTEMPTS`, five) counts from the last time somebody
+  sent the failed message again (`retry_failed`, on its page or in bulk):
+  every attempt before that is left out (`limit_run`, #3750). The message's
+  attempt number and its history go on counting them all. The waits after a
+  refusal for now of every address start again at 15 minutes; the ordinary
+  schedule goes by the attempt number, so after five attempts it stays at its
+  10-minute maximum. A resend of an uncertain message (`resend`) and Try again
+  now (`retry_unsent`) don't restart the budget, so a message may get only one
+  more attempt after them; if that fails, sending the failed message again
+  gives the full budget. Restarting the budget can't send a message twice:
+  another automatic attempt follows only a definite non-acceptance.
 - Stewardship also stops before Google does. All mail goes through the
   Workspace SMTP relay, which limits a sending user to 10,000 unique
   recipients per rolling 24 hours (see

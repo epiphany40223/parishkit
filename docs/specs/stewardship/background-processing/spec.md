@@ -1943,12 +1943,17 @@ Family's other addresses still get the email, once. For an invitation or
 reminder, the refused address is tried again as
 [below](#addresses-refused-for-now). An email whose every address was refused
 so is tried five times over about 17 hours, and then shows as Failed on Sent
-mail. Until it is sent again, a Family whose invitation failed gets no
-reminder. If one address is bad and the other only refused for now, the
-first new try comes after 30 seconds. Alerts and leader emails keep their
-quicker five tries. A test to chosen Families or of a report email that a
-policy refuses fails at once when no address took it, so that whoever sent it
-sees the refusal. An email that another address took stays Delivered, and
+mail. A failed email that somebody
+[sends again](../admin-portal/spec.md#resolution-questions) gets its full
+number of tries again, here once more over about 17 hours
+([#3750](https://github.com/epiphany40223/parishkit/issues/3750)): only the
+tries since then count, and its attempt history keeps them all. Until a
+failed invitation is sent again, its Family gets no reminder. If one address
+is bad and the other only refused for now, the first new try comes after 30
+seconds (10 minutes for an email sent again after five tries). Alerts and
+leader emails keep their quicker five tries. A test to chosen Families or of
+a report email that a policy refuses fails at once when no address took it,
+so that whoever sent it sees the refusal. An email that another address took stays Delivered, and
 only its own page says that this address was refused. One such email raises no
 alert; the same for one Family after another
 [halts sending](#when-the-provider-keeps-refusing-the-emails).

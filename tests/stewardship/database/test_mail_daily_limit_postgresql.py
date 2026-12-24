@@ -289,9 +289,10 @@ def test_the_limit_run_resets_on_other_outcomes_and_staff_retry():
     assert limit_run(outcome[:3], limited) == (2, None, t[0], t[0])
     assert limit_run(outcome[:4], limited) == (3, t[3], t[0], t[0])
     assert limit_run(outcome[:5], limited) == (3, None, t[0], t[0])
-    # A staff retry also restarts the outage clock (the 7-day cap).
-    assert limit_run(outcome[:4] + outcome[5:6], limited) == (3, None, None, None)
-    assert limit_run(outcome[:4] + outcome[5:7], limited) == (4, None, t[6], t[6])
+    # A staff retry also restarts the outage clock (the 7-day cap), and
+    # leaves all four attempts before it out of the budget (#3750).
+    assert limit_run(outcome[:4] + outcome[5:6], limited) == (4, None, None, None)
+    assert limit_run(outcome[:4] + outcome[5:7], limited) == (5, None, t[6], t[6])
     # An outage is spared from the budget and ends a limit run.
     assert limit_run(outcome[3:4] + outcome[6:], limited) == (2, None, t[3], t[3])
     # "held" starts at the first limit or outage outcome, not any outcome.
@@ -752,6 +753,109 @@ def test_a_throttled_family_message_waits_fifteen_minutes(family_mail):  # noqa:
     assert status.state.value == "retry_wait"
     wait = message.not_before - timezone.now()
     assert timedelta(minutes=14) < wait <= timedelta(minutes=15, seconds=5)
+
+
+def short_budget(monkeypatch, results):
+    """Two attempts, short waits, and a provider that answers ``results`` in turn.
+
+    Returns the semantic key of each email handed to the provider.
+    """
+    calls = []
+
+    def provider(value, settings, mail, **kwargs):
+        """Record the email, then give the next answer."""
+        calls.append(mail.semantic_key)
+        return results[len(calls) - 1]
+
+    monkeypatch.setattr(f"{TASKS}.submit_family", provider)
+    monkeypatch.setattr(family_mail_dispatch, "MAX_ATTEMPTS", 2)
+    monkeypatch.setattr(family_mail_dispatch, "RECIPIENT_RETRY_SECONDS", (1,))
+    return calls
+
+
+def attempt_once(harness, path, message, run):
+    """One attempt of the message's task ``run`` once it is due; the new state."""
+    from types import SimpleNamespace
+
+    from .test_family_mail_worker_postgresql import wait_until_due
+
+    task = SimpleNamespace(task_id=run)
+    wait_until_due(task)
+    deliver(harness, path, task)
+    message.refresh_from_db()
+    return message.state, TaskRun.objects.get(pk=run).state
+
+
+def test_an_email_sent_again_gets_its_full_budget_each_time(
+    dispatch_worker,  # noqa: F811
+    monkeypatch,
+):
+    """Sent again twice, an email gets both its tries each time (#3750).
+
+    The first refusal after each Send it again waits for another try, the
+    second spends the new budget, and the history keeps every attempt. It is
+    accepted once, at the last one.
+    """
+    from parishkit.stewardship.campaigns.schedule_models import ScheduleFulfillment
+
+    from .test_delivery_resolution_postgresql import resolve
+    from .test_policy_postgresql import user
+
+    harness, path = dispatch_worker
+    refused = FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,))
+    accepted = FamilyDeliveryResult(Status.ACCEPTED, 1)
+    calls = short_budget(monkeypatch, [refused] * 5 + [accepted])
+    admin = user("admin@example.org")
+    waiting = ("retry_wait", "retry_wait")
+    failed = ("permanent_failure", "failed")
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        message = prepare(harness)
+        run = message.task_id
+        assert attempt_once(harness, path, message, run) == waiting
+        assert attempt_once(harness, path, message, run) == failed
+        run = resolve(harness, admin, message, "retry_failed").retry_task_id
+        assert attempt_once(harness, path, message, run) == waiting
+        assert attempt_once(harness, path, message, run) == failed
+        assert not ScheduleFulfillment.objects.exists()
+        run = resolve(harness, admin, message, "retry_failed").retry_task_id
+        assert attempt_once(harness, path, message, run) == waiting
+        assert attempt_once(harness, path, message, run) == ("delivered", "succeeded")
+    assert len(calls) == 6 and len(set(calls)) == 1
+    assert message.attempt == 6
+    outcomes = OutboxEvent.objects.filter(message=message, previous_state="submitting")
+    assert sorted(outcomes.values_list("attempt", flat=True)) == [1, 2, 3, 4, 5, 6]
+    assert outcomes.filter(reason="smtp_accepted").count() == 1
+    assert ScheduleFulfillment.objects.count() == 1
+
+
+def test_an_uncertain_outcome_stops_an_email_that_was_sent_again(
+    dispatch_worker,  # noqa: F811
+    monkeypatch,
+):
+    """A new budget never tries again after an uncertain outcome (#3750).
+
+    The duplicate-risk resend of that email restarts no budget, as before:
+    its next refusal, the second counted one, fails it.
+    """
+    from .test_delivery_resolution_postgresql import resolve
+    from .test_policy_postgresql import user
+
+    harness, path = dispatch_worker
+    refused = FamilyDeliveryResult(Status.TRANSIENT, 1, transient=(0,))
+    unknown = FamilyDeliveryResult(Status.UNKNOWN, 1)
+    calls = short_budget(monkeypatch, [refused, refused, unknown, refused])
+    admin = user("admin@example.org")
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        message = prepare(harness)
+        attempt_once(harness, path, message, message.task_id)
+        attempt_once(harness, path, message, message.task_id)
+        run = resolve(harness, admin, message, "retry_failed").retry_task_id
+        uncertain = ("delivery_unknown", "failed")
+        assert attempt_once(harness, path, message, run) == uncertain
+        run = resolve(harness, admin, message, "resend").retry_task_id
+        failed = ("permanent_failure", "failed")
+        assert attempt_once(harness, path, message, run) == failed
+    assert len(calls) == 4 and message.attempt == 4
 
 
 def test_a_crash_after_a_limit_refusal_keeps_its_hold_marking(

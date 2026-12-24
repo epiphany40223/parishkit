@@ -74,6 +74,89 @@ def test_the_throttle_step_counts_only_budget_attempts(monkeypatch):
     assert dispatch.family_retry_seconds("m", 5, throttled(1)) == 3600
 
 
+def walk(monkeypatch, *steps):
+    """Drive the real count over ``steps``: each an outcome's kind, or "again".
+
+    "other" is a refusal that counts, "limit" and "outage" are spared,
+    "unknown" is an uncertain outcome, "resend" its duplicate-risk resend and
+    "again" a failed email sent again by hand. Returns the message as it is
+    while its next attempt is being settled.
+    """
+    events, limited, run, attempt = [], set(), 1, 0
+    for number, step in enumerate(steps):
+        at = NOW + timedelta(minutes=number)
+        if step == "again":
+            run += 1
+            events.append(("retry_failed", "permanent_failure", None, None, at, False))
+        elif step == "resend":
+            run += 1
+            events.append(
+                ("authorize_resend", "delivery_unknown", None, None, at, False)
+            )
+        else:
+            attempt += 1
+            events.append(("submit", "pending", run, attempt, at, False))
+            events.append((step, "submitting", run, attempt, at, step == "outage"))
+            if step == "limit":
+                limited.add((run, attempt))
+    monkeypatch.setattr(
+        dispatch, "limit_history", lambda message: dispatch.limit_run(events, limited)
+    )
+    monkeypatch.setattr(dispatch, "database_now", lambda: NOW)
+    return SimpleNamespace(pk="m", attempt=attempt + 1)
+
+
+FIVE = ("other",) * 5
+
+
+@pytest.mark.parametrize(
+    "steps,spent",
+    [
+        # Never sent again: the fifth attempt is the last, as before.
+        (FIVE[:3], False),
+        (FIVE[:4], True),
+        # Sent again: the sixth attempt is the first of five new ones.
+        ((*FIVE, "again"), False),
+        ((*FIVE, "again", *FIVE[:3]), False),
+        ((*FIVE, "again", *FIVE[:4]), True),
+        # Sent again a second time: five more, counted from then only.
+        ((*FIVE, "again", *FIVE, "again"), False),
+        ((*FIVE, "again", *FIVE, "again", *FIVE[:3]), False),
+        ((*FIVE, "again", *FIVE, "again", *FIVE[:4]), True),
+        # Failed at its first attempt: that one does not count either.
+        (("other", "again", *FIVE[:3]), False),
+        (("other", "again", *FIVE[:4]), True),
+        # A limit or outage is spared once, before or after it is sent again.
+        (("limit", "outage", *FIVE, "again", *FIVE[:3]), False),
+        (("limit", "outage", *FIVE, "again", *FIVE[:4]), True),
+        ((*FIVE, "again", "limit", "outage", *FIVE[:3]), False),
+        ((*FIVE, "again", "limit", "outage", *FIVE[:4]), True),
+        # A duplicate-risk resend of an uncertain email restarts nothing.
+        ((*FIVE[:3], "unknown", "resend"), True),
+        (("unknown", "resend", *FIVE[:2]), False),
+        (("unknown", "resend", *FIVE[:3]), True),
+        # But an uncertain attempt recorded as not sent, then sent again, does.
+        ((*FIVE[:4], "unknown", "again"), False),
+    ],
+)
+def test_an_email_sent_again_gets_its_full_number_of_tries(monkeypatch, steps, spent):
+    """Only the attempts since somebody last sent it again count (#3750)."""
+    message = walk(monkeypatch, *steps)
+    refused = FamilyDeliveryResult(Status.TRANSIENT, 1)
+    assert dispatch.budget_spent(message, refused) is spent
+
+
+def test_the_throttle_waits_start_again_when_it_is_sent_again(monkeypatch):
+    """The new tries span about 17 hours too, from 15 minutes on (#3750)."""
+    waits = []
+    for count in range(4):
+        message = walk(monkeypatch, *FIVE, "again", *FIVE[:count])
+        waits.append(
+            dispatch.family_retry_seconds(message.pk, message.attempt, throttled(1))
+        )
+    assert tuple(waits) == dispatch.RECIPIENT_RETRY_SECONDS
+
+
 def test_only_a_test_that_a_policy_refused_everywhere_fails_at_once():
     """A test's sender sees a policy refusal at once (#3747); a real email, a
     4xx, and a refusal that left DATA to answer are tried again."""
