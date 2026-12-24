@@ -292,6 +292,10 @@ class Replay:
                     )
                 )
                 self.reached["entered, taken back"] += 1
+            # Whom the data spec leaves out whatever the page says: a Member gone
+            # from the household or reported moved on another tab, and a New Member
+            # Staff entered.
+            left_out = world.person in ("unlisted", "gone", "entered")
             if (
                 world.person in ("ignored", "removed")
                 and world.forms[number] is None
@@ -312,7 +316,7 @@ class Replay:
                 # (#3529).
                 changed = sent[key] != self.on_page(tab, key)
                 again = changed and self.entered[key] == 0
-                assert (stored[key] is not None) == again, (key, world, sent[key])
+                left_out = not again
                 if again:
                     # The refetch's ``showed`` only says the page had their requests.
                     onto = onto._replace(person="open")
@@ -322,15 +326,21 @@ class Replay:
                 else:
                     self.reached["left out again"] += 1
             self.worlds[key] = onto
-            self.check_stale(key, sent[key], stored[key])
+            self.check_stale(key, sent[key], stored[key], left_out)
         return stored, {key for key in sent if sent[key] is None}
 
-    def check_stale(self, key, sent, kept):
+    def check_stale(self, key, sent, kept, left_out):
         """The stored answer ``kept`` is what the page ``sent``, whole, less what
-        can't be asked any more; whatever Staff or another tab did since."""
-        if sent is None or kept is None:
-            return  # moved, gone or not asked about: the model judges that
+        can't be asked any more; whatever Staff or another tab did since. There is
+        none only for a person ``left_out``: the model would take a lost answer for
+        the Family's own removal (#3855)."""
+        if sent is None:
+            return  # moved, taken off or not asked about: the model judges that
         world = self.worlds[key]
+        assert (kept is None) == left_out, (key, world, sent, kept)
+        if left_out:
+            self.reached["sent but left out"] += 1
+            return
         if isinstance(sent, model.Limited):
             assert kept == model.limit(world), (key, sent, kept)
             return
