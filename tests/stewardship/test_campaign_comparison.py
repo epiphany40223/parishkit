@@ -424,6 +424,26 @@ def test_the_page_names_its_fixed_population_and_day(compared):
     assert "· through" not in html
 
 
+def rendered_page(found):
+    """The page's HTML for Staff, as its view renders ``found``."""
+    from django.template.loader import render_to_string
+
+    from parishkit.stewardship.accounts.policy import Principal
+
+    principal = Principal(uuid4(), frozenset({"staff"}), frozenset())
+    return render_to_string(
+        "stewardship/campaign-comparison.html",
+        comparison_views.page_context(found, principal),
+    )
+
+
+def test_the_download_tip_promises_no_page_count():
+    """The PDF's charts flow onto as many pages as they need (#3804)."""
+    html = rendered_page(comparison([year(2054, day(3, 30))]))
+    assert "the day-by-day charts, followed by the table." in html
+    assert "on one page" not in html
+
+
 def test_data_notes_show_the_shared_notes_once_then_each_years_own():
     """Notes every year has alike show once; each year keeps only its own.
 

@@ -35,7 +35,7 @@ project.
 The readers are parish leadership: the pastor, the stewardship committee and
 staff. They are not technical and read pictures before numbers. Staff and
 Administrators open the page; the rest of leadership receive the
-[one-page summary](#downloads-and-sharing) or the
+[PDF summary](#downloads-and-sharing) or the
 [report email block](#digest-section) from the Administrator. The report
 therefore follows the visual, charts-first style of
 [#720](https://github.com/epiphany40223/parishkit/issues/720): a few large
