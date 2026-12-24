@@ -439,7 +439,7 @@ def test_post_filter_with_no_matches_empties_the_table(page, component_origin):
     )
     page.get_by_label("Search Family name").fill("Nobody")
     page.get_by_role("button", name="Apply filters").click()
-    visible(page.get_by_text("Nothing to review yet."))
+    visible(page.get_by_role("cell", name="Nothing to review yet."))
     has_text(
         page.get_by_role("status").filter(has_text="Nothing to review yet"),
         "Nothing to review yet. Items are listed here as Families' answers "

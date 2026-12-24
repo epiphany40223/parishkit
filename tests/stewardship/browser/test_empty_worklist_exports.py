@@ -129,7 +129,7 @@ def test_exports_follow_the_list_in_place(page, component_origin):
     # The list empties in place again: the exports follow it, and the
     # in-place answer announces the empty table's own words.
     page.get_by_role("button", name="Apply filters").click()
-    visible(page.get_by_text("Nothing to review yet."))
+    visible(page.get_by_role("cell", name="Nothing to review yet."))
     assert_unavailable(page)
     has_text(
         page.get_by_role("status").filter(has_text="Nothing to review yet"),
