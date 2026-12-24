@@ -4227,7 +4227,9 @@ def test_real_tree_help_topic_keeps_every_shard_job(tmp_path):
     help topic runs the PostgreSQL group, the refined rules cannot narrow
     it (no coverage record, and the database test never names a topic
     file), and carriers_only refuses it, alone or beside a path that would
-    pass (#2844 fix verification, F1)."""
+    pass (#2844 fix verification, F1). Only the template-aware decision
+    narrows it, never to nothing (``TopicRules``, #3854;
+    test_selection_help_topics.py)."""
     topic = "src/parishkit/stewardship/help/en/before-the-campaign.md"
     reader = ROOT / "tests/stewardship/database/test_admin_help_postgresql.py"
     assert "topics.load_topics()" in reader.read_text()

@@ -307,6 +307,15 @@ CACHE_DECORATORS = frozenset({"cache", "lru_cache", "cached_property"})
 # global_change's reason for a change outside function bodies: the only one
 # the module rule (#2844 proposal 4, shadow only) looks at again.
 OUTSIDE_BODIES = "changes code outside function bodies"
+# The help topics and the package that reads them (#3854, ``TopicRules``).
+HELP_PACKAGE = "src/parishkit/stewardship/help/"
+HELP_TOPICS = (f"{HELP_PACKAGE}*.md",)
+HELP_WORD = re.compile(r"\bhelp\b")
+# The help package's function that takes the topics and says which of them a
+# person sees. It is not cached, so coverage credits it to every test that
+# runs it, and a caller that only hands it the topics needs no credit of its
+# own (``TopicRules``).
+TOPIC_FILTER = "visible"
 # The calls a module-level assignment may make and still count as a simple
 # constant or table for the module rule: each only builds a value from its
 # arguments (containers, compiled patterns, lazy translations, durations).
@@ -1017,11 +1026,15 @@ def needles(path):
 
     A template is named by its Django name (``stewardship/...``) or its
     file name; its directory's name (``stewardship``, ``components``) would
-    match nearly every test.
+    match nearly every test. A help topic is named by its file name or by its
+    directory within the package (``help/en``).
     """
     pure = PurePosixPath(path)
     if _template_file(path):
         return {template_name(path), pure.name}
+    if _matches(path, HELP_TOPICS):
+        # Its directory's name alone ("en") is part of most words.
+        return {f"{pure.parent.parent.name}/{pure.parent.name}", pure.name}
     found = {pure.name, pure.parent.name}
     if pure.suffix == ".py":
         found.add(pure.stem)
@@ -1436,6 +1449,7 @@ def select(
     database=None,
     templates=None,
     modules=None,
+    topics=None,
 ):
     """Return ``(selection, reason)``; a None selection runs the whole group.
 
@@ -1472,6 +1486,10 @@ def select(
     shaped like ``templates``. Any other ``global_change`` reason still
     runs the whole group.
 
+    ``topics`` (a ``TopicRules``, #3854) judges each changed help topic;
+    without it, a topic has no coverage record. The selection then has a
+    ``topics`` entry: each judged path's entry.
+
     A whole-group reason about one path names that changed path before any
     other file, such as the test module naming or importing it, the
     template naming it or the file using its names that forced the whole
@@ -1489,6 +1507,7 @@ def select(
     # report.
     by_template, template_files, judged = set(), set(), {}
     by_module, module_files, module_judged = set(), set(), {}
+    topics_judged = {}
     for path in paths:
         if _matches(path, SYNC_OWN):
             continue
@@ -1543,6 +1562,13 @@ def select(
             by_template |= numbers
             template_files |= dependents
             judged[path] = entry
+        elif topics is not None and _matches(path, HELP_TOPICS):
+            numbers, dependents, entry = topics(path)
+            if numbers is None:
+                return None, entry
+            picked |= numbers
+            changed |= dependents
+            topics_judged[path] = entry
         else:
             return None, f"{path} has no coverage record"
     selection = {
@@ -1557,6 +1583,9 @@ def select(
         f"{len(selection['files']):,} changed or importing test files, "
         f"unmapped sql_rules tests {'included' if sql_rules else 'skipped'}"
     )
+    if topics_judged:
+        selection["topics"] = {"paths": topics_judged}
+        reason += f", {len(topics_judged):,} help topics"
     if templates is None and modules is None:
         return selection, reason
     everything = set(known_selected(selection))
@@ -3218,11 +3247,26 @@ class CheckoutScan:
         self.deadline = deadline
         self.cache = {} if cache is None else cache
         self.unparsable = None
+        # A file's text at the map's commit; a rule that has it sets it.
+        self.map_text = None
 
     def _check(self):
         """Raise ``ModuleBudget`` once the deadline has passed."""
         if self.deadline is not None and time.monotonic() > self.deadline:
             raise ModuleBudget
+
+    def unchanged_since_map(self, item):
+        """Whether a checkout file's text is the same at the map's commit
+        (so the map's lack of it means no database test ran its code)."""
+        if self.map_text is None:
+            return False
+        known = self.cache.setdefault("module_map_texts", {})
+        if item not in known:
+            text = self.map_text(item)
+            known[item] = text is not None and (
+                text.splitlines() == self.texts()[item].splitlines()
+            )
+        return known[item]
 
     def texts(self):
         """Every checkout Python file a changed name can reach, to its text.
@@ -3637,18 +3681,204 @@ class ModuleRules(CheckoutScan):
         base = self.root.joinpath("src", *dotted.split("."))
         return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file()
 
-    def unchanged_since_map(self, item):
-        """Whether a checkout file's text is the same at the map's commit
-        (so the map's lack of it means no database test ran its code)."""
-        if self.map_text is None:
-            return False
-        known = self.cache.setdefault("module_map_texts", {})
-        if item not in known:
-            text = self.map_text(item)
-            known[item] = text is not None and (
-                text.splitlines() == self.texts()[item].splitlines()
-            )
-        return known[item]
+
+def cached_functions(tree):
+    """The leaf names of a module's functions served from a cache
+    (``CACHE_DECORATORS``)."""
+    return {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(_decorator_name(i) in CACHE_DECORATORS for i in node.decorator_list)
+    }
+
+
+def only_filtered(tree, names):
+    """Whether a file does nothing with the local ``names`` but hand what
+    they return straight to ``TOPIC_FILTER``.
+
+    True for ``visible(actor, load_topics().values())`` and an import, false
+    for ``found = load_topics()``, an alias or a name in a string.
+    """
+    handed = {
+        id(item)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _decorator_name(node.func) == TOPIC_FILTER
+        for argument in node.args
+        for item in ast.walk(argument)
+    }
+    return all(
+        id(node) in handed
+        for node in ast.walk(tree)
+        if (isinstance(node, ast.Name) and node.id in names)
+        or (isinstance(node, ast.Attribute) and node.attr in names)
+        or (isinstance(node, ast.Constant) and node.value in names)
+    )
+
+
+def calls_once(references, package):
+    """Whether a file calls something of the dotted ``package`` in a cached
+    function or while it is imported.
+
+    ``references`` is its ``module_references``. Coverage credits such a
+    call to the first test that makes it, or to none. Only a direct call
+    counts, by a name an import of the package gives it.
+    """
+    bound = {
+        item[3] or item[2]
+        for item in references["imports"]
+        if f"{item[1]}.".startswith(f"{package}.")
+        or (item[0] == "from" and f"{item[1]}.{item[2]}" == package)
+    }
+    tree = references["tree"]
+    names, attributes = _calls(tree.body)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+            _decorator_name(item) in CACHE_DECORATORS for item in node.decorator_list
+        ):
+            found = _calls(node.body)
+            names |= found[0]
+            attributes |= found[1]
+    return bool(names & bound) or any(
+        owner in bound or owner.partition(".")[0] in bound for owner, _ in attributes
+    )
+
+
+class TopicRules(CheckoutScan):
+    """The help topic rule (#3854): which tests a changed topic can affect.
+
+    Coverage cannot see a topic, but every use of one goes through the help
+    package's functions. ``topics.load_topics`` reads every topic at once
+    and is cached, so coverage credits it, and each other cached function,
+    to the first test alone; the functions that call it run for every page
+    and are credited to every test that runs them. So a changed, added or
+    deleted topic selects, whatever changed in it:
+
+    * the mapped tests of every module of the help package. That covers a
+      page's Help control, the help centre, the topic pages and the Help
+      panel, and which topics a role sees (``TOPIC_FILTER``);
+    * the mapped tests of every other ``src`` file that uses one of the
+      package's cached functions by any name (``users``), which could use
+      a topic without running the package again. A file that only hands the
+      topics to ``TOPIC_FILTER`` (``only_filtered``) adds nothing: the
+      filter is in the package and is not cached;
+    * the database test files that use one of those cached functions, or
+      whose code names the topic's file or its directory (``_named``),
+      with their importers.
+
+    It returns ``(test indexes, database test files, entry)``, or ``(None,
+    None, reason)`` to run the whole group, as ``TemplateRules`` does. The
+    whole group runs when a file cannot be scanned, when the map lacks one
+    of those ``src`` files and it is not the same at the map's commit
+    (``unchanged_since_map``), when the package holds no cached function
+    or its ``TOPIC_FILTER`` is gone or cached (the reasoning above no
+    longer fits it), when another ``src`` file calls the package in a cached
+    function of its own or while it is imported (``calls_once``), when none
+    of the package's modules is mapped, or when shared test code uses or
+    names a topic.
+
+    A topic that breaks the package's own rules fails every page
+    (``HelpTopicError``). Those tests are not all selected, but the ones
+    that are fail, and so does the non-database baseline, which loads every
+    topic (``test_admin_help_topics.py``) in every run.
+    """
+
+    def __init__(
+        self,
+        root,
+        test_map,
+        reach,
+        mentions,
+        sources,
+        map_text=None,
+        cache=None,
+        deadline=None,
+    ):
+        """Keep the map's files, the scanners and a scan cache."""
+        super().__init__(root, sources, deadline, cache)
+        self.files = test_map["files"]
+        self.reach, self.mentions = reach, mentions
+        self.map_text = map_text
+        self.readers = None
+
+    def __call__(self, path):
+        """Judge one changed help topic."""
+        self._check()
+        if self.readers is None:
+            try:
+                self.readers = self._readers()
+            except ScanError as error:
+                self.readers = str(error)
+            except (SyntaxError, ValueError):
+                self.readers = "a file that may read the topics cannot be parsed"
+        if isinstance(self.readers, str):
+            return None, None, f"{path}: {self.readers}"
+        named, reason = _named(path, self.reach, self.mentions)
+        if named is None:
+            return None, None, reason
+        indexes, tests, modules = self.readers
+        entry = {
+            "rule": "topic",
+            "tests": len(indexes),
+            "files": sorted(tests | named),
+            "readers": sorted(modules),
+        }
+        return indexes, tests | named, entry
+
+    def _readers(self):
+        """``(test indexes, database test files, src files)`` of the topics'
+        readers, the same for every topic; ScanError on any doubt."""
+        texts = self.texts()
+        if texts is None:
+            raise ScanError("cannot read the checkout's Python files")
+        package = {item for item in texts if item.startswith(HELP_PACKAGE)}
+        cached = {
+            item: cached_functions(self.references(item)["tree"]) for item in package
+        }
+        home = f"{HELP_PACKAGE}access.py"
+        if not any(cached.values()):
+            raise ScanError(f"{HELP_PACKAGE} caches no function")
+        if home not in package or TOPIC_FILTER in cached[home]:
+            raise ScanError(f"{home} has no uncached {TOPIC_FILTER}")
+        if TOPIC_FILTER not in self.summary(home)["defs"]:
+            raise ScanError(f"{home} has no uncached {TOPIC_FILTER}")
+        dotted = module_name(f"{HELP_PACKAGE}__init__.py")
+        for item, text in texts.items():
+            if item in package or not item.startswith("src/"):
+                continue
+            if HELP_WORD.search(text) and calls_once(self.references(item), dotted):
+                raise ScanError(f"{item} runs the help package once per process")
+        readers, tests = set(package), set()
+        for where, names in sorted(cached.items()):
+            for name in sorted(names):
+                users = self.users(where, name)
+                if users is None:
+                    raise ScanError(self.unscannable(where, name))
+                for item, local in sorted(users.items()):
+                    if item in package:
+                        continue
+                    if item.startswith("src/"):
+                        tree = self.references(item)["tree"]
+                        if not only_filtered(tree, local | {name}):
+                            readers.add(item)
+                        continue
+                    if _shared(item):
+                        raise ScanError(f"{name} is used by shared test code {item}")
+                    found, why = _refined(item, self.reach)
+                    if found is None:
+                        raise ScanError(why)
+                    tests |= found
+                    if _matches(item, DATABASE_TEST_FILES):
+                        tests.add(item)
+        indexes = set()
+        for item in sorted(readers):
+            if item in self.files:
+                indexes.update(self.files[item])
+            elif not self.unchanged_since_map(item):
+                raise ScanError(f"{item} may read the topics, and the map lacks it")
+        if not package & self.files.keys():
+            raise ScanError("no database test ran the help package")
+        return indexes, tests, readers
 
 
 def bounded(tool, budget=BUDGET_SECONDS):
@@ -3994,7 +4224,8 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
     def templated(paths, changed, prefix, rules, modules=None):
         """The template-aware decision for one diff, with ``prefix``, and
-        with ``modules`` the module-aware one."""
+        with ``modules`` the module-aware one. Both judge help topics too
+        (#3854), under the template rules' deadline."""
         paths = [path for path in paths if path]
         chosen_tests, reason = select(
             paths,
@@ -4006,6 +4237,16 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             database=loaded(paths),
             templates=rules,
             modules=modules,
+            topics=TopicRules(
+                root,
+                test_map,
+                reach,
+                mentions,
+                test_sources,
+                map_text,
+                cache,
+                rules.deadline,
+            ),
         )
         return chosen_tests, prefix + reason
 
@@ -4104,7 +4345,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             None,
             f"template rule over budget: its {TEMPLATE_BUDGET_SECONDS} s cap "
             f"was spent after {time.monotonic() - began:.1f} s"
-            if isinstance(error, TemplateBudget)
+            if isinstance(error, (ModuleBudget, TemplateBudget))
             else f"template rule error: {type(error).__name__}",
         )
         template = doubt

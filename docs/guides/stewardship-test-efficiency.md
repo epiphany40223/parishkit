@@ -1374,6 +1374,51 @@ a variable include whose name only a database row holds is reached only
 through tests that rendered it before. Full runs, which never select, still
 catch any such miss.
 
+##### Help topics
+
+A help topic (`src/parishkit/stewardship/help/en/*.md`) has no coverage
+record, so any change to one ran the whole group. In 88 of the 259
+decisions replayed for
+[#3854](https://github.com/epiphany40223/parishkit/issues/3854) a topic
+changed. The template-aware and module-aware decisions now judge topics
+too (`quality_select.TopicRules`), so the own-diff selection that pull
+requests apply narrows them. The strict and refined rules, and so an
+`affected` dispatch, still run everything for a topic.
+
+Everything that uses a topic gets it from the help package, whose
+`topics.load_topics` reads them all once per process. Coverage credits
+that function to the first test alone, but the functions that call it run
+for each page and are credited to every test. So a changed, added or
+deleted topic selects:
+
+- the mapped tests of every module of the help package. That covers each
+  page's Help control, the help centre, the topic pages and which topics
+  a role sees;
+- the mapped tests of every other `src` file that uses one of the
+  package's cached functions. A file that only hands the topics straight
+  to `access.visible` adds nothing: that filter is not cached, so its own
+  tests are credited;
+- the database test files that use a cached function of the package, or
+  name the topic's file or directory (`help/en`), with their importers.
+
+That is about 1,700 of the mapped tests, in 5 of the 13 shard jobs. The
+whole group still runs when the rule cannot be sure:
+
+- shared test code uses or names a topic;
+- a file cannot be read or parsed;
+- the map lacks a file that may read the topics, and that file is not the
+  same as at the map's commit;
+- another `src` file calls the help package in a cached function of its
+  own or while it is imported;
+- the package no longer has the shape described above.
+
+The rule sees only direct calls there: code run once per process that
+reaches the help package through another module's function is a known
+gap. `test_selection_help_topics.py` pins the real tree's readers and checks
+that loading every page's module reads no topic. A topic that breaks the
+help package's rules fails every page; the selected tests and the
+non-database baseline, which loads every topic, then fail too.
+
 ##### Module-aware shadow decision
 
 A mapped Python file changed outside its function bodies runs the whole
