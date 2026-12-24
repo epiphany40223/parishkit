@@ -1485,9 +1485,13 @@ The view's answer maps in this order, and the first match wins:
   preview token, is `stale_version`; a page or record not available now
   (an unknown task or campaign, no current campaign, a 404) is
   `not_available`. After a `post`, a page that draws its refusal in place
-  also gives its own reason in `error.reason`, such as `stale_page`. Today
-  any 400 or 409 answer to a `get` is `denied` instead, so read
-  `error.detail`, the page's own words, too;
+  also gives its own reason in `error.reason`, such as `stale_page`. A
+  refused `get` takes its code from its status, as a `post` does (400
+  `invalid`, 409 `stale_version`), but three pages that are unavailable
+  rather than out of date, also a 409, are `not_available`: one the menu
+  greys out right now, Create the campaign when no first campaign can be
+  created, and an export whose Testing rehearsal has ended
+  ([#3762](https://github.com/epiphany40223/parishkit/issues/3762));
 - any 5xx answer to a `get` is 3 (`unavailable`); for a `post` see below;
 - an exception that leaves the view uncaught is classified before it
   becomes a 500: a database guard's refusal (SQLSTATE class 23, 42501 or
@@ -2077,19 +2081,26 @@ form needs `--yes` when it:
   `destructive` unless its accept is plain (a dialog that removes
   nothing), and a table row's own Delete form (`table_actions`' `post`,
   the Users page's) carries the same mark;
+- applies a review that deletes or removes a schedule or reminder series,
+  an email or a page's text, a report email or a campaign image
+  (`destructive`);
 - sends email to people outside the Admin portal, which cannot be
   recalled, from a review or dialog that asks nothing more: Email Ministry
-  leaders' Apply and Report emails' Send now (`destructive`; each report's
-  own Send now form carries the mark, as its dialog's accept is plain).
+  leaders' Apply, Sent mail's bulk Send again and Report emails' Send now
+  (`destructive`; each report's own Send now form carries the mark, as its
+  dialog's accept is plain).
+
+A failed email's own Send it again, on its Mail message page, needs no
+`--yes`: it is one email, and the page asks for a note, with no review and
+no box to tick.
 
 The page document marks each such form (`confirm`: `privileged`,
 `irreversible`, `typed`, `acknowledgement` or `destructive`), from the
 shared confirmation components that render them, and the dispatcher
 refuses a marked form without `--yes` before sending anything. Today a few
-privileged forms ([markers](#in-process-dispatch)) and the three
-acknowledgement forms that do not ask for `--yes` yet
-([typed confirmations](#typed-confirmations-and-acknowledgements)) carry
-no mark. The seam
+privileged forms ([markers](#in-process-dispatch)) carry no mark. A test
+finds a form whose template draws a required acknowledgement box and gives
+it no mark; it does not see a form without a box. The seam
 also enforces it where the action is taken: for an automation caller
 without `--yes`, the recording call of `sign_in_instant` (the one that
 records the gate's event and notice, inside the action's transaction)
@@ -2235,10 +2246,9 @@ gives, as the person would, and their form also needs `--yes`
 - Production confirmation: the typed value `Production`;
 - a sample test email while an earlier test's outcome is unknown
   (`acknowledge_unknown`), a delivery's duplicate-risk resend
-  (`duplicate_acknowledged`) and a refused address's clearance
-  (`verified`): the page's acknowledgement. Today the page's tick is
-  required but these three forms do not ask for `--yes`, so the `post`
-  acts without it;
+  (`duplicate_acknowledged`), a refused address's clearance (`verified`)
+  and a bounce report (`observed`): the page's acknowledgement
+  ([#3762](https://github.com/epiphany40223/parishkit/issues/3762));
 - later guarded workflows (reopen, archive, return to Testing): their own
   typed values, defined when those workflows land.
 
@@ -2369,11 +2379,15 @@ what it needs to run an Admin view without HTTP:
     Start go-live, Confirm Production and Cancel go-live, `destructive`
     for Stop go-live, `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
     replacement of an import and a report email that sends after the
-    campaign ends, `destructive` for Email Ministry leaders' Apply), the
+    campaign ends, `destructive` for Email Ministry leaders' Apply, Sent
+    mail's bulk Send again and the reviews that delete or remove a schedule,
+    an email or a page's text, a report email or a campaign image), the
     chosen-Family test's Send, the Family directory, financial, Family
     timeline and campaign archive exports and closing or opening the
     Family portal (`privileged`), a table row's own Delete
-    form (`destructive`) and each report's Send now form (`destructive`)
+    form (`destructive`), each report's Send now form (`destructive`) and
+    the pages' own forms while they ask for a tick (`acknowledgement`;
+    [typed confirmations](#typed-confirmations-and-acknowledgements))
     carry, and the shared confirmation dialog gives the form it names in
     `data-confirm-form` (`destructive`, unless its accept is plain);
     the adapter names five forms that carry none (Pause and resume mail's

@@ -8,6 +8,7 @@ hand-named lists (AUTO-R-002, AUTO-R-004, AUTO-R-013), and the hand-off from
 
 import io
 import json
+from datetime import UTC, datetime
 
 import pytest
 from django.conf import settings
@@ -1033,3 +1034,271 @@ def test_a_refused_generic_command_records_its_verb_and_page(monkeypatch):
         "page": "delivery_control",
         "reason": "usage",
     }
+
+
+# ------------------------------------------------------------ boxes to tick
+
+
+def acknowledgement_boxes(source, names):
+    """Each box ``source``, a template, makes a person tick before sending: its
+    match, a checkbox the page's gate holds or one of Django's ``names``."""
+    import re
+
+    for box in re.finditer(
+        r'<input[^>]*type="checkbox"[^>]*>|\{\{ form\.(\w+) \}\}', source
+    ):
+        if box[1] in names or re.search(
+            r" (required|data-acknowledgment|data-review-require)\b", box[0]
+        ):
+            yield box
+
+
+def test_every_form_with_an_acknowledgement_box_needs_yes():
+    """#3762: a form whose template draws a required box to tick carries the
+    confirm mark, on its own tag, on its review's Apply or by the adapter's
+    name, so ``post`` asks for --yes (AUTO-R-010). The setup wizard is excluded
+    from automation. It does not see a box that is not marked required, nor a
+    form with none (``test_a_review_that_deletes_or_sends_needs_yes``)."""
+    import re
+    from pathlib import Path
+
+    package = Path(admin_automation.__file__).parent
+    names = set()
+    for path in package.rglob("*.py"):
+        if not path.name.startswith("setup_"):
+            names |= set(
+                re.findall(
+                    r"(\w+) = forms\.BooleanField\(\s*widget=ACKNOWLEDGMENT",
+                    path.read_text(),
+                )
+            )
+    assert names == {"acknowledge_unknown"}
+    # The one box whose form the adapter names instead, by template and
+    # action: "confirm" is the commonest action, so a name alone would excuse
+    # an unmarked form on any other page.
+    adapter_named = {("system-health-accept.html", "accept_confirm")}
+    assert ("system_health", "accept_confirm") in admin_automation.CONFIRM
+    marked, unmarked = set(), set()
+    for path in (package / "accounts/templates/stewardship").rglob("*.html"):
+        source = path.read_text()
+        if path.name.startswith("setup-"):
+            continue
+        for box in acknowledgement_boxes(source, names):
+            if ' form="' in box[0]:
+                # A review's box, which posts with the answer's Apply form.
+                applies = re.findall(r"\{% reviewapply [^%]*%\}", source)
+                found = applies and all(" confirm=" in tag for tag in applies)
+            else:
+                form = source[source.rindex("<form", 0, box.start()) : box.start()]
+                action = re.search(r'name="action" value="(\w+)"', form)
+                found = " data-pk-confirm=" in form[: form.index(">")] or (
+                    action and (path.name, action[1]) in adapter_named
+                )
+            (marked if found else unmarked).add(path.name)
+    assert not unmarked
+    assert marked == {
+        "campaign-mail.html",
+        "delivery-answer.html",
+        "delivery-bulk-review.html",
+        "delivery-refusal.html",
+        "delivery.html",
+        "past-campaigns-review.html",
+        "report-email-review.html",
+        "system-health-accept.html",
+    }
+
+
+def test_a_ticked_box_without_yes_is_refused_before_anything_is_sent():
+    """#3762: the pages' own forms, as drawn: a sample test after an unknown
+    one, a resend that may be a second copy, a refused address's clearance
+    and a bounce report need --yes beside the tick; --yes never ticks the
+    box, and the same pages' forms without a box need neither."""
+    from parishkit.automation import errors
+    from parishkit.automation.extract import extract
+    from parishkit.automation.forms import submission
+    from parishkit.stewardship.accounts.campaign_mail_views import CampaignMailForm
+
+    from .browser.delivery_components import DELIVERED
+    from .test_acknowledgment_hints import delivery_page
+    from .test_prerequisite_gates import mail_page
+
+    def forms(html):
+        """The page's forms, as its page document offers them."""
+        return extract(
+            html,
+            markup=admin_automation.MARKUP,
+            resolve_link=lambda href: {"url": href},
+        )["forms"]
+
+    def sample(unknown):
+        """Preview and test email's Send, after an unknown test or not."""
+        form = CampaignMailForm(initial={"preview_token": "signed"})
+        [send] = [
+            item
+            for item in forms(mail_page(False, form=form, unknown=unknown))
+            if "preview_token" in item["hidden"]
+        ]
+        return send
+
+    def boxed(html, name):
+        """The page's one form with the box ``name``."""
+        [found] = [
+            item
+            for item in forms(html)
+            if name in {field["name"] for field in item["fields"]}
+        ]
+        return found
+
+    note = {"note": ["Seen."]}
+    address = {"address": ["head@example.org"]}
+    for form, name, ticked, values in (
+        (sample(True), "acknowledge_unknown", "on", {}),
+        (
+            boxed(delivery_page("/delivery"), "duplicate_acknowledged"),
+            "duplicate_acknowledged",
+            "yes",
+            note,
+        ),
+        (
+            boxed(delivery_page("/delivery-refusal"), "verified"),
+            "verified",
+            "yes",
+            note,
+        ),
+        (
+            boxed(delivery_page(DELIVERED), "observed"),
+            "observed",
+            "yes",
+            note | address,
+        ),
+    ):
+        assert form["confirm"] == "acknowledgement", name
+        with pytest.raises(errors.ConfirmationRequired) as refused:
+            submission(form, values | {name: [ticked]})
+        assert refused.value.exit == 4
+        sent = submission(form, values | {name: [ticked]}, yes=True)
+        assert sent[name] == [ticked]
+        assert name not in submission(form, values, yes=True)
+    message = admin_automation.StewardshipAdapter().message("confirmation_required")
+    assert "--yes" in message and "ticked box" in message
+    plain = sample(False)
+    assert plain["confirm"] is None and submission(plain, {})
+    [accept] = [
+        item
+        for item in forms(delivery_page("/delivery"))
+        if item["hidden"].get("action") == "accept"
+    ]
+    assert accept["confirm"] is None and submission(accept, note)
+
+
+def test_a_review_that_deletes_or_sends_needs_yes():
+    """#3762: the reviews that delete or remove something, and Sent mail's bulk
+    Send again, have no box to tick but need --yes too; the same templates'
+    other reviews, which only change or add, do not."""
+    from django.template.loader import render_to_string
+
+    from parishkit.automation import errors
+    from parishkit.automation.extract import extract
+    from parishkit.automation.forms import submission
+
+    from .test_review_dialog import artwork_fragment, schedule_fragment, scheduled
+    from .test_send_review_labels import bulk_review
+
+    def apply(html):
+        """The review answer's one form, its Apply."""
+        [found] = extract(
+            f"<main>{html}</main>",
+            markup=admin_automation.MARKUP,
+            resolve_link=lambda href: {"url": href},
+        )["forms"]
+        return found
+
+    def schedule(deleting):
+        """Edit's Delete review of this schedule or its series."""
+        return render_to_string(
+            "stewardship/schedule-review.html",
+            {
+                "changes": [scheduled("remove")],
+                "window_changes": {},
+                "blocking": 0,
+                "preview": "signed",
+                "deleting": deleting,
+            },
+        )
+
+    def content(email):
+        """Delete this email's review, or Remove this page's text's."""
+        return render_to_string(
+            "stewardship/content-remove-review.html",
+            {"label": "Welcome", "email": email, "preview": "signed"},
+        )
+
+    def report(kind, **context):
+        """A report email's Delete review, or its change's."""
+        side = {"name": "Weekly", "recipients": [], "blocks": [], "schedule": []}
+        change = {"change": {"name": "Weekly", "sends": []}, "kind": kind}
+        return render_to_string(
+            "stewardship/report-email-review.html",
+            {"before": side, "after": side, "preview": "signed"} | change | context,
+        )
+
+    note = {"note": ["Seen."]}
+    for html, form_id, values in (
+        (bulk_review(), "delivery-bulk-review-apply", note),
+        (bulk_review(continuing=True), "delivery-bulk-review-apply", {}),
+        (schedule("this"), "schedule-delete-review-apply", {}),
+        (schedule("series"), "schedule-delete-review-apply", {}),
+        (content(True), "content-remove-apply", {}),
+        (content(False), "content-remove-apply", {}),
+        (report("delete"), "report-delete-review-apply", {}),
+        (artwork_fragment(True), "artwork-review-apply", {}),
+    ):
+        form = apply(html)
+        assert (form["id"], form["confirm"]) == (form_id, "destructive")
+        with pytest.raises(errors.ConfirmationRequired):
+            submission(form, values)
+        assert submission(form, values, yes=True)["action"] == ["confirm"]
+    for html in (
+        schedule_fragment([scheduled("update")], new=False),
+        report("edit"),
+        report("skip"),
+        artwork_fragment(False),
+    ):
+        form = apply(html)
+        assert form["confirm"] is None and submission(form, {}), form["id"]
+    unsent = apply(bulk_review(kind="confirm_unsent"))
+    late = apply(report("edit", after_campaign=datetime(2054, 11, 1, tzinfo=UTC)))
+    assert unsent["confirm"] == late["confirm"] == "acknowledgement"
+
+
+def test_an_unavailable_page_is_not_available_to_a_get():
+    """#3762: a page that is unavailable (its menu greys it out, no first
+    campaign can be created, an export's rehearsal ended) and an out-of-date
+    one both answer 409; the typed error the browser's page keeps, or the mark
+    on a view's own page, tells them apart."""
+    from parishkit.stewardship.accounts.admin_editing import error_response
+    from parishkit.stewardship.campaigns.single_campaign import first_campaign_refused
+    from parishkit.stewardship.reports import directory_views, export_ui
+    from parishkit.stewardship.web.error_pages import _page_response
+    from parishkit.stewardship.web.refusals import UserFacingUnavailable, stale_page
+
+    adapter = admin_automation.StewardshipAdapter()
+    for error, code in (
+        (UserFacingUnavailable("Not during Testing."), "not_available"),
+        (first_campaign_refused(), "not_available"),
+        (stale_page(), "stale_version"),
+        (ValueError("sort"), "invalid"),
+        (AccessDenied(), "denied"),
+        (LookupError("no such task"), "not_available"),
+    ):
+        drawn = _page_response(error_response(error), "<main></main>")
+        assert adapter.read_refusal(drawn) == code
+    ended = export_ui._error(None, status=409, ended=True)
+    assert adapter.read_refusal(ended) == "not_available"
+    # Untyped, so the middleware does not draw another page in its place.
+    assert not hasattr(ended, "stewardship_errors")
+    bound = export_ui._error(None, status=409, bound=True)
+    assert adapter.read_refusal(bound) == "stale_version"
+    # The directory's is a race with go-live: reading it again is right.
+    race = directory_views._error(None, status=409, no_rehearsal=True)
+    assert adapter.read_refusal(race) == "stale_version"

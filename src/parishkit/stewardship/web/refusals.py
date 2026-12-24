@@ -248,8 +248,10 @@ class UserFacingGone(UserFacing, PermissionError):
 
 
 class UserFacingUnavailable(UserFacing, StaleRecordError):
-    """A page its greyed-out menu entry says is unavailable right now (#1128).
+    """A page or action that is unavailable right now, not out of date.
 
+    Such as a page its greyed-out menu entry says is unavailable (#1128), or
+    Create the campaign when no first campaign can be created (#3762).
     HTTP 409 Conflict (the campaign's state or the mode does not allow it
     now), with the closed ``not_available`` code rather than
     ``stale_version`` (nothing changed, and reloading will not help) or
@@ -524,6 +526,23 @@ def nothing_changed(answer):
     """
     setattr(answer, NOTHING_CHANGED, True)
     return answer
+
+
+# The marker on a 409 page of a view's own that is not out of date
+# (``not_stale``).
+NOT_STALE = "stewardship_not_stale"
+
+
+def not_stale(response):
+    """Mark a view's own 409 page as one that reading again cannot change.
+
+    pk-admin's ``get`` then says ``not_available`` rather than
+    ``stale_version``, "read it again" (#3762). It is no typed error, which
+    ``web.error_pages`` would draw as its own page in place of the view's.
+    Browsers see no difference. Returns ``response``.
+    """
+    setattr(response, NOT_STALE, True)
+    return response
 
 
 # The marker on a view whose posts only read (``only_reads``).

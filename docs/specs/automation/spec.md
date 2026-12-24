@@ -732,7 +732,8 @@ refused before sending), the document keeps that page's members too, so
 the caller sees its forms, notices and field errors. The shared code
 raises these codes itself: `usage`, `excluded` (an excluded page) and
 `personal_data` (a personal-data page without `--out`), exit 2;
-`denied` and `not_available`, exit 1; `unavailable` and `internal`,
+`denied`, `invalid`, `not_available` and `stale_version` (a refused read's
+by its status), exit 1; `unavailable` and `internal`,
 exit 3; `confirmation_required`, exit 4; `outcome_unknown`, exit 6. A
 product spec lists its own codes within these exits.
 

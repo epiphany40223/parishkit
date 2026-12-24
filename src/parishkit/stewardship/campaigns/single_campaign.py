@@ -153,13 +153,14 @@ def first_campaign_refused():
 
     It is a 409, whose error page would otherwise be headed "This information
     changed"; a plain load of the page is refused for the deployment's state,
-    not for an out-of-date form, so it names the page instead.
+    not for an out-of-date form, so it names the page instead. Its code is
+    ``not_available``, so pk-admin does not say "read it again" (#3762).
     """
     from django.urls import reverse
 
-    from parishkit.stewardship.web.refusals import UserFacingStale
+    from parishkit.stewardship.web.refusals import UserFacingUnavailable
 
-    return UserFacingStale(
+    return UserFacingUnavailable(
         _("The campaign can't be created right now."),
         fix=_(
             "Create the campaign is available once, while there is no campaign "

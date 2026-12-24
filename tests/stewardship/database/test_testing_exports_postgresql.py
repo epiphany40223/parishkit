@@ -33,6 +33,7 @@ from openpyxl import load_workbook
 from parishkit.stewardship.accounts import go_live_commands, go_live_views
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.admin_automation import StewardshipAdapter
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.campaigns import cleanup_tasks
 from parishkit.stewardship.campaigns.cleanup_batches import apply_checkpoint
@@ -667,6 +668,8 @@ def test_an_ended_rehearsals_export_is_refused(found, google, root, settings):
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, page = get(admin, reverse("admin:report_export", args=[request.pk]))
         assert response.status_code == 409 and ended in page
+        # pk-admin's get does not say "read it again" (#3762).
+        assert StewardshipAdapter().read_refusal(response) == "not_available"
     response, page = download(admin, settings, request)
     assert response.status_code == 409 and ended in page
     before = ExportRequest.objects.count()

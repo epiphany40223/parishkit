@@ -31,7 +31,7 @@ With ``deleting`` (Edit's Delete, schedule_entry_views._delete_review,
 #1656: "this" schedule or its whole "series") it is the review of removing
 them: the same changes and affected work, with words that say Apply
 deletes, and the status line "Scheduled email deleted." or "Reminder series
-deleted.".
+deleted.". From the command line that Apply needs --yes (``confirm``).
 ``past`` (past_sends.past_sends, #3740) says when an email whose send time
 has passed goes out: its notices come first and describe the dialog. When
 Apply itself sends one, the question and the accept button say so too.
@@ -55,5 +55,5 @@ Apply itself sends one, the question and the accept button say so too.
 {% comment %}The reminder series the change keeps or changes (#469; schedule_entry_views._series_notes): a New Repeat remembered as a series, or a series edit's new and shortened series.{% endcomment %}{% for note in series_notes %}<p>{{ note }}</p>{% endfor %}
 {% comment %}A New or Edit that also changes the schedule's own email (#446, schedule_email) shows the new email's sample here, in the same review. Its sample notice is a family warning, as every sample notice is (#2999), with no icon, as in content-review.html.{% endcomment %}{% if email %}<section class="panel"><h3>{% translate "New email for this schedule" %}</h3><p>{% if new %}{% translate "Saved as a new email that only this scheduled email sends; with Repeating, every reminder it adds shares it. The email chosen in Email to send is not changed." %}{% else %}{% translate "Saved as a new email that only this schedule sends. The email it sent before is not changed, and any other schedule that sends it keeps it." %}{% endif %}</p><p class="notice notice-warning">{% translate "Fictional sample preview — not a live Family or an email delivery. Placeholders are filled in with sample values, and any markup that is not allowed has been removed." %}</p>{% include 'stewardship/content-sample.html' with sample=email %}</section>{% endif %}
 {% if preview and not blocking %}<p>{% if deleting %}{% translate "Nothing changes until you choose Apply. Applying deletes these schedules; it does not send any email." %}{% elif past.sends == "now" %}{% translate "Nothing changes until you choose Apply and send. It saves these schedules, and email goes out as the note above says." %}{% elif past.sends == "later" %}{% translate "Nothing changes until you choose Apply. Applying saves these schedules; the note above says when each email whose send time has passed goes out." %}{% else %}{% translate "Nothing changes until you choose Apply. Applying saves these schedules; it does not send any email." %}{% endif %}</p>
-{% reviewapply id=apply_id url=apply_url %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}{% endif %}
+{% if deleting %}{% firstof "destructive" as confirm_kind %}{% endif %}{% reviewapply id=apply_id url=apply_url confirm=confirm_kind %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}{% endif %}
 </div>{% endif %}

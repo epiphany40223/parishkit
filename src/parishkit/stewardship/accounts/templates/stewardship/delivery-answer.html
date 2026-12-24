@@ -7,14 +7,15 @@ hidden and inert until the page script shows the chosen one:
 only the chosen answer is visible, and only its form is ever sent, since the
 radio buttons are in no form. The note field and its prompt (``prompt``)
 are the answer's own; ``acknowledge`` adds the duplicate-risk tick a resend
-needs (and, while campaign email is paused, says the new copy waits),
+needs (and, while campaign email is paused, says the new copy waits) and
+marks its form to need --yes from the command line (data-pk-confirm),
 and ``extra`` one more line of help. The button (``label``) ends the form,
 with its hint on a reserved line after it, so completing the note moves
 nothing (#736). The form waits for a note that is more than spaces
 (and the tick), as the server requires (data-require-complete). It acts in
 place: the view redirects back to the page, and the regions it lists are
 redrawn, the outcome panel's heading taking focus (#519).{% endcomment %}
-<form id="answer-{{ row.choice }}" method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-resolve" class="choice-answer"{% if panel %} data-choice-panel="{{ panel }}" data-choice-hidden inert{% endif %} data-require-complete data-in-place="delivery-resolve-{{ row.choice }}" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{{ message }}">
+<form id="answer-{{ row.choice }}" method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-resolve" class="choice-answer"{% if panel %} data-choice-panel="{{ panel }}" data-choice-hidden inert{% endif %}{% if acknowledge %} data-pk-confirm="acknowledgement"{% endif %} data-require-complete data-in-place="delivery-resolve-{{ row.choice }}" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{{ message }}">
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ row.id }}">
   <input type="hidden" name="expected_version" value="{{ delivery.version }}">

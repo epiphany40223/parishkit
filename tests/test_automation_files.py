@@ -767,3 +767,24 @@ def test_from_dash_reads_the_saved_document_frame(monkeypatch, tmp_path):
     assert code == 0, data
     assert dispatcher.calls[0][1] == "settings"
     assert dispatcher.calls[0][2]["data"]["reason"] == ["why"]
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        (400, "invalid"),
+        (403, "denied"),
+        (404, "not_available"),
+        (409, "stale_version"),
+        (410, "not_available"),
+        (422, "denied"),
+    ],
+)
+def test_a_refused_read_says_what_happened(monkeypatch, status, expected):
+    """A ``get``'s refusal has its status's code, as a ``post``'s has (#3762)."""
+    code, data, _, _ = run(
+        monkeypatch, ["get", "settings"], [("settings", html(status=status), False)]
+    )
+    [document] = lines(data)
+    assert code == 1 and document["error"]["code"] == expected
+    assert document["outcome"]["reason"] == expected

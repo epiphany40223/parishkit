@@ -23,13 +23,18 @@ from parishkit.stewardship.accounts.cryptography import (
     TokenPrivateKeyring,
 )
 from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
+from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.source.refresh_models import SourceRefreshRequest
 
 from ..source_samples import source
 from .admin_cli_helpers.generic import runner
 from .automation_builders import paired
 from .credential_builders import TestKeys
-from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
+from .test_campaign_mail_postgresql import (  # noqa: F401
+    campaign_test,
+    deliver,
+    queue,
+)
 from .test_family_mail_test_postgresql import family_test  # noqa: F401
 from .test_source_families_postgresql import (  # noqa: F401
     publish,
@@ -83,6 +88,38 @@ def test_a_sample_test_email_is_sent_through_get_and_post(
     )
     assert code == 0, errors
     assert CampaignMailTest.objects.count() == 1
+
+
+def test_a_sample_test_after_an_unknown_one_needs_the_tick_and_yes(
+    campaign_test, monkeypatch, tmp_path
+):
+    """While an earlier test may have arrived, the tick alone is refused before
+    anything is sent (exit 4), and --yes alone by the page (#3762)."""
+    from parishkit.stewardship.accounts import campaign_mail_tasks as tasks
+
+    queue(campaign_test)
+    monkeypatch.setattr(
+        tasks, "submit_sample", lambda *args, **kwargs: DeliveryOutcome.UNKNOWN
+    )
+    assert deliver(campaign_test).state == "delivery_unknown"
+    service, _, path, _ = campaign_test
+    run = runner(service, monkeypatch, tmp_path, rings())
+    _, secret, _ = paired(service)
+    target = f"revision_id={revision(path)}"
+    shown = page(run, "get", "campaign_mail", target, secret=secret)
+    send = with_hidden(shown, "preview_token")
+    assert send["confirm"] == "acknowledgement"
+    argv = ("post", "--from", run.save(shown, "sample"), "--form", send["id"])
+    argv += ("--out", "-")
+    tick = "acknowledge_unknown=on"
+    code, _, errors = run.raw(*argv, tick, secret=secret)
+    assert code == 4, errors
+    code, _, errors = run.raw(*argv, "--yes", secret=secret)
+    assert code == 1, errors
+    assert CampaignMailTest.objects.count() == 1
+    code, _, errors = run.raw(*argv, tick, "--yes", secret=secret)
+    assert code == 0, errors
+    assert CampaignMailTest.objects.count() == 2
 
 
 def test_a_chosen_family_test_is_reviewed_and_sent_through_post(
