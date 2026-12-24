@@ -42,7 +42,15 @@ from .keyboard import tab_to_next
 from .review_helpers import RESTORE, answer_reviews, expect_review
 from .test_in_place import MARK, MARKED
 from .test_live_end_date import answer_checks, enabled
-from .waits import eventually, has_attribute, hidden, same_place, visible
+from .waits import (
+    eventually,
+    has_attribute,
+    has_count,
+    has_text,
+    hidden,
+    same_place,
+    visible,
+)
 
 
 def expect_save(page, **expected):
@@ -421,6 +429,42 @@ def test_a_live_ministry_change_is_reviewed_with_its_impact(page, component_orig
     dialog.get_by_role("button", name="Apply").click()
     hidden(dialog)
     eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+def test_the_count_under_the_list_stays_after_apply(page, component_origin):
+    """The "N of M selected" line under Included Ministries is there again,
+    once, in the form Apply redraws in place (#3787): it counts the redrawn
+    list and then each choice, and it and what follows the form keep their
+    place. A swap told of the same list again adds no second line."""
+    answer_reviews(page, component_origin, LIVE_MINISTRIES_REVIEW, address=LIVE)
+    answer_checks(page, component_origin)
+    page.goto(component_origin + LIVE)
+    failures = watch(page)
+    ministries = page.get_by_label("Included Ministries")
+    count = ministries.locator("xpath=following-sibling::p[@aria-live]")
+    has_text(count, "2 of 2 selected")
+    ministries.select_option(["4"])
+    has_text(count, "1 of 2 selected")
+    expect_save(page, enabled=True)
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = dialog_of(page)
+    outcome = page.locator("#settings-outcome")
+    places = [count.evaluate(PLACE), outcome.evaluate(PLACE)]
+    dialog.get_by_role("button", name="Apply").click()
+    hidden(dialog)
+    eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
+    # The fixture draws the saved list again, with both Ministries chosen.
+    has_text(count, "2 of 2 selected")
+    assert same_place([count.evaluate(PLACE), outcome.evaluate(PLACE)], places)
+    ministries.select_option(["9"])
+    has_text(count, "1 of 2 selected")
+    ministries.evaluate(
+        "(list) => list.dispatchEvent("
+        "new CustomEvent('parishkit:swap', {bubbles: true}))"
+    )
+    has_count(count, 1)
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 

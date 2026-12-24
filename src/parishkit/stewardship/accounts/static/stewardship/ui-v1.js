@@ -10154,11 +10154,17 @@
 
   // Plain multi-select lists: say how many items are chosen, since a long list
   // (a parish may have hundreds of Ministries) hides most of its selection.
-  document.querySelectorAll("select[multiple]").forEach((select) => {
+  // A list an in-place answer brings in (Campaign settings' form, redrawn
+  // once a change is applied) comes without its line, so it gets one during
+  // the swap, before anything is drawn: nothing moves (UI-R-011). A swap can
+  // also be told of a list that already has its line, which gets no second.
+  const countedLists = new WeakSet();
+  const countSelections = (root) => within(root, "select[multiple]").forEach((select) => {
+    if (countedLists.has(select)) return;
+    countedLists.add(select);
     const count = document.createElement("p");
     count.className = "help";
     count.setAttribute("aria-live", "polite");
-    select.after(count);
     const show = () => {
       const chosen = select.selectedOptions.length;
       count.textContent = `${chosen.toLocaleString("en-US")} of ${
@@ -10167,7 +10173,13 @@
     // Also on any form change: turning on a module preselects its options
     // without a change event on the list itself.
     (select.form || select).addEventListener("change", show);
+    // Worded before it is added, so a redraw doesn't read every count out.
     show();
+    select.after(count);
+  });
+  countSelections(document);
+  document.addEventListener("parishkit:swap", (event) => {
+    if (event.target instanceof Element) countSelections(event.target);
   });
 
   // An Initial invitation that uses families_responded (#3261,
