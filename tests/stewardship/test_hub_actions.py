@@ -352,6 +352,61 @@ def test_each_acting_tab_draws_the_dialogs_focus_fallback():
     assert worklist.notice_id == "hub-family-census-notice"
 
 
+def test_each_acting_section_keeps_room_for_a_decision_not_recorded():
+    """Every section whose rows offer actions draws one empty line before its
+    rows, where ui-v1.js says that a decision was not recorded (#3756); one
+    that offers none draws no line, so it keeps no empty room."""
+    from types import SimpleNamespace
+
+    from django.template.loader import render_to_string
+
+    worklist = census_worklist({"id": HOME_ID})
+    item = {**worklist.rows[0], "hub_row": "hub-row"}
+    row = attach(FieldRow("Home address", "x", True, item_id=HOME_ID), {HOME_ID: item})
+    line = (
+        '<p id="{}-decision-notice" class="decision-notice" data-decision-notice></p>'
+    )
+    idle = SimpleNamespace(acting=False)
+    bare = replace(row, item={**item, "icons": []})
+    subject = family_tab(worklist).family
+    pledge = pledge_tab(fresh=True)
+    sections = {
+        "census": ({"subject": subject}, {"subject": replace(subject, rows=(bare,))}),
+        "pledge": (
+            {"financial": pledge, "pledge": pledge.pledge},
+            {"financial": pledge, "pledge": replace(pledge.pledge, actions=idle)},
+        ),
+        "answers": (
+            {"rows": [row], "actions_column": True},
+            {"rows": [bare], "actions_column": False},
+        ),
+        "ministry": ({"rows": [row], "w": worklist}, {"rows": [bare], "w": idle}),
+    }
+    for name, (acting, quiet) in sections.items():
+        template = f"stewardship/components/review-{name}-section.html"
+        drawn = render_to_string(template, acting | {"prefix": "p"})
+        expected = line.format("p-ministry" if name == "ministry" else "p")
+        assert drawn.count("data-decision-notice") == 1, name
+        assert drawn.index(expected) < drawn.index("<table"), name
+        drawn = render_to_string(template, quiet | {"prefix": "p"})
+        assert "<table" in drawn and "data-decision-notice" not in drawn, name
+
+
+def test_a_new_members_line_comes_after_the_notice():
+    """The addition's buttons follow the line too, as ui-v1.js finds it."""
+    from django.template.loader import render_to_string
+
+    worklist = census_worklist({"id": HOME_ID})
+    item = {**worklist.rows[0], "hub_row": "hub-row"}
+    row = attach(FieldRow("New Member", "Zed", True, item_id=HOME_ID), {HOME_ID: item})
+    subject = {"mark": "removed", "acting": True, "addition": row}
+    drawn = render_to_string(
+        "stewardship/components/review-census-section.html",
+        {"subject": subject, "prefix": "p"},
+    )
+    assert drawn.index("data-decision-notice") < drawn.index("census-addition")
+
+
 def test_an_edits_share_methods_are_named_by_short_label():
     """The Share methods row's Reviewer's value names each of an Edit's
     methods as the Family's answer beside it does: by its short label, the

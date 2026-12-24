@@ -12905,8 +12905,9 @@ same icons, selected states, words and dialogs:
 - **Where it posts.** Each decision posts to the stream page with that
   page's view fields, through the same decision path, so the role checks,
   version checks, refusals, audit and the notice are the stream's; a row
-  someone else changed first is left as it is and the notice says so
-  ([concurrency](../review-pipeline/spec.md#concurrency)).
+  someone else changed first is left as it is and the notice says so, above
+  the tab's rows
+  ([concurrency](../review-pipeline/spec.md#concurrency), #3756).
 - **Redraw.** The tab's content is a region of its own: once the decision is
   applied, the dialog redraws it from the tab's own address, in place, with
   focus back on the same action's icon in the redrawn row

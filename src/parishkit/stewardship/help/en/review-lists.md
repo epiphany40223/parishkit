@@ -84,8 +84,8 @@ screen reader.
 
 A row that someone else changes updates by itself, usually within a minute.
 It then says “Changed by someone else”. If you decide it before that, nothing
-is recorded, and the row then shows what they did. Look at it again, then
-decide.
+is recorded. A line above the rows says so, and the row shows what they did.
+Look at it again, then decide.
 
 ## Download the list {#download}
 

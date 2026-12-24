@@ -2810,6 +2810,27 @@ version also advances with every refresh check of it
 ([Financial stream](#financial-stream)), so a decision is never applied over
 a Confirmed or Conflict the reader was not shown.
 
+A review worklist shows that notice on its notice line, above the table. A
+Family hub tab and a review wizard page show it above the rows it is about
+([#3756](https://github.com/epiphany40223/parishkit/issues/3756)):
+
+- Each section whose rows offer actions keeps the line's room while it is
+  empty, so nothing moves when it shows
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+- It has the stream page's own words, in the tone of a caution and after its
+  icon ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). While it
+  shows, it stays at the top of the window as the
+  rest of the tab scrolls, and a control that takes focus stops clear of it.
+- It stays until the reader's next decision redraws the section. If the
+  redrawn section has no such line, because its rows no longer offer an
+  action, the notice comes first in it. The page's live check keeps it in
+  the same way.
+- Focus goes where it goes after a decision that stands. The page's status
+  line says the words to a screen reader, so the shown line is no live
+  region and takes no focus.
+- A decision that stands shows no line there: the row shows it, and the
+  status line says it.
+
 A Ministry request's version does not advance when Staff mark it Entered by
 hand or a refresh Confirms it: each is a row of its own. So each of its
 decisions, single or bulk, on Ministry requests, a Family hub or through

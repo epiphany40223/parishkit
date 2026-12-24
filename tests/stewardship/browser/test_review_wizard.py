@@ -3,6 +3,7 @@
 import pytest
 
 from parishkit.stewardship.reports.review_wizard_views import page_url
+from parishkit.stewardship.web.review_worklist import STALE
 
 from .review_wizard_components import (
     ACCEPTED_PATH,
@@ -16,6 +17,7 @@ from .review_wizard_components import (
     MINISTRY_LEADER_PATH,
     MINISTRY_PATH,
     NO_CARD_PATH,
+    NOT_LISTED_PATH,
     PAGE_PATHS,
     PLEDGE_EDITED_PATH,
     PLEDGE_PATH,
@@ -484,6 +486,82 @@ def test_without_the_wizard_the_tables_take_the_full_width(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+# Census changes' answer to a decision that stands, and to one it did not
+# record since someone else changed the item first.
+SAVED = '<!doctype html><p data-confirm-announce data-pk-outcome="saved">Accepted.</p>'
+STALE_NOTICE = STALE.format(name="Deceased for Member DUID 5 in Family DUID 1234")
+REFUSED = f"<!doctype html><p data-confirm-announce>{STALE_NOTICE}</p>"
+
+
+def refuse_decisions(page, origin, position, redrawn):
+    """Answer a POST to Census changes as not recorded, and the address of
+    the run's page ``position``, which redraws it, with ``redrawn``."""
+    page.route(
+        "**/admin/reports/census/",
+        lambda route: route.fulfill(content_type="text/html", body=REFUSED),
+    )
+    page.route(
+        "**" + page_url(RUN, position),
+        lambda route: route.fulfill(response=route.fetch(url=origin + redrawn)),
+    )
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_a_decision_not_recorded_is_said_above_the_section(
+    page, component_origin, width
+):
+    """A Member page says it above its rows, in view and clear of the button
+    that takes focus, and moves none of them (#3756, UI-R-011)."""
+    errors = watch(page)
+    page.set_viewport_size({"width": width, "height": 600})
+    page.goto(component_origin + PAGE_PATHS[1])
+    refuse_decisions(page, component_origin, 2, MEMBER_ACCEPTED_PATH)
+    section = page.locator("#review-section")
+    line = page.locator("#review-member-decision-notice")
+    row = section.locator(f"#review-member-census-row-{DECEASED}")
+
+    def place():
+        """The row's top in its section, whatever the scroll."""
+        return row.bounding_box()["y"] - section.bounding_box()["y"]
+
+    has_text(line, "")
+    before = place()
+    accept = row.locator("[data-row-action='accept']")
+    accept.click()
+    dialog = page.locator("#review-member-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    has_text(line, STALE_NOTICE)
+    expect(line).to_be_in_viewport()
+    focused(accept)
+    has_text(page.locator("main > div[role=status].visually-hidden"), STALE_NOTICE)
+    assert place() == pytest.approx(before, abs=1)
+    shown = line.bounding_box()
+    assert accept.bounding_box()["y"] >= shown["y"] + shown["height"] - 0.5
+    assert_clean(page, errors)
+
+
+def test_a_decision_not_recorded_is_said_though_its_rows_are_gone(
+    page, component_origin
+):
+    """What the other person did left the page nothing to list, so the redrawn
+    section has no line of its own: the words still show, first in it."""
+    errors = watch(page)
+    page.set_viewport_size({"width": 1366, "height": 700})
+    page.goto(component_origin + PAGE_PATHS[0])
+    refuse_decisions(page, component_origin, 1, NOT_LISTED_PATH)
+    section = page.locator("#review-section")
+    section.locator("[data-row-action='accept']").first.click()
+    dialog = page.locator("#review-family-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    visible(section.locator("[data-review-unlisted]"))
+    line = section.locator(":scope > :first-child")
+    has_text(line, STALE_NOTICE)
+    visible(line.locator(".icon"))
+    visible(line)
+    assert_clean(page, errors)
+
+
 def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_origin):
     """The Family page's section is the hub's: Accept opens Census changes'
     own dialog and posts there, the section is redrawn in place from the
@@ -502,10 +580,7 @@ def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_or
             route.continue_()
             return
         sent.append(route.request.post_data)
-        route.fulfill(
-            content_type="text/html",
-            body="<!doctype html><p data-confirm-announce>Accepted.</p>",
-        )
+        route.fulfill(content_type="text/html", body=SAVED)
 
     def here(route):
         """The page's own address after the decision: the accepted page."""
@@ -569,10 +644,7 @@ def test_accept_on_a_member_page_keeps_both_rows_in_place(
             route.continue_()
             return
         sent.append(route.request.post_data)
-        route.fulfill(
-            content_type="text/html",
-            body="<!doctype html><p data-confirm-announce>Accepted.</p>",
-        )
+        route.fulfill(content_type="text/html", body=SAVED)
 
     def here(route):
         """The page's own address after the decision: the accepted page."""
@@ -582,7 +654,9 @@ def test_accept_on_a_member_page_keeps_both_rows_in_place(
     page.route("**" + page_url(RUN, 2), here)
     section = page.locator("#review-section")
     row = section.locator(f"#review-member-census-row-{DECEASED}")
-    row.scroll_into_view_if_needed()
+    # Centred, so it is clear of the pinned bottom row and the click below
+    # scrolls nothing.
+    row.evaluate("node => node.scrollIntoView({block: 'center'})")
     scrolled = page.evaluate("scrollY")
     before = page.evaluate(SLOTS)
     accept = row.locator("[data-row-action='accept']")
@@ -799,7 +873,7 @@ def pledge_answers(page, origin, redrawn):
         sent.append(route.request.post_data)
         route.fulfill(
             content_type="text/html",
-            body="<!doctype html><p data-confirm-announce>Pledge recorded.</p>",
+            body=SAVED.replace("Accepted.", "Pledge recorded."),
         )
 
     page.route(PLEDGES, pledges)
