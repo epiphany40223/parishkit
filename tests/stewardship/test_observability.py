@@ -962,8 +962,8 @@ def test_literals_are_scrubbed_only_inside_a_request(monkeypatch):
 
 
 def test_consumer_readmission_carries_only_its_reviewed_reason(caplog):
-    """#2228: the re-admission line names why, from a closed set, and the
-    reason field belongs to that event alone."""
+    """#2228: the re-admission line names why, from a closed set, and
+    each event has reasons of its own."""
     with caplog.at_level(logging.INFO, logger="parishkit.stewardship"):
         emit(Event.CONSUMER_READMISSION, reason="setup_completed")
     (record,) = [r for r in caplog.records if r.msg is Event.CONSUMER_READMISSION]
@@ -973,8 +973,10 @@ def test_consumer_readmission_carries_only_its_reviewed_reason(caplog):
     for event, reason in (
         (Event.CONSUMER_READMISSION, "anything else"),
         (Event.TASK_FAILED, "setup_completed"),
+        (Event.STARTUP_WAITING, "setup_completed"),
+        (Event.STARTUP_WAIT_ENDED, "initial_setup"),
     ):
-        with pytest.raises(ValueError, match="readmission reason"):
+        with pytest.raises(ValueError, match="reviewed name of its event"):
             emit(event, reason=reason)
 
 

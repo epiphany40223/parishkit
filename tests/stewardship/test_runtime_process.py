@@ -433,6 +433,128 @@ def test_independent_producer_never_swallows_lost_scheduler_ownership(lost_befor
     assert operation.call_count == (0 if lost_before else 1)
 
 
+class SetupPasses:
+    """The compiled producer, each pass with a given configuration state."""
+
+    def __init__(self, monkeypatch):
+        """Record which producers run, in place of running them."""
+        from parishkit.stewardship import runtime_background
+        from parishkit.stewardship.accounts import setup_startup
+
+        self.schema, self.held, self.ran = None, None, []
+
+        def matching(store):
+            """The active schema, or the mismatch this pass meets."""
+            if isinstance(self.schema, Exception):
+                raise self.schema
+            return self.schema
+
+        def hold(store):
+            """Setup's own candidate is being applied, or nothing valid is."""
+            if self.held is not None:
+                raise self.held
+
+        monkeypatch.setattr(runtime_background, "matching_authority", matching)
+        monkeypatch.setattr(setup_startup, "initial_setup_hold", hold)
+        monkeypatch.setattr(
+            runtime_process,
+            "independent_producer",
+            lambda guard, operation, *args: (
+                self.ran.append(getattr(operation, "func", operation)) or ()
+            ),
+        )
+        self.produce = runtime_process.scheduler_producer(object())
+
+    def run(self, schema, *, held=None):
+        """One pass; return the producers it ran."""
+        self.schema, self.held, self.ran = schema, held, []
+        self.produce(Mock())
+        return self.ran
+
+
+def setup_lines(caplog):
+    """The (event, level, reason) of each line logged so far."""
+    return [
+        (record.msg.value, record.levelname, record.extra.get("reason"))
+        for record in caplog.records
+        if record.name == "parishkit.stewardship"
+    ]
+
+
+WAITS = ("startup_waiting", "INFO", "initial_setup")
+GOES_ON = ("startup_wait_ended", "INFO", "setup_completed")
+
+
+@pytest.mark.parametrize("schema", ["bootstrap-policy-v1", "bootstrap-users-v10"])
+def test_the_scheduler_waits_for_setup_with_one_line_at_each_end(
+    monkeypatch, caplog, schema
+):
+    """#3826: no refresh is planned before setup, and no pass logs for it."""
+    from parishkit.stewardship.source.production import SourceProducer
+
+    def refreshes(ran):
+        """How many of the producers plan ParishSoft refreshes."""
+        return sum(isinstance(operation, SourceProducer) for operation in ran)
+
+    passes = SetupPasses(monkeypatch)
+    with caplog.at_level("INFO", logger="parishkit.stewardship"):
+        before = [passes.run(schema) for _ in range(3)]
+        # Setup's candidate is selected while its final load runs.
+        passes.run(ConfigError("Background configuration requires recovery."))
+        assert setup_lines(caplog) == [WAITS]
+        after = [passes.run("campaign-content-v5") for _ in range(3)]
+    assert setup_lines(caplog) == [WAITS, GOES_ON]
+    assert [refreshes(ran) for ran in before] == [0, 0, 0]
+    assert [refreshes(ran) for ran in after] == [1, 1, 1]
+    # Only the refresh producer waits; every other one ran before setup too.
+    assert {len(ran) for ran in before} == {len(after[0]) - 1}
+
+
+def test_a_scheduler_started_while_setup_is_applied_logs_the_same_two_lines(
+    monkeypatch, caplog
+):
+    """A restart during the final load waits, and says so, like any other."""
+    passes = SetupPasses(monkeypatch)
+    with caplog.at_level("INFO", logger="parishkit.stewardship"):
+        for _ in range(2):
+            passes.run(ConfigError("Background configuration requires recovery."))
+        passes.run("campaign-content-v5")
+    assert setup_lines(caplog) == [WAITS, GOES_ON]
+
+
+def test_a_configured_site_never_waits_and_a_lost_configuration_still_fails(
+    monkeypatch, caplog
+):
+    """A lost configuration or database reaches the loop, which logs an ERROR."""
+    from django.db import OperationalError
+
+    passes = SetupPasses(monkeypatch)
+    lost = ConfigError("Initial setup recovery authority is unavailable.")
+    with caplog.at_level("INFO", logger="parishkit.stewardship"):
+        passes.run("campaign-content-v5")
+        with pytest.raises(ConfigError, match="authority is unavailable"):
+            passes.run(ConfigError("requires recovery"), held=lost)
+        with pytest.raises(OperationalError):
+            passes.run(OperationalError("synthetic outage"))
+        passes.run("campaign-content-v5")
+    assert setup_lines(caplog) == []
+
+
+def test_a_failure_while_waiting_for_setup_neither_hides_nor_ends_the_wait(
+    monkeypatch, caplog
+):
+    """The database going away mid-setup fails its pass and changes no state."""
+    from django.db import OperationalError
+
+    passes = SetupPasses(monkeypatch)
+    with caplog.at_level("INFO", logger="parishkit.stewardship"):
+        passes.run("bootstrap-users-v10")
+        with pytest.raises(OperationalError):
+            passes.run(OperationalError("synthetic outage"))
+        passes.run("bootstrap-users-v10")
+    assert setup_lines(caplog) == [WAITS]
+
+
 def test_gunicorn_worker_print_cannot_receive_private_startup_exception(
     tmp_path, monkeypatch
 ):

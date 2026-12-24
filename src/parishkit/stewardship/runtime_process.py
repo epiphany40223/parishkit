@@ -595,6 +595,27 @@ def drained_task_types(configuration):
     return frozenset({"family_mail_prepare"})
 
 
+class SetupWait:
+    """Log once when the scheduler starts waiting for setup, and once at the end.
+
+    A new site has only its bootstrap configuration until setup is finished
+    (#3826). That is no failure, so the passes in between log nothing of it.
+    """
+
+    def __init__(self):
+        self.waiting = False
+
+    def update(self, waiting):
+        """Note this pass's state, logging only a change; return it."""
+        if waiting != self.waiting:
+            self.waiting = waiting
+            if waiting:
+                emit(Event.STARTUP_WAITING, reason="initial_setup")
+            else:
+                emit(Event.STARTUP_WAIT_ENDED, reason="setup_completed")
+        return waiting
+
+
 def scheduler_producer(store, *, web_health=None):
     """Compile the scheduler's producers into one ``produce(guard)`` pass.
 
@@ -611,6 +632,7 @@ def scheduler_producer(store, *, web_health=None):
     from uuid import uuid4
 
     from .accounts.automation_maintenance import MaintenanceProducer
+    from .accounts.bootstrap_schema import BOOTSTRAP_SCHEMAS
     from .accounts.branding_cleanup import produce_cleanup
     from .accounts.setup_mail import recover_pending as recover_setup_mail
     from .accounts.setup_notifications import recover_pending as recover_setup_slack
@@ -640,6 +662,7 @@ def scheduler_producer(store, *, web_health=None):
     reports = ReportEmailProducer(uuid4())
     report_finalization = ReportEmailFinalizeProducer(uuid4())
     maintenance = MaintenanceProducer()
+    setup = SetupWait()
 
     def produce(guard):
         """Expire abandoned setup even while exact candidate recovery is pending.
@@ -656,7 +679,7 @@ def scheduler_producer(store, *, web_health=None):
         independent_producer(guard, produce_setup_expiry, guard)
         finalization = independent_producer(guard, produce_finalization, store, guard)
         try:
-            matching_authority(store)
+            schema = matching_authority(store)
         except ConfigError as error:
             # Imported here: this process admits itself before Django
             # models (and so the installer lock module) may load.
@@ -671,7 +694,10 @@ def scheduler_producer(store, *, web_health=None):
             # A dead original session can still be expired above. While
             # awaiting installer rollback, no ordinary producer is admitted.
             initial_setup_hold(store)
+            # Reached only while setup's own candidate is being applied.
+            setup.update(True)
             return (*operational, *finalization)
+        waiting = setup.update(schema in BOOTSTRAP_SCHEMAS)
         operational += independent_producer(guard, produce_fanout, guard)
         operational += independent_producer(guard, produce_fanout, guard, SECURITY)
         operational += independent_producer(guard, produce_fanout, guard, LEADER)
@@ -696,7 +722,15 @@ def scheduler_producer(store, *, web_health=None):
             *independent_producer(guard, schedules, guard),
             *independent_producer(guard, partial(reports, settings=settings), guard),
             *independent_producer(guard, report_finalization, guard),
-            *independent_producer(guard, partial(producer, settings=settings), guard),
+            # Before setup there is no parish, time zone or ParishSoft
+            # integration to plan a refresh from; asking failed every pass.
+            *(
+                ()
+                if waiting
+                else independent_producer(
+                    guard, partial(producer, settings=settings), guard
+                )
+            ),
             *independent_producer(guard, produce_cleanup, guard),
             *independent_producer(guard, produce_export_cleanup, guard),
             # Ended exports' saved data (#1398) goes on its own, so a failing
