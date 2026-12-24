@@ -3827,12 +3827,16 @@
       dialog.addEventListener("close", () => {
         const state = dialog.parishDiscard;
         // Stay, Escape or closing: nothing changes, and focus goes back to
-        // the link, for browsers that do not restore it themselves.
-        if (!state.leaving && state.link.isConnected) state.link.focus();
+        // the link: Safari gives it to what had it before, since a click does
+        // not focus a link there. This event comes a moment after closing, so
+        // a field reached by then keeps the focus.
+        const unmoved = [state.before, document.body, null].includes(document.activeElement);
+        if (!state.leaving && unmoved && state.link.isConnected) state.link.focus();
       });
     }
     dialog.parishDiscard.link = link;
     dialog.parishDiscard.leaving = false;
+    dialog.parishDiscard.before = document.activeElement;
     dialog.showModal();
     // The safe choice takes focus first.
     dialog.querySelector("[data-confirm-cancel]")?.focus();
