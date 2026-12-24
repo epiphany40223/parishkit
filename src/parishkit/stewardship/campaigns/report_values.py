@@ -342,6 +342,18 @@ def schedule_fields(values):
     return values
 
 
+def paused_since(values):
+    """When the report's open pause began (UTC), or None while not paused.
+
+    While it is open the report makes no send at all, not even one owed from
+    before the pause: that one waits for Resume (#3779).
+    """
+    ranges = values["paused_ranges"]
+    if ranges and ranges[-1]["end"] is None:
+        return datetime.fromisoformat(ranges[-1]["start"])
+    return None
+
+
 def validate_reports(records):
     """Check the rules that span one campaign's reports: names and the limit.
 

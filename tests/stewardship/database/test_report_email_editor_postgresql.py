@@ -830,6 +830,31 @@ def test_the_calendar_shows_only_sends_made_and_sends_to_come(
     assert [send for send in sends if send[0] == "Upcoming"] == upcoming
 
 
+def test_the_calendar_shows_no_owed_send_of_a_paused_report(
+    live_response_service, google, monkeypatch
+):
+    """The scheduler makes it only after Resume (#3779)."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import schedule_calendar_views
+
+    harness = live_response_service
+    now = datetime(2054, 10, 20, 16, tzinfo=UTC)
+    monkeypatch.setattr(
+        schedule_calendar_views, "timezone", SimpleNamespace(now=lambda: now)
+    )
+    with campaign_clock(now):
+        admin = started(harness)
+        add_report(
+            harness.service.store,
+            harness.campaign,
+            name="Daily totals",
+            paused_ranges=[{"start": now.isoformat(), "end": None}],
+        )
+        sends = calendar_sends(admin, "Daily totals")
+    assert sends and "Not sent yet" not in {status for status, _when in sends}
+
+
 def starting_points(page):
     """The starting points New embeds for Start from (#2037)."""
     import html

@@ -117,6 +117,36 @@ def test_a_paused_then_resumed_report_does_not_catch_up(
     ]
 
 
+def test_a_pause_holds_a_send_owed_from_before_it_until_resume(
+    dispatch_worker,  # noqa: F811
+    monkeypatch,
+):
+    """What the report owes when it is paused waits for Resume (#3779).
+
+    The converted Daily's October 2 send is not made yet when it is paused.
+    Neither the pause nor an edit made meanwhile sends it, though each is a
+    new revision. Resume does, once, and leaves out October 3, 4 and 5.
+    """
+    harness, path = dispatch_worker
+    store, campaign = harness.service.store, harness.campaign
+    with campaign_clock(at(2)):
+        identifier = add_digest(store, campaign, time="07:00:00")
+    with campaign_clock(at(2, 17)):
+        edit_report(store, identifier, paused_ranges=[pause_range(at(2, 17))])
+    assert send_round(harness, path, monkeypatch, at(2, 18)) == []
+    with campaign_clock(at(3)):
+        edit_report(store, identifier, name="Renamed while paused")
+    assert send_round(harness, path, monkeypatch, at(4)) == []
+    assert outcomes(identifier) == {}
+    with campaign_clock(at(5, 18)):
+        edit_report(
+            store, identifier, paused_ranges=[pause_range(at(2, 17), at(5, 18))]
+        )
+    assert len(send_round(harness, path, monkeypatch, at(5, 19))) == 1
+    assert send_round(harness, path, monkeypatch, at(5, 20)) == []
+    assert outcomes(identifier) == {"2054-10-01": ("succeeded", "delivered")}
+
+
 def send_now(harness, principal, identifier, command):
     """Send the report now as ``principal``, through the Web identity."""
     definition = ScheduleDefinition.objects.get(pk=identifier)

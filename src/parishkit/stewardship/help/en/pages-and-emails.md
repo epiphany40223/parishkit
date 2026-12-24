@@ -16,12 +16,16 @@ page, and the confirmation email, has one current text.
 
 Choose a Family page's name, or Edit in an email's Actions column. Choose
 **Preview changes** to see a fictional sample, with sample links that open
-nothing, then choose Apply. The editor sends no email.
+nothing, then choose Apply.
 
 Apply saves a new copy and keeps the old one, so a past campaign still shows
 the text it used. Schedules that send the email switch to the new text.
 Families who already got it don't get it again, and a
 [stopped send](help:mail-queue#stop) stays stopped.
+
+If the email's send time has passed, the new text goes out to every Family
+still owed it, such as one whose email failed. The review says so, and when:
+usually right after you apply it. It can't be recalled.
 
 In the campaign wizard, Save and go back saves instead. To see an email
 filled in with sample data there, use

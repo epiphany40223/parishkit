@@ -251,8 +251,9 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   page asks about in its confirmation dialog first (deleting or removing
   something, revoking a session), the Apply of a review that deletes or
   removes something, as well as Email Ministry leaders' Apply, Sent mail's
-  bulk Send again and Report emails' Send now, which send email that cannot
-  be recalled.
+  bulk Send again, Report emails' Send now and the Apply of a schedule's, an
+  email text's, a report email's or a date change's review that says an email
+  goes out at once, which send email that cannot be recalled.
 
 ## Ending sessions
 
@@ -495,8 +496,10 @@ pk-admin get configuration_request request_id=REQUEST_ID --watch 5
   the review, with the page's affected work, and its Apply form,
   `schedule-review-apply` (for a new schedule that sends once, the page's
   short confirmation with the same Apply). When an email's send time has
-  already passed, the review's `notices` say when it goes out, which may be
-  right after Apply, as on the page. Inside the campaign wizard a
+  already passed, the review's `notices` say when it goes out, as on the
+  page. When that is right after Apply, Apply needs `--yes` (its form shows
+  `confirm`); when the email waits, for example while mail is paused, it
+  does not. Inside the campaign wizard a
   Testing draft's New and Edit save directly, as the page does, and the
   form's answer is the saved change. Edit's Delete is
   `schedule-delete-form`, whose review's Apply,
@@ -509,7 +512,8 @@ pk-admin get configuration_request request_id=REQUEST_ID --watch 5
   proposed dates in its address (`start_date`, `end_date`, `timezone`), as
   Campaign settings sends a person there; its form is
   `schedule-dates-form` and its review's Apply
-  `schedule-dates-review-apply`.
+  `schedule-dates-review-apply`, which needs `--yes` as New and Edit do
+  when the review says that an email goes out right after it.
 - **Times.** Send dates and times are read in the form's hidden `zone`,
   which the page draws with the campaign's time zone (a browser fills in
   its own), so give them in the campaign's zone, or give `zone=` with the
@@ -1492,6 +1496,8 @@ pk-admin post --from reports.json --form report-test --submit report=REPORT
 pk-admin post --from reports.json --form report-send-now-REPORT --yes
 pk-admin post --from reports.json --form report-pause --submit report=REPORT
 pk-admin post --from reports.json --form report-resume --submit report=REPORT
+pk-admin post --from reports.json --form report-resume-send \
+    --submit report=REPORT --yes
 pk-admin post --from reports.json --form report-delete \
     --submit report=REPORT --yes
 pk-admin get configuration_request request_id=ID --watch 5
@@ -1522,7 +1528,13 @@ pk-admin get configuration_request request_id=ID --watch 5
   configuration request, which the page then follows (`get
   configuration_request ... --watch 5`). Delete needs `--yes`, as its
   dialog's question is destructive. A send in progress or uncertain blocks
-  them, as on the page.
+  them, as on the page. A paused report that is owed an email from before the
+  pause is offered by the form `report-resume-send` instead of
+  `report-resume` when Resume itself sends that email, which cannot be
+  recalled, so it needs `--yes`. The page offers a report on only one of the
+  two. A saved page's Resume that would now send an email that the page did
+  not say it sends, or send it to other people since go-live, is refused
+  (`stale_version`): read the list again.
 
 ### New and Edit report email
 
@@ -1557,8 +1569,10 @@ pk-admin post --from delete.json --form report-delete-review-apply --yes
 - Review's answer is the review dialog's: its Apply form
   (`report-review-apply`) applies it as a configuration request. A report
   that sends after the campaign's last day asks for **Send after the
-  campaign ends**: give `after_campaign=yes` and `--yes`. A refused field
-  is `invalid`, named at its field.
+  campaign ends**: give `after_campaign=yes` and `--yes`. A new or changed
+  report owed an email for send times already passed needs `--yes` too,
+  unless the review's `notices` say that the email waits. A
+  refused field is `invalid`, named at its field.
 - Send a test to me sends the form as it is, saving nothing but the test;
   it reads as `saved` and lands on the editor again.
 - On Edit of a repeating report, **Skip selected sends** and **Send
@@ -1839,6 +1853,31 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3779): a change of meaning, kept on version 1. On Report
+  emails, a Resume that itself sends an email owed from before the pause is
+  offered by the new form `report-resume-send`, which needs `--yes` (exit 4
+  without it), and not by `report-resume` (exit 2, no such submitter). A
+  saved page's Resume that would send what the page did not say is refused
+  (`stale_version`). A change of a paused report no longer sends anything, so
+  it needs no `--yes` for an email that it owes.
+- `pk-page/1` (#3776): a change of meaning, kept on version 1. More Applies
+  that send an email at once now say so in the review's `notices` and need
+  `--yes` (exit 4 without it): a new text on Pages and emails for an
+  invitation or reminder whose send time has passed and that some Family is
+  still owed (`content-review-apply`), and an edit of a report email, changed
+  dates or a live campaign's new end date (`campaign-review-apply`) that leaves
+  a report email owing one for send times already passed. A new report email
+  whose email waits, for example while mail is paused, no longer needs `--yes`,
+  nor does an edit that cancels a failed email that is not made again, such as
+  a failed Send now.
+- `pk-page/1` (#3772): a change of meaning, kept on version 1. The Apply of a
+  review that says an email goes out at once now needs `--yes` (exit 4
+  without it): New, Edit or a date change that leaves an invitation or
+  reminder whose send time has passed and that nothing holds, a new report
+  email whose send times have passed, and a report email's change that
+  cancels its failed email and may send it again. Its form shows
+  `confirm: destructive`. A review saved before the upgrade still posts
+  without `--yes`, so review again.
 - `pk-page/1` (#3762): a change of meaning, kept on version 1. Four forms
   that ask for a tick now also need `--yes` (exit 4 without it): a sample
   test after one whose result is unknown, a resend that may arrive twice, a

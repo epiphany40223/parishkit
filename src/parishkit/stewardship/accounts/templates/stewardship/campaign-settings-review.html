@@ -20,7 +20,12 @@ dialog, so it lists one "Setting: old → new" line each
 (campaign-review-summary), with the change's notes, and names its own
 question (data-review-title) and description (data-review-describedby).
 Any other change gets the dialog's own title back.
-{% endcomment %}<div data-review-answer data-review-done="{% translate 'Campaign settings changed.' %}"{% if review.compact %} data-review-title="{% translate 'Save this change?' %}" data-review-describedby="campaign-review-summary"{% endif %}>
+``review.past`` (past_sends.report_past, #3776) says when the email of a
+report email whose send times have passed goes out, since a live campaign's
+new end date makes it again. When Apply itself sends it, the question and the
+accept button say so, and from the command line that Apply needs --yes.
+{% endcomment %}{% if review.past.sends == "now" %}{% firstof "destructive" as confirm_kind %}{% endif %}<div data-review-answer data-review-done="{% translate 'Campaign settings changed.' %}"{% if review.compact %} data-review-title="{% translate 'Save this change?' %}" data-review-describedby="campaign-review-summary"{% endif %}{% if review.past %} data-review-describedby="schedule-review-past"{% endif %}{% if review.past.sends == 'now' %} data-review-title="{% translate 'Apply this change and send email now?' %}" data-review-accept="{% translate 'Apply and send' %}"{% endif %}>
+{% if review.past %}{% include 'stewardship/schedule-past-sends.html' with past=review.past %}{% endif %}
 {% if review.compact %}{% include "stewardship/components/compact-review.html" with changes=review.changes summary_id="campaign-review-summary" %}
 {% elif review.changes %}<div class="table-scroll" tabindex="0" role="region" aria-labelledby="campaign-review-caption">
 <table class="data-table">
@@ -31,6 +36,6 @@ Any other change gets the dialog's own title back.
 </div>{% endif %}
 {% if review.ministries %}{% include 'stewardship/campaign-ministries-review.html' with ministries=review.ministries %}{% endif %}
 {% for note in review.notes %}<p class="notice" role="note">{{ note }}</p>{% endfor %}
-{% if not review.compact %}<p>{% if review.changes|length > 1 %}{% translate "These changes apply together, or none do." %} {% endif %}{% translate "Nothing changes until you choose Apply." %}</p>{% endif %}
-{% reviewapply id="campaign-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+{% if not review.compact %}<p>{% if review.changes|length > 1 %}{% translate "These changes apply together, or none do." %} {% endif %}{% if review.past.sends == 'now' %}{% translate "Nothing changes until you choose Apply and send." %}{% else %}{% translate "Nothing changes until you choose Apply." %}{% endif %}</p>{% endif %}
+{% reviewapply id="campaign-review-apply" confirm=confirm_kind %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

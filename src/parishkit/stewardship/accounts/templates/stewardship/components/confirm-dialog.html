@@ -16,6 +16,8 @@
     irreversible caution (parishkit/irreversible-caution.html, UI-R-024),
     the one look of every caution about what cannot be undone. The guard
     (tests/test_ui_irreversible_caution.py) checks each caution= says so.
+    It is part of the dialog's description, so it is heard as the dialog
+    opens (UI-R-024).
   - plain_note is any other line beside the action, such as what can
     still be done afterwards (Sign out sessions) or what stays as it was
     (Delete email): a plain notice, so the warning icon keeps its meaning
@@ -31,7 +33,8 @@
     never recalled", only for a schedule that has sent email (R40b). Its
     wrapper (data-confirm-caution-marked) is what ui-v1.js hides and shows
     as the dialog opens, before it is shown, so nothing moves in an open
-    dialog (UI-R-011).
+    dialog (UI-R-011). The script also puts it in the dialog's description
+    only while it is shown: a hidden element would still be read out.
   - form_id names the table's form: confirming posts its fields (CSRF and any
     base version) plus the chosen rows, without a page load. A dialog whose
     accept is destructive (not plain_accept) marks that form
@@ -173,11 +176,11 @@
 <p id="{{ dialog_id }}-status" class="dialog-status" role="status" data-confirm-status></p>
 <p class="visually-hidden" role="status" data-confirm-said></p>
 <div class="notice notice-danger" role="alert" data-confirm-error hidden></div>
-</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if done_moved %} data-done-moved="{{ done_moved }}"{% endif %}{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
+</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}{% if caution and not caution_marked %} {{ dialog_id }}-caution{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if done_moved %} data-done-moved="{{ done_moved }}"{% endif %}{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
 {% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden></p>{% endif %}
-{% if caution and caution_marked %}<div data-confirm-caution-marked hidden>{% include "parishkit/irreversible-caution.html" %}</div>{% elif caution %}{% include "parishkit/irreversible-caution.html" %}{% endif %}
+{% with caution_id=dialog_id|add:"-caution" %}{% if caution and caution_marked %}<div data-confirm-caution-marked hidden>{% include "parishkit/irreversible-caution.html" %}</div>{% elif caution %}{% include "parishkit/irreversible-caution.html" %}{% endif %}{% endwith %}
 {% if plain_note %}<p class="notice">{{ plain_note }}</p>{% endif %}
 {% if fields_template %}{% include fields_template %}{% endif %}
 <div class="dialog-actions">{% if plain_accept %}{% button type=accept_type|default:"button" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% else %}{% button type=accept_type|default:"button" class="button-danger" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% endif %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>

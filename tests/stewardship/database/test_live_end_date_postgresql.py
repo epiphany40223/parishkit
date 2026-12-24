@@ -6,7 +6,7 @@ keeps working, and the shortened date never strands a Reminder.
 """
 
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -17,6 +17,7 @@ from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
+from parishkit.stewardship.accounts import admin_editing
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
@@ -37,6 +38,7 @@ from parishkit.stewardship.campaigns.work_locks import WORK_ORDER_LOCK
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change, command
+from .report_builders import add_report
 from .response_builders import activate_response_service
 from .test_campaign_views_postgresql import post, requested
 from .test_ministry_responses_postgresql import revisit
@@ -132,6 +134,38 @@ def test_campaign_settings_reviews_and_applies_a_later_end_in_the_dialog(
     again = post(browser, url, {"action": "confirm", "preview": token(review)})
     assert requested(again) == request.pk
     assert CampaignConfigurationIntent.objects.count() == 1
+
+
+def test_a_later_end_says_that_a_reports_passed_sends_go_out(
+    auth_service, google, monkeypatch
+):
+    """A new end date remakes each report's sends, so one with a past send
+    time that nothing settled goes out at once: the review says so, and names
+    the send on its button (#3776)."""
+    store = auth_service.store
+    campaign, _ = campaign_with_reminder(store)
+    add_report(store, campaign, name="Morning report")
+    command(campaign, uuid4(), Action.ACTIVATE)
+    browser, _ = signed_in()
+    url = reverse("admin:campaign_settings")
+    data = {
+        "action": "preview",
+        "end_date": "2054-11-15",
+        "base_digest": digest(browser.get(url)),
+    }
+    review = post(browser, url, data)
+    assert review.status_code == 200, review.content
+    assert b"schedule-review-past" not in review.content
+    assert b"data-pk-confirm" not in review.content
+    passed = datetime(2054, 10, 10, 13, tzinfo=UTC)
+    monkeypatch.setattr(admin_editing, "database_now", lambda: passed)
+    text = unescape(post(browser, url, data).content.decode())
+    assert (
+        "Send times of this report email have already passed: Morning report. One "
+        "email for them goes out right after this change is applied"
+    ) in text
+    assert 'data-review-accept="Apply and send"' in text
+    assert 'data-pk-confirm="destructive"' in text
 
 
 def test_a_shortened_end_resolves_its_reminder_in_the_combined_review(

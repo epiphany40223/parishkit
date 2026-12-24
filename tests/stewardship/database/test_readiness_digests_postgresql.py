@@ -18,7 +18,7 @@ from parishkit.stewardship.deployment import ServiceRole
 
 from .credential_builders import family_campaign
 from .report_builders import WEEKLY_INSTANT as INSTANT
-from .report_builders import add_digest, add_report
+from .report_builders import add_digest, add_report, edit_report
 from .task_logins import task_login
 from .test_weekly_observation_postgresql import respond
 
@@ -85,6 +85,20 @@ def test_daily_preview_crosses_date_pages_without_multiplying_messages(tmp_path)
     assert result.daily_messages == 1 and result.coalesced_slots == 122
     assert result.blocked_groups == 0
     assert not ScheduleOccurrence.objects.exists()
+
+
+def test_a_paused_report_sends_nothing_at_go_live(tmp_path):
+    """It waits for its own Resume (#3779); its overdue sends still fold."""
+    store, campaign, _, _ = family_campaign(tmp_path)
+    report = add_digest(store, campaign)
+    cutoff = datetime(2054, 10, 20, 12, tzinfo=UTC)
+    pause = [{"start": cutoff.isoformat(), "end": None}]
+    edit_report(store, report, paused_ranges=pause)
+    campaign.refresh_from_db()
+    with task_login(ServiceRole.WEB), work_transaction():
+        result = digest_impact(campaign, cutoff=cutoff, recipients=ADMINS)
+    assert result.daily_messages == 0 and result.coalesced_slots == 18
+    assert result.empty_weekly_reports == 0 and result.blocked_groups == 0
 
 
 def test_a_report_with_nothing_to_list_counts_as_empty(live_response_service):

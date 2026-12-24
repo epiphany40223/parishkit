@@ -4859,7 +4859,9 @@ locked. Its
 review is the Dates and mail schedules review of the same change, built from
 the saved schedules left as they are; it names the end date before and
 after and every report email re-planned for the new dates, and notes that Family
-codes and links already sent keep working until the new end date. A date
+codes and links already sent keep working until the new end date. When a
+re-planned report email then goes out at once, it
+[says so first](#a-send-time-already-past). A date
 that has passed or falls on or before the campaign's start date is
 refused, at the field. When the new date would leave an invitation or
 Reminder outside the campaign, the review is refused at the field, naming
@@ -5355,8 +5357,9 @@ has no Basic and Advanced toggle: Sends is its progressive disclosure.
   the browser's zone, then a line for each proposed date ("Campaign end
   date: October 26, 2026 → November 2, 2026."), any report emails whose
   sends move with the dates, and "Nothing is sent now." It lists no
-  Current or Proposed schedule. A change to a saved schedule, a digest or
-  sends that block the change keep the full review. Apply and Cancel, the signed preview and its audit are the same
+  Current or Proposed schedule. A change to a saved schedule, a digest,
+  sends that block the change, or an email with a
+  [send time already past](#a-send-time-already-past) keep the full review. Apply and Cancel, the signed preview and its audit are the same
   either way (`schedule_views.pane_confirmation`).
 - **A repeating schedule is one scheduled email that becomes its
   reminders.** It is never stored as one schedule: Review posts one
@@ -5907,12 +5910,39 @@ passed: Reminder (First reminder).") and says when it goes out:
   unless the campaign has ended or the send stays stopped.
 
 One rule (`accounts/past_sends.py`) words every schedule review, so
-`pk-admin post` answers with the same notices. Until go-live starts, the
+`pk-admin post` answers with the same notices, and an Apply that itself sends
+needs `--yes` there
+([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
+Until go-live starts, the
 campaign wizard covers every Testing draft, so there every New and Edit saves
 directly, with no review to say it in; the email then goes only to the Testing
 recipient. On the pages the Testing states above so show only in the
 date-change review.
 What is sent, and when, does not depend on any of this.
+
+Two more kinds of change send at once, and their reviews say so in the same
+way, with the same dialog question, **Apply and send** and `--yes`
+([#3776](https://github.com/epiphany40223/parishkit/issues/3776)):
+
+- **A new text on [Pages and emails](#pages-and-emails)** for an email whose
+  send time has passed. The notice says so of each schedule that switches to
+  the text and still owes the email to some Family, and for a single schedule
+  adds how many Families that is now ("Right now that is 3 Families."), counted
+  by planning's own rules as [Send to the rest](#send-to-the-rest) counts them.
+  Several schedules get no count, since a Family may be owed more than one, nor
+  does a reminder while a later passed one may be owed too. The count is also
+  left out while the Family list is being refreshed, and when it fails, which
+  is logged and never refuses the review. A schedule that no Family is owed, or
+  whose send is stopped, or a campaign that has ended, sends nothing, so it is
+  not named.
+- **Changed dates or a new time zone, for the report emails that follow
+  them.** Each is made again, so one with a past send time that nothing settled
+  sends [one email for them](../report-emails/spec.md#review-and-apply). The
+  notice names each such report, here and on Campaign settings' review of a
+  live campaign's end date.
+
+None of this is signed into the review: a count or a clock that moves on never
+refuses Apply.
 
 ##### Delete a scheduled email
 
@@ -6012,8 +6042,8 @@ that has passed never shows a send computed from a schedule's rule
   ([#1658](https://github.com/epiphany40223/parishkit/issues/1658)) shows
   "Skipped" or "Paused"; a send a report made shows its result in the
   report's [Past sends](../report-emails/spec.md#past-sends) words, and a
-  catch-up the scheduler still owes shows "Not sent yet". Every send of a
-  report email still to come is listed, however long the campaign, skipped
+  catch-up the scheduler still owes shows "Not sent yet" (not while the
+  report is paused). Every send of a report email still to come is listed, however long the campaign, skipped
   ones included.
   Above it, **Show** is a [binary
   choice](../ui-conventions/spec.md#binary-choices) (`?show=`): **Upcoming
@@ -6416,6 +6446,9 @@ switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
 sent: Families who already got it are not sent it again. A schedule whose
 send failed for every Family stays with the others, since nobody got it.
+When the new text of an email whose send time has passed goes out to the
+Families still owed it, the review
+[says so first](#a-send-time-already-past).
 A schedule whose send an Administrator [stopped](#stop-this-send) (its
 current revision's stop is in force in the current mode and Production
 cycle) is listed apart again, under **Stays stopped**

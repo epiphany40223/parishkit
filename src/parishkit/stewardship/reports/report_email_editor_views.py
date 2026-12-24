@@ -63,6 +63,7 @@ from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.limiting import LimiterUnavailable
 from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.accounts.sessions import authenticated_admin
+from parishkit.stewardship.campaigns.report_values import paused_since
 from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
     work_transaction,
@@ -342,6 +343,8 @@ def _page(request, *, state, campaign, report_id, saved, form, status=200, start
         "sent": bool(report_id) and report_sent(str(report_id)),
         # What an open send of the report means for a change (#3734).
         "open_send": open_send(str(report_id), mode) if report_id else None,
+        # A paused report sends again only after Resume (#3779).
+        "report_paused": saved is not None and paused_since(saved) is not None,
         "editor_mode": form["editor_mode"].value() or "basic",
         "as_of_labels": editor.AS_OF_LABELS,
         # The Introduction's visual editor starts from the sanitized HTML.
@@ -510,6 +513,7 @@ def _review(request, service, actor, report_id, entries, *, kind):
             "after": editor.describe(change.get("after"), values, now, choices),
             "preview": reviewed["preview"],
             "releases": reviewed["releases"],
+            "past": reviewed["past"],
             "after_campaign": change.get("after_campaign"),
             "end_date": values["end_date"],
         },

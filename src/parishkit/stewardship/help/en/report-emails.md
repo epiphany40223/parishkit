@@ -31,7 +31,8 @@ a report:
 
 - Send now sends it at once, outside its schedule.
 - Pause stops its sends until you resume it. Sends missed meanwhile aren't
-  made later.
+  made later. A send still owed from before the pause goes out when you
+  resume, to those who didn't get it, and Resume says so first.
 - Delete stops its sends for good. Its past sends stay listed.
 - Send a test to me sends one copy, as it would be sent now, only to you (in
   Testing, to the Testing recipient). It isn't a send of the report.
@@ -41,9 +42,9 @@ If its email failed before it was sent, open that email and
 [try it again](help:sent-mail#delivery). You can often edit or delete the
 report instead, which cancels that email.
 
-After such an edit, the report is sent again at once, with your changes, if
-that send is still in its schedule: don't choose Send now as well. A failed
-Send now isn't sent again by itself.
+After such an edit, the report is sent again with your changes, if that send
+is still in its schedule: at once, or when you resume a paused report. Don't
+choose Send now as well. A failed Send now isn't sent again by itself.
 
 Once the campaign is archived, its report emails stop sending and can't
 change.

@@ -14,7 +14,8 @@ inside their own work transaction.
 - **Pause** adds an open pause interval and **Resume** closes it, each at
   the database's clock when the change is reviewed (a signed change cannot
   name the moment of its own Apply); Apply is refused once any work of the
-  report changed since, so no send falls between the two unnoticed.
+  report changed since, so no send falls between the two unnoticed. A send
+  still owed from before the pause waits for Resume, which makes it (#3779).
 - **Delete** removes the record; the definition keeps its history.
 - **Skip** adds the slot keys of one or more sends to ``skip_dates``, each
   send checked on its own: only a send of the report that is still ahead, not skipped
@@ -38,6 +39,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.admin_editing import database_now, sign_preview
 from parishkit.stewardship.accounts.campaign_views import _state
+from parishkit.stewardship.accounts.past_sends import report_past
 from parishkit.stewardship.accounts.request_patch import build_candidate
 from parishkit.stewardship.accounts.schedule_preview import fingerprint, work_summary
 from parishkit.stewardship.campaigns.models import ScheduleOccurrence
@@ -479,9 +481,7 @@ def change_rows(entries, records, campaign, now, *, campaign_id=None, users=()):
     per entry for the review and the command line. A ``create`` or
     ``edit`` change carries its ``before`` and ``after`` values, the skips
     it drops and its first send after the campaign's last day
-    (``after_campaign``, decision 9), or None; ``due_now`` says that a new
-    report has a send time already passed, so planning sends one email for
-    such times at once (``report_email_planning.cover_dates``, #3740).
+    (``after_campaign``, decision 9), or None.
     """
     patch, due, changes = [], [], []
     stamp = now.astimezone(UTC)
@@ -625,8 +625,6 @@ def _write(entry, records, campaign, now, campaign_id, users, patch, due):
         "after": values,
         "dropped_skips": dropped,
         "after_campaign": late.due_at if late is not None else None,
-        "due_now": saved is None
-        and bool(plan(values, campaign).page(through=now.astimezone(UTC)).slots),
     }
 
 
@@ -637,10 +635,12 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
     transaction, ``campaign`` the campaign it names and ``entries`` the
     parsed entries (``parse_entries``). A ``base_digest`` other than the
     applied configuration's is the stale page's refusal. Returns ``{"changes",
-    "blocking", "releases", "preview", "after_campaign"}``: ``blocking``
+    "blocking", "releases", "past", "preview", "after_campaign"}``: ``blocking``
     counts the affected reports' work in progress or uncertain, ``releases``
     says that applying the change cancels an email that failed before it was
-    sent (#3734), which the review says in words, ``preview`` is the
+    sent (#3734), which the review says in words, ``past`` says when the email
+    for send times already passed goes out, or is None when the change leaves
+    none owed (``past_sends.report_past``, #3740, #3776), ``preview`` is the
     signed change, None while anything blocks it, and ``after_campaign``
     whether a report would send after the campaign's last day, which Apply
     then needs confirmed (decision 9); the signed change records that, so
@@ -691,10 +691,25 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
         summary.get(change["id"], {}).get("blocking", 0) for change in changes
     )
     late = any(change.get("after_campaign") for change in changes)
+    # Read after the row is built and never signed: the clock moves on, and an
+    # Apply is refused only when the report's work changed (``snapshot``).
+    past = report_past(
+        [
+            (row["id"], records.get(row["id"], {}) | row["values"])
+            for row in patch
+            if row["operation"] != "remove"
+        ],
+        mode=configuration.mode,
+        campaign=campaign,
+        window=campaign.active_configuration.values,
+        now=now,
+        named=False,
+    )
     return {
         "changes": changes,
         "blocking": blocking,
         "releases": releases,
+        "past": past,
         "after_campaign": late,
         "preview": None
         if blocking

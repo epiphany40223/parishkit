@@ -304,9 +304,10 @@ def pane_confirmation(review):
     for one Initial invitation or reminder that sends once, or the
     reminders of a Repeating pane, each with its send time, alongside at
     most the proposed campaign dates. A change to a saved schedule, a
-    digest, a series, or sends that block the
-    change keep the full review. The signed preview, and its audit on
-    Apply, are the same either way.
+    digest, a series, sends that block the change, or an email whose send
+    time has passed (``past``, a report's too, #3776) keep the full
+    review. The signed preview, and its audit on Apply, are the same either
+    way.
 
     Its ``added_sends`` is one schedule preview (components/occurrences.html,
     UX conventions "Schedule previews") of every added schedule's send, the
@@ -330,6 +331,7 @@ def pane_confirmation(review):
         and not review.get("series")
         and not review.get("series_changes")
         and not review["blocking"]
+        and not review.get("past")
         and bool(review["preview"])
     )
     if not shown:

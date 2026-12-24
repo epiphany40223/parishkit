@@ -11,15 +11,26 @@ from datetime import UTC, datetime
 from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
+from django.http import QueryDict
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts import schedule_calendar_views
+from parishkit.stewardship.accounts.past_sends import (
+    REPORT_MAY_BE_EMPTY,
+    REPORT_PAUSED,
+    When,
+    report_notice,
+)
 from parishkit.stewardship.help import topics
 from parishkit.stewardship.jobs.stuck_mail import STUCK
 from parishkit.stewardship.reports import report_email_changes as changes
 from parishkit.stewardship.reports import report_email_list as rows
+from parishkit.stewardship.reports import report_email_ownership as ownership
+from parishkit.stewardship.reports import report_email_views
 from parishkit.stewardship.web.refusals import (
     UserFacingDenied,
     UserFacingError,
@@ -247,11 +258,17 @@ def _review_words(**context):
 
 def test_the_review_says_what_becomes_of_a_failed_email():
     """Before and after an edit: the email is cancelled, and a send still in
-    the schedule is made again, so nobody chooses Send now too (#3734)."""
-    text, done = _review_words(kind="edit", releases=True)
+    the schedule is made again, so nobody chooses Send now too (#3734). With
+    no send owed, as after a failed Send now, nothing goes out (#3776)."""
+    past = {"notices": [report_notice(When.NOW)], "sends": "now"}
+    text, done = _review_words(kind="edit", releases=True, past=past)
     for words in (unescape(text), done):
         assert "cancelled" in words and "sent again at once" in words
         assert "still in" in words and "don't choose Send now as well" in words
+    text, done = _review_words(kind="edit", releases=True)
+    for words in (text, done):
+        assert "cancelled" in words and "not sent again by itself" in words
+        assert "at once" not in words and "don't" not in unescape(words)
     text, done = _review_words(kind="edit", releases=False)
     assert "Send now" not in text and done == "Report email changed."
     text, _done = _review_words(kind="delete", releases=True)
@@ -379,27 +396,273 @@ def test_change_rows_name_each_report_and_its_values():
 def test_a_new_report_says_when_a_send_time_has_already_passed():
     """Planning then sends one email for such times at once, so the review
     does not say that nothing is sent before the first send time (#3740)."""
-    values = {name: report()[name] for name in changes.EDITABLE}
 
-    def reviewed(now):
-        """The New review's change at ``now``, and its drawn words."""
-        entry = {"operation": "create", "values": values}
-        _patch, _due, described = changes.change_rows(
-            [entry], {}, NEW_YORK, now, campaign_id=UUID(int=7)
-        )
-        context = {"kind": "write", "change": described[0], "preview": "signed"}
+    def reviewed(when):
+        """The New review's words, owing an email that goes out ``when``."""
+        past = when and {"notices": [report_notice(when)], "sends": "now"}
+        context = {"kind": "write", "change": {"name": "Weekly"}, "past": past}
         name = "stewardship/report-email-review.html"
-        return described[0]["due_now"], render_to_string(name, context)
+        return render_to_string(name, context | {"preview": "signed"})
 
     nothing = "Nothing is sent until its first send time."
-    due_now, text = reviewed(NOW)
-    assert due_now is True and nothing not in text
+    text = reviewed(When.NOW)
+    assert nothing not in text
     assert "One email for them goes out right after this change" in text
-    assert 'id="report-review-due"' in text and "data-irreversible-caution" in text
-    assert 'data-review-describedby="report-review-due"' in text
-    due_now, text = reviewed(datetime(2026, 10, 1, tzinfo=UTC))
-    assert due_now is False and nothing in text
+    assert "data-irreversible-caution" in text
+    assert 'data-review-describedby="schedule-review-past"' in text
+    assert 'data-review-title="Add this report email and send it now?"' in text
+    text = reviewed(None)
+    assert nothing in text and "data-review-accept" not in text
     assert "data-irreversible-caution" not in text
+
+
+@pytest.fixture
+def settled(monkeypatch):
+    """A set of the slot keys that ``owes_send`` finds settled."""
+    keys = set()
+    monkeypatch.setattr(ownership, "replaced_send", lambda _id, _mode: False)
+    monkeypatch.setattr(ownership, "settled_slots", lambda _id, _mode, among: keys)
+    return keys
+
+
+def test_a_change_owes_a_replaced_send_with_no_past_day_left(settled, monkeypatch):
+    """The scheduler makes it again whatever the new schedule is (#3776)."""
+    before = datetime(2026, 9, 1, tzinfo=UTC)
+    asked = (ID, report(), NEW_YORK, "production", before)
+    assert not ownership.owes_send(*asked)
+    monkeypatch.setattr(ownership, "replaced_send", lambda _id, _mode: True)
+    assert ownership.owes_send(*asked)
+
+
+def test_a_change_owes_each_passed_send_that_nothing_settled(settled):
+    """Any change of a report is a new revision, so one passed send time that
+    nothing settled is made up for (#3776); a settled one, one still ahead
+    and a skipped one are not."""
+    values = report()
+    passed = rows.plan(values, NEW_YORK).page(through=NOW).slots
+    assert passed
+
+    def owes(values=values, now=NOW):
+        """Whether the change owes a send at ``now``."""
+        return ownership.owes_send(ID, values, NEW_YORK, "production", now)
+
+    assert owes()
+    settled.update(slot.key for slot in passed[1:])
+    assert owes()
+    assert not owes(values | {"skip_dates": [passed[0].key]})
+    settled.add(passed[0].key)
+    assert not owes()
+    settled.clear()
+    assert not owes(now=datetime(2026, 9, 1, tzinfo=UTC))
+
+
+def test_a_changed_report_says_what_goes_out_and_when():
+    """Edit's review names the email its passed sends are owed, and when a
+    pause holds it, says nothing goes out at once, a failed email's included
+    (#3776). With none owed, its words are the usual ones."""
+
+    def reviewed(when, sends="now", **context):
+        """The review's drawn words, and what the status line then says."""
+        past = when and {"notices": [report_notice(when)], "sends": sends}
+        return _review_words(kind="write", past=past, **context)
+
+    kept = "planned sends not started are made again from the new values."
+    text, _done = reviewed(When.NOW)
+    assert "One email for them goes out right after" in text and kept in text
+    text, done = reviewed(When.RESUME, "later", releases=True)
+    assert "goes out when mail resumes" in text and "at once" not in text + done
+    assert "don't choose Send now as well" in unescape(text)
+    assert "don't choose Send now as well" in done
+    text, _done = reviewed(None)
+    assert kept in text and "already passed" not in text
+
+
+def test_a_change_of_a_paused_report_says_that_its_email_waits_for_resume():
+    """Edit, with or without a failed email that it cancels (#3779)."""
+    past = {"notices": [report_notice(REPORT_PAUSED)], "sends": "later"}
+    past["waits_for_resume"] = True
+    text, done = _review_words(kind="write", past=past)
+    assert "One email for them waits while the report is paused" in text
+    assert "at once" not in text and done == "Report email changed."
+    text, done = _review_words(kind="write", past=past, releases=True)
+    assert "at once" not in text and "by itself" not in done
+    assert "made again after Resume: don't choose Send now as well" in done
+
+
+def paused_report(**values):
+    """A report paused at noon on its sending day, after that day's send."""
+    return report(paused_ranges=[{"start": NOW.isoformat(), "end": None}], **values)
+
+
+def test_a_paused_report_still_owes_its_earlier_sends_after_resume(settled):
+    """What is owed from before the pause stays owed, and what falls inside
+    it never is, while paused and after Resume alike (#3779)."""
+    values, later = paused_report(), datetime(2026, 10, 23, 16, tzinfo=UTC)
+    resumed = rows.resumed_values(values, later)
+    assert rows.paused_since(values) == NOW and rows.paused_since(resumed) is None
+    for state in (values, resumed):
+        asked = (ID, state, NEW_YORK, "production", later)
+        settled.clear()
+        assert ownership.owes_send(*asked)
+        settled.update(
+            slot.key for slot in rows.plan(report(), NEW_YORK).page(through=NOW).slots
+        )
+        assert not ownership.owes_send(*asked)
+    # Paused again: the closed pause is kept, so the same is still owed.
+    again = resumed | {
+        "paused_ranges": [
+            *resumed["paused_ranges"],
+            {"start": later.isoformat(), "end": None},
+        ]
+    }
+    settled.clear()
+    assert ownership.owes_send(ID, again, NEW_YORK, "production", later)
+    settled.update(
+        slot.key for slot in rows.plan(report(), NEW_YORK).page(through=NOW).slots
+    )
+    assert not ownership.owes_send(ID, again, NEW_YORK, "production", later)
+
+
+def test_the_scheduler_makes_nothing_of_a_paused_report(monkeypatch):
+    """Whatever it owes; once resumed the same questions find it (#3779)."""
+    asked = []
+
+    def definition(name, values):
+        """A report definition whose current revision has ``values``."""
+        return SimpleNamespace(
+            pk=name,
+            current_revision_id=name,
+            current_revision=SimpleNamespace(values=values),
+        )
+
+    listed = []
+    for model in ("TaskRun", "ReportEmailPreparation"):
+        monkeypatch.setattr(ownership, model, MagicMock())
+    found = MagicMock()
+    found.objects.select_related().filter().exclude().order_by.return_value = listed
+    monkeypatch.setattr(ownership, "ScheduleDefinition", found)
+    monkeypatch.setattr(ownership, "connection", MagicMock())
+    cursor = ownership.connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (True,)
+    cursor.execute.side_effect = lambda _sql, given: asked.append(given[0])
+    scope = SimpleNamespace(runtime=SimpleNamespace(mode="production"), instant=NOW)
+    producer = ownership.ReportEmailProducer(UUID(ID))
+    paused = definition("paused", paused_report())
+    listed[:] = [paused]
+    assert producer._due(UUID(int=1), scope, None) is None and asked == []
+    # A paused report does not keep the next one from sending.
+    other = definition("other", report())
+    listed[:] = [paused, other]
+    assert producer._due(UUID(int=1), scope, None) is other and asked == ["other"]
+    resumed = definition("resumed", rows.resumed_values(paused_report(), NOW))
+    listed[:] = [resumed]
+    assert producer._due(UUID(int=1), scope, None) is resumed
+
+
+def test_the_calendar_lists_no_catch_up_of_a_paused_report():
+    """It reads nothing more to say so (no database here)."""
+    record = {"id": ID, "values": paused_report()}
+    given = (record, None, "production", NOW, [])
+    assert schedule_calendar_views.owes_catch_up(*given) is False
+
+
+def test_resume_says_what_it_sends():
+    """One that Resume itself sends takes its own form and dialog; one that
+    waits is said first; with none owed the words are the usual ones (#3779)."""
+    upcoming = SimpleNamespace(due_at=datetime(2026, 10, 24, 11, tzinfo=UTC))
+
+    def drawn(past, resumes=upcoming, **values):
+        """The dialog's text for what Resume makes up for."""
+        return rows._dialog_text(paused_report(**values), None, 1, resumes, past)
+
+    usual = drawn(None)
+    assert usual["resume_sends"] is usual["resume_waits_caution"] is False
+    assert usual["resume_body"].startswith("Its next scheduled send is on ")
+    # One that waits for a person's Resume of mail can still be stopped; one
+    # that then goes out by itself cannot, which the dialog's caution says,
+    # never its body (UI-R-024).
+    for when, alone in (
+        (When.RESUME, False),
+        (When.TESTING_PAUSED, False),
+        (When.PREPARING, True),
+        (When.HELD, True),
+        (When.TESTING_HELD, True),
+        (None, True),
+    ):
+        waiting = report_notice(when, resuming=True)
+        text = drawn({"sends": "later", "notices": [waiting]})
+        assert text["resume_sends"] is False
+        assert text["resume_waits_caution"] is alone
+        assert text["resume_body"] == f"{waiting['text']} {usual['resume_body']}"
+        assert " One email for them goes out " in text["resume_body"]
+        assert "recalled" not in text["resume_body"]
+    sends = {"sends": "now", "notices": [report_notice(When.NOW, resuming=True)]}
+    text = drawn(sends)
+    assert text["resume_sends"] and text["resume_body"] == usual["resume_body"]
+    assert text["resume_waits_caution"] is False
+    assert drawn(sends, content_required=True)["resume_body"].endswith(
+        REPORT_MAY_BE_EMPTY
+    )
+    # A one-time report, or one whose schedule has ended, has no later send.
+    assert drawn(sends, None)["resume_body"].startswith("No later send is ahead.")
+    assert drawn(None, None)["resume_body"] == (
+        "No later send is ahead. Sends missed while it was paused are not made."
+    )
+    # A report that is not paused offers no Resume, so nothing is said.
+    text = rows._dialog_text(report(), None, 1, None)
+    assert text["resume_body"] is None
+    assert rows.resume_caution("production") == (
+        "Send times of this report from before the pause have already passed. One "
+        "email for them goes out right after this change is applied, to the "
+        "recipients still owed it, and cannot be recalled."
+    )
+    assert "to the Testing recipient only" in rows.resume_caution("testing")
+
+
+@pytest.mark.parametrize(
+    ("said", "sends", "refused"),
+    [
+        ({"mode": "production", "sends": "now"}, "now", False),
+        ({"mode": "production"}, "later", False),
+        # Said that it sends, and now it waits: nothing unsaid goes out.
+        ({"mode": "production", "sends": "now"}, "later", False),
+        # Said that it waits, or nothing, and now it sends.
+        ({"mode": "production"}, "now", True),
+        ({}, "now", True),
+        # Named the Testing recipient before go-live.
+        ({"mode": "testing", "sends": "now"}, "now", True),
+        ({"mode": "testing"}, "later", True),
+        # Nothing is owed, so whatever was said, nothing goes out.
+        ({"mode": "testing", "sends": "now"}, None, False),
+        ({}, None, False),
+    ],
+)
+def test_a_resume_that_sends_what_it_did_not_say_is_refused(said, sends, refused):
+    """An open list's or a saved page's old words never send email (#3779)."""
+    past = sends and {"sends": sends, "notices": []}
+    if not refused:
+        report_email_views.refuse_unsaid_send(said, past, "production")
+        return
+    with pytest.raises(UserFacingStale) as caught:
+        report_email_views.refuse_unsaid_send(said, past, "production")
+    assert caught.value.reason == "stale_page"
+
+
+def test_only_a_resume_may_post_what_its_dialog_said():
+    """``mode`` and ``sends`` are optional there and unknown elsewhere."""
+    drawn = "base_digest=0&operation=resume&report=1"
+    fields = report_email_views.CHANGE_FIELDS
+    said = report_email_views.RESUME_FIELDS
+    posted = report_email_views._posted
+    assert set(posted(QueryDict(drawn), fields, said)) == fields
+    values = posted(QueryDict(f"{drawn}&mode=testing&sends=now"), fields, said)
+    assert (values["mode"], values["sends"]) == ("testing", "now")
+    for query, optional in (
+        (f"{drawn}&mode=testing", frozenset()),
+        (f"{drawn}&mode=testing&mode=production", said),
+    ):
+        with pytest.raises(UserFacingError):
+            posted(QueryDict(query), fields, optional)
 
 
 def test_a_skip_names_sends_still_ahead(monkeypatch):

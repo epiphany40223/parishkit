@@ -69,8 +69,9 @@ def read(browser, query=""):
         return browser.get(reverse(PAGE) + query)
 
 
-def post_change(browser, operation, identifier):
-    """Post one row's Pause, Resume or Delete as its dialog does."""
+def post_change(browser, operation, identifier, **said):
+    """Post one row's Pause, Resume or Delete as its dialog does. ``said`` is
+    what a Resume's dialog said of an email it owes (``mode``, ``sends``)."""
     digest = SystemConfiguration.objects.get().active_configuration.digest
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         return browser.post(
@@ -79,7 +80,8 @@ def post_change(browser, operation, identifier):
                 "base_digest": digest,
                 "operation": operation,
                 "report": str(identifier),
-            },
+            }
+            | said,
             HTTP_X_CSRFTOKEN=browser.cookies["pk_admin_csrf"].value,
         )
 
@@ -189,9 +191,13 @@ def test_pause_resume_and_delete_apply_in_place(live_response_service, google):
         requests = ConfigurationChangeRequest.objects.count()
         assert post_change(admin, "pause", identifier).status_code == 400
         assert ConfigurationChangeRequest.objects.count() == requests
-        assert post_change(admin, "resume", identifier).status_code == 302
+        resumed = post_change(admin, "resume", identifier, mode="production")
+        assert resumed.status_code == 302
         apply_requests(store)
         assert report_values(identifier)["paused_ranges"][-1]["end"] is not None
+        # Only a Resume says what it sends (#3779).
+        said = post_change(admin, "delete", identifier, mode="production")
+        assert said.status_code == 400
         assert post_change(admin, "delete", identifier).status_code == 302
         apply_requests(store)
         assert report_values(identifier) is None

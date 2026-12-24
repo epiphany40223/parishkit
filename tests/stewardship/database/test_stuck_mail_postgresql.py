@@ -60,7 +60,11 @@ from parishkit.stewardship.jobs.stuck_mail import (
     is_stuck,
     shown_state,
 )
-from parishkit.stewardship.reports import timelines
+from parishkit.stewardship.reports import (
+    report_email_changes,
+    report_email_views,
+    timelines,
+)
 from parishkit.stewardship.reports.report_email_changes import IN_FLIGHT, open_send
 from parishkit.stewardship.reports.report_email_list import (
     CANCELLED,
@@ -77,20 +81,23 @@ from parishkit.stewardship.reports.report_email_models import (
 
 from .admin_cli_helpers.report_email import report_values
 from .auth_builders import signed_in
-from .campaign_builders import campaign_clock
+from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import claim as claim_mail
 from .outbox_builders import change as change_outbox
-from .report_builders import WEEKLY_INSTANT as INSTANT
 from .report_builders import (
+    DAILY_INSTANT,
     add_digest,
     begin,
     edit_report,
     execute,
     messages,
     prepare_due,
+    produce,
+    run_finalizers,
     set_user,
     settle_messages,
 )
+from .report_builders import WEEKLY_INSTANT as INSTANT
 from .report_builders import allocated as daily_allocated
 from .report_builders import weekly_allocated as allocated
 from .response_builders import activate_response_service
@@ -709,6 +716,64 @@ def test_try_again_is_refused_until_a_change_is_applied(live_response_service, g
         assert len(apply_requests(harness.service.store)) == 1
         assert {shown(each) for each in ids} == {"cancelled"}
         assert results(identifier) == [CANCELLED]
+
+
+def test_a_refused_send_waits_for_resume_and_goes_to_who_missed_it(
+    live_response_service, google, monkeypatch
+):
+    """The fault of #3779: one recipient's address refused a send for good, a
+    later send went out, and the row offers Pause. Pause sends nothing; Resume
+    says that it sends, on its own form, and only that recipient gets it."""
+    harness = live_response_service
+    store = harness.service.store
+    clock = {"now": DAILY_INSTANT}
+    for module, name, value in (
+        (report_email_views, "timezone", SimpleNamespace(now=lambda: clock["now"])),
+        (report_email_changes, "database_now", lambda: clock["now"]),
+    ):
+        monkeypatch.setattr(module, name, value)
+    with campaign_clock(clock["now"]):
+        identifier = add_digest(store, harness.campaign)
+        set_user(store, "second@example.org", "administrator", name="Second")
+        harness.campaign.refresh_from_db()
+        complete_empty_catchup(harness.campaign, uuid4())
+        prepare_due()
+        got, missed = messages().values_list("pk", flat=True)
+        attempt(got, Status.ACCEPTED)
+        attempt(missed, Status.PERMANENT)
+    clock["now"] += timedelta(days=1)
+    with campaign_clock(clock["now"]):
+        assert len(prepare_due()) == 1
+        settle_messages()
+        run_finalizers()
+        admin, _ = signed_in()
+        html = read(admin).content.decode()
+        assert 'data-confirm-open="report-pause-dialog"' in html
+        assert post_change(admin, "pause", identifier).status_code == 302
+        apply_requests(store)
+        assert not produce()
+    clock["now"] += timedelta(hours=2)
+    with campaign_clock(clock["now"]):
+        assert not produce()
+        html = read(admin).content.decode()
+        assert 'data-confirm-open="report-resume-send-dialog"' in html
+        assert 'data-confirm-open="report-resume-dialog"' not in html
+        sent = set(messages().values_list("pk", flat=True))
+        # A list read earlier, which said nothing of it, that it waits, or
+        # that only the Testing recipient gets it, sends nothing.
+        for said in ({}, {"mode": "production"}, {"mode": "testing", "sends": "now"}):
+            assert post_change(admin, "resume", identifier, **said).status_code == 409
+        assert apply_requests(store) == [] and not produce()
+        said = {"mode": "production", "sends": "now"}
+        assert post_change(admin, "resume", identifier, **said).status_code == 302
+        apply_requests(store)
+        assert len(prepare_due()) == 1
+        (fresh,) = messages().exclude(pk__in=sent)
+        address = ReportEmailRecipient.objects.values_list("address", flat=True)
+        assert address.get(outbox_id=fresh.pk) == address.get(outbox_id=missed)
+        settle_messages()
+        run_finalizers()
+        assert prepare_due() == []
 
 
 def test_an_edit_replaces_the_stuck_emails(live_response_service, google):

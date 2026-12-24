@@ -24,7 +24,10 @@ def digest_outcomes(demand):
     Exclude later ordinary dates, Testing, other campaigns and Send now
     reports. Counts include retained created messages, not provider attempts
     or delivery claims. Revision replacement selects its current outcome;
-    immutable recipient records remain the evidence.
+    immutable recipient records remain the evidence. A paused report's send
+    waits for Resume (#3779), so, as in the preview, it is not counted and
+    does not hold the outcome open. After Resume it is counted as any other,
+    so the outcome is open again until that email is prepared.
     """
     selected = ScheduleOccurrence.objects.filter(
         definition__campaign_id=demand.campaign_id,
@@ -35,6 +38,10 @@ def digest_outcomes(demand):
         due_at__lte=demand.cutoff,
         created_at__gte=demand.created_at,
     ).exclude(state="coalesced")
+    # Only a report's last pause can be open.
+    selected = selected.exclude(
+        revision__values__paused_ranges__contains=[{"end": None}]
+    )
     results = {}
     for key, as_of in (
         ("daily_messages", "previous_day_end"),

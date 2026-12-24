@@ -2088,7 +2088,24 @@ form needs `--yes` when it:
   recalled, from a review or dialog that asks nothing more: Email Ministry
   leaders' Apply, Sent mail's bulk Send again and Report emails' Send now
   (`destructive`; each report's own Send now form carries the mark, as its
-  dialog's accept is plain).
+  dialog's accept is plain);
+- applies a review that says an email goes out at once (`destructive`;
+  [#3772](https://github.com/epiphany40223/parishkit/issues/3772)): a
+  schedule's or reminder series' whose Apply itself sends an email with a
+  [send time already past](../admin-portal/spec.md#a-send-time-already-past)
+  (**Apply and send**, in Testing too); a new text's on Pages and emails for
+  such an email that some Family is still owed; and a report email's, or changed
+  campaign dates', that leaves a report owing an email for
+  [send times already passed](../report-emails/spec.md#send-times-already-passed)
+  ([#3776](https://github.com/epiphany40223/parishkit/issues/3776)).
+  So does **Resume** of a report email whose confirmation says the same, on a
+  form of its own ([#3779](https://github.com/epiphany40223/parishkit/issues/3779)).
+  An Apply whose email waits, for a pause (the report's own included), a hold,
+  go-live's preparation, the
+  Family links (Family mail only) or the campaign's start, needs no `--yes`,
+  nor does one whose review says nothing of a send, a report email's change
+  that cancels a failed email not made again included, nor the setup wizard's
+  direct save in Testing.
 
 A failed email's own Send it again, on its Mail message page, needs no
 `--yes`: it is one email, and the page asks for a note, with no review and
@@ -2381,7 +2398,8 @@ what it needs to run an Admin view without HTTP:
     replacement of an import and a report email that sends after the
     campaign ends, `destructive` for Email Ministry leaders' Apply, Sent
     mail's bulk Send again and the reviews that delete or remove a schedule,
-    an email or a page's text, a report email or a campaign image), the
+    an email or a page's text, a report email or a campaign image, or that
+    say an email goes out at once), the
     chosen-Family test's Send, the Family directory, financial, Family
     timeline and campaign archive exports and closing or opening the
     Family portal (`privileged`), a table row's own Delete

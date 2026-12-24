@@ -8,7 +8,9 @@ was (``daily_messages``), one as of when it is made as the Weekly was
 (``weekly_messages``); the digests' key names stay because the recorded
 confirmation outcomes and the go-live command's output name them. A send
 that would be skipped as empty (report-emails spec, "Sending only when there
-is content") makes no message and is counted as an empty report.
+is content") makes no message and is counted as an empty report. A paused
+report sends nothing until Resume (#3779), so it counts no message; catch-up
+still folds its overdue sends into one, so they stay in ``coalesced_slots``.
 """
 
 import hashlib
@@ -44,7 +46,7 @@ def digest_impact(campaign, *, cutoff, recipients):
     report's own cohort decides its message count. These counts exclude
     Testing history even while the campaign is still in Testing mode.
     """
-    from .report_values import REPORT_LIMIT
+    from .report_values import REPORT_LIMIT, paused_since
 
     require_work_order()
     definitions = list(
@@ -78,6 +80,8 @@ def digest_impact(campaign, *, cutoff, recipients):
             continue
         coalesced += count - 1
         values = definition.current_revision.values
+        if paused_since(values) is not None:
+            continue
         messages = _report_messages(campaign, values, bind)
         if messages == 0:
             empty += 1

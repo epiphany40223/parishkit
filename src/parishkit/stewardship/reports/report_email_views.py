@@ -62,6 +62,7 @@ from parishkit.stewardship.storage import StaleRecordError, StorageInvariantErro
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingStale,
+    stale_page,
     unexpected_fields,
 )
 
@@ -75,7 +76,12 @@ from .report_email_changes import (
     preview_salt,
     refuse_archived,
 )
-from .report_email_list import listing, report_records, sends_parameters
+from .report_email_list import (
+    listing,
+    report_records,
+    resume_caution,
+    sends_parameters,
+)
 from .report_email_manual import request_send_now
 from .report_email_models import ReportEmailManualRequest, ReportEmailSnapshot
 
@@ -91,6 +97,9 @@ ERRORS = (
     signing.BadSignature,
 )
 CHANGE_FIELDS = frozenset({"base_digest", "operation", "report"})
+# What a Resume's confirmation said of an email owed from before the pause
+# (#3779): the mode, so whom it goes to, and ``sends=now`` when Resume sends it.
+RESUME_FIELDS = frozenset({"mode", "sends"})
 SEND_NOW_FIELDS = frozenset({"report", "revision", "command_id", "configuration_id"})
 # Send now's refusal by its database guard: the report changed since the
 # page was drawn, or another send of it is still open (0161).
@@ -185,6 +194,8 @@ def _context(system, *, administrator, requested, paging):
             "base_digest": system.active_configuration.digest,
             "configuration_id": system.active_configuration_id,
             "change_url": reverse("admin:report_email_changes"),
+            "resume_mode": system.mode,
+            "resume_caution": resume_caution(system.mode),
             # Send now's answer redraws the page (``answer_page``), so its
             # address carries the navigators' choices into the redirect.
             "send_now_url": reverse("admin:report_email_send_now") + query,
@@ -246,18 +257,35 @@ def report_emails(request):
         return error_response(error)
 
 
-def _posted(parameters, required):
+def _posted(parameters, required, optional=frozenset()):
     """Refuse a post with unknown, missing or repeated fields; its values.
 
-    ``required`` are the post's fields; the CSRF token may come as a field
-    too (a form) or only in its header (a script).
+    ``required`` are the post's fields, and ``optional`` those it may leave
+    out; the CSRF token may come as a field too (a form) or only in its header
+    (a script).
     """
-    allowed = required | {"csrfmiddlewaretoken"}
+    allowed = required | optional | {"csrfmiddlewaretoken"}
     if not required <= set(parameters) <= allowed or any(
         len(values) != 1 for _name, values in parameters.lists()
     ):
         raise unexpected_fields(parameters, allowed=allowed)
-    return {name: parameters[name] for name in required}
+    return {name: parameters[name] for name in (required | optional) & set(parameters)}
+
+
+def refuse_unsaid_send(posted, past, mode):
+    """Refuse a Resume whose confirmation is out of date about an email.
+
+    ``past`` is what the Resume makes up for now (``past_sends.report_past``).
+    An open list or a saved ``pk-admin`` page may have said that the email
+    waits, that none is owed, or, before go-live, that it goes to the Testing
+    recipient only. An email that now waits, or is no longer owed, sends
+    nothing that was not said, so it is let through.
+    """
+    if past and (
+        posted.get("mode") != mode
+        or (past["sends"] == "now" and posted.get("sends") != "now")
+    ):
+        raise stale_page()
 
 
 @require_POST
@@ -266,7 +294,10 @@ def report_email_changes(request, campaign_id):
 
     The change is built and signed as its review would be, then recorded
     at once (``confirm_intent`` rechecks the applied configuration and the
-    campaign's work under the work lock). A change that work in progress
+    campaign's work under the work lock). The list's dialog has already said
+    what a Resume sends (``report_email_list._dialog_text``, #3779); one that
+    would now send what it did not say is refused as a stale page
+    (``refuse_unsaid_send``). A change that work in progress
     or uncertain blocks is refused, naming Sent mail. The answer is the
     change's status page, which the dialog follows until it is applied.
     """
@@ -276,7 +307,10 @@ def report_email_changes(request, campaign_id):
         filters(request.GET, allowed=set())
         if request.FILES:
             raise unexpected_fields(request.FILES, allowed=())
-        posted = _posted(request.POST, CHANGE_FIELDS)
+        resuming = request.POST.get("operation") == "resume"
+        posted = _posted(
+            request.POST, CHANGE_FIELDS, RESUME_FIELDS if resuming else frozenset()
+        )
         if posted["operation"] not in ("pause", "resume", "delete"):
             # No sources: an unknown operation value, not an unknown field.
             raise unexpected_fields()
@@ -298,6 +332,8 @@ def report_email_changes(request, campaign_id):
             )
         if reviewed["preview"] is None:
             raise blocked()
+        if resuming:
+            refuse_unsaid_send(posted, reviewed["past"], state[0].mode)
         receipt = confirm_intent(
             request,
             service,

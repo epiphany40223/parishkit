@@ -30,6 +30,10 @@ files.
 Nothing changes until you review and apply the change; then you return to
 Report emails.
 
+If a repeating report has send times that passed without a send, one email for
+them goes out, usually right after you apply the change. While the report is
+paused, it waits until you resume it. The review says so.
+
 ## Related {#related}
 
 - [Before the campaign: plan the dates and mail](help:before-the-campaign#dates)

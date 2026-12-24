@@ -30,7 +30,7 @@ from .admin_editing import sign_preview
 from .campaign_views import _state
 from .content_forms import EMAIL_LABELS
 from .email_order import campaign_email_names
-from .past_sends import past_sends
+from .past_sends import past_sends, report_past, together
 from .request_patch import build_candidate
 from .schedule_preview import (
     all_failed,
@@ -333,7 +333,9 @@ def build_preview(
     schedules in the one request. No review dialog shows them (the wizard
     saves without one), so the review does not name them.
     The review's ``past`` says when each email the change leaves with a
-    passed send time goes out (``past_sends``, #3740), or is None.
+    passed send time goes out (``past_sends``, #3740), and the one email of
+    each report whose sends move with the dates and that is owed one
+    (``report_past``, #3776), or is None.
     """
     configuration = state[0]
     digest = configuration.active_configuration.digest
@@ -502,19 +504,28 @@ def build_preview(
         # Nothing can be applied while work blocks the change.
         "past": None
         if blocking
-        else past_sends(
-            schedule_changes,
-            prior,
-            mode=configuration.mode,
-            campaign=campaign,
-            window=window.values(),
-            now=shown["now"],
-            names=shown["names"],
-            sent={
-                key
-                for key, counts in summary.items()
-                if counts["delivered"] or counts["covered"]
-            },
+        else together(
+            past_sends(
+                schedule_changes,
+                prior,
+                mode=configuration.mode,
+                campaign=campaign,
+                window=window.values(),
+                now=shown["now"],
+                names=shown["names"],
+                sent={
+                    key
+                    for key, counts in summary.items()
+                    if counts["delivered"] or counts["covered"]
+                },
+            ),
+            report_past(
+                [(row["id"], row["values"]) for row in reports],
+                mode=configuration.mode,
+                campaign=campaign,
+                window=window.values(),
+                now=shown["now"],
+            ),
         ),
         "delivered": delivered,
         "series": [
