@@ -46,6 +46,7 @@ from parishkit.stewardship.system_health import (
     SubmitFailures,
     SystemHealth,
     Unrecorded,
+    attention,
     banner_tile,
     dashboard,
     find_problems,
@@ -3215,6 +3216,192 @@ def test_a_sentence_links_its_tile_only_off_the_page(kind, tile, link, following
         "stewardship/system-health-problem.html", {"problem": problem}
     )
     assert f'#health-{tile}">{link}</a>' in home
+
+
+def test_a_refused_key_is_not_said_as_no_answer():
+    """#3765: while the newest refresh failure is ParishSoft refusing the key,
+    the tile says so and links where the key is replaced; waiting would not
+    help. An entry older than the failures shown says nothing of them."""
+    since = NOW - timedelta(hours=5)
+    refresh = FullRefreshStatus(
+        None, NOW, False, connection=Connection("failing", since)
+    )
+
+    def details(refused_at):
+        """The problem found, and the tile's details and summary row."""
+        [problem] = find_problems(
+            mode="production",
+            processes=(),
+            missing=(),
+            schema_current=True,
+            incidents={},
+            refresh=refresh,
+            backup_at=NOW,
+            offsite_set_up=True,
+            key_refused_at=refused_at,
+        )
+        assert (problem.kind, problem.severity) == ("source_failing", "warning")
+        model = health(refresh=refresh, problems=(problem,))
+        body = whole({"health": model})
+        item = body[body.rindex('data-problem="source_failing"') :]
+        return problem, item[: item.index("</li>")], said("health-source", model)
+
+    refused = NOW - timedelta(hours=1)
+    problem, item, summary = details(refused)
+    assert problem.at == refused
+    assert "ParishSoft refuses this site's API key (most recently at" in item
+    assert (
+        "so no new data comes in. Waiting will not fix this. Replace the key if "
+        "you have not already, then refresh." in item
+    )
+    assert 'href="/admin/system/integrations/parishsoft/"' in item
+    assert '</a> · <a href="/admin/parish/parishsoft-refresh/"' in item
+    assert "has not answered" not in item
+    assert summary == "ParishSoft API key was refused"
+    for other in (None, since - timedelta(minutes=1)):
+        problem, item, summary = details(other)
+        assert problem.at == since and problem.detail is None
+        assert "ParishSoft has not answered since" in item
+        assert "API key" not in item
+        assert summary == "ParishSoft could not be reached"
+
+
+def halted_item(**context):
+    """The Mail tile's item for two halted senders, as the page draws it."""
+    problem = Problem(
+        "sender_halted",
+        (Subject("mail-dispatch", "main"), Subject("mail-dispatch", "mail")),
+        at=NOW,
+    )
+    body = whole({"health": health(problems=(problem,))} | context)
+    item = body[body.rindex('data-problem="sender_halted"') :]
+    return item[: item.index("</li>")]
+
+
+def test_a_halted_sender_says_what_to_check_and_names_clear_the_halt():
+    """#3765: the cause first, then the button right below, what it does, and
+    what happens if the cause is still there; the server operator is last.
+    A halt with a recorded reason (#3744) keeps its own words."""
+    recorded = SimpleNamespace(
+        halt=SimpleNamespace(halt_id=uuid4(), refusal=None), phase="recorded"
+    )
+    for item in (halted_item(), halted_item(clear_halt=recorded)):
+        assert "Both mail senders have stopped all Family email" in item
+        words = [
+            "The cause is usually in Google Workspace: the sending mailbox, its key,",
+            "Clear the halt, below, first checks the mailbox; nothing starts until",
+            "Fix the cause before that, or sending stops again.",
+            "If you cannot find it, ask the server operator (",
+        ]
+        places = [item.index(text) for text in words]
+        assert places == sorted(places)
+    known = SimpleNamespace(halt=SimpleNamespace(halt_id=uuid4(), refusal=object()))
+    item = halted_item(clear_halt=known)
+    assert "Clear the halt below says what to do." in item
+    assert "The cause is usually in Google Workspace" not in item
+
+
+@pytest.mark.parametrize(
+    ("phase", "words"),
+    [
+        ("clearing", "The halt was cleared, and sending starts again by itself."),
+        ("unrecorded", "What to do shows here once the halt is recorded,"),
+        # Its button stays greyed, so only the server operator can help.
+        ("stuck", "Ask the server operator to follow the “Mail-provider outage”"),
+    ],
+)
+def test_a_halt_with_no_record_never_names_a_button_that_cannot_work(phase, words):
+    """#3765: Clear the halt is greyed while no halt is recorded, so the
+    sentence neither sends the reader to it nor guesses the cause."""
+    item = halted_item(clear_halt=SimpleNamespace(halt=None, phase=phase))
+    assert "Both mail senders have stopped all Family email" in item
+    assert words in item
+    assert "Google Workspace" not in item and "Clear the halt" not in item
+
+
+def provider_words(state=None, *, age=0, paused=False, **context):
+    """The Mail tile for an unavailable provider while its one mail sender is
+    ``state`` (None: none has reported): the problem's item, and the panel."""
+    rows = [] if state is None else [row("mail-dispatch", age=age, sender_state=state)]
+    processes = group_processes(rows, NOW)
+    incidents = {"mail_provider_unavailable": NOW}
+    found = find_problems(
+        mode="production",
+        processes=processes,
+        missing=(),
+        schema_current=True,
+        incidents=incidents,
+        refresh=None,
+        backup_at=NOW,
+    )
+    model = health(
+        problems=found,
+        processes=processes,
+        incidents=incidents,
+        delivery_paused=paused,
+    )
+    tile = band(whole({"health": model} | context), "mail", "source")
+    item = tile[tile.index('data-problem="mail_provider_unavailable"') :]
+    end = item.index("</li>")
+    return item[:end], item[end:]
+
+
+def test_an_unavailable_provider_says_what_happens_and_when_it_ends():
+    """#3765: waiting emails are tried again by themselves, what to do if it
+    lasts, and that it ends after emails go through. With no sender at work,
+    or mail paused, nothing is tried by itself, so it does not say so."""
+    ends = "This ends by itself after emails go through again"
+    for state in ("running", "outage_paused"):
+        item, _ = provider_words(state)
+        assert "Waiting emails are tried again by themselves." in item
+        assert "If they still wait after an hour, ask the server operator (" in item
+        assert f"{ends}, so it can stay a while when none is due." in item
+    stopped = {"state": "running", "age": 600}
+    for values in ({"state": "halted"}, stopped, {"state": None}):
+        for paused in (False, True):
+            item, _ = provider_words(**values, paused=paused)
+            assert f"{ends}." in item
+            assert "tried again" not in item and "paused" not in item
+    item, _ = provider_words("running", paused=True)
+    assert "Mail is paused, so Family emails wait until it is resumed." in item
+    assert f"{ends}." in item and "tried again" not in item
+
+
+def test_a_mail_service_that_refuses_the_emails_is_not_called_unavailable():
+    """#3744, #3765: while such a halt stands, the tile's other problem and
+    its panel do not say that the provider is unavailable: only its alert is
+    called so, and only a Family or report email ends it."""
+    halt = SimpleNamespace(
+        halt_id=uuid4(), refusal=SimpleNamespace(families=3, code="550 5.7.1")
+    )
+    state = SimpleNamespace(halt=halt, phase="recorded", check=None, reason="ready")
+    alert = "The alert “Email provider unavailable” has been open since"
+    item, panel = provider_words("halted", clear_halt=state)
+    assert alert in item and alert in panel
+    assert "The mail service works, but refuses the emails." in item
+    assert "after it accepts a Family or report email." in item
+    assert "has been unavailable" not in item + panel
+    _, panel = provider_words("halted")
+    assert "The email provider has been unavailable since" in panel
+
+
+def test_one_function_counts_the_problems_for_both_pages(monkeypatch):
+    """#3765: Home leaves out a refused change accepted once, as System health
+    does, and counts it while no acceptance is live."""
+    from parishkit.stewardship import system_health
+
+    both = (LATE_PROBLEM, DROP_PROBLEM)
+    monkeypatch.setattr(system_health, "shared_inputs", lambda *a, **k: {})
+    monkeypatch.setattr(system_health, "find_problems", lambda **values: both)
+    for live in (True, False):
+        expected = (LATE_PROBLEM,) if live else both
+        assert attention(both, accepted=live) == expected
+        page_counts = health(
+            refused_counts=FAILED, problems=both, drop_acceptance=accepted(live=live)
+        ).attention
+        refresh = SimpleNamespace(health=SimpleNamespace(change_accepted=live))
+        assert system_health.home_problems(None, NOW, refresh) == expected
+        assert page_counts == expected
 
 
 MAILER = Subject("mail-dispatch", "mail")

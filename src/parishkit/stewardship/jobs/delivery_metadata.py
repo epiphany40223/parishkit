@@ -312,13 +312,25 @@ def alert_counts(since, *, limit):
     (#633): every counted row was taken in by an operational incident (its
     receipt) and every such incident has resolved. A row not yet taken in,
     or an incident still open, means the problem may be going on.
+
+    A key that ParishSoft refused is logged as ``source_provider_failed``
+    with its HTTP status. It counts as ``source_credential_failed``, so the
+    banner names the key, as System health does, not an outage (#3765).
     """
+    from parishkit.stewardship.accounts.setup_finishing import REFUSED_STATUSES
+
+    refused = [str(status) for status in sorted(REFUSED_STATUSES)]
     # The uncertain emails are counted by Sent mail's own query (by_mode),
     # compiled into this statement, so the count is what its link lists.
     uncertain_sql, uncertain_params = by_mode("needs_review").query.sql_with_params()
     with connection.cursor() as cursor:
         cursor.execute(
-            "WITH pending AS (SELECT log.id, log.event, log.created_at "
+            "WITH pending AS (SELECT log.id, "
+            "CASE WHEN log.event='source_provider_failed' "
+            "AND log.context->>'failure'='provider_status' "
+            "AND log.context->>'status'=ANY(%s) "
+            "THEN 'source_credential_failed' ELSE log.event END AS event, "
+            "log.created_at "
             "FROM stewardship_operational_log AS log "
             "WHERE log.level='CRITICAL' AND log.created_at>=%s AND NOT EXISTS "
             "(SELECT 1 FROM stewardship_critical_event_ack AS ack "
@@ -341,7 +353,7 @@ def alert_counts(since, *, limit):
             "FROM grouped WHERE ended), "
             "(SELECT coalesce(array_agg(ended_at ORDER BY event), '{}') "
             "FROM grouped WHERE ended)",
-            (since, limit, *uncertain_params),
+            (refused, since, limit, *uncertain_params),
         )
         events, ids, unknown, ended_events, ended_times = cursor.fetchone()
     if isinstance(events, str):

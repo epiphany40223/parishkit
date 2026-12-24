@@ -356,10 +356,13 @@ class Problem:
     ``detail`` is a stored enumeration value some kinds need: a failed
     backup request's page status (``request_status``), or
     "reminders_scheduled" for an unknown No-reminders WorkGroup while the
-    campaign still has Reminders to send, or the newest failed submit's
-    mode. ``workgroup`` is that WorkGroup's
-    name, as an Administrator typed it, so it is never part of the
-    document. ``organization`` is the loaded ParishSoft organization, named
+    campaign still has Reminders to send, the newest failed submit's
+    mode, "key_refused" when ParishSoft refused the key rather than gave no
+    answer (``source_failing``), or, for an unavailable email provider, why
+    nothing is tried by itself: "halted" while a mail sender is halted, or
+    "stopped" while none is running (#3765). ``workgroup`` is that
+    WorkGroup's name, as an Administrator typed it, so it is never part of
+    the document.``organization`` is the loaded ParishSoft organization, named
     "Name (ID)" (#1554), which a refused organization's
     (``source_tenant_mismatch``) words name. ``task_id`` is the failed
     Slack alert's task (``slack_alert_failed``, #3457), which its sentence
@@ -460,6 +463,10 @@ class Problem:
             return _("%(workgroup)s not found in ParishSoft") % {
                 "workgroup": _(REMINDER_WORKGROUP_NAME)
             }
+        if self.kind == "source_failing" and self.detail == "key_refused":
+            # The banner's words for a key fault (#3765): ParishSoft was
+            # reached, and waiting for it would not help.
+            return _("ParishSoft API key was refused")
         if "%(name)s" not in words:
             return words
         name = self.names if words.startswith("%(name)s") else self.names_inline
@@ -816,6 +823,7 @@ def find_problems(
     key_unusable_at=None,
     submit_failures=None,
     slack_failure=None,
+    key_refused_at=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -845,6 +853,8 @@ def find_problems(
     Families whose submit failed and has not been settled (#3317).
     ``slack_failure`` is ``HealthFacts.slack_failure``: the newest Slack
     alert while it failed and nothing has settled that (#3457), else None.
+    ``key_refused_at`` is ``HealthFacts.key_refused_at``: when ParishSoft
+    refused the key, while that is the newest refresh failure (#3765).
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -866,8 +876,13 @@ def find_problems(
             default=None,
         ),
     )
+    # A halted sender tries nothing by itself, nor does one that is not
+    # running, so the provider's sentence must not say that it does (#3765).
+    # ``senders`` holds only the running ones.
+    halted = any(problem.kind == "sender_halted" for problem in problems)
+    untried = "halted" if halted else None if senders else "stopped"
     problems.extend(
-        Problem(kind, at=incidents[kind])
+        Problem(kind, at=incidents[kind], detail=untried)
         for kind in MAIL_INCIDENTS
         if kind in incidents
     )
@@ -924,7 +939,14 @@ def find_problems(
             or PROVIDER_FAILURE_INCIDENT in incidents
         )
         if connection is not None and connection.state == "failing" and unreachable:
-            problems.append(Problem("source_failing", at=connection.at))
+            # A refused key is an answer (#3765). An entry from before the
+            # failures now shown (a success came between) says nothing of them.
+            if key_refused_at is not None and key_refused_at >= connection.at:
+                problems.append(
+                    Problem("source_failing", at=key_refused_at, detail="key_refused")
+                )
+            else:
+                problems.append(Problem("source_failing", at=connection.at))
         elif refresh.failed_at is not None:
             problems.append(Problem("source_failed", at=refresh.failed_at))
         if refresh.out_of_date and not refresh.held_for_send:
@@ -980,6 +1002,22 @@ def find_problems(
     if not schema_current:
         problems.append(Problem("schema_mismatch"))
     return tuple(problems)
+
+
+def attention(problems, *, accepted):
+    """The ``problems`` that need the Administrator, which both pages count.
+
+    Every problem, except a refused large change while its one-time
+    acceptance is live (``accepted``, #530): the Administrator has handled
+    it, and it waits for the next full refresh. System health
+    (``SystemHealth.attention``) and Home (``home_problems``) both count
+    with this, so they cannot disagree (#3765).
+    """
+    if not accepted:
+        return tuple(problems)
+    return tuple(
+        problem for problem in problems if problem.kind != "source_destructive_change"
+    )
 
 
 @dataclass(frozen=True)
@@ -1108,19 +1146,9 @@ class SystemHealth:
 
     @property
     def attention(self):
-        """The problems that need the Administrator, which the page counts.
-
-        Every problem, except a refused large change already accepted once
-        (#530): the Administrator has handled it and it waits for the next
-        full refresh, so the page lists it, saying so, without counting it.
-        """
-        if self.accept_state != "accepted":
-            return self.problems
-        return tuple(
-            problem
-            for problem in self.problems
-            if problem.kind != "source_destructive_change"
-        )
+        """The problems the page counts (``attention``). A refused large
+        change already accepted once is listed, saying so, not counted."""
+        return attention(self.problems, accepted=self.accept_state == "accepted")
 
     @property
     def sender_groups(self):
@@ -1704,6 +1732,22 @@ SLACK_FAILURE = (
 )
 
 
+# When ParishSoft refused the key (HTTP 401 or 403), while that is the newest
+# refresh failure, else NULL (#3765). Such a failure is logged as
+# ``source_provider_failed`` with its status; ``source_credential_failed`` is a
+# key this system could not read. ``OFFSET 0`` keeps the planner from walking
+# the whole log, newest first, where no refresh ever failed.
+KEY_REFUSED = (
+    "(SELECT CASE WHEN newest.context->>'failure'='provider_status' "
+    "AND newest.context->>'status'=ANY(%(refused_statuses)s) "
+    "THEN newest.created_at END "
+    "FROM (SELECT * FROM (SELECT id,created_at,context "
+    "FROM public.stewardship_operational_log "
+    "WHERE event=ANY(%(source_failures)s) OFFSET 0) failures "
+    "ORDER BY created_at DESC,id DESC LIMIT 1) newest)"
+)
+
+
 # A record's ``debug_logging`` is the process's effective state, except that
 # a record written before the debug-off switch now set no longer counts as
 # debug logging in effect: the process applies the switch before its next
@@ -1789,19 +1833,29 @@ HEALTH_SQL = (
     "ORDER BY c.created_at DESC,c.family_duid) AS routes "
     f"FROM {CURRENT_SUBMIT_FAILURES} c) n),"
     # The newest Slack alert, while it failed (#3457).
-    f"{SLACK_FAILURE}"
+    f"{SLACK_FAILURE},"
+    # When ParishSoft refused the key, and whether a refused large change's
+    # one-time acceptance is live (#3765). The function answers only for the
+    # newest refusal with no full refresh promoted since, the one the page
+    # shows, so this is the page's own ``accept_state`` of "accepted".
+    f"{KEY_REFUSED},"
+    "(public.stewardship_source_drop_acceptance_active_v1() IS NOT NULL)"
 )
-HEALTH_COLUMNS = 14
+HEALTH_COLUMNS = 16
 _TIMES = ("started_at", "reported_at", "sender_since", "sender_until")
 
 
 def health_params():
     """The named parameters ``HEALTH_SQL`` takes."""
+    from .accounts.setup_finishing import REFUSED_STATUSES
+    from .source.health import FAILURE_EVENTS
     from .source.workgroups import EVIDENCE_KEY
 
     return {
         "health_incidents": [*INCIDENTS, PROVIDER_FAILURE_INCIDENT],
         "workgroup_key": EVIDENCE_KEY,
+        "source_failures": [event.value for event in FAILURE_EVENTS],
+        "refused_statuses": [str(status) for status in sorted(REFUSED_STATUSES)],
         **submit_failure_params(),
     }
 
@@ -1868,7 +1922,10 @@ class HealthFacts:
     the current campaign has a Reminder still to come; ``key_unusable_at``
     when a backup was last refused for want of a usable key (#2548);
     ``submit_failures`` is a ``SubmitFailures``, and ``slack_failure`` a
-    ``SlackFailure`` or None.
+    ``SlackFailure`` or None; ``key_refused_at`` when ParishSoft refused the
+    key, while that is the newest refresh failure, or None; and
+    ``change_accepted`` whether the refused large change was accepted once
+    and still waits for its full refresh (#3765).
     """
 
     rows: list
@@ -1885,6 +1942,8 @@ class HealthFacts:
     key_unusable_at: datetime | None = None
     submit_failures: SubmitFailures = SubmitFailures()
     slack_failure: SlackFailure | None = None
+    key_refused_at: datetime | None = None
+    change_accepted: bool = False
 
 
 def _instant(value):
@@ -1899,7 +1958,8 @@ def health_facts(columns):
     """
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
     fingerprint, started_at, key_set_at, request, workgroup, scheduled, *rest = rest
-    refused, (failed, since, duid, mode, routes, family_id), slack = rest
+    refused, (failed, since, duid, mode, routes, family_id), *rest = rest
+    slack, key_refused_at, change_accepted = rest
     kept = [route == "family:submit:ministry" for route in routes or ()]
     for row in rows:
         for name in _TIMES:
@@ -1931,6 +1991,8 @@ def health_facts(columns):
             also_kept=kept[:1] == [False] and any(kept),
         ),
         None if slack is None else SlackFailure(slack[0], _instant(slack[1])),
+        key_refused_at,
+        change_accepted,
     )
 
 
@@ -2320,6 +2382,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "key_unusable_at": _key_unusable(facts),
         "submit_failures": facts.submit_failures,
         "slack_failure": facts.slack_failure,
+        "key_refused_at": facts.key_refused_at,
     }
 
 
@@ -2356,17 +2419,20 @@ def _offsite_set_up(configuration):
 
 
 def home_problems(configuration, now, refresh):
-    """The System health problems, for the lines on Home (ADM-13 PR 2b).
+    """The System health problems Home counts (ADM-13 PR 2b).
 
     ``refresh`` is the ``FullRefreshStatus`` Home read with ``health=True``,
     which carries ``HEALTH_SQL``'s facts from the same statement, so the
     lines cost Home no query of their own. Returns the same ``Problem``
-    values the page lists, in its order. Unlike the page, Home does not
+    values the page counts (``attention``), in its order. Unlike the page, Home does not
     fail when the configured backup key cannot be read; it lists that as a
     warning instead (``backup_key_unchecked``).
     """
     inputs = shared_inputs(configuration, refresh.health, now, key_fallback=True)
-    return find_problems(refresh=refresh, **inputs)
+    return attention(
+        find_problems(refresh=refresh, **inputs),
+        accepted=refresh.health.change_accepted,
+    )
 
 
 def _clear_state(processes, now):

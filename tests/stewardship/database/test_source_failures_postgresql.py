@@ -11,8 +11,10 @@ from parishkit.parishsoft_pagination import SourceLoadBudgetExceeded
 from parishkit.parishsoft_transport import SourceTransportDrainFailure
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.audit.models import OperationalLog
+from parishkit.stewardship.audit.services import operational
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.observability import Event
 from parishkit.stewardship.source.attempts import begin_refresh_attempt
 from parishkit.stewardship.source.canonical import (
     InvalidSourcePayload,
@@ -30,7 +32,9 @@ from parishkit.stewardship.source.models import (
 )
 from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
+from parishkit.stewardship.system_health import _facts
 
+from ..log_samples import sample as log_sample
 from .campaign_builders import add_draft
 from .source_builders import command, configured, permit
 from .task_logins import task_login
@@ -191,6 +195,37 @@ def test_missing_preclaim_credential_fails_without_manufacturing_an_attempt(tmp_
     assert (
         OperationalLog.objects.get(event="source_credential_failed").level == "CRITICAL"
     )
+
+
+@pytest.mark.parametrize("status,refused", [(401, True), (403, True), (404, False)])
+def test_system_health_reads_a_refused_key_until_a_newer_failure(
+    tmp_path, status, refused
+):
+    """#3765: the web login reads when ParishSoft refused the key from the
+    worker's own entry, dated after the attempt that failed; any newer
+    failure of another kind means the key is no longer what is wrong."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    attempt = begin_refresh_attempt(execution, lease, credential)
+    with task_login(ServiceRole.WORKER):
+        settle_failed_read(
+            execution,
+            ParishSoftAPIError(status, "PRIVATE", "PRIVATE"),
+            source_claim=lease,
+        )
+
+    def read():
+        """The fact, as Home and System health read it."""
+        with task_login(ServiceRole.WEB, exact=True):
+            return _facts().key_refused_at
+
+    entry = OperationalLog.objects.get(event="source_provider_failed")
+    assert read() == (entry.created_at if refused else None)
+    started = SourceSnapshot.objects.get(pk=attempt.snapshot_id).started_at
+    assert entry.created_at >= started
+    newer = Event.SOURCE_PROVIDER_FAILED
+    with transaction.atomic():
+        operational(newer, level="WARNING", **log_sample(newer))
+    assert read() is None
 
 
 def test_claim_contention_waits_without_claiming_failure_of_provider_data(tmp_path):

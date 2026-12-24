@@ -13361,7 +13361,8 @@ frame applies these defaults:
   width changes this, never a poll.
 - **A refused change already accepted once** is shown in the ParishSoft
   refresh tile but does not count toward its state, as the page counted it
-  before the dashboard.
+  before the dashboard. Home does not count it either: one function
+  (`attention`) counts for both pages (#3765).
 - **A refused check.** When a check is refused (signed out or no longer
   allowed), the page turns Not current at once, with no other notice in
   the line; the Admin session's own dialog offers to sign in again.
@@ -13569,6 +13570,37 @@ in registry order, so the page and Home cannot disagree.
     newer request or (when it failed or did not finish) the next nightly
     backup, hours away, so a command-line watch of the page stops once
     only they remain (`WAIT_CANNOT_CLEAR` in `system_health.py`).
+- **Words that lead to the action**
+  ([#3765](https://github.com/epiphany40223/parishkit/issues/3765)).
+  - **A refused ParishSoft key.** `source_failing` says that ParishSoft
+    refuses the API key, not that it has not answered, while the newest
+    refresh failure is ParishSoft answering HTTP 401 or 403. It says when,
+    that waiting will not fix it, and links the ParishSoft settings, where
+    the key is replaced, and Refresh from ParishSoft. The tile's summary is
+    then "ParishSoft API key was refused", the banner's words too. Kind, tile
+    and severity stay.
+  - **A halted mail sender.** `sender_halted` says that the cause is usually
+    in Google Workspace (the mailbox, its key or the SMTP relay rule), that
+    [Clear the halt](#clear-a-halted-mail-sender), below it, first checks the
+    mailbox and starts nothing until confirmed, and that sending stops again
+    if the cause is not fixed before that. The server operator and the
+    runbook come last, for a cause nobody finds. A halt because the emails
+    were refused (#3744) keeps its own words. Until the halt is recorded the
+    cause is not known, so it says that what to do shows within about 30
+    seconds; right after a clear it says that sending starts again by
+    itself; and a halt that is never recorded, whose button stays greyed,
+    sends the reader to the server operator.
+  - **An unavailable email provider.** `mail_provider_unavailable` says that
+    waiting emails are tried again by themselves, to ask the server operator
+    if they still wait after an hour, and that it ends by itself after emails
+    go through again, so it can stay a while when none is due. While a mail
+    sender is halted, or none is running, nothing is tried by itself, so it
+    says only when it ends; while mail is paused it says too that Family
+    emails wait until it is resumed. While sending is halted because the
+    emails were refused, the provider works, so the sentence and the
+    [mail sender panel](#mail-sender-panel)'s line name the open alert
+    "Email provider unavailable" instead, and the sentence says that it ends
+    after the mail service accepts a Family or report email.
 - **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
   `slack_alert_failed` is a warning, since alerts are also sent by email.
   Email has problems of its own, so the sentence promises nothing of it. It
@@ -13814,8 +13846,8 @@ The same problem never appears twice in ways that disagree.
   | `source_destructive_change` | `source_destructive_change` | shared: "ParishSoft refresh refused: too large a change" |
   | `source_tenant_mismatch` | `source_tenant_mismatch` | the banner keeps "ParishSoft organization does not match", which names no organization; the tile names it, "The ParishSoft key does not reach St. Example Parish (1234)" ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)) |
   | `source_invalid` | `source_failed` | shared: "ParishSoft refresh failed" |
-  | `source_provider_failed` | `source_failing` | shared: "ParishSoft could not be reached" |
-  | `source_credential_failed` | `source_failing` | the banner keeps "ParishSoft API key was refused", which names the cause; the tile's sentence names it too when the connection record does |
+  | `source_provider_failed` | `source_failing` | shared: "ParishSoft could not be reached"; an entry with HTTP status 401 or 403, a key ParishSoft refused, is counted in the next row instead (#3765) |
+  | `source_credential_failed` | `source_failing` | shared for a key ParishSoft refused: "ParishSoft API key was refused"; the banner says it also for a stored key this system could not read, which is what this event records |
   | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links the Mail tile only while a halt is current |
   | `retry_refusal_unrecorded` | `refusal_unrecorded` | the banner keeps "A refused email address could not be set aside"; the problem lasts exactly as long as the unacknowledged entry ([#1201](#system-health)), so its group links the Mail tile while it shows |
   | `backup_key_unusable` | `backup_key_unusable` | shared: "Backup refused: no usable backup encryption key" (#2548); its group links the Backups tile, and a requested backup it refused also shows as failed there (`backup_request_failed`) |
@@ -15000,7 +15032,7 @@ kept for it and Confirm is held. Once a
 refusal is accepted, its line in the problems list says "The refused
 ParishSoft change was accepted once by …; waiting for the next full
 refresh" and is no longer counted among the problems that need attention
-(Home keeps the refusal's own line). Its rules (what the next full
+(nor does Home count it). Its rules (what the next full
 refresh must meet, how the acceptance ends, that a refusal is accepted only
 once and an empty load never, and the server operator's override as the
 emergency path) are in "i" toggletips. The preview, the refusals and the
