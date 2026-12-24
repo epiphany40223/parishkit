@@ -514,16 +514,18 @@ Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
 setup wizard's has one button per step: each is named "Step N of M: name" with
-its status (today by its title alone, until
-[#3780](https://github.com/epiphany40223/parishkit/issues/3780) is fixed),
-shows the same words in a tooltip on hover or keyboard focus, and jumps to
-that page on click or tap. Every Family, first-time or returning, must view
-every page in the current visit before Review opens, so the bar never jumps
-ahead: segments
+its status ("Current step", "Completed" for a page already opened, or "Not
+done yet"), shows the same words in a tooltip on hover or keyboard focus, and
+jumps to that page on click or tap. "Review and submit" is never "Completed",
+since only Submit completes it
+([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). Every
+Family, first-time or returning, must view every page in the current visit
+before Review opens, so the bar never jumps ahead: segments
 up to and including the furthest page reached stay available (a Family can go
 back and then forward again to where it was), while later segments and "Review
-and submit" are marked unavailable (`aria-disabled`, described to assistive
-technology and in the tooltip as "Not available yet. Use Next to continue."),
+and submit" are marked unavailable (`aria-disabled`, named by their place and
+title, and described to assistive technology and in the tooltip as "Not
+available yet. Use Next to continue."),
 and activating them by pointer or keyboard only shows that same note beside
 the navigation buttons (a phone tap shows no tooltip), cleared by the next page
 change. Next moves forward one page at a time. The rule is enforced in the

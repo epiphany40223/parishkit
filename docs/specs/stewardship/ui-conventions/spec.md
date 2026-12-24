@@ -548,12 +548,11 @@ that repeats the name on hover and keyboard focus and moves nothing
 opened opens it, and doing so only opens that step: it saves, discards
 and submits nothing, like Back and Next. A segment whose step cannot open
 yet stays focusable but is `aria-disabled`, and its name and tooltip say
-why; clicking or tapping it only says so: the Admin steppers show that
-tooltip, and the Family form writes the same words beside its navigation
+why (in the Family form its description does, not its name); clicking or
+tapping it only says so: the Admin steppers show that tooltip, and the Family form writes the same words beside its navigation
 buttons, since a phone tap shows no tooltip there. Color is never the
 only signal: the "Step N of M" line and `aria-current` name the current
-step, and each status is text. The Family form's bar does not meet this yet:
-a step's name is its title alone, and a done step is told by color only
+step, and each status is text
 ([#3780](https://github.com/epiphany40223/parishkit/issues/3780)). **Why.**
 Readers expect to click a step to reach it (Administrator, 2026-10-15, on
 [#1402](https://github.com/epiphany40223/parishkit/issues/1402): the

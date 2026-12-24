@@ -70,6 +70,25 @@ def step_text(page):
     return page.locator(".family-step").text_content()
 
 
+def step_titles(page):
+    """Each page's title, from its step-bar segment's name without its place
+    and status (#3780)."""
+    names = page.locator("[data-step-link]").evaluate_all(
+        "rows => rows.map(row => row.textContent)"
+    )
+    pattern = r"Step \d+ of \d+: (.+?)(?:\. (?:Current step|Completed|Not done yet))?"
+    return [re.fullmatch(pattern, name)[1] for name in names]
+
+
+def expect_step(segment, name, reason=""):
+    """A segment's accessible name, its tooltip (which repeats the name) and,
+    for a locked step, its reason: the description, and in the tooltip."""
+    expect(segment).to_have_accessible_name(name)
+    expect(segment).to_have_accessible_description(reason)
+    tip = f"{name}. {reason}" if reason else name
+    expect(segment).to_have_attribute("data-tip", tip)
+
+
 def next_page(page):
     """Select the navigation's Next button, the page's cards answered (#3319)."""
     answer_cards(page)
@@ -97,9 +116,7 @@ def test_pages_navigate_with_buttons_steps_and_browser_history(
     begin(page, component_origin, paged_form(), None)
     # The Family's name leads the context line, not a heading (#2648).
     expect(page.locator(".fam-context .family-name")).to_have_text("The Squyres Family")
-    titles = page.locator("[data-step-link]").evaluate_all(
-        "rows => rows.map(row => row.textContent)"
-    )
+    titles = step_titles(page)
     assert titles[0] == "Welcome" and titles[1] == "Family information"
     assert titles[-2:] == ["Financial stewardship", "Additional information"]
     total = len(titles) + 1
@@ -307,7 +324,12 @@ def test_new_member_page_title_follows_the_typed_name(page, component_origin):
     expect(page.get_by_role("heading", name="Jamie", level=1)).to_be_visible()
     assert step_text(page).endswith(": Jamie")
     link = page.locator(f'[data-step-link="{key}"]')
-    expect(link).to_have_text("Jamie")
+    # Its segment's name and tooltip follow, keeping their place and status
+    # (#3780); "$&" is typed text like any other.
+    expect_step(link, f"{step_text(page)}. Current step")
+    first.fill("Jamie $&")
+    assert step_text(page).endswith(": Jamie $&")
+    expect_step(link, f"{step_text(page)}. Current step")
 
 
 def test_new_member_submits_every_field_including_blank_phones(page, component_origin):
@@ -368,7 +390,7 @@ def test_enter_on_the_last_page_opens_review(page, component_origin):
     expect(page.get_by_role("button", name="Back to edit")).to_be_visible()
 
 
-LOCKED = ". Not available yet. Use Next to continue."
+LOCKED = "Not available yet. Use Next to continue."
 
 
 def test_step_bar_names_each_step_and_never_jumps_ahead(page, component_origin):
@@ -379,43 +401,32 @@ def test_step_bar_names_each_step_and_never_jumps_ahead(page, component_origin):
     # The step bar is built by script; wait for it before counting titles,
     # or a fast read sees none and expects a one-segment bar.
     expect(page.locator('[data-step-link="intro"]')).to_be_attached()
-    titles = page.locator("[data-step-link]").evaluate_all(
-        "rows => rows.map(row => row.textContent)"
-    )
+    titles = step_titles(page)
     total = len(titles) + 1
     expect(segments).to_have_count(total)
     expect(page.locator(".family-steps")).to_have_count(0)
     first = page.locator('[data-step-link="intro"]')
     expect(first).to_have_attribute("aria-current", "step")
-    assert first.get_attribute("data-tip") == f"Step 1 of {total}: Welcome"
+    expect_step(first, f"Step 1 of {total}: Welcome. Current step")
     assert not locked(first)
     # Every later step, and Review, is not available yet: announced as
     # unavailable, with a tooltip saying to use Next.
     review_segment = page.locator("[data-step-review]")
-    assert review_segment.get_attribute("data-tip") == (
-        f"Step {total} of {total}: Review and submit{LOCKED}"
-    )
     second = page.locator('[data-step-link="household"]')
     third = page.locator("[data-step-link]").nth(2)
     for segment, name in (
-        (second, "Family information"),
-        (third, titles[2]),
-        (review_segment, "Review and submit"),
+        (second, f"Step 2 of {total}: Family information"),
+        (third, f"Step 3 of {total}: {titles[2]}"),
+        (review_segment, f"Step {total} of {total}: Review and submit"),
     ):
         expect(segment).to_have_attribute("aria-disabled", "true")
         # The tooltip shown on focus stays out of the name, so the locked
         # text is announced once, as the description.
         segment.focus()
-        expect(segment).to_have_accessible_name(name)
-        expect(segment).to_have_accessible_description(
-            "Not available yet. Use Next to continue."
-        )
+        expect_step(segment, name, LOCKED)
     # The tooltip text shows on keyboard focus, not only on hover.
     second.focus()
     assert second.evaluate("e => getComputedStyle(e, '::after').display") == "block"
-    assert second.get_attribute("data-tip") == (
-        f"Step 2 of {total}: Family information{LOCKED}"
-    )
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     # Every segment's tooltip stays inside a phone-width viewport.
     for index in range(total):
@@ -435,14 +446,15 @@ def test_step_bar_names_each_step_and_never_jumps_ahead(page, component_origin):
     # why beside the navigation buttons; the next page change clears it.
     note = page.locator("[data-nav-error]")
     expect(note).to_be_visible()
-    expect(note).to_have_text("Not available yet. Use Next to continue.")
+    expect(note).to_have_text(LOCKED)
     # Next moves forward one page and opens that page's segment only.
     next_page(page)
     assert step_text(page) == f"Step 2 of {total}: Family information"
     expect(note).to_be_hidden()
     expect(second).to_have_attribute("aria-current", "step")
     assert not locked(second)
-    assert second.get_attribute("data-tip") == f"Step 2 of {total}: Family information"
+    expect_step(second, f"Step 2 of {total}: Family information. Current step")
+    expect_step(first, f"Step 1 of {total}: Welcome. Completed")
     expect(first).to_have_class("family-track-done family-tip-start")
     expect(third).to_have_attribute("aria-disabled", "true")
     # Going back keeps the furthest page reached available, to return to.
@@ -479,6 +491,60 @@ def test_step_bar_names_each_step_and_never_jumps_ahead(page, component_origin):
         re.compile("“Annual pledge” on the “Financial stewardship” page")
     )
     expect(review_segment).not_to_have_attribute("aria-current", "step")
+
+
+def test_each_step_is_named_with_its_place_and_state(page, component_origin):
+    """Current, completed, open but not done, and locked: each in words, never
+    by color alone (#3780, UI-R-022). Review is never "Completed" before
+    Submit."""
+    begin(page, component_origin, paged_form(), None)
+    show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
+    titles = step_titles(page)
+    total = len(titles) + 1
+    names = [f"Step {number} of {total}: {t}" for number, t in enumerate(titles, 1)]
+    review_name = f"Step {total} of {total}: Review and submit"
+    links = page.locator("[data-step-link]")
+    review_segment = page.locator("[data-step-review]")
+    financial = titles.index("Financial stewardship")
+    expect_step(links.first, f"{names[0]}. Completed")
+    expect_step(links.nth(financial), f"{names[financial]}. Current step")
+    expect_step(links.last, names[-1], LOCKED)
+    expect_step(review_segment, review_name, LOCKED)
+    # Every page seen: Review can open, and is not done yet.
+    visit_every_page(page)
+    expect_step(links.last, f"{names[-1]}. Current step")
+    expect_step(review_segment, f"{review_name}. Not done yet")
+    # On Review the pages are completed; back in the form, Review still waits.
+    review(page)
+    jumps = page.locator("[data-step-jump]")
+    expect(jumps).to_have_count(len(titles))
+    for index, name in enumerate(names):
+        expect_step(jumps.nth(index), f"{name}. Completed")
+    expect_step(review_segment, f"{review_name}. Current step")
+    jumps.first.click()
+    expect_step(links.first, f"{names[0]}. Current step")
+    expect_step(review_segment, f"{review_name}. Not done yet")
+
+
+def test_a_page_passed_over_is_not_done_yet(page, component_origin):
+    """Browser history can open a page past others: those can be opened, but
+    their names say that they are not done (#3780)."""
+    begin(page, component_origin, paged_form(), None)
+    links = page.locator("[data-step-link]")
+    expect(links.first).to_be_attached()
+    total = links.count() + 1
+    page.evaluate(
+        """() => {
+          history.pushState({familyPage: "financial"}, "");
+          history.pushState({familyPage: "intro"}, "");
+          history.back();
+        }"""
+    )
+    expect(page.locator('[data-page="financial"]')).to_be_visible()
+    second = page.locator('[data-step-link="household"]')
+    assert not locked(second)
+    expect_step(second, f"Step 2 of {total}: Family information. Not done yet")
+    expect_step(links.first, f"Step 1 of {total}: Welcome. Completed")
 
 
 @pytest.mark.parametrize("returning", [False, True])
@@ -655,9 +721,7 @@ def test_optional_closing_page_sits_between_financial_and_additional(
     )
     begin(page, component_origin, form, None)
     expect(page.locator('[data-step-link="intro"]')).to_be_attached()
-    titles = page.locator("[data-step-link]").evaluate_all(
-        "rows => rows.map(row => row.textContent)"
-    )
+    titles = step_titles(page)
     assert titles[-3:] == ["Financial stewardship", "Closing", "Additional information"]
     # Next checks each page it leaves; the annual pledge is required.
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
