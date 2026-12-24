@@ -44,6 +44,7 @@ from .waits import (
     has_attribute,
     has_text,
     hidden,
+    painted,
     recorded,
     visible,
 )
@@ -1017,6 +1018,10 @@ def test_tab_never_leaves_focus_under_the_bottom_row(
     decisions = 0
     for _ in range(100):
         page.keyboard.press("Tab")
+        # WebKit scrolls to the control in a later task than the one that
+        # focuses it, so the place read at once can be the unscrolled one
+        # (#3859).
+        painted(page)
         focused = page.evaluate(FOCUSED)
         if focused["bottomRow"]:
             break
