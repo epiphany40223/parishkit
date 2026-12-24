@@ -5,9 +5,11 @@ installed, inside each product's zipapps. It imports only the standard
 library and itself, never a product: what is a product's own reaches it
 as an argument. Nothing in ParishKit imports it but the products' host
 packages and the host tests (``HOST_PACKAGES``), which run under the tier
-L and S guard and the tier gate. A product whose host tools come to use
-it adds its host package and host tests there; that package's own import
-rules are its own host tests' (Sync's, ``tests/sync/host/test_imports.py``).
+L and S guard and the tier gate, and the whole-update test
+(``WHOLE_UPDATE``), which runs only in its own container. A product whose
+host tools come to use it adds its host package and host tests there; that
+package's own import rules are its own host tests' (Sync's,
+``tests/sync/host/test_imports.py``).
 """
 
 import tomllib
@@ -33,6 +35,10 @@ HOST_PACKAGES = {
     "sync": ("src/parishkit/sync/host", "tests/sync/host"),
     "stewardship": ("src/parishkit/stewardship/host", "tests/stewardship/host"),
 }
+# The test of one whole update with the real updater (#3830). It needs
+# Stewardship's own test helpers, so it can't be one of the host tests; the
+# root conftest's ``container_only`` gate keeps it off a developer's machine.
+WHOLE_UPDATE = "tests/stewardship/test_whole_update.py"
 # A product's host package, for the examples: no real product's, built
 # rather than written out (see imports.TOP).
 PRODUCT = f"{TOP}.product.host"
@@ -55,12 +61,15 @@ def test_each_host_package_listed_is_there():
             assert (ROOT / directory).is_dir(), (product, directory)
 
 
-def test_nothing_but_the_host_packages_and_their_tests_imports_the_shared():
+def test_nothing_but_the_host_packages_and_their_tests_imports_the_shared(request):
     # The shared package's tests and each product's host tests (which test
     # it with the product's layout and checks) run under the guard and the
     # gate too.
     allowed = [ROOT / name for names in HOST_PACKAGES.values() for name in names]
-    assert users(SHARED_NAME, SHARED, SHARED_TESTS, *allowed) == []
+    assert users(SHARED_NAME, SHARED, SHARED_TESTS, *allowed) == [WHOLE_UPDATE]
+    # That one file is allowed only while the gate holds it.
+    gate = request.config.pluginmanager.get_plugin("container_only")
+    assert WHOLE_UPDATE.removeprefix("tests/") in gate.FILES
 
 
 def test_no_entry_point_names_the_shared_package():

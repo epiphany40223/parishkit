@@ -155,6 +155,7 @@ class ContainerOnlyGate:
         "stewardship/test_upgrade_host_progress.py",
         "stewardship/test_upgrade_script.py",
         "stewardship/test_web_supervisor.py",
+        "stewardship/test_whole_update.py",
         "stewardship/test_worker_fatal_exit.py",
         # smoke.sh runs the real timeout with a kill after it (#2838).
         "sync/test_smoke_script.py",

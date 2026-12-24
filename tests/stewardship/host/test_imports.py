@@ -5,9 +5,10 @@ installed. It imports only the standard library, itself and the shared
 package every product's host tools use (``parishkit.hosttools``), and so
 do the parent packages its zipapp carries: never Django or the rest of
 Stewardship. Nothing else in ParishKit imports it: it is reached only
-through its zipapp and its tests. The shared package's own rules, which
-name the products' host packages that may import it, are the shared
-tests' (``tests/hosttools/test_imports.py``).
+through its zipapp, its tests and the whole-update test
+(``WHOLE_UPDATE``), which runs only in its own container. The shared
+package's own rules, which name the products' host packages that may import
+it, are the shared tests' (``tests/hosttools/test_imports.py``).
 """
 
 import tomllib
@@ -33,6 +34,10 @@ NAME = "parishkit.stewardship.host"
 HOST_TESTS = ROOT / "tests" / "stewardship" / "host"
 # What Stewardship's host package may import beside the standard library.
 OWN = (NAME, SHARED_NAME)
+# The test of one whole update with the real updater (#3830). It needs the
+# other operator tests' stand-ins, so it can't be a host test; the root
+# conftest's ``container_only`` gate keeps it off a developer's machine.
+WHOLE_UPDATE = "tests/stewardship/test_whole_update.py"
 
 
 @pytest.mark.parametrize("path", sorted(PACKAGE.rglob("*.py")), ids=lambda p: p.name)
@@ -61,10 +66,13 @@ def test_the_parents_its_zipapp_carries_import_only_the_standard_library(parent)
     assert not {name for name in names if name.startswith("parishkit")}
 
 
-def test_nothing_outside_the_package_and_its_tests_imports_it():
+def test_nothing_outside_the_package_and_its_tests_imports_it(request):
     # Only the package's own tests may import it: they run under the tier
-    # L and S guard and the tier gate; nothing else does.
-    assert users(NAME, PACKAGE, HOST_TESTS) == []
+    # L and S guard and the tier gate; nothing else does. The one other file
+    # is allowed only while the container-only gate holds it.
+    assert users(NAME, PACKAGE, HOST_TESTS) == [WHOLE_UPDATE]
+    gate = request.config.pluginmanager.get_plugin("container_only")
+    assert WHOLE_UPDATE.removeprefix("tests/") in gate.FILES
 
 
 def test_no_entry_point_names_the_package():

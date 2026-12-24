@@ -556,6 +556,22 @@ for every change.
     Docker's default image store (the runner uses the older one, for a mirror
     of Docker Hub), and the times on a small server. A person's install on a
     real server proves those.
+- **One whole update in CI**
+  *(Proposed, [#3830](https://github.com/epiphany40223/parishkit/issues/3830))*:
+  `tests/stewardship/test_whole_update.py` may run an updater that is never
+  published, built by the real build code from every shipped module byte for
+  byte and one module more, which puts a stand-in cosign's sha256 where the pin
+  is. It runs that updater, its lock holder, the clean-up and the host half
+  together: one update to its end, and one whose clean-up is killed while a
+  `docker` call of it still works. It does so as root, by an
+  [exception to PS-R-019](../process-safety/spec.md#tests).
+  - **Not proved there:** verification, which
+    `tests/hosttools/process/test_recorded_release.py` (the real cosign on a
+    recorded release), `test_release.py` and `test_update.py` in
+    `tests/stewardship/host/`, and `tests/test_host_cosign_pins.py` prove; the
+    updater replacing itself and handing over its locks (HT-R-050), since the
+    test's updater is newer than its target; and a running release's clean-up
+    beside a newer release's host half, since both are the checkout's.
 
 ## Delivery
 
