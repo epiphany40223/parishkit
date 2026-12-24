@@ -224,6 +224,14 @@
   // refused and watching stops.
   const GIVE_UP_MS = 60 * 60 * 1000;
   const SLOW_MS = 30 * 1000;
+  // A check without a whole answer in this time is ended and tried again
+  // like any failed one (#3781): the next check waits for this one, so a
+  // hung connection would stop the page's updates without a word. Each check
+  // after an ended one gets twice as long, up to CHECK_MAX_MS, until one
+  // works: slow work (System health's data-live-slow-every recheck) still
+  // gets its answer, and a stuck server isn't asked again every minute.
+  const CHECK_MS = 60 * 1000;
+  const CHECK_MAX_MS = 4 * 60 * 1000;
   // Said when a check is refused (signed out or no longer allowed), and
   // when a check fails and will be tried again; ui-v1.js's periodic re-read
   // says the same (#1586, #1647).
@@ -329,6 +337,7 @@
     // Checks failed in a row, and whether the region says when it is not
     // current rather than under itself (see the header).
     let failures = 0;
+    let ended = 0; // checks ended at their limit since one last worked
     const saysCurrent = region.hasAttribute("data-live-not-current");
 
     // One status line after the region reports checking problems. A region
@@ -957,11 +966,24 @@
       inFlight = true;
       asked = Date.now();
       const { url: source, slow } = address();
+      // A window timer, not AbortSignal.timeout, so a test's fake clock can
+      // run it out. It also covers reading the answer's body.
+      const hung = new AbortController();
+      const limitMs = Math.min(CHECK_MS * 2 ** ended, CHECK_MAX_MS);
+      const limit = window.setTimeout(() => {
+        ended += 1;
+        if (!stopped && !gone()) {
+          console.warn(`Stewardship: ended a check for updates of "${name}": no whole answer, `
+            + `limit ${limitMs} ms, elapsed ${Date.now() - asked} ms.`);
+        }
+        hung.abort();
+      }, limitMs);
       try {
         const response = await fetch(source, {
           credentials: "same-origin",
           cache: "no-store",
-          headers: { Accept: "text/html" }
+          headers: { Accept: "text/html" },
+          signal: hung.signal
         });
         // A reply that arrives after the page went away (pagehide), or after
         // an in-place refresh replaced the region, must not swap, finish or
@@ -1020,6 +1042,7 @@
           .find((node) => node.getAttribute("data-live-status") === name);
         if (!fresh) throw new Error("status region missing");
         failures = 0;
+        ended = 0;
         say("");
         // A slow answer's lasting copies and address are taken at once,
         // even while the swap below is held, and the slow check counts from
@@ -1058,6 +1081,7 @@
         else if (failures >= 3) current(false);
         schedule();
       } finally {
+        window.clearTimeout(limit);
         inFlight = false;
       }
     }
