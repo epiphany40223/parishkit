@@ -1294,6 +1294,19 @@ than blaming the left-out jobs. Release evidence is unchanged: it needs a dispat
 decisions, the map-commit ones and the module-aware one stay shadow-only
 until their measurements support applying them.
 
+##### Other workflow files
+
+The database jobs run from `ci.yml` alone. So for the template-aware and
+module-aware decisions below, one of which a pull request applies, a
+change to another file in `.github/workflows/` selects only the database
+test files whose code names it or `.github`
+([#3854](https://github.com/epiphany40223/parishkit/issues/3854),
+`quality_select.other_workflow`). It still runs the whole group when a line
+of `ci.yml` that is no comment names the file (a `uses:` or a step reading
+it), or when shared test code names it. `ci.yml` itself, every other file
+under `.github/` and `tools/ci/` still run everything, and the browser and
+image jobs still run for every workflow file.
+
 ##### Template-aware shadow decisions
 
 Coverage cannot see templates, so under the rules above any changed
