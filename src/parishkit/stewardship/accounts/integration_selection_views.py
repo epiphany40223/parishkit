@@ -168,10 +168,10 @@ def review_finish(request, service, actor, target):
     loaded ParishSoft organization is refused in the dialog with that
     reason) and validates the candidate, then signs the preview, bound to
     the key change by its salt. The answer is ``integration-review.html``'s
-    finish confirmation, listing the settings saved with the key that the
-    switch also applies; its hidden fields are the preview and the key
-    change's id, which Apply posts back (``confirm_finish``). Changes
-    nothing.
+    finish confirmation, listing the settings that the switch also
+    changes to those the key was checked with; its hidden fields are the
+    preview and the key change's id, which Apply posts back
+    (``confirm_finish``). Changes nothing.
     """
     from .integration_views import key_summary
 

@@ -204,7 +204,8 @@ lists any other setting saved with it; **Apply** then sends the key:
    chosen once, in the setup wizard, and never changes: the page names it
    "Name (ID)" as text above the key, and a new key must reach it; see the
    [Admin portal spec](../specs/stewardship/admin-portal/spec.md#parish-and-integration-configuration).)
-   If that request cannot be recorded, the staged key is cancelled.
+   If the request cannot be recorded for any reason once the key is staged,
+   the staged key is cancelled, unless its check has already begun.
 3. The target's installer checks the key with the provider, using exactly those
    settings, and renames it into place (`awaiting_ack`). A rejected key fails
    the request; the previous key stays in use, and the settings saved with
@@ -238,13 +239,18 @@ the file with the selected fingerprint, so the integration stops until the
 selection applies. If the selection fails for good (for example `stale_base`,
 when another settings change on the same base was applied first), the page
 shows an error saying what is stopped, with a **Finish switching to the new
-key** button. Its confirmation, in a dialog on the same page, repeats the
-key's original selection on the current settings, and any Administrator may
-apply it. Only the key-scope
-settings saved with the key (what the provider checked it against, such as the
-Slack channel) are carried over, merged onto the current
+key** button. Its confirmation, in a dialog on the same page, selects the key
+on the current settings, and any Administrator may
+apply it. Only the settings the provider checked the key with, such as the
+Slack channel, are carried over, merged onto the current
 settings, so a newer change to anything else, such as the refresh schedule,
-is kept. The confirmation lists every setting the switch would change. When the save
+is kept. This also works when no selection was recorded (the web process
+stopped in the middle of the save, for example), and when the mailbox or
+channel was changed since: the switch puts back the one the key was checked
+with. The confirmation lists every setting the switch would
+change. A Google Workspace key is also checked with the Outgoing email
+addresses, which the switch never changes: if they were changed since, it is
+refused as out of date until the old addresses are put back. When the save
 added the integration, the whole new record is added again. A switch that would
 change the ParishSoft organization is refused in that dialog ("The ParishSoft
 organization is Name (ID) and can't change after setup."), and the
@@ -293,7 +299,9 @@ the added record reuses Slack's earlier record ID, because integration
 identities stay stable across configuration history. The off-site backup
 folder reuses its record ID the same way when it is turned on again. If the
 add's own selection fails, the page shows the "switching did not finish" error
-above, and **Finish switching** repeats the whole add.
+above, and **Finish switching** repeats the whole add. If the add was never
+recorded, there is nothing to repeat: the page says that the key was accepted
+but Slack is not set up, and asks for the channel and the token again.
 
 ## Verification
 

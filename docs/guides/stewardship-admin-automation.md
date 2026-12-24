@@ -1089,9 +1089,9 @@ No private key, code or pasted text is ever printed or recorded.
 When a new key is installed but switching to it did not finish (the
 settings page's key change line says so), the integration is stopped until
 an Administrator finishes the switch. The settings page then offers
-**Finish switching to the new key**: post that form, read its review (the
-settings saved with the key that the switch also applies), then post the
-review's Apply with `--yes`:
+**Finish switching to the new key**: post that form, read its review (any
+other setting that the switch also changes), then post the review's Apply
+with `--yes`:
 
 ```sh
 pk-admin get integration_settings target=parishsoft --out page.json

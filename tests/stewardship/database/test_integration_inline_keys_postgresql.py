@@ -406,7 +406,7 @@ def test_finish_switching_keeps_another_admins_newer_schedule(working):
     browser = working["browser"]
     page = post(browser, URL, {"action": "finish"})
     assert page.context["changes"] == []
-    assert b"Settings saved with the new key" not in page.content
+    assert b"Settings the new key was checked with" not in page.content
     with identity("pk_stewardship_web"):
         response = post(
             browser,

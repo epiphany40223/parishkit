@@ -3446,10 +3446,21 @@ then the change waits, and a refused key refuses it too. If the check of the
 key already in use passes but the change then can't apply, because another
 change was applied first, the line says "The key was accepted, but the
 settings saved with it were not applied. Make that change again if you still
-need it.", or "Key updated." once those settings are in use after all. Nothing
-is stopped, so there is no switch to finish; but the key's last check was made
+need it.", or "Key updated." once those settings are in use after all. A save
+that is refused after its key is staged cancels the key
+([#3795](https://github.com/epiphany40223/parishkit/issues/3795)) unless its
+check has already begun. A key can so pass its check with no recorded change to
+select it. For a key already in use, the settings it was checked with then stand
+in for that change: when they are not in use, the line says that they were not
+applied, never "Key updated." For a changed key, Finish switching applies the
+settings it was checked with, whether or not a change was recorded. Keys that
+the setup wizard installed are left out, since setup applied their settings. While the line asks for the change, nothing is
+stopped, so there is no switch to finish; but the key's last check was made
 with those settings, so unless the change is made again, the key must be
-checked again before Go live. The key is never in the dialog's markup, its
+checked again before Go live. When Slack is not set up and no recorded change
+adds it, there is no switch to finish either: the line says "The key was
+accepted, but Slack is not set up. Enter the channel and the token again if
+you still want Slack alerts." The key is never in the dialog's markup, its
 hidden fields, any response, log line or audit row.
 
 On the ParishSoft page the fields are, in order: the ParishSoft
@@ -3464,8 +3475,10 @@ Page text describes what the Admin sees happen, never the machinery: no
 configuration files, installers, fingerprints or preview lifetimes. Signed
 previews still expire, as [preview lifetimes](#preview-lifetimes) describes.
 A finished key change (updated, failed,
-cancelled or expired) shows on its integration's page for one hour, and any
-Admin may dismiss it sooner for every Admin (the dismissal is an audit event);
+cancelled or expired) shows on its integration's page for one hour (for the key
+already in use, pasted again with other settings, the hour starts when both the
+key and those settings are finished), and any Admin may dismiss it sooner for
+every Admin (the dismissal is an audit event);
 one that is installed but not selected (its automatic switch failed) is an
 error, not news: it says what is stopped (ParishSoft refreshes, email or Slack
 alerts) and offers **Finish switching to the new key**, and it keeps showing
@@ -3473,8 +3486,8 @@ until it is resolved; the Admin home page shows it too. **Finish switching
 to the new key** opens a confirmation in the
 [review dialog](../ui-conventions/spec.md#review-dialog) on the settings
 page (#1568), "Finish switching to the new key?": it says the integration is
-stopped until the switch is finished, lists the settings saved with the new
-key that the switch also applies, old → new, and Apply posts its signed
+stopped until the switch is finished, lists the settings that it
+also changes to those the new key was checked with, old → new, and Apply posts its signed
 preview, which records the switch as a configuration change; the page is
 then redrawn in place. A switch that would change the loaded ParishSoft
 organization is refused in the dialog with that reason, and nothing

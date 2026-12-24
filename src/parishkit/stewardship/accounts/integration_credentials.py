@@ -40,10 +40,11 @@ from .integration_selection import (
 from .metrics_credentials import credential_receipt
 from .policy import Capability, allows
 from .privileged_actions import sealed_secret_request
+from .provider_models import ProviderValidationContext
 from .request_models import ConfigurationChangeRequest
 from .request_patch import OPTIONAL_INTEGRATIONS, credential_request_schema
 from .secret_models import SECRET_PENDING, SecretReplacementRequest
-from .secret_requests import cancel_secret_request
+from .secret_requests import cancel_secret_request, initial_staging_reference
 from .sessions import authenticated_admin, record_policy_change, sign_in_instant
 from .setup_credentials import admit_candidate
 
@@ -104,6 +105,12 @@ def original_selection(row):
     ).first()
 
 
+def _adds(row):
+    """True when the key's own save recorded adding the integration."""
+    original = original_selection(row)
+    return original is not None and original.patch[0]["operation"] == "add"
+
+
 def _switching(row):
     """True while any configuration request selecting this key is still queued.
 
@@ -134,13 +141,25 @@ def leftover_key(target):
     )
 
 
+def _from_setup(row):
+    """True for a key that the setup wizard installed."""
+    return row.staging_reference == initial_staging_reference(row.pk)
+
+
 def _was_selected(row):
-    """True once any applied configuration request selected this key."""
+    """True once a configuration request selected this key and was applied.
+
+    Only requests made since the key was staged count: an older one selected
+    the same key before the integration was removed (#3795). Setup records
+    its request before its keys' rows, so for those any request counts.
+    """
     requests = ConfigurationChangeRequest.objects.filter(
         patch__contains=[
             {"values": {"credential_fingerprint": row.resulting_fingerprint}}
         ]
     ).select_related("base")
+    if not _from_setup(row):
+        requests = requests.filter(created_at__gte=row.created_at)
     return any(_status(request).state == "applied" for request in requests)
 
 
@@ -151,38 +170,54 @@ def _with_saved_scope(current, saved):
     }
 
 
+def _checked_settings(row, current):
+    """``current`` settings with those ``row``'s key was checked with.
+
+    Taken as text: the check holds ParishSoft's organization as a number. A
+    Workspace check also holds the Outgoing email addresses, which are not
+    saved with its key, so only the integration's own settings are taken.
+    """
+    context = ProviderValidationContext.objects.filter(request=row).first()
+    checked = {} if context is None else context.settings
+    return _with_saved_scope(
+        current,
+        {name: str(value) for name, value in checked.items() if name in current},
+    )
+
+
 def switch_patch(row, records):
     """The configuration patch that finishes switching to ``row``'s key.
 
-    It repeats the key's original selection on the current settings, so
-    **Finish switching** recovers from a selection that failed, for example
-    because another settings change was applied first. Only the key-scope
-    settings saved with the key (what the provider check used, such as the
-    Slack channel) are carried over, merged onto the current settings, so a
-    newer change to anything else (such as the refresh schedule) is kept.
+    It selects the key on the current settings, so **Finish switching**
+    recovers from a selection that failed, for example because another
+    settings change was applied first, or was never recorded (#3795). Only
+    the settings the key was checked with (such as the Slack channel) are
+    carried over, merged onto the current settings, so a newer change to
+    anything else (such as the refresh schedule) is kept. They are taken from
+    the check, not from the key's own request, which names none when the save
+    changed none: one changed since must be put back too. The caller, and
+    later the installer, still require that the result is exactly what the
+    key was checked with (``current_receipt``).
+
     When the save added the integration, the whole new record is added again,
     unless the key was in use and the integration was removed since: a
-    removed integration comes back only with a newly pasted, checked key. A
-    key staged without a selection request selects its fingerprint alone.
+    removed integration comes back only with a newly pasted, checked key.
     """
     original = original_selection(row)
-    item = original.patch[0] if original is not None else None
-    if item is not None and item["operation"] == "add":
+    if original is not None and original.patch[0]["operation"] == "add":
         if row.target in records:
             raise StaleRecordError("This integration was set up again since.")
         if _was_selected(row):
             raise StaleRecordError("This integration was removed since.")
-        return [item]
+        return [original.patch[0]]
     record = records.get(row.target)
     if record is None:
         raise StaleRecordError("This integration is no longer configured.")
     values = {"credential_fingerprint": row.resulting_fingerprint}
-    saved = item["values"].get("settings") if item is not None else None
-    if saved is not None:
-        current = record["values"]["settings"]
-        merged = _with_saved_scope(current, saved)
-        if merged != current:
-            values["settings"] = merged
+    current = record["values"]["settings"]
+    merged = _checked_settings(row, current)
+    if merged != current:
+        values["settings"] = merged
     return [
         {
             "operation": "update",
@@ -239,9 +274,9 @@ RESULT_VISIBLE = timedelta(hours=1)
 DISMISSIBLE = ("updated", "failed")
 
 
-def _settled_long_ago(row):
-    """True when a finished key change is older than the page shows it for."""
-    return timezone.now() - row.updated_at > RESULT_VISIBLE
+def _settled_long_ago(at):
+    """True when a key change finished ``at`` a time no longer shown."""
+    return timezone.now() - at > RESULT_VISIBLE
 
 
 def _dismissed(row):
@@ -276,8 +311,11 @@ def dismiss(target, record, request_id, *, actor_id, parish_id):
     return True
 
 
-def _unapplied_settings(row, current):
-    """The state of the settings saved with the key already in use, or None.
+def _saved_settings(row, current):
+    """What became of the settings saved with the key already in use, and when.
+
+    The first value is None when nothing is left to do, otherwise the state
+    of those settings.
 
     When the same key is pasted again with a new mailbox or channel, the
     fingerprint in use says nothing about whether those settings applied
@@ -286,22 +324,37 @@ def _unapplied_settings(row, current):
     integration (the key being in use then says that it was added), and when
     the ``current`` settings hold the saved ones anyway, because the change
     was made again without the key.
+
+    A save that stopped between staging its key and recording that request
+    has none (#3795). The settings the key was checked with then say whether
+    any were lost. A key that the setup wizard installed never has one, and
+    setup applied its settings itself. The key's row does not hold the
+    settings in use at the time, so a change made on purpose within the hour
+    after such a save, when that save changed none, reads as a loss too.
+
+    The time is when the save finished: the later of the key's and its
+    settings' own. The settings can wait long after the key was accepted,
+    while the configuration installer is stopped, or fail before it.
     """
+    at = row.updated_at
     if row.expected_fingerprint != row.resulting_fingerprint:
-        return None
+        return None, at
     selection = original_selection(row)
+    if selection is None:
+        lost = not _from_setup(row) and _checked_settings(row, current) != current
+        return ("unrecorded" if lost else None), at
     if (
-        selection is None
-        or selection.patch[0]["operation"] != "update"
+        selection.patch[0]["operation"] != "update"
         or "settings" not in selection.patch[0]["values"]
     ):
-        return None
-    state = _status(selection).state
-    if state in PENDING_CONFIGURATION:
-        return state
+        return None, at
+    status = _status(selection)
+    at = max(at, status.recorded_at)
+    if status.state in PENDING_CONFIGURATION:
+        return status.state, at
     saved = selection.patch[0]["values"]["settings"]
-    made = state == "applied" or _with_saved_scope(current, saved) == current
-    return None if made else state
+    made = status.state == "applied" or _with_saved_scope(current, saved) == current
+    return (None if made else status.state), at
 
 
 def summary(target, record):
@@ -317,30 +370,29 @@ def summary(target, record):
     )
     if row is None:
         return None
-    if (
-        record["id"] is None
-        and row.state == "applied"
-        and not _switching(row)
-        and _was_selected(row)
-    ):
-        # The integration was removed after this key was in use (Remove
-        # Slack): nothing needs action, and the page offers setting it up
-        # again. A key whose own "add" never applied still shows below.
-        return None
+    not_set_up = False
+    if record["id"] is None and row.state == "applied" and not _switching(row):
+        if _was_selected(row):
+            # The integration was removed after this key was in use (Remove
+            # Slack): nothing needs action, and the page offers setting it up
+            # again. A key whose own "add" never applied still shows below.
+            return None
+        # Finish switching can only repeat a recorded add (``switch_patch``).
+        not_set_up = not _adds(row)
     # A finished change is news for an hour (or until an Administrator
     # dismisses it), not forever; its history stays on the details page and
     # in the audit log. A key that is installed but not yet in use still
     # needs action, so it keeps showing.
     in_use = record["values"]["credential_fingerprint"] == row.resulting_fingerprint
-    unapplied = (
-        _unapplied_settings(row, record["values"]["settings"])
+    unapplied, settled_at = (
+        _saved_settings(row, record["values"]["settings"])
         if row.state == "applied" and in_use
-        else None
+        else (None, row.updated_at)
     )
     waiting = unapplied in PENDING_CONFIGURATION
-    needs_action = row.state == "applied" and (not in_use or waiting)
+    needs_action = row.state == "applied" and not not_set_up and (not in_use or waiting)
     finished = row.state not in SECRET_PENDING and not needs_action
-    if finished and (_settled_long_ago(row) or _dismissed(row)):
+    if finished and (_settled_long_ago(settled_at) or _dismissed(row)):
         return None
     if row.state in SECRET_PENDING:
         return CredentialSummary(
@@ -351,19 +403,29 @@ def summary(target, record):
         )
     if row.state == "applied":
         if in_use and unapplied is None:
-            return CredentialSummary(
-                "updated", row.updated_at, _("Key updated."), row.pk
-            )
+            return CredentialSummary("updated", settled_at, _("Key updated."), row.pk)
         if in_use and not waiting:
             # Nothing is stopped, since the key in use is the installed one:
             # the settings only have to be saved again, if still wanted. They
             # may have been changed to something else since.
             return CredentialSummary(
                 "failed",
-                row.updated_at,
+                settled_at,
                 _(
                     "The key was accepted, but the settings saved with it were "
                     "not applied. Make that change again if you still need it."
+                ),
+                row.pk,
+            )
+        if not_set_up:
+            # Nothing is stopped, since nothing uses the key. Only Slack can
+            # be missing here, and its page offers setting it up.
+            return CredentialSummary(
+                "failed",
+                settled_at,
+                _(
+                    "The key was accepted, but Slack is not set up. Enter the "
+                    "channel and the token again if you still want Slack alerts."
                 ),
                 row.pk,
             )
@@ -446,6 +508,14 @@ def unfinished_switches(configuration):
     return stuck
 
 
+def _current_base(service, intent):
+    """The selected configuration file, if it is still the one saved against."""
+    base = service.store.active()
+    if base is None or base.digest != intent["base"]:
+        raise StaleRecordError("The integration settings changed.")
+    return base
+
+
 def save_credential(
     request,
     service,
@@ -464,8 +534,9 @@ def save_credential(
     staging identities, so a browser retry returns the original receipts. The
     key is checked against ``settings``, the settings the Administrator is
     saving, which the selection request then applies with the fingerprint.
-    If the selection cannot be recorded, the staged key is cancelled rather
-    than left to install without anything selecting it.
+    If the selection cannot be recorded once the key is staged, the key is
+    cancelled rather than left to install without anything selecting it
+    (#3795).
 
     ``record`` is None when adding Slack after setup: the selection request
     then adds the integration record together with its first key. Removing
@@ -501,6 +572,10 @@ def save_credential(
             )
         except ConfigError:
             raise ValueError("The credential has an invalid format.") from None
+    # An early, clear refusal when the settings changed since the page's own
+    # check a moment ago, before anything is sealed. It protects nothing by
+    # itself: the comparison after the staging does (#3795).
+    _current_base(service, intent)
     records = integration_records(configuration.active_configuration.canonical_document)
     identifier = UUID(intent["request"])
     adding = record is None
@@ -574,10 +649,14 @@ def save_credential(
         """An automation session's policy notice, with the selection request."""
         record_policy_change(request, actor.identity)
 
-    base = service.store.active()
-    if base is None or base.digest != intent["base"]:
-        raise StaleRecordError("The integration settings changed.")
+    # Once the staging has returned, every refusal must cancel the key, so
+    # nothing may come before this ``try``. The file is compared again because
+    # another change's can be selected just after the intake's own check. A
+    # browser retry that is refused here cancels the first post's key too, if
+    # its check has not begun: that save was made from the replaced settings,
+    # so it would normally be refused as well.
     try:
+        base = _current_base(service, intent)
         record_request(
             base_digest=intent["base"],
             patch=[
