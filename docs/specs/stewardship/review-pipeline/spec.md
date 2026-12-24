@@ -2866,7 +2866,9 @@ reload, under the general rule
 its items others change). Each of these is a **review region**: every review
 worklist's table (Census changes, Ministry requests, Pledges, Additional
 information, Limitations), each Family hub tab's changed rows
-([hub row actions](../admin-portal/spec.md#hub-row-actions)) and the Review
+([hub row actions](../admin-portal/spec.md#hub-row-actions)), a New Member's
+addition line included, each review wizard page's section
+([wizard concurrency](#wizard-concurrency)) and the Review
 work counts on Home and My review work ([role views](#role-views)).
 
 - **One read.** About every 60 seconds, and at once when the tab is shown
@@ -2902,9 +2904,12 @@ work counts on Home and My review work ([role views](#role-views)).
   was drawn offers no bulk action, so a redrawn row's selection cell is
   empty), so a redrawn row has the cells its table has. A row whose answer
   still has other cells is a misfit. Only an answer that is the whole
-  region, a hub tab's own page, redraws a misfit's region whole (when a hub
+  region, a hub tab's or a review wizard page's own page, redraws a
+  misfit's region whole (when a hub
   tab's columns themselves changed: a Reviewer's value column an Edit
-  brings), its open disclosures kept open. A worklist's answer holds only
+  brings), its open disclosures kept open. So does a New Member's addition
+  line whose new buttons open a dialog the page was drawn without (the
+  campaign was held then). A worklist's answer holds only
   its changed rows, so it never replaces the table (that would drop the
   other rows, their sort and the pager): a misfit row keeps its cells, takes
   the new token and shows its tag, and is redrawn at the reader's own next
@@ -3443,13 +3448,29 @@ earlier unfinished runs in the campaign, and finished ones stay:
 - **Two tabs.** A run started in another tab replaces this tab's run,
   whose next page or move says the review is no longer open; two tabs on
   the same run are last-write-wins for the position.
-- **Live while open: not on the wizard's pages.** They read the items when
-  they are drawn or redrawn after an action, and do not update themselves
-  as a worklist does ([concurrency](#concurrency)): a section has no
-  `data-live-items`, and the page's view answers no `live=` read. The
-  design is that they adopt the shared helper (`web/review_live.py`), so
-  that a changed item is redrawn in place with its tag, while the page's
-  subject, sequence and position never change under the reader.
+- **Live while open** ([#3803](https://github.com/epiphany40223/parishkit/issues/3803)).
+  A page's section is a review region ([concurrency](#concurrency)), as a
+  Family hub tab's rows are: the same check, answer, tag, waits, audit (as
+  its stream page's view) and failure words. So an item a colleague
+  decided shows its new stage and the actions that stage offers, with the
+  Changed by someone else tag, while the page's subject, sequence and
+  position never change under the reader. The reader's own decision
+  redraws the section, so it shows no tag. Its own rules:
+  - Each check is a request for the page, so it passes the run's, the
+    stream's and the reader's scope checks again. One for a run that is
+    finished or replaced is refused (410): the checks stop, and the page
+    asks for a reload, which says that the review is no longer open.
+  - A Member's Contact details are redrawn with their first request's
+    row, and stay one block in their place when another request has become
+    the first.
+  - The bottom row is pinned to the screen's bottom, so a section that
+    grows or shrinks moves it only once the page is scrolled past its top.
+    Then the section also waits while the pointer is over either
+    navigation row or anything else below the section (a page that gets
+    shorter also pulls the scroll back, which moves what is above it).
+    Until then it does not, since the pointer usually rests on Next.
+  - Reloading the page by itself was rejected: it would drop a note that
+    somebody is typing.
 
 ### Wizard entry points
 

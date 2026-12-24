@@ -40,6 +40,14 @@ matched items the read still lists for this reader are shown, and the
 subject is named only while one is, so a reader who lost access to a
 subject's items mid-run (a Ministry leader no longer leading a Ministry)
 never sees a name stored with the run (#2123).
+
+An open page keeps its items current while someone else decides them, as the
+review lists do (#3803; "Concurrency", live while open): its section is a
+review region that sends the items it drew (``live=``, ``web/review_live``)
+to the page's own address. Such a check is an ordinary page request, with
+every access check above, that never extends the sign-in. It is answered with
+nothing (and not audited) while none of those items changed, else with the
+page.
 """
 
 from urllib.parse import urlencode
@@ -65,7 +73,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import drawn_answers
+from parishkit.stewardship.web import drawn_answers, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -75,6 +83,7 @@ from parishkit.stewardship.web.contracts import (
 from parishkit.stewardship.web.refusals import with_default_code
 from parishkit.stewardship.web.report_errors import report_unavailable
 from parishkit.stewardship.web.responses import campaign_response
+from parishkit.stewardship.web.security import private_response
 from parishkit.stewardship.web.tabs import PARAMETER as TAB
 
 from .export_views import SAFE_FAILURES
@@ -104,8 +113,12 @@ MODES = ("basic", "advanced")
 
 def _reader(request, store, *, read_only=False):
     """The signed-in Admin principal, before any stream's own check."""
+    # An open page's own check (#3803) never extends the sign-in.
     principal = authenticated_admin(
-        request, store=store, activity=not read_only, read_only=read_only
+        request,
+        store=store,
+        activity=not read_only and not review_live.checking(request),
+        read_only=read_only,
     )
     if principal is None:
         raise signed_out()
@@ -262,12 +275,15 @@ def _render(
     template,
     status=200,
     on_close=None,
+    answer=None,
 ):
     """Draw ``template`` under the campaign read guard, with a fresh access check.
 
     ``context()`` builds the template's context inside the guard. ``status``
     is the answer's status (a refused start is a 400). ``on_close(completed)``
-    runs once the guard has closed (the page view's audit).
+    runs once the guard has closed (the page view's audit). ``answer(html)``
+    gives the text to send for the drawn page (an open page's check may have
+    nothing to send).
     """
 
     def authorize(guard):
@@ -278,7 +294,7 @@ def _render(
     def content():
         """Read and render inside the guard."""
         html = render_to_string(template, context(), request=request)
-        return iter((html.encode(),))
+        return iter(((answer(html) if answer else html).encode(),))
 
     response = campaign_response(
         request,
@@ -373,10 +389,21 @@ def _start_run(request, campaign_id, store, offered):
     )
 
 
-def _audit(stream, principal, campaign_id, count, stored, *, outcome=Outcome.SUCCEEDED):
+def _audit(
+    stream,
+    principal,
+    campaign_id,
+    count,
+    stored,
+    *,
+    outcome=Outcome.SUCCEEDED,
+    automatic=False,
+):
     """Audit a read as the stream page's view; a failed audit is logged."""
     try:
-        stream.audit(principal, campaign_id, outcome, count, stored)
+        stream.audit(
+            principal, campaign_id, outcome, count, stored, automatic=automatic
+        )
     except (DatabaseError, StorageInvariantError) as error:
         emit_failure(error, event=Event.REPORT_AUDIT_FAILED)
 
@@ -424,9 +451,13 @@ def _run(request, principal, campaign_id):
     it is not open.
 
     A run of another reader or campaign reads as one that is not open, so a
-    page never tells whose runs exist.
+    page never tells whose runs exist. An open page's check adds its own
+    parameters (``review_live``), which ``page`` has read.
     """
-    values = filters(request.GET, allowed={"run", "from"})
+    parameters = request.GET.copy()
+    parameters.pop(review_live.LIVE, None)
+    parameters.pop(review_live.COLUMNS, None)
+    values = filters(parameters, allowed={"run", "from"})
     if values.get("from") not in (None, *FROM):
         raise ValueError("Invalid review wizard control.")
     run_id = UUID(values.get("run", ""))
@@ -641,7 +672,12 @@ def page(request, campaign_id, position):
         service = runtime()
         reader = _reader(request, service.store)
         admit_report_read(campaign_id)
+        live = review_live.drawn(request)
         run, came_from, run_id = _run(request, reader, campaign_id)
+        if run is None and live is not None:
+            # The run was finished or replaced while the page was open: the
+            # page stops checking and asks for a reload, which says so.
+            return private_response("This review is no longer open.\n", status=410)
         if run is None and request.method == "POST":
             # A move on a run closed meanwhile answers as every move does,
             # with the page's address, which then says it is not open.
@@ -676,7 +712,8 @@ def page(request, campaign_id, position):
         if not 1 <= position <= run.size:
             raise ValueError("No such page in this run.")
         audited = False
-        # The items the page drew, set while it is drawn, for its audit.
+        # The items the page drew (a check: the changed ones), set while it
+        # is drawn, for its audit.
         drawn = {"count": 0}
 
         def context():
@@ -688,10 +725,18 @@ def page(request, campaign_id, position):
             drawn["count"] = section.count if found["listed"] else 0
             return found
 
+        def changes(html):
+            """A check's answer: the page if one of its items is drawn
+            differently now, else nothing."""
+            drawn["count"] = review_live.changed_count(html, live)
+            return html if drawn["count"] else ""
+
         def finish(completed):
             """Audit the page once, as its stream page's view of the items
-            it shows."""
+            it shows. A check that found nothing changed showed nothing."""
             nonlocal audited
+            if completed and live is not None and not drawn["count"]:
+                return
             if not audited:
                 audited = True
                 _audit(
@@ -701,6 +746,7 @@ def page(request, campaign_id, position):
                     drawn["count"],
                     run.filters,
                     outcome=Outcome.SUCCEEDED if completed else Outcome.FAILED,
+                    automatic=live is not None,
                 )
 
         return _render(
@@ -710,6 +756,7 @@ def page(request, campaign_id, position):
             context,
             template=PAGE_TEMPLATE,
             on_close=finish,
+            answer=None if live is None else changes,
         )
     except drawn_answers.AnswersChanged:
         return drawn_answers.refusal()

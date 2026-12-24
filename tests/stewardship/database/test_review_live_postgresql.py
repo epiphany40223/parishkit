@@ -44,6 +44,8 @@ from .test_ministry_exports_postgresql import leader
 from .test_ministry_followup_postgresql import requests
 from .test_ministry_reports_postgresql import LEADERS, prepare, setup
 from .test_report_workspace_postgresql import read as get
+from .test_review_wizard_postgresql import location
+from .test_review_wizard_postgresql import start as start_review
 from .test_roster_entries_postgresql import resolved
 from .test_weekly_observation_postgresql import respond
 
@@ -403,3 +405,71 @@ def test_a_leaders_check_keeps_to_their_ministries(response_service, google):
         status, fresh = check(reader, address, {item_key(join.pk): "aaaaaa"})
     assert status == 200
     assert item_key(join.pk) not in drawn(fresh)
+
+
+def review_page(browser, stream):
+    """Start a run of ``stream`` one at a time; its page 1's address and
+    markup, and the items its section drew."""
+    response, _ = start_review(browser, stream=stream)
+    assert response.status_code == 303
+    path, query = location(response)
+    address = f"{path}?run={query['run']}"
+    response, body = get(browser, address)
+    assert response.status_code == 200
+    page = body.decode()
+    assert f'data-live-items="{address}" data-live-whole' in page
+    return address, page, drawn(page)
+
+
+def test_a_review_one_at_a_time_page_checks_its_section(response_service, google):
+    """An open Family page (#3803): nothing, unaudited and passive, while its
+    items are unchanged; the page once a colleague accepted one, with its new
+    stage, recorded once as an automatic view. Once the reader starts another
+    review, the open page's checks are refused."""
+    harness, admin, _staff, rows = prepared(response_service)
+    home = rows["home_address"]
+    browser = admin_browser()
+    address, _page, items = review_page(browser, "census")
+    assert item_key(home.pk) in items
+    viewed = len(views("census_changes_viewed"))
+    before = last_activity()
+    assert check(browser, address, items, headers={}) == (200, "")
+    assert last_activity() == before
+    assert len(views("census_changes_viewed")) == viewed
+    decide(harness, admin, [home], "accept")
+    status, page = check(browser, address, items)
+    assert status == 200
+    fresh = drawn(page)
+    assert {key for key in items if fresh[key] != items[key]} == {item_key(home.pk)}
+    row = page.split(f'id="review-family-census-row-{home.pk}"')[1].split("</tr>")[0]
+    assert '<span class="status-word">To enter by hand</span>' in row
+    assert last_activity() == before
+    assert views("census_changes_viewed")[viewed:] == [
+        {"outcome": "succeeded", "count": 1, "automatic": True}
+    ]
+    review_page(browser, "census")
+    status, page = check(browser, address, items)
+    assert status == 410 and "data-live-item" not in page
+
+
+def test_a_leaders_review_page_check_keeps_to_their_ministries(
+    response_service, google
+):
+    """A leader of Ministry 9 checks their page: a check that also names the
+    Ministry 4 request (outside their scope) brings only Ministry 9's. Once
+    they lead Ministry 4 alone, a check of that page brings nothing (#3803)."""
+    harness = setup(response_service)
+    join, leave = requests()
+    reader, _head, _rule, _ = leader(harness, google)
+    stale = {item_key(join.pk): "aaaaaa", item_key(leave.pk): "aaaaaa"}
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        address, _page, items = review_page(reader, "ministry")
+        assert list(items) == [item_key(join.pk)]
+        assert check(reader, address, items) == (200, "")
+        status, fresh = check(reader, address, stale)
+    assert status == 200
+    assert list(drawn(fresh)) == [item_key(join.pk)]
+    snapshot, claim = prepare(ministry_source(), LEADERS | {"leader@example.org": [4]})
+    promote(snapshot, claim, harness.campaign, harness.rings)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        assert check(reader, address, stale) == (200, "")

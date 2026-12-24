@@ -4792,12 +4792,13 @@
 
   // Review regions (#2174; UX conventions, "Pages that update themselves",
   // items others change; review pipeline spec, "Concurrency", live while
-  // open): a review worklist's table, a Family hub tab's rows and the Review
-  // work cards, each marked [data-live-items="<its page's address>"]. Every
-  // item in one carries data-live-item (a short key of its id) and
-  // data-live-token (a digest of what it shows; web/review_live.py). About
-  // every minute (data-live-every, at least REREAD_MIN_MS), and at once when
-  // the tab is shown again or the window regains focus, the region sends its
+  // open): a review worklist's table, a Family hub tab's rows, a Review one
+  // at a time page's section (#3803) and the Review work cards, each
+  // marked [data-live-items="<its page's address>"]. Every item in one
+  // carries data-live-item (a short key of its id) and data-live-token (a
+  // digest of what it shows; web/review_live.py). About every minute
+  // (data-live-every, at least REREAD_MIN_MS), and at once when the tab
+  // is shown again or the window regains focus, the region sends its
   // pairs in one passive GET of that address (live=key.token,...); the
   // answer holds only the items whose token changed, or nothing. Each changed
   // item is redrawn where it is, and its own parts (a row's Edit and Entered
@@ -4810,8 +4811,10 @@
   // also sends its table's columns (live_columns: data-live-columns), so a
   // redrawn row has the cells its table has. A row whose answer still has
   // other cells (a Family hub tab whose Reviewer's value column came or
-  // went) redraws the whole region instead, but only from an answer that is
-  // the whole region ([data-live-whole]: a hub tab's own page). A worklist's
+  // went), or whose new buttons open a dialog the page has not drawn
+  // (dialogMissing), redraws the whole region instead, but only from an
+  // answer that is the whole region ([data-live-whole]: a hub tab's or a
+  // Review one at a time page's own page). A worklist's
   // answer holds only its changed rows, so it never replaces its table
   // (which would drop the other rows, their sort and the pager): the row
   // keeps its cells, shows its tag if what it shows changed, and takes its
@@ -4819,7 +4822,8 @@
   // rows (a hub pledge's) are parts of it. Nothing else changes: no row
   // moves, appears or goes, and nothing is announced. A region waits while
   // the reader is busy (readerBusy), while
-  // focus is in it or while the pointer is over it, and tries again at the
+  // focus is in it or while the pointer is over it or over what it would
+  // move (liveMoves), and tries again at the
   // next tick, LIVE_TICK_MS later. A hidden region (an unchosen tab) is not
   // read. One read is in flight at a time, page-wide. Failures and refusals
   // are said in a periodic re-read's words, on a line of the region's own
@@ -4851,8 +4855,23 @@
     }
     return state;
   };
+  // Whether a new height of ``region`` could move what the pointer is over:
+  // on a page marked data-live-hold (Review one at a time, whose bottom row
+  // is pinned to the screen's bottom), anything in that page or after the
+  // region. What is above the region moves too: when a page scrolled to its
+  // end gets shorter, the browser pulls the scroll back. The page is at
+  // least a screen tall, so until its top scrolls off the screen the row
+  // stays pinned whatever the region's height, and nothing is held: a
+  // pointer left on Next after a move must not stop the checks.
+  const liveMoves = (region) => {
+    const page = region.closest("[data-live-hold]");
+    if (!page || page.getBoundingClientRect().top >= 0) return false;
+    const under = [...document.querySelectorAll(":hover")].pop();
+    return Boolean(under && (page.contains(under)
+      || region.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING));
+  };
   const liveHeld = (region) => readerBusy() || region.contains(document.activeElement)
-    || region.matches(":hover");
+    || region.matches(":hover") || liveMoves(region);
   const liveShown = (region) => !region.closest("[hidden]") && region.getClientRects().length > 0;
   const liveKey = (key) => `[data-live-item="${CSS.escape(key)}"]`;
   const keepView = (form, view) => {
@@ -4868,20 +4887,28 @@
   const redrawParts = (region, fresh, key) => {
     // Swap an item's own parts for the answer's: by id, adding a part the
     // item now offers at the region's end (a closed dialog's form takes no
-    // room) and removing one it no longer offers.
+    // room) and removing one it no longer offers. A part can be another
+    // item's in the answer than on the page (a Member's Contact details are
+    // their first request's, which may since have been replaced, #3803), so
+    // each id is looked up whatever item it is marked for. The answer keeps
+    // its copy, since that other item's redraw may look for it too.
     const selector = `[data-live-part="${CSS.escape(key)}"]`;
-    const old = [...region.querySelectorAll(selector)];
-    const copies = [...fresh.querySelectorAll(selector)];
     const view = document.getElementById(region.dataset.liveView || "");
-    copies.forEach((copy) => {
-      if (copy instanceof HTMLFormElement && view instanceof HTMLFormElement) keepView(copy, view);
-      const twin = old.find((node) => node.id && node.id === copy.id);
-      const part = document.adoptNode(copy);
-      if (twin) twin.replaceWith(part);
+    const ids = [region, fresh].flatMap((root) =>
+      [...root.querySelectorAll(selector)].map((node) => node.id));
+    new Set(ids).forEach((id) => {
+      const old = region.querySelector(`#${CSS.escape(id)}`);
+      const copy = fresh.getElementById(id);
+      if (!copy) {
+        old.remove();
+        return;
+      }
+      const part = document.importNode(copy, true);
+      if (part instanceof HTMLFormElement && view instanceof HTMLFormElement) keepView(part, view);
+      if (old) old.replaceWith(part);
       else region.append(part);
       enhanceSwapped(part);
     });
-    old.filter((node) => !copies.some((copy) => copy.id === node.id)).forEach((node) => node.remove());
   };
   const showTags = (node) => node.querySelectorAll("[data-live-tag]").forEach((tag) => {
     tag.hidden = false;
@@ -4890,6 +4917,18 @@
   // where it draws none (a Review work card shows all it is).
   const liveSeen = (node) => node.dataset.liveSeen ?? node.dataset.liveToken;
   const cellCount = (node) => (node instanceof HTMLTableRowElement ? node.cells.length : -1);
+  // Whether ``copy``, an item from the answer ``fresh``, has a button whose
+  // dialog the page lacks and the item's own parts won't bring: the page was
+  // drawn while no item offered an action (the campaign was held), so with no
+  // decision dialog. A table then gains its Actions column, a misfit by its
+  // cells; a New Member's line has no cells to count (#3803).
+  const dialogMissing = (copy, fresh) =>
+    [...copy.querySelectorAll("[data-confirm-open]")].some((opener) => {
+      const id = opener.dataset.confirmOpen;
+      const dialog = !document.getElementById(id) && fresh.getElementById(id);
+      return Boolean(dialog)
+        && dialog.closest("[data-live-part]")?.dataset.livePart !== copy.dataset.liveItem;
+    });
   const redrawRegion = (region, whole, seen) => {
     // The whole region from the answer (a hub tab's own page): the changed
     // items whose shown values changed (``seen``) tagged, its open
@@ -4927,8 +4966,11 @@
     }).map(([key]) => key);
     const seen = changed.filter((key) => liveSeen(region.querySelector(liveKey(key)))
       !== liveSeen(fresh.querySelector(liveKey(key))));
-    const misfit = changed.some((key) => cellCount(region.querySelector(liveKey(key)))
-      !== cellCount(fresh.querySelector(liveKey(key))));
+    const misfit = changed.some((key) => {
+      const copy = fresh.querySelector(liveKey(key));
+      return cellCount(region.querySelector(liveKey(key))) !== cellCount(copy)
+        || dialogMissing(copy, fresh);
+    });
     // Only an answer that is the whole region may replace it: a worklist's
     // holds only its changed rows (review_live.narrow).
     const whole = misfit && region.id ? fresh.getElementById(region.id) : null;

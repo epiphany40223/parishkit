@@ -5,6 +5,7 @@ import pytest
 from parishkit.stewardship.reports.review_wizard_views import page_url
 from parishkit.stewardship.web.review_worklist import STALE
 
+from .conftest import NOW
 from .review_wizard_components import (
     ACCEPTED_PATH,
     BACK_PATH,
@@ -14,14 +15,20 @@ from .review_wizard_components import (
     GREYED_REASON,
     LEADER_START_PATH,
     MEMBER_ACCEPTED_PATH,
+    MINISTRY_ALONE_PATH,
+    MINISTRY_JOINED_PATH,
     MINISTRY_LEADER_PATH,
     MINISTRY_PATH,
+    MINISTRY_REPLACED_PATH,
+    NEW_MEMBER_ACCEPTED_PATH,
+    NEW_MEMBER_HELD_PATH,
     NO_CARD_PATH,
     NOT_LISTED_PATH,
     PAGE_PATHS,
     PLEDGE_EDITED_PATH,
     PLEDGE_PATH,
     RUN,
+    SETTLED_PATH,
     SINGLE_START_PATH,
     START_PATH,
 )
@@ -30,8 +37,16 @@ from .test_charts import assert_clean, watch
 from .test_family_response import expect
 from .test_review_wizard_names import larger_text
 from .test_table_sorting import MARK, MARKED
-from .timeline_components import HUB_NEW_MEMBER
-from .waits import eventually, focused, has_attribute, has_text, hidden, visible
+from .timeline_components import HUB_NEW_MEMBER, HUB_NEW_MEMBER_HELD
+from .waits import (
+    eventually,
+    focused,
+    has_attribute,
+    has_text,
+    hidden,
+    recorded,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -1024,3 +1039,247 @@ def test_tab_never_leaves_focus_under_the_bottom_row(
     else:
         pytest.fail("Tab never reached the bottom row")
     assert decisions, "Tab focused no decision"
+
+
+# A little more than a review region's 60-second pace, and than its 5-second
+# wait to look again.
+MINUTE, AGAIN = 61 * 1000, 6 * 1000
+
+
+def left_open(page, origin, path, decided, *, width=1366, height=700):
+    """Open the page at ``path`` under a fake clock, the pointer off its
+    section, and answer its checks with ``decided`` (the page after a
+    colleague's decision); returns the checks' addresses."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.clock.install(time=NOW)
+    # The header's Background work poll, which the clock brings on and the
+    # component server does not answer: the counts the page already shows.
+    work = {"queued": 0, "running": 1, "retry_wait": 0, "abandoned": 0, "active": 1}
+    counts = {"counts": work, "delivery_unknown": 0, "delivery_unknown_other": 0}
+    page.route("**/admin/background/counts", lambda route: route.fulfill(json=counts))
+    page.goto(origin + path)
+    page.mouse.move(1, 1)
+    page.evaluate(MARK)
+    checks = []
+
+    def answer(route):
+        """Serve the decided page to a check."""
+        checks.append(route.request.url)
+        route.fulfill(response=route.fetch(url=origin + decided))
+
+    page.route(lambda url: "live=" in url, answer)
+    return checks
+
+
+@pytest.mark.parametrize(
+    ("position", "decided", "item"),
+    [
+        (1, ACCEPTED_PATH, "review-family-census-row-"),
+        (2, MEMBER_ACCEPTED_PATH, "review-member-census-row-"),
+        (3, NEW_MEMBER_ACCEPTED_PATH, "review-member-census-row-"),
+    ],
+)
+def test_a_colleagues_decision_appears_on_an_open_page(
+    page, component_origin, position, decided, item
+):
+    """A minute on, the item a colleague accepted shows its new stage, its
+    pressed Accept and its tag, in place: focus and both navigation rows stay
+    where they were and nothing reloads (#3803)."""
+    errors = watch(page)
+    checks = left_open(page, component_origin, PAGE_PATHS[position - 1], decided)
+    row = page.locator(f"#review-section [id^='{item}']").first
+    has_attribute(row.locator("[data-row-action='accept']"), "aria-pressed", "false")
+    # Without scrolling: on a page scrolled to its end the browser keeps what
+    # shows in place, which moves the row that is out of sight.
+    page.locator('[data-review-nav="bottom"] [data-review-move="finish"]').evaluate(
+        "(button) => button.focus({preventScroll: true})"
+    )
+    before = page.evaluate(SLOTS)
+    page.clock.fast_forward(MINUTE)
+    visible(row.locator("[data-live-tag]"))
+    has_attribute(row.locator("[data-row-action='accept']"), "aria-pressed", "true")
+    expect(page.locator("[data-live-tag]:visible")).to_have_count(1)
+    focused(page.locator('[data-review-nav="bottom"] [data-review-move="finish"]'))
+    assert len(checks) == 1
+    assert page.evaluate(SLOTS) == before
+    assert page.evaluate(MARKED) == "kept"
+    assert_clean(page, errors)
+
+
+def test_stale_buttons_go_when_a_colleague_settled_the_item(page, component_origin):
+    """An item that offers nothing more loses its buttons and the section its
+    Actions column and dialogs, with the tag shown (#3803)."""
+    left_open(page, component_origin, PAGE_PATHS[0], SETTLED_PATH)
+    section = page.locator("#review-section")
+    expect(section.locator("[data-row-action='accept']")).to_have_count(1)
+    page.clock.fast_forward(MINUTE)
+    visible(section.locator("[data-live-tag]"))
+    expect(section.locator("[data-row-action]")).to_have_count(0)
+    expect(section.locator("dialog")).to_have_count(0)
+    assert page.evaluate(MARKED) == "kept"
+
+
+def test_an_open_dialog_and_its_note_hold_the_check(page, component_origin):
+    """While a decision's dialog is open nothing is checked or redrawn, so
+    the note being typed and its focus stay; the check follows once the
+    dialog is closed and focus has left the section (#3803)."""
+    checks = left_open(page, component_origin, PAGE_PATHS[0], ACCEPTED_PATH)
+    section = page.locator("#review-section")
+    section.locator("[data-row-action='accept']").click()
+    dialog = page.locator("#review-family-census-decide-dialog")
+    note = dialog.get_by_label("Note (optional)")
+    note.fill("Called the Family")
+    page.mouse.move(1, 1)
+    page.clock.fast_forward(2 * MINUTE)
+    page.evaluate("() => true")  # One round trip after the clock jump.
+    assert checks == []
+    visible(dialog)
+    focused(note)
+    assert note.input_value() == "Called the Family"
+    # A note left in the closed dialog would still hold the check, as any
+    # unapplied change does, until the dialog opens again and empties it.
+    note.fill("")
+    page.keyboard.press("Escape")
+    hidden(dialog)
+    focused(section.locator("[data-row-action='accept']"))  # Given back first.
+    # The dialog's backdrop, a part of the section, was under the pointer
+    # until it moves; what the page still does on closing runs first.
+    page.mouse.move(2, 2)
+    page.clock.fast_forward(1000)
+    page.evaluate("document.activeElement.blur()")
+    page.clock.fast_forward(AGAIN)
+    visible(section.locator("[data-live-tag]"))
+
+
+# The wizard page's top, from the screen's.
+PAGE_TOP = "document.querySelector('[data-live-hold]').getBoundingClientRect().top"
+
+
+@pytest.mark.parametrize("where", ["bottom", "top"])
+def test_neither_row_moves_under_the_pointer(page, component_origin, where):
+    """Once the page is scrolled past its top, a section that changes height
+    can move the pinned bottom row, and the top one with the scroll, so the
+    check waits while the pointer is on either row's Next. At the page's top
+    neither can move, and it doesn't wait (#3803)."""
+    checks = left_open(page, component_origin, PAGE_PATHS[1], MEMBER_ACCEPTED_PATH)
+    # Taller than the screen whatever the fonts: a shorter page never scrolls
+    # past its top, so it would hold nothing.
+    page.evaluate(
+        "document.querySelector('.review-wizard-body').style.paddingBottom = '800px'"
+    )
+    following = page.locator(f'[data-review-nav="{where}"] [data-review-move="next"]')
+
+    def point():
+        """Put the pointer on Next, with no scroll (as hover() may), and
+        return Next's box."""
+        box = following.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        assert following.evaluate("node => node.matches(':hover')")
+        return box
+
+    if where == "bottom":
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    else:
+        page.evaluate(f"scrollBy(0, {PAGE_TOP} + 2)")
+    assert page.evaluate(PAGE_TOP) < 0
+    box = point()
+    page.clock.fast_forward(MINUTE)
+    page.wait_for_timeout(300)
+    assert checks == []
+    assert following.bounding_box() == box
+    page.evaluate("scrollTo(0, 0)")
+    assert page.evaluate(PAGE_TOP) >= 0
+    box = point()
+    page.clock.fast_forward(AGAIN)
+    visible(page.locator("#review-section [data-live-tag]:not([hidden])"))
+    assert following.bounding_box() == box
+
+
+# The section's own blocks in order (Contact details, then the requests), and
+# every id drawn twice.
+BLOCKS = """() => [...document.querySelectorAll(
+  "#review-section > .review-contact, #review-section > .table-scroll")]
+  .map((node) => node.className)"""
+TWICE = """() => [...document.querySelectorAll("[id]")].map((node) => node.id)
+  .filter((id, index, ids) => ids.indexOf(id) !== index)"""
+
+
+@pytest.mark.parametrize(
+    ("drawn", "decided"),
+    [
+        (MINISTRY_PATH, MINISTRY_REPLACED_PATH),
+        (MINISTRY_ALONE_PATH, MINISTRY_JOINED_PATH),
+    ],
+)
+def test_contact_details_stay_one_block_when_the_first_request_changes(
+    page, component_origin, drawn, decided
+):
+    """A colleague accepted the Leave, and the answer lists another request
+    first than the open page does: the Join was replaced, or a request the
+    page never listed now comes before the Leave. The Member's Contact
+    details stay one block above the requests, neither doubled nor gone."""
+    left_open(page, component_origin, drawn, decided)
+    before = page.evaluate(BLOCKS)
+    assert before == ["review-contact", "table-scroll"]
+    page.clock.fast_forward(MINUTE)
+    visible(page.locator("#review-section [data-live-tag]:not([hidden])"))
+    assert page.evaluate(BLOCKS) == before
+    assert page.evaluate(TWICE) == []
+
+
+@pytest.mark.parametrize(
+    ("drawn", "decided"),
+    [
+        (NEW_MEMBER_HELD_PATH, PAGE_PATHS[2]),
+        (HUB_NEW_MEMBER_HELD, HUB_NEW_MEMBER),
+    ],
+)
+def test_a_new_members_new_buttons_bring_their_dialog(
+    page, component_origin, drawn, decided
+):
+    """A New Member's line drawn while the campaign was held offers nothing,
+    and its page has no decision dialog. Once the hold ends, a check brings
+    the buttons and the dialog they open, with no tag, on the review page
+    and on the Family's Timeline alike (#3803)."""
+    left_open(page, component_origin, drawn, decided)
+    line = page.locator(".census-addition")
+    expect(line).to_have_count(1)
+    expect(line.locator("[data-row-action]")).to_have_count(0)
+    page.clock.fast_forward(MINUTE)
+    accept = line.locator("[data-row-action='accept']")
+    visible(accept)
+    expect(page.locator("[data-live-tag]:visible")).to_have_count(0)
+    accept.click()
+    visible(page.locator("dialog[open]"))
+    assert page.evaluate(MARKED) == "kept"
+
+
+def test_the_readers_own_decision_shows_no_tag(page, component_origin):
+    """The reader's own Accept redraws the section with no tag, and the next
+    check, finding the same, adds none (#3803)."""
+    checks = left_open(page, component_origin, PAGE_PATHS[0], ACCEPTED_PATH)
+    page.route(
+        "**/admin/reports/census/",
+        lambda route: route.fulfill(content_type="text/html", body=SAVED),
+    )
+    page.route(
+        "**" + page_url(RUN, 1),
+        lambda route: route.fulfill(
+            response=route.fetch(url=component_origin + ACCEPTED_PATH)
+        ),
+    )
+    accept = page.locator("#review-section [data-row-action='accept']")
+    accept.click()
+    dialog = page.locator("#review-family-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    has_attribute(accept, "aria-pressed", "true")
+    page.mouse.move(1, 1)
+    page.evaluate("document.activeElement.blur()")
+    # The redrawn section is a new region, whose minute starts when a check
+    # of the page's regions first sees it.
+    page.clock.fast_forward(AGAIN)
+    page.clock.fast_forward(MINUTE)
+    recorded(page, checks, 1)
+    page.wait_for_timeout(300)  # The answer is read.
+    expect(page.locator("[data-live-tag]:visible")).to_have_count(0)

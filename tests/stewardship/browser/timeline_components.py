@@ -330,6 +330,8 @@ HUB_TESTING = "/hub-testing"
 # The Member tab of the Member the Family added, its addition To review with
 # its row actions (#3435): the "Adding this Member:" line's decisions.
 HUB_NEW_MEMBER = "/hub-new-member"
+# The same tab drawn while the campaign was held: no action, so no dialog.
+HUB_NEW_MEMBER_HELD = "/hub-new-member-held"
 # The answers every hub page is drawn with, named in its head, which its
 # in-place reads send back (web/drawn_answers.py, #3151).
 DRAWN = "0123456789abcdef"
@@ -378,12 +380,14 @@ def short_change(**values):
     return replace(census, family=census_subject(census.family, worklist))
 
 
-def new_member_tab():
-    """The hub's census with the added Member's addition acting, and that
-    Member's tab key."""
+def new_member_tab(mutable=True):
+    """The hub's census with the added Member's addition acting (offering
+    nothing without ``mutable``), and that Member's tab key."""
     census = shape(ANSWERS, NAMES, hub_rows())
     added = next(m for m in census.members if m.entity == ("proposed_member", ADDED))
-    worklist = census_worklist(NEW_MEMBER_CHANGE, prefix=f"hub-{added.key}-census")
+    worklist = census_worklist(
+        NEW_MEMBER_CHANGE, prefix=f"hub-{added.key}-census", mutable=mutable
+    )
     acted = census_subject(added, worklist)
     members = tuple(acted if m is added else m for m in census.members)
     return replace(census, members=members), added.key
@@ -491,16 +495,17 @@ def components(context, admin):
         TIMELINE,
         {"full": True, "parameters": {"tab": "family"}, "testing": True},
     )
-    added, key = new_member_tab()
-    pages[HUB_NEW_MEMBER] = (
-        TIMELINE,
-        {
-            "full": True,
-            "parameters": {"tab": key},
-            "census": added,
-            "edit_today": "2054-10-05",
-        },
-    )
+    for path, mutable in ((HUB_NEW_MEMBER, True), (HUB_NEW_MEMBER_HELD, False)):
+        added, key = new_member_tab(mutable)
+        pages[path] = (
+            TIMELINE,
+            {
+                "full": True,
+                "parameters": {"tab": key},
+                "census": added,
+                "edit_today": "2054-10-05",
+            },
+        )
     pages |= {
         path: (
             TIMELINE,

@@ -60,6 +60,10 @@ so. Going live deletes them and every decision made on them.
 Each decision is kept as soon as you make it. Moving to another page or
 finishing never loses one.
 
+If someone else decides something on the page you have open, it updates by
+itself, usually within a minute, and says “Changed by someone else”. If you
+decide it before that, nothing is recorded, and a line above it says so.
+
 ## The decision buttons {#icons roles=administrator,staff}
 
 They make the same decisions as on each list and on the Family's Timeline.

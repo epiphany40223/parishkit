@@ -4,22 +4,23 @@ The [review pipeline](docs/specs/stewardship/review-pipeline/spec.md#concurrency
 keeps every open review page current while someone else decides its items
 (UX conventions, "Pages that update themselves", items others change). A
 review region (``[data-live-items]``: a review worklist's table, a Family
-hub tab's rows, the Review work cards) draws each item with a short key of
-its id (``item_key``) and a token of what it shows (``item_token``). About
-once a minute ``ui-v1.js`` sends those pairs back in one passive GET of the
-page's own address (``live=key.token,...``); the page reads its items as it
-always does, keeps only the drawn ones whose token changed (``changed``) and
-answers with those, drawn as the page draws them, or with nothing. The page
-then redraws each changed item in place.
+hub tab's rows, a Review one at a time page's section, the Review work
+cards) draws each item with a short key of its id (``item_key``) and a token
+of what it shows (``item_token``). About once a minute ``ui-v1.js`` sends
+those pairs back in one passive GET of the page's own address
+(``live=key.token,...``); the page reads its items as it always does, keeps
+only the drawn ones whose token changed (``changed``) and answers with those,
+drawn as the page draws them, or with nothing. The page then redraws each
+changed item in place.
 
 This module is the contract every review page shares: ``drawn`` parses the
 read, ``pick`` narrows a stream's rows to the drawn items before paging,
 ``changed`` keeps the ones that changed after decoration, and
-``changed_count`` compares a whole rendered answer (the Family hub's tab,
-whose page draws every one of the Family's items anyway; its region is
-marked ``data-live-whole``, the only kind ui-v1.js may redraw whole). The
-template filters ``live_key``, ``live_token`` and ``live_seen`` draw the
-same values.
+``changed_count`` compares a whole rendered answer (the Family hub's tab
+and a Review one at a time page, #3803, which draw every one of their items
+anyway; their region is marked ``data-live-whole``, the only kind ui-v1.js
+may redraw whole). The template filters ``live_key``, ``live_token`` and
+``live_seen`` draw the same values.
 """
 
 import base64
