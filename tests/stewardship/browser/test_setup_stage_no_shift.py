@@ -33,14 +33,18 @@ pytestmark = pytest.mark.parametrize(
 # Where each of ``selector``'s elements is drawn on the page (not in the
 # viewport, which focus may scroll), with its size.
 PLACES = (
-    "nodes => nodes.map(node => { const box = node.getBoundingClientRect();"
+    "selector => [...document.querySelectorAll(selector)].map(node => {"
+    " const box = node.getBoundingClientRect();"
     " return [box.left + scrollX, box.top + scrollY, box.width, box.height]; })"
 )
 
 
 def places(page, selector):
-    """Every ``selector`` element's place and size, in document order."""
-    return page.locator(selector).evaluate_all(PLACES)
+    """Every CSS ``selector`` element's place and size, in document order.
+
+    Found and measured in one call: a locator's ``evaluate_all`` takes two, and
+    an element that a poll replaces between them measures 0 by 0 (#3855)."""
+    return page.evaluate(PLACES, selector)
 
 
 def next_poll(page, polls, count):
