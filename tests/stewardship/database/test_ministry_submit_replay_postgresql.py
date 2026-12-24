@@ -10,7 +10,9 @@ the answer stored, and ``check_stale`` judges that answer by what the page sent.
 
 First come the cases of the issues and their reviews, then random sequences over a
 household: each person is a sequence of its own, as the rule reads one at a time.
-``PARISHKIT_MINISTRY_WALKS`` runs more of them, from ``PARISHKIT_MINISTRY_FIRST``.
+A seed gives the same sequence in every run, so a failed one can be run again, and
+CI always runs the same three. ``PARISHKIT_MINISTRY_WALKS`` runs so many others, from
+``PARISHKIT_MINISTRY_FIRST``: do that by hand after a change to the rule or the form.
 """
 
 import json
@@ -19,7 +21,7 @@ import random
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.db import connection, transaction
@@ -55,8 +57,16 @@ from .test_ministry_submit_postgresql import Home, Tab, member
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-FIRST = int(os.environ.get("PARISHKIT_MINISTRY_FIRST", "0"))
-SEEDS = range(FIRST, FIRST + int(os.environ.get("PARISHKIT_MINISTRY_WALKS", "3")))
+# Chosen for the rare cases they reach, which each prints at its end (``reached``);
+# after a change to ``Walk`` or the model's steps, look whether they still do. In all
+# three an older tab submits after another. 1373: a New Member ignored or removed
+# since is left out or proposed again, an entered one is taken back, a Confirmed mark
+# is undone. 2271 (Testing): a dropped Ministry leaves with its last request, and the
+# Ministry part is refused. 4112: a New Member the page changed was entered before.
+SEEDS = (1373, 2271, 4112)
+if {"PARISHKIT_MINISTRY_FIRST", "PARISHKIT_MINISTRY_WALKS"} & os.environ.keys():
+    FIRST = int(os.environ.get("PARISHKIT_MINISTRY_FIRST", "0"))
+    SEEDS = range(FIRST, FIRST + int(os.environ.get("PARISHKIT_MINISTRY_WALKS", "3")))
 ROUNDS = 40
 STAGES = {"open": "to_review", "accepted": "to_enter_by_hand"} | {
     "entered": "entered_by_hand",
@@ -112,9 +122,13 @@ class Replay:
         self.entered = Counter()
         self.steps, self.reached = [], Counter()
 
+    def new_id(self):
+        """The local id a page gives a New Member."""
+        return uuid4()
+
     def join(self):
         """Somebody the Family could add; their key."""
-        key = str(uuid4())
+        key = str(self.new_id())
         offered = next(iter(self.worlds.values())).offered
         new = model.start(True, tabs=2)._replace(offered=offered)
         # The open forms lack them, as they lack anybody not added yet.
@@ -394,6 +408,7 @@ class Replay:
         world = self.worlds[key]
         taken = [after for step, after in model.staff(world) if step == what]
         after = taken[-1 if newest else 0]
+        self.reached["Confirmed undone"] += what[0] == "undo confirmed"
         if what[0] == "person":
             self.decide_person(key, world.person, what[1])
             # Entered is reached only from open or accepted, and left only for
@@ -885,6 +900,12 @@ class Walk(Replay):
     def __init__(self, home, members, chance):
         super().__init__(home, members)
         self.chance = chance
+
+    def new_id(self):
+        """An id from the seed too: ``round`` draws people in the order of their
+        keys, so ids of their own chance made each run of a seed another walk, and
+        a failed one could not be run again (#3855)."""
+        return UUID(int=self.chance.getrandbits(128), version=4)
 
     def note(self, *step):
         """Record a step, for a failure's report."""
