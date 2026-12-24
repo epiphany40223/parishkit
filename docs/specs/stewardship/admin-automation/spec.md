@@ -176,9 +176,10 @@ locks as the page; the throughput work is
 - **One generic interface** (decision 20): `pages` lists the Admin pages,
   `get` and `post` run a page's real view in process under the command
   session and print its [page document](#output-documents), and `help`
-  prints the verbs' usage. A preview's response offers its confirm form with
-  the same signed token as the page, which `post --from … --form` submits;
-  a typed value or acknowledgement is an ordinary field that needs `--yes`.
+  prints the verbs' usage and the help topics. A preview's response offers
+  its confirm form with the same signed token as the page, which `post
+  --from … --form` submits; a typed value or acknowledgement is an ordinary
+  field that needs `--yes`.
   The per-page commands were deprecated (decision 21) and
   [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed
   them.
@@ -1159,14 +1160,27 @@ Stewardship applies them.
   command, including `login start` and `login wait`; the wrapper supplies
   both.
 - `ARG=VALUE` (in `get`) or `--arg ARG=VALUE` (in `post`) names a route
-  argument or one of the page's own query parameters; any other is refused
-  (`usage`, exit 2). Today the route registry lists only route arguments,
-  so the command does not refuse a mistyped query parameter: it reaches
-  the page, which refuses or ignores it
-  ([#3754](https://github.com/epiphany40223/parishkit/issues/3754) leaves
-  this for later). Identifiers are canonical UUIDs
-  or the stable keys the pages use (schedule slot names, content kinds),
-  never row positions or display labels.
+  argument or one of the page's own query parameters; any other is
+  refused. No list of each page's query parameters exists (most views name
+  theirs where they read them), and none is kept by hand, so the name is
+  judged by the page as it runs
+  ([#3805](https://github.com/epiphany40223/parishkit/issues/3805)). Most
+  pages refuse a name they do not know themselves (`invalid`, exit 1). For
+  a page that would ignore it, the command notes which names the page looks
+  at and refuses a name it never did (`usage`, exit 2, with the names the
+  page looked for), rather than print an answer without the filter; a view
+  the page audits is still recorded. During a restore review the access
+  gate answers before the page runs, so the command prints the review's
+  page, whatever names were given. A name that a page goes through and
+  passes over on purpose, for old links, is not refused, and the answer
+  leaves it out: `start`, `end` and `zone` on Additional information
+  (`information_queue`) and Census changes (`census_changes`), whose date
+  filter is retired
+  ([#1888](https://github.com/epiphany40223/parishkit/issues/1888)); the
+  Response dashboard's retired `inactive` and `grain`; and Report emails'
+  Past sends page of a report no longer listed. Identifiers are canonical
+  UUIDs or the stable keys the pages use (schedule slot names, content
+  kinds), never row positions or display labels.
 - `FIELD=-` reads a free-text value (a reason, a note) from standard
   input after the preamble; at most one field per invocation may do so.
 - A versioned record's version and a preview's token travel in the form's
@@ -1202,13 +1216,14 @@ registry and naming rules, in this order:
 
 A page that shows Family-level personal data has `personal_data` true; an
 [excluded page](#excluded-pages) is listed with `excluded` and its reason.
-`--search` matches the title, purpose and name, case ignored. `help` is to
-list the help topics and `help TOPIC` to print one as plain text
-(`AUTO-R-004`). Today `help` prints only the verbs' usage and `help TOPIC`
-is a usage error (exit 2; left for later in
-[#3754](https://github.com/epiphany40223/parishkit/issues/3754)); the help
-centre is read as pages, with `get help` and `get help_topic
-topic=TOPIC`. Home is
+`--search` matches the title, purpose and name, case ignored. `help` prints
+the verbs' usage and lists the [help centre's](../ui/spec.md#help) topics,
+each with its name and title, and `help TOPIC` prints one as plain text, as
+an Administrator reads it: its title, its summary and its body
+(`AUTO-R-004`,
+[#3805](https://github.com/epiphany40223/parishkit/issues/3805)). An unknown
+topic is a usage error (exit 2). `get help_topic topic=TOPIC` reads the same
+topic as a page, with its links. Home is
 `index`; `get index` includes the menu. `pages` and `help`
 read no database: they check the preamble's form and print.
 
@@ -1706,8 +1721,9 @@ capability denial is a refusal after admission.
   `route`.
 - **Exit 2** never writes a durable entry, wherever it is raised: a usage
   error (an unknown or excluded page, form or field, a hidden field set, a
-  personal-data page without `--out`) is the command line's own check,
-  made before anything is sent, not the page's refusal of input, and
+  personal-data page without `--out`, a query parameter the page never
+  looked at) is the command line's own check, not the page's refusal of
+  input, and
   `configuration` and `credential_mismatch` are not input. The shared
   codes `excluded` and `personal_data` are logged with reason `usage`.
 

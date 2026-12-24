@@ -129,6 +129,9 @@ class SessionAdapter:
     # The hidden field holding a form's request key, which only
     # --request-key may set (AUTO-R-009, AUTO-R-011).
     request_key_field = None
+    # Whether a get refuses a query parameter its page never looked at
+    # (AUTO-R-004); a product opts in.
+    checks_parameters = False
 
     def routes(self):
         """Every route of the admin namespace, as ``Route`` entries."""
