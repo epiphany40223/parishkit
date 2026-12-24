@@ -7246,7 +7246,8 @@ live.
   a new revision, which shows its own state. The server refuses a mark for
   an item the list no longer shows ("That page or email has changed since
   this page was opened, so it was not marked.", with the link "Return to
-  Pages and emails, then open it again."), with nothing stored. A mark that
+  Pages and emails, then open it again."), with nothing stored. The editor's
+  status line says "Saving…" while a mark is sent. A mark that
   gets no answer may have been stored, so the editor's status line says "The
   server could not be reached, so this may or may not have been marked as
   kept. Try again in a moment." The editor's preview,
@@ -7362,7 +7363,9 @@ when the page cannot be read again
 (the sign-in ended), Save and continue stays unavailable and the line says
 to reload the page. A refusal (a value at
 its field, a stale page, background work, setup that ended meanwhile)
-stays on the page with its reason, and a draft's dates-only change with
+stays on the page with its reason, in the status line at its
+[refusal level](../ui-conventions/spec.md#accessibility-and-client-behavior)
+unless a field says it, and a draft's dates-only change with
 schedules still leads to Dates and mail schedules' combined review. A save
 that gets no answer may have been recorded, so the line says "The server
 could not be reached, so this may or may not have been saved. Try again in a
@@ -10978,7 +10981,7 @@ On Edit, the button reads **Save** and its dialog, "Save this user change?",
 is a [compact review](../ui-conventions/spec.md#review-dialog) (#1356): one
 line per changed field, such as "Role: Staff → Ministry leader", since the
 old value is the one thing the page no longer shows (the Email never
-changes, and the page shows it), with the warning when the change makes the
+changes, and the page shows it), with a plain note when the change makes the
 person an Administrator or no longer one. A change of the designation is
 its own line, "Family pledges: No → Yes" (or "Yes → No"), and a role change
 that drops it shows that line too; an Administrator's line reads "Always"
@@ -10989,10 +10992,14 @@ the button reads **Add the user** and its dialog, "Add this user?", is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), since every
 value is on the form behind it: one sentence says the user is added and can
 then sign in with the account of that address, and the dialog adds only the
-warning when the new user is an Administrator, or that same sentence when
-the new Staff user is designated. The designation is part of the user's
-configuration change, so it is audited as a role change is. **Apply** records one
-configuration change. Review and Apply follow the [review dialog](../ui-conventions/spec.md#review-dialog):
+note when the new user is an Administrator, or that same sentence when
+the new Staff user is designated. On both, the note or sentence that says
+what access is given is part of the dialog's description, so it is heard as
+the dialog opens
+([#3806](https://github.com/epiphany40223/parishkit/issues/3806)). The
+designation is part of the user's configuration change, so it is audited as
+a role change is. **Apply** records one configuration change. Review and
+Apply follow the [review dialog](../ui-conventions/spec.md#review-dialog):
 Edit's Save is unavailable until a value changes, and once the change is applied
 the reader returns to Users, whose status line says what was applied. An unknown
 `<user>` (for example, one deleted meanwhile) is refused, even from an old

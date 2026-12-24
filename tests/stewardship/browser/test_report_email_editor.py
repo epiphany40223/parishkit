@@ -154,6 +154,38 @@ def test_basic_weekly_writes_the_advanced_rule(page, component_origin):
     )
 
 
+def test_a_custom_schedule_asks_before_basic(page, component_origin):
+    """A rule Basic can't show asks in the rule's own words (#3806): Keep
+    Advanced changes nothing, and Switch to Basic leaves no choice."""
+    page.goto(component_origin + NEW)
+    page.get_by_role("radio", name="Weekly", exact=True).check()
+    page.get_by_label("Day", exact=True).select_option("3")
+    page.get_by_label("Advanced").check()
+    # A second day, which Basic's Weekly can't hold.
+    page.locator('input[name="weekdays"][value="1"]').check()
+    days = posted(page, "weekdays")
+    assert len(days) == 2
+    # Clicked, not checked: the toggle stays on Advanced while it asks.
+    page.get_by_label("Basic", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    visible(dialog)
+    visible(
+        dialog.get_by_role(
+            "heading", name="Your custom schedule has no basic equivalent."
+        )
+    )
+    visible(dialog.get_by_text("Nothing changes until you apply it."))
+    dialog.get_by_role("button", name="Keep Advanced").click()
+    hidden(dialog)
+    assert page.get_by_label("Advanced").is_checked()
+    assert posted(page, "weekdays") == days
+    page.get_by_label("Basic", exact=True).click()
+    dialog.get_by_role("button", name="Switch to Basic").click()
+    hidden(dialog)
+    assert page.get_by_label("Basic", exact=True).is_checked()
+    assert page.locator('input[name="preset"]:checked').count() == 0
+
+
 def test_a_listed_users_address_adds_that_user(page, component_origin):
     """A user's own address, in any letter case, adds that user's chip, not
     an outside address (the server stores it the same way)."""

@@ -886,12 +886,13 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .export-pane > p, .export-pane > form > p { margin: var(--s1) 0; }
 .export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
 .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-/* A refusal in the row's status line has the icon and colour of its level
-   (ui-v1.js sayExport; UI-R-025): an error, or a warning when only waiting
-   clears it. The icon is as tall as the text, so the line keeps its height. */
-.export-status.error { color: var(--danger); font-weight: 600; }
-.export-status.warning { color: var(--warning); font-weight: 600; }
-.export-status > .icon { width: 1em; height: 1em; margin-inline-end: var(--s1); }
+/* A refusal in the row's status line, or in the campaign wizard's
+   (#3806), has the icon and colour of its level (ui-v1.js sayExport and
+   sayStep; UI-R-025): an error, or a warning when only waiting clears it.
+   The icon is as tall as the text, so the line keeps its height. */
+:is(.export-status, .campaign-step-status).error { color: var(--danger); font-weight: 600; }
+:is(.export-status, .campaign-step-status).warning { color: var(--warning); font-weight: 600; }
+:is(.export-status, .campaign-step-status) > .icon { width: 1em; height: 1em; margin-inline-end: var(--s1); }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 

@@ -4151,6 +4151,11 @@
   // it with a fresh copy of the same id.
   const liveForm = (form) => (form.isConnected || !form.id ? form
     : document.getElementById(form.id) || form);
+  // Give a reserved status line the colour of a refusal's ``level``, or none.
+  const colourLine = (line, level) => {
+    line.classList.toggle("error", level === REFUSAL_ERROR);
+    line.classList.toggle("warning", level === REFUSAL_WARNING);
+  };
   // Say ``text`` in the export row's reserved line, a refusal with the icon
   // and colour of its ``level``. An unchanged sentence is left alone, so a
   // screen reader does not hear it again at every status read.
@@ -4161,8 +4166,7 @@
     line.querySelector(".icon")?.remove();
     const icon = level && levelIcon(level);
     if (icon) line.prepend(icon);
-    line.classList.toggle("error", level === REFUSAL_ERROR);
-    line.classList.toggle("warning", level === REFUSAL_WARNING);
+    colourLine(line, level);
   };
   // A one-time request key is spent by each start, so the next click is a
   // new export (a reused key would be refused as an already-bound form).
@@ -8372,6 +8376,28 @@
   const SAVE_UNREACHABLE = "The server could not be reached, so this may or may not have been saved. "
     + "Try again in a moment, before you change anything else; it won't be saved twice.";
   const UPLOAD_UNREACHABLE = "The server could not be reached, so nothing was saved. Try again in a moment.";
+  // Say ``text`` in the campaign wizard's action row's reserved line, with
+  // ``link`` ({url, label}) after it. What went wrong has the icon and
+  // colour of its ``level`` (UI-R-022, UI-R-025, #3806): the refused
+  // answer's status's, else the one the dialogs give the same message
+  // (CONFIRM_UNREACHABLE and the rest). The line is a polite live region and
+  // is filled in one change, so it is said once.
+  const sayStep = (text, link = null, level = null) => {
+    const line = document.getElementById("campaign-step-status");
+    if (!line) return;
+    const parts = [level && levelIcon(level), text];
+    if (link) {
+      const anchor = document.createElement("a");
+      anchor.href = link.url;
+      anchor.textContent = link.label;
+      parts.push(" ", anchor);
+    }
+    colourLine(line, level);
+    line.replaceChildren(...parts.filter(Boolean));
+  };
+  // A refused answer as sayStep's text, link and level.
+  const stepRefusal = ({response, text}) => [
+    refusalText(response.status, text), refusalLink(text), refusalLevel(response.status)];
   // Campaign images' Save and continue (#1404 PR 4c) first stages each
   // chosen image at its slot's own upload address (data-wizard-upload),
   // one at a time, as an upload outside the wizard does; the answer is
@@ -8394,7 +8420,7 @@
         answer = await readPage(formUrl(upload), {method: "POST", body: new FormData(upload)});
       } catch { /* no answer: said below */ }
       if (!answer) {
-        finish(UPLOAD_UNREACHABLE);
+        finish(UPLOAD_UNREACHABLE, null, REFUSAL_WARNING);
         return false;
       }
       const parsed = new DOMParser().parseFromString(answer.text, "text/html");
@@ -8407,7 +8433,7 @@
           finish("");
           showFieldErrors(upload, parsed);
         } else {
-          finish(refusalText(answer.response.status, answer.text), refusalLink(answer.text));
+          finish(...stepRefusal(answer));
         }
         return false;
       }
@@ -8428,19 +8454,6 @@
   const SAVE_STATUS_LOST = "The change was saved, but its status can no longer be checked: your sign-in ended or your account no longer has access. " + SAVE_RELOAD;
   const saveStep = async (form, submitter) => {
     reviewing.add(form);
-    const line = document.getElementById("campaign-step-status");
-    // ``link`` is the change's status page, or a refusal's own link
-    // ({url, label}: Outgoing mail when send work blocks the change).
-    const say = (text, link) => {
-      if (!line) return;
-      line.replaceChildren(text);
-      if (link) {
-        const anchor = document.createElement("a");
-        anchor.href = link.url || link;
-        anchor.textContent = link.label || "See the change's status";
-        line.append(" ", anchor);
-      }
-    };
     const opener = submitter || form;
     // Read before the save: the form's drawn (saved) state against the
     // posted one. Only Campaign settings carries the note.
@@ -8463,20 +8476,20 @@
     const paused = [...document.querySelectorAll("form[data-campaign-continue]")]
       .map((node) => [node, node.inert]);
     paused.forEach(([node]) => { node.inert = true; });
-    say("Saving…");
-    const finish = (text, link) => {
+    sayStep("Saving…");
+    const finish = (text, link, level) => {
       busy.inert = false;
       paused.forEach(([node, inert]) => { node.inert = inert; });
       busy.removeAttribute("aria-busy");
       opener.removeAttribute("aria-disabled");
       opener.classList.remove("is-busy");
       reviewing.delete(form);
-      say(text, link);
+      sayStep(text, link, level);
     };
     // Hold Save and continue (or Add these schedules and continue, #1404
     // PR 6) for good (until a reload), saying why.
-    const hold = (text, link) => {
-      finish(text, link);
+    const hold = (text, link = null, level = REFUSAL_ERROR) => {
+      finish(text, link, level);
       document.querySelectorAll("[data-campaign-save], [data-campaign-add]")
         .forEach((node) => holdButton(node, "data-save-spent-gated"));
     };
@@ -8484,7 +8497,7 @@
     // the version it came from) and take only a new request key from the
     // page read again, so a retry is a request of its own and, if the
     // version moved meanwhile, is refused as a stale page.
-    const keep = async (text, link) => {
+    const keep = async (text, link, level) => {
       let fresh = null;
       try {
         const page = await readPage(window.location.href, {method: "GET"});
@@ -8494,11 +8507,11 @@
       } catch { /* not readable: held below */ }
       const key = fresh?.getElementById(form.id)?.elements.namedItem("request_key");
       if (!key?.value || !form.elements.namedItem("request_key")) {
-        hold(`${text} ${SAVE_RELOAD}`, link);
+        hold(`${text} ${SAVE_RELOAD}`, link, level);
         return;
       }
       form.elements.namedItem("request_key").value = key.value;
-      finish(text, link);
+      finish(text, link, level);
     };
     if (form.hasAttribute("data-direct-uploads") && !(await stageUploads(form, finish, hold))) return;
     // Read once any images are staged, so the save names them.
@@ -8512,7 +8525,7 @@
       answer = await readPage(formUrl(form), {method: "POST", body});
     } catch { /* no answer: said below */ }
     if (!answer) {
-      finish(SAVE_UNREACHABLE);
+      finish(SAVE_UNREACHABLE, null, REFUSAL_WARNING);
       return;
     }
     let status = answer.response.ok ? changeStatus(answer.text) : null;
@@ -8529,15 +8542,16 @@
         showFieldErrors(form, parsed);
         return;
       }
-      finish(refusalText(answer.response.status, answer.text), refusalLink(answer.text));
+      finish(...stepRefusal(answer));
       return;
     }
-    say(status.text || "Applying your change…");
+    sayStep(status.text || "Applying your change…");
     const statusUrl = answer.response.url;
+    const statusLink = {url: statusUrl, label: "See the change's status"};
     const settled = await settleChange(statusUrl, status);
     status = settled.status;
     if (settled.outcome === "waiting") {
-      await keep("Your change is saved but not applied yet.", statusUrl);
+      await keep("Your change is saved but not applied yet.", statusLink, REFUSAL_WARNING);
       return;
     }
     if (settled.outcome === "lost") {
@@ -8545,7 +8559,7 @@
       return;
     }
     if (status.state !== "applied") {
-      await keep(status.text || "The change was not applied. Nothing was changed.", statusUrl);
+      await keep(status.text || "The change was not applied. Nothing was changed.", statusLink, REFUSAL_ERROR);
       return;
     }
     const text = [form.dataset.directSaved, fillIn(
@@ -8609,29 +8623,23 @@
     + "Try again in a moment.";
   const keepItem = async (form, submitter) => {
     reviewing.add(form);
-    const line = document.getElementById("campaign-step-status");
     const opener = submitter || form;
     form.setAttribute("aria-busy", "true");
     opener.setAttribute("aria-disabled", "true");
-    const finish = (text, link) => {
+    // Clears an earlier refusal and its colour, so the same one is said again.
+    sayStep("Saving…");
+    const finish = (text, link, level) => {
       form.removeAttribute("aria-busy");
       opener.removeAttribute("aria-disabled");
       reviewing.delete(form);
-      if (!line) return;
-      line.replaceChildren(text);
-      if (link) {
-        const anchor = document.createElement("a");
-        anchor.href = link.url;
-        anchor.textContent = link.label;
-        line.append(" ", anchor);
-      }
+      sayStep(text, link, level);
     };
     let answer = null;
     try {
       answer = await readPage(formUrl(form), {method: "POST", body: new URLSearchParams(new FormData(form))});
     } catch { /* no answer: said below */ }
     if (!answer) {
-      finish(KEEP_UNREACHABLE);
+      finish(KEEP_UNREACHABLE, null, REFUSAL_WARNING);
       return;
     }
     const answered = new URL(answer.response.url || formUrl(form), document.baseURI);
@@ -8651,7 +8659,7 @@
       window.location.assign(answered.href);
       return;
     }
-    finish(refusalText(answer.response.status, answer.text), refusalLink(answer.text));
+    finish(...stepRefusal(answer));
   };
   document.addEventListener("submit", (event) => {
     const form = event.target;

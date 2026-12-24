@@ -29,6 +29,7 @@ from .stepper_components import (
 from .test_components import axe_violations
 from .waits import (
     available,
+    eventually,
     has_attribute,
     has_text,
     hidden,
@@ -172,6 +173,96 @@ def test_save_and_continue_saves_and_opens_the_next_step(page, component_origin)
     line = page.locator("#campaign-step-outcome")
     visible(line)
     assert line.inner_text().startswith("Share options saved. Applied at ")
+    assert failures == []
+
+
+@pytest.mark.parametrize(
+    ("status", "level", "icon"),
+    [
+        (409, "error", "error"),
+        (503, "warning", "warning"),
+        (None, "warning", "warning"),
+    ],
+)
+def test_a_refusal_has_its_levels_icon_in_the_reserved_line(
+    page, component_origin, axe_source, status, level, icon
+):
+    """A refused save, or one with no answer, has its level's icon and colour
+    in the status line's own place (#3806): one line of words keeps the
+    line's height, nothing above it moves, and it is written once, in the
+    row's one polite live region."""
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.set_viewport_size({"width": 1366, "height": 900})
+
+    def refuse(route):
+        """Refuse the save, or drop it; let the page itself load."""
+        if route.request.method != "POST":
+            route.continue_()
+        elif status is None:
+            route.abort()
+        else:
+            route.fulfill(
+                status=status,
+                content_type="application/json",
+                body=json.dumps({"refusal": {"message": "Not now.", "fix": ""}}),
+            )
+
+    page.route(component_origin + DIRECT, refuse)
+    page.goto(component_origin + DIRECT)
+    _, save, _ = primary(page)
+    line = page.locator("#campaign-step-status")
+    page.locator("#id_options-0-label").fill("Renamed option")
+    available(save)
+    places = """() => ["[data-campaign-step-actions]", "#campaign-step-status"]
+      .flatMap((name) => {
+        const box = document.querySelector(name).getBoundingClientRect();
+        return [box.x + scrollX, box.y + scrollY, box.width, box.height];
+      })"""
+    before = page.evaluate(places)
+    line.evaluate(
+        """node => {
+          window.written = [];
+          new MutationObserver(() => window.written.push(
+              [node.textContent, node.querySelectorAll("svg").length]))
+            .observe(node, {childList: true, characterData: true, subtree: true});
+        }"""
+    )
+    save.click()
+    has_text(line, LOST if status is None else "Not now.")
+    assert line.get_attribute("role") == "status"
+    assert line.locator("[role]").count() == 0
+    assert level in line.get_attribute("class").split()
+    shape = line.locator("svg.icon")
+    visible(shape)
+    assert shape.get_attribute("aria-hidden") == "true"
+    assert shape.locator("use").get_attribute("href").endswith(f"#i-{icon}")
+    token = "--danger" if level == "error" else "--warning"
+    assert line.evaluate(
+        """(node, token) => {
+          const probe = document.createElement("span");
+          probe.style.color = `var(${token})`;
+          node.after(probe);
+          const same = getComputedStyle(node).color === getComputedStyle(probe).color;
+          probe.remove();
+          return same;
+        }""",
+        token,
+    )
+    after = page.evaluate(places)
+    assert same_place(after[:4], before[:4])
+    if status is not None:
+        # Not its width: the longest line allowed is counted in characters,
+        # which the bold words make wider or narrower.
+        for side in (4, 5, 7):
+            assert same_place([after[side]], [before[side]])
+    once = [["Saving…", 0], [line.text_content(), 1]]
+    assert page.evaluate("window.written") == once
+    assert axe_violations(page, axe_source) == []
+    # Refused again: a plain "Saving…" between, then said once more.
+    save.click()
+    eventually(page, "window.written.length", 4)
+    assert page.evaluate("window.written") == once * 2
     assert failures == []
 
 

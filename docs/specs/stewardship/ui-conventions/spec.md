@@ -443,6 +443,12 @@ and the Admin sign-in refusals take the same levels:
   level of its own: "The server could not be reached" and "saved but not
   applied yet" are warnings, since only waiting clears them; a status that
   can no longer be checked and a change that was not applied are errors.
+- A campaign wizard step's save, and its Keep as is and go back, say a
+  refusal in the action row's reserved status line, with the icon and colour
+  of the same levels, so nothing moves
+  ([#3806](https://github.com/epiphany40223/parishkit/issues/3806); ui-v1.js
+  `sayStep`). The line is a polite live region at either level, and says it
+  once.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it. ui-v1.js keeps a
   copy of the temporary statuses and the two levels for the notices it

@@ -20,7 +20,7 @@ from django.urls import reverse
 from .stepper_components import CONTENT, EDITOR_KEEP
 from .test_campaign_subpage_direct_save import placed, type_in_editor
 from .test_components import axe_violations
-from .waits import has_text, hidden, same_place, visible
+from .waits import eventually, has_text, hidden, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -153,9 +153,26 @@ def test_a_refused_keep_says_why_and_stays(page, component_origin):
         page.locator("#campaign-step-status"),
         f"{refusal['message']} {refusal['fix']}",
     )
+    # At the refusal's level: the error's icon and colour (#3806).
+    line = page.locator("#campaign-step-status")
+    assert "error" in line.get_attribute("class").split()
+    assert line.locator("svg.icon use").get_attribute("href").endswith("#i-error")
     assert page.url == component_origin + EDITOR_KEEP
     visible(keep)
     assert keep.get_attribute("aria-disabled") is None
+    # Pressed again: a plain "Saving…" first, then the refusal once more.
+    line.evaluate(
+        """node => {
+          window.written = [];
+          new MutationObserver(() => window.written.push(
+              [node.textContent, node.classList.contains("error")]))
+            .observe(node, {childList: true});
+        }"""
+    )
+    keep.click()
+    eventually(page, "window.written.length", 2)
+    said = f"{refusal['message']} {refusal['fix']}"
+    assert page.evaluate("window.written") == [["Saving…", False], [said, True]]
     assert failures == []
 
 

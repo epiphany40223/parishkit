@@ -1393,5 +1393,5 @@ def test_only_an_uploads_lost_answer_says_nothing_was_saved():
     assert "so nothing was saved." in words["UPLOAD"]
     uploads = script[script.index("  const stageUploads = ") :]
     uploads = uploads[: uploads.index("\n  };\n")]
-    assert "finish(UPLOAD_UNREACHABLE);" in uploads
+    assert "finish(UPLOAD_UNREACHABLE, null, REFUSAL_WARNING);" in uploads
     assert "SAVE_UNREACHABLE" not in uploads
