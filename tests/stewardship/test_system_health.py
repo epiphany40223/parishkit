@@ -1369,7 +1369,7 @@ def test_a_requested_backup_reads_as_the_page_words_it():
         ("did_not_finish", "did not finish."),
         ("failed", "failed. Ask the server operator"),
         ("finished", "The backup requested at"),
-        ("restored", "was never run: the system was restored"),
+        ("restored", "is no longer followed: the system was restored"),
     ):
         request = BackupRequestStatus(
             state="waiting",
@@ -2905,7 +2905,7 @@ def test_an_ended_request_is_said_under_the_offered_button():
     which explain it (#1317)."""
     for status, words in (
         ("finished", "The backup requested at"),
-        ("restored", "was never run: the system was restored"),
+        ("restored", "is no longer followed: the system was restored"),
         ("failed", "did not complete; the Backups problems above say what to do"),
         ("not_picked_up", "did not complete; the Backups problems above"),
     ):

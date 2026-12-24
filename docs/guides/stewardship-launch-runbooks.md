@@ -698,7 +698,8 @@ is the emergency path.
    organization or status fields blanked), fix it in ParishSoft and use
    **Refresh now**; nothing else is needed. The examples are deleted when
    the change is accepted, when a newer refusal or a full refresh replaces
-   it, or after seven days.
+   it, after seven days, or by a restore from a backup; the next refused
+   refresh lists new ones.
 3. If the change is real, such as the parish inactivating many Families at
    once, an Administrator accepts it once on System health: **Accept this
    change once**, review

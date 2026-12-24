@@ -3444,10 +3444,11 @@ under the rules of
 (ADM-13): when the refusal is superseded, promoted over or accepted, and at
 most seven days after the refusal by default. The worker's hourly
 housekeeping deletes them, and no reader shows one whose deletion is due.
-After a restore by hand, step 6 of the backup runbook deletes them at once;
-`pk-restore` does not do that yet
-([#3728](https://github.com/epiphany40223/parishkit/issues/3728)) and leaves
-them to the housekeeping. The worker's
+After a restore by hand, step 6 of the backup runbook deletes them at once.
+`pk-restore` does too, in its step 7, where it also expires the set's
+unfinished backup requests; if that fails it says so, goes on, and leaves
+both to the housekeeping
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)). The worker's
 hourly housekeeping, the
 [maintenance task](../admin-automation/spec.md#maintenance-task), removes the
 [service status record](../admin-portal/spec.md#service-status-records) of
