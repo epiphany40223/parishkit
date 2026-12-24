@@ -484,10 +484,9 @@ is one warning notice: "Testing answers: everything on this page comes
 from the campaign's current Testing rehearsal, and going live deletes it,
 with every decision made on it. Nothing is written to ParishSoft." It sits
 above the hub's tabs, at the top of a worklist's table region, above an
-Information request, above Review one at a time's start panel and each of
-its pages, and at the top of Financial stewardship, as page-load state. A
-Ministry request's follow-up page, a classic page, draws the same words in
-its own notice.
+Information request and a Ministry request on its own page, above Review one
+at a time's start panel and each of its pages, and at the top of Financial
+stewardship, as page-load state.
 
 **Rejected:** writing Testing answers as live ones (go-live could no
 longer tell which to delete), and a Testing/Production switch on each

@@ -11628,10 +11628,11 @@ the campaign's load in one state instead of this page's panels and
 Refresh now ([Create the campaign](#create-the-campaign), the steps page
 by page).
 
-The refresh page and the "Run a full refresh now" button say that a full
-refresh re-reads everything (including Ministry rosters and giving) and usually
-takes a few minutes; they say nothing of quick updates
-([#1122](https://github.com/epiphany40223/parishkit/issues/1122), see
+The line beside the "Run a full refresh now" button says that a full refresh
+re-reads everything and usually takes a few minutes. The refresh page's help
+topic says both, naming Ministry rosters and giving, and the page itself says
+how long only while a refresh downloads. None of them says anything of quick
+updates ([#1122](https://github.com/epiphany40223/parishkit/issues/1122), see
 [ParishSoft refresh schedule settings](#parishsoft-refresh-schedule-settings)).
 A refresh run's background task page,
 and its row in the background-work list, name the run as a "Full refresh"
@@ -11931,10 +11932,10 @@ Notes on the sections:
   ([generic interface](../admin-automation/spec.md#generic-interface)),
   with any session scope, and records the page's view event.
 - **No download.** The page offers no export of its own. Each detail page
-  keeps its own downloads (Census changes and the directory offer CSV, XLSX
-  and PDF); Refused addresses and Families the form cannot open offer none,
-  by Administrator decision on #935. A combined file would join five
-  different column sets, which the
+  keeps its own downloads (Census changes, Ministry requests and the
+  directory offer CSV, XLSX and PDF); Refused addresses and Families the
+  form cannot open offer none, by Administrator decision on #935. A combined
+  file would join five different column sets, which the
   [downloaded files](../ui-conventions/spec.md#downloaded-files) rule (one
   column set, matching its page) cannot express.
 
@@ -12137,9 +12138,11 @@ for a leader an accepted request is at the stage **Accepted** (or Accepted
 (edited), or Added by the parish) whether or not Staff have entered it, and
 the leader's Stage filter offers To review, Accepted, Ignored and Confirmed.
 Staff and Administrators get To review, To enter by hand, Entered by hand,
-Ignored and Confirmed. Both then get **History**, as the other review
-tables do: the requests a later Family response replaced (superseded) or
-that were withdrawn (cancelled), those
+Ignored and Confirmed, and, while some request has that flag, **Not seen in
+ParishSoft** ([the refresh check](../review-pipeline/spec.md#baseline-refresh-re-evaluation)),
+whose requests are counted at their own stage too. Both then get
+**History**, as the other review tables do: the requests a later Family
+response replaced (superseded) or that were withdrawn (cancelled), those
 [set aside with an ignored New Member](../review-pipeline/spec.md#requests-of-an-ignored-new-member),
 and an Ignored request the parish added that
 the Family then chose itself, read-only, with no icons. Any other request keeps
@@ -12173,8 +12176,10 @@ Ministry an Edit or an Add carries forward, "Join Adult Choir"), Stage (with
 the decision under it), Submitted, Last decision (who, when and the note)
 and Actions. The worklist has no Baseline column: a Ministry request's
 baseline is only whether the Member is on the roster, which its kind already
-says. The rows are newest first by default, and the table is laid out as
-the [review work tables](../ui-conventions/spec.md#review-work-tables) are.
+says. The rows are in order of the Member's name at first
+([row order](../ui-conventions/spec.md#default-row-order)), and the table is
+laid out as the
+[review work tables](../ui-conventions/spec.md#review-work-tables) are.
 A long Member or Ministry name wraps to two lines, then is cut short, whole
 in its tip (#1136, #2124).
 
@@ -12352,7 +12357,9 @@ Closed: no response (stored `new`, `in_progress`, `resolved` and
 [review pipeline terms](../ui-conventions/spec.md#review-pipeline-terms)
 convention decides ([#2330](https://github.com/epiphany40223/parishkit/issues/2330);
 they were Status: New, In progress and Resolved). Done needs an Outcome, and a
-request the ParishSoft roster already shows reads "Done automatically". A
+request that a refresh resolved, before
+[#1890](https://github.com/epiphany40223/parishkit/issues/1890), reads "Done
+automatically". A
 request recorded as Assigned before this decision reads as Not contacted
 (that state only ever meant "has an assignee") until its next save stores the
 chosen status with no assignee; until then an explicit `new` filter does
@@ -12372,9 +12379,9 @@ form is never one. One SQL function decides this
 [#1216](https://github.com/epiphany40223/parishkit/issues/1216) shares:
 
 - A Ministry leader never sees, counts or acts on such a request: the
-  worklist, its Stage counts and the By Ministry counts on
-  [Ministry requests](../reports/spec.md#ministry-change-summary), Home's My
-  Ministries panel and the menu count leave it out. Its request page reads as an unknown request.
+  worklist, its Stage counts,
+  [My review work](../review-pipeline/spec.md#role-views) and the menu count
+  leave it out. Its request page reads as an unknown request.
 - Staff and Administrators see the same by default, so their counts match.
   Their worklist's Members filter has a second choice, "No longer in
   ParishSoft", which lists only these requests, at the chosen stage. Each is
@@ -12575,14 +12582,6 @@ by a later response, Entered by and Entered at after Reviewer's value
 leaves them blank, as their page never shows them. Its menu entry's count
 stays Ministry requests' own (To review); Home's
 [Next steps](#home-page) give the count of the To enter by hand Stage.
-
-The [Ministry change summary](../reports/spec.md#ministry-change-summary)
-does not show the tick: its stored export cannot carry it without replacing
-the export capture functions, and a page that showed what its downloads do
-not would break the downloaded-files rule. Ministry requests is where the
-tick is read and set; the Administrator may ask for the summary to carry it
-too, as its own forward migration
-([#528](https://github.com/epiphany40223/parishkit/issues/528)).
 
 ## Family information hub
 

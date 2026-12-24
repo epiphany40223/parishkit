@@ -25,7 +25,7 @@ decides by a page's base template:
 | Base template | Page | Look and layout |
 |---|---|---|
 | `admin-page.html` | A converted Admin page | ParishKit UI conventions and this spec |
-| `family-base.html` | A Family portal or public page, once converted | ParishKit UI conventions and this spec |
+| `family-base.html` | A Family portal or public page, but for the two on `base.html` | ParishKit UI conventions and this spec |
 | `base.html` | The error page of an address outside both portals, and the availability page of a Family address (`/`, `/family/…`, `/access/…`) while the site is not set up yet or a restore is reviewed | [UX conventions](../ui-conventions/spec.md) |
 
 - `admin-page.html` is built
@@ -49,8 +49,8 @@ decides by a page's base template:
   its Family information page, in family panels
   ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)) under
   the same summary card
-  ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Until
-  a page converts, it is classic.
+  ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Only
+  the pages on `base.html` are still classic.
 - **Every Admin page is converted.** The classic Admin base
   (`admin-base.html`), its `classic-bridge.css` and the classic stepper's
   sheet (`stepper-v1.css`) went with the last classic Admin page
@@ -98,9 +98,11 @@ decides by a page's base template:
     availability page is always the card), or when the menu's data cannot
     be read (the error page's fallback). On the card, once setup has saved
     a parish, the parish's logo and name stand above the heading, as on
-    the sign-in card. Their refusal is one notice at its refusal level;
-    their buttons are the
-    [error page's ways on](../ui-conventions/spec.md#error-page-ways-on).
+    the sign-in card. Their refusal is one notice at its refusal level.
+    The error page's buttons are its
+    [ways on](../ui-conventions/spec.md#error-page-ways-on); the
+    availability page's one control is Sign out, a secondary button
+    ([#3417](https://github.com/epiphany40223/parishkit/issues/3417)).
     Outside the Admin portal both pages stay classic: the availability page
     on a Family address, and the error page on an address outside both
     portals. A failed page load on a Family address is a
@@ -676,11 +678,10 @@ pages need neither help form.
   ([retiring About this page](#retiring-about-this-page)). On a converted
   page the heading's line holds the Help slot
   ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
-  - The Admin bases draw a page's Help control and the shared help panel
-    when a topic names the page for its reader and the page's template
-    draws the control
-    ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). A
-    page's control is in its base's Help slot.
+  - The Admin base draws a page's Help control, in its Help slot, and the
+    shared help panel when a topic names the page for its reader and the
+    page's template keeps the control
+    ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 - **Five groups** of topics
   ([UI-R-009](../../ui-conventions/spec.md#help-topics)), as
   [help topic groups](#help-topic-groups) maps them onto the campaign.
@@ -1052,13 +1053,15 @@ Phones download these files gzip-compressed
 [#3095](https://github.com/epiphany40223/parishkit/issues/3095)), so what
 they transfer is far less than the raw weight. The raw budgets above stay
 the binding ones. The same test also checks each page's compressed weight,
-counted as Caddy sends it, against a second budget about 10 percent over
-the shipped weight measured with them: 62 KB for the Family form (54 KB, or
-56 KB with the open changes) and 9.7 KB for any other page (8.8 KB). Growth
-in ordinary code reaches the raw budget first. The compressed budgets are a
-backstop against losing compression: a file sent without its copy, or
-content that compresses far worse. Counting gzip bytes as the binding
-budget was rejected
+counted as Caddy sends it, against a second budget. For any other page than
+the Family form it is about 10 percent over the shipped weight measured with
+them: 9.7 KB (8.8 KB). For the form it is 58 KB, about 2 percent over the
+57 KB it shipped on 2026-12-18
+([#3371](https://github.com/epiphany40223/parishkit/issues/3371)). Growth
+in the form's ordinary code can reach that budget before the raw one. The
+compressed budgets are a backstop against losing compression: a file sent
+without its copy, or content that compresses far worse. Counting gzip bytes
+as the binding budget was rejected
 ([#2754](https://github.com/epiphany40223/parishkit/issues/2754)): raw growth
 is what a reviewer sees in the diff, and prose compresses worse than code,
 so a gzip budget would tax comments more per byte, not less.
@@ -1098,33 +1101,36 @@ files equal. Stewardship never keeps a copy.
 What is in `static/`:
 
 - **The design:** `stewardship.css` (the accent), the two shells,
-  `stewardship-icons.svg` and `components/`.
-- **Approved for the family, not in its reference copy yet:**
-  `comfortable.css` (its values ship in
-  [#2607](https://github.com/epiphany40223/parishkit/issues/2607)) and
-  `family-additions.css`. A rule leaves them when the reference copy has it.
+  `stewardship-icons.svg` and `components/`. Only the prototypes have that
+  sprite. One of its icons, Help, has joined the shared sprite; the shipped
+  pages draw the others they need inline, from `components/action-icon.html`
+  and its like.
+- **Approved for the family, and shipped in it since:** `comfortable.css`,
+  whose values the shared layer's own sheet of that name has
+  ([#2607](https://github.com/epiphany40223/parishkit/issues/2607)), and
+  `family-additions.css`, whose rules the reference copy now has. The pages
+  still link both; a change is made in the shared layer.
 - **Never the design:** `proto.css` and `proto.js`, the mockups' demo
   controls. The pages hold no demo markup; `proto.js` adds it.
 
-Where the shipped code differs on 2026-12-03, and why. A row goes when the
-code that closes it ships:
+Where the shipped code still differs, and why. A row goes when the code that
+closes it ships, as the rows for the field errors, the wrong-code page, the
+Admin shell, the help centre and the labelled decisions have (the last but
+for the [Family hub](#labelled-decisions)):
 
 | Prototype | Shipped today | Why |
 |---|---|---|
-| Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
-| The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
-| The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
-| The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
-| Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
-| About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |
+| About 23 menu entries, with hubs | 40 entries | Regrouped last, now that the Admin pages are converted ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
+
+The help centre's topics describe today's pages, so their words differ from
+the mockup's sample text.
 
 **The prototypes do not draw:** a Help panel remembered per browser or
 topics read from the server
 ([UI-R-006](../../ui-conventions/spec.md#help-topics)); Appearance being
 kept; or the card showing edited values marked Updated once All correct is
 chosen (decided 2026-12-03,
-[#2420](https://github.com/epiphany40223/parishkit/issues/2420); how it does
-so without moving anything is settled when the page is built); or the
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420)); or the
 card's status naming Ministry participation before Next on a page that has
 it, where the prototype says Next at once
 ([Existing Member census](../parishioner-portal/spec.md#existing-member-census),
@@ -1155,10 +1161,9 @@ is recorded in
 the rule is Stewardship's
 [page help](../ui-conventions/spec.md#page-help) rule, and the shared
 toggletip ([#2610](https://github.com/epiphany40223/parishkit/issues/2610),
-[family components](../../ui-conventions/spec.md#family-components)) adopts
-it in [#2727](https://github.com/epiphany40223/parishkit/issues/2727)
-(stacked on [#2706](https://github.com/epiphany40223/parishkit/issues/2706),
-which brings the press outside to Stewardship's own script).
+[family components](../../ui-conventions/spec.md#family-components)) has
+followed it since
+[#2727](https://github.com/epiphany40223/parishkit/issues/2727).
 Stewardship runs that shared code, and no copy of its own, since
 [#2728](https://github.com/epiphany40223/parishkit/issues/2728).
 
@@ -1282,19 +1287,22 @@ decision of 2026-12-03 on
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420), unless its
 row names another. An exception that a UX conventions section already
 records with its decision stays in force on converted pages, whether or not
-it has a row here.
+it has a row here. One row, marked *Not decided*, has no recorded decision:
+it says what the code does, and the general rule stands until the
+Administrator decides
+([#3792](https://github.com/epiphany40223/parishkit/issues/3792)).
 
 | Departs from | Exception | Reason | Decision |
 |---|---|---|---|
 | [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row. [Labelled decisions](#labelled-decisions) says how they are drawn | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its status (Updated, not available, awaiting review) | Nothing moves as either appears, and each field takes one line less | Updated approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); the Not available and awaiting-review lines approved, 2026-12-05 ([#2677](https://github.com/epiphany40223/parishkit/pull/2677)); built in [#2668](https://github.com/epiphany40223/parishkit/issues/2668) |
 | [UI-R-004](../../ui-conventions/spec.md#pages-and-navigation) | The Family form puts an out-of-date Submit onto the current form and accepts it ([last Submit wins](../data/spec.md#last-submit-wins)). Where it still refuses one, the Family's edits are not kept: the page shows the current form under a message that says nothing was saved, why, and to fill in the form again ([review and submission](../parishioner-portal/spec.md#review-and-submission)) | A Family's last page is its answer; the refusals left are rare, and keeping refused answers would need a page that holds them | Last Submit wins, 2026-12-18 ([#3371](https://github.com/epiphany40223/parishkit/issues/3371)); refused answers not kept, 2026-12-20 ([#3464](https://github.com/epiphany40223/parishkit/issues/3464)) |
-| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | When Next or Review stops in the Family form, no summary lists the errors. Every refused field on the page shows its own, focus goes to the first, and a screen reader hears how many are left. A refusal by the server still has its summary | A summary that comes and goes moves the page, or covers it from the button row; and [each problem is reported once](../parishioner-portal/spec.md#form-state-and-navigation) | Proposed in [#3097](https://github.com/epiphany40223/parishkit/issues/3097) |
+| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | When Next or Review stops in the Family form, no summary lists the errors. Every refused field on the page shows its own, focus goes to the first, and a screen reader hears how many are left. A refusal by the server still has its summary | A summary that comes and goes moves the page, or covers it from the button row; and [each problem is reported once](../parishioner-portal/spec.md#form-state-and-navigation) | *Not decided.* Proposed and built in [#3097](https://github.com/epiphany40223/parishkit/issues/3097); no decision by the Administrator is recorded ([#3792](https://github.com/epiphany40223/parishkit/issues/3792) asks) |
 | [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device's [colour scheme](#colour-scheme-of-family-pages), with no switch | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); built in [#2754](https://github.com/epiphany40223/parishkit/issues/2754) |
 | [UI-V-002, UI-V-003](../../ui-conventions/spec.md#appearance) | The Admin portal's Appearance choice is kept per browser, as in [colour scheme](../ui-conventions/spec.md#colour-scheme) | Keeping it on the account needs a schema change | Kept for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | Stewardship keeps its parish [date format](../ui-conventions/spec.md#date-format) and typed [time boxes](../ui-conventions/spec.md#time-entry) | Shipped, parish-chosen settings | Kept, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
-| [Icons](../../ui-conventions/spec.md#icons) | The 13 icons the mockups add live in a Stewardship sprite, beside the family's one | Adding them to the shared sprite needs Sync's agreement | Kept in Stewardship for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)); some may join the shared sprite later |
+| [Icons](../../ui-conventions/spec.md#icons) | The 13 icons the mockups add stay in a Stewardship sprite, beside the family's one ([where it is](#prototypes)) | Adding them to the shared sprite needs Sync's agreement | Kept in Stewardship for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)); some may join the shared sprite later |
 | [UI-R-010 and UI-R-012](../../ui-conventions/spec.md#controls-and-saving), [UI-R-030 to UI-R-033](../../ui-conventions/spec.md#tables) | These do not bind the Family portal, except that its confirmations use a native dialog ([dropped](#dropped-on-converted-pages)) | They are Admin conventions; pages that work without script cannot act in place | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | The ParishSoft refresh times are shown and entered in the refresh schedule's own time zone | The parish's own clock decides when each refresh runs | Existing exception, permanent ([dates and times](../ui-conventions/spec.md#dates-and-times)) |
 | [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) | Paging a mail message's attempt history may move what follows it; the line under a review row's stage has no reserved space | The page's reading order; row height | Existing exceptions, 2026-10-11 ([#1015](https://github.com/epiphany40223/parishkit/issues/1015)) and 2026-10-21 ([#1905](https://github.com/epiphany40223/parishkit/pull/1905)), in [no layout shift](../ui-conventions/spec.md#no-layout-shift) |
@@ -1310,9 +1318,11 @@ A review worklist on a converted page, and the review wizard's rows, draw
 their [decision toggles](../ui-conventions/spec.md#decision-toggles) as
 labelled small buttons, the icon beside the word
 ([#2767](https://github.com/epiphany40223/parishkit/issues/2767),
-[#2768](https://github.com/epiphany40223/parishkit/issues/2768)). The
-Family hub, still classic, keeps its icon buttons. Their behaviour, names,
-tips and dialogs are the decision toggles' own.
+[#2768](https://github.com/epiphany40223/parishkit/issues/2768)). Their
+behaviour, names, tips and dialogs are the decision toggles' own. The Family
+hub still draws icon buttons, although its page is converted: #2767 left it
+out until then, and no decision to keep them is recorded
+([#3792](https://github.com/epiphany40223/parishkit/issues/3792) asks).
 
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible

@@ -1496,8 +1496,7 @@ unchanged.
 > **Status:** built (`campaigns/go_live_sequencing.py`: the hold, its
 > logging and the data-age shift); the Go live page's **Start go-live**
 > begins attempt 1 since slice 3 of
-> [#1585](https://github.com/epiphany40223/parishkit/issues/1585). The
-> "waiting for go-live" health line below is not built yet.
+> [#1585](https://github.com/epiphany40223/parishkit/issues/1585).
 
 From the start of a go-live [attempt](../admin-portal/spec.md#go-live-page)
 (**Start go-live**, or **Refresh and check again**) until its hold end, the
@@ -1525,10 +1524,12 @@ It never writes, reuses or filters on the bulk-send hold's durable
 `source_refresh_held` entry with the `schedule` context, so the bulk-send
 health rules cannot mistake a go-live for a send.
 
-**Health while held, and after.** While the hold is on, the ParishSoft
-health line reads "Scheduled refreshes are waiting for go-live" instead of
-the out-of-date alarm, and slots held by it do not count toward
-[ParishSoft data that is out of date](../operations/spec.md#parishsoft-data-age-and-connection).
+**Health while held, and after.** While the hold is on, slots held by it do
+not count toward
+[ParishSoft data that is out of date](../operations/spec.md#parishsoft-data-age-and-connection),
+so neither the alarm nor the pages say of them that the data is late or not
+checked. No line says that the refreshes wait for go-live
+([#3793](https://github.com/epiphany40223/parishkit/issues/3793)).
 Refresh failures still alert as usual: a failed attempt refresh, a failed
 manual refresh and a connection failure are reported as they are today.
 When the hold ends, the first scheduler loop creates the current slots'
@@ -3951,7 +3952,14 @@ nothing the database refuses. It is for a fault nobody foresaw.
 
 ### The server's updates
 
-*(Proposed, [#3553](https://github.com/epiphany40223/parishkit/issues/3553))*
+Built in [#3553](https://github.com/epiphany40223/parishkit/issues/3553),
+[#3590](https://github.com/epiphany40223/parishkit/issues/3590),
+[#3628](https://github.com/epiphany40223/parishkit/issues/3628) and
+[#3641](https://github.com/epiphany40223/parishkit/issues/3641). What the
+Administrator decided is marked *Decided*; the rest is the design as built,
+which no separate decision covers. The host-tooling spec marks those of the
+updater *Proposed*.
+
 A server that [updates itself](../../host-tooling/spec.md) at night can fail
 with nobody watching. Home says so
 ([home page](../admin-portal/spec.md#home-page)), but only to an Administrator
@@ -3993,9 +4001,8 @@ need wake intake:
     Administrator's answers 2 and 3):* an update put off three nights in a
     row because the site was busy alerts, as does a busy check that still
     cannot tell a day later; no other work is held back to force the update
-    in. *(Proposed,
-    [#3628](https://github.com/epiphany40223/parishkit/issues/3628))* The
-    updater counts both in its status file (HT-R-031's
+    in. As built (#3628), the updater counts both in its status file
+    (HT-R-031's
     [A stuck update](../../host-tooling/spec.md#logging-and-status)): the
     nights put off, each counted once its window has ended, and since when
     the busy check has given no answer. The alert comes once the third
@@ -4016,8 +4023,7 @@ need wake intake:
     **A stuck update**).
 - **`update_checks_stopped`**, "The server may have stopped looking for
   updates": the last successful check is three days old, the age at which
-  Home says so too, or the file could not be used for a day. *(Proposed,
-  [#3641](https://github.com/epiphany40223/parishkit/issues/3641))* The age
+  Home says so too, or the file could not be used for a day. The age (#3641)
   follows the updater's policy, as its status file gives it (HT-R-031's
   [How often it checks](../../host-tooling/spec.md#logging-and-status)): ten
   days when it checks weekly, and none while checks are turned off, which
@@ -4062,13 +4068,15 @@ The words are fixed, as every alert's are, and say what happened, whether the
 site still works and whom to ask. They name no release, step or time from the
 file, and no server: Home shows those that can be checked.
 
-*(Proposed, [#3590](https://github.com/epiphany40223/parishkit/issues/3590))*
 When an update leaves the site held for a person, or cut short with
 something that the timer cannot start again, the server tells Administrators
 itself at once, also while the site is down, with the one-off command of the
 updater's [`notify` hook](../../host-tooling/spec.md#stewardship). It says
-how the update ended, why, the versions and whether the site runs. One
-failure still sends one alert.
+how the update ended, why, the versions and whether the site runs. *Decided
+(2026-12-20, #3590):* the server sends nothing of an update refused, put off or
+abandoned with the site as it was, since the portal tells of those that last;
+and a notice that runs inside the running `mail-dispatch` goes by email, not
+to Slack. One failure still sends one alert.
 `update_failed` looks for the notice of the run that left the trouble, the
 first since that run wrote its failure into the status file:
 
