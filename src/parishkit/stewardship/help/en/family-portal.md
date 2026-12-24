@@ -13,11 +13,15 @@ phase: during
 Close the portal when Families must not use the form, for example while a
 data problem is fixed. Every Family page then shows a "temporarily
 unavailable" page, with your message if you wrote one, and no answers are
-saved. The Admin portal keeps working.
+saved. Staff's Open form stops too. The rest of the Admin portal keeps
+working.
+
+Choose **Close the Family portal for maintenance**, then **Close the portal**.
 
 Closing doesn't stop email, so [pause mail](page:delivery_control) too if
-needed. Wait about 10 seconds before changing data. A Family that stays active
-keeps its answers, but loses them after 60 minutes idle, so keep it short.
+needed. Wait about 10 seconds before changing data. A Family with the form open
+keeps its answers, but loses them after 60 minutes idle or 4 hours after
+signing in, so keep it short.
 Choose **Reopen the Family portal** when you are done. Reopening takes effect
 within a few seconds.
 

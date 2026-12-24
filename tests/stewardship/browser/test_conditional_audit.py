@@ -10,6 +10,7 @@ the sign-in is recent.
 """
 
 import re
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -180,6 +181,52 @@ def test_maintenance_message_gates_the_switch(page, component_origin):
     page.get_by_label("Message for Families (optional)").fill("Back by 3 PM.")
     assert close.is_enabled()
     assert close.get_attribute("aria-describedby") == "maintenance-close-hint"
+
+
+def test_closing_the_portal_asks_first(page, component_origin):
+    """Escape and Cancel change nothing and return focus to Close; Close the
+    portal posts once and shows the closed state in place, focus on its
+    heading. Opening the dialog moves nothing (#3788)."""
+    from playwright.sync_api import expect  # imported late: collection needs no browser
+
+    posts = []
+
+    def answer(route):
+        """Take the POST; from then on the page reads as closed."""
+        if route.request.method == "POST":
+            posts.append(parse_qs(route.request.post_data))
+            route.fulfill(content_type="text/html", body="<main></main>")
+        elif posts:
+            route.fulfill(
+                response=route.fetch(url=component_origin + "/family-portal-closed")
+            )
+        else:
+            route.fallback()
+
+    page.route("**/family-portal", answer)
+    page.goto(component_origin + "/family-portal")
+    page.evaluate("window.notReloaded = true")
+    page.get_by_label("Message for Families (optional)").fill("Back by 3 PM.")
+    close = page.get_by_role("button", name="Close the Family portal for maintenance")
+    dialog = page.get_by_role("dialog", name="Close the Family portal?")
+    cancel = dialog.get_by_role("button", name="Cancel", exact=True)
+    where = spot(close)
+    for dismiss in (lambda: page.keyboard.press("Escape"), cancel.click):
+        close.click()
+        expect(cancel).to_be_focused()
+        assert spot(close) == where
+        dismiss()
+        expect(dialog).to_be_hidden()
+        expect(close).to_be_focused()
+    assert posts == []
+    close.click()
+    dialog.get_by_role("button", name="Close the portal", exact=True).click()
+    expect(page.get_by_role("button", name="Reopen the Family portal")).to_be_visible()
+    expect(page.locator("#portal-state")).to_be_focused()
+    expect(dialog).to_have_count(0)
+    [sent] = posts
+    assert sent["action"] == ["close"] and sent["message"] == ["Back by 3 PM."]
+    assert page.evaluate("window.notReloaded === true")
 
 
 def test_upload_choices_survive_the_table_redrawing(page, component_origin):

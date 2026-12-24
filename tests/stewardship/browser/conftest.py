@@ -2389,6 +2389,23 @@ def component_responses():
                 },
             ),
         )
+    # The same page once closed, which Close redraws from (#3788).
+    responses["/family-portal-closed"] = (
+        "text/html",
+        render_to_string(
+            "stewardship/family-portal-maintenance.html",
+            context
+            | {
+                "admin_chrome": admin,
+                "state": SimpleNamespace(
+                    closed=True,
+                    message="",
+                    since=datetime(2026, 10, 5, 12, tzinfo=UTC),
+                    actor_id=None,
+                ),
+            },
+        ),
+    )
     responses.update(directory_components(context, admin))
     responses.update(followup_components(context, admin))
     responses.update(source_form_components(context, admin))

@@ -10654,6 +10654,17 @@ event is the switch's state, so a fresh install starts open. The optional
 message for Families is the Administrator's own text, at most 500 characters
 and without email addresses.
 
+Closing reaches every Family at once, so **Close the Family portal for
+maintenance** asks first, in the shared
+[confirmation dialog](../ui-conventions/spec.md#row-actions-and-confirmation):
+"Close the Family portal?", "Families can't open or submit the form until you
+reopen it, and Staff's Open form stops too. Answers already submitted are safe.
+Closing doesn't stop email.", with **Close the portal** and **Cancel**. It
+asks for no typed word and no reason, and the page then shows the closed state
+in place. Reopening undoes it within seconds, so **Reopen the Family portal**
+asks nothing. On the command line each needs `--yes`
+([#3788](https://github.com/epiphany40223/parishkit/issues/3788)).
+
 While the portal is closed, every Family page (the sign-in page, personal
 links and the form page) returns a self-contained "temporarily unavailable"
 page with HTTP 503 and `Retry-After`, showing the message; its "Try again" link
@@ -10666,9 +10677,10 @@ open so a Family can keep, or end, their own session: keepalive still refreshes 
 row, but skips the Family's campaign activity update while the portal is
 closed, so it does not contend with an Administrator's data fix; sign-out still
 revokes the session, audits it and cancels the session's baselines. A Family
-who stays active on the page keeps their answers; after the 60-minute idle
-limit their session ends and unsubmitted answers are lost, so maintenance
-should be short. The Administrator page says so.
+who stays active on the page keeps their answers until the session ends, after
+60 idle minutes or 4 hours after sign-in, whichever comes first; unsubmitted
+answers are then lost, so maintenance should be short. The Administrator page
+says so, and that Open form stops too.
 
 Two Administrators closing at once cannot silently lose a message: the change
 locks the system configuration row before reading the current state. Web
