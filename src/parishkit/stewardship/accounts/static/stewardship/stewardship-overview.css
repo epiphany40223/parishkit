@@ -41,8 +41,15 @@
 /* The campaign panel: its links on the heading's row, the key facts on
    one wrapping line, then the response tiles. */
 .home-panel-links { margin: 0; font-size: var(--text-md); }
-.home-facts { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s8); }
+/* The columns stand var(--s6) apart, as in .facts, so that the strip's six
+   longest facts keep to one row in a laptop window, in the wider Linux
+   fonts too (#3801). */
+.home-facts { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); }
 .home-facts dd { font-variant-numeric: tabular-nums; }
+/* A fact that links its list: the padding makes its words a 24 px target
+   (UI-A-004) without heightening the line, most of it above, clear of the
+   figure. */
+.home-facts dt a { padding-block: var(--s2) .125rem; }
 .home-participation { margin-top: var(--s4); }
 .home-campaign .panel-body > * + :is(p, dl) { margin-top: var(--s3); }
 

@@ -1725,6 +1725,13 @@ address and audits each read (`ministry_leaders_listed`, a count only).
 The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it, and
 their downloads read through it.
 
+[Home's](../admin-portal/spec.md#home-page) count of the campaign's
+Ministries with no leader
+([#3801](https://github.com/epiphany40223/parishkit/issues/3801)) is the one
+place the web application repeats this definition's conditions, without the
+email address: a change to who leads a Ministry changes
+`accounts/ministries_without_leader.py` too. It returns only a number.
+
 #### Ministry leader changes
 
 Because Ministry scope is derived on every request, a full refresh or a

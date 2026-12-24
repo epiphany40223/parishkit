@@ -76,7 +76,9 @@ campaign. **Open the getting-started guide** opens the help centre.
   **Acknowledge** only once you know the change was planned.
 - Read **ParishSoft Ministry changes**, when it shows. The campaign never
   changes its Ministries by itself. To stop showing a Ministry to Families,
-  remove it in [Campaign settings](page:campaign_settings).
+  remove it in [Campaign settings](page:campaign_settings) before the campaign
+  closes. When a campaign Ministry is no longer in ParishSoft, its leaders no
+  longer see its requests, so Staff or an Administrator decides them.
 - Read a line about updates, when one shows. The site keeps working on the
   version the last line of Home names. The line says whether to wait or to
   ask your IT person.
@@ -97,6 +99,11 @@ says.
 **ParishSoft data as of** says when the newest data was read. With no
 campaign yet, [create the campaign](help:before-the-campaign#create) here, once
 ParishSoft data is loaded.
+
+**Ministries with no leader** shows when ParishSoft lists no leader for some of
+the campaign's Ministries. Choose it to find them in Leaders by Ministry. Staff
+or an Administrator decides their requests. If your parish planned it, there is
+[nothing to do](help:ministries#none).
 
 ## Open your review work {#review roles=administrator,staff}
 

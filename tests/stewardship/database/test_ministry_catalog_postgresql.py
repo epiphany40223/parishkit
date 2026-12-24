@@ -122,7 +122,7 @@ def open_campaign(duids, state="active"):
     return configuration, SimpleNamespace(pk=CAMPAIGN, state=state)
 
 
-def test_an_open_campaigns_ministries_are_marked_in_one_query():
+def test_the_campaigns_ministries_are_marked_in_one_query():
     """Missing campaign Ministries cost no second query (#417 review)
     here, where no organization is configured to look a last name up in.
 
@@ -145,8 +145,13 @@ def test_an_open_campaigns_ministries_are_marked_in_one_query():
     (refresh,) = notice["refreshes"]
     assert [row["in_campaign"] for row in refresh["added"]] == [True]
     assert [row["in_campaign"] for row in refresh["removed"]] == [True]
-    # A closed campaign marks nothing and needs no attention list.
+    # A closed campaign's requests are still being decided (#3801): the same
+    # marks and list, but no link, since its selections never change.
     configuration, campaign = open_campaign([3, 8, 9, 77], state="closed")
+    closed = catalog_notice(configuration, campaign, second.promoted_at, promoted=True)
+    assert closed == notice | {"campaign_id": None}
+    # An archived campaign marks nothing and needs no attention list.
+    configuration, campaign = open_campaign([3, 8, 9, 77], state="archived")
     with CaptureQueriesContext(connection) as queries:
         notice = catalog_notice(
             configuration, campaign, second.promoted_at, promoted=True

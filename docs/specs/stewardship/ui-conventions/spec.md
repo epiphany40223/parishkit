@@ -5149,7 +5149,9 @@ without scrolling.
   [date format](#date-format), as in a table cell. The panel's heading row
   carries its "more detail" links: one to each page that breaks those
   facts down (a campaign's dates page and its response dashboard, for
-  example), separated by " · ".
+  example), separated by " · ". A fact that counts what another page lists
+  may be that link itself, its words linking the list (Home's Ministries
+  with no leader), and is left out at zero.
 - **Figures are stat tiles.** Headline figures use the
   [stat tiles](#stat-tiles), one population per figure, with a link to the
   page that breaks them down.

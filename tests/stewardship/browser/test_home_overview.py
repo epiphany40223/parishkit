@@ -16,7 +16,12 @@ import pytest
 
 from .campaign_work_components import HOME_HELD
 from .conftest import NOW
-from .home_overview_components import PATH, UPDATE_FAILED_PATH, UPDATES_OFF_PATH
+from .home_overview_components import (
+    LEADERLESS_PATH,
+    PATH,
+    UPDATE_FAILED_PATH,
+    UPDATES_OFF_PATH,
+)
 from .home_steps_components import HEALTH_PATH
 from .review_work_components import HOME_LATER_PATH as REVIEW_HOME_LATER
 from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
@@ -47,12 +52,14 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
 )].map((card) => card.getBoundingClientRect().bottom + scrollY)"""
 
 
-def test_overview_fits_a_laptop_window(page, component_origin, axe_source):
+@pytest.mark.parametrize("path", [PATH, LEADERLESS_PATH])
+def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path):
     """Every overview region ends above the fold at 1366 x 768, menu open,
     Next steps' heading and every one of its cards included: Getting
-    started, before it (#2994), is one compact row (#3028)."""
+    started, before it (#2994), is one compact row (#3028). So it does with
+    the no-leader fact (#3801), which may stay all campaign."""
     page.set_viewport_size({"width": 1366, "height": 768})
-    page.goto(component_origin + PATH)
+    page.goto(component_origin + path)
     assert page.locator(".admin-nav, nav").first.is_visible()
     bottoms = page.evaluate(BOTTOMS)
     assert all(bottom <= 768 for bottom in bottoms.values()), bottoms
@@ -108,6 +115,61 @@ def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):
     """At 390 px the count lines, strip, tiles and cards stack."""
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(component_origin + PATH)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+# The campaign strip's facts at their longest, in its order: a scheduled
+# campaign (its Status and "Opens in" are the longest of theirs) and the
+# default date format's widest dates and times.
+LONGEST = [
+    ("Status", "Scheduled"),
+    ("Dates", "May 30, 2026 – May 30, 2026"),
+    ("Opens in", "300 days"),
+    ("Next Family mailing", "May 30, 2026 10:00 AM"),
+    ("ParishSoft data as of", "May 30, 2026 10:00 AM"),
+    ("Ministries with no leader", "200"),
+]
+# Writes them into the strip; the last fact's link keeps its element.
+LENGTHEN = """facts => {
+  const drawn = [...document.querySelectorAll('.home-facts > div')];
+  if (drawn.length !== facts.length) throw new Error(`${drawn.length} facts`);
+  drawn.forEach((fact, index) => {
+    const name = fact.querySelector('dt');
+    (name.querySelector('a') || name).textContent = facts[index][0];
+    fact.querySelector('dd').textContent = facts[index][1];
+  });
+}"""
+FACT_TOPS = """() => [...document.querySelectorAll('.home-facts > div')]
+  .map((fact) => fact.getBoundingClientRect().top)"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_ministries_with_no_leader_are_a_fact_of_the_campaign(
+    page, component_origin, axe_source, width
+):
+    """Two campaign Ministries nobody leads (#3801) are the campaign strip's
+    last fact, its words a 24 px target (UI-A-004) linking Leaders by Ministry.
+    On a laptop the strip stays one row, with every fact at its longest too;
+    on a phone nothing scrolls sideways."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + LEADERLESS_PATH)
+    fact = page.locator(".home-facts > div").last
+    expect(fact.locator("dt")).to_have_text("Ministries with no leader")
+    expect(fact.locator("dd")).to_have_text("2")
+    link = fact.get_by_role("link", name="Ministries with no leader")
+    expect(link).to_have_attribute("href", "/admin/parish/ministries/?tab=by-ministry")
+    box = link.bounding_box()
+    assert box["width"] >= 24 and box["height"] >= 24, box
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    if width == 1366:
+        tops = page.evaluate(FACT_TOPS)
+        assert len(tops) == 6 and len(set(tops)) == 1, tops
+    page.evaluate(LENGTHEN, LONGEST)
+    if width == 1366:
+        tops = page.evaluate(FACT_TOPS)
+        assert len(set(tops)) == 1, tops
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 

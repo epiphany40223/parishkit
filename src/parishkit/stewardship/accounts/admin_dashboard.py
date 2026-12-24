@@ -190,6 +190,13 @@ def summary(actor, configuration, now):
         result["ministry_catalog"] = catalog_notice(
             configuration, campaign, now, promoted=refreshed_at is not None
         )
+        if refreshed_at is not None and allows(actor, Capability.MANAGE_USERS):
+            from .ministries_without_leader import ministries_without_leader
+
+            # The campaign's Ministries nobody leads in ParishSoft (#3801),
+            # for those who may open Leaders by Ministry, which the fact
+            # links. One count, none for a draft.
+            result["leaderless"] = ministries_without_leader(campaign)
         # A hold exists only after a restore, which leaves its id on the
         # runtime row already loaded; a deployment never restored skips the
         # query, so Home's query budget is unchanged for it.

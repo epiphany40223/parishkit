@@ -31,6 +31,18 @@ who leads, change the role in ParishSoft; it shows here after the next
 refresh. A leader can sign in only once they are a user: import them on
 [Users](page:users).
 
+## Ministries with no leader {#none}
+
+Once the campaign is scheduled, its panel on Home counts the Ministries marked
+“No leader in ParishSoft” in Leaders by Ministry. It still does after the
+campaign closes, because requests may still wait. Staff or an Administrator
+decides them.
+
+A leader is lost when their role in ParishSoft ends or is removed, for example
+at the end of a year. If that was a mistake, correct the role in ParishSoft.
+If the Ministry has no leader on purpose, there is nothing to do. The count on
+Home stays.
+
 ## Leaders with no usable email {#email}
 
 A leader whose ParishSoft contact record has no usable email address can't

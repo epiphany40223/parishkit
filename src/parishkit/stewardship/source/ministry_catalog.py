@@ -33,8 +33,11 @@ MAX_LISTED = 50
 # this many refreshes. Full refreshes run daily, so a week of them fits.
 WINDOW = timedelta(days=7)
 MAX_REFRESHES = 5
-# Campaign states whose Ministry selections Families can still be shown.
-OPEN_STATES = frozenset({"draft", "scheduled", "active"})
+# Campaign states whose Ministries the notice marks and lists when missing. A
+# closed campaign's requests are still being decided (#3801), but its
+# selections never change, so the notice then offers no way to change them.
+CHANGEABLE_STATES = frozenset({"draft", "scheduled", "active"})
+NOTICE_STATES = CHANGEABLE_STATES | {"closed"}
 
 
 def _name(duid, raw):
@@ -170,7 +173,7 @@ def _entries(record, kind, selected):
 
 # The home page's one read for the notice: the recorded changes of the most
 # recent promoted snapshots in the window, and the current catalog's rows for
-# the open campaign's selected DUIDs that are still in it (none when the array
+# the campaign's selected DUIDs that are still in it (none when the array
 # is empty). The page
 # has a fixed query budget, so both ride on one statement; each row says which
 # part it came from. Both parts use only columns the web role already reads.
@@ -255,12 +258,12 @@ def _missing(selected, present, removed_names, configuration):
 
 
 def selected_ministries(configuration, campaign):
-    """The current campaign's selected Ministry DUIDs while it is still open.
+    """The current campaign's selected Ministry DUIDs, until it is archived.
 
     Read from the applied configuration document the dashboard already holds,
-    so it costs no query. Empty without a current, open campaign.
+    so it costs no query. Empty without a current campaign.
     """
-    if campaign is None or campaign.state not in OPEN_STATES:
+    if campaign is None or campaign.state not in NOTICE_STATES:
         return frozenset()
     document = configuration.active_configuration.canonical_document
     for row in document["sections"].get("campaigns", []):
@@ -277,8 +280,9 @@ def catalog_notice(configuration, campaign, now, *, promoted):
     missing Ministry has no recent removal record to name it.
 
     Entries are marked "in the current campaign", and the campaign's missing
-    Ministries listed, only while that campaign is draft, scheduled or
-    open (``selected_ministries``); a closed campaign shows Families nothing.
+    Ministries listed, until that campaign is archived
+    (``selected_ministries``). ``campaign_id`` is set only while its
+    selections can still change, which a closed campaign's never do.
     """
     if not promoted:
         return None
@@ -296,5 +300,7 @@ def catalog_notice(configuration, campaign, now, *, promoted):
     return {
         "refreshes": refreshes,
         "missing": missing,
-        "campaign_id": campaign.pk if selected else None,
+        "campaign_id": campaign.pk
+        if selected and campaign.state in CHANGEABLE_STATES
+        else None,
     }

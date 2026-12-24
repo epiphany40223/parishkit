@@ -22,6 +22,7 @@ from parishkit.stewardship.source.ministry_catalog import (
     _entries,
     _missing,
     catalog_changes,
+    catalog_notice,
     configured_organization,
     last_names,
     selected_ministries,
@@ -105,12 +106,13 @@ def _configuration(state, duids):
         ("draft", {3, 5}),
         ("scheduled", {3, 5}),
         ("active", {3, 5}),
-        ("closed", set()),
+        # Its requests are still being decided (#3801).
+        ("closed", {3, 5}),
         ("archived", set()),
     ],
 )
-def test_selected_ministries_only_while_the_campaign_is_open(state, expected):
-    """A closed or archived campaign's selections no longer need attention."""
+def test_selected_ministries_until_the_campaign_is_archived(state, expected):
+    """An archived campaign's selections no longer need attention."""
     configuration, campaign = _configuration(state, [3, 5])
     assert selected_ministries(configuration, campaign) == expected
     assert selected_ministries(configuration, None) == frozenset()
@@ -184,7 +186,12 @@ def test_the_notice_names_changes_and_links_to_ministry_activity():
     )
     assert "ParishSoft Ministry changes" in html
     # Each Ministry is named, never shown by its DUID (#1123).
-    assert "no longer in ParishSoft" in html and "<li>Ministry 77</li>" in html
+    assert "<li>Ministry 77</li>" in html
+    # What a gone Ministry means, for Families and for its leaders (#3801).
+    assert (
+        "no longer in ParishSoft, so Families cannot see them and their "
+        "leaders no longer see their requests:"
+    ) in html
     assert "<li>Lectors</li>" in html and "and 2 more" in html
     assert "<li>Greeters — in the current campaign</li>" in html
     # The full new name, with no "possibly retired" guess (#971).
@@ -193,6 +200,33 @@ def test_the_notice_names_changes_and_links_to_ministry_activity():
     assert "retired" not in html and "X-”" not in html
     assert 'href="/admin/parish/ministries/"' in html
     assert "/admin/campaign/settings/#ministry-selections" in html
+    assert "To hide a Ministry from the Family form, remove it" in html
+
+
+@pytest.mark.parametrize(
+    ("state", "linked"),
+    [("draft", True), ("scheduled", True), ("active", True), ("closed", False)],
+)
+def test_a_closed_campaign_lists_gone_ministries_without_offering_a_change(
+    monkeypatch, state, linked
+):
+    """Its leaders lose requests still being decided (#3801), but its
+    selections never change, so nothing says to remove the Ministry."""
+    monkeypatch.setattr(ministry_catalog, "_read", lambda _now, _selected: ([], {3}))
+    configuration, campaign = _configuration(state, [3, 5])
+    notice = catalog_notice(configuration, campaign, None, promoted=True)
+    assert notice["missing"] == [{"duid": 5, "name": "Ministry 5"}]
+    assert notice["campaign_id"] == (CAMPAIGN if linked else None)
+    html = render_to_string(
+        "stewardship/ministry-catalog-notice.html", {"notice": notice}
+    )
+    assert "<li>Ministry 5</li>" in html
+    assert "Campaigns never change their Ministries on their own." in html
+    # Nobody can clear it after the close: a warning, announced to nobody.
+    assert ('notice-danger" role="alert"' in html) is linked
+    assert ("notice-warning" in html) is not linked
+    assert ("To hide a Ministry" in html) is linked
+    assert ("/admin/campaign/settings/" in html) is linked
 
 
 @pytest.mark.parametrize("step", ["ministry_catalog", "source_changes"])
