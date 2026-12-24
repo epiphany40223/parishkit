@@ -1394,6 +1394,41 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     deploy's calls have no time limit, so one that hangs keeps the locks
     until a person ends it. That is enough for a tool for use before
     launch.
+    *(Proposed, [#3828](https://github.com/epiphany40223/parishkit/issues/3828))*
+    The updater's own run of the clean-up, its step `prune`, is none of
+    these: the core holds the locks, so the script takes none and reads
+    no record, or it would wait for the run that started it and every
+    update would be refused. It knows such a run by two things together:
+    - `PARISHKIT_UPDATE_RUN_ID`, the run's ID, not empty, which the core
+      gives it as it gives it to the host half
+      ([HT-R-047](#the-host-half-under-the-updater)), under the same check
+      of every call. Of the core's calls only these two have a variable;
+    - the process that started it has the server-wide and the deployment
+      lock files open, as the core's lock holder does. So the variable
+      alone, left in a person's shell, spares a run no lock. A run that
+      has the variable but not this says so before it takes the locks.
+
+    In such a run nothing but the lock holder keeps the locks, and it
+    waits only for its own process group (R-LCK-8). So the script runs
+    each Docker call with `timeout --foreground`, which keeps the call in
+    that group: a script killed alone leaves the locks held until its call
+    ends, and the core's TERM and KILL to the group reach the call too.
+    HT-R-047 rejects that option for the host half, for reasons that do not
+    hold here: a plugin does the work of none of these calls (the build
+    cache is kept), and the script has no clean-up that a TERM must spare.
+    Docker itself may still finish the one removal it was asked for. A
+    person's run is as before.
+
+    The script is the running release's, and the updater may be another
+    release's (after a self-update, or put in place by hand), so neither
+    sign may change. An updater or a clean-up script from before #3828
+    knows no such variable: with either, an update is refused at `prune`,
+    with nothing stopped. So a server's first update by the updater needs
+    both from a release with it, which the scripted upgrade installs.
+    *Test:* the real script, and every other script and shell line the
+    core starts, run as the core starts them while it holds the locks;
+    the clean-up's calls run in its holder's process group, and a
+    person's do not.
     *Open:* after a deploy of a checkout, what `state.json` should say,
     since no release runs that `--record-running` could record; and
     whether the deploy should refuse every host with the tools' state
@@ -5056,7 +5091,9 @@ from the timer or by hand with `update --now`
   Caddy images it pins, each by digest.
 - **`prune`:** P-15's keep list. *Proposed (#3549):* by the running
   image's own clean-up script (`stewardship-prune-images.sh --keep 2
-  --keep-build-cache`, with the running and target images protected).
+  --keep-build-cache`, with the running and target images protected),
+  which leaves the locks to the core
+  ([HT-R-033](#host-state-and-locks), #3828).
   - The two others are the release the running one replaced and one more:
     nothing records the replaced one's image, and a target that was pulled
     for an update then put off is newer than it. Two such targets would
@@ -6089,7 +6126,8 @@ names is the work it belongs to:
   - *`timeout --foreground`,* which stays in the holder's group: it
     signals the `docker` command alone, not the Compose plugin under it,
     so a time limit could leave the plugin working; and the core's TERM to
-    the group would stop the services' start in the script's clean-up;
+    the group would stop the services' start in the script's clean-up
+    (the image clean-up has neither, and uses it: HT-R-033, #3828);
   - *handing the script the locks,* for each `timeout` to keep: every
     command would have them unless it closed them, which R-LCK-8 and
     R-LCK-11 rule out;

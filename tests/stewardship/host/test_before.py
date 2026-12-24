@@ -247,9 +247,12 @@ def test_a_runtime_fallback_is_refused_with_nothing_stopped(host, service, name)
 
 def test_the_clean_up_keeps_both_releases_two_more_and_the_build_cache(host):
     call(host, "prune")
-    assert host.docker.pruned == (
+    argv, made = host.docker.pruned
+    assert argv[2:] == (
         *("--keep", "2", "--protect", OWN, "--protect", NEXT, "--keep-build-cache"),
     )
+    # #3828: the run's ID, by which the script leaves the locks to this run.
+    assert made.env == (("PARISHKIT_UPDATE_RUN_ID", "run-1"),)
 
 
 @pytest.mark.parametrize(

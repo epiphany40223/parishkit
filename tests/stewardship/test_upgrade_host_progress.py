@@ -14,7 +14,9 @@ tested here for both (BOTH). In the last section, the updater's own runs
 fake host half's; their Docker is still host/test_change.py's fake, and the
 script is run by this file's harness, not through the updater's call. Among
 them, a `--resume` runs the real script again after a failed change, and the
-next run starts again what a killed script only stopped (#3577).
+next run starts again what a killed script only stopped (#3577). Last, every
+script and shell line the updater starts runs as it starts them, beside the
+locks it holds (#3828).
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -30,6 +32,7 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
     )
 
 import contextlib
+import fcntl
 import json
 import re
 import shutil
@@ -42,9 +45,11 @@ from types import SimpleNamespace
 import pytest
 from hosttools.fakeprogram import Outcome
 
+from . import test_prune_images_script as prune
 from . import test_updater_recovery as recovery
 from . import test_upgrade_script as host_half
 from .host import test_change as updater_run
+from .host import test_docker as pinned
 from .test_upgrade_script import (
     CONTRACT_HELP,
     COPY_HELP,
@@ -1827,3 +1832,153 @@ def test_the_updater_starts_again_what_a_killed_script_only_stopped(
     assert done.index("compose up all") < done.index("host half")
     assert updater_run.said(site, "undo")
     assert progress(tmp_path, second)[-1] == "outcome=done"
+
+
+# ---------------------------------------------------------------------------
+# Beside the locks the updater holds (#3828): a script that took one would
+# wait for the very run that started it.
+
+real_flock = recovery.real_flock
+# The updater's lock holder in short: it has the deployment lock and the
+# server-wide one, and starts the program in its own group without them.
+HOLDER = "import subprocess, sys\nsys.exit(subprocess.call(sys.argv[1:]))\n"
+
+
+@pytest.fixture
+def updating(server, real_flock, monkeypatch):
+    """A server in an update: the three locks are held, and the host half, the
+    clean-up and the updater's shell lines (all moved to the test's
+    directories) are started by a stand-in for the lock holder, with the real
+    `flock` and `jq`. The host half gets the updater's first words."""
+    recovery.need_programs()
+    clean = server / "copies" / prune.PRUNE.name
+    clean.write_text(recovery.redirected(server, prune.PRUNE.read_text()))
+    monkeypatch.setattr(prune, "PRUNE", clean)
+    holder, popen = server / "holder.py", subprocess.Popen
+    holder.write_text(HOLDER)
+    with contextlib.ExitStack() as held:
+        fds = []
+        for name in recovery.LOCKS:
+            path = server / "run" / f"parishkit-{name}"
+            path.touch(mode=0o600)
+            fds.append(held.enter_context(path.open("r+b")).fileno())
+            fcntl.flock(fds[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def started(args, **options):
+            """Start a program of the updater's as its holder does."""
+            words = list(args)
+            if words[1:2] == [str(host_half.HOST)]:
+                words[:3] = ["/usr/bin/bash", words[1], "-"]
+            if words[0] == "/usr/bin/bash":
+                words = [sys.executable, "-I", str(holder), *words]
+                options["pass_fds"] = (fds[2], fds[0])
+            return popen(words, **options)
+
+        monkeypatch.setattr(subprocess, "Popen", started)
+        yield server
+
+
+def clean_up_for_real(site, tmp_path, *, told=True):
+    """Have the updater's runs on `site` run the real clean-up, with its own
+    arguments and variables (none unless `told`), over eleven releases, the
+    two oldest the running one and the target; return the list of what each
+    run left and said."""
+    repo = updater_run.release.REPOSITORY
+    images = [
+        prune.image(n, f"2026-10-{n + 10}T03:00:00Z", repo=repo) for n in range(1, 10)
+    ]
+    # Their digests are OWN's and NEXT's.
+    images += [prune.image(n, f"2026-09-{n}T03:00:00Z", repo=repo) for n in (10, 11)]
+    runs = []
+
+    def real(argv, call):
+        """The clean-up as the updater runs it, its copy moved."""
+        command = [argv[0], str(prune.PRUNE), *argv[2:]]
+        result, _, left = prune.run_prune(
+            tmp_path / "clean",
+            images,
+            command=command,
+            env=dict(call.env if told else ()),
+        )
+        said = result.stdout + result.stderr
+        runs.append((len(left), prune.ids(images[-2:]) <= left, said))
+        return Outcome(result.returncode, said.encode())
+
+    site.docker.prune = real
+    return runs
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_an_update_runs_the_real_clean_up_beside_its_own_locks(site, updating, resumed):
+    """And removes all but the two releases and the two newest others. In a
+    resume the failed change's record is there too."""
+    recovery.updater(updating, failed=True if resumed else None)
+    runs = clean_up_for_real(site, updating)
+    if resumed:
+        updater_run.failed_once(site)
+    status = updater_run.started(site, "--resume" if resumed else "--now")[0]
+    assert status == 0 and updater_run.ended(site)["outcome"] == "done"
+    assert len(runs) == 1 + resumed
+    for left, protected, said in runs:
+        assert (left, protected) == (4, True), said
+        assert "the updater" not in said and "build cache kept" in said
+    # The holder waits for its own group alone (R-LCK-8), here this process's:
+    # with the real `timeout`, every call is in it.
+    groups = (updating / "clean" / "docker.calls.groups").read_text().split()
+    assert set(groups) == {str(os.getpgrp())}
+
+
+def test_an_updater_that_does_not_say_so_waits_for_its_own_lock(site, updating):
+    """An updater from before #3828 with this script, or this one with the
+    script of such a release, which passes the variable over: refused before
+    anything stops."""
+    recovery.updater(updating)
+    runs = clean_up_for_real(site, updating, told=False)
+    assert updater_run.started(site, "--now")[0] == 1
+    ((left, _, said),) = runs
+    assert left == 11 and "TIMEOUT: waiting for the updater's lock" in said
+    ended = updater_run.ended(site)
+    assert (ended["outcome"], ended["step"]) == ("refused", "prune")
+    assert "compose stop" not in site.docker.done
+
+
+def test_an_update_runs_the_real_host_half_beside_its_own_locks(site, updating):
+    """With the change's own record there, not marked failed."""
+    recovery.updater(updating, failed=False)
+    assert run_by_the_updater(site, updating) == 0
+    assert progress(updating)[-1] == "outcome=done"
+    # Only the run's own: the upgrade lock, the copy lock, the interlock's test.
+    assert len(flock_calls(updating)) == 3
+    assert not (updating / "state" / "updater-fds").exists()
+
+
+LINES = [name for name, (_, argv) in pinned.PINNED.items() if argv[1] == "-c"]
+
+
+@pytest.mark.parametrize("name", LINES)
+def test_every_shell_line_of_the_updater_runs_beside_its_locks(updating, name):
+    """The rest of what it has bash run, `docker` a stand-in: each ends at
+    once, having asked for no lock."""
+    recovery.updater(updating, failed=False)
+    given, programs = updating / "given", updating / "bin"
+    (given / "update").mkdir(parents=True)
+    (given / "update" / "running-predeploy.sql").touch()
+    (given / "notice.json").touch()
+    host = given / "update" / f"running-{host_half.HOST.name}"
+    host.write_text(host_half.HOST.read_text())
+    for program in ("docker", "crontab"):
+        executable_stub(programs, program, "exit 0")
+    executable_stub(programs, "flock", f"echo asked >>'{updating}/asked'; exit 1")
+    moves = {pinned.D: str(programs / "docker")}
+    moves["/run/parishkit-stewardship-"] = f"{given}/"
+    argv = pinned.PINNED[name][1]
+    for old, new in moves.items():
+        argv = [word.replace(old, new) for word in argv]
+    env = {
+        "PATH": f"{programs}:{os.environ['PATH']}",
+        "PK_RESTORE_CRONTAB": str(updating / "crontab"),
+        "PK_RESTORE_CRON_DIR": str(updating / "cron.d"),
+    }
+    result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert not (updating / "asked").exists()

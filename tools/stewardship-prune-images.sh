@@ -54,6 +54,14 @@
 # another run holds one, or an update did not finish and is not marked failed
 # (#3556; HT-R-033 of the ParishKit host-tooling specification). Run it as
 # root there. A --dry-run asks nothing.
+#
+# Run by the updater itself, as a step of an update, it takes no lock and
+# reads no record: the updater holds the locks (#3828). It goes by
+# PARISHKIT_UPDATE_RUN_ID, the updater's run ID, but only when the process
+# that started it has the updater's lock files open, as the updater's lock
+# holder does; so the variable alone, left in a person's shell, changes
+# nothing. A later release's updater may run this copy, so neither may change.
+# Its docker calls then stay in the lock holder's process group (`in_group`).
 
 set -euo pipefail
 
@@ -107,6 +115,13 @@ say() {
     printf '%s\n' "$*" | tee -a "$log"
 }
 
+# `timeout`'s option in the updater's own run, set below; else empty. The
+# lock holder keeps the locks until nothing in its process group runs, and a
+# stop of the updater's goes to that group (R-LCK-8), but `timeout` leads its
+# command in a group of its own unless told --foreground (#3828). At the limit
+# it then signals the docker client alone, which is enough: a plugin does the
+# work of none of the calls the updater has this script make.
+in_group=()
 docker() {
     # Every docker call below has its own limit (PS-R-012): TERM at the
     # limit, KILL 10 s later (PS-R-013). A kill is logged with what, the
@@ -116,7 +131,7 @@ docker() {
     # timeout runs the docker program from PATH, not this function.
     # `without_locks` is `updater_hold`'s (below).
     local started=$SECONDS rc=0
-    "$timeout_cmd" --kill-after=10 "$call_limit" ${without_locks[@]+"${without_locks[@]}"} docker "$@" || rc=$?
+    "$timeout_cmd" ${in_group[@]+"${in_group[@]}"} --kill-after=10 "$call_limit" ${without_locks[@]+"${without_locks[@]}"} docker "$@" || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $((SECONDS - started)) -ge "$call_limit" ]; }; then
         printf '%s\n' "    TIMEOUT: docker $1 ${2-} killed after $((SECONDS - started))s (limit ${call_limit}s)" |
             tee -a "$log" >&2
@@ -236,6 +251,19 @@ updater_hold() {
 }
 # END updater state and locks (#3550).
 : "$updater_next" # for tools that change the release; pruning does not
+under_updater() {
+    # Whether the updater runs this script (header). Its lock holder, which
+    # starts the script, keeps the server-wide and the deployment lock, never
+    # the intent lock (R-LCK-11 of Sync's host-tooling specification).
+    [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ] || return 1
+    local path fd
+    for path in "${updater_locks[0]}" "${updater_locks[2]}"; do
+        for fd in "/proc/$PPID/fd"/*; do
+            [ ! "$fd" -ef "$path" ] || continue 2
+        done
+        return 1
+    done
+}
 
 if [ "$dry_run" = 1 ]; then
     say "==> Pruning $repo images (dry run: nothing is removed)"
@@ -244,7 +272,11 @@ else
 fi
 [ "$log" = /dev/null ] || say "    Log: $log"
 # On a server with the updater (header), before anything is asked or removed.
-if [ "$dry_run" = 0 ] && updater_here; then
+if [ "$dry_run" = 0 ] && under_updater; then
+    in_group=(--foreground)
+elif [ "$dry_run" = 0 ] && updater_here; then
+    [ -z "${PARISHKIT_UPDATE_RUN_ID-}" ] ||
+        say "    PARISHKIT_UPDATE_RUN_ID is set, but what started this run has not the updater's locks: taking them"
     # What it says goes through a file, also to the host log: in a pipeline a
     # subshell would take the locks, and lose them as it ends.
     held=1

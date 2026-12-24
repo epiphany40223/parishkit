@@ -181,6 +181,7 @@ OFFSITE = (
 # Production, as the rendered Compose file gives it.
 DEBUG = "PARISHKIT_DEBUG_LOGGING"
 _HOST_HALF_COPY = str(_WORK / f"{TARGET}-{HOST_HALF}")
+_PRUNE_COPY = str(_WORK / f"{RUNNING}-{PRUNE}")
 # The cron lines that run the off-site uploader (HT-R-047, #3574), found
 # as the host half finds them: its own block of the crontab collection
 # (``# BEGIN host crontab collection``, kept identical in the scripts),
@@ -310,9 +311,10 @@ CALLS = {
     # Two others stay: the release the running one replaced, and one more
     # (P-15), since nothing here knows the replaced one's name and an image
     # pulled for an update that was then put off is newer. The build cache
-    # may be another application's: never cleared.
+    # may be another application's: never cleared. ``RUN_ID`` goes with it,
+    # or it would wait for the locks this run holds (#3828).
     "prune": (
-        *(str(paths.BASH), str(_WORK / f"{RUNNING}-{PRUNE}"), "--keep", "2"),
+        *(str(paths.BASH), _PRUNE_COPY, "--keep", "2"),
         *("--protect", "<image>", "--protect", "<other>", "--keep-build-cache"),
     ),
     "storage": (_DOCKER, "info", "--format", "{{.Driver}} {{.DockerRootDir}}"),
@@ -355,9 +357,14 @@ CALLS = {
         *_TELL,
     ),
 }
+# The run's ID, which tells a host script that takes the updater's locks when
+# a person runs it that this run holds them.
+RUN_ID = "PARISHKIT_UPDATE_RUN_ID"
 # The variables the host half is given (HT-R-047): the run's ID, and the
 # file it reports its progress in.
-HOST_HALF_ENV = ("PARISHKIT_UPDATE_RUN_ID", "PARISHKIT_UPDATE_PROGRESS_FILE")
+HOST_HALF_ENV = (RUN_ID, "PARISHKIT_UPDATE_PROGRESS_FILE")
+# The variables each script is given, by its copy; no other call has any.
+SCRIPT_ENV = {_HOST_HALF_COPY: HOST_HALF_ENV, _PRUNE_COPY: (RUN_ID,)}
 # The programs of the calls held (``hooks.Module.programs``).
 PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND, paths.SYSTEMCTL)
 # The calls of systemd's programs a run with an update policy makes: the
@@ -400,8 +407,9 @@ def holds(argv, store=None, patterns=PATTERNS):
 
 def check(call):
     """``programs.check``, and the hooks' exact calls too: never one
-    through a held descriptor, and none with a variable but the host half,
-    which must have its own two and no output to fill. No other call may
+    through a held descriptor, and none with a variable but the two
+    scripts of ``SCRIPT_ENV``, which must have exactly their own. The host
+    half must have no output to fill, and no other call may
     be silent (HT-R-047, *Proposed, #3549*), so no other output is lost.
     The timer's three questions of systemd (``ASKED``, #3574) and the two
     calls of updating the units (#3584) pass as they are, with nothing
@@ -417,7 +425,8 @@ def check(call):
     held = call.program_fd is None and holds(argv)
     ours = held and _HOST_HALF_COPY in argv[:2]
     given = tuple(name for name, _ in call.env)
-    if call.silent != ours or (held and given != (HOST_HALF_ENV if ours else ())):
+    own = SCRIPT_ENV.get(argv[1], ()) if held else given
+    if call.silent != ours or given != own:
         raise programs.Unsafe(f"{call.what}: not as the updater makes this call")
     if not held:
         programs.check(call)
@@ -453,12 +462,12 @@ def argv(name, table=None, **fields):
     )
 
 
-def result(run, name, what, limit=None, grace=GRACE, **fields):
+def result(run, name, what, limit=None, grace=GRACE, env=(), **fields):
     """Make the call ``name`` through ``run`` (``hooks.Context.run``),
     within its limit (the table's, or ``limit``), called ``what`` in
-    messages; return how it ended."""
+    messages and given the variables ``env``; return how it ended."""
     limit = limit or LIMITS.get(name, QUERY)
-    return run(supervise.Call(what, argv(name, **fields), limit, grace))
+    return run(supervise.Call(what, argv(name, **fields), limit, grace, env=env))
 
 
 def output(ended):

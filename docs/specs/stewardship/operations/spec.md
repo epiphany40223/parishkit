@@ -1563,7 +1563,8 @@ replaced release, or a re-run of the same digest) it skips pruning and
 says so. Any failure while finding what to keep, other than a protected
 image that is not on the host, stops it before anything is removed. On a
 server that has the updater's state it first takes the updater's locks, or
-refuses ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). Real
+refuses, but for the updater's own run of it, which holds them
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). Real
 removal is the default; the dry run and skipping the pruning are opt-in.
 The Administrator approved that default (#1671) after reviewing a
 Production dry-run log.

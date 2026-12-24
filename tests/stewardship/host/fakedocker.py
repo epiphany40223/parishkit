@@ -176,7 +176,7 @@ class FakeDocker:
             return self.act("host half", lambda: self.host_half(argv, call), call)
         if argv[1] != "-c":
             assert self.host.read(argv[1]) == SCRIPTS[docker.PRUNE]
-            return self.act("prune", lambda: self.prune(argv[2:]), call)
+            return self.act("prune", lambda: self.prune(argv, call), call)
         script, name, path = argv[2:5]
         assert name == "bash"
         if script.endswith(" && uploader_cron_lines"):
@@ -269,9 +269,9 @@ class FakeDocker:
         """Wait until the project's one-off containers end: they do."""
         self.one_offs = []
 
-    def prune(self, arguments):
-        """Keep the options the clean-up script was given."""
-        self.pruned = arguments
+    def prune(self, argv, call):
+        """Keep how the clean-up script was run."""
+        self.pruned = (argv, call)
 
     def render(self, argv, path):
         """The upgrade check of an image, written to ``path``."""
