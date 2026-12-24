@@ -50,6 +50,7 @@ from .family_mail_dispatch import (
     MAX_ATTEMPTS,
     REPORT_PURPOSES,
     RESERVED_SENDS,
+    TEST_PURPOSES,
     FamilyDeliveryHeld,
     begin_submission,
     bound_dispatch,
@@ -63,7 +64,6 @@ from .family_mail_dispatch import (
     sends_in_last_day,
 )
 from .family_mail_dispatch_recovery import (
-    TEST_PURPOSES,
     cancel_abandoned_family_test,
     definitely_unsent,
     record_abandoned_submission,

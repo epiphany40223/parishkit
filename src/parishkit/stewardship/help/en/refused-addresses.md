@@ -8,9 +8,11 @@ roles: [administrator]
 phase: during
 ---
 
-When the mail service refuses an address for good, campaign email stops going
-to it for that Family. An address marked **Bounce reported** was reported on
-an email's page instead, and is set aside the same way.
+When the mail service says an address doesn't work, campaign email stops going
+to it for that Family. A refusal for another reason, such as a policy or a
+sending limit, sets no address aside: the email is
+[tried again](help:sent-mail#one). An address marked **Bounce reported** was
+reported on an email's page instead, and is set aside the same way.
 
 On [Sent mail](page:deliveries), **Review refused addresses** opens this list
 and counts the unresolved ones, and an email's "address refused" mark opens

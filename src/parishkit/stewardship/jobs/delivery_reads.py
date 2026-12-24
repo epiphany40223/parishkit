@@ -1394,7 +1394,7 @@ def _long_retry():
 
 
 def read_sending_holds(now):
-    """Why Family email is waiting on a sending limit, for Sent mail (#382 M3a).
+    """Why Family email is waiting to be sent, for Sent mail's note (#382 M3a).
 
     Returns None when nothing is, else ``daily_limit`` (a running mail
     sender waits for this server's daily limit), ``gmail_until`` (a running
@@ -1404,12 +1404,13 @@ def read_sending_holds(now):
     to retry on a longer backoff, and when the first of them is due (None
     once that time has passed: the mail sender picks the email up at its
     next pass, so a past time would only mislead). A longer backoff is one
-    whose latest outcome was a temporary refusal (``smtp_transient``) and
+    whose latest outcome was a refusal for now (``smtp_transient``) and
     whose wait is longer than the ordinary schedule's (``_long_retry``): the
-    receiving side throttling every address (#801) or a Gmail limit
-    answering that one message. The web login may read every column used
-    here; the refused addresses themselves stay in the event's evidence,
-    which it may not.
+    receiving side throttling every address (#801), a policy refusing them
+    (#3747) or a Gmail limit answering that one message. Nothing stored
+    tells these apart, so the note's words hold for each. The web login may
+    read every column used here; the refused addresses themselves stay in the
+    event's evidence, which it may not.
 
     The sender states come from the same service status rows, grouped the
     same way, as System health's Mail sender panel, so the two pages agree.

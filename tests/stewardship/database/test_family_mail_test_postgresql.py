@@ -192,8 +192,11 @@ def prepare_tests(harness):
     )
 
 
-def deliver(harness, message, status=Status.ACCEPTED, *, origin=ORIGIN):
-    """Submit through the restricted MAIL role with a synthetic provider outcome."""
+def deliver(harness, message, status=Status.ACCEPTED, *, origin=ORIGIN, **refused):
+    """Submit through the restricted MAIL role with a synthetic provider outcome.
+
+    ``refused`` is what the outcome says of the one Testing recipient.
+    """
     from parishkit.stewardship.campaigns.credential_keys import (
         initialize_key_inventories,
     )
@@ -214,7 +217,7 @@ def deliver(harness, message, status=Status.ACCEPTED, *, origin=ORIGIN):
         finish_submission(
             message.pk,
             execution.claim,
-            FamilyDeliveryResult(status, len(mail.recipients)),
+            FamilyDeliveryResult(status, len(mail.recipients), **refused),
         )
     message.refresh_from_db()
     return mail
@@ -1650,6 +1653,19 @@ def test_go_live_leaves_out_failed_and_cancelled_real_family_emails(family_test)
     assert deliver(harness, cancelled) is None
     assert cancelled.state == "cancelled"
     assert go_live_count(browser)[0] == 0
+
+
+@pytest.mark.parametrize("by_policy", [True, False])
+def test_a_test_refused_by_policy_fails_at_once(family_test, by_policy):
+    """Whoever tests a text sees at once that a policy refuses it (#3747), and
+    the test's place is free again; a 4xx is still tried again."""
+    harness, browser, path, _ = family_test
+    request_tickets(browser, path, [1])
+    (message,) = prepare_tests(harness)
+    deliver(harness, message, Status.TRANSIENT, transient=(0,), by_policy=by_policy)
+    assert message.attempt == 1
+    assert message.state == ("permanent_failure" if by_policy else "retry_wait")
+    assert intake.in_progress_count(harness.campaign.pk) == (0 if by_policy else 1)
 
 
 def test_go_live_counts_a_scheduled_testing_email(family_test):

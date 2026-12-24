@@ -1,0 +1,255 @@
+"""The one table of what the mail provider's SMTP replies mean (#3747).
+
+A reply that turns up, or a new reading of one, is a row here first. What a
+send then does with each meaning is tested beside the send, over the same rows
+(test_family_delivery.py).
+"""
+
+import pytest
+
+from parishkit.stewardship.smtp_replies import (
+    permanent_refusal,
+    relay_refused,
+    sending_limit,
+)
+
+# Real Gmail replies (prose as Gmail sends it) for its sending limits.
+DAILY = (
+    550,
+    b"5.4.5 Daily user sending limit exceeded. For more information on"
+    b" Gmail sending limits go to https://support.google.com/a/answer/166852",
+)
+RATE = (421, b"4.7.0 Try again later, closing connection. (EHLO) - gsmtp")
+TROUBLE = (451, b"4.3.0 Temporary System Problem. Try again later. - gsmtp")
+LOGINS = (454, b"4.7.0 Too many login attempts, please try again later. - gsmtp")
+CUSTOMER_DAILY = (
+    550,
+    b"5.7.1 Daily SMTP relay sending limit exceeded for this customer. For\n"
+    b"5.7.1 more information on SMTP relay sending limits, contact your\n"
+    b"5.7.1 administrator - gsmtp",
+)
+SENDING_DENIED = (550, b"5.7.0 Email sending denied. For more information, go to")
+POLICY = (
+    550,
+    b"5.7.1 The user or domain that you are sending to (or from) has a policy\n"
+    b"5.7.1 that prohibits the email that you sent. - gsmtp",
+)
+CUSTOMER_PEAK = (
+    450,
+    b"4.2.1 Peak SMTP relay limit exceeded for customer. This is a temporary\n"
+    b"4.2.1 error. For more information on SMTP relay sending limits",
+)
+DENIED = (
+    550,
+    b"5.7.0 Mail relay denied [203.0.113.10]. Invalid credentials for relay for "
+    b"one of the domains in: example.org (as obtained from HELO and MAIL FROM).",
+)
+
+# Google's documented permanent refusals (its "Gmail SMTP errors and codes" and
+# "SMTP relay service error messages" pages, read 2026-12-23), a few from the
+# IANA registry of enhanced codes, and what each speaks of at RCPT (#3747).
+# Google doesn't say at which step any of them comes.
+REFUSALS = [
+    # The address: only these set it aside.
+    ((550, b"5.1.1 The email account that you tried to reach does not"), "address"),
+    ((553, b"5.1.2 We weren't able to find the recipient domain."), "address"),
+    ((553, b"5.1.3 The recipient address is not a valid RFC 5321"), "address"),
+    ((556, b"5.1.10 Recipient address has null MX"), "address"),
+    ((550, b"5.2.1 The email account that you tried to reach is inactive"), "address"),
+    ((552, b"5.2.2 The recipient's inbox is out of storage space and"), "address"),
+    ((550, "5.1.1 a reply decoded as text"), "address"),
+    ((550, b"5.1.1: no such user\n5.1.1 here"), "address"),
+    # Vague codes, only with words that say the recipient is unknown.
+    ((550, b"5.4.1 Recipient address rejected: Access denied."), "address"),
+    (
+        (550, b"5.5.0 Requested action not taken:\n5.5.0 mailbox unavailable"),
+        "address",
+    ),
+    ((550, b"5.1.0 No such user"), "address"),
+    ((550, b"5.4.1 No answer from host"), "message"),
+    ((550, b"5.5.0 Protocol error"), "message"),
+    ((550, b"5.5.0 Sender address rejected"), "message"),
+    ((550, b"5.4.1 Recipient rejected the email by policy"), "message"),
+    ((550, b"5.5.0 Recipient rejected your message"), "message"),
+    ((550, b"5.1.0 Sender rejected"), "message"),
+    ((550, b"5.2.0 Message refused, content"), "message"),
+    # No enhanced code: only 550, 551 and 553 are about the address, and not
+    # with a word of spam or a policy.
+    ((550, b"No such user here"), "address"),
+    ((550, b"Mailbox unavailable"), "address"),
+    ((550, b"User unknown (5.1.1)"), "address"),
+    ((551, b"User not local"), "address"),
+    ((550, b""), "address"),
+    ((550, 7), "address"),
+    ((550, b"\xff\x00\xfe"), "address"),
+    ((550, b"Rejected as spam"), "message"),
+    ((550, b"Message refused for policy reasons"), "message"),
+    ((553, b"Blocked, see our block list"), "message"),
+    ((550, b"Relaying denied"), "message"),
+    ((550, b"The user is receiving email at a rate that"), "message"),
+    ((552, b"Requested mail action aborted: exceeded storage"), "message"),
+    ((554, b"Message rejected as spam"), "message"),
+    ((554, b"Transaction failed"), "message"),
+    ((530, b"Authentication required"), "message"),
+    ((503, b"Bad sequence of commands"), "message"),
+    ((500, b"Syntax error"), "message"),
+    ((571, b"Blocked"), "message"),
+    # A code that no line starts with.
+    ((550, b"Rejected: 5.7.1 by the domain"), "message"),
+    ((550, b"[5.7.1] refused"), "message"),
+    ((550, b"(5.7.1) refused"), "message"),
+    ((550, b"Refused (5.1.1), a policy forbids it"), "message"),
+    ((553, b"203.0.113.10 is not the code"), "address"),
+    ((550, None), "address"),
+    # A limit holds mail, whichever of the relay's two is reached.
+    (DAILY, "limit"),
+    ((550, b"5.4.5 Daily SMTP relay limit exceeded for user."), "limit"),
+    (CUSTOMER_DAILY, "limit"),
+    ((550, b"5.7.1 Daily SMTP relay sending\r\n5.7.1 limit exceeded for"), "limit"),
+    ((550, b"Daily SMTP relay limit exceeded for customer"), "limit"),
+    # The relay will not send for this server or sender.
+    ((550, b"5.7.0 Email relay denied [203.0.113.10]. Invalid credentials"), "sender"),
+    ((550, b"5.7.0 Email relay denied. The sending email account has been"), "sender"),
+    ((550, b"5.7.1 Invalid credentials for relay [203.0.113.10]."), "sender"),
+    (SENDING_DENIED, "sender"),
+    ((550, b"5.7.1 Invalid credentials for\n5.7.1 relay [203.0.113.10]"), "sender"),
+    ((550, b"5.7.0 Mail relay\n5.7.0 denied"), "sender"),
+    # Anything else says nothing sure about the address.
+    (POLICY, "message"),
+    ((550, b"5.7.1 This message violates example.com email policy. - gcdp"), "message"),
+    ((550, b"5.7.1 This message is likely unsolicited email."), "message"),
+    ((550, b"5.7.1 This email has been rate limited."), "message"),
+    ((550, b"5.7.26 This email has been blocked because the sender is"), "message"),
+    ((550, b"5.7.27 This message was blocked because it didn't pass SPF"), "message"),
+    ((550, b"5.7.28 There is an unusual rate of unsolicited email"), "message"),
+    ((550, b"5.7.30 This message was blocked because it didn't pass"), "message"),
+    ((550, b"5.7.40 Your message was blocked because the sending"), "message"),
+    ((550, b"5.7.32 Your email was blocked because the From: header"), "message"),
+    ((552, b"5.7.0 This message was blocked because its content"), "message"),
+    ((552, b"5.3.4 Your message exceeded Google's message size limits."), "message"),
+    ((554, b"5.4.6 Message exceeded 50 hops, this may show a mail loop."), "message"),
+    ((550, b"5.5.3 Too many recipients for this sender."), "message"),
+    ((554, b"5.6.0 Email message is malformed. Not accepted."), "message"),
+    ((552, b"5.2.3 Message length exceeds administrative limit"), "message"),
+    ((553, b"5.1.7 The sender address is not a valid RFC 5321 address"), "message"),
+    ((550, b"5.1.8 Bad sender's system address"), "message"),
+    # Google shares 5.2.1 with a good but busy mailbox.
+    (
+        (
+            550,
+            b"5.2.1 The user you are trying to contact is receiving email at\n"
+            b"5.2.1 a rate that prevents additional messages from being",
+        ),
+        "message",
+    ),
+    # Lines or classes that disagree must not cost an address.
+    ((550, b"5.1.1 rejected\n5.7.1 by policy"), "message"),
+    ((550, b"4.7.0 odd"), "message"),
+]
+
+
+@pytest.mark.parametrize("reply,speaks_of", REFUSALS)
+def test_a_permanent_refusal_is_read_from_its_enhanced_code(reply, speaks_of):
+    """Each documented reply says one thing; none keeps anything of its text."""
+    assert permanent_refusal(reply) == speaks_of
+
+
+@pytest.mark.parametrize(
+    "reply,stage,kind",
+    [
+        (DAILY, "", "daily"),
+        ((550, "5.4.5 Daily SMTP relay limit exceeded for user"), "rcpt", "daily"),
+        # A multi-line reply may carry the code on any line.
+        (
+            (550, b"Message refused.\n5.4.5 Daily user sending limit exceeded."),
+            "",
+            "daily",
+        ),
+        (RATE, "ehlo", "rate"),
+        (RATE, "rcpt", "rate"),
+        (LOGINS, "auth", "rate"),
+        # A 421 answering DATA holds this one message, not the mailbox.
+        (RATE, "data", "message"),
+        # Provider trouble at RCPT or DATA holds the message, not an address.
+        ((451, b"4.3.0 Temporary System Problem. Try again later."), "data", "message"),
+        ((451, b"4.4.2 Timeout - closing connection"), "rcpt", "message"),
+        ((421, b"Service not available"), "data", "message"),
+        ((421, b"Service not available"), "rcpt", "message"),
+        ((451, b"4.3.0 Temporary System Problem"), "", None),
+        (DAILY, "data", "daily"),
+        # The organization's limits hold all mail at any step (#3747).
+        (CUSTOMER_DAILY, "data", "daily"),
+        (CUSTOMER_PEAK, "rcpt", "rate"),
+        (CUSTOMER_PEAK, "data", "rate"),
+        ((450, b"4.2.1 Peak SMTP relay\n4.2.1 limit exceeded for"), "mail", "rate"),
+        ((450, b"4.2.1 The user is receiving email at a rate"), "rcpt", None),
+        ((550, b"5.7.1 Peak SMTP relay limit exceeded"), "rcpt", None),
+        # A phrase folded over two lines is still read.
+        (
+            (
+                454,
+                b"4.7.0 Cannot sign in due to a\n4.7.0 temporary problem",
+            ),
+            "auth",
+            None,
+        ),
+        # Login throttling is mailbox-wide only in reply to AUTH.
+        (LOGINS, "rcpt", None),
+        # Other 4.7.x replies stay ordinary per-message temporary refusals.
+        ((451, b"4.7.28 Our system has detected an unusual rate"), "rcpt", None),
+        ((450, b"4.7.1 Recipient address rejected"), "rcpt", None),
+        # A code must START a line: a number merely mentioned is not the code.
+        ((550, b"5.7.1 [5.4.5.12] refused"), "", None),
+        ((451, b"4.3.0 temporary failure, ref 4.7.1.9"), "", None),
+        ((421, b"please see 4.7.0 above"), "", None),
+        ((550, b"5.4.52 not the daily limit"), "", None),
+        # A 5.4.5 on a 4xx, or a 4.7.x on a 5xx, is not a sending limit.
+        ((450, b"5.4.5 odd"), "", None),
+        ((550, b"4.7.0 odd"), "", None),
+        (
+            (550, b"5.1.1 The email account that you tried to reach does not exist"),
+            "rcpt",
+            None,
+        ),
+        ((250, b"2.1.5 OK"), "", None),
+        ((550, None), "", None),
+        ("550", "", None),
+    ],
+)
+def test_sending_limit_reads_only_the_enhanced_status_code(reply, stage, kind):
+    """Gmail's mailbox-wide daily and rate limits are recognized; nothing else is."""
+    assert sending_limit(reply, stage=stage) == kind
+
+
+@pytest.mark.parametrize(
+    "reply,refused",
+    [
+        (DENIED, True),
+        ((550, "5.7.1 Invalid credentials for relay [203.0.113.10]."), True),
+        ((550, b"5.7.1 Invalid credentials for\n5.7.1 relay [203.0.113.10]."), True),
+        ((550, b"5.7.0 Mail relay\r\n5.7.0 denied"), True),
+        ((550, b"5.1.1 The email account does not exist"), False),
+        ((450, b"4.7.0 Mail relay denied"), False),
+        ((550, b"5.4.5 Daily SMTP relay limit exceeded for user."), False),
+        ((250, b"OK"), False),
+        ("550 Mail relay denied", False),
+        ((550,), False),
+    ],
+)
+def test_relay_refusals_are_recognized_by_their_wording(reply, refused):
+    """Only a permanent relay refusal counts; a daily limit stays a limit."""
+    assert relay_refused(reply) is refused
+
+
+@pytest.mark.parametrize("reply", [None, "550 no", (550,), ("550", b"no"), (True, b"")])
+def test_what_is_no_reply_blames_nothing(reply):
+    """A malformed reply is read, never raised on, and costs no address."""
+    assert permanent_refusal(reply) == "message"
+    assert sending_limit(reply, stage="rcpt") is None and not relay_refused(reply)
+
+
+@pytest.mark.parametrize("fill", [b" ", b"\n", b"5.", b"5.1.1", b"\n5.7.1 "])
+def test_a_long_reply_is_read_only_to_a_bound(fill):
+    """What lies past the bound isn't read, however the reply is filled."""
+    late = fill * 1024 + b" Daily SMTP relay limit exceeded"
+    assert permanent_refusal((550, late)) in {"address", "message"}

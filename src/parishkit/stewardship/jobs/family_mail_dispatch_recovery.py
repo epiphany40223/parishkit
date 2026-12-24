@@ -7,15 +7,10 @@ from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .delivery_states import DeliveryAction
-from .family_mail_dispatch import UNSCHEDULED_PURPOSES, bound_dispatch
+from .family_mail_dispatch import TEST_PURPOSES, UNSCHEDULED_PURPOSES, bound_dispatch
 from .outbox_storage import change_message
 from .outbox_validation import DeliveryEvidence
 from .ownership import database_now
-
-# Tests no planner, retry or Admin resolution would ever settle: a
-# chosen-Family test and a report email test (#2036). Once its preparation
-# budget is spent, a definitely unsent one is cancelled, never left pending.
-TEST_PURPOSES = frozenset({"family_test", "admin_report_test"})
 
 
 def record_abandoned_submission(status, *, actor_id):

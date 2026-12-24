@@ -31,12 +31,7 @@ from parishkit.stewardship.runtime_database import profile_settings
 
 from .test_family_delivery import EHLO_NAME, delivery
 from .test_provider_checks import payload
-
-DENIED = (
-    550,
-    b"5.7.0 Mail relay denied [203.0.113.10]. Invalid credentials for relay for "
-    b"one of the domains in: example.org (as obtained from HELO and MAIL FROM).",
-)
+from .test_smtp_replies import DENIED
 
 
 def test_the_relay_endpoint_is_implicit_tls_on_465():
@@ -137,24 +132,6 @@ def test_no_message_can_exceed_one_relay_transaction():
     assert len(recipients(addresses[:100])) == 100
     with pytest.raises(ValueError):
         recipients(addresses)
-
-
-@pytest.mark.parametrize(
-    "reply,refused",
-    [
-        (DENIED, True),
-        ((550, "5.7.1 Invalid credentials for relay [203.0.113.10]."), True),
-        ((550, b"5.1.1 The email account does not exist"), False),
-        ((450, b"4.7.0 Mail relay denied"), False),
-        ((550, b"5.4.5 Daily SMTP relay limit exceeded for user."), False),
-        ((250, b"OK"), False),
-        ("550 Mail relay denied", False),
-        ((550,), False),
-    ],
-)
-def test_relay_refusals_are_recognized_by_their_wording(reply, refused):
-    """Only a permanent relay refusal counts; a daily limit stays a limit."""
-    assert smtp_relay.relay_refused(reply) is refused
 
 
 @pytest.mark.parametrize("stage", ["rcpt0", "rcpt1"])

@@ -340,11 +340,14 @@ def test_every_typed_mail_goes_only_to_the_redirect(recording, name):
     assert all(address not in headers(content) for address in mail.recipients)
 
 
+@pytest.mark.parametrize("text", [b"refused", b"5.7.1 Refused by policy"])
 @pytest.mark.parametrize("code", [550, 451])
-def test_a_refused_redirect_is_systemic_not_per_recipient(recording, monkeypatch, code):
+def test_a_refused_redirect_is_systemic_not_per_recipient(
+    recording, monkeypatch, code, text
+):
     """A permanent or temporary refusal of the redirect address marks no real
     address refused: the two-recipient Family is SYSTEMIC, DATA never sent."""
-    monkeypatch.setattr(RecordingSMTP, "rcpt", refusing(code))
+    monkeypatch.setattr(RecordingSMTP, "rcpt", refusing(code, text))
     result = deliver_family(
         MAIL_CATCHER_DOCUMENT,
         SETTINGS,
@@ -361,17 +364,19 @@ def test_a_refused_redirect_is_systemic_not_per_recipient(recording, monkeypatch
 
 
 @pytest.mark.parametrize(
-    "code, status, permanent, transient",
+    "code, text, status, permanent, transient",
     [
-        (550, FamilyDeliveryStatus.PERMANENT, (0, 1), ()),
-        (451, FamilyDeliveryStatus.TRANSIENT, (), (0, 1)),
+        (550, b"refused", FamilyDeliveryStatus.PERMANENT, (0, 1), ()),
+        (451, b"refused", FamilyDeliveryStatus.TRANSIENT, (), (0, 1)),
+        # The mail catcher's replies are read as the relay's are (#3747).
+        (550, b"5.7.1 Policy", FamilyDeliveryStatus.TRANSIENT, (), (0, 1)),
     ],
 )
 def test_without_a_redirect_refusals_stay_per_recipient(
-    recording, monkeypatch, code, status, permanent, transient
+    recording, monkeypatch, code, text, status, permanent, transient
 ):
     """Unchanged without a redirect: each refused address keeps its index."""
-    monkeypatch.setattr(RecordingSMTP, "rcpt", refusing(code))
+    monkeypatch.setattr(RecordingSMTP, "rcpt", refusing(code, text))
     result = deliver_family(
         MAIL_CATCHER_DOCUMENT,
         SETTINGS,
@@ -380,17 +385,19 @@ def test_without_a_redirect_refusals_stay_per_recipient(
         smtp_factory=forbidden,
         session_factory=forbidden,
     )
-    assert result == FamilyDeliveryResult(status, 2, permanent, transient)
+    assert result == FamilyDeliveryResult(
+        status, 2, permanent, transient, by_policy=b"Policy" in text
+    )
     (smtp,) = recording.opened
     assert smtp.recipients == list(sample().recipients) and smtp.contents == []
 
 
-def refusing(code):
-    """An RCPT that records the address and refuses it with ``code``."""
+def refusing(code, text):
+    """An RCPT that records the address and refuses it with ``code`` and ``text``."""
 
     def rcpt(self, address):
         self.recipients.append(address)
-        return code, b"refused"
+        return code, text
 
     return rcpt
 

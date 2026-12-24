@@ -77,11 +77,16 @@ UNSCHEDULED_PURPOSES = frozenset(
 # Report emails' purposes: their messages carry chart images, so each is
 # sent on its own rather than by a batched helper.
 REPORT_PURPOSES = frozenset({"admin_report", "admin_report_test"})
+# Tests no planner, retry or Admin resolution would ever settle: a
+# chosen-Family test and a report email test (#2036). Once its preparation
+# budget is spent, a definitely unsent one is cancelled, never left pending.
+TEST_PURPOSES = frozenset({"family_test", "admin_report_test"})
 MAX_ATTEMPTS = 5
 PROVIDER_SECONDS = 30
 RETRY_BASE_SECONDS = 30
-# Retry delays, by attempt, after every recipient was refused temporarily
-# (see result_retry_seconds): MAX_ATTEMPTS then span about 17 hours.
+# Retry delays, by attempt, after every recipient was refused for now, by a
+# 4xx or by a policy (#3747; see result_retry_seconds): MAX_ATTEMPTS then
+# span about 17 hours.
 RECIPIENT_RETRY_SECONDS = (900, 3600, 14400, 43200)
 DAY = timedelta(hours=24)
 
@@ -144,7 +149,8 @@ def result_retry_seconds(result, attempt, *, counted=None):
     ``counted`` is given only by Family mail (see ``family_retry_seconds``):
     the attempts that count against the budget. With it, a message whose
     every recipient was refused with a per-address temporary code (such as
-    ``450 4.2.1``, the receiving side throttling) backs off on
+    ``450 4.2.1``, the receiving side throttling) or by a policy that says
+    nothing about the address (``5.7.1``, #3747) backs off on
     RECIPIENT_RETRY_SECONDS instead (#382): the ordinary schedule spends all
     MAX_ATTEMPTS in about 8 minutes, too soon for the receiving mailbox to
     recover, which mattered most for one-address Families. Administrator
@@ -178,12 +184,26 @@ class _Message(NamedTuple):
 
 
 def recipient_throttled(result):
-    """Whether a Family result is a temporary refusal of every one of its recipients."""
+    """Whether a Family result refuses every one of its recipients for now."""
     return (
         isinstance(result, FamilyDeliveryResult)
         and result.status is FamilyDeliveryStatus.TRANSIENT
         and result.recipient_count > 0
         and len(set(result.transient)) == result.recipient_count
+    )
+
+
+def policy_refused_test(message, result):
+    """Whether a test email went to no address, and a policy is a reason (#3747).
+
+    Whoever sends a test is waiting to see just that, so it fails at once,
+    as after any other permanent refusal, instead of showing Still sending
+    for about 17 hours.
+    """
+    return (
+        message.purpose in TEST_PURPOSES
+        and result.by_policy
+        and len(result.permanent) + len(result.transient) == result.recipient_count
     )
 
 
@@ -1062,14 +1082,12 @@ def finish_submission(identifier, claim, result, *, hold=False):
                 # A sending-limit refusal is not the message's fault, so it
                 # does not spend the attempt budget.
                 (not hold and budget_spent(message, result))
+                or policy_refused_test(message, result)
                 # Testing mail cannot wait out a closed go-live gate: SQL
                 # admits no retry of it then (stewardship_outbox_state_v1),
-                # and go-live retires its Testing work anyway.
-                or (
-                    hold
-                    and message.routing == "testing_override"
-                    and population.go_live_gate
-                )
+                # and go-live retires its Testing work anyway. Asking for one
+                # would leave a definitely unsent email as "not sure".
+                or (message.routing == "testing_override" and population.go_live_gate)
                 or runtime.mode != message.mode
                 or (
                     message.mode == "testing"

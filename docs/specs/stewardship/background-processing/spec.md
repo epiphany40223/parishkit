@@ -1882,12 +1882,64 @@ Two rare cases are accepted rather than prevented:
   eligibility changes made between the two, so the emails sent after the
   restore can show another number than those sent before it.
 
+### What a refusal of an address means
+
+The provider can answer a recipient's address (`RCPT`) with a permanent
+refusal (5xx) for reasons that say nothing about the address
+([#3747](https://github.com/epiphany40223/parishkit/issues/3747)). Google
+documents its codes but not the step each comes at. So
+`smtp_replies.permanent_refusal` reads the enhanced status code
+([RFC 3463](https://www.rfc-editor.org/rfc/rfc3463)) that starts a reply
+line, or, when none does, one later in the text. It reads the wording only
+where one code has two meanings or there is no code, and finds a phrase that
+is folded over two lines:
+
+| The 5xx speaks of | Recognized by | Result | Who is told |
+| --- | --- | --- | --- |
+| the address | 5.1.1 to 5.1.4, 5.1.6, 5.1.10, 5.2.1, 5.2.2 or 5.2.4; a vague code (5.1.0, 5.2.0, 5.4.1, 5.5.0) whose text says that the recipient is unknown or rejected; or a plain 550, 551 or 553 with no enhanced code, unless its text speaks of spam or a policy | that address is set aside | Refused addresses lists it, and Sent mail marks the email |
+| a limit | 5.4.5, or the wording of the relay's daily limit for the whole organization (5.7.1) | the email waits and all mail is held, as at any [sending limit](#bulk-family-send) | System health and the notes on Sent mail and Mail queue |
+| the sender | the relay's "Mail relay denied", "Invalid credentials for relay" or "Email sending denied" | all sending halts, as for any [relay refusal](#sending-through-the-workspace-smtp-relay) | the CRITICAL `mail_provider_failed` incident |
+| anything else | every other code: a policy (5.7.x), the sender's address (5.1.7, 5.1.8), the system, the protocol or the message; any other plain 5xx; a mailbox receiving too much mail; or lines whose codes disagree | the address is refused for now, exactly as by a 4xx | the email's page on Sent mail says "refused for now"; while the email waits, the [note on Sent mail and Mail queue](../admin-portal/spec.md#sending-limit-note) counts it |
+
+A plain 552 is in the last class.
+[RFC 5321](https://www.rfc-editor.org/rfc/rfc5321) gives it to a full
+mailbox, but also to an email that is too large, and asks senders to take it
+as temporary when it means too many recipients. An unknown recipient that a
+provider words as a policy (such as `5.7.1 Recipient not found`), or gives
+another code (`5.0.0`, `5.4.4`), is in the last class too: the address is
+then tried again in vain, and no good address is lost.
+
+The last class neither sets an address aside nor halts, because a
+recipient's own domain may refuse by policy for that one address. The
+Family's other addresses still get the email, once. For an invitation or
+reminder, the refused address is tried again as
+[below](#addresses-refused-for-now). An email whose every address was refused
+so is tried five times over about 17 hours, and then shows as Failed on Sent
+mail. Until it is sent again, a Family whose invitation failed gets no
+reminder. If one address is bad and the other only refused for now, the
+first new try comes after 30 seconds. Alerts and leader emails keep their
+quicker five tries. A test to chosen Families or of a report email that a
+policy refuses fails at once when no address took it, so that whoever sent it
+sees the refusal. An email that another address took stays Delivered, and
+only its own page says that this address was refused. No alert is raised for
+this class, even when every email of a send meets it;
+[#3744](https://github.com/epiphany40223/parishkit/issues/3744) is about
+pausing such a send.
+
+The address follow-ups, receipts, report emails, leader emails, alerts and
+the local mail catcher use the same reading. In Testing the answer is about
+the Testing recipient, so no address is ever set aside. Any refusal of the
+[mail redirect](../local-environment/spec.md#safety-guarantees)'s address
+halts, except a limit.
+
 ### Addresses refused for now
 
 One email goes to all of a Family's addresses at once, and the provider may
 accept it while refusing some addresses only for now (an SMTP 4xx reply at
-RCPT). The email is then delivered and is never prepared, rendered or sent
-again ([#806](https://github.com/epiphany40223/parishkit/issues/806)).
+RCPT, or a 5xx that
+[doesn't speak of the address](#what-a-refusal-of-an-address-means)). The
+email is then delivered and is never prepared, rendered or sent again
+([#806](https://github.com/epiphany40223/parishkit/issues/806)).
 Instead, for a Production invitation or reminder, the transaction that
 records the acceptance opens a follow-up for exactly that attempt's
 refused-for-now addresses (see `AddressRetry` in the
@@ -2092,8 +2144,10 @@ tools (see the [intro spec](../../intro/spec.md)).
   credentials for relay", with a 5xx reply) is a configuration fault, not
   a verdict on an address. At `MAIL`, `RCPT` or the end of `DATA` it is a
   systemic failure that halts sending; the email is definitely not sent,
-  and no Family's address is marked refused. The mailbox check reads such
-  a refusal of its sign-in as Refused. The relay accepts the sign-in from
+  and no Family's address is marked refused. "Email sending denied" halts
+  in the same way at `MAIL` and `RCPT`; every other refusal at `RCPT` is in
+  [What a refusal of an address means](#what-a-refusal-of-an-address-means).
+  The mailbox check reads a relay refusal of its sign-in as Refused. The relay accepts the sign-in from
   any address and checks its rule only once mail is offered, so a missing
   or wrong rule usually passes the mailbox check and shows only as a halt.
   System health's halt help and the clear-the-halt check therefore name
@@ -2396,8 +2450,9 @@ settles its cohort. Every resolution, evidence note, and resend authorization
 is audited. Until resolution, the row is not treated as successful for
 delivery statistics or as eligible for an automatic catch-up duplicate.
 
-A permanent address refusal records that recipient/family, suppresses that
-normalized address until its source value changes or an Admin clears the
+A permanent refusal that
+[speaks of the address](#what-a-refusal-of-an-address-means) records that
+recipient/family, suppresses that normalized address until its source value changes or an Admin clears the
 refusal after verification, and continues. A Family whose every otherwise
 eligible address is suppressed is included in the
 [Campaign Family directory's mailing columns](../reports/spec.md#mailing-columns).

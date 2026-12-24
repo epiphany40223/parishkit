@@ -1,9 +1,10 @@
 """Send a delivered Family email again to the addresses refused only for now (#806).
 
 One email goes to all of a Family's addresses at once. When the provider
-accepts it but refuses some addresses temporarily (an SMTP 4xx at RCPT), the
-email is delivered and is never sent again. ``finish_submission`` then opens
-a follow-up (``open_follow_up``) in the same transaction: a row of
+accepts it but refuses some addresses for now (an SMTP 4xx at RCPT, or a 5xx
+that doesn't speak of the address, #3747), the email is delivered and is
+never sent again. ``finish_submission`` then opens a follow-up
+(``open_follow_up``) in the same transaction: a row of
 ``stewardship_outbox_address_retry`` with its own ``family_address_retry``
 task, created by a SECURITY DEFINER function under the delivery's live claim
 (frozen migration 0077).

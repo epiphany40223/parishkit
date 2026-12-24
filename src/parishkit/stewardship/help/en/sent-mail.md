@@ -70,10 +70,19 @@ resolved. [How campaign mail works](help:how-campaign-mail-works#results) says m
 
 ## Notes above the list {#waiting}
 
-A note says when some Family email is waiting on a sending limit: the site's
-own daily limit, Gmail's limit, or a receiving mail service asking for fewer
-emails. Those emails go out by themselves when the wait ends. The
-note links [System health](page:system_health).
+A note says when some Family email is waiting to be sent, and links
+[System health](page:system_health):
+
+- At a sending limit, the site's own or Gmail's, nothing needs doing: the
+  emails go out by themselves when the wait ends.
+- Emails waiting longer than usual to retry are ones the mail service
+  refuses for now. It may want fewer emails, or a policy may be against the
+  email. Each is tried again by itself, usually until about 17 hours after its
+  first try, and then shows as Failed.
+
+If many emails wait to retry, [pause mail](page:delivery_control) before their
+tries run out. Open one to see which addresses were refused, then check the
+email's text and the sender's settings.
 
 Another note says a report email is waiting, when an earlier copy to one of
 its recipients may already have been delivered. Open the earlier email it
@@ -107,8 +116,13 @@ latest try recorded for it.
 When the mail service takes an invitation or reminder but refuses an address
 for now, the same email, with the same code and link, is tried again for that
 address alone for about 17 hours, and the address says "refused for now,
-trying again". One that says only "refused for now" isn't sent this email
-again.
+trying again". In a delivered email, one that says only "refused for now"
+isn't sent this email again.
+
+If no address took the email, it is tried again as a whole, and shows as
+Failed when the tries run out. "Refused for now" can also mean the mail
+service has a policy against the email. That doesn't set the address aside.
+A test email refused by a policy shows as Failed at once.
 
 If a delivered Production Family email later bounces (a "delivery failed"
 reply reaches the sending mailbox), report the address under **Did this email

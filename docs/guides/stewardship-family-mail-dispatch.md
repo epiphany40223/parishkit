@@ -65,8 +65,13 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   starts a reply line, never by prose elsewhere in it: `5.4.5` on a 5xx
   reply (the daily user sending limit, at any stage), `421 4.7.x` (Gmail
   closing the connection for a sending rate) and `454 4.7.x` in reply to
-  AUTH (login rate). The one exception reads Google's wording: `454 4.7.0
-  Cannot authenticate due to a temporary system problem` (Gmail) or `454
+  AUTH (login rate). Three exceptions read Google's wording, because it shares
+  one code. `550 5.7.1 Daily SMTP relay sending limit exceeded for this
+  customer` is the organization's daily limit, treated as the user's (#3747).
+  `450 4.2.1 Peak SMTP relay limit exceeded for customer` is its peak rate,
+  treated as a rate limit at any stage.
+  And `454 4.7.0 Cannot
+  authenticate due to a temporary system problem` (Gmail) or `454
   4.7.0 Cannot sign in due to a temporary problem or too many sign-in
   attempts` (the SMTP relay's wording, #2541) in reply to AUTH is Google's
   own sign-in service failing, so it is a shared outage like any other
@@ -139,16 +144,20 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
 - Per-address outcomes are recorded in the existing immutable outbox event's
   bounded evidence, bound to its numbered attempt and exact rendering. A
   permanently refused address can be suppressed independently of accepted,
-  retryable or uncertain DATA outcomes. Transient refusals do not suppress an
-  address, and partial acceptance does not resend to the accepted recipients.
+  retryable or uncertain DATA outcomes. A 5xx to RCPT is such a refusal only
+  when it speaks of the address (#3747; see
+  [What a refusal of an address means](../specs/stewardship/background-processing/spec.md#what-a-refusal-of-an-address-means));
+  a policy refusal (5.7.x) is recorded as a transient one. Transient refusals
+  do not suppress an address, and partial acceptance does not resend to the accepted recipients.
   A message whose every address was refused temporarily (such as `450
-  4.2.1`, the receiving mailbox throttling) is retried after 15 minutes, 1
+  4.2.1`, the receiving mailbox throttling) or by a policy is retried after 15 minutes, 1
   hour, 4 hours and then 12 hours (`RECIPIENT_RETRY_SECONDS`), so its five
   attempts span about 17 hours instead of about 8 minutes (#382). The step
   counts only attempts that count against the budget, so limit and outage
   holds before it do not skip it ahead. Such a message shows on Outgoing
   mail as waiting to retry, with no reason, for up to about 17 hours; that
-  is expected, and there is no control to hurry it. Administrator alerts, a
+  is expected, and there is no control to hurry it. A test that a policy
+  refuses fails at once instead. Administrator alerts, a
   refusal of only some addresses, and a refusal that mixes permanent and
   temporary codes keep the ordinary schedule (30 seconds, doubling, at most
   10 minutes).

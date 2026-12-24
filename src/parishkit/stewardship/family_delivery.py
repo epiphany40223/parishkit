@@ -38,7 +38,13 @@ from .mail_layout import email_document
 from .provider_check_worker import CheckSession
 from .readiness_delivery import _credentials
 from .sender_name import apply_sender_name, clean_sender_name
-from .smtp_relay import admitted_ehlo_name, open_relay, relay_refused
+from .smtp_relay import admitted_ehlo_name, open_relay
+from .smtp_replies import (
+    SENDING_LIMITS,
+    permanent_refusal,
+    relay_refused,
+    sending_limit,
+)
 from .web.content import prepare_content, without_email_banner
 
 LOG = logging.getLogger(__name__)
@@ -64,46 +70,6 @@ class ProviderHealth(StrEnum):
     SYSTEMIC = "systemic"
 
 
-# Gmail's own sending limits for the whole sending mailbox, recognized only by
-# the RFC 3463 enhanced status code that starts a reply line (the prose is
-# never retained). "5.4.5" is the daily user sending limit (despite its 5xx
-# code it clears as the rolling day moves on). "421 4.7.x" is Gmail closing the
-# connection for a sending-rate limit, and "454 4.7.x" in reply to AUTH is its
-# login-rate limit. A "421 4.7.x" answering DATA is still a rate limit (421
-# closes the session; a content or size refusal would be 5.7.x or 552), but it
-# is reported as "message": that message waits like any limit refusal without
-# pausing all other mail, so one message Gmail keeps refusing cannot hold up
-# the queue at every retry. Other 4.7.x replies (for example to one RCPT) stay
-# ordinary per-message or per-address temporary refusals.
-#
-# Any other 421 (the session is closing) and any 4.3.x or 4.4.x (a mail
-# system or network condition, such as "451 4.3.0 Temporary System Problem")
-# in reply to RCPT or DATA is the provider's temporary trouble, not the
-# message's: it is a "message" limit too, so a partial Google incident cannot
-# spend the attempt budget of every queued invitation. (At MAIL such replies
-# are already a shared outage; see _handshake_failure.)
-_DAILY_LIMIT = re.compile(rb"(?m)^[ \t]*5\.4\.5(?=\s|$)")
-_RATE_LIMIT = re.compile(rb"(?m)^[ \t]*4\.7\.[0-9]{1,3}(?=\s|$)")
-_PROVIDER_TROUBLE = re.compile(rb"(?m)^[ \t]*4\.[34]\.[0-9]{1,3}(?=\s|$)")
-# Gmail answers AUTH with "454 4.7.0 Cannot authenticate due to a temporary
-# system problem" when its own login service is failing, and with "454 4.7.0
-# Too many login attempts" at its login-rate limit. Both carry 4.7.0, so only
-# this documented wording tells them apart (#382). The first is a shared
-# outage, not a healthy rate limit: it must count toward the outage streak
-# that pauses sending and raises mail_provider_failed. The SMTP relay
-# (#2541) words its sign-in outage "454 4.7.0 Cannot sign in due to a
-# temporary problem or too many sign-in attempts" (Google's "SMTP relay
-# service error messages" page). It names the attempt limit too. The
-# batched Family transport signs in once per connection, but the per-message
-# fallback and the other mail helpers sign in for every email, so a genuine
-# attempt-limit reply also pauses sending and raises the outage alert. That
-# is the safe side: nothing is lost or sent twice, and sending resumes once
-# the probe passes. If Google ever rewords either, the reply falls back to
-# being read as the login-rate limit, as before.
-_AUTH_TROUBLE = re.compile(
-    rb"(?i)temporary system problem|cannot sign in due to a temporary problem"
-)
-SENDING_LIMITS = frozenset({"daily", "rate", "message"})
 # A batched helper (#284) replaces its SMTP connection after this long or this
 # many accepted messages, and refreshes its OAuth token (valid for an hour)
 # when a connection is opened within TOKEN_MARGIN of the token's expiry.
@@ -173,38 +139,6 @@ def elapsed_ms(started, ended=None):
     return max(0, round((ended - started) * 1000))
 
 
-def sending_limit(reply, *, stage=""):
-    """Return "daily", "rate", "message" or None for one ``(code, message)`` reply.
-
-    ``stage`` is the SMTP command answered ("auth" admits the login-rate
-    limit; "data" makes a rate limit "message"; "rcpt" and "data" admit
-    provider trouble as "message"). Only the enhanced
-    status code at the start of a reply line is inspected, with one
-    exception: a 454 to AUTH also has its text read for Google's sign-in
-    outage wording (see _AUTH_TROUBLE). Nothing from the reply is kept.
-    """
-    if type(reply) is not tuple or len(reply) != 2 or type(reply[0]) is not int:
-        return None
-    code, text = reply
-    if isinstance(text, str):
-        text = text.encode("utf-8", "replace")
-    if not isinstance(text, bytes):
-        return None
-    text = text[:1024]
-    if 500 <= code <= 599 and _DAILY_LIMIT.search(text):
-        return "daily"
-    rate = code == 421 or (
-        code == 454 and stage == "auth" and not _AUTH_TROUBLE.search(text)
-    )
-    if rate and _RATE_LIMIT.search(text):
-        return "message" if stage == "data" else "rate"
-    if stage in {"rcpt", "data"} and (
-        code == 421 or (400 <= code <= 499 and _PROVIDER_TROUBLE.search(text))
-    ):
-        return "message"
-    return None
-
-
 def _limit_error(error, stage=""):
     """The sending limit carried by an SMTP exception, if any."""
     if isinstance(error, smtplib.SMTPResponseException):
@@ -246,6 +180,11 @@ class FamilyDeliveryResult:
     # healthy provider. (The optional send statistics may name it for the
     # send report; nothing that decides a retry or give-up reads them.)
     limit: str | None = None
+    # Whether an address in ``transient`` was refused by a 5xx that doesn't
+    # speak of it, such as a policy (#3747; smtp_replies.permanent_refusal),
+    # rather than by a 4xx. Like ``limit`` it crosses the pipe and is never
+    # stored: an email that is a test then fails at once.
+    by_policy: bool = False
     # Send statistics (#284; see send_stats). They cross the pipe and are
     # stored beside the evidence, but they are observations about timing,
     # never part of the outcome: equal outcomes compare equal without them,
@@ -263,6 +202,8 @@ class FamilyDeliveryResult:
             or self.transient
         ):
             raise ValueError("Invalid Family sending-limit outcome.")
+        if type(self.by_policy) is not bool or (self.by_policy and not self.transient):
+            raise ValueError("Invalid Family policy outcome.")
         if (
             not isinstance(self.status, FamilyDeliveryStatus)
             or type(self.recipient_count) is not int
@@ -305,10 +246,11 @@ class FamilyDeliveryResult:
         }
 
     def wire_payload(self):
-        """The helper's output line: the result plus any sending limit and stats."""
+        """The helper's output line: the result and the hints no evidence keeps."""
         return (
             self.payload()
             | ({"limit": self.limit} if self.limit else {})
+            | ({"by_policy": True} if self.by_policy else {})
             | ({"stats": self.stats} if self.stats is not None else {})
         )
 
@@ -316,14 +258,17 @@ class FamilyDeliveryResult:
     def from_payload(cls, value, *, recipient_count, wire=False):
         """Bind a closed helper result to the parent's exact envelope size.
 
-        ``wire`` admits the optional helper-only ``limit`` and ``stats`` keys;
-        stored core evidence never carries them. Invalid statistics are
-        dropped (see usable_stats), never a reason to reject the result.
+        ``wire`` admits the optional helper-only ``limit``, ``by_policy`` and
+        ``stats`` keys; stored core evidence never carries them. Invalid
+        statistics are dropped (see usable_stats), never a reason to reject
+        the result.
         """
         keys = {"status", "recipient_count", "permanent", "transient", "health"}
         limit = stats = None
-        if wire and type(value) is dict and {"limit", "stats"} & set(value):
+        by_policy = False
+        if wire and type(value) is dict:
             value = dict(value)
+            by_policy = value.pop("by_policy", False)
             limit = value.pop("limit", None)
             stats = value.pop("stats", None)
             if limit is not None and type(limit) is not str:
@@ -345,6 +290,7 @@ class FamilyDeliveryResult:
             tuple(value["transient"]),
             ProviderHealth(value["health"]),
             limit,
+            by_policy,
             stats,
         )
 
@@ -489,16 +435,27 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
     the real addresses, so none of them is marked refused. So is an SMTP
     relay refusal (#2541) at MAIL, RCPT or DATA. A sending limit
     stays a limit. Without them the mail's own recipients are used.
+
+    A permanent refusal of one RCPT is ``permanent`` evidence, which sets the
+    address aside, only when it speaks of the address (#3747;
+    ``permanent_refusal``). Any other is ``transient``, exactly as a 4xx:
+    the Family's other addresses still get this email, and the refused one
+    is tried again on the bounded schedule for addresses refused for now.
     """
     count = len(mail.recipients)
     to = mail.recipients if to is None else tuple(to)
     if len(to) != count:
         raise ValueError("The envelope differs from the mail's recipients.")
-    permanent, transient = [], []
+    permanent, transient, by_policy = [], [], []
 
     def result(status, health=None):
         return FamilyDeliveryResult(
-            status, count, tuple(permanent), tuple(transient), health
+            status,
+            count,
+            tuple(permanent),
+            tuple(transient),
+            health,
+            by_policy=bool(transient and by_policy),
         )
 
     def limited(kind):
@@ -546,18 +503,22 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             code = _reply(reply)
             if code in (250, 251):
                 continue
-            if redirect is not None or relay_refused(reply):
+            refusal = permanent_refusal(reply) if 500 <= code <= 599 else None
+            if redirect is not None or refusal == "sender":
                 # The redirect address was refused, not a Family's address;
                 # or the SMTP relay refused to relay at all (#2541): its rule
-                # is wrong, which says nothing about this address. Nor about
-                # any earlier one, so no recipient evidence is kept.
+                # is wrong, or it denies this sender (#3747), which says
+                # nothing about this address. Nor about any earlier one, so
+                # no recipient evidence is kept.
                 permanent.clear()
                 transient.clear()
                 return result(FamilyDeliveryStatus.SYSTEMIC)
-            if 400 <= code <= 499:
-                transient.append(index)
-            elif 500 <= code <= 599:
+            if refusal == "address":
                 permanent.append(index)
+            elif 400 <= code <= 599:
+                transient.append(index)
+                if refusal == "message":
+                    by_policy.append(index)
             else:
                 return result(FamilyDeliveryStatus.TRANSIENT)
         if len(permanent) + len(transient) == count:
