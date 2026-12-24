@@ -3322,6 +3322,13 @@ only in step 6), never
 deletes a replaced tree, and
 stops for the Restore review (see the runbook's
 [Scripted same-host restore](../../../guides/stewardship-backup-runbook.md#scripted-same-host-restore)).
+A run that died with `config` moved aside and the set's not yet in place is
+resumed with `--from 4`
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)). It moves
+the newest moved-aside `config` back first when that is this deployment's, and
+otherwise moves nothing and says what to do by hand. The extracted files are
+flushed to disk before the first tree is moved. When PostgreSQL does not run,
+the refusal prints the commands that start it.
 With `--replacement` it also prepares a new host and creates the roles,
 refusing unless the host holds no deployment and the set's own runtime row
 names the deployment. With `--drill`, used only on a disposable host that

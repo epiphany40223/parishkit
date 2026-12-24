@@ -1831,7 +1831,11 @@ for where its commands differ.
     `pk-restore-*` directory left in the PostgreSQL store
     (`run/persistent/postgresql` by default) by an interrupted
     [scripted restore](#scripted-same-host-restore), which deletes them on
-    its next run too. They hold
+    its next run too. A scripted restore that was killed in step 4 also
+    leaves a hidden `.restore-staging.*` folder in the runtime root (`sudo ls
+    -A` shows it), which no later run deletes yet
+    ([#3799](https://github.com/epiphany40223/parishkit/issues/3799)):
+    delete it as well. They hold
     every Family's data and every credential in plain form; the sealed set
     off the host is the copy to keep. Keep the moved-aside trees only until
     the restored deployment is accepted, then delete them the same way.
@@ -1971,12 +1975,26 @@ under `nohup` or as another script's background job: `run` refuses before
 any check when HUP, INT, TERM or CHLD was ignored at its start, since an
 interrupt could not then stop a step.
 
-After a failure it names the step to resume at with `--from STEP` (4, 6
-or 7; the checks and step 1 always run, and step 7, which `restore-begin`
-makes safe to repeat, also covers a failure in step 8). A failure or a
-signal during step 6 stops the copy, conversion or load at once (including
-the `pg_restore` inside the container), ends the load's database session
-and reports whether the load committed. The proof is the public schema's
+After a failure it names the step to resume at with `--from STEP` (4, 6 or
+7; the checks and step 1 always run, and step 7, which `restore-begin` makes
+safe to repeat, also covers a failure in step 8). If the run was killed
+outright, or the server restarted, it named no step: run it again without
+`--from`. It starts over, or refuses and names the step to use. After a
+restart PostgreSQL may be stopped too: the run then refuses once and prints
+the command that starts it, after one that moves `credentials` back if step
+4 had moved it aside. Run what it prints, then the same `pk-restore` command
+again.
+
+If the run died in step 4 between moving `config` aside and moving the
+set's in, there is no `config` left. `--from 4` moves the newest
+`config.pre-restore-STAMP` back first. When that may not be the one the
+deployment last ran with, it moves nothing, says why and names the `mv` to
+run if it is.
+
+A failure or a signal during step 6 stops the copy, conversion or load at
+once (including the `pg_restore` inside the container), ends the load's
+database session and reports whether the load committed. The proof is the
+public schema's
 comment, `pk-restore:SET_NAME:MANIFEST_SHA256`, which the load's own
 transaction sets last, together with no `stewardship_backup_run` row
 started at or after the set's start: the comment stays after a restore and
@@ -2015,9 +2033,8 @@ be a backup or an upload; wait until it has ended (the deployment runbook's
 [A one-off container that does not end](stewardship-deployment-runbook.md#a-one-off-container-that-does-not-end)
 says how to tell whether it still works), then resume with `--from 7`. When
 the refusal said that `postgres and valkey are stopped`, that run first asks
-for both to be started and names the command, `docker compose ... up --detach
---wait postgres valkey`, with the prefix that
-[Restore for real](#restore-for-real) describes. Then,
+for both to be started and prints the whole command, `docker compose ... up
+--detach --wait postgres valkey`. Then,
 when the retargeted file renders the source rules, it reloads them and
 runs the image's hba check, which must answer `t` before any one-off
 connects (the log says `the rendered source rules are in force`); a failure
