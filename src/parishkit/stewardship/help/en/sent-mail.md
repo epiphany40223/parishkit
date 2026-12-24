@@ -82,7 +82,9 @@ A note says when some Family email is waiting to be sent, and links
 
 If many emails wait to retry, [pause mail](page:delivery_control) before their
 tries run out. Open one to see which addresses were refused, then check the
-email's text and the sender's settings.
+email's text and the sender's settings. If the mail service refuses the emails
+to three Families in a row, sending halts by itself, and [System
+health](page:system_health) says what to do.
 
 Another note says a report email is waiting, when an earlier copy to one of
 its recipients may already have been delivered. Open the earlier email it

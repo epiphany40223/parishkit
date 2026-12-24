@@ -3590,3 +3590,56 @@ def test_each_applied_action_marks_its_answer_saved_and_no_preview_does():
     ]
     for text in unchanged:
         assert outcome_markers(text) == []
+
+
+def test_a_halt_for_refused_emails_says_so_where_it_is_cleared():
+    """#3744: the Clear the halt section and its preview say how many emails
+    were refused, the code, the likely cause and what goes out afterwards; the
+    tile's problem points there. Any other halt keeps its own words."""
+    from parishkit.stewardship.jobs.mail_halt import refusal_halt_id
+    from parishkit.stewardship.mail_halt_clear import Halt
+
+    def words(halt_id):
+        """The offer, the preview and the problem's sentence for a halt."""
+        halt = Halt(halt_id, "before_data", NOW)
+        state = SimpleNamespace(halt=halt, phase=None, check=None, reason="ready")
+        preview = SimpleNamespace(
+            halt=halt, waiting=5, paused=False, unsettled=0, token="signed"
+        )
+        problem = SimpleNamespace(
+            kind="sender_halted", names="Mail senders", subjects=("a", "b"), at=NOW
+        )
+        facts = {
+            "clear_halt": state,
+            "health": SimpleNamespace(runbooks={"mail_outage": "#runbook"}),
+        }
+        return [
+            " ".join(render_to_string(f"stewardship/{name}.html", facts | more).split())
+            for name, more in (
+                ("system-health-clear-halt-offer", {}),
+                ("system-health-clear-halt", {"clear": {"preview": preview}}),
+                ("system-health-problem", {"problem": problem}),
+            )
+        ]
+
+    offer, preview, problem = words(refusal_halt_id(3, "550 5.7.1"))
+    for text in (offer, preview):
+        assert (
+            "The mail service refused the emails to 3 Families in a row, with the "
+            "code 550 5.7.1, and accepted none in between. None of them was sent. "
+            "The text of the email or the sender's settings may be the cause."
+        ) in text
+        assert "a few more Families are refused before sending halts again." in text
+        assert "every Family that is still due it gets it with the new text" in text
+        assert "those that failed must be sent again on Sent mail." in text
+        # The toggletip doesn't contradict the list: with a changed text the
+        # failed emails need nobody.
+        assert "Nothing is resent" not in text
+    assert "to three more Families in a row, sending halts again." in offer
+    assert "Clear the halt below says what to do." in problem
+    assert "server operator" not in problem
+    offer, preview, problem = words(uuid4())
+    assert "data-halt-refusal" not in offer + preview
+    assert "Nothing is resent, and failed emails stay failed until" in offer
+    assert "The email provider refused the email before it was sent" in preview
+    assert "Ask the server operator" in problem

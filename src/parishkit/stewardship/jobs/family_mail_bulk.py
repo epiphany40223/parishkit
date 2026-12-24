@@ -573,6 +573,10 @@ class _Sending:
     stats: dict | None = None
     held: str | None = None
     retry_seconds: int = HOLD_RETRY_SECONDS
+    # Whose email it is, and the full row of refused emails its outcome
+    # completed once stored, if it did (#3744, jobs/refused_row.py).
+    family_id: object = None
+    row: object = None
 
 
 def delivery_bulk(
@@ -601,6 +605,7 @@ def delivery_bulk(
     from parishkit.stewardship.sender_name import configured_sender_name
 
     from . import family_mail_delivery_tasks as single
+    from . import refused_row
     from .family_mail_delivery_tasks import (
         LIMIT_RETRY_SECONDS,
         MAILBOX_LIMITS,
@@ -668,7 +673,14 @@ def delivery_bulk(
         # Returned, not recorded: the caller keeps it only once this item's
         # savepoint has been released.
         return _Sending(
-            claim, correlation_id, message.pk, mail, deadline, attempt, recipients
+            claim,
+            correlation_id,
+            message.pk,
+            mail,
+            deadline,
+            attempt,
+            recipients,
+            family_id=message.family_id,
         )
 
     def begin(exclude, candidate, current, first):
@@ -732,6 +744,7 @@ def delivery_bulk(
         base = workspace.settings
         claimed = context["mono"]
         cut, short = [], []
+        row = context["row"] = refused_row.BatchRow()
         for item in context["items"]:
             _beat(pulse)
             started = monotonic()
@@ -743,6 +756,10 @@ def delivery_bulk(
             # loop ends before deciding (an error in the checks below).
             item.result, item.held = _unsent(item), "stopped"
             item.stats = {"transport": "batched"}
+            if row.full:
+                # The provider keeps refusing the emails themselves (#3744).
+                item.held = "refused"
+                continue
             if started - claimed >= SEND_CUTOFF_SECONDS:
                 item.held = "cutoff"
                 cut.append(item)
@@ -796,6 +813,7 @@ def delivery_bulk(
             finally:
                 item.stats.update(submit_ms=elapsed_ms(calling), **session.take_stats())
             _observe(item.result)
+            row.note(item.message_id, item.family_id, item.result)
         held = [item for item in context["items"] if item.held]
         if held:
             DEBUG.debug(
@@ -859,10 +877,15 @@ def delivery_bulk(
         waits in the RECONCILING phase, which the single path's attempt
         count leaves out, exactly like its admission holds. Unsent mail
         whose mode, epoch or revision has changed is still recorded as a
-        definitive failure, as finish_submission always has.
+        definitive failure, as finish_submission always has. A refusal that
+        completes a row of them (#3744) says so in ``item.row`` once all of
+        this has worked, so ``step`` halts only for a stored one.
         """
         result = _with_stats(item.result, item.stats or {})
         held = item.held is not None
+        item.row = row = None
+        if not held:
+            result, row = single.judge(item.message_id, result)
         status = finish_submission(item.message_id, item.claim, result, hold=held)
         if status.state.value == "retry_wait":
             if (
@@ -896,6 +919,7 @@ def delivery_bulk(
                 if status.state.value == "delivered"
                 else "permanent_failure",
             )
+        item.row = row
 
     def hinted_bulk(run_id):
         """Whether a hint is for scheduled Family mail (the only drain trigger)."""
@@ -942,7 +966,15 @@ def delivery_bulk(
                 for item in items:
                     if item.result is None:
                         item.result, item.held = _unsent(item), "stopped"
+                row = context.get("row")
+                if row is not None and row.full:
+                    # The released ones first: an outcome still open keeps the
+                    # row from being judged full (refused_row.judge).
+                    items.sort(key=lambda item: item.held is None)
                 record_outcomes(items, lambda item: finish_item(item, current))
+                for item in items:
+                    if item.row is not None:
+                        single.halt_refused(circuit, item.row, item.claim.run_id)
             return len(items), tried
 
         try:

@@ -976,3 +976,30 @@ def test_consumer_readmission_carries_only_its_reviewed_reason(caplog):
     ):
         with pytest.raises(ValueError, match="readmission reason"):
             emit(event, reason=reason)
+
+
+def test_a_halt_for_refused_emails_logs_only_its_count_and_code(caplog):
+    """#3744: one line of the worker's log says why Family mail halted, with
+    the mail service's code and never its words."""
+    with caplog.at_level(logging.INFO, logger="parishkit.stewardship"):
+        emit(
+            Event.MAIL_PROVIDER_FAILED,
+            level=logging.CRITICAL,
+            mail_refused=(3, "550 5.7.1"),
+        )
+    (record,) = [r for r in caplog.records if r.msg is Event.MAIL_PROVIDER_FAILED]
+    line = json.loads(SafeJsonFormatter().format(record))
+    assert line["message"] == "mail_provider_failed"
+    assert line["extra"]["mail_refused"] == {
+        "families_in_a_row": 3,
+        "code": "550 5.7.1",
+    }
+    for event, refused in (
+        (Event.TASK_FAILED, (3, "550 5.7.1")),
+        (Event.MAIL_PROVIDER_FAILED, (3, "550 5.7.1 Blocked")),
+        (Event.MAIL_PROVIDER_FAILED, (0, "550")),
+        (Event.MAIL_PROVIDER_FAILED, (True, "550")),
+        (Event.MAIL_PROVIDER_FAILED, [3, "550"]),
+    ):
+        with pytest.raises(ValueError, match="mail refusal"):
+            emit(event, mail_refused=refused)

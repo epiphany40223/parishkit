@@ -33,7 +33,8 @@ from parishkit.stewardship.family_delivery_process import (
     submit_family,
     submit_weekly,
 )
-from parishkit.stewardship.observability import emit_failure
+from parishkit.stewardship.observability import Event as LogEvent
+from parishkit.stewardship.observability import emit, emit_failure
 from parishkit.stewardship.provider_checks import ProviderCheckDrainFailure
 from parishkit.stewardship.runtime_background import mail_authority
 from parishkit.stewardship.sender_name import configured_sender_name
@@ -72,6 +73,7 @@ from .models import TaskRun, TaskRunEvent
 from .ownership import database_now, lock_task_claim
 from .phases import TaskPhase
 from .queues import WorkQueue
+from .refused_row import judge
 from .storage import _status, change_run
 
 LOG = logging.getLogger(__name__)
@@ -122,7 +124,8 @@ class DeliveryCircuit:
     provider evidence: the stored outcomes that halt the circuit also raise
     the CRITICAL ``mail_provider_failed`` incident (schema/mail_health.sql), and
     the first healthy outcome after the cooldown resolves it
-    (jobs/mail_health.py).
+    (jobs/mail_health.py; after a row of refused emails, only an accepted
+    Family or report email does).
 
     Each mail consumer process has its own circuit, and the mail-dispatch
     container runs two (so do the Administrator alert and security mail
@@ -134,7 +137,9 @@ class DeliveryCircuit:
       A fault before DATA was sent leaves its message definitely unsent, so
       an Administrator retry is safe. One after DATA was sent is delivery
       unknown and never retried automatically; it must be settled from
-      provider evidence (family_delivery.py).
+      provider evidence (family_delivery.py). A row of refused emails
+      (#3744) is SYSTEMIC too; jobs/refused_row.py counts it across both
+      processes and says how many emails it can cost.
     - Outage: a process pauses after its own three outage results, so an
       outage costs at most three attempts per process (six instead of
       three), and each cooldown ends with one probe per process. A
@@ -282,17 +287,19 @@ class DeliveryCircuit:
                 "clears the halt or the mail worker restarts."
             )
 
-    def _share_stop(self, kind):
+    def _share_stop(self, kind, row=None):
         """Start a halt of ``kind`` and tell the container's other consumers.
 
-        The halt gets a new identity, written into the stop marker only if
-        no marker exists yet; when the other consumer's marker is already
-        there, this one takes on its halt instead, so both share one halt
-        (ADM-13 PR 4a).
+        The halt gets a new identity, which for a full ``row`` of refused
+        emails also says so (``mail_halt.refusal_halt_id``, #3744). It is
+        written into the stop marker only if no marker exists yet; when the
+        other consumer's marker is already there, this one takes on its halt
+        instead, so both share one halt (ADM-13 PR 4a).
         """
-        from .mail_halt import halt_marker, read_marker
+        from .mail_halt import halt_marker, read_marker, refusal_halt_id
 
-        halt = (uuid4(), kind, monotonic())
+        identity = uuid4() if row is None else refusal_halt_id(row.families, row.code)
+        halt = (identity, kind, monotonic())
         if self.shared_stop is not None:
             try:
                 from parishkit.stewardship.installer_health import claim_stop
@@ -417,12 +424,13 @@ class DeliveryCircuit:
                 return "daily_limit", None
             return "running", None
 
-    def observe(self, health, *, uncertain=False):
+    def observe(self, health, *, uncertain=False, row=None):
         """Return true when a shared failure newly stops this sending run.
 
         ``uncertain`` says the outcome is delivery_unknown (the fault came
         once DATA was sent), which a SYSTEMIC stop records as its halt's
-        kind (ADM-13 PR 4a).
+        kind (ADM-13 PR 4a). ``row`` is the full row of refused emails
+        (``refused_row.RefusedRow``) that a SYSTEMIC stop is for, if it is.
         """
         with self.lock:
             if health is ProviderHealth.UNOBSERVED:
@@ -454,7 +462,7 @@ class DeliveryCircuit:
             else:
                 return False
         if shared:
-            self._share_stop("after_data" if uncertain else "before_data")
+            self._share_stop("after_data" if uncertain else "before_data", row)
         return newly_halted
 
 
@@ -997,8 +1005,11 @@ def _execute(
     # restart): replace it now, so recording an accepted outcome does not
     # fail and leave the message to recovery as delivery_unknown (#365).
     drop_unusable()
-    status = _settle(execution, message, result)
-    observe_outcome(circuit, result)
+    status, row = _settle(execution, message, result)
+    if row is None:
+        observe_outcome(circuit, result)
+    else:
+        halt_refused(circuit, row, execution.claim.run_id)
     if status.state.value == "retry_wait":
         execution.transition(
             "retryable_failure",
@@ -1047,8 +1058,26 @@ def observe_outcome(circuit, result):
         )
 
 
+def halt_refused(circuit, row, task_id):
+    """Halt sending for a full row of refused emails, once it is stored (#3744).
+
+    The one process-log line that says why, with the provider's code: the
+    formatter drops free text, so a plain message would not say it.
+    """
+    if circuit.observe(ProviderHealth.SYSTEMIC, row=row):
+        emit(
+            LogEvent.MAIL_PROVIDER_FAILED,
+            level=logging.CRITICAL,
+            task_id=task_id,
+            mail_refused=(row.families, row.code),
+        )
+
+
 def _settle(execution, message, result):
     """Record one provider outcome and, for a hold, its RECONCILING phase, at once.
+
+    Returns the message's status and the full row of refused emails this
+    outcome completes (``refused_row.judge``), or None; the caller then halts.
 
     A limit or outage deferral is an admission hold, not a failed attempt: in
     the RECONCILING phase it is not counted by preparation_attempts, and
@@ -1074,12 +1103,13 @@ def _settle(execution, message, result):
     the Family handler always admits progress.
     """
     with execution.control.lock, work_transaction():
+        result, row = judge(message.pk, result)
         status = finish_submission(message.pk, execution.claim, result)
         if status.state.value == "retry_wait" and (
             result.limit is not None or result.health is ProviderHealth.UNAVAILABLE
         ):
             mark_hold(execution)
-    return status
+    return status, row
 
 
 def mark_hold(execution):

@@ -385,8 +385,14 @@ def test_without_a_redirect_refusals_stay_per_recipient(
         smtp_factory=forbidden,
         session_factory=forbidden,
     )
+    policy = b"Policy" in text
     assert result == FamilyDeliveryResult(
-        status, 2, permanent, transient, by_policy=b"Policy" in text
+        status,
+        2,
+        permanent,
+        transient,
+        by_policy=policy,
+        refused="550 5.7.1" if policy else None,
     )
     (smtp,) = recording.opened
     assert smtp.recipients == list(sample().recipients) and smtp.contents == []

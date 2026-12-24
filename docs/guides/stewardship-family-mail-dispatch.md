@@ -189,8 +189,18 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   marker file (see [two mail consumers](#two-mail-consumers)). The durable
   record of both is BG-10's `mail_provider_failed` incident, which the same
   stored outcomes open and
-  the first healthy outcome after the pause resolves. Already-submitted
+  the first healthy outcome after the pause resolves (after a halt for refused
+  emails, below, only an accepted Family or report email does). Already-submitted
   outcomes can always drain.
+- The mail service refusing the emails themselves, for three different
+  Families in a row with nothing accepted in between, is stored as SYSTEMIC
+  too, so it halts and alerts in the same way. The rule, with what counts and
+  how both processes' outcomes are counted, is in
+  [When the provider keeps refusing the emails](../specs/stewardship/background-processing/spec.md#when-the-provider-keeps-refusing-the-emails).
+  The process that halts logs one CRITICAL `mail_provider_failed` line whose
+  `mail_refused` field gives the number of Families and the code; the
+  [launch runbooks](stewardship-launch-runbooks.md#mail-provider-outage) show
+  how to find it.
 - Delivery certainty and provider health are separate closed values in the
   private IPC and SQL evidence. A DATA connection fault can be both uncertain
   delivery and an unhealthy provider; it never becomes a safe resend. Earlier
@@ -508,9 +518,12 @@ whole numbers of at most 12 digits, yes/no values, a random helper id and a
 closed list of fixed words for the keys that take words, at most 48 values
 per outcome, so nothing personal can be stored there. Numeric keys stay
 open, so a new timing needs no schema change; a new word needs one. They
-never affect an outcome: invalid ones are dropped with a warning. A database whose result validator predates
-them simply gets none, with one WARNING from the mail worker, until the
-release's in-place SQL is applied.
+never affect an outcome (except that a refused email's code, `refused_reply`
+and `refused_status`, is counted toward a halt): invalid ones are dropped with
+a warning. A database whose result validator predates them simply gets none,
+with one WARNING from the mail worker, until the release's in-place SQL is
+applied. Until then refused emails halt nothing, since their codes aren't
+stored.
 
 After a large send, run the
 [mail send report](stewardship-mail-send-report.md). It shows the wall

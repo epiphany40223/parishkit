@@ -7,7 +7,9 @@ send then does with each meaning is tested beside the send, over the same rows
 
 import pytest
 
+from parishkit.stewardship.family_delivery import refusal_stats, stored_refusal
 from parishkit.stewardship.smtp_replies import (
+    message_refusal,
     permanent_refusal,
     relay_refused,
     sending_limit,
@@ -152,6 +154,74 @@ REFUSALS = [
 def test_a_permanent_refusal_is_read_from_its_enhanced_code(reply, speaks_of):
     """Each documented reply says one thing; none keeps anything of its text."""
     assert permanent_refusal(reply) == speaks_of
+
+
+# What a refusal of the email or its sender is named by (#3744): at RCPT, and
+# in answer to the data, where a reply without a code can only be the email's.
+@pytest.mark.parametrize(
+    "reply,at_rcpt,at_data",
+    [
+        (POLICY, "550 5.7.1", "550 5.7.1"),
+        ((550, b"5.7.26 This email has been blocked"), "550 5.7.26", "550 5.7.26"),
+        ((552, b"5.7.0 blocked because its content"), "552 5.7.0", "552 5.7.0"),
+        ((552, b"5.3.4 Your message exceeded"), "552 5.3.4", "552 5.3.4"),
+        ((554, b"5.6.0 Email message is malformed."), "554 5.6.0", "554 5.6.0"),
+        # The sender's address, not the recipient's.
+        ((553, b"5.1.7 The sender address is not valid"), "553 5.1.7", "553 5.1.7"),
+        ((550, b"5.1.8 Bad sender's system address"), "550 5.1.8", "550 5.1.8"),
+        (SENDING_DENIED, "550 5.7.0", "550 5.7.0"),
+        # No enhanced code.
+        ((554, b"Message rejected as spam"), "554", "554"),
+        ((550, b"Rejected as spam"), "550", "550"),
+        ((550, b"Refused"), None, "550"),
+        ((552, b"Requested mail action aborted"), None, "552"),
+        # What may be this recipient's own trouble is never counted.
+        ((550, b"5.1.1 No such user"), None, None),
+        ((550, b"5.2.1 The user is receiving email at a rate that"), None, None),
+        ((552, b"5.2.2 The recipient's inbox is out of storage"), None, None),
+        ((550, b"5.4.1 No answer from host"), None, None),
+        ((550, b"No such user here"), None, None),
+        ((550, b"5.1.1 rejected\n5.7.1 by policy"), None, None),
+        # Limits, the relay's refusal, temporary replies and malformed ones.
+        (DAILY, None, None),
+        (CUSTOMER_DAILY, None, None),
+        (DENIED, None, None),
+        (RATE, None, None),
+        ((451, b"4.7.1 Blocked for now"), None, None),
+        ((550, b"4.7.0 odd"), None, None),
+        ((250, b"2.0.0 OK"), None, None),
+        (None, None, None),
+        ((True, b"5.7.1"), None, None),
+    ],
+)
+def test_a_refusal_of_the_email_is_named_by_its_code(reply, at_rcpt, at_data):
+    """Only a refusal that speaks of the email or its sender has a name, and
+    the name is the code alone."""
+    assert message_refusal(reply, stage="rcpt") == at_rcpt
+    assert message_refusal(reply, stage="data") == at_data
+
+
+def test_every_named_refusal_survives_being_stored_as_two_numbers():
+    """What the table's replies are named by can be stored and read back."""
+    names = {
+        message_refusal(reply, stage=stage)
+        for reply, _ in REFUSALS
+        for stage in ("rcpt", "data")
+    } - {None}
+    assert {"550", "554", "550 5.7.1", "550 5.7.26"} <= names
+    for name in names:
+        stats = refusal_stats(name)
+        assert all(type(value) is int for value in stats.values())
+        assert stored_refusal(stats | {"submit_ms": 5}) == name
+    for stats in (
+        None,
+        {},
+        {"refused_reply": 550},
+        {"refused_reply": 450, "refused_status": 0},
+        {"refused_reply": 550, "refused_status": 4007001},
+        {"refused_reply": "550", "refused_status": 0},
+    ):
+        assert stored_refusal(stats) is None
 
 
 @pytest.mark.parametrize(

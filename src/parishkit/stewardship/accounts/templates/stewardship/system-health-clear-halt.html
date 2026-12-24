@@ -28,7 +28,8 @@
 {% else %}<section class="panel" aria-labelledby="clear-halt-heading">
 <h3 id="clear-halt-heading">{% translate "Clear the halt" %}</h3>
 {% if clear.preview %}{% with preview=clear.preview %}<div data-clear-preview data-live-keep-for="{{ preview.halt.halt_id }}">
-<p>{% translate "Sending halted at" %} <time datetime="{{ preview.halt.began_at|instant }}" data-local-instant>{{ preview.halt.began_at|instant }}</time>. {% if preview.halt.kind == "after_data" %}{% translate "The fault came after an email was handed to Gmail, so Gmail may have accepted it: it is marked Not sure it arrived and must be settled first." %}{% else %}{% translate "The email provider refused the email before it was sent, so it was not sent: it is a failed delivery, which you can retry on Sent mail once sending works." %}{% endif %}</p>
+<p>{% translate "Sending halted at" %} <time datetime="{{ preview.halt.began_at|instant }}" data-local-instant>{{ preview.halt.began_at|instant }}</time>. {% if preview.halt.kind == "after_data" %}{% translate "The fault came after an email was handed to Gmail, so Gmail may have accepted it: it is marked Not sure it arrived and must be settled first." %}{% elif not preview.halt.refusal %}{% translate "The email provider refused the email before it was sent, so it was not sent: it is a failed delivery, which you can retry on Sent mail once sending works." %}{% endif %}</p>
+{% if preview.halt.refusal %}{% include 'stewardship/system-health-halt-refusal.html' with refusal=preview.halt.refusal %}{% endif %}
 <ul>
 <li>{% blocktranslate count count=preview.waiting trimmed %}{{ count }} email is waiting to be sent.{% plural %}{{ count }} emails are waiting to be sent.{% endblocktranslate %}</li>
 {% if preview.paused %}<li><strong>{% translate "Mail is also paused by an Administrator." %}</strong> {% translate "Clearing the halt does not resume it; use Pause and resume mail for that." %}</li>{% endif %}

@@ -477,6 +477,8 @@ def is_class_name(value):
 # A failed Family submit's own facts (#3317): the route, the database's error
 # code, the Family's DUID and the mode; closed shapes, never a value.
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
+# A mail service's refusal code (#3744): "554" or "550 5.7.1", never its words.
+_SMTP_REFUSAL = re.compile(r"5[0-9]{2}(?: 5\.[0-9]{1,3}\.[0-9]{1,3})?")
 # A submit that failed whole, and one kept without its Ministry changes (#3307).
 SUBMIT_ROUTES = ("family:submit", "family:submit:ministry")
 
@@ -496,6 +498,18 @@ def _safe_submit(value):
         and _SQLSTATE.fullmatch(state) is not None
         and _duid(value.get("family_duid", 1))
         and value.get("mode", "testing") in ("testing", "production")
+    )
+
+
+def _safe_mail_refused(value):
+    """A halt's (Families refused in a row, provider code), and nothing else."""
+    return (
+        type(value) is tuple
+        and len(value) == 2
+        and type(value[0]) is int
+        and 1 <= value[0] <= 100
+        and type(value[1]) is str
+        and _SMTP_REFUSAL.fullmatch(value[1]) is not None
     )
 
 
@@ -580,6 +594,7 @@ def emit(
     actor_id: UUID | None = None,
     reason: str | None = None,
     submit: dict | None = None,
+    mail_refused: tuple | None = None,
 ) -> None:
     """Emit only typed identifiers and an allowlisted event; accept no free text.
 
@@ -641,7 +656,9 @@ def emit(
     ``audit.refusal_context.clean`` builds it, and ``actor_id`` the signed-in
     user it refused, both only with ``ADMIN_INPUT_REFUSED`` (#1403).
     ``submit`` is a failed Family submit's facts (``_safe_submit``), only
-    with ``FAMILY_SUBMIT_FAILED`` (#3317).
+    with ``FAMILY_SUBMIT_FAILED`` (#3317). ``mail_refused`` is why Family
+    mail halted (#3744): how many Families in a row had their email refused
+    and the mail service's code, only with ``MAIL_PROVIDER_FAILED``.
     """
     if not isinstance(event, Event) or level not in {
         logging.DEBUG,
@@ -769,6 +786,10 @@ def emit(
         event is not Event.FAMILY_SUBMIT_FAILED or not _safe_submit(submit)
     ):
         raise ValueError("A failed submit is named by its closed facts only.")
+    if mail_refused is not None and (
+        event is not Event.MAIL_PROVIDER_FAILED or not _safe_mail_refused(mail_refused)
+    ):
+        raise ValueError("A mail refusal is a count of Families and a reply code.")
     logging.getLogger("parishkit.stewardship").log(
         level,
         event,
@@ -804,6 +825,7 @@ def emit(
                 "actor_id": actor_id,
                 "reason": reason,
                 "submit": submit,
+                "mail_refused": mail_refused,
             }
         ),
     )
@@ -1406,6 +1428,14 @@ class SafeJsonFormatter(JsonLogFormatter):
         ):
             # Re-checked like the other fields (#3317).
             safe.extra["submit"] = dict(context["submit"])
+        if (
+            record.msg is Event.MAIL_PROVIDER_FAILED
+            and isinstance(context, dict)
+            and _safe_mail_refused(context.get("mail_refused"))
+        ):
+            # Re-checked like the other fields (#3744).
+            families, code = context["mail_refused"]
+            safe.extra["mail_refused"] = {"families_in_a_row": families, "code": code}
         if debug_logging_enabled():
             # The debug details are the only free text in a line. Scrub each
             # value before serialization. The current request's secrets come

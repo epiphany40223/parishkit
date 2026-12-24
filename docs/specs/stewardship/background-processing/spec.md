@@ -1921,16 +1921,121 @@ first new try comes after 30 seconds. Alerts and leader emails keep their
 quicker five tries. A test to chosen Families or of a report email that a
 policy refuses fails at once when no address took it, so that whoever sent it
 sees the refusal. An email that another address took stays Delivered, and
-only its own page says that this address was refused. No alert is raised for
-this class, even when every email of a send meets it;
-[#3744](https://github.com/epiphany40223/parishkit/issues/3744) is about
-pausing such a send.
+only its own page says that this address was refused. One such email raises no
+alert; the same for one Family after another
+[halts sending](#when-the-provider-keeps-refusing-the-emails).
 
 The address follow-ups, receipts, report emails, leader emails, alerts and
 the local mail catcher use the same reading. In Testing the answer is about
 the Testing recipient, so no address is ever set aside. Any refusal of the
 [mail redirect](../local-environment/spec.md#safety-guarantees)'s address
 halts, except a limit.
+
+### When the provider keeps refusing the emails
+
+A refusal can speak of the email or its sender: the text is taken for spam,
+say, or a policy is against the sender. One is that email's own trouble. The
+same for three different Families in a row, with no email accepted in
+between, is a wall that waiting won't move. It halts Family mail and raises
+the CRITICAL `mail_provider_failed` alert, as a refused configuration does
+([#3744](https://github.com/epiphany40223/parishkit/issues/3744)).
+
+**The rule.** Sending halts when the emails of three different Families, each
+refused for the first time, were handed over within the last hour, after the
+last accepted Family or report email and after the last halt.
+
+**What counts** (`smtp_replies.message_refusal`), when no address took the
+email:
+
+- a 5xx in answer to the data, or in answer to an address when it is in the
+  last class [above](#what-a-refusal-of-an-address-means), also while the
+  email is only refused for now;
+- not when it may speak of this one recipient: a code of the address, the
+  mailbox or the way there (5.1.x except the sender's 5.1.7 and 5.1.8, 5.2.x,
+  5.4.x), words for an unknown recipient or a busy mailbox, or, in answer to
+  an address, a plain 550 to 553 with no word of spam or a policy.
+
+**What neither counts nor ends a row:** a limit, any temporary reply (4xx),
+an outage, a bad address and an uncertain outcome. A content refusal that the
+provider words as temporary (`421 4.7.0`) therefore only waits.
+
+**Which emails.** Those that the Family mail senders send, for one provider
+identity (the sender's settings and key), in Testing and Production alike:
+
+| Email | Counts | Ends a row when accepted | Held by the halt |
+| --- | --- | --- | --- |
+| Invitations, reminders, confirmations and tests to chosen Families | yes, by Family | yes | yes |
+| Report emails and their tests | no | yes | yes |
+| Address follow-ups | no | no | yes |
+| Leader emails, alerts and security notices | no | no | no: their senders have their own pauses |
+
+One Family counts once, and only the first refusal of an email counts:
+
+- An email refused for now is
+  [tried again for about 17 hours](#what-a-refusal-of-an-address-means). Once a
+  good send is over, the few emails refused in it are all that is left, so
+  their later tries come one after another, most likely at night. They say
+  nothing new, and must not halt the confirmations and reminders of everybody
+  else. A real wall also refuses emails never refused before.
+- An email that somebody sends again by hand is the same message, so its next
+  refusal isn't a first one either. Those who send again the handful that
+  failed see the result on Sent mail.
+
+The hour keeps refusals of another day, or of a rehearsal, out of a row. So on
+a quiet day a wall may halt nothing, when it meets fewer than three Families
+in an hour: their emails then show on Sent mail and Mail queue, without an
+alert.
+
+**How the row is counted** (`jobs/refused_row.py`). Both mail senders store
+every outcome under the work-order lock, so the row is counted there, from
+the stored outcomes of both, as a refusal is stored. An error in the counting
+is logged; the refusal is then stored as any other, and halts nothing. A batch
+stores its outcomes after its last send, so their exact order between the
+senders isn't known, and doubt never halts. A refusal
+counts only if its email was handed over after the last accepted one was
+stored, and if it was itself stored before any email still being sent was
+handed over. A batch also stops at its third Family refused in a row, and
+releases the rest unsent, with no try spent. A send that meets the wall from
+its start loses three emails with one sender and about six with two; one that
+meets it halfway loses about ten. An accepted email always ends the row, so a
+send in which others are accepted goes on. A halt by mistake would take three
+different Families first refused by policy within an hour, by either sender,
+with nothing accepted in between: possible on a day with only a few emails.
+
+**What is stored.** Only the reply's code: two numbers in the refusal's
+[send statistics](#send-statistics), and the code again in the halt's
+[identity](../admin-portal/spec.md#clear-a-halted-mail-sender), from which
+System health reads it. The provider's words are never stored or logged. The
+email that completes the row is stored as Failed (`smtp_systemic`), which
+raises the alert.
+
+**When the alert ends.** The alert about the halt, a leader email or a
+security notice has another text and a sender of its own, so the provider may
+well accept it while Family mail stays halted. After such a halt, only a Family
+or report email that was handed over after it and accepted resolves the
+`mail_provider_unavailable` incident; no other email does, accepted or
+refused, also after a change of the sender's settings. Every other mail
+incident resolves on
+[any healthy result](../../../guides/stewardship-mail-health.md), as before.
+
+**After the cause is changed** and an Administrator clears the halt, nothing
+goes out twice, since a refused email was never accepted:
+
+- A changed text on Pages and emails makes a new revision of the schedule. It
+  cancels the old emails that wait and plans every Family again that is still
+  due that invitation or reminder, the failed ones included. They get the new
+  text by themselves. Send again on an old failed email is refused.
+- Without a new text (the sender's settings were at fault), the emails that
+  wait go by themselves, and the failed ones need Send again on Sent mail.
+- A failed confirmation needs Send again. A failed test is never sent again;
+  whoever sent it sends another.
+
+The refusals that led to a halt are used up by it. If nothing was changed,
+three more Families must be refused before sending halts again, which costs
+about as many emails as the first time; one refusal never does it, also not
+while the other sender still waits for an answer. A restart of the mail worker,
+which also clears a halt, starts a new row in the same way, and so do a new key
+or new sender settings that change the provider identity.
 
 ### Addresses refused for now
 
@@ -2177,7 +2282,10 @@ and report emails, and the helper part for operational and security alerts) carr
 timings in whole milliseconds, how the batched helper and its SMTP
 connection were used, why a connection or helper ended, the transport and
 the caps in effect. They are observations for tuning and post-mortems, never
-evidence: no outcome, retry or report decision reads them.
+evidence: no outcome, retry or report decision reads them. The one exception
+is `refused_reply` and `refused_status`, the code of a refusal of the email
+or its sender (`550 5.7.1` as 550 and 5007001), by which
+[a row of them](#when-the-provider-keeps-refusing-the-emails) is counted.
 
 - **Nothing personal.** The note's `stats` object holds at most 48 values,
   each key a lowercase identifier and each value a yes/no, a whole number of
