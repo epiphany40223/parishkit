@@ -26,6 +26,7 @@ from parishkit.stewardship.jobs.delivery_metadata import (
     STATES,
 )
 from parishkit.stewardship.jobs.delivery_reads import (
+    _wait_context,
     email_outcome,
     question_choices,
     with_user_links,
@@ -36,6 +37,7 @@ from parishkit.stewardship.jobs.delivery_views import (
     REFUSAL_SORTING,
     outcome_context,
 )
+from parishkit.stewardship.jobs.mail_holds import WORDS, Hold
 from parishkit.stewardship.jobs.stuck_mail import STUCK, is_stuck
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.filter_errors import FilterError, error_context
@@ -182,6 +184,13 @@ def refused_recipient(context, typed):
         | error_context(error, FIELD_IDS, FIELD_LINES)
         | {"filter_sizes": {FIELD_LINES["recipient"]: RECIPIENT_REFUSAL}}
     )
+
+
+def wait(message, reason):
+    """What the pages say of a waiting email's ``reason``, as the reads give
+    it (#3734); the other email is the delivered one, whose page is served."""
+    other = dict(id=DELIVERED_ID, purpose="initial")
+    return _wait_context(message, reason, other if reason == Hold.UNSETTLED else None)
 
 
 def with_shown_state(row, outcome=None):
@@ -417,8 +426,31 @@ def email_components(now):
             **LIST_FILTERS,
         ),
     )
-    # Family email waiting on a sending limit (#382 M3a): the note above
-    # the list, with a Gmail hold's end and the next throttled retry.
+    # A waiting email for each reason that Sent mail names (#3734).
+    yield (
+        "/deliveries-waits",
+        "deliveries",
+        dict(
+            table=sent_table(
+                PageWindow(1, 25),
+                [
+                    message
+                    | dict(id=uuid4(), state="pending", wait=wait(message, reason))
+                    for reason in WORDS
+                ],
+                False,
+                total=(len(WORDS), False),
+                sorting=DELIVERY_SORTING,
+                sort=DELIVERY_SORTING.default,
+            ),
+            states=STATES,
+            selected_state="all",
+            **LIST_FILTERS,
+        ),
+    )
+    # Family email waiting on the mail sender or a sending limit (#382 M3a,
+    # #3734): the note above the list with every reason it can name, an
+    # outage pause's and a Gmail hold's end and the next throttled retry.
     yield (
         "/deliveries-holds",
         "deliveries",
@@ -435,6 +467,9 @@ def email_components(now):
             selected_state="all",
             **LIST_FILTERS,
             holds=dict(
+                halted=True,
+                outage=True,
+                outage_until=now + timedelta(minutes=5),
                 daily_limit=True,
                 gmail_held=True,
                 gmail_until=now + timedelta(minutes=40),
@@ -952,7 +987,20 @@ def email_components(now):
             "/delivery-awaiting",
             "pending",
             ("note",),
-            dict(task="running", awaited=dict(id=DELIVERED_ID, purpose="initial")),
+            dict(task="running", wait=wait(page_message, Hold.UNSETTLED)),
+        ),
+        # Waiting for something that ends by itself, and prepared early.
+        (
+            "/delivery-updating",
+            "pending",
+            ("note",),
+            dict(task="running", wait=wait(page_message, Hold.SOURCE)),
+        ),
+        (
+            "/delivery-early",
+            "pending",
+            ("note",),
+            dict(task="running", wait=wait(page_message, Hold.NOT_DUE)),
         ),
         # Waiting to retry on its own: the next attempt's time.
         ("/delivery-waiting", "retry_wait", ("note",), dict(task="running")),

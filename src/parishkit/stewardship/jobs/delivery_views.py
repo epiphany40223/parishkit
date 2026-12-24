@@ -91,6 +91,7 @@ from .delivery_reads import (
     with_recipients,
     with_refusal_counts,
     with_user_links,
+    with_waits,
 )
 from .delivery_resolution import SendStopped, resolve_delivery
 from .models import TaskRun
@@ -490,7 +491,11 @@ def delivery_list(request):
         )
         rows = _with_timelines(
             with_recipients(
-                with_refusal_counts(with_family_names(data["rows"], data["snapshot"])),
+                with_waits(
+                    with_refusal_counts(
+                        with_family_names(data["rows"], data["snapshot"])
+                    )
+                ),
                 actor.identity,
             )
         )
@@ -864,8 +869,8 @@ def outcome_context(data):
         choices=choices,
         choice_rows=list(choices.values()),
         paused=data["paused"],
-        # The other email a still-waiting one waits for, if any (#3734).
-        awaited=data.get("awaited"),
+        # What a still-waiting Family email waits for, if anything (#3734).
+        wait=data.get("wait"),
         last_attempt_at=data["last_attempt_at"],
         note_command=uuid4() if "note" in data["actions"] and not asks_note else None,
         report_waiting=bool(data.get("report_waiting")),

@@ -17,6 +17,9 @@ NOW = datetime(2026, 10, 9, 15, 0, tzinfo=UTC)
 def note(on_queue=False, **holds):
     """Render the note for ``holds`` (None draws nothing)."""
     values = dict(
+        halted=False,
+        outage=False,
+        outage_until=None,
         daily_limit=False,
         gmail_held=False,
         gmail_until=None,
@@ -64,6 +67,24 @@ def test_the_note_names_each_hold_and_links_system_health():
     assert html.count("No action is needed") == 2
     # Internal state names never reach the words.
     assert "gmail_held" not in html and "daily_limit" not in html
+
+
+def test_a_stopped_sender_is_named_with_the_words_its_emails_have():
+    """A halt needs a person, so it is a warning with its icon and word; a pause
+    after an outage ends by itself (#3734)."""
+    html = note(halted=True)
+    assert "mail sender is halted: a fault that waiting cannot fix stopped" in html
+    assert "Warning:" in html and "#i-warning" in html
+    assert 'See what to do on <a href="/admin/system/health/">System health</a>' in html
+    until = NOW + timedelta(minutes=5)
+    html = note(outage=True, outage_until=until)
+    assert "Sending is paused after a mail outage. It is tried again by itself at" in (
+        html
+    )
+    assert f'<time datetime="{until.isoformat()}" data-local-instant>' in html
+    assert "It is tried again by itself.</li>" in note(outage=True)
+    for other in (html, note(daily_limit=True)):
+        assert "Warning:" not in other and "halted" not in other
 
 
 def test_a_send_that_a_policy_may_refuse_is_never_said_to_need_nothing():

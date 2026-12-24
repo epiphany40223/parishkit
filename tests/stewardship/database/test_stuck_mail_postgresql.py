@@ -462,19 +462,15 @@ def test_a_users_timeline_reads_the_state_shown(response_service, google):
             end_run(message_id)
 
 
-def test_a_waiting_email_names_the_one_it_waits_for(response_service):
-    """The oldest other email of the Family that may not have arrived; one
-    that is stuck waits for a person instead."""
-    harness = activate_response_service(response_service)
-    first, second = email(harness), email(harness)
-    assert detail(second.message_id)["awaited"] is None
-    change_outbox(submit(first), DeliveryAction.MARK_UNKNOWN)
-    assert detail(second.message_id)["awaited"] == {
-        "id": first.message_id,
-        "purpose": "initial",
-    }
-    end_run(second.message_id)
-    assert detail(second.message_id)["awaited"] is None
+def test_a_stuck_email_waits_for_a_person_not_for_another(live_response_service):
+    """What a waiting email waits for (test_mail_waits_postgresql) is not said
+    of one that nothing sends without a person."""
+    harness = live_response_service
+    message = receipt(harness, production=True)
+    change_outbox(submit(email(harness)), DeliveryAction.MARK_UNKNOWN)
+    assert detail(message.pk)["wait"]["reason"] == "unsettled"
+    end_run(message.pk)
+    assert detail(message.pk)["wait"] is None
 
 
 def test_reading_the_rule_adds_no_query(response_service, google):

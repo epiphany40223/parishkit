@@ -1,15 +1,18 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   Sent mail's note on why Family email is waiting (#382 M3a), from
   jobs.delivery_reads.read_sending_holds: the mail sender
   states System health shows, in its words, and the emails on a longer
-  retry backoff. What is stored can't tell whether those were refused by a
+  retry backoff. A halted sender comes first, as a warning with its icon and
+  word (UI-R-022): it alone lasts until a person acts. What is stored can't tell whether those were refused by a
   limit or by a policy (#3747), so their words are true for both, and "No
   action is needed" stands only beside a real limit. Sent mail and the Mail
   queue (on_queue, #1562) draw it once per page load, outside their in-place regions, so it never appears or
   vanishes under the pointer.
 {% endcomment %}{% if holds %}<aside class="notice" id="delivery-holds" aria-labelledby="delivery-holds-heading">
 <h2 id="delivery-holds-heading">{% translate "Some Family email is waiting to be sent" %}</h2>
-<ul>{% if holds.daily_limit %}<li>{% translate "The mail sender has reached this server's daily limit for Family email. Waiting emails go out by themselves as the count of emails sent in the last 24 hours falls. No action is needed." %}</li>{% endif %}
+<ul>{% if holds.halted %}<li><svg class="icon level-icon level-icon-warning" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg> <strong>{% translate "Warning:" %}</strong> {% translate "The mail sender is halted: a fault that waiting cannot fix stopped all sending." %} {% translate "See what to do on" %} <a href="{% url 'admin:system_health' %}">{% translate "System health" %}</a>.</li>{% endif %}
+{% if holds.outage %}<li>{% translate "Sending is paused after a mail outage." %}{% if holds.outage_until %} {% translate "It is tried again by itself at about" %} <time datetime="{{ holds.outage_until|instant }}" data-local-instant>{{ holds.outage_until|instant }}</time>.{% else %} {% translate "It is tried again by itself." %}{% endif %}</li>{% endif %}
+{% if holds.daily_limit %}<li>{% translate "The mail sender has reached this server's daily limit for Family email. Waiting emails go out by themselves as the count of emails sent in the last 24 hours falls. No action is needed." %}</li>{% endif %}
 {% if holds.gmail_held %}<li>{% translate "Gmail has asked the mail sender to stop for now (Gmail's own sending limit)." %}{% if holds.gmail_until %} {% translate "Sending starts again by itself at about" %} <time datetime="{{ holds.gmail_until|instant }}" data-local-instant>{{ holds.gmail_until|instant }}</time>.{% else %} {% translate "Sending starts again by itself." %}{% endif %} {% translate "No action is needed." %}</li>{% endif %}
 {% if holds.throttled %}<li>{% blocktranslate count count=holds.throttled trimmed %}{{ count }} Family email is waiting longer than usual to retry, because the mail service refuses it for now.{% plural %}{{ count }} Family emails are waiting longer than usual to retry, because the mail service refuses them for now.{% endblocktranslate %}{% if holds.throttled_due %} {% translate "The next retry is due at" %} <time datetime="{{ holds.throttled_due|instant }}" data-local-instant>{{ holds.throttled_due|instant }}</time>.{% endif %} {% translate "Each is tried again by itself, usually until about 17 hours after its first try, or after it was last sent again, and then shows as Failed. If many wait like this, open one to see which addresses were refused: the email's text or the sender's settings may be the cause." %}</li>{% endif %}</ul>
 <p>{% if on_queue %}{% translate "These emails are counted below as Queued or Waiting to retry." %}{% else %}{% translate "These emails show below as Still sending." %}{% endif %} <a href="{% url 'admin:system_health' %}">{% translate "See System health for details" %}</a></p>

@@ -370,6 +370,8 @@ CONVERTED_PARTS_GROUPS = {
         "mail-queue-rest.html",
         "mail-queue-status.html",
         "delivery-answer.html",
+        "delivery-wait.html",
+        "delivery-holds.html",
         # A row of the report email editor's Blocks list (#3279).
         "report-email-block.html",
     },

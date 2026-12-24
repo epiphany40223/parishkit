@@ -47,9 +47,10 @@ take it for some addresses and refuse others.
   itself. An Administrator settles it on [Sent mail](help:sent-mail#one).
 - Failed: the email could not be sent. Its page on Sent mail says whether it
   can be sent again.
-- Still sending: on its way, so nothing is needed. It may be queued, being
-  handed to the mail service, or waiting to retry because the mail service
-  turned it away for now; it is tried again by itself.
+- Still sending: on its way. Nothing is needed unless its line on Sent mail
+  says Warning. It may be queued, being handed to the mail service, or waiting
+  to retry because the mail service turned it away for now; it is tried again
+  by itself.
 - Not sent (cancelled): cancelled before it was sent. Family email history
   counts it as Cancelled (below).
 

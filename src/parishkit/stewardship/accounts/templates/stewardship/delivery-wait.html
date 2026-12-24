@@ -1,0 +1,9 @@
+{% load i18n static delivery %}{% comment %}
+What a still-waiting Family email waits for (#3734): ``wait`` is
+delivery_reads.email_wait's answer, whose words belong to the reason mail
+dispatch itself gives (mail_holds.WORDS). One that lasts until a person acts is
+a warning with its icon and word (UI-R-022); one that ends by itself is plain
+text. A pause has the page's own notice, and an email that is only not due yet
+says when in the line above.
+{% endcomment %}{% if wait.text %}{% if wait.attention %}<div class="notice notice-warning" id="delivery-wait"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body"><strong>{% translate "Warning:" %}</strong> {% else %}<p id="delivery-wait">{% endif %}{{ wait.text }}{% if wait.todo %} {{ wait.todo }} <a href="{{ wait.href }}">{% if wait.other %}{{ wait.other.purpose|delivery_label }}{% else %}{{ wait.link }}{% endif %}</a>.{% endif %}</p>{% if wait.attention %}</div>{% endif %}
+{% endif %}

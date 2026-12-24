@@ -80,6 +80,22 @@ def test_only_a_longer_backoff_is_named(family_mail, result, throttled):  # noqa
     assert late["throttled"] == 1 and late["throttled_due"] is None
 
 
+def test_a_stopped_sender_is_named_while_a_family_email_waits(
+    family_mail,  # noqa: F811
+):
+    """A halt or an outage's pause holds nothing until an email waits (#3734)."""
+    report("main", ("halted", None))
+    report("mail", ("outage_paused", 300.0))
+    assert holds() is None
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        prepare(family_mail)
+    found = holds()
+    assert found["halted"] and found["outage"]
+    assert timedelta(minutes=4) < found["outage_until"] - database_now()
+    assert not found["daily_limit"] and not found["gmail_held"]
+    assert found["throttled"] == 0
+
+
 def test_only_the_current_campaign_and_mode_are_counted(family_mail):  # noqa: F811
     """A throttled email of another mode or campaign is not the page's concern."""
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
