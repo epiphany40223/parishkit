@@ -821,6 +821,9 @@ FROZEN = {
     "0262_automatic_by_hand.sql": (
         "11f287e1522ddc7ceb4d9ace58d8c6c419ebc356e4fc63a4d0760c7f8ebd1435"
     ),
+    "0263_recover_designated_staff.sql": (
+        "1933da0e774fee37ed33c8b300f5ce4da28777496ab620893bd3ee25b93a2448"
+    ),
 }
 
 

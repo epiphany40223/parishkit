@@ -5,12 +5,16 @@ Admin-access recovery each have a users request format. These tests run them
 through the real request intake, configuration installer and SQL guards, and
 prove the D2 requirement for recovery: it works on a converted configuration,
 and every Administrator before it is still one after it.
+
+Migration 0263 (#3720) lets recovery raise a Staff user who has the Family
+pledges designation, whose key comes off with the role.
 """
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from django.db import IntegrityError
+from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts import request_patch
@@ -41,6 +45,11 @@ from .test_recovery_postgresql import arguments as recovery_arguments
 from .user_builders import arguments as upgrade_arguments
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+MIGRATIONS = Path(__file__).resolve().parents[3] / (
+    "src/parishkit/stewardship/schema/migrations"
+)
+GUARD = "public.stewardship_recovery_request_v1()"
 
 
 def converted(tmp_path):
@@ -298,6 +307,247 @@ def test_sql_refuses_a_users_recovery_that_changes_more_than_the_role(
         recover_admin(store, **kwargs)
     assert users(store)["staff@example.org"] == ("staff", "staff")
     assert coherent_configuration(store)
+
+
+def values_of(store, email):
+    """The active users-list entry of one address."""
+    return next(
+        record["values"]
+        for record in store.active().document()["sections"]["login_rules"]
+        if record["values"]["email"] == email
+    )
+
+
+def designate(store, actor, email):
+    """Give one Staff user the Family pledges designation (#3018), as an Admin."""
+    result = change(
+        store,
+        store.active(),
+        actor,
+        [
+            {
+                "operation": "update",
+                "section": "login_rules",
+                "id": record_id(store, email),
+                "values": {"pledges": True},
+            }
+        ],
+    )
+    assert result.state == "applied"
+    assert values_of(store, email)["pledges"] is True
+
+
+def staff_recovery():
+    """Recovery's arguments with the Staff user as the confirmed target."""
+    return recovery_arguments() | {
+        "target_email": "staff@example.org",
+        "confirmed_email": "staff@example.org",
+    }
+
+
+def guard_before_0263():
+    """The recovery request guard's statement as migration 0051 installed it."""
+    text = (MIGRATIONS / "0051_users_requests.sql").read_text(encoding="utf-8")
+    start = text.index(f"CREATE OR REPLACE FUNCTION {GUARD}")
+    return text[start : text.index("$$;", start) + 3]
+
+
+def migration_0263():
+    """The frozen file that lets the designation's key come off (#3720)."""
+    return (MIGRATIONS / "0263_recover_designated_staff.sql").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("designated", [False, True])
+def test_the_recovery_login_raises_a_staff_user_with_or_without_the_designation(
+    tmp_path, designated
+):
+    """The whole recovery applies for either Staff user, as the real login.
+
+    A designated user's key (#3018) comes off with the raise; an
+    undesignated user's request is the role alone (#3720). Every other user
+    keeps their entry, another designated Staff user's key included.
+    """
+    from parishkit.stewardship.deployment import ServiceRole
+
+    from .task_logins import task_login
+    from .test_recovery_session_grants_postgresql import admit
+
+    store, _, actor = initialized(
+        tmp_path,
+        [
+            address(),
+            address("staff@example.org", ("staff",)),
+            address("other@example.org", ("staff",)),
+        ],
+    )
+    upgraded = upgrade.upgrade_users(store, **upgrade_arguments(["admin@example.org"]))
+    assert upgraded.state == "applied"
+    designate(store, actor, "other@example.org")
+    if designated:
+        designate(store, actor, "staff@example.org")
+    others = {
+        email: values_of(store, email)
+        for email in ("admin@example.org", "other@example.org")
+    }
+    kwargs = staff_recovery()
+    with task_login(ServiceRole.ADMIN_RECOVERY):
+        admit()
+        result = recover_admin(store, **kwargs)
+        assert result.state == "applied"
+        # The same operation again finds its request and changes nothing.
+        assert recover_admin(store, **kwargs).request_id == result.request_id
+    request = ConfigurationChangeRequest.objects.get(pk=result.request_id)
+    assert request.request_schema == RECOVERY_SCHEMA
+    assert request.patch[0]["values"] == {"role": "administrator"} | (
+        {"pledges": None} if designated else {}
+    )
+    assert values_of(store, "staff@example.org") == {
+        "kind": "user",
+        "email": "staff@example.org",
+        "name": "staff",
+        "role": "administrator",
+    }
+    assert {email: values_of(store, email) for email in others} == others
+    rule = AddressRule.objects.get(
+        configuration_id=SystemConfiguration.objects.get().active_configuration_id,
+        email="staff@example.org",
+    )
+    assert (rule.role, rule.pledges) == ("administrator", False)
+    assert AdminRevocation.objects.filter(activation__request=request).count() == 1
+    assert PolicySecurityEvent.objects.filter(
+        target="staff@example.org", kind="administrator_granted"
+    ).exists()
+    assert coherent_configuration(store)
+
+
+def insert_recovery(store, values):
+    """Insert a recovery request for the Staff user straight into SQL.
+
+    No Python rule sees ``values``, so only the database can refuse them. The
+    candidate is made up: nothing installs the request.
+    """
+    return ConfigurationChangeRequest.objects.create(
+        base_id=SystemConfiguration.objects.get().active_configuration_id,
+        patch=[
+            {
+                "operation": "update",
+                "section": "login_rules",
+                "id": record_id(store, "staff@example.org"),
+                "values": values,
+            }
+        ],
+        actor_id=None,
+        request_key=uuid4(),
+        request_schema=RECOVERY_SCHEMA,
+        correlation_id=uuid4(),
+        payload_fingerprint=uuid4().hex * 2,
+        candidate_version_id=uuid4(),
+        candidate_digest=uuid4().hex * 2,
+        authority="operator_recovery",
+        operator_name="Test operator",
+        operator_reason="Lost administration access",
+        confirmed_deployment_id=SystemConfiguration.objects.get().pk,
+        recovery_target="staff@example.org",
+    )
+
+
+def test_sql_lets_only_a_designated_users_key_come_off(tmp_path):
+    """The guard takes ``pledges: null`` from its holder, and nothing more.
+
+    Without the designation the key itself is refused, and with it any other
+    value, any further key and any other role are (#3720).
+    """
+    raised = {"role": "administrator"}
+    key_off = raised | {"pledges": None}
+    never = (
+        raised | {"pledges": True},
+        raised | {"pledges": False},
+        raised | {"name": "Renamed"},
+        key_off | {"name": "Renamed"},
+        key_off | {"email": "new@example.org"},
+        {"pledges": None},
+        {"role": "staff", "pledges": None},
+    )
+    store, actor = converted(tmp_path)
+
+    def check(accepted, refused_values):
+        """Each accepted change is stored (then undone); each other is refused."""
+        for values in accepted:
+            with transaction.atomic():
+                assert insert_recovery(store, values).pk
+                transaction.set_rollback(True)
+        for values in refused_values:
+            with (
+                pytest.raises(
+                    IntegrityError, match="Invalid offline recovery attribution"
+                ),
+                transaction.atomic(),
+            ):
+                insert_recovery(store, values)
+
+    check([raised], [key_off, *never])
+    designate(store, actor, "staff@example.org")
+    check([raised, key_off], never)
+
+
+def test_the_migration_mends_a_refused_recovery(tmp_path):
+    """On the guard before 0263 the recovery is refused, and after it applies.
+
+    The refusal stores nothing, so the same operation ID works afterwards.
+    """
+    store, actor = converted(tmp_path)
+    designate(store, actor, "staff@example.org")
+    kwargs = staff_recovery()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(guard_before_0263())
+        with pytest.raises(
+            IntegrityError, match="Invalid offline recovery attribution"
+        ):
+            recover_admin(store, **kwargs)
+        assert not ConfigurationChangeRequest.objects.filter(
+            authority="operator_recovery"
+        ).exists()
+        assert values_of(store, "staff@example.org")["pledges"] is True
+    finally:
+        # The other tests of this database need the current guard back.
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(migration_0263())
+    assert recover_admin(store, **kwargs).state == "applied"
+    assert users(store)["staff@example.org"] == ("staff", "administrator")
+
+
+def test_the_migration_check_refuses_every_other_state():
+    """0263's closing block passes as installed and refuses each other state.
+
+    That is the guard before it, and changed rights, settings, volatility,
+    grants and trigger. Each runs in a transaction that rolls back.
+    """
+    text = migration_0263()
+    block = text[text.index("DO $check$") :]
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(text)
+        cursor.execute(block)
+        transaction.set_rollback(True)
+    for statement in (
+        guard_before_0263(),
+        f"ALTER FUNCTION {GUARD} SECURITY DEFINER",
+        f"ALTER FUNCTION {GUARD} STABLE",
+        f"ALTER FUNCTION {GUARD} SET search_path TO public, pg_catalog",
+        f"REVOKE ALL ON FUNCTION {GUARD} FROM PUBLIC",
+        "ALTER TABLE public.stewardship_config_request "
+        "DISABLE TRIGGER stewardship_recovery_request_v1",
+    ):
+        with (
+            pytest.raises(DatabaseError, match="Migration 0263"),
+            transaction.atomic(),
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(text)
+            cursor.execute(statement)
+            cursor.execute(block)
 
 
 def test_recovery_runs_as_the_admin_recovery_login_in_every_state(

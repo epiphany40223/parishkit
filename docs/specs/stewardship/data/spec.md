@@ -1557,7 +1557,8 @@ only entries of the form `{kind: "user", id, email, name, role}`:
   configurations written before it stay valid under the same `users-v10`
   name. An Administrator holds the designation by role and a Ministry leader
   never does, so the key is refused on either; changing a designated user's
-  role away from Staff removes the key in the same change.
+  role away from Staff removes the key in the same change, on the Users page
+  as in [offline recovery](../operations/spec.md#offline-admin-access-recovery).
 
 Activation materializes each user as one row of the `AddressRule` projection
 (`stewardship_address_rule`), which gains `name` and `role` columns. Its

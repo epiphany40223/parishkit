@@ -292,6 +292,7 @@
 !src/parishkit/stewardship/schema/migrations/0260_update_alerts.sql
 !src/parishkit/stewardship/schema/migrations/0261_update_notice.sql
 !src/parishkit/stewardship/schema/migrations/0262_automatic_by_hand.sql
+!src/parishkit/stewardship/schema/migrations/0263_recover_designated_staff.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

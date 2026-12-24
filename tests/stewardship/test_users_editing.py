@@ -6,6 +6,9 @@ formats. These tests cover the formats' rules and recovery's patch, preview
 and command-line Name.
 """
 
+import json
+import re
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -322,6 +325,26 @@ def test_recovery_raises_a_designated_staff_user_and_drops_the_pledges_key():
                 candidate_id=uuid4(),
                 request_schema=users.RECOVERY_SCHEMA,
             )
+
+
+def test_the_sql_guard_names_exactly_the_changes_recovery_sends():
+    """The database's copy of the rule keeps up with ``_users_patch`` (#3720).
+
+    The guard once named the role alone, so the recovery of a designated
+    Staff user was refused by SQL while every Python check passed.
+    """
+    text = (
+        Path(operator_recovery.__file__).parents[1] / "schema/functions.sql"
+    ).read_text(encoding="utf-8")
+    start = text.index("CREATE FUNCTION public.stewardship_recovery_request_v1()")
+    guard = text[start : text.index("$$;", start)]
+    designated = {**STAFF, "values": {**STAFF["values"], "pledges": True}}
+    sent = [
+        recover(base, "staff@example.org")[0][0]["values"]
+        for base in (users_version(), users_version(ADMIN, designated))
+    ]
+    named = [json.loads(value) for value in re.findall(r"'({.*?})'::jsonb", guard)]
+    assert named == sent
 
 
 @pytest.mark.parametrize(
