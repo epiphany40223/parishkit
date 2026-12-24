@@ -33,8 +33,13 @@ from .comparison import (
     NO_FAMILY_ROWS,
     NO_LAST_YEAR,
     NO_PREVIOUS_YEAR,
+    NO_PRIOR_RESPONDERS,
     OLDER_BANDS,
     OTHER_ID_SYSTEM,
+    PAIR_NO_FAMILY_ROWS,
+    PAIR_OTHER_ID_SYSTEM,
+    PREVIOUS_LEFT_OUT,
+    UNCLEAR_YEAR,
     Band,
     Comparison,
     Day,
@@ -79,12 +84,14 @@ def renewal_reason(archive, previous, *, duid_only=False):
     if previous is None:
         return NO_LAST_YEAR if duid_only else NO_PREVIOUS_YEAR
     if not previous.family_rows_kept or (archive and not archive.family_rows_kept):
-        return NO_FAMILY_ROWS
+        return NO_FAMILY_ROWS if duid_only else PAIR_NO_FAMILY_ROWS
+    if not previous.family_id_systems:  # A file with no Families at all.
+        return NO_PRIOR_RESPONDERS
     systems = stored_systems(previous)
     if duid_only:
         return None if systems == {DUID} else OTHER_ID_SYSTEM
     if len(systems) != 1 or systems != stored_systems(archive):
-        return OTHER_ID_SYSTEM
+        return PAIR_OTHER_ID_SYSTEM
     return None
 
 
@@ -161,8 +168,12 @@ def comparison_day(document, start, end, timezone, selected_at):
     return (last - start).days + 1, last
 
 
-def _archive_years(archives, days, bands, number, financial):
-    """The imported years at day ``number`` (None: final results only)."""
+def _archive_years(archives, days, bands, number, financial, *, left_out=None):
+    """The imported years at day ``number`` (None: final results only).
+
+    ``left_out`` is the imported year that is not compared (``_archives``),
+    so the year after it does not say that its year before is not imported.
+    """
     from parishkit.stewardship.archive.workbook import BAND_SET_VERSION
 
     by_year = {archive.campaign_year: archive for archive in archives}
@@ -191,6 +202,8 @@ def _archive_years(archives, days, bands, number, financial):
                 at_day = figures(last, carried=True)
         previous = by_year.get(archive.campaign_year - 1)
         reason = renewal_reason(archive, previous)
+        if left_out is not None and archive.campaign_year - 1 == left_out:
+            reason = PREVIOUS_LEFT_OUT
         renewal = Renewal(reason=reason)
         if reason is None and number is not None and at_day is not None:
             found = _json(
@@ -420,7 +433,9 @@ def compare(document, projection, latest, number, *, status, current_year):
     """
     financial = (projection.values or {}).get("financial") is not None
     archives, days, bands, left_out = _archives(current_year)
-    imported = _archive_years(archives, days, bands, number, financial)
+    imported = _archive_years(
+        archives, days, bands, number, financial, left_out=left_out
+    )
     last_year = next(
         (
             year
@@ -435,7 +450,11 @@ def compare(document, projection, latest, number, *, status, current_year):
             (a for a in archives if a.campaign_year == (current_year or 0) - 1),
             None,
         )
-        reason = renewal_reason(None, last_archive, duid_only=True)
+        reason = (
+            UNCLEAR_YEAR
+            if current_year is None
+            else renewal_reason(None, last_archive, duid_only=True)
+        )
         by_date = {fact.local_date: fact for fact in document.days}
         fact = by_date.get(projection.start_date + timedelta(days=number - 1))
         final = by_date.get(latest[1])

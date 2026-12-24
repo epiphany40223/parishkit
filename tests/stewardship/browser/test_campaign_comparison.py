@@ -514,6 +514,41 @@ def test_tables_and_notes(page, component_origin):
     ).to_have_attribute("href", "/admin/parish/past-campaigns/")
 
 
+def test_the_table_explains_its_dashes_without_moving_the_downloads(
+    page, component_origin
+):
+    """Each reason for a "—" shows once, after the download buttons (#3804).
+
+    On day 12 the partial 2024 is past its file's last day; on day 5 it is
+    not, so its line goes, and the buttons stay where they were.
+    """
+    page.set_viewport_size({"width": 1280, "height": 900})
+    errors = watch(page)
+    page.goto(component_origin + PAGE)
+    lines = page.locator("#comparison-dash-reasons li")
+    expect(lines).to_have_count(2)
+    expect(lines.first).to_contain_text("2024: The file was made before")
+    expect(lines.nth(1)).to_contain_text("Renewal for 2024: ")
+    # From the table's end to the buttons, whatever the parts above do and
+    # however the day's figures wrap the table's cells.
+    gap = """() => document.querySelector("#comparison-download")
+      .getBoundingClientRect().top - document.querySelector(
+        "[aria-labelledby=numbers-caption]").getBoundingClientRect().bottom"""
+    before = page.evaluate(gap)
+    assert page.evaluate(
+        """() => document.querySelector("#comparison-dash-reasons")
+          .getBoundingClientRect().top >= document.querySelector(
+            "#comparison-download").getBoundingClientRect().bottom"""
+    )
+    page.get_by_label("Compare on day").fill("5")
+    page.get_by_role("button", name="Compare", exact=True).click()
+    expect(page.locator("#comparison-report p").first).to_contain_text("Day 5 of")
+    expect(lines).to_have_count(1)
+    expect(lines.first).to_contain_text("Renewal for 2024: ")
+    assert abs(page.evaluate(gap) - before) <= 1
+    assert_clean(page, errors)
+
+
 def test_download_follows_the_day_shown(page, component_origin):
     """The download form posts the day the report shows, in the browser's zone.
 

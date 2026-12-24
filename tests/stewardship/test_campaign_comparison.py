@@ -21,9 +21,17 @@ from parishkit.stewardship.reports.comparison import (
     NO_FAMILY_ROWS,
     NO_FIGURE_YET,
     NO_LAST_YEAR,
+    NO_PLEDGES,
+    NO_PLEDGES_BY_DAY,
+    NO_PREVIOUS_YEAR,
     NO_PRIOR_RESPONDERS,
     OLDER_BANDS,
     OTHER_ID_SYSTEM,
+    PAIR_NO_FAMILY_ROWS,
+    PAIR_OTHER_ID_SYSTEM,
+    PARTIAL_ENDED,
+    PREVIOUS_LEFT_OUT,
+    UNCLEAR_YEAR,
     Band,
     Comparison,
     Day,
@@ -35,6 +43,7 @@ from parishkit.stewardship.reports.comparison import (
     band_label,
     change,
     change_text,
+    dash_reasons,
     distribution_rows,
     late_entries,
     protected,
@@ -189,6 +198,7 @@ def archive(year_value, days, *, final=True, kept=True, systems=("parishsoft_dui
     return SimpleNamespace(
         pk=uuid4(),
         campaign_year=year_value,
+        checksum="0" * 64,
         campaign_name=f"Stewardship {year_value}",
         is_final=final,
         start_date=START,
@@ -258,8 +268,64 @@ def test_renewal_reasons():
     assert reason(None, unkept, duid_only=True) == NO_FAMILY_ROWS
     assert reason(None, pds, duid_only=True) == OTHER_ID_SYSTEM
     assert reason(None, duid, duid_only=True) is None
-    assert reason(duid, pds) == OTHER_ID_SYSTEM
+    # Two imported years: either may lack what is needed, so the words name
+    # both (#3804).
+    assert reason(duid, None) == NO_PREVIOUS_YEAR
+    assert reason(unkept, duid) == reason(duid, unkept) == PAIR_NO_FAMILY_ROWS
+    assert reason(duid, pds) == PAIR_OTHER_ID_SYSTEM
     assert reason(pds, archive(2052, 3, systems=("pds_fid",))) is None
+    # Both years mix the two kinds of id: alike, but still not matched.
+    mixed = archive(2052, 3, systems=("parishsoft_duid", "pds_fid"))
+    assert reason(mixed, mixed) == PAIR_OTHER_ID_SYSTEM
+    assert "do not all number" in PAIR_OTHER_ID_SYSTEM
+    # A file with no Families has no id system, which is not a mismatch.
+    nobody = archive(2053, 3, systems=())
+    assert reason(None, nobody, duid_only=True) == NO_PRIOR_RESPONDERS
+    assert reason(duid, nobody) == NO_PRIOR_RESPONDERS
+
+
+def test_the_year_after_the_one_left_out_does_not_say_it_is_not_imported():
+    """The year left out is imported, only not compared (#3804)."""
+    after, before = archive(2056, 3), archive(2054, 3)
+    years = comparison_reads._archive_years(
+        [after, before],
+        {after.pk: rows(3), before.pk: rows(3)},
+        {},
+        None,
+        financial=True,
+        left_out=2055,
+    )
+    reasons = [year.renewal.reason for year in years]
+    assert reasons == [PREVIOUS_LEFT_OUT, NO_PREVIOUS_YEAR]
+
+
+@pytest.mark.parametrize("current_year", [None, 2055])
+def test_an_unclear_campaign_year_is_not_a_missing_import(monkeypatch, current_year):
+    """Without a campaign year there is no last year to look for, whatever
+    is imported (#3804)."""
+    past = [] if current_year else [archive(2054, 3)]
+    days = {found.pk: rows(3) for found in past}
+    monkeypatch.setattr(
+        comparison_reads, "_archives", lambda year: (past, days, {}, None)
+    )
+    document = SimpleNamespace(days=(), fact_set_id=uuid4())
+    projection = SimpleNamespace(
+        name="Now",
+        values={},
+        start_date=START,
+        end_date=date(2054, 10, 20),
+    )
+    found = comparison_reads.compare(
+        document,
+        projection,
+        (1, START),
+        1,
+        status="current",
+        current_year=current_year,
+    )
+    expected = NO_LAST_YEAR if current_year else UNCLEAR_YEAR
+    assert found.current.renewal.reason == expected
+    assert found.last_year is None
 
 
 def test_older_band_set_asks_for_a_new_import():
@@ -675,6 +741,185 @@ def test_headline_tiles_never_raise_for_any_missing_or_zero_figure():
                     )
                     for figure in comparison_views.headline_tiles(tiles(found)):
                         assert (figure.text == "—") == bool(figure.unknown_reason)
+
+
+SOME = day(3, 30, pledging=20, pledged="6000")
+
+
+def imported_year(value, at_day=SOME, *, end=SOME, renewal=None, **options):
+    """An imported year with quartiles and a renewal unless told otherwise."""
+    return year(
+        value,
+        at_day,
+        end=end,
+        renewal=renewal or Renewal(3, 6),
+        **{"distribution": bands(5, 5, 5, 5), **options},
+    )
+
+
+def test_the_table_gives_each_reason_once_with_its_rows():
+    """Reasons many cells share are said once, naming the rows (#3804)."""
+    found = comparison(
+        [
+            imported_year(2054, renewal=Renewal(reason=PAIR_NO_FAMILY_ROWS)),
+            imported_year(2053, None, final=False, renewal=Renewal()),
+            imported_year(2052, renewal=Renewal(reason=NO_PREVIOUS_YEAR)),
+            imported_year(2051, None, final=False, renewal=Renewal()),
+            # Partial and without a year before: both reasons.
+            imported_year(
+                2050, None, final=False, renewal=Renewal(reason=NO_PREVIOUS_YEAR)
+            ),
+        ]
+    )
+    expected = [
+        f"Renewal for 2054: {PAIR_NO_FAMILY_ROWS}",
+        f"2053, 2051 and 2050: {PARTIAL_ENDED}",
+        f"Renewal for 2052 and 2050: {NO_PREVIOUS_YEAR}",
+    ]
+    assert dash_reasons(found) == expected
+    # The page lists them after the table's download buttons, so a day with
+    # other reasons never moves the buttons.
+    html = rendered_page(found)
+    notes = html.index('id="comparison-dash-reasons"')
+    assert html.index('id="comparison-download"') < notes < html.index("Data notes</")
+    assert all(html.count(f"<li>{text}</li>") == 1 for text in expected[1:])
+
+
+def test_a_table_without_a_dash_has_no_reasons():
+    """Nothing is drawn when every cell has its figure."""
+    found = comparison([imported_year(2054)])
+    assert dash_reasons(found) == []
+    assert "comparison-dash-reasons" not in rendered_page(found)
+
+
+def test_no_pledge_above_zero_explains_the_average_and_the_quartiles():
+    """The tile and the table say the same, not that the day has no figure."""
+    none = day(3, 30, pledging=0, pledged="0")
+    empty = Distribution(0, Decimal(0), (), None)
+    found = current_with(
+        comparison([imported_year(2054, none, end=none, distribution=empty)]),
+        at_day=none,
+        end=none,
+        distribution=empty,
+    )
+    (tile,) = [tile for tile in tiles(found) if tile["key"] == "average"]
+    assert (tile["value"], tile["reason"]) == ("—", NO_PLEDGES)
+    assert dash_reasons(found) == [f"Stewardship 2055 (so far) and 2054: {NO_PLEDGES}"]
+    # Without Financial stewardship the table has no such columns.
+    assert dash_reasons(replace(found, financial=False)) == []
+
+
+def test_no_pledge_by_the_day_is_not_said_of_a_year_with_pledges_later():
+    """The row shows the year's final average and quartiles, so the reason
+    is about the day alone (#3804)."""
+    none = day(3, 30, pledging=0, pledged="0")
+    found = current_with(
+        comparison([imported_year(2054, none)]),
+        at_day=none,
+        distribution=Distribution(0, Decimal(0), (), None),
+    )
+    current, past = table_rows(found)
+    assert past["average"] == "—" and past["final_average"] == "$300.00"
+    assert past["quartiles"] == ["$100.00", "$200.00", "$300.00"]
+    assert current["final_average"] == "$450.00"
+    assert dash_reasons(found) == [
+        "Stewardship 2055 (so far) and 2054: No Family had pledged more than "
+        "zero by that day, so that day has no average, median or quartile."
+    ]
+    (tile,) = [tile for tile in tiles(found) if tile["key"] == "average"]
+    assert tile["reason"] == NO_PLEDGES_BY_DAY
+
+
+def test_only_the_columns_shown_are_explained():
+    """Before day 1 ends the table has only the final columns."""
+    partial = imported_year(
+        2054, None, final=False, renewal=Renewal(reason=NO_PREVIOUS_YEAR)
+    )
+    found = replace(comparison([partial]), day=None, report_date=None, current=None)
+    assert dash_reasons(found) == []
+
+
+# What each reason says of the year it names, by its exact words, so that
+# rewording one means looking at its claim again.
+CLAIMS = {
+    "No Family had pledged more than zero, so there is no average, median or "
+    "quartile.": lambda year: (
+        not any(day and day.pledging for day in (year.at_day, year.end))
+    ),
+    "No Family had pledged more than zero by that day, so that day has no "
+    "average, median or quartile.": lambda year: year.at_day.pledging == 0,
+    "The file was made before that campaign closed, and it ends before this "
+    "day.": lambda year: not year.current and not year.final and year.at_day is None,
+    "No Families were active on this day, so there is no share.": (
+        lambda year: year.at_day.active == 0
+    ),
+    "No Families responded the year before, so none can renew.": (
+        lambda year: year.renewal.base == 0
+    ),
+    "No past campaign is imported for last year.": (
+        lambda year: year.renewal.reason == NO_LAST_YEAR
+    ),
+    "No figure is available for this day yet.": lambda year: (
+        year.at_day is None or year.at_day.pledged is None or year.renewal == Renewal()
+    ),
+}
+
+
+def test_every_dash_of_the_table_has_a_true_reason_and_no_other_row_does():
+    """For every mix of missing figures, exactly the rows with a "—" in a
+    column the page shows are named, each by a reason true of it (#3804)."""
+    days = (
+        None,
+        day(3, 30, pledging=0, pledged="0"),
+        day(3, 0, active=0, pledging=0, pledged="0"),
+        day(3, 5),
+        SOME,
+    )
+    renewals = (Renewal(), Renewal(reason=NO_LAST_YEAR), Renewal(0, 0), Renewal(3, 6))
+    pledge_columns = {
+        "pledged",
+        "average",
+        "final_pledged",
+        "final_average",
+        "quartiles",
+    }
+    for financial in (True, False):
+        for at_day in days:
+            for renewal in renewals:
+                for final in (True, False):
+                    past = imported_year(2054, at_day, renewal=renewal, final=final)
+                    found = replace(
+                        current_with(
+                            comparison([past]),
+                            at_day=at_day,
+                            renewal=renewal,
+                            distribution=None if at_day is None else bands(5, 5),
+                        ),
+                        financial=financial,
+                    )
+                    dashed = {
+                        row["year"]
+                        for row in table_rows(found)
+                        if any(
+                            value == "—" or (key == "quartiles" and "—" in value)
+                            for key, value in row.items()
+                            if financial or key not in pledge_columns
+                        )
+                    }
+                    lines = dash_reasons(found)
+                    named = {
+                        label
+                        for label in ("Stewardship 2055 (so far)", "2054")
+                        if any(label in line.split(": ")[0] for line in lines)
+                    }
+                    assert named == dashed
+                    for line in lines:
+                        rows_named, reason = line.split(": ", 1)
+                        for shown in (found.current, *found.imported):
+                            if shown.label in rows_named:
+                                assert CLAIMS[reason](shown), line
+                    reasons = [line.split(": ", 1)[1] for line in lines]
+                    assert len(set(reasons)) == len(reasons)
 
 
 def test_pledge_tiles_show_whole_dollars_at_the_other_tiles_size():

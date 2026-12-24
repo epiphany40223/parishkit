@@ -50,7 +50,7 @@ from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.security import private_response
 from parishkit.stewardship.web.stat_tiles import shown
 
-from .comparison import distribution_rows, table_rows, tiles
+from .comparison import dash_reasons, distribution_rows, table_rows, tiles
 from .comparison_charts import day_charts, distribution_chart, final_charts
 from .comparison_reads import DayOutOfRange, read_comparison
 from .export_services import admit_campaign
@@ -176,6 +176,8 @@ def page_context(comparison, principal, *, refused=False, mutable=True):
         "final_charts": final_charts(comparison),
         "tiles": headline_tiles(tiles(comparison)),
         "rows": table_rows(comparison),
+        # Why the table shows "—", each reason once (#3804).
+        "dash_reasons": dash_reasons(comparison),
         "distributions": distributions(comparison, BAND_EDGES),
         # The data notes, the shared ones once and each year's own (#1161).
         "shared_notes": shared_notes,

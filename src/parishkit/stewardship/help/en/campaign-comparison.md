@@ -40,6 +40,10 @@ A year that ended before that day shows its final figures, marked (final). A
 partial year, one exported before its campaign closed, shows — after its last
 day.
 
+A — means there is no figure. The list under the Every number table's download
+buttons gives each reason once, with the years it is for. It explains a — in a
+last-year line too.
+
 ## How Families are counted {#counted}
 
 This page always counts the Families that left, as past campaigns' files do
@@ -87,10 +91,10 @@ parish leadership: the headline figures and the day-by-day charts, then the
 Every number table. Choose Export XLSX or Export CSV for the Every number
 table alone.
 
-Downloads hold totals only. They leave out the data notes and the pledge
-bands. This campaign's quartiles, and a partial year's, show On the page
-only. A figure that could single out fewer than 5 pledging Families shows
-Withheld.
+Downloads hold totals only. They leave out the data notes, the pledge bands
+and the reasons for a missing figure. This campaign's quartiles, and a partial
+year's, show On the page only. A figure that could single out fewer than 5
+pledging Families shows Withheld.
 
 The file downloads on this page, and a line under the buttons explains a delay
 or a refusal.

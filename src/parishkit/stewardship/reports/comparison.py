@@ -19,10 +19,12 @@ small-count protection to the downloads that leave the Admin portal. Nothing
 here names or identifies a Family: every value is an aggregate.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from uuid import UUID
+
+from django.utils.text import get_text_list
 
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.web.dates import format_date
@@ -43,17 +45,48 @@ WITHHELD = "Withheld"
 # current campaign's (they change day by day) and a partial year's (spec,
 # "The current campaign stays inside the portal").
 PAGE_ONLY = "On the page only"
-# Why a figure shows "—" (spec, "Metrics": a toggletip gives the reason).
+# Why a figure shows "—" (spec, "Metrics"): in a tile's toggletip for this
+# campaign, and once each under the Every number table (``dash_reasons``).
+# The current campaign's renewal, against last year:
 NO_LAST_YEAR = "No past campaign is imported for last year."
-NO_FAMILY_ROWS = "Family rows were not kept for that year's import."
+UNCLEAR_YEAR = (
+    "This campaign's year can't be worked out, so last year can't be told apart. "
+    "Set the year label in Campaign settings."
+)
+NO_FAMILY_ROWS = "Family rows were not kept for last year's import."
 OTHER_ID_SYSTEM = (
-    "That year's Families are identified differently (old-system ids, not "
+    "Last year's Families are identified differently (old-system ids, not "
     "ParishSoft DUIDs), so they cannot be matched."
 )
-NO_PREVIOUS_YEAR = "The year before it is not imported."
+# An imported year's renewal, against the year before it; either of the two
+# imports may be the one that lacks what is needed. One text can be for
+# several years, so each says "the year itself", never "that year".
+NO_PREVIOUS_YEAR = "The year before is not imported."
+PREVIOUS_LEFT_OUT = (
+    "The year before is not compared, because this campaign has the same year."
+)
+PAIR_NO_FAMILY_ROWS = (
+    "Family rows were not kept for the year itself or the year before."
+)
+PAIR_OTHER_ID_SYSTEM = (
+    "The files for the year itself and the year before do not all number their "
+    "Families the same way, so those Families cannot be matched."
+)
 FINANCIAL_OFF = "This campaign does not include Financial stewardship."
-NO_PRIOR_RESPONDERS = "No Families responded last year, so none can renew."
+NO_PRIOR_RESPONDERS = "No Families responded the year before, so none can renew."
 NO_ACTIVE_FAMILIES = "No Families were active on this day, so there is no share."
+# With no pledge in the year at all, and with none only by the day compared:
+# then the same row still shows the year's final average and quartiles.
+NO_PLEDGES = (
+    "No Family had pledged more than zero, so there is no average, median or quartile."
+)
+NO_PLEDGES_BY_DAY = (
+    "No Family had pledged more than zero by that day, so that day has no average, "
+    "median or quartile."
+)
+PARTIAL_ENDED = (
+    "The file was made before that campaign closed, and it ends before this day."
+)
 NO_FIGURE_YET = "No figure is available for this day yet."
 OLDER_BANDS = (
     "Imported with an older pledge band set; import the year again to compare "
@@ -543,24 +576,74 @@ def tiles(comparison, *, outside=False):
     return result
 
 
-def _reason(metric, current, comparison):
-    """Why the current campaign's ``metric`` is "—"; always plain text.
+def _no_pledges(year):
+    """Why ``year`` lacks an average or quartiles: none by the day, or none."""
+    return NO_PLEDGES_BY_DAY if year.end and year.end.pledging else NO_PLEDGES
 
-    The specific cause when one is known (no comparable last year, no
-    responders last year, no active Families on the day), else that the
-    day has no figure yet.
+
+def _reason(metric, year, comparison):
+    """Why ``year``'s ``metric`` at its ``at_day`` is "—"; always plain text.
+
+    The specific cause when one is known (no comparable year before, no
+    responders in it, no active Families, no pledge above zero, a partial
+    year's file already over), else that the day has no figure yet.
     """
-    at = current.at_day
+    at = year.at_day
     if metric.key == "renewal":
-        if current.renewal.reason:
-            return current.renewal.reason
-        if current.renewal.renewed is not None and not current.renewal.base:
+        if year.renewal.reason:
+            return year.renewal.reason
+        if year.renewal.renewed is not None and not year.renewal.base:
             return NO_PRIOR_RESPONDERS
     elif metric.financial and not comparison.financial:
         return FINANCIAL_OFF
     elif metric.key == "percent" and at is not None and not at.active:
         return NO_ACTIVE_FAMILIES
+    elif metric.key == "average" and at is not None and at.pledging == 0:
+        return _no_pledges(year)
+    if at is None and not year.current and not year.final:
+        return PARTIAL_ENDED
     return NO_FIGURE_YET
+
+
+def dash_reasons(comparison):
+    """The notes under the Every number table: why it shows "—" (#3804).
+
+    One text per different reason, in the table's order, naming the rows it
+    is for ("2024 and 2023: …", "Renewal for 2022: The year before is not
+    imported."), so a reason many cells share is said once. Only the columns
+    the table shows count; empty when no cell reads "—". A headline tile's
+    last-year line is that year's cell on the day, so these explain its "—"
+    too.
+    """
+    years = ([comparison.current] if comparison.current else []) + list(
+        comparison.imported
+    )
+    metrics = [m for m in METRICS if comparison.financial or not m.financial]
+    found = {}
+    for year in years:
+        # The on-the-day columns, then the final ones, which have no renewal.
+        cells = [(metric, year) for metric in metrics if comparison.day]
+        final = replace(year, at_day=year.end)
+        cells += [(metric, final) for metric in metrics if metric.key != "renewal"]
+        reasons = [
+            (metric.key, _reason(metric, seen, comparison))
+            for metric, seen in cells
+            if value_text(metric.kind, metric.value(seen)) == "—"
+        ]
+        if comparison.financial and year.distribution is None:
+            # Only this campaign's day without a pledge total has none.
+            reasons.append(("quartiles", NO_FIGURE_YET))
+        elif comparison.financial and year.distribution.quartiles is None:
+            reasons.append(("quartiles", _no_pledges(year)))
+        for key, reason in reasons:
+            renewal = key == "renewal" and reason not in (PARTIAL_ENDED, NO_FIGURE_YET)
+            labels = found.setdefault((renewal, reason), [])
+            if year.label not in labels:
+                labels.append(year.label)
+    return [
+        f"{'Renewal for ' if renewal else ''}{get_text_list(labels, 'and')}: {reason}"
+        for (renewal, reason), labels in found.items()
+    ]
 
 
 def table_rows(comparison):

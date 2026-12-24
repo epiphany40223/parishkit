@@ -29,6 +29,10 @@ from parishkit.stewardship.archive.workbook import (
 )
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.comparison import (
+    NO_PREVIOUS_YEAR,
+    PAIR_OTHER_ID_SYSTEM,
+)
 from parishkit.stewardship.reports.comparison_reads import current_figures
 from parishkit.stewardship.reports.materialization import materialize_fact_set
 from parishkit.stewardship.reports.models import CampaignDailyFact
@@ -333,6 +337,9 @@ def test_page_tiles_tables_notes_and_audit(scenario):
         assert "average: 33.3%" not in text
         # The pledge distribution shows this campaign's bands so far.
         assert "$1,000 to under $1,500" in text and "$1,984.50" in text
+        # The table's two missing renewals, each with its reason (#3804).
+        assert f"<li>Renewal for 2053: {PAIR_OTHER_ID_SYSTEM}</li>" in text
+        assert f"<li>Renewal for 2052: {NO_PREVIOUS_YEAR}</li>" in text
         # Data notes, each year's provenance.
         assert "Invented test cohort" in text and "Synthetic data for tests" in text
     contexts = list(
