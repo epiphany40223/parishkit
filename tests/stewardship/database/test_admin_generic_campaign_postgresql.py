@@ -355,7 +355,8 @@ def test_the_first_campaign_is_created_through_post(
     auth_service, google, source_singletons, monkeypatch, tmp_path
 ):
     """Create the campaign's form, its review and Apply add the deployment's
-    first campaign."""
+    first campaign; the page is then unavailable for good, which a ``get``
+    says through the web's whole middleware stack (#3762)."""
     publish(source())
     run, secret, _ = generic(auth_service, monkeypatch, tmp_path)
     code, page, _ = run("get", "campaign_create", secret=secret)
@@ -380,6 +381,9 @@ def test_the_first_campaign_is_created_through_post(
     applied(auth_service, request_id)
     [campaign] = Campaign.objects.all()
     assert campaign.active_configuration.values["name"] == "First campaign"
+    code, refused, _ = run("get", "campaign_create", secret=secret)
+    assert code == 1 and refused["status"] == 409, refused
+    assert refused["error"]["code"] == "not_available", refused
 
 
 def test_share_options_are_saved_through_post(

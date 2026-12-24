@@ -23,7 +23,7 @@ from parishkit.stewardship.observability import debug_swallowed
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import drawn_answers
 from parishkit.stewardship.web.dates import parish_zone, unasked_zone
-from parishkit.stewardship.web.refusals import with_status_code
+from parishkit.stewardship.web.refusals import not_stale, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 
 from .directories import REACH, NoRehearsal, testing_codes_context
@@ -96,6 +96,9 @@ def _error(
     response["Cache-Control"] = "no-store"
     if status == 503:
         response["Retry-After"] = "5"
+    if ended:
+        # The rehearsal is over for good, so reading again changes nothing.
+        not_stale(response)
     # The refusal log's codes for this page of its own (#1403).
     return with_status_code(
         response,

@@ -138,14 +138,17 @@ def test_an_uncertain_family_email_is_sent_again(
         }
         saved = run.save(shown, "delivery")
         argv = ("post", "--from", saved, "--form", resend["id"], f"note={NOTE}")
+        # The tick alone is refused before anything is sent (#3762).
+        ticked = (*argv, "duplicate_acknowledged=yes")
+        code, _, summary = page_out(run, *ticked, secret=secret)
+        assert code == 4, summary
+        assert summary["error"]["code"] == "confirmation_required"
         # Without the tick the page refuses it, as it does a browser's.
-        code, _, summary = page_out(run, *argv, secret=secret)
+        code, _, summary = page_out(run, *argv, "--yes", secret=secret)
         assert code == 1 and summary["error"]["code"] == "invalid", summary
         assert not DeliveryResolution.objects.exists()
         for _ in range(2):
-            code, _, summary = page_out(
-                run, *argv, "duplicate_acknowledged=yes", secret=secret
-            )
+            code, _, summary = page_out(run, *ticked, "--yes", secret=secret)
             assert code == 0, summary
         [receipt] = DeliveryResolution.objects.all()
         assert receipt.action == "resend" and receipt.duplicate_acknowledged
@@ -177,18 +180,14 @@ def test_a_refused_address_is_read_and_cleared(
     assert code == 0, summary
     clear = posting_to(shown, "delivery_refusal_clear")
     saved = run.save(shown, "refusal")
+    argv = ("post", "--from", saved, "--form", clear["id"], f"note={NOTE}")
+    argv += ("verified=yes",)
+    # The tick alone is refused before anything is sent (#3762).
+    code, _, summary = page_out(run, *argv, secret=secret)
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert not RecipientRefusalResolution.objects.exists()
     for _ in range(2):
-        code, _, summary = page_out(
-            run,
-            "post",
-            "--from",
-            saved,
-            "--form",
-            clear["id"],
-            f"note={NOTE}",
-            "verified=yes",
-            secret=secret,
-        )
+        code, _, summary = page_out(run, *argv, "--yes", secret=secret)
         assert code == 0, summary
     [receipt] = RecipientRefusalResolution.objects.all()
     assert str(receipt.pk) == clear["hidden"]["command_id"]
@@ -212,19 +211,14 @@ def test_a_bounce_is_reported_from_the_email_page(
     assert code == 0, summary
     report = posting_to(shown, "delivery_bounce_report")
     saved = run.save(shown, "delivery")
+    argv = ("post", "--from", saved, "--form", report["id"])
+    argv += (f"address={ADDRESS}", f"note={NOTE}", "observed=yes")
+    # The tick alone is refused before anything is sent (#3762).
+    code, _, summary = page_out(run, *argv, secret=secret)
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert not RecipientRefusal.objects.exists()
     for _ in range(2):
-        code, _, summary = page_out(
-            run,
-            "post",
-            "--from",
-            saved,
-            "--form",
-            report["id"],
-            f"address={ADDRESS}",
-            f"note={NOTE}",
-            "observed=yes",
-            secret=secret,
-        )
+        code, _, summary = page_out(run, *argv, "--yes", secret=secret)
         assert code == 0, summary
     [refusal] = RecipientRefusal.objects.all()
     assert refusal.kind == "reported_bounce"

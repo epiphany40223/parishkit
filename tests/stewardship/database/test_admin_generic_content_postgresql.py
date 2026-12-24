@@ -223,8 +223,14 @@ def test_a_campaign_image_is_removed_through_post(
     ]
     known = requests()
     review = reviewed(run, secret, page, remove["id"], name="images")
+    # A removal needs --yes: refused before anything is sent (#3762).
+    assert form(review, "artwork-review-apply")["confirm"] == "destructive"
+    argv = ("post", "--from", run.save(review, "review"))
+    argv += ("--form", "artwork-review-apply")
+    code, refused, _ = run(*argv, secret=secret)
+    assert code == 4 and refused["error"]["code"] == "confirmation_required"
     assert requests() == known
-    apply(run, secret, review, "artwork-review-apply")
+    apply(run, secret, review, "artwork-review-apply", "--yes")
     [request_id] = set(requests()) - set(known)
     applied(auth_service, request_id)
     assert "banner" not in artwork(row).get("images", {})

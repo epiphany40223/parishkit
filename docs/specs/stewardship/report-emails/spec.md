@@ -2067,8 +2067,8 @@ Admin automation interface's
 the same authorization, checks, signed previews, confirmation and audit as
 the pages: the list, a report's Edit page, a send's saved copy, the row's
 Preview and every row action, and New and Edit report email, are read and
-posted there. A review's confirm form with the after-campaign confirmation
-and the row's Send now and Delete need `--yes`
+posted there. A review's confirm form with the after-campaign confirmation,
+the row's Send now and Delete, and the Apply of Edit's Delete need `--yes`
 ([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
 So that `post` submits what a person confirms (#2779 slice 2g):
 

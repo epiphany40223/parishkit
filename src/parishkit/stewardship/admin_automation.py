@@ -54,7 +54,12 @@ from uuid import UUID
 
 from parishkit.automation import cli as shared
 from parishkit.automation import errors
-from parishkit.automation.adapter import Invocation, Route, SessionAdapter
+from parishkit.automation.adapter import (
+    STATUS_REASONS,
+    Invocation,
+    Route,
+    SessionAdapter,
+)
 from parishkit.automation.extract import Markup
 
 # Every middleware of the web's stack, and how a dispatched request meets
@@ -358,7 +363,8 @@ PERSONAL_DATA = {
 # "Command-line confirmation"), by page and form id, for those whose markup
 # does not mark them yet. A review dialog's Apply form ({% reviewapply %})
 # and the chosen-Family test's Send carry the mark (``data-pk-confirm``)
-# themselves; a destructive confirmation dialog marks the form it confirms
+# themselves, as does a page's own form with a box to tick; a destructive
+# confirmation dialog marks the form it confirms
 # (components/confirm-dialog.html, ``confirm_form_attribute``), and a
 # table row's own Delete form is marked by table_actions. The seam still
 # refuses any privileged action without --yes (``sign_in_instant``).
@@ -421,15 +427,6 @@ MARKUP = Markup(
     # outcome is saved rather than the convention's none (AUTO-R-018).
     outcome_attribute="data-pk-outcome",
 )
-
-# The status a refused page answers with, as its closed reason.
-STATUS_REASONS = {
-    400: "invalid",
-    403: "denied",
-    404: "not_available",
-    409: "stale_version",
-    410: "not_available",
-}
 
 
 def _role(capability):
@@ -887,6 +884,23 @@ class StewardshipAdapter(SessionAdapter):
         return (
             "stale_version" if reason == "stale_page" else super().refusal_code(reason)
         )
+
+    def read_refusal(self, response):
+        """A page that is unavailable, not out of date, is ``not_available``.
+
+        Its 409 alone would be ``stale_version``, "read it again", though
+        nothing changed (#3762). The typed error the page keeps tells them
+        apart (a page its menu greys out, Create the campaign), or the
+        view's mark on a page it draws itself (``web.refusals.not_stale``).
+        """
+        from .web.refusals import NOT_STALE
+
+        typed = getattr(response, "stewardship_errors", ())
+        if getattr(response, NOT_STALE, False) or any(
+            item.code == "not_available" for item in typed
+        ):
+            return "not_available"
+        return super().read_refusal(response)
 
     def exit_of(self, code):
         """The exit of a code: Stewardship's table, then the shared one."""

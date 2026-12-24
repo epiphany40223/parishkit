@@ -109,6 +109,14 @@ OUTCOME_EXITS = {
 
 # The error codes a page's refusal may have, all exit 1.
 REFUSAL_CODES = frozenset({"denied", "invalid", "stale_version", "not_available"})
+# The status a refused page answers with, as its closed reason.
+STATUS_REASONS = {
+    400: "invalid",
+    403: "denied",
+    404: "not_available",
+    409: "stale_version",
+    410: "not_available",
+}
 
 
 class SessionAdapter:
@@ -251,6 +259,10 @@ class SessionAdapter:
         """
         return reason if reason in REFUSAL_CODES else "denied"
 
+    def read_refusal(self, response):
+        """The closed error code of a page that refuses a ``get``, by its status."""
+        return STATUS_REASONS.get(response.status_code, "denied")
+
     def exit_of(self, code):
         """The exit code of a closed error code."""
         return EXITS.get(code, errors.UNAVAILABLE)
@@ -348,7 +360,8 @@ MESSAGES = {
     "unavailable": "A service is temporarily unavailable; nothing changed. Retry.",
     "internal": "An unexpected error stopped the read; retry once, then report it.",
     "confirmation_required": (
-        "This form needs --yes, with any typed value it asks for; nothing changed."
+        "This form needs --yes, with any typed value or ticked box it asks for; "
+        "nothing changed."
     ),
     "session_missing": "No automation session has this secret; pair again.",
     "session_ended": "This automation session has ended; pair again.",

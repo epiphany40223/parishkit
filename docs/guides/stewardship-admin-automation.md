@@ -246,10 +246,13 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   `get PAGE NAME=VALUE ...`.
 - **Confirmations.** A form marked `confirm` needs `--yes` and is
   refused without it (exit 4) before anything is sent: a privileged,
-  irreversible or acknowledged Apply, and every form a page asks about in
-  its confirmation dialog first (deleting or removing something, revoking
-  a session), as well as Email Ministry leaders' Apply and Report emails'
-  Send now, which send email that cannot be recalled.
+  irreversible or acknowledged Apply, a form with an acknowledgement to
+  tick (`--yes` does not tick it: give its field too), and every form a
+  page asks about in its confirmation dialog first (deleting or removing
+  something, revoking a session), the Apply of a review that deletes or
+  removes something, as well as Email Ministry leaders' Apply, Sent mail's
+  bulk Send again and Report emails' Send now, which send email that cannot
+  be recalled.
 
 ## Ending sessions
 
@@ -346,11 +349,11 @@ pk-admin get family_email_sends --out sends.json
 
 Background work's filters, sorting and paging are its page's query
 (`state`, `task_type`, `page`, `size`, `sort`); a value the page refuses is
-exit 1 (`denied`, as for any `get` a page refuses). Neither Background
-work page shows personal data, so a read-only session reads them. The Mail
-queue and the Family email sends show Family data, so they are read with
-`--out`, from a full-scope session; the queue's polled status region,
-`mail_queue_status`, holds its counts and the Family send's progress
+exit 1 (`invalid`, as for any value a page refuses in a `get`). Neither
+Background work page shows personal data, so a read-only session reads
+them. The Mail queue and the Family email sends show Family data, so they
+are read with `--out`, from a full-scope session; the queue's polled status
+region, `mail_queue_status`, holds its counts and the Family send's progress
 without them, and any session reads it.
 
 A task's page shows its task running while it is queued, running or
@@ -496,8 +499,8 @@ pk-admin get configuration_request request_id=REQUEST_ID --watch 5
   right after Apply, as on the page. Inside the campaign wizard a
   Testing draft's New and Edit save directly, as the page does, and the
   form's answer is the saved change. Edit's Delete is
-  `schedule-delete-form`, whose review's Apply is
-  `schedule-delete-review-apply`.
+  `schedule-delete-form`, whose review's Apply,
+  `schedule-delete-review-apply`, needs `--yes`.
 - **Delete** on the list (`schedule-actions`, with each chosen
   `schedule_id`) is a destructive confirmation, so it needs `--yes`.
 - **Campaign dates** change on Campaign settings
@@ -587,9 +590,9 @@ pk-admin post --from sample.json --form FORM_ID --out sent.json
 
 Posting the same saved page again sends nothing more. While an earlier
 test's outcome is unknown, the form asks you to tick "A previous test may
-have arrived; I want to send another test." (`acknowledge_unknown=on`). An
-old page, or a test still being sent, is refused (`stale_version`): read
-the page again.
+have arrived; I want to send another test." (`acknowledge_unknown=on`) and
+needs `--yes`. An old page, or a test still being sent, is refused
+(`stale_version`): read the page again.
 
 ## Chosen-Family tests
 
@@ -768,7 +771,7 @@ pk-admin get content_history
   text "Make the plain text from the email text" would save, so a separate
   preview of the HTML is not needed. Delete this email, or Remove this page's
   text, is a form of its own, `content-remove-form`, posted as drawn; its
-  review's Apply form is `content-remove-apply`.
+  review's Apply form, `content-remove-apply`, needs `--yes`.
 - **Delete.** Each email table's actions form (`email-SLOT-actions`, with
   each chosen `revision_id`) is the table's Delete, a destructive
   confirmation, so it needs `--yes`. It offers only unused emails; a
@@ -794,13 +797,13 @@ full-scope session.
 ```sh
 pk-admin get artwork_settings > images.json
 pk-admin post --from images.json --form FORM_ID > review.json
-pk-admin post --from review.json --form artwork-review-apply
+pk-admin post --from review.json --form artwork-review-apply --yes
 ```
 
 A slot with an image offers **Remove this image**, the form whose hidden
 `slot` names it; its answer is the page's review, whose Apply form is
-`artwork-review-apply`, and the slot then shows no image until a new one
-is uploaded.
+`artwork-review-apply`. It needs `--yes`, and the slot then shows no image
+until a new one is uploaded.
 
 ## No-reminders WorkGroup
 
@@ -1212,13 +1215,13 @@ pk-admin get delivery message_id=MESSAGE_ID --out message.json
 pk-admin post --from message.json --form answer-sent note=- \
     --out answered.json < note.txt
 pk-admin post --from message.json --form answer-resend note=- \
-    duplicate_acknowledged=yes --out answered.json < note.txt
+    duplicate_acknowledged=yes --yes --out answered.json < note.txt
 pk-admin get delivery_refusals duid=1234 --out refusals.json
 pk-admin get delivery_refusal refusal_id=REFUSAL_ID --out refusal.json
 pk-admin post --from refusal.json --form FORM_ID note=- verified=yes \
-    --out cleared.json < note.txt
+    --yes --out cleared.json < note.txt
 pk-admin post --from message.json --form FORM_ID address=ADDRESS note=- \
-    observed=yes --out reported.json < note.txt
+    observed=yes --yes --out reported.json < note.txt
 ```
 
 Sent mail's filters, sorting and paging are its page's query (`state`,
@@ -1241,7 +1244,13 @@ that one post. A Refused address page offers its verified clearance (the
 form whose `target.page` is `delivery_refusal_clear`), which takes a
 `note` and the tick `verified=yes`; clear an address only after you
 verified it with the Family. A bounce report takes the `address` the
-bounce message names, a `note` and the tick `observed=yes`.
+bounce message names, a `note` and the tick `observed=yes`. A form with
+such a tick also needs `--yes` (exit 4 without it, and nothing is sent).
+
+The answer to a bulk action on Sent mail is its review, whose Apply form,
+`delivery-bulk-review-apply`, takes a `note` and needs `--yes`: Send again
+sends up to 100 emails at a time, and Record as not sent also takes the tick
+`checked=yes`.
 
 Every form carries the page's request key, so posting the same saved form
 again returns the first result and changes nothing; the page's own
@@ -1280,9 +1289,8 @@ pk-admin post --from failures.json --form table-export --submit format=jsonl \
   command's effects, filter on the `correlation_id` its document printed.
   Search text stays in your shell's history, so use `text` only when the
   other filters cannot find what you need. A filter the page refuses is
-  its refusal (exit 1, `invalid`; `denied` when it was given to `get`); a
-  read stopped by the page's time limit is exit 3 (`unavailable`), recorded
-  as a timeout: narrow the filters.
+  its refusal (exit 1, `invalid`); a read stopped by the page's time limit
+  is exit 3 (`unavailable`), recorded as a timeout: narrow the filters.
 - **Pages.** The table's pager and sort forms post the page's `through`, so
   later pages read the same snapshot and entries written meanwhile never
   shift them.
@@ -1543,7 +1551,7 @@ pk-admin post --from report.json --form report-skip-form \
     send=SLOT send=SLOT --submit action=skip_preview > skip.json
 pk-admin post --from skip.json --form report-skip-review-apply
 pk-admin post --from report.json --form report-delete-form > delete.json
-pk-admin post --from delete.json --form report-delete-review-apply
+pk-admin post --from delete.json --form report-delete-review-apply --yes
 ```
 
 - Review's answer is the review dialog's: its Apply form
@@ -1831,6 +1839,19 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3762): a change of meaning, kept on version 1. Four forms
+  that ask for a tick now also need `--yes` (exit 4 without it): a sample
+  test after one whose result is unknown, a resend that may arrive twice, a
+  refused address's clearance and a bounce report. So do five review
+  Applies that ask for no tick: Sent mail's bulk Send again, and those that
+  delete a schedule or reminder series, delete an email or remove a page's
+  text, delete a report email and remove a campaign image. A page saved
+  before the upgrade still posts without `--yes`, so read it again. A `get`
+  the page refuses is `invalid` for a value it cannot read, `not_available`
+  for a page that is unavailable (one the menu greys out, Create the
+  campaign when no first campaign can be created, an export whose Testing
+  rehearsal has ended) and `stale_version` for data that changed, where each
+  was `denied`.
 - `pk-page/1` (#3754): a change of meaning, kept on version 1. A `post`
   that meets an outage inside the page's view is exit 6
   (`outcome_unknown`), where it was exit 3, unless nothing can have

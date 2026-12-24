@@ -722,7 +722,7 @@ class Command:
                 ),
                 None,
             )
-            code = "not_available" if status in {404, 410} else "denied"
+            code = self.adapter.read_refusal(result.response)
             document["outcome"] = {
                 "result": "refused",
                 "reason": code,

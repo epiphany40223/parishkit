@@ -163,7 +163,8 @@ While a prerequisite is missing (the email is not delivered, the campaign
 accepts no changes, or every address is set aside) the button is shown
 unavailable with the reason (#563). Report waits for an address, a note
 that is more than spaces and the tick, as the server requires; the hint
-follows the button. After a report, focus goes to the list of reports below
+follows the button. From the command line the form needs --yes
+(data-pk-confirm). After a report, focus goes to the list of reports below
 the button (data-in-place-focus), not to the panel's heading above it,
 which would scroll the page. When the Family has only one address left and
 it is offered, a notice names it, so the Administrator knows before
@@ -175,7 +176,7 @@ the button.{% endcomment %}
 <details id="bounce-disclosure" class="disclosure" data-keep-open><summary id="bounce-heading">{% translate "Did this email bounce?" %}</summary>
 {% if bounce.unavailable %}<div class="panel"><div class="panel-body"><p class="mail-reason" id="bounce-unavailable">{{ bounce.unavailable }}</p>
 <p>{% button type="button" aria-disabled=True aria-describedby="bounce-unavailable" %}{% translate "Report bounce" %}{% endbutton %}</p></div></div>
-{% else %}<form method="post" action="{% url 'admin:delivery_bounce_report' delivery.id %}#bounce-report" class="panel" data-in-place="bounce-report" data-in-place-only data-in-place-message="{% translate 'Bounce reported.' %}" data-require-complete>
+{% else %}<form method="post" action="{% url 'admin:delivery_bounce_report' delivery.id %}#bounce-report" class="panel" data-pk-confirm="acknowledgement" data-in-place="bounce-report" data-in-place-only data-in-place-message="{% translate 'Bounce reported.' %}" data-require-complete>
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ bounce.command_id }}">
   <div class="panel-body"><div class="field"><div class="label-row"><label class="label" for="bounce-address" id="bounce-address-label">{% translate "Address that bounced" %}</label>{% translate "Only this email's addresses that are not already set aside are listed. Report one address at a time." as address_tip %}{% include "stewardship/components/toggletip.html" with tip_id="bounce-address-tip" tip_label_id="bounce-address-label" tip_text=address_tip %}</div>
