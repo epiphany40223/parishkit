@@ -142,7 +142,7 @@ About panel).
 </div>
 <div data-show-when="sends=repeat">
 <div data-editor-modes="report-schedule">
-{% translate "This schedule has no Basic choice." as no_basic_title %}{% translate "Switching to Basic clears the schedule's rule; choose one of the Basic choices then." as no_basic_body %}
+{% translate "Your custom schedule has no basic equivalent." as no_basic_title %}{% translate "Basic can't show your custom schedule. If you switch, no basic schedule is chosen: choose one and review it. Nothing changes until you apply it." as no_basic_body %}
 {% include "stewardship/components/editor-mode.html" with mode_id="report-mode" mode=editor_mode no_basic_title=no_basic_title no_basic_body=no_basic_body %}
 <fieldset class="editor-mode-panel" data-editor-mode-panel="basic" data-not-a-change data-missing-hint="{% translate 'Choose Daily or Weekly.' %}"{% if editor_mode != "basic" %} hidden disabled{% endif %}><legend class="visually-hidden">{% translate "Basic schedule" %}</legend>
 {% translate "Daily: every day, from the day after the campaign starts until the day after it ends; as of the end of the previous day, each email reports one campaign day. Weekly: every week on the day you choose, from the campaign's first day until the first send after it ends." as preset_tip %}{% include "stewardship/components/choice-pair.html" with pair_id="report-preset" name="preset" legend=_("Frequency") first_value="daily" first_label=_("Daily") second_value="weekly" second_label=_("Weekly") chosen=form.preset.value help_id="report-preset-help" help_tip=preset_tip errors=form.preset.errors required=True %}

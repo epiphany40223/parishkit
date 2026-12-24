@@ -443,6 +443,12 @@ and the Admin sign-in refusals take the same levels:
   level of its own: "The server could not be reached" and "saved but not
   applied yet" are warnings, since only waiting clears them; a status that
   can no longer be checked and a change that was not applied are errors.
+- A campaign wizard step's save, and its Keep as is and go back, say a
+  refusal in the action row's reserved status line, with the icon and colour
+  of the same levels, so nothing moves
+  ([#3806](https://github.com/epiphany40223/parishkit/issues/3806); ui-v1.js
+  `sayStep`). The line is a polite live region at either level, and says it
+  once.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
   `components/refusal-notice.html` draws it. ui-v1.js keeps a
   copy of the temporary statuses and the two levels for the notices it
@@ -1103,8 +1109,8 @@ never scrolls to show it (Administrator, pk-local review of
   warning, and a redraw that takes the form away takes its warning too. A
   polite live region says it once, as for a refusal that waiting clears
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)). Campaign setup's direct saves and its Keep as
-  is and go back don't meet this yet: their line says that nothing was
-  saved, or marked
+  is and go back say in their own status line that this may or may not have
+  been saved, or marked, and to try again, which records nothing twice
   ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
   A redirect to another page (elsewhere, or the sign-in page) is followed
   by loading that page's address. A read (a GET) that fails falls back to
@@ -1197,14 +1203,18 @@ never scrolls to show it (Administrator, pk-local review of
   place beside a form that can still be edited is withdrawn at once by an
   edit after the review, or while its Review is in flight, so Apply never
   applies values other than those shown (`data-review-of` in
-  `ui-v1.js`). Pause and resume mail's three previews (pause, resume and
-  Resolve held messages) are the only ones left, and an edit doesn't
-  withdraw them yet: Confirm still does what was previewed
-  ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
+  `ui-v1.js`): Apply is removed, the rest stays in place greyed out at no
+  less than its height (so nothing moves under the pointer), and its last
+  line says to review again (in the review's own words when it has them,
+  `data-stale-note`). A value the browser restores counts as an edit; an
+  edit while Apply is on its way doesn't, unless no answer comes.
+  [Pause and resume mail](../admin-portal/spec.md#live-delivery-pause)'s
+  three previews (pause, resume and Resolve held messages) are the only
+  ones left.
   Whenever a review or status region marked `data-keep-height` changes (its
-  own swaps and live status updates alike: Restore review, Held emails,
-  Update ParishSoft and Refresh from ParishSoft's latest run, for example),
-  it is held at just the height that
+  own swaps, a withdrawn review and live status updates alike: Restore
+  review, Held emails, Update ParishSoft and Refresh from ParishSoft's
+  latest run, for example), it is held at just the height that
   keeps the page's foot at or below the bottom of the window where the
   reader is: a reader scrolled down to it at the foot of the page would
   otherwise see the page pulled down under the pointer when a shorter status
@@ -3971,7 +3981,8 @@ match.
    window is never asked about, since it discards nothing. The wizard never
    uses the browser's own leave-page prompt: its wording cannot be the
    dialog's, and it would also fire on the wizard's own saves. Leave
-   *wizard* and the Admin menu leave as always.
+   *wizard* and the Admin menu leave as always; the setup wizard's Setup
+   overview and cancellation, and a blocked step's Go to that step, ask.
 7. **Completed means saved or reviewed.** A step is completed once its own
    save has been applied or its Continue has been pressed (reviewed and kept
    as is), or, on a step whose purpose is a check, once that check passes (a
@@ -4045,18 +4056,20 @@ Status: how the wizards meet these rules (#1404).
   values, an image is chosen on Campaign images, or a directly saved form
   differs from what it was drawn with
   ([#1942](https://github.com/epiphany40223/parishkit/issues/1942)).
-- **The setup wizard** meets rules 2, 4, 5, 7, 8 and 12, and has no
+- **The setup wizard** meets rules 2, 4 to 8 and 12, and has no
   sub-pages (rule 10). A saved step stays completed, while its tests are
   asked for again when a setting or key they used changes, and Check parish
   data when the ParishSoft key or organization does. Its Off-site backups
   (optional) step meets rule 9 with **Continue without off-site backups for
   now** ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+  For rule 6, a page holds a change while the form its step saves differs
+  from what it was drawn with, a logo file is chosen, or a refused save drew
+  the form again with what was typed. The boxes ticked before a test or
+  Finish setup save nothing, so they don't count
+  ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
 - **What falls short.** The setup wizard has no "Next:" line (rule 1),
-  keeps the one label Save and continue on an unchanged page (rule 3),
-  doesn't ask before Back or a step's link discards typing, since its pages
-  have no change gate (rule 6,
-  [#3782](https://github.com/epiphany40223/parishkit/issues/3782)), and has
-  no Leave setup (rule 11). In the campaign wizard, the Campaign calendar's
+  keeps the one label Save and continue on an unchanged page (rule 3), and
+  has no Leave setup (rule 11). In the campaign wizard, the Campaign calendar's
   Move… and the date-change review of Dates and mail schedules still open
   the review dialog on a draft (rule 5), and New and Edit scheduled email
   store no item mark, so they offer Return to *step* and no Keep as is and
@@ -4703,8 +4716,9 @@ The portals and the emails share one visual style
   nothing in it is a caution (Administrator, 2026-12-15,
   [#3227](https://github.com/epiphany40223/parishkit/issues/3227) D3;
   [UI-R-024](../../ui-conventions/spec.md#buttons-and-status) keeps the
-  warning look for cautions). A refusal is a warning only when
-  waiting clears it
+  warning look for cautions). A user review's notes about the access given
+  are warnings, a [recorded exception](../ui/spec.md#exceptions). A refusal
+  is a warning only when waiting clears it
   ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)).
   Each has its kind's icon beside its words
   ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), in the
@@ -5288,26 +5302,33 @@ read, and announces a change of state politely through the page's
 announcer, once per change, not on every poll; every state draws the same
 boxes and keeps the lines around them reserved, so an update moves nothing
 ([no layout shift](#no-layout-shift)).
-Work that waits in the background queue before a worker takes it starts
-with one more box, **Start the load**, ahead of its first real stage. It
-is In progress, with the spinner, from the moment the request is accepted,
-in the page's in-place answer to the button rather than after the first
-status read, and it says "Waiting for the background service to pick up
-the job. This can take a minute or two." (on Finishing setup that is the
-box's own detail line; on the other pages with this box it is the page's
-own line under the boxes, which keeps its place). It is Done as soon as
-a worker picks the job up, when the next box becomes In progress; a job
-that ends before any worker took it shows Failed on this box. The task's
-own state decides it: a worker's claim moves the task off its first
-phase, so no page guesses from elapsed time. Every page with a queued job
-in stage boxes draws this box and says that sentence, the one phrasing
-for a queued job. **Why.** The Administrator, 2026-10-21 (pk-local R40a):
-a load waited over a minute with every box Not started, and "if they have
-to wait 2-3 minutes before any visual progress occurs, they'll think
-something is wrong"; a first box "named ‘Setup’ or some benign name like
-that, and its spinner starts automatically. Then when the backend picks up
-and starts downloading from PS, it automatically completes the ‘Setup’
-pane and moves to the ‘Download from parishsoft’ pane"
+A load of ParishSoft data that waits in the background queue before a worker
+takes it starts with one more box, **Start the load**, ahead of its first
+real stage. It is In progress, with the spinner, from the moment the request
+is accepted, in the page's in-place answer to the button rather than after
+the first status read, and it says "Waiting for the background service to
+pick up the job. This can take a minute or two." (on Finishing setup that is
+the box's own detail line; on the other pages with this box it is the page's
+own line under the boxes, which keeps its place). It is Done as soon as a
+worker picks the job up, when the next box becomes In progress; a job that
+ends before any worker took it shows Failed on this box. The task's own
+state decides it: a worker's claim moves the task off its first phase, so no
+page guesses from elapsed time. Only the pages that follow a load of
+ParishSoft data draw this box, and each says that sentence: Load ParishSoft
+data, a ParishSoft refresh's Background task page, Refresh from ParishSoft
+and Finishing setup, which ends with such a load. On any other page with
+stage boxes "Queued" is enough, since "Start the load" would be wrong for a
+test email. Go live's Prepare step, although one of its stages is a
+ParishSoft refresh, and Production activation are such other pages
+(Administrator, 2026-12-24,
+[#3806](https://github.com/epiphany40223/parishkit/issues/3806)). **Why.**
+The Administrator, 2026-10-21 (pk-local R40a): a load waited over a minute
+with every box Not started, and "if they have to wait 2-3 minutes before any
+visual progress occurs, they'll think something is wrong"; a first box
+"named ‘Setup’ or some benign name like that, and its spinner starts
+automatically. Then when the backend picks up and starts downloading from
+PS, it automatically completes the ‘Setup’ pane and moves to the ‘Download
+from parishsoft’ pane"
 ([#1916](https://github.com/epiphany40223/parishkit/issues/1916)).
 **Why (the boxes).** The Administrator,
 2026-10-17, on the campaign wizard's Load ParishSoft data: "one box for

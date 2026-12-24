@@ -1572,9 +1572,9 @@ insert guard (only the applied delegated mailbox user).
   and Back; the folder and private-key fields appear only while the box is
   ticked; the primary's label switch moves nothing; Save and continue waits
   for both fields; the skip and the save open Finish setup; the local
-  environment's unavailable switch. The setup wizard does not yet ask
-  before Back discards changes (wizard rule 6, its
-  [Status](../ui-conventions/spec.md#wizards)), so neither does this step.
+  environment's unavailable switch. Like every setup step, it asks before
+  Back discards changes
+  ([wizard rule 6](../ui-conventions/spec.md#wizards)).
 
 ## Navigation and home
 
@@ -7246,7 +7246,11 @@ live.
   a new revision, which shows its own state. The server refuses a mark for
   an item the list no longer shows ("That page or email has changed since
   this page was opened, so it was not marked.", with the link "Return to
-  Pages and emails, then open it again."), with nothing stored. The editor's preview,
+  Pages and emails, then open it again."), with nothing stored. The editor's
+  status line says "Saving…" while a mark is sent. A mark that
+  gets no answer may have been stored, so the editor's status line says "The
+  server could not be reached, so this may or may not have been marked as
+  kept. Try again in a moment." The editor's preview,
   Start from the default text and Remove stay as they are. The list's
   Continue is always available and accepts every item not yet edited as is;
   the per-item marks are optional and never complete the step, and Go-live
@@ -7359,8 +7363,16 @@ when the page cannot be read again
 (the sign-in ended), Save and continue stays unavailable and the line says
 to reload the page. A refusal (a value at
 its field, a stale page, background work, setup that ended meanwhile)
-stays on the page with its reason, and a draft's dates-only change with
-schedules still leads to Dates and mail schedules' combined review. On
+stays on the page with its reason, in the status line at its
+[refusal level](../ui-conventions/spec.md#accessibility-and-client-behavior)
+unless a field says it, and a draft's dates-only change with
+schedules still leads to Dates and mail schedules' combined review. A save
+that gets no answer may have been recorded, so the line says "The server
+could not be reached, so this may or may not have been saved. Try again in a
+moment, before you change anything else; it won't be saved twice." A save
+with other values is a request of its own, refused as a stale page if the
+first was applied
+([#3782](https://github.com/epiphany40223/parishkit/issues/3782)). On
 Campaign images (#1404 PR 4c) the change is a chosen image: once any slot's
 file field holds one, the primary is Save and continue, and Continue again
 once every chosen file is cleared. Save and continue first uploads each
@@ -8801,6 +8813,16 @@ choice left, Preview is shown unavailable with the reason. Whether reports are
 still being prepared is checked only by the server, when the preview is built.
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
+
+An edit of the form after a preview of a pause, a resume or a held-message
+resolution [withdraws that preview](../ui-conventions/spec.md#in-place-controls)
+and its Confirm button, and the preview says to preview again
+([#3782](https://github.com/epiphany40223/parishkit/issues/3782)). So does a
+changed value the browser restores, such as after Back. An edit made while
+Confirm is on its way changes nothing, since what was confirmed still goes
+through; if no answer comes within ten seconds, the edit then withdraws the
+preview. Drawn with its preview, Resolve held messages keeps the decision and
+types that were previewed.
 
 #### Pause and resume in Testing
 
@@ -10959,21 +10981,26 @@ On Edit, the button reads **Save** and its dialog, "Save this user change?",
 is a [compact review](../ui-conventions/spec.md#review-dialog) (#1356): one
 line per changed field, such as "Role: Staff → Ministry leader", since the
 old value is the one thing the page no longer shows (the Email never
-changes, and the page shows it), with the warning when the change makes the
-person an Administrator or no longer one. A change of the designation is
-its own line, "Family pledges: No → Yes" (or "Yes → No"), and a role change
-that drops it shows that line too; an Administrator's line reads "Always"
+changes, and the page shows it), with a warning notice when the change makes
+the person an Administrator, or a plain note when they are no longer one. A
+change of the designation is its own line, "Family pledges: No → Yes" (or
+"Yes → No"), and a role change that drops it shows that line too; an
+Administrator's line reads "Always"
 ([#3018](https://github.com/epiphany40223/parishkit/issues/3018)). Granting
-it adds one plain sentence: the person will see each Family's pledge
+it adds one warning notice: the person will see each Family's pledge
 amounts, frequencies and share methods, Family codes and Open form. On New,
 the button reads **Add the user** and its dialog, "Add this user?", is a
 [confirmation](../ui-conventions/spec.md#review-dialog) (#1356), since every
 value is on the form behind it: one sentence says the user is added and can
 then sign in with the account of that address, and the dialog adds only the
-warning when the new user is an Administrator, or that same sentence when
-the new Staff user is designated. The designation is part of the user's
-configuration change, so it is audited as a role change is. **Apply** records one
-configuration change. Review and Apply follow the [review dialog](../ui-conventions/spec.md#review-dialog):
+same warning notice when the new user is an Administrator or a designated
+Staff user. On both, the notice that says what access is given has the
+warning icon (a [recorded exception](../ui/spec.md#exceptions)) and is part
+of the dialog's description, so it is heard as the dialog opens
+([#3806](https://github.com/epiphany40223/parishkit/issues/3806)). The
+designation is part of the user's configuration change, so it is audited as
+a role change is. **Apply** records one configuration change. Review and
+Apply follow the [review dialog](../ui-conventions/spec.md#review-dialog):
 Edit's Save is unavailable until a value changes, and once the change is applied
 the reader returns to Users, whose status line says what was applied. An unknown
 `<user>` (for example, one deleted meanwhile) is refused, even from an old
@@ -13506,9 +13533,11 @@ landed.
   panels below say which explanations go there.
 - **Cost.** A status read uses one read-only snapshot, takes no lock (in
   particular not the global work-order lock that sending takes), and reads
-  only small rows and indexed counts. It never calls ParishSoft, Google or
-  Slack. The only checks that reach an outside service are the ones an
-  action's preview starts, which the actions below describe.
+  only small rows and indexed counts, and asks Valkey once for the
+  [speed of the Family form](#speed-of-the-family-form). It never calls
+  ParishSoft, Google or Slack. The only checks that reach an outside
+  service are the ones an action's preview starts, which the actions below
+  describe.
 - **Shared service code.** A new service module,
   `parishkit.stewardship.system_health`, holds one read model
   (`SystemHealth`) and one function for each action, each taking an
@@ -13731,7 +13760,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)); opening the Family form or Submit is slow for most Families (`family_pages_slow`, [#3802](https://github.com/epiphany40223/parishkit/issues/3802)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the versions sentence names the deployment runbook, without a link |
 
 **Take a backup now** and **Turn off debug logging** have regions that are
 always drawn, whatever the tile's state, and never removed. Take a backup
@@ -13858,6 +13887,27 @@ in registry order, so the page and Home cannot disagree.
     the same. It reads the Slack alerts alone, never the whole task
     history. The configuration applied when the alert's last try began, and
     the one applied now, give the channel and the token's fingerprint.
+- **A slow Family form** ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)).
+  `family_pages_slow` ("The Family form is slow") is a warning while, for
+  opening the form or for Submit, the three finished slots of the
+  [window](#speed-of-the-family-form) hold at least 10 requests and more
+  than half of them took longer than 5 seconds. That limit is well above the
+  [performance targets](../architecture/spec.md#availability-and-performance),
+  since a large send may miss those the whole time.
+  - The running slot is left out, though the table counts it, so near the
+    limit the warning changes at most once in five minutes, not with each
+    request. It comes up to five minutes later for that.
+  - The sentence names only the step that is slow, or both. It says that it
+    usually ends with the send, what not to do meanwhile, that a pause holds
+    confirmations too, and to tell the server operator when it still shows
+    20 minutes after the last email: the window holds slow requests that
+    long. It links Pause and resume mail; the help holds the rest.
+  - It writes no log entry and opens no incident, so there is no email, Slack
+    message or banner: one would come during every large send. It ends by
+    itself as the window moves on.
+  - A speed that could not be read is no problem, and neither is one with too
+    few requests to judge. No last answer is kept, so one failed read takes
+    the warning away until the next read.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to
@@ -14656,7 +14706,8 @@ This panel answers "what is running?" (ADM-40):
   only a newer version by itself. It is no problem, so the tile stays
   Working;
 - whether the database's schema matches what the running version expects;
-- the deployment mode (Testing or Production).
+- the deployment mode (Testing or Production);
+- the [speed of the Family form](#speed-of-the-family-form).
 
 No host name, address, container identifier or image registry path is shown.
 
@@ -14676,6 +14727,37 @@ first of these that holds:
 
 1. "Version 1.12.0, Production, all services running";
 2. "No service has reported its version".
+
+##### Speed of the Family form
+
+The panel's last part is a table, "Speed of the Family form, about the last
+15 minutes" ([#3802](https://github.com/epiphany40223/parishkit/issues/3802)),
+with a row for each counted step: "Opening the form" (`POST /family/form`) and
+"Submit" (`POST /family/submit`). Its columns say how often the step was
+done, how long it took on average, and how many took longer than 5 seconds.
+Under it: "Measured at the server. A slow phone or connection adds to it."
+
+- **What counts.** Answers 2xx and 5xx, in Testing and from Open form too.
+  Refusals (4xx) don't: they are quick, and would hide slow successes. Other
+  Family pages aren't counted, because they don't wait for the work-order
+  lock. A request counts when it finishes, and the wait for a free web thread
+  is not in its time, so on a very busy server the figures can be too low.
+- **Where the times are kept.** In Valkey, in slots of five minutes that end
+  after an hour, as the operations specification's
+  [counters](../operations/spec.md#counters-for-the-speed-of-the-family-form)
+  describe. The window is the current slot and the three before it. No Family
+  is recorded.
+- **Always drawn.** Both rows show in every state, so a poll moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md)). With no request the row says 0
+  and "None yet" twice. When the figures can't be read, the cells say
+  "(not read)", never 0. The line under the table is the same in every
+  state.
+- **Cost.** Home, Integrations and each status read ask Valkey once, within
+  the limits the counters have (50 ms for each step of the connection, but
+  not for looking up its name), and run no SQL for it.
+- **On the command line** the views run without the web server's Valkey
+  connection, so there the speed could not be read, and Home's count leaves
+  this warning out.
 
 ### Health actions
 

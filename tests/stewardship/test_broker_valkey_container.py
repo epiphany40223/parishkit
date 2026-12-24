@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from redis import Redis
 from redis.backoff import NoBackoff
-from redis.exceptions import ConnectionError, NoPermissionError
+from redis.exceptions import ConnectionError, NoPermissionError, ResponseError
 from redis.retry import Retry
 
 from parishkit.stewardship.deployment import ServiceRole, ValkeyConfiguration
@@ -144,6 +144,67 @@ def test_real_web_acl_allows_read_only_recovery_counts(valkey_endpoint):
         counts, coherent = sample_counts(client, namespace, marker)
         assert coherent
         assert counts == {"admin": [0, 0, 0, 0], "family": [1, 0, 0, 0]}
+    finally:
+        client.close()
+
+
+def test_real_web_acl_allows_the_family_forms_speed(valkey_endpoint):
+    """#3802: the script adds to both keys and ends the slot, the read needs no
+    MULTI, and a process of the version before writes beside it unharmed."""
+    from parishkit.stewardship.runtime_health import (
+        FAMILY_EXPIRE_SECONDS,
+        FAMILY_SLOT_SECONDS,
+        HTTP_KEY,
+        StepSpeed,
+        family_key,
+        family_speed,
+        record_http,
+    )
+
+    # The script as it was before #3802.
+    before = """
+redis.call('HINCRBY', KEYS[1], ARGV[1], 1)
+redis.call('HINCRBY', KEYS[1], 'count', 1)
+redis.call('HINCRBY', KEYS[1], 'milliseconds', ARGV[2])
+for i=3,#ARGV do redis.call('HINCRBY', KEYS[1], ARGV[i], 1) end
+return 1
+"""
+    client = connection(valkey_endpoint, ServiceRole.WEB)
+    now = 1_900_000_000
+    slot = family_key(now // FAMILY_SLOT_SECONDS)
+    try:
+        start = int(client.hgetall(HTTP_KEY).get(b"count", b"0"))
+        assert family_speed(client, now) == (
+            StepSpeed("form", 0, 0, 0),
+            StepSpeed("submit", 0, 0, 0),
+        )
+        record_http(client, 200, 2, step="form", now=now - FAMILY_SLOT_SECONDS)
+        record_http(client, 503, 6, step="form", now=now)
+        record_http(client, 200, 0.2)
+        client.register_script(before)(keys=[HTTP_KEY], args=["status_2", 40, "le_50"])
+        assert family_speed(client, now) == (
+            StepSpeed("form", 2, 8000, 1),
+            StepSpeed("submit", 0, 0, 0),
+        )
+        assert int(client.hgetall(HTTP_KEY)[b"count"]) == start + 4
+        assert set(client.hgetall(slot)) == {
+            b"form_count",
+            b"form_milliseconds",
+            b"form_slow",
+        }
+        # Web may not read a key's end (TTL). NX sets one only where there is
+        # none, so 0 says that the slot has its end already.
+        script = "return redis.call('EXPIRE', KEYS[1], ARGV[1], 'NX')"
+        assert client.eval(script, 1, slot, FAMILY_EXPIRE_SECONDS) == 0
+        # A slot that holds something else reads as not known, and costs the
+        # counters behind /metrics nothing.
+        client.set(slot, b"not a hash")
+        assert family_speed(client, now) is None
+        with pytest.raises(ResponseError):
+            record_http(client, 200, 1, step="form", now=now)
+        assert int(client.hgetall(HTTP_KEY)[b"count"]) == start + 5
+        client.delete(slot)
+        assert family_speed(client, now)[0].count == 1
     finally:
         client.close()
 

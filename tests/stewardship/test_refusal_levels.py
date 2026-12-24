@@ -746,9 +746,32 @@ def test_an_exports_refusal_takes_its_level():
     ]
     assert "(EXPORT_PASSING.includes(text) ? REFUSAL_WARNING" in script
     say = script_function("sayExport")
-    assert "levelIcon(level)" in say
-    assert 'classList.toggle("error", level === REFUSAL_ERROR);' in say
-    assert 'classList.toggle("warning", level === REFUSAL_WARNING);' in say
+    assert "levelIcon(level)" in say and "colourLine(line, level);" in say
+    colour = script_function("colourLine")
+    assert 'classList.toggle("error", level === REFUSAL_ERROR);' in colour
+    assert 'classList.toggle("warning", level === REFUSAL_WARNING);' in colour
+
+
+def test_a_campaign_wizard_steps_refusal_takes_its_level():
+    """The action row's status line has its level's icon and colour (#3806),
+    filled in one change, so the live region says it once. A save or a mark
+    with no answer is a warning; a change not applied is an error."""
+    say = script_function("sayStep")
+    assert "levelIcon(level)" in say and "colourLine(line, level);" in say
+    assert say.count("line.replaceChildren(") == 1 and "line.append(" not in say
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    assert "refusalLink(text), refusalLevel(response.status)];" in script
+    for name, count in (("stageUploads", 1), ("saveStep", 1), ("keepItem", 1)):
+        assert script_function(name).count("finish(...stepRefusal(answer));") == count
+    for name in ("SAVE_UNREACHABLE", "UPLOAD_UNREACHABLE", "KEEP_UNREACHABLE"):
+        assert f"finish({name}, null, REFUSAL_WARNING);" in script
+    # Either starts with a plain working line, which clears an old refusal.
+    for name in ("saveStep", "keepItem"):
+        assert script_function(name).count('sayStep("Saving…");') == 1
+    save = script_function("saveStep")
+    assert 'not applied yet.", statusLink, REFUSAL_WARNING);' in save
+    assert 'Nothing was changed.", statusLink, REFUSAL_ERROR);' in save
+    assert "hold = (text, link = null, level = REFUSAL_ERROR)" in save
 
 
 def test_a_dialogs_warning_words_are_filled_beside_its_icon():

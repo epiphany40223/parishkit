@@ -20,7 +20,7 @@ from django.urls import reverse
 from .stepper_components import CONTENT, EDITOR_KEEP
 from .test_campaign_subpage_direct_save import placed, type_in_editor
 from .test_components import axe_violations
-from .waits import has_text, hidden, same_place, visible
+from .waits import eventually, has_text, hidden, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -153,7 +153,46 @@ def test_a_refused_keep_says_why_and_stays(page, component_origin):
         page.locator("#campaign-step-status"),
         f"{refusal['message']} {refusal['fix']}",
     )
+    # At the refusal's level: the error's icon and colour (#3806).
+    line = page.locator("#campaign-step-status")
+    assert "error" in line.get_attribute("class").split()
+    assert line.locator("svg.icon use").get_attribute("href").endswith("#i-error")
     assert page.url == component_origin + EDITOR_KEEP
     visible(keep)
+    assert keep.get_attribute("aria-disabled") is None
+    # Pressed again: a plain "Saving…" first, then the refusal once more.
+    line.evaluate(
+        """node => {
+          window.written = [];
+          new MutationObserver(() => window.written.push(
+              [node.textContent, node.classList.contains("error")]))
+            .observe(node, {childList: true});
+        }"""
+    )
+    keep.click()
+    eventually(page, "window.written.length", 2)
+    said = f"{refusal['message']} {refusal['fix']}"
+    assert page.evaluate("window.written") == [["Saving…", False], [said, True]]
+    assert failures == []
+
+
+def test_a_keep_with_no_answer_may_have_been_marked(page, component_origin):
+    """A lost answer leaves the mark unknown: the line says so, never that
+    nothing was marked (#3782), and Keep as is can be pressed again."""
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.route(
+        lambda url: url.split("#")[0] == component_origin + CONTINUE,
+        lambda route: route.abort(),
+    )
+    page.goto(component_origin + EDITOR_KEEP)
+    keep, _ = primary(page)
+    keep.click()
+    has_text(
+        page.locator("#campaign-step-status"),
+        "The server could not be reached, so this may or may not have been "
+        "marked as kept. Try again in a moment.",
+    )
+    assert page.url == component_origin + EDITOR_KEEP
     assert keep.get_attribute("aria-disabled") is None
     assert failures == []

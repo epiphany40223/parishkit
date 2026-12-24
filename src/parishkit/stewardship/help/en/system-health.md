@@ -194,7 +194,8 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 - Version and services: each service's version and last start. Different
   versions usually mean an upgrade did not finish. A service removed from the
   server is listed as not running for up to a day. A Family whose submit
-  failed, and a Slack alert that failed, show here too: see below.
+  failed, a Slack alert that failed and a slow Family form show here too: see
+  below.
 - Version and services also says which version a person put the site back
   from, if any.
 
@@ -241,6 +242,39 @@ The warning ends when a later alert arrives in Slack, or when you change the
 channel or the bot token. A change doesn't prove that alerts arrive: the next
 alert does. After a repair in Slack alone the warning stays until that alert,
 which may be a while.
+
+## The Family form is slow {#family-slow}
+
+Version and services shows how long opening the form and Submit took in about
+the last 15 minutes. It is measured at the server, so a slow phone or
+connection adds to it.
+
+Forms that Staff open for a Family, and forms opened in Testing, count too. A
+refused Submit, such as one with an answer missing, doesn't count. A try that
+failed does, so these figures don't show whether the form opens.
+
+The tile turns to Warning when one of the two was done at least 10 times and
+more than half took longer than 5 seconds. It leaves out the newest requests,
+so it can come up to five minutes after the figures. No email or Slack alert
+goes out.
+
+A response is saved once the Family sees the Thank You page.
+
+1. Look at whether invitations or reminders are going out. If so, wait: the
+   form is usually quicker once they are sent. Until then, don't change
+   settings or refresh from ParishSoft.
+2. If Families call about it, you can
+   [pause all campaign email](page:delivery_control) and resume it later.
+   Confirmation emails wait too, until you resume.
+3. If the warning still shows 20 minutes after the last email went out, or no
+   emails were going out, tell the server operator.
+
+The warning ends by itself, at most about 20 minutes after the form is quick
+again.
+
+When the table says "(not read)", there is no warning either. Look again a
+little later: that alone is no fault of the form. On the server's command
+line, `pk-admin`, it always says so.
 
 ## Alerts about updates {#update-alerts}
 

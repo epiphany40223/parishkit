@@ -27,10 +27,25 @@ from .stepper_components import (
     DIRECT_SETTINGS_REFUSED,
 )
 from .test_components import axe_violations
-from .waits import available, has_attribute, has_text, hidden, same_place, visible
+from .waits import (
+    available,
+    eventually,
+    has_attribute,
+    has_text,
+    hidden,
+    recorded,
+    same_place,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
+)
+
+# The status line once a save got no answer (#3782).
+LOST = (
+    "The server could not be reached, so this may or may not have been saved. "
+    "Try again in a moment, before you change anything else; it won't be saved twice."
 )
 
 
@@ -158,6 +173,96 @@ def test_save_and_continue_saves_and_opens_the_next_step(page, component_origin)
     line = page.locator("#campaign-step-outcome")
     visible(line)
     assert line.inner_text().startswith("Share options saved. Applied at ")
+    assert failures == []
+
+
+@pytest.mark.parametrize(
+    ("status", "level", "icon"),
+    [
+        (409, "error", "error"),
+        (503, "warning", "warning"),
+        (None, "warning", "warning"),
+    ],
+)
+def test_a_refusal_has_its_levels_icon_in_the_reserved_line(
+    page, component_origin, axe_source, status, level, icon
+):
+    """A refused save, or one with no answer, has its level's icon and colour
+    in the status line's own place (#3806): one line of words keeps the
+    line's height, nothing above it moves, and it is written once, in the
+    row's one polite live region."""
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.set_viewport_size({"width": 1366, "height": 900})
+
+    def refuse(route):
+        """Refuse the save, or drop it; let the page itself load."""
+        if route.request.method != "POST":
+            route.continue_()
+        elif status is None:
+            route.abort()
+        else:
+            route.fulfill(
+                status=status,
+                content_type="application/json",
+                body=json.dumps({"refusal": {"message": "Not now.", "fix": ""}}),
+            )
+
+    page.route(component_origin + DIRECT, refuse)
+    page.goto(component_origin + DIRECT)
+    _, save, _ = primary(page)
+    line = page.locator("#campaign-step-status")
+    page.locator("#id_options-0-label").fill("Renamed option")
+    available(save)
+    places = """() => ["[data-campaign-step-actions]", "#campaign-step-status"]
+      .flatMap((name) => {
+        const box = document.querySelector(name).getBoundingClientRect();
+        return [box.x + scrollX, box.y + scrollY, box.width, box.height];
+      })"""
+    before = page.evaluate(places)
+    line.evaluate(
+        """node => {
+          window.written = [];
+          new MutationObserver(() => window.written.push(
+              [node.textContent, node.querySelectorAll("svg").length]))
+            .observe(node, {childList: true, characterData: true, subtree: true});
+        }"""
+    )
+    save.click()
+    has_text(line, LOST if status is None else "Not now.")
+    assert line.get_attribute("role") == "status"
+    assert line.locator("[role]").count() == 0
+    assert level in line.get_attribute("class").split()
+    shape = line.locator("svg.icon")
+    visible(shape)
+    assert shape.get_attribute("aria-hidden") == "true"
+    assert shape.locator("use").get_attribute("href").endswith(f"#i-{icon}")
+    token = "--danger" if level == "error" else "--warning"
+    assert line.evaluate(
+        """(node, token) => {
+          const probe = document.createElement("span");
+          probe.style.color = `var(${token})`;
+          node.after(probe);
+          const same = getComputedStyle(node).color === getComputedStyle(probe).color;
+          probe.remove();
+          return same;
+        }""",
+        token,
+    )
+    after = page.evaluate(places)
+    assert same_place(after[:4], before[:4])
+    if status is not None:
+        # Not its width: the longest line allowed is counted in characters,
+        # which the bold words make wider or narrower.
+        for side in (4, 5, 7):
+            assert same_place([after[side]], [before[side]])
+    once = [["Saving…", 0], [line.text_content(), 1]]
+    assert page.evaluate("window.written") == once
+    assert axe_violations(page, axe_source) == []
+    # Refused again: a plain "Saving…" between, then said once more.
+    save.click()
+    eventually(page, "window.written.length", 4)
+    assert page.evaluate("window.written") == once * 2
     assert failures == []
 
 
@@ -420,4 +525,74 @@ def test_a_value_refused_at_its_field_is_marked_there(page, component_origin):
     assert page.url == component_origin + DIRECT_SETTINGS
     assert name.input_value() == "Renamed"
     assert page.locator("dialog[open]").count() == 0
+    assert failures == []
+
+
+def test_a_save_with_no_answer_is_not_said_to_be_unsaved(page, component_origin):
+    """A lost answer leaves the save unknown, and the line says so (#3782).
+
+    What was typed stays, and trying again posts the very same save, request
+    key included, so the server answers it as a repeat and saves nothing
+    twice; the next step then opens.
+    """
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    sent = []
+
+    def lose_the_first(route):
+        """Drop the first save's answer; let the page and the retry through."""
+        if route.request.method == "POST":
+            sent.append(parse_qs(route.request.post_data or ""))
+            if len(sent) == 1:
+                route.abort()
+                return
+        route.continue_()
+
+    page.route(component_origin + DIRECT, lose_the_first)
+    page.goto(component_origin + DIRECT)
+    _, save, _ = primary(page)
+    field = page.locator("#id_options-0-label")
+    field.fill("Renamed option")
+    save.click()
+    has_text(
+        page.locator("#campaign-step-status"),
+        LOST,
+    )
+    assert page.url == component_origin + DIRECT
+    assert field.input_value() == "Renamed option"
+    available(save)
+    save.click()
+    page.wait_for_url(component_origin + CONTENT)
+    assert len(sent) == 2 and sent[0] == sent[1]
+    assert failures == []
+
+
+def test_an_edited_retry_keeps_the_pages_key(page, component_origin):
+    """A change made after a lost answer posts the page's same key and
+    version with the new values, so the server can tell it from a repeat and
+    refuse it if the first save was applied (#3782)."""
+    failures, sent = [], []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+
+    def lose(route):
+        """Note each save and drop its answer; let the page through."""
+        if route.request.method == "POST":
+            sent.append(parse_qs(route.request.post_data or ""))
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route(component_origin + DIRECT, lose)
+    page.goto(component_origin + DIRECT)
+    _, save, _ = primary(page)
+    field = page.locator("#id_options-0-label")
+    for count, label in enumerate(("First name", "Second name"), 1):
+        field.fill(label)
+        save.click()
+        recorded(page, sent, count)
+        # "Saving…" until the lost answer is handled and the form is free.
+        has_text(page.locator("#campaign-step-status"), LOST)
+    changed = {name for name in sent[0] if sent[0][name] != sent[1].get(name)}
+    assert sent[0].keys() == sent[1].keys() and "request_key" in sent[0]
+    assert changed == {"options-0-label"}
     assert failures == []

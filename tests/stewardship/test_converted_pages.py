@@ -475,6 +475,7 @@ NOTICE_PARTS = {
     "schedule-review.html",
     "user-leader-emails.html",
     "user-leader-import.html",
+    "user-review.html",
 }
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages, the partials only they draw, the

@@ -67,6 +67,11 @@
 /* A preview is a panel whose footer holds its Confirm button. */
 .mail-preview { border-color: var(--accent); }
 .mail-preview .panel-footer { justify-content: flex-start; }
+/* Its form was edited since (ui-v1.js, data-review-of, #3782): the preview
+   is greyed, and the line saying to preview again takes the footer's place. */
+.mail-preview[data-review-stale] > :not([data-review-note]) { color: var(--text-muted); }
+.mail-preview > [data-review-note] { margin: 0 var(--s4) var(--s4); }
+.mail-preview > [data-review-note]:empty { margin: 0; }
 
 /* ---- Held emails ---------------------------------------------------------- */
 

@@ -135,7 +135,7 @@ class UserChange:
 
     @property
     def grants_administrator(self):
-        """True when this change makes someone an Administrator (an alert)."""
+        """True when this change makes someone an Administrator (Review warns)."""
         return (self.after or {}).get("role") == "administrator" and (
             self.before or {}
         ).get("role") != "administrator"

@@ -25,7 +25,8 @@ alternative (Continue without schedules for now) centered on every step.
   Save and continue once it does. The other is data-step-inactive, hidden
   with visibility only, so the cell keeps the longer label's width and the
   switch moves nothing (no layout shift). The status line after the row
-  (always reserved) says "Saving…", then the result or the refusal; the
+  (always reserved) says "Saving…", then the result or the refusal, with
+  the icon and colour of its level (ui-v1.js sayStep, #3806); the
   row's data-next-url is where an applied save goes on to, read again from
   this page once the change is applied, since a change of the modules can
   add or remove Share options.
@@ -80,7 +81,7 @@ alternative (Continue without schedules for now) centered on every step.
 Back and Continue never save the page's form. While the page holds a
 change, Back (or Return to <step>) and the stepper's step links first ask
 "Discard your changes and go back?" in the shared confirmation dialog drawn
-after the row (#1942, ui-conventions Wizards rule 6; ui-v1.js
+after the row (step-discard.html; #1942, ui-conventions Wizards rule 6; ui-v1.js
 askBeforeDiscard): Discard and go back follows the link, posting nothing;
 Stay keeps the typed values and returns focus to the link. An unchanged page
 navigates at once. The dialog sits outside the row's in-place region, so a
@@ -100,5 +101,5 @@ turned on or off adds or removes Share options).
 </div>{% if wizard.direct and wizard.sub or wizard.direct and upcoming.url %}
 <p class="help campaign-step-status" id="campaign-step-status" role="status" data-step-status></p>{% elif wizard.reviewable and upcoming.url and not wizard.sub %}
 <p class="help unchanged-hint" id="campaign-continue-hint" data-continue-hint data-idle>{% translate "Review and apply your changes, or undo them, to continue." %}</p>{% endif %}
-{% translate "Discard your changes and go back?" as discard_title %}{% translate "Your changes on this page are not saved. Leaving the page discards them." as discard_body %}{% translate "Discard and go back" as discard_accept %}{% translate "Stay" as discard_stay %}{% include "stewardship/components/confirm-dialog.html" with dialog_id="campaign-step-discard" form_id="" fallback="campaign-step-actions" title_one=discard_title title_many=discard_title body=discard_body caution="" accept=discard_accept cancel=discard_stay done_one="" done_many="" only %}
+{% include "stewardship/step-discard.html" only %}
 {% endwith %}{% endif %}{% endwith %}

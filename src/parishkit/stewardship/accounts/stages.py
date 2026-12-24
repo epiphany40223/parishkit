@@ -47,8 +47,9 @@ def rows(stages, index, current="active"):
     return boxes
 
 
-# The first box of work that waits in the background queue before a worker
-# takes it (UX conventions "Stage boxes", #1916): In progress, with the
+# The first box of a ParishSoft load, which waits in the background queue
+# before a worker takes it (UX conventions "Stage boxes", #1916; only pages
+# that follow such a load draw it, #3806): In progress, with the
 # working spinner, from the moment the request is accepted, and Done once a
 # worker has picked the job up. Without it every box stayed Not started for
 # as long as the job waited, which looked as if nothing was happening.

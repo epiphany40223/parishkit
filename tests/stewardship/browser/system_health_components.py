@@ -19,6 +19,7 @@ from parishkit.stewardship.mail_halt_clear import (
     Halt,
     MailboxCheckStatus,
 )
+from parishkit.stewardship.runtime_health import StepSpeed
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
@@ -129,6 +130,10 @@ NOTICES = "/system-health-notices"
 # A healthy deployment whose newest Slack alert failed (#3457): the one
 # problem, in Version and services.
 SLACK = "/system-health-slack"
+# How long the Family form takes (#3802), in each state; the figures' next poll
+# could not read them.
+SPEED = "/system-health-speed-"
+SPEED_STATES = ("figures", "none", "unread", "slow")
 # Take a backup now's line in each state a request can leave it in, besides
 # held (BACKUP_HELD), each on a page of its own.
 BACKUP_LINE = "/system-health-backup-line-"
@@ -766,6 +771,32 @@ def components(context, admin):
     extra[SLACK] = page(
         values(False) | {"health": unheard, "dashboard": dashboard(unheard, loaded={})}
     )
+    speeds = {
+        "figures": (
+            StepSpeed("form", 84, 235200, 6),
+            StepSpeed("submit", 31, 105400, 4),
+        ),
+        "none": (StepSpeed("form", 0, 0, 0), StepSpeed("submit", 0, 0, 0)),
+        "unread": None,
+        "slow": (
+            StepSpeed("form", 84, 604800, 70, mostly_slow=True),
+            StepSpeed("submit", 31, 105400, 4),
+        ),
+    }
+    timed = {}
+    for state in SPEED_STATES:
+        slow = (Problem("family_pages_slow", detail="form"),) if state == "slow" else ()
+        model = replace(health(now, troubled=False), speed=speeds[state], problems=slow)
+        timed[state] = values(False, status_url=f"{SPEED}{state}/status") | {
+            "health": model,
+            "dashboard": dashboard(model, loaded={}),
+        }
+        extra[SPEED + state] = page(timed[state])
+    for state in SPEED_STATES:
+        after = "unread" if state == "figures" else state
+        extra[f"{SPEED}{state}/status"] = status(
+            timed[after] | {"status_url": f"{SPEED}{state}/status"}
+        )
     for state in BACKUP_LINES:
         extra[BACKUP_LINE + state] = page(values(False, request=state))
     for reason in ACCEPT_REFUSALS:

@@ -348,3 +348,27 @@ def test_hidden_settings_are_marked_for_the_change_gate():
     assert marked(RuleForm.base_fields["kind"])
     assert not marked(InlineCredentialForm.base_fields["intent"])
     assert not marked(IntegrationForm.base_fields["base_digest"])
+
+
+def test_the_question_before_basic_has_the_rules_words():
+    """Every editor with presets asks in the fixed words (UX conventions,
+    "Basic and Advanced modes"; the report email's since #3806): the setting
+    has no basic equivalent, Basic can't show it, and nothing changes yet."""
+    words = re.compile(
+        r'{% translate "([^"]*)" as no_basic_title %}'
+        r'{% translate "([^"]*)" as no_basic_body %}'
+    )
+    asked = {
+        path.name: words.findall(text)
+        for path in sorted(TEMPLATES.rglob("*.html"))
+        if " as no_basic_title %}" in (text := path.read_text(encoding="utf-8"))
+    }
+    assert "report-email-entry.html" in asked and len(asked) >= 4
+    for name, found in asked.items():
+        ((title, body),) = found
+        assert re.fullmatch(
+            r"Your custom .+ (has|have) no basic equivalent\.", title
+        ), name
+        assert body.startswith("Basic can't show ") and "If you switch, no " in body
+        assert "othing changes until you " in body, name
+    assert asked["report-email-entry.html"] == asked["refresh-schedule-editor.html"]

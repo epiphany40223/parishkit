@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
 The review of one New or Edit user change (#952; user_views._review), drawn
 in the shared review dialog (UX conventions, "Review dialog", #750), never
 as a page of its own: user-entry.html's Review posts without a page load and
@@ -10,17 +10,21 @@ Apply does, since the Email, Name and Role are all on the form behind the
 dialog; Edit user's compact review (user_views.review_lines) is one line
 per changed field, "Name: old → new", since the old value is the one thing
 the page no longer shows (the Email never changes and the page shows it).
-Each adds only the warning that the user becomes, or is no longer, an
+Each adds only the note that the user becomes, or is no longer, an
 Administrator, or the sentence saying what the Family pledges designation
-shows when it is granted (#3018). The signed preview (data-review-preview) is
+shows when it is granted (#3018). The two that say what access is given are
+warning notices with the icon, an exception to UI-R-024 (Administrator,
+2026-12-24, #3806), and part of the dialog's description, so they are heard
+as it opens; they are not the irreversible caution, so its partial does not
+draw them. The other is a plain note. The signed preview (data-review-preview) is
 what the dialog's Apply posts to Users, and data-review-done starts the
 status line Users shows once the change is applied. A review lasts fifteen
 minutes, as every review does.
-{% endcomment %}<div data-review-answer data-review-done="{% if change.operation == 'add' %}{% translate 'User added.' %}{% else %}{% translate 'User changed.' %}{% endif %}">
+{% endcomment %}<div data-review-answer data-review-done="{% if change.operation == 'add' %}{% translate 'User added.' %}{% else %}{% translate 'User changed.' %}{% endif %}" data-review-describedby="user-review-summary{% if change.grants_administrator %} user-review-administrator{% endif %}{% if change.grants_pledges %} user-review-pledges{% endif %}">
 {% if change.operation == "add" %}<p id="user-review-summary">{% translate "This adds the user, who can then sign in with the account of that address." %}</p>
 {% else %}{% include "stewardship/components/compact-review.html" with changes=lines summary_id="user-review-summary" %}{% endif %}
-{% if change.grants_administrator %}<p class="notice">{% translate "This makes the person an Administrator, who can see and change everything, including users. Every Administrator is told by email and on their Home page." %}</p>{% endif %}
+{% if change.grants_administrator %}<p class="notice notice-warning" id="user-review-administrator"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "This makes the person an Administrator, who can see and change everything, including users. Every Administrator is told by email and on their Home page." %}</span></p>{% endif %}
 {% if change.removes_administrator %}<p class="notice">{% translate "This person is no longer an Administrator from their next request." %}</p>{% endif %}
-{% if change.grants_pledges %}{# Granting the Family pledges designation (#3018) says what it shows, on New and Edit alike. #}<p class="notice" id="user-review-pledges">{% translate "This person will see each Family's pledge amounts, frequencies and share methods, Family codes and Open form." %}</p>{% endif %}
+{% if change.grants_pledges %}{# Granting the Family pledges designation (#3018) says what it shows, on New and Edit alike. #}<p class="notice notice-warning" id="user-review-pledges"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "This person will see each Family's pledge amounts, frequencies and share methods, Family codes and Open form." %}</span></p>{% endif %}
 {% url 'admin:users' as apply_url %}{% reviewapply id="user-review-apply" url=apply_url %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>

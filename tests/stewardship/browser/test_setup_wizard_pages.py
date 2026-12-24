@@ -107,7 +107,6 @@ NO_BAR = {
     ELSEWHERE_FINISHING,
     EXPIRED,
     "/setup-credential-slack",
-    "/setup-credential-blocked",
     "/setup-organization-choice",
     "/setup-organization-wait",
     "/setup-source",

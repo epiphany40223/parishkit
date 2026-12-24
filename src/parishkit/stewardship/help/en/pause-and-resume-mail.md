@@ -20,7 +20,8 @@ confirmation emails wait. Alerts to Administrators and your own test emails
 still go out, and so may email already being handed to the mail service.
 
 Each step asks for a reason and shows a preview. Nothing changes until you
-confirm it.
+confirm it. If you change anything in the form after a preview, preview it
+again before you confirm.
 
 **Failed before they were sent** counts emails whose automatic tries have
 ended. They aren't queued or held, and neither waiting nor resuming sends them:
