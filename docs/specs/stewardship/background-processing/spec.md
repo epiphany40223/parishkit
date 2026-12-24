@@ -3740,6 +3740,12 @@ including:
   looks for updates; or
 - purge inconsistency/exhausted cleanup.
 
+The scheduler and the worker make these notifications, and the database holds
+them, so none of the three can report its own end. That is told from outside,
+by a monitor that asks
+[`/status`](../operations/spec.md#status-for-an-outside-monitor)
+([#3764](https://github.com/epiphany40223/parishkit/issues/3764)).
+
 CRITICAL events create deduplicated notification occurrences to current Admin
 email addresses and optional Slack. Repeated identical events while an episode
 stays open update its occurrence count, and a repeat notification goes out

@@ -166,6 +166,10 @@ def test_telemetry_broker_has_independent_short_nonretrying_io(tmp_path, monkeyp
     )
     assert ordinary.connection_pool is not telemetry.connection_pool
     assert ordinary.connection_pool.connection_kwargs["socket_timeout"] == 3
+    # Every request thread, and readiness, metrics, the periodic check and
+    # /status (#3764) at once: an empty pool would refuse a sign-in.
+    threads = configuration.runtime_budget.web_threads
+    assert ordinary.connection_pool.max_connections == threads + 4
     arguments = telemetry.connection_pool.connection_kwargs
     assert arguments["socket_timeout"] == arguments["socket_connect_timeout"] == 0.05
     assert arguments["retry"]._retries == 0

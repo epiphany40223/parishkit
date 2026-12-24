@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 
 from .health_probe import HealthProbe
+from .outside_status import OutsideStatus
 from .runtime_paths import private_directory
 
 
@@ -31,6 +32,9 @@ class RuntimeHealth:
     _metrics: HealthProbe = field(
         default_factory=HealthProbe, repr=False, compare=False
     )
+    _status: OutsideStatus = field(
+        default_factory=OutsideStatus, repr=False, compare=False
+    )
 
     def __post_init__(self):
         if (
@@ -47,6 +51,10 @@ class RuntimeHealth:
         )
         observed = self.dependency_observation()
         return dict(unavailable if observed is None else observed)
+
+    def status_ok(self):
+        """What /status answers an outside monitor (``outside_status``)."""
+        return self._status.ok(self.client)
 
     def dependency_observation(self):
         """Unknown/in-flight observation is not evidence that a dependency failed."""
@@ -232,7 +240,7 @@ class HttpMetricsMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        """Internal health scrapes do not inflate user-request counters."""
+        """Health scrapes and monitors do not inflate user-request counters."""
         from django.conf import settings
 
         start = monotonic()
@@ -242,6 +250,7 @@ class HttpMetricsMiddleware:
             "/health/live",
             "/health/ready",
             "/metrics",
+            "/status",
         }:
             # Independent health/admission owners report Valkey outages.
             with suppress(Exception):

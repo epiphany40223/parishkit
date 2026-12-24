@@ -212,7 +212,10 @@ portion of OPS-08.05 is the
 [backup runbook](../../guides/stewardship-backup-runbook.md) and the
 [launch runbooks](../../guides/stewardship-launch-runbooks.md) for alert
 routing, mail-provider and ParishSoft outages, delivery pause and resume and
-`delivery_unknown` messages. OPS-08.05 stays unchecked for the purge,
+`delivery_unknown` messages. External monitoring, OPS-08's part of what the
+site cannot report itself, is
+[`/status`](../../specs/stewardship/operations/spec.md#status-for-an-outside-monitor)
+(#3764). OPS-08.05 stays unchecked for the purge,
 restore-release and retention runbooks the launch scope defers, and OPS-08.06's
 failure-injection exercises remain later work.
 

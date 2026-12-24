@@ -418,7 +418,9 @@ To return to two, recreate it again without the variable. The same rules
 apply as for the transport switch: use the prefix form, never `export`; any
 later recreation without the prefix returns to the deployment setting; and
 both prefixes can be used together. One process needs no change to the SQL
-connection limit.
+connection limit. For a minute or two after the change, System health and the
+[outside monitor](stewardship-launch-runbooks.md#outside-monitor) may report
+the second sender as not running; after that its record is ignored.
 
 ## The bulk Family send and its batch size
 

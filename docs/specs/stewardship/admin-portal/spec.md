@@ -14298,6 +14298,7 @@ from its [service status record](#service-status-records):
   panel shows when each one last reported and that only the server operator
   can start the service, linking the
   [deployment runbook](../../../guides/stewardship-deployment-runbook.md).
+  One that [keeps restarting](#service-status-records) is shown so too.
 
 When the two consumers differ, each has its own line; while they show
 the same state (and, for a halt, an outage pause or Gmail's limit, the same
@@ -15433,17 +15434,30 @@ only when they report.
 
 A stopped or hung scheduler or worker must also be
 [told to Administrators](../background-processing/spec.md#critical-errors-and-notification).
-Today nothing outside the portal says so, because those two make the alerts
-themselves ([#3764](https://github.com/epiphany40223/parishkit/issues/3764)).
+Those two make the alerts themselves, so an outside monitor tells it, by
+asking [`/status`](../operations/spec.md#status-for-an-outside-monitor).
+
+Two more rules hold for the page, Home and `/status` alike
+([#3764](https://github.com/epiphany40223/parishkit/issues/3764)). A worker,
+scheduler or mail dispatch process that started four times within ten minutes,
+the last time within three, keeps restarting and is shown as not running,
+since each start writes a record before the process does any work. A second
+process (`source` or `mail`) whose last report is older than its service's
+main process is left out once that main process has run for three minutes: the
+service was set to one process. A scheduler whose every pass has failed for
+three minutes stops writing its record, so it too comes to be shown as not
+running, and a consumer also writes its record, when due, after each task.
 
 The record is for display: no refresh or backup decision reads it, and one
 sending decision does. The
 [server's own notice](../../host-tooling/spec.md#stewardship) of a failed
 update (`notify`, #3590) is not sent while mail dispatch last reported its
-sender halted or paused. Otherwise a lost write can only make the page out of
-date. The one action check that reads it, "a consumer reports Halted" for
-**Clear the halt**, is safe even when the record is out of date, because a
-consumer acts only on a clear signal that names its current halt.
+sender halted or paused. [`/status`](../operations/spec.md#status-for-an-outside-monitor)
+reads them too, by the page's own rules for "not running" and for a halt.
+Otherwise a lost write can only make the page out of date. The one action
+check that reads it, "a consumer reports Halted" for **Clear the halt**, is
+safe even when the record is out of date, because a consumer acts only on a
+clear signal that names its current halt.
 
 ### Runbook steps the page replaces
 

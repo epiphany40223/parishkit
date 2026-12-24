@@ -386,6 +386,7 @@ sections:
     "Temporary retention and housekeeping": [OPS-07, ADM-13]
     "Point-in-time exports": [OPS-07, BG-08]
     "Observability and health": [OPS-08, ADM-13]
+    "Status for an outside monitor": [OPS-08]
     "Admin input refusals": [OPS-08, ADM-08]
     "ParishSoft data age and connection": [OPS-08, BG-05, ADM-13]
     "Automated tests": [OPS-09, DOM-05]

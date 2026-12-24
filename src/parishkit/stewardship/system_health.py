@@ -41,6 +41,15 @@ NOT_RUNNING = timedelta(seconds=NOT_RUNNING_SECONDS)
 # The installers are shown when they report, but a deployment can run
 # without a credential installer for a target, so their absence is not.
 CORE_SERVICES = ("web", "worker", "scheduler", "mail-dispatch")
+# Those that work unseen: /status asks after them (``failing_services``). A web
+# that answers it is running.
+BACKGROUND_SERVICES = CORE_SERVICES[1:]
+# A background process that started this often within this time, the last time
+# less than NOT_RUNNING ago, keeps restarting: each start writes a new record
+# before the process does any work, so its record alone always looks current.
+# An update starts each once, an abandoned one twice.
+RESTART_STARTS = 4
+RESTART_WINDOW = timedelta(minutes=10)
 # Display order of the services, matching the deployment's own list.
 SERVICE_ORDER = (
     "web",
@@ -2372,12 +2381,67 @@ def workgroup_missing(campaign, recorded_value):
 
 
 def _processes(rows, now):
-    """The process lines, and the core services that have not reported."""
-    processes = group_processes(rows, now)
+    """The process lines, and the core services that have not reported.
+
+    Two corrections to ``group_processes``, for the page, Home and /status
+    alike (#3764): a background process that keeps restarting is not running,
+    and a second process that its service no longer starts is left out.
+    """
+    lines = group_processes(rows, now)
+    mains = {line.service: line for line in lines if line.process == "main"}
+    processes = tuple(
+        replace(line, running=False) if _keeps_restarting(line, rows, now) else line
+        for line in lines
+        if not _given_up(line, mains.get(line.service), now)
+    )
     reported = {line.service for line in processes}
     return processes, tuple(
         service for service in CORE_SERVICES if service not in reported
     )
+
+
+def _keeps_restarting(line, rows, now):
+    """Whether a background process starts again and again (RESTART_STARTS)."""
+    if line.service not in BACKGROUND_SERVICES or now - line.started_at > NOT_RUNNING:
+        return False
+    starts = sum(
+        (row["service"], row["process"]) == (line.service, line.process)
+        and now - row["started_at"] <= RESTART_WINDOW
+        for row in rows
+    )
+    return starts >= RESTART_STARTS
+
+
+def _given_up(line, main, now):
+    """Whether a service's second process is one it no longer starts.
+
+    Its last report is older than the service's main process, which has run
+    long enough for a second one to have reported: the service was set to one
+    process (``mail_consumers``). A main process ends itself when a second one
+    that it did start exits or falls silent (``SiblingConsumer.check``), so
+    this hides no fault.
+    """
+    return (
+        line.process != "main"
+        and main is not None
+        and main.running
+        and now - main.started_at > NOT_RUNNING
+        and line.reported_at < main.started_at
+    )
+
+
+def failing_services(rows, now):
+    """The background services with a process not running, or none that reported,
+    and ``mail-halted`` while a running mail sender says that it is halted.
+
+    The page's own rules, for /status (``outside_status``, #3764), so that the
+    two cannot disagree. The sender's other waits end by themselves.
+    """
+    processes, missing = _processes(rows, now)
+    stopped = {line.service for line in processes if not line.running} | set(missing)
+    halted = any(line.running and line.sender_state == "halted" for line in processes)
+    names = tuple(name for name in BACKGROUND_SERVICES if name in stopped)
+    return names + (("mail-halted",) if halted else ())
 
 
 def shared_inputs(configuration, facts, now, *, key_fallback=False):

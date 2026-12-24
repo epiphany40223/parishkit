@@ -96,6 +96,46 @@ def test_application_instances_never_share_another_services_handler_closure(
     assert calls == [ServiceRole.SCHEDULER, ServiceRole.WORKER]
 
 
+def test_a_consumer_busy_with_short_tasks_keeps_its_record_current(monkeypatch):
+    """Ten minutes of 2-second tasks, never idle and none renewing (#3764): the
+    record is written on each task's thread, before its connection is given
+    up, and still only once a minute."""
+    from parishkit.stewardship import service_status
+    from parishkit.stewardship.jobs import connection_reuse
+
+    clock, order, written = [1000.0], [], []
+    monkeypatch.setattr(service_status, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(service_status.debug_switch, "refresh", lambda _: None)
+    held = Mock(in_atomic_block=False, connection=object())
+    monkeypatch.setattr("django.db.connection", held)
+    reporter = service_status.ServiceStatusReporter("mail-dispatch")
+    monkeypatch.setattr(reporter, "_write", lambda _: written.append(clock[0]))
+
+    def consume(args, kwargs, **options):
+        order.append("task")
+        clock[0] += 2
+
+    def heartbeat():
+        order.append("beat")
+        reporter.report()
+
+    monkeypatch.setattr(broker_module, "consume_hint", consume)
+    monkeypatch.setattr(connection_reuse, "refresh", lambda: None)
+    monkeypatch.setattr(connection_reuse, "release", lambda: order.append("release"))
+    runtime = build_broker(
+        endpoint=ValkeyConfiguration("valkey", 6379, 0, None),
+        password="synthetic-private-password",
+        service=ServiceRole.MAIL_DISPATCH,
+        handlers={},
+        heartbeat=heartbeat,
+    )
+    for _ in range(300):
+        runtime.app.tasks[HINT_TASK].run(str(uuid4()))
+    assert order == ["task", "beat", "release"] * 300
+    gaps = [after - before for before, after in zip(written, written[1:], strict=False)]
+    assert len(written) == 10 and max(gaps) <= service_status.REPORT_SECONDS + 2
+
+
 @pytest.mark.parametrize(
     "service,expected",
     [

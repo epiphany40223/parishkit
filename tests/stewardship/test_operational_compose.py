@@ -696,7 +696,9 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
         if production:
             from .runtime_ingress_checks import check_ingress
 
-            check_ingress(file, project, configuration, compose_run)
+            check_ingress(
+                file, project, configuration, compose_run, background=background
+            )
         cohort_probe = (
             "import json, sys\nfrom pathlib import Path\n"
             "from parishkit.stewardship.deployment import load_deployment\n"

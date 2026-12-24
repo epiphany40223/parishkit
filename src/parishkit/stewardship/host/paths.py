@@ -173,6 +173,8 @@ GOOGLE_CLIENT = "/credentials/google_oauth/credential"
 # The site's page that HT-R-027's check asks for (``before.Before.page``),
 # as the host half asks for it: no file of the host.
 SIGN_IN = "/admin/login"
+# The public address an outside uptime service watches (#3764).
+OUTSIDE_STATUS = "/status"
 # The site's pages that the installer's closing words send a person to, and
 # the addresses that its proxy keeps from visitors (``install_end``, #3680).
 # ``/health/live`` answers 200 inside the server; ``/health/`` itself, no

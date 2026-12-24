@@ -84,7 +84,7 @@ another](help:system-health#emails-refused).
 Once it is fixed, **Clear the halt** starts sending again, after a mailbox
 check passes and every email that may have arrived is settled. Restarting the
 mail sender on the server clears it too. Not running means a sender has not
-reported for more than three minutes.
+reported for more than three minutes, or keeps restarting.
 
 ## The mail service refuses the emails {#emails-refused}
 
@@ -280,6 +280,13 @@ once.
 
 The site alerts you again only if the problem lasts a day. The server's own
 alert isn't in Sent mail, and no RESOLVED alert follows it.
+
+## When this page can't tell you {#outside}
+
+Alerts stop when the services that make them stop. An outside monitoring
+service that asks the site's /status address notices that: see
+[How do I hear that the site itself has
+stopped?](help:questions-for-it-staff#outside-monitor)
 
 ## Related {#related}
 

@@ -127,6 +127,59 @@ def test_a_failed_newest_due_scan_is_reported_and_the_loop_goes_on(monkeypatch):
     assert delays == [4]
 
 
+@pytest.mark.parametrize(
+    ("scan", "reports"),
+    [
+        ("raises", False),
+        # Valkey took none of the hints that were due.
+        ((0, 2), False),
+        # It took one of them, or none was due.
+        ((1, 1), True),
+        ((0, 0), True),
+    ],
+)
+def test_a_scheduler_whose_every_pass_fails_stops_reporting(monkeypatch, scan, reports):
+    """After three minutes of it, and until one pass works (#3764): it queues
+    nothing, though its loop, and so its container's heartbeat, goes on."""
+    now, beats, stop, state = [1000.0], [], Event(), {"scan": scan}
+
+    def newest(guard, **kwargs):
+        if state["scan"] == "raises":
+            raise RuntimeError("synthetic")
+        return NewestScanResult(NOW, *state["scan"])
+
+    def wait(delay):
+        """Each pass takes 30 seconds; the last one works again."""
+        now[0] += 30
+        if len(beats) == 9:
+            state["scan"] = (1, 0)
+        if len(beats) == 10:
+            stop.set()
+
+    @contextmanager
+    def session():
+        yield Mock()
+
+    monkeypatch.setattr(processes, "scheduler_session", session)
+    monkeypatch.setattr(processes, "scan_newest", newest)
+    monkeypatch.setattr(processes, "scan_once", lambda *_, **__: ScanResult(None, 0, 0))
+    monkeypatch.setattr(processes, "DueWorkScan", Mock)
+    monkeypatch.setattr(processes, "emit_failure", lambda error: None)
+    monkeypatch.setattr(processes, "monotonic", lambda: now[0])
+    monkeypatch.setattr(stop, "wait", wait)
+    processes.serve_scheduler(
+        BrokerRuntime(Mock(), ServiceRole.SCHEDULER),
+        handlers={},
+        lease=Mock(),
+        stop=stop,
+        heartbeat=lambda: beats.append("report"),
+        alive=lambda: beats.append("alive"),
+        produce=lambda guard: None,
+    )
+    failing = ["report"] * 6 + ["alive"] * 3 + ["report"]
+    assert beats == (["report"] * 10 if reports else failing)
+
+
 def test_lost_ownership_in_the_newest_due_scan_is_fatal(monkeypatch):
     """Nothing else runs, and nothing is reported as an ordinary failure."""
 

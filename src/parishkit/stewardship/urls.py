@@ -54,6 +54,8 @@ public_patterns = [
     path("about/", public_pages.about, name="about"),
     path("privacy/", public_pages.privacy, name="privacy"),
     path("terms/", public_pages.terms, name="terms"),
+    # For an outside monitor (#3764); the health routes stay internal.
+    path("status", views.status, name="status"),
 ]
 family_patterns = [
     path("form", response_views.start, name="form"),

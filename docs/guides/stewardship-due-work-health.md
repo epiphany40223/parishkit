@@ -70,8 +70,9 @@ unconsumed lag log can be overtaken. All sampling times are PostgreSQL UTC.
 
 This is due-work health, not an independent machine/process monitor. A total
 scheduler/database outage cannot self-report while its observation process is
-absent; existing local health checks and later OPS-08 external monitoring retain
-that boundary. The current BG-10 acceptance review remains open until the full
+absent; existing local health checks and OPS-08's external monitoring, of
+[`/status`](../specs/stewardship/operations/spec.md#status-for-an-outside-monitor),
+retain that boundary. The current BG-10 acceptance review remains open until the full
 current-phase producer/shutdown evidence is reconciled.
 
 ## Fresh-install schema audit

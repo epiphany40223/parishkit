@@ -6,8 +6,9 @@ consumer is doing; that state otherwise lives only inside each container
 (heartbeat files and the mail circuit). The rows are for display: no refresh
 or backup decision reads them, and of the sending only the server's own notice
 of a failed update does (``update_notice``, #3590), which stays unsent while
-mail dispatch last reported its sender halted or paused. Otherwise a lost write
-can only make the page out of date.
+mail dispatch last reported its sender halted or paused. /status
+(``outside_status``, #3764) tells an outside monitor whether they are current.
+Otherwise a lost write can only make the page out of date.
 
 The guard in ``schema/migrations/0007_system_health_records.sql`` lets each
 service's database login write only its own service's rows, sets every time

@@ -134,6 +134,8 @@ The human-facing interface consists of:
 - `/about/`, `/privacy/` and `/terms/`: the public About, Privacy policy and
   Terms of use pages, defined by
   [public information pages](#public-information-pages);
+- `/status`: "ok" or "not ok" for an outside monitor, defined by
+  [operations](../operations/spec.md#status-for-an-outside-monitor);
 - `/admin/login`: Google-only login;
 - `/admin/...`: every administration page, JSON/HTML partial endpoint, export,
   and job detail.

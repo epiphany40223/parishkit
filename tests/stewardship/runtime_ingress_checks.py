@@ -20,8 +20,11 @@ def inspect_service(file, project, service, run):
     return json.loads(result.stdout)[0]
 
 
-def check_ingress(file, project, configuration, run):
-    """Prove live route/privacy/network/filesystem and persistent certificate state."""
+def check_ingress(file, project, configuration, run, *, background):
+    """Prove live route/privacy/network/filesystem and persistent certificate state.
+
+    ``background`` is whether this stack runs the background services.
+    """
     run(file, project, "up", "--detach", "caddy")
     probe = (
         "import http.client, json, socket, ssl, sys\n"
@@ -69,6 +72,18 @@ def check_ingress(file, project, configuration, run):
         time.sleep(0.5)
     for path in ("/health/live", "/health/ready", "/metrics", "/metrics/private"):
         assert json.loads(request(path).stdout)["status"] == 404
+    # The one health answer that Caddy passes on (#3764): "ok" from a whole
+    # stack, "not ok" from one without its background services. Valkey was
+    # stopped just before, so these may have restarted often enough to count
+    # as restarting for three minutes more.
+    healthy = {"status": 200, "body": "ok\n"}
+    deadline = time.monotonic() + (240 if background else 0)
+    while (answer := json.loads(request("/status").stdout)) != healthy:
+        assert answer == {"status": 503, "body": "not ok\n"}
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    assert (answer == healthy) is background
     response = json.loads(request("/admin/login?private-query-canary").stdout)
     assert response["status"] in {200, 302}
     assert json.loads(request("/private-path-canary").stdout)["status"] == 404

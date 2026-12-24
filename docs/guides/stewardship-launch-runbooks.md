@@ -46,8 +46,10 @@ proves nothing; for a heartbeat, watch for the daily Admin report arriving on
 schedule.
 
 Nothing inside the application watches its own HTTPS certificate: if renewal
-fails, the first sign is browsers refusing the site. Set up the outside
-monitor described in [certificate expiry](#certificate-expiry).
+fails, the first sign is browsers refusing the site. Nor can the application
+tell you that its own scheduler, worker or database has stopped, since they
+make the alerts. Set up the [outside monitor](#outside-monitor), and have it
+watch the [certificate](#certificate-expiry) too.
 
 ## Production activation
 
@@ -975,6 +977,88 @@ Never resend outside the portal, never resolve without a note, and never answer
 note and the resolution are the only record of why a Family got one message,
 two or none.
 
+## Outside monitor
+
+**Why.** The scheduler and the worker make the alerts, and the database holds
+them. If one of them stops, on the day the invitations go out for example,
+no alert comes: not of that, nor of anything after it. The site's pages may
+still open. An outside monitoring service notices, because it asks the site.
+
+**What you do, once, before launch.** Any uptime monitoring service will do.
+Enter:
+
+| Setting | Value |
+| --- | --- |
+| Address | the public origin with `/status`, for example `https://stewardship.example.org/status` (with `https`, and no `/` at the end) |
+| Kind of check | HTTP or HTTPS, method GET or HEAD |
+| Good answer | status 200. Every other answer, or none within 10 seconds, is a failure |
+| How often | every minute; every five minutes at most |
+| Alert after | three failures in a row when it asks every minute; two in a row when it asks every five minutes. If it asks again at once to confirm a failure, let it wait at least 30 seconds, since an answer is kept for 15 |
+| Alert whom | the server operator and a second person, at addresses that don't depend on this site: a text message or an app, besides email |
+
+Then open the address in a browser: it says `ok`. Keep the check of the
+[certificate](#certificate-expiry) as well.
+
+"Not ok" means that the database, Valkey, the scheduler, the worker or the
+mail sender does not answer or keeps restarting, that the scheduler fails at
+all it does, or, in Production with a campaign scheduled or open, that the
+mail sender is halted. With a check every minute you hear of a stopped service
+in six to seven minutes; with one every five minutes, in up to about 13. The
+answer never says which part it is, because anyone can read it.
+
+It says nothing of mail that Google limits, a refused email that halts nothing,
+mail that waits after an outage, mail that a person paused, a halt in Testing,
+a single task that hangs, a failed ParishSoft refresh or a disk that is
+filling up
+([#3768](https://github.com/epiphany40223/parishkit/issues/3768)). Those are
+on System health, in the alerts, or for the server's own monitoring. On the day
+of a send, also watch the campaign's send progress: `ok` means that the
+services run, not that emails arrive.
+
+**During an update.** The site stops its background work, and then its pages,
+while it updates. An ordinary update is usually over before the monitor has
+counted enough failures; a longer one is reported and, some minutes later,
+that all is well. That needs nothing. Before an update by hand, pause the
+monitor or set a maintenance window in it, and turn it on again afterwards.
+
+**When the alert comes.**
+
+1. Open the address yourself. `ok` means that it is over: go to step 5.
+2. If the page says "We're updating the site", an update may be running. Wait
+   for it; if it still says so after an hour, treat it as a failure.
+3. If the site opens, sign in and open **System health**. **Version and
+   services** and **Mail** name what is not running. If Mail says **Halted**,
+   do not restart anything: follow
+   [mail-provider outage](#mail-provider-outage), where step 5 has an
+   Administrator clear the halt. A restart of `mail-dispatch` lifts it
+   unseen and tries an email again. If the site does not open, or nothing
+   opens, go on.
+4. On the server, see what runs and why something does not:
+
+   - `docker compose -f COMPOSE_FILE -p PROJECT ps` lists the containers.
+   - `docker compose -f COMPOSE_FILE -p PROJECT logs --since 48h web | grep outside_status_`
+     shows when each part failed. A line is written once, when the failure
+     starts, so the last lines count. `outside_status_check_hung` means that
+     the check itself did not end: most likely the database or its disk hangs.
+   - If `ps` shows a container as Restarting, or up for only seconds each time
+     you look, read why first, with
+     `docker compose -f COMPOSE_FILE -p PROJECT logs --since 1h SERVICE`.
+     Starting it again does not help.
+   - `df -h` shows whether a disk is full. Free some space before you restart
+     anything.
+   - Unless an update is running, start a container that stopped with
+     `docker compose -f COMPOSE_FILE -p PROJECT up --detach --no-deps SERVICE`,
+     and restart one that runs but does not report with
+     `docker compose -f COMPOSE_FILE -p PROJECT restart SERVICE`.
+   - If PostgreSQL or Valkey stopped, start it first in the same way, as
+     `postgres` or `valkey`. Wait until `ps` shows it as healthy, then look at
+     the others again.
+   - To restart the whole server, follow
+     [Restarting the host](#restarting-the-host). Leave out its pause of the
+     mail if the site does not open.
+5. Emails and tasks that were due go on by themselves once the services run.
+   Check on the campaign's send progress that they do.
+
 ## Certificate expiry
 
 **What you see.** Normally nothing. `caddy` obtains the site's certificate from
@@ -993,14 +1077,12 @@ because the failure is in front of it.
 **What you do, once, before launch.** Watch the certificate from outside the
 host:
 
-1. Add the public origin's sign-in page (for example
-   `https://stewardship.example.org/admin/login`) to an external monitoring
-   service that checks certificate expiry, and have it alert the operator
-   and a second person when fewer than 14 days remain. A
+1. Have the [outside monitor](#outside-monitor) of `/status` also check the
+   certificate's expiry, or another monitoring service if it can't, and alert
+   the operator and a second person when fewer than 14 days remain. A
    healthy renewal never lets it get that close, so the alert means renewal is
-   failing, with two weeks to fix it. Most uptime services include this check;
-   the same monitor can also alert when the site stops answering. The
-   `/health/` paths are not served publicly, and `/` answers 503 on a healthy
+   failing, with two weeks to fix it. Most uptime services include this check.
+   The `/health/` paths are not served publicly, and `/` answers 503 on a healthy
    site while the Family portal is closed, so use neither.
 2. To check by hand from any computer:
    `echo | openssl s_client -connect HOST:443 -servername HOST 2>/dev/null | openssl x509 -noout -enddate`
@@ -1132,6 +1214,7 @@ are still skipped when sent.
 | Alert routing and windows | [Operational alerts guide](stewardship-operational-alerts.md) |
 | Measure the launch send | [Above](#measuring-the-launch-send), with the [mail send report](stewardship-mail-send-report.md) |
 | Production activation, Stop go-live and Cancel go-live | [Above](#production-activation); page design in the [Go live page](../specs/stewardship/admin-portal/spec.md#go-live-page) specification; server history in the [go-live readiness](stewardship-go-live-readiness.md), [link preparation](stewardship-production-activation.md), [Production confirmation](stewardship-production-confirmation.md) and [withdrawal](stewardship-production-withdrawal.md) guides |
+| Be told from outside that the site or its services stopped | [Above](#outside-monitor) |
 | HTTPS certificate expiry monitoring and renewal failures | [Above](#certificate-expiry) |
 | Withdraw published campaign artwork | [Above](#withdrawing-published-campaign-artwork) |
 | Keep a Family from getting Reminders | [Above](#keeping-a-family-from-getting-reminders) |

@@ -139,6 +139,17 @@ class FailureKind(StrEnum):
     WEB_PROBE_TIMEOUT = "web_probe_timeout"
     WEB_UNREACHABLE = "web_unreachable"
     WEB_BAD_RESPONSE = "web_bad_response"
+    # Which part made /status answer "not ok", or that all is well again
+    # (#3764, outside_status): process log only, once for each change, riding
+    # on request_completed because event names are mirrored in SQL.
+    STATUS_DATABASE = "outside_status_database_unavailable"
+    STATUS_VALKEY = "outside_status_valkey_unavailable"
+    STATUS_WORKER = "outside_status_worker_stopped"
+    STATUS_SCHEDULER = "outside_status_scheduler_stopped"
+    STATUS_MAIL_SENDER = "outside_status_mail_sender_stopped"
+    STATUS_MAIL_HALTED = "outside_status_mail_sender_halted"
+    STATUS_HUNG = "outside_status_check_hung"
+    STATUS_OK_AGAIN = "outside_status_ok_again"
 
     DATABASE = "database_unavailable"
     # The database answered but a constraint or guard refused the statement

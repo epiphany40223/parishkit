@@ -29,7 +29,8 @@ ONE_SHOT_CONNECTIONS = 2
 # (the process log still holds it).
 BACKUP_CONNECTIONS = 5
 # Each web process's observers beside its request threads: readiness,
-# metrics and the periodic authentication health check.
+# metrics and the periodic authentication health check. /status's short read
+# (outside_status, at most one per process) uses a spare connection instead.
 WEB_OBSERVER_CONNECTIONS = 3
 
 

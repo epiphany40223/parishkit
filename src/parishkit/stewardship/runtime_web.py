@@ -14,6 +14,7 @@ from .accounts.key_files import _unique_object, parse_keyring, read_private
 from .accounts.metrics_credentials import MetricsCredential, credential_receipt
 from .deployment import DeploymentProfile, ServiceRole
 from .mail_catcher import fake_clock
+from .runtime_budget import WEB_OBSERVER_CONNECTIONS
 from .runtime_database import database_settings, profile_settings
 from .runtime_health import RuntimeHealth
 from .runtime_paths import RuntimeLayout, private_directory
@@ -132,7 +133,11 @@ def valkey_client(configuration, *, telemetry=False):
         password=password,
         socket_connect_timeout=0.05 if telemetry else 3,
         socket_timeout=0.05 if telemetry else 3,
-        max_connections=configuration.runtime_budget.web_threads + 3,
+        # The request threads, and one each for readiness, metrics, the
+        # periodic authentication check and /status: an empty pool raises.
+        max_connections=configuration.runtime_budget.web_threads
+        + WEB_OBSERVER_CONNECTIONS
+        + 1,
         retry_on_timeout=False,
         retry=Retry(NoBackoff(), 0),
     )

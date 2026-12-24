@@ -21,6 +21,8 @@ PUBLIC = [
     ("about/", "about"),
     ("privacy/", "privacy"),
     ("terms/", "terms"),
+    # For an outside monitor (#3764): an added route; nothing moved.
+    ("status", "status"),
 ]
 FAMILY = [
     ("form", "form"),
