@@ -43,10 +43,11 @@ At the campaign setup wizard's load step, this page reads the campaign's
 Families, Family codes and giving with one full refresh. It usually takes a
 few minutes.
 
-Choose **Load the campaign's ParishSoft data**. The boxes show each part of
-the load in order: not started, in progress, done or failed. The page updates
-by itself, so there is nothing more to press, and the load goes on if you
-leave and come back.
+The load starts by itself once the campaign is created. If it did not, choose
+**Load the campaign's ParishSoft data**; if it failed, choose **Try again**.
+The boxes show each part of the load in order: not started, in progress, done
+or failed. The page updates by itself, and the load goes on if you leave and
+come back.
 
 Once it is done, continue: going live needs the data, and the scheduled
 refreshes then keep it current.
