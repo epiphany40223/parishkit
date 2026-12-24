@@ -693,7 +693,10 @@ pk-admin post --from preview.json --form confirm --yes
 The page offers a preview form only where it offers the button (Preview
 resume once a needed sender check has passed; Resolve held messages for a
 paused, closed campaign, whose `decision` is `release`, `cancel` or `clear`
-and whose ticked message types are its fields). A preview draws the
+and whose ticked message types are its fields). A preview document's
+`preview_resolve` form starts from the decision and types just previewed, so
+naming one more type adds to them; post from `controls.json` to start afresh.
+A preview draws the
 page's counts and its confirm form, which is privileged, so it needs
 `--yes`; the page then checks everything again and records the control,
 and System logs show the page's own events with `automation_fresh_gate`

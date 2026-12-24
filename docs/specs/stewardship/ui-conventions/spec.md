@@ -1197,14 +1197,18 @@ never scrolls to show it (Administrator, pk-local review of
   place beside a form that can still be edited is withdrawn at once by an
   edit after the review, or while its Review is in flight, so Apply never
   applies values other than those shown (`data-review-of` in
-  `ui-v1.js`). Pause and resume mail's three previews (pause, resume and
-  Resolve held messages) are the only ones left, and an edit doesn't
-  withdraw them yet: Confirm still does what was previewed
-  ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
+  `ui-v1.js`): Apply is removed, the rest stays in place greyed out at no
+  less than its height (so nothing moves under the pointer), and its last
+  line says to review again (in the review's own words when it has them,
+  `data-stale-note`). A value the browser restores counts as an edit; an
+  edit while Apply is on its way doesn't, unless no answer comes.
+  [Pause and resume mail](../admin-portal/spec.md#live-delivery-pause)'s
+  three previews (pause, resume and Resolve held messages) are the only
+  ones left.
   Whenever a review or status region marked `data-keep-height` changes (its
-  own swaps and live status updates alike: Restore review, Held emails,
-  Update ParishSoft and Refresh from ParishSoft's latest run, for example),
-  it is held at just the height that
+  own swaps, a withdrawn review and live status updates alike: Restore
+  review, Held emails, Update ParishSoft and Refresh from ParishSoft's
+  latest run, for example), it is held at just the height that
   keeps the page's foot at or below the bottom of the window where the
   reader is: a reader scrolled down to it at the foot of the page would
   otherwise see the page pulled down under the pointer when a shorter status

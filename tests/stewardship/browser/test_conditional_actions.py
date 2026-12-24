@@ -97,11 +97,14 @@ def test_resolution_before_the_sender_check_offers_cancel(page, component_origin
     assert types.locator("input[type=checkbox]").evaluate_all(
         "boxes => boxes.map(box => box.name)"
     ) == ["receipt", "weekly_digest"]
+    # The fixture carries the previous preview's types.
+    weekly = page.get_by_label("Weekly Administrator report", exact=False)
+    weekly.uncheck()
+    page.get_by_label("Submission receipt", exact=False).uncheck()
     hint = page.get_by_text("Tick at least one message type to preview.")
     visible(hint)
     assert preview.is_disabled()
     assert described_by_hint(preview, hint)
-    weekly = page.get_by_label("Weekly Administrator report", exact=False)
     weekly.check()
     assert preview.is_enabled()
     hidden(hint)
@@ -127,10 +130,15 @@ def test_cancel_hides_types_it_cannot_take(page, component_origin):
     note = page.get_by_text(
         "These types can't be cancelled yet: Daily Administrator report."
     )
+    # The fixture carries the previous preview's decision and types.
+    decision = page.get_by_label("Resolution", exact=True)
+    assert decision.input_value() == "cancel"
+    visible(note)
+    decision.select_option("release")
+    page.get_by_label("Submission receipt", exact=False).uncheck()
     hidden(note)
     daily.check()
     assert preview.is_enabled()
-    decision = page.get_by_label("Resolution", exact=True)
     decision.select_option("cancel")
     hidden(daily)
     visible(note)

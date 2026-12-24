@@ -3429,8 +3429,8 @@
       if (event.target instanceof Element) placeAll(event.target);
     });
   }
-  // An in-place review (Sent mail's bulk review, #382; Past campaigns'
-  // import, #1018) shows what its form's last Review would change, in an
+  // A review shown on its page beside its form (Pause and resume mail's
+  // previews, #3782) shows what that form's last Review would do, in an
   // element marked data-review-of="<form id>", with Apply. Editing that form again makes
   // the review out of date, and Apply would still apply the reviewed values,
   // so the review is withdrawn at once: its Apply is removed, the rest is
@@ -3450,7 +3450,13 @@
   // typed is in that review and the form cannot change while it is shown;
   // so does a confirmation dialog's post (acceptConfirm), which carries the
   // dialog form's fields.
+  //
+  // An Apply that is on its way (an ordinary submit, aria-busy below) will
+  // still go through, so an edit then leaves its review alone; saying that
+  // it can no longer be confirmed would be wrong. Should the form be let go
+  // without a new page (release, below), withdrawChanged looks again.
   const withdraw = (review) => {
+    if (review.querySelector('form[aria-busy="true"]')) return;
     // Hold the review region (else the review) at what the reader's place
     // needs, which also lets go of any hold an earlier swap no longer needs.
     const keep = review.closest("[data-keep-height]") || review;
@@ -3466,8 +3472,8 @@
     }
     note.className = "notice";
     note.setAttribute("role", "status");
-    // A review may say this in its own words (data-stale-note, Outgoing
-    // mail's bulk preview, #382).
+    // A review may say this in its own words (data-stale-note, Pause and
+    // resume mail's previews, #3782).
     note.textContent = review.dataset.staleNote
       || "You changed the settings after reviewing them. "
       + "Choose Review changes again to see what will change.";
@@ -3480,6 +3486,19 @@
   };
   document.addEventListener("input", withdrawReview);
   document.addEventListener("change", withdrawReview);
+  // A value the browser restores (Back, a reload) fires no event, so a
+  // review whose form no longer holds what the page was drawn with is also
+  // withdrawn when the page is shown. This needs the server to draw the form
+  // with the reviewed values, as every data-review-of page does.
+  const withdrawChanged = () => {
+    document.querySelectorAll("[data-review-of]").forEach((review) => {
+      const form = document.getElementById(review.getAttribute("data-review-of"));
+      if (form instanceof HTMLFormElement && changedNames(form, formState(form, true)).size) {
+        withdraw(review);
+      }
+    });
+  };
+  window.addEventListener("pageshow", withdrawChanged);
   // A table's Select all / Clear selection button ticks its rows from
   // script, which fires no change event, so it withdraws a review of the
   // row selection itself (#750).
@@ -3916,6 +3935,8 @@
       if (!form.contains(node)) node.removeAttribute("aria-busy");
     });
     if (!submitting.size) busyStatus.textContent = "";
+    // An edit made while a review's Apply was on its way counts now (#3782).
+    withdrawChanged();
   };
   const waitNote = (form, submitter, text) => {
     let note = waitNotes.get(form);
