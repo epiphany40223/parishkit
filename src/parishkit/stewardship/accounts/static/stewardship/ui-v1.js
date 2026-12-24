@@ -7217,7 +7217,9 @@
       editedSince.delete(form.id);
     }
     // The answer's page may carry a data-confirm-announce line (below).
-    const answer = await followChange(state, form.action, body);
+    // formUrl, never form.action: a button named action (Close the portal,
+    // #3788) would hide the form's own address behind itself.
+    const answer = await followChange(state, formUrl(form), body);
     if (!answer) return;
     // Applied: redraw every region from the table's own address. A dialog
     // whose form sits outside the table's region (its rows tied to it by
