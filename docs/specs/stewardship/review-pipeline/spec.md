@@ -431,7 +431,13 @@ result, with no setting to switch
 A shown value is marked changed, with the form's existing marker, exactly
 when the field carries change markers today (census fields and Ministry
 choices) and the value differs from the current baseline by the stream's
-canonical comparison; an Ignored item is never marked. The form never names
+canonical comparison; an Ignored item is never marked. A gender is compared
+as a word: once ParishSoft holds "F" for an answer or a reviewer's value of
+"Female", the form shows it unmarked, neither changed nor awaiting parish
+review ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The
+page shows, and an untouched Submit stores, the same as with the mark. A
+gender the parish added keeps its mark, because left as drawn it still makes a
+change ([below](#taken-back-after-it-was-entered)). The form never names
 the reviewer, says why a value differs from what the Family typed, or
 mentions ParishSoft, as the
 [Effective-value merge](../data/spec.md#effective-value-merge) already
@@ -826,9 +832,10 @@ review, since a change open again gets no refresh check.
 A gender is compared as a word: an entered "Female" and an answer stored as
 ParishSoft's "F" are one value, so a Family that leaves a right entry as drawn
 takes nothing back
-([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). Only
-`responses/taken_back.py` reads it so. The database function below still takes
-them for two values, which refuses no Submit. An open change that the parish
+([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The form,
+its [marks](#one-working-change-set) and the storing of a Submit read it so.
+A refresh, its checks and the database function below still take the two for
+different values, which refuses no Submit. An open change that the parish
 added is not covered: an added "Female" that a refresh already reads as "F",
 left as drawn, still makes a change To review, because the database requires a
 row for any answer that differs from the added value

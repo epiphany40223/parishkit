@@ -25,6 +25,7 @@ from parishkit.stewardship.responses.comparison import (
     phone_record,
     value_key,
 )
+from parishkit.stewardship.responses.models import Submission
 
 from .census_decisions import decide, fresh
 from .earlier_guards import definition_before
@@ -123,6 +124,12 @@ def entered_gender(harness):
     return case, change
 
 
+def stored(change):
+    """Member 3's gender in the newest response of ``change``'s Family."""
+    responses = Submission.objects.filter(family=change.submission.family)
+    return responses.latest("family_version").answers["members"]["3"]["gender"]
+
+
 @pytest.mark.usefixtures("started")
 @pytest.mark.parametrize("read", ["F", "M"], ids=["typed", "not typed"])
 def test_an_entered_gender_is_never_checked(response_service, read):
@@ -146,7 +153,10 @@ def test_a_family_that_leaves_an_entered_gender_takes_nothing_back(response_serv
     the old value again, once that one is entered and read, is another."""
     case, change = entered_gender(response_service)
     case.refresh("F")
-    assert case.leave()["value"] == "Female"
+    drawn = case.leave()
+    assert drawn["value"] == "Female" and stored(change) == "F"
+    # ParishSoft holds the answer, so nothing awaits the parish.
+    assert not (drawn["changed"] or drawn["conflict"])
     assert case.changes() == [change]
     row = case.row(change)
     assert row["stage"] == Stage.ENTERED_BY_HAND and row["stage_note"] == ""
@@ -182,6 +192,10 @@ def test_a_mistyped_gender_the_family_then_agrees_with_is_taken_back(response_se
     the answer says that ParishSoft already holds it."""
     case, change = entered_gender(response_service)
     case.refresh(case.third)
+    # Left as drawn, the Family's Female stands, and is marked: ParishSoft has U.
+    drawn = case.leave()
+    assert drawn["value"] == stored(change) == "Female" and drawn["conflict"]
+    assert case.changes() == [change]
     back = case.answer("Unspecified")
     assert back.pk != change.pk and back.submitted_value == "U"
     assert noted(case.row(back), case)
@@ -196,7 +210,9 @@ def test_an_undone_gender_that_parishsoft_holds_is_withdrawn(response_service):
     case, change = entered_gender(response_service)
     decide(case.harness, case.staff, [fresh(change)], "back_to_review", note="Wrong")
     case.refresh("F")
-    assert case.leave()["value"] == "Female"
+    drawn = case.leave()
+    assert drawn["value"] == "Female" and stored(change) == "F"
+    assert not (drawn["changed"] or drawn["conflict"])
     assert case.changes() == [change]
     assert fresh(change).execution == "cancelled"
     assert fresh(change).superseded_by_id is None

@@ -2821,6 +2821,9 @@ Unicode and whitespace normalization; dates, enums, booleans, identifiers, and
 money compare in their typed canonical forms; and addresses compare normalized
 components. A value a Family removed is one value, whether it is stored as a blank
 or as null ([refresh checks](../review-pipeline/spec.md#refresh-checks), #3327).
+The reviewed form also reads ParishSoft's gender code as its word
+([marks](../review-pipeline/spec.md#one-working-change-set), #3717); the refresh
+and publication compare the two as they are.
 The same comparison registry is used for portal change markers,
 snapshot reconciliation, and publication preflight. Display forms remain
 unchanged unless an accepted proposal changes them.

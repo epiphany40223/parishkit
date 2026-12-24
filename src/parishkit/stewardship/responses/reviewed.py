@@ -52,7 +52,7 @@ from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
 from .ministry_rule import Standing, stands_for
 from .models import CensusAddition, ProposalReview, ProposedChange
-from .taken_back import NO_REPORT, takes_report_back
+from .taken_back import NO_REPORT, same_gender, takes_report_back
 
 CENSUS = Stream.CENSUS.value
 MINISTRY = Stream.MINISTRY.value
@@ -530,6 +530,19 @@ def _country_settled(field, row, value):
     )
 
 
+def _as_held(field, value):
+    """``value``, a change's own, as ParishSoft holds it where it does.
+
+    A change says "Female" and ParishSoft "F" (#3717). With ParishSoft's own code
+    the form's comparisons find one value, and the page shows the same word
+    (``browser_value``). Any other value, of any field, is returned as it is.
+    """
+    source = field.source
+    if source.available and same_gender(field.field, source.value, value):
+        return source.value
+    return value
+
+
 def census_draw(field, entry, row, review):
     """The effective value a reviewed form draws for one census field.
 
@@ -540,36 +553,35 @@ def census_draw(field, entry, row, review):
     then the ``CensusAddition``), is marked changed when it differs from
     the baseline; a baseline is never marked. A death date the Family took back
     (#3292) is drawn blank, whatever ParishSoft has by now, unless Staff ignored
-    that and the date stands.
+    that and the date stands. A gender that ParishSoft holds as a code is the
+    baseline (``_as_held``), but not one the parish added: left as drawn it still
+    makes a change To review (#3717), so it stays marked.
     """
     from .merge import PriorChange, merge_value
 
     if entry is None:
         return merge_value(field.kind, field.source)
     if entry["shown"] == Shown.FAMILY:
+        answer = _as_held(field, row.submitted_value)
         # The Family's own answer, merged without the row's reviewer's value:
         # the entry showed the Family's answer, so the form never draws an
         # Edit recorded since (``effective_field`` would, once entered).
-        if row.baseline_available and same(
-            field.kind, row.baseline_value, row.submitted_value
-        ):
+        if row.baseline_available and same(field.kind, row.baseline_value, answer):
             # The Family took a value back to ParishSoft's (#2008, #3281). The
             # merge reads such an answer as unchanged, so once a refresh reads
             # the entered value it would draw that one over the Family's. An
             # Ignored one is never marked, as below.
             changed = row.decision != "ignored" and not (
-                field.source.available
-                and same(field.kind, field.source.value, row.submitted_value)
+                field.source.available and same(field.kind, field.source.value, answer)
             )
             return EffectiveValue(
-                KnownValue(True, row.submitted_value),
+                KnownValue(True, answer),
                 MergeState.FAMILY_CHANGED if changed else MergeState.CURRENT,
                 changed,
                 False,
             )
         prior = PriorChange(
-            KnownValue(row.baseline_available, row.baseline_value),
-            row.submitted_value,
+            KnownValue(row.baseline_available, row.baseline_value), answer
         )
         drawn = merge_value(field.kind, field.source, prior)
         if drawn.conflict and field.entity == "family":
@@ -584,15 +596,17 @@ def census_draw(field, entry, row, review):
                 mailing_answers([row.submission_id]).get(row.submission_id),
             )
             drawn = merge_value(field.kind, source, prior)
-        if row.decision == "ignored" or _country_settled(
-            field, row, row.submitted_value
-        ):
+        if row.decision == "ignored" or _country_settled(field, row, answer):
             # An Ignored item shown as the Family's own answer (a field or a
             # country ParishSoft has no value for) is never marked.
             return EffectiveValue(drawn.value, MergeState.CURRENT, False, False)
         return drawn
     if entry["shown"] in (Shown.REVIEWER, Shown.PARISH):
-        value = review.admin_value if entry["shown"] == Shown.REVIEWER else row.value
+        value = (
+            _as_held(field, review.admin_value)
+            if entry["shown"] == Shown.REVIEWER
+            else row.value
+        )
         changed = not (
             field.source.available and same(field.kind, value, field.source.value)
         ) and not (

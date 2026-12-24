@@ -8,7 +8,7 @@ must reach Staff (review pipeline spec, "Taken back after it was entered").
 ``stewardship_census_entry_taken_back_v1`` (frozen file 0244) is the one
 reading of it. The derived guard asks the same function, so the application
 and the database cannot disagree, but for a gender: the application leaves out
-some that the guard would admit (``_same_gender``, #3717).
+some that the guard would admit (``same_gender``, #3717).
 
 A report (#3292): a Member moved or deceased, a death date and a New Member are
 given or left out, so taking one back leaves no answer. The change that records
@@ -76,7 +76,7 @@ def answered_as_parishsoft(field, answer):
     )
 
 
-def _same_gender(name, entered, answer):
+def same_gender(name, entered, answer):
     """Whether ``entered`` and ``answer`` are one gender, as a word or a code.
 
     A change holds the word ("Female") and an unchanged answer ParishSoft's code
@@ -91,7 +91,7 @@ def entries_taken_back(submission, answers):
 
     ``answers`` are ``submission``'s ``(FieldInput, answer)`` pairs. Only a
     household or ordinary Member field answered with ParishSoft's known value
-    can be one, and not a gender that is the entered one (``_same_gender``). One
+    can be one, and not a gender that is the entered one (``same_gender``). One
     query, and none for a Family's first response.
     """
     if submission.prior_submission_id is None:
@@ -118,7 +118,7 @@ def entries_taken_back(submission, answers):
         return frozenset(
             (entity, key, name)
             for entity, key, name, entered in cursor.fetchall()
-            if not _same_gender(name, entered, asked[entity, key, name])
+            if not same_gender(name, entered, asked[entity, key, name])
         )
 
 
