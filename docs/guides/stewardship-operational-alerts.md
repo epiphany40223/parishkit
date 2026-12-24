@@ -88,6 +88,17 @@ category on a reviewed event, and never opens an incident or sends mail:
   the next loop. When a refused skip was for the latest slot of its kind,
   that refresh runs instead of being skipped. Logged once per scheduler process for each slot; if it
   repeats, report it.
+- `mail_refusals_not_counted` (on `unstructured_log_suppressed`,
+  [#3791](https://github.com/epiphany40223/parishkit/issues/3791)): the
+  database doesn't take this release's mail send statistics, so refused
+  emails can't be counted and
+  [the automatic stop](../specs/stewardship/background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
+  may not work. Each mail sender logs it when it first finds this, and again
+  for each refused email, with the mail service's code as
+  `mail_refusal_code`. Check that all of the release's migrations were
+  applied, and report it if they were; the sender checks again within five
+  minutes. During a send, watch Sent mail until then, and pause the campaign's
+  emails if many are refused.
 
 ## Checkpoints
 

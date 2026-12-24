@@ -521,9 +521,10 @@ open, so a new timing needs no schema change; a new word needs one. They
 never affect an outcome (except that a refused email's code, `refused_reply`
 and `refused_status`, is counted toward a halt): invalid ones are dropped with
 a warning. A database whose result validator predates them simply gets none,
-with one WARNING from the mail worker, until the release's in-place SQL is
+with one WARNING from the mail worker, until the release's migrations are
 applied. Until then refused emails halt nothing, since their codes aren't
-stored.
+stored. That WARNING, and one for each refused email with its code, carry
+[`mail_refusals_not_counted`](stewardship-operational-alerts.md#process-log-warning-categories).
 
 After a large send, run the
 [mail send report](stewardship-mail-send-report.md). It shows the wall

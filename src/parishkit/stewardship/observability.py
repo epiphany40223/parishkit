@@ -255,6 +255,11 @@ class FailureKind(StrEnum):
     LOG_CONTRACT_INCOMPLETE = "log_contract_incomplete"
     LOAD_CHECK_PORTAL_CLOSED = "load_check_portal_closed"
     LOAD_CHECK_CAMPAIGN_UNAVAILABLE = "load_check_campaign_unavailable"
+    # The database doesn't take this release's mail send statistics (#3791),
+    # which hold the codes of refused emails: they can't be counted, so the
+    # automatic stop may not work (jobs/refused_row.py). WARNING, process log
+    # only: once per process, and once for each refusal, with its code.
+    MAIL_REFUSALS_NOT_COUNTED = "mail_refusals_not_counted"
 
 
 # The off-site copy's Drive failure categories, mirroring
@@ -501,6 +506,11 @@ def _safe_submit(value):
     )
 
 
+def _safe_refusal_code(value):
+    """A mail service's code for a refused email, such as "550 5.7.1"."""
+    return type(value) is str and _SMTP_REFUSAL.fullmatch(value) is not None
+
+
 def _safe_mail_refused(value):
     """A halt's (Families refused in a row, provider code), and nothing else."""
     return (
@@ -508,8 +518,7 @@ def _safe_mail_refused(value):
         and len(value) == 2
         and type(value[0]) is int
         and 1 <= value[0] <= 100
-        and type(value[1]) is str
-        and _SMTP_REFUSAL.fullmatch(value[1]) is not None
+        and _safe_refusal_code(value[1])
     )
 
 
@@ -1239,11 +1248,17 @@ class SafeJsonFormatter(JsonLogFormatter):
         if isinstance(context, dict) and isinstance(
             context.get("failure_kind"), FailureKind
         ):
-            safe.extra["failure_kind"] = context["failure_kind"].value
+            kind = context["failure_kind"]
+            safe.extra["failure_kind"] = kind.value
             # Re-checked like the other fields: a dotted class name, and only
             # beside the failure category it explains.
             if is_class_name(context.get("error_class")):
                 safe.extra["error_class"] = context["error_class"]
+            code = context.get("mail_refusal_code")
+            if kind is FailureKind.MAIL_REFUSALS_NOT_COUNTED and (
+                _safe_refusal_code(code)
+            ):
+                safe.extra["mail_refusal_code"] = code
         if isinstance(context, dict):
             # Closed words and whole seconds only, re-checked here like the
             # other fields so a hand-built record cannot smuggle text through.

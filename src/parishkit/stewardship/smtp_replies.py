@@ -135,7 +135,10 @@ _POLICY_WORDS = re.compile(
 # messages from being delivered", which is a good address.
 _BUSY_MAILBOX = re.compile(rb"(?i)receiving e?mail (?:at a rate|too quickly)")
 # Codes about the recipient: the address (5.1.x, but not 5.1.7 and 5.1.8, the
-# sender's), the mailbox (5.2.x) and the way to its server (5.4.x).
+# sender's), the mailbox (5.2.x) and the way to its server (5.4.x). 5.2.3 is
+# among them: RFC 3463 gives it to a mailbox whose own limit on an email's
+# length is below the system's. An email too long for the system is 5.3.4,
+# which Google sends and which counts (#3791).
 _RECIPIENT_CODE = re.compile(rb"5\.(?:1\.(?![78]$)|2\.|4\.)")
 
 

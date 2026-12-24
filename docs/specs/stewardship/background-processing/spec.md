@@ -1955,7 +1955,9 @@ email:
 - not when it may speak of this one recipient: a code of the address, the
   mailbox or the way there (5.1.x except the sender's 5.1.7 and 5.1.8, 5.2.x,
   5.4.x), words for an unknown recipient or a busy mailbox, or, in answer to
-  an address, a plain 550 to 553 with no word of spam or a policy.
+  an address, a plain 550 to 553 with no word of spam or a policy. The 5.2.x
+  include 5.2.3, an email longer than this mailbox's own limit; one too long
+  for the mail service itself is 5.3.4, which counts.
 
 **What neither counts nor ends a row:** a limit, any temporary reply (4xx),
 an outage, a bad address and an uncertain outcome. A content refusal that the
@@ -2028,7 +2030,8 @@ goes out twice, since a refused email was never accepted:
   due that invitation or reminder, the failed ones included. They get the new
   text by themselves. Send again on an old failed email is refused.
 - Without a new text (the sender's settings were at fault), the emails that
-  wait go by themselves, and the failed ones need Send again on Sent mail.
+  wait go by themselves, each at its own next try, and the failed ones need
+  Send again on Sent mail.
 - A failed confirmation needs Send again. A failed test is never sent again;
   whoever sent it sends another.
 
@@ -2303,7 +2306,14 @@ or its sender (`550 5.7.1` as 550 and 5007001), by which
   If the database still refuses them, the settlement is retried in the same
   transaction without them (`jobs/family_mail_results.settle_with_stats`),
   with one WARNING, so a message Gmail accepted is never recorded as failed
-  because of its statistics.
+  because of its statistics. While they aren't recorded, refused emails can't
+  be counted, so the
+  [automatic stop](#when-the-provider-keeps-refusing-the-emails) may not work.
+  The WARNING says so with the failure category `mail_refusals_not_counted`,
+  and each refusal of an email logs one more with its code as
+  `mail_refusal_code`: the code alone, never the email, the Family or the
+  provider's words
+  ([#3791](https://github.com/epiphany40223/parishkit/issues/3791)).
 - **Reading them.** The operator's read-only
   [mail send report](../../../guides/stewardship-mail-send-report.md)
   summarizes a send's throughput, phase percentiles, connection reuse and

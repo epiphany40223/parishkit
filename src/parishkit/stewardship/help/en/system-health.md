@@ -85,9 +85,13 @@ If you changed the text of an invitation or a reminder on [Pages and
 emails](page:content_catalog), every Family that is still due it gets it with
 the new text by itself, also those whose email failed.
 
-If you didn't change the text, the waiting emails go out by themselves, each at
-its next try. Those that failed must be [sent again](help:sent-mail#bulk) on
-Sent mail. Until its invitation is sent again, a Family gets no reminder.
+If you didn't change the text, the waiting emails go out by themselves. One
+that was refused and still waits goes out at its own next try, not at once:
+that can be up to 12 hours away.
+
+Without a new text, emails marked Failed are never tried again by themselves:
+[send them again](help:sent-mail#bulk) on Sent mail. A Family whose invitation
+failed then gets no reminder until the invitation is sent again.
 
 A confirmation that failed must be sent again too. A test that failed isn't
 sent again: send another. Leader emails and alerts don't wait for this halt.

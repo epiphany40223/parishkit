@@ -21,6 +21,7 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import family_mail_results
 from parishkit.stewardship.jobs.family_mail_dispatch import shared_fault
 from parishkit.stewardship.jobs.family_mail_results import result_evidence
+from parishkit.stewardship.observability import SafeJsonFormatter
 
 from .family_mail_session_fakes import LIMIT, SETTINGS, FakeGmailHelpers, mail
 from .send_stats_cases import ADMITTED, REFUSED
@@ -464,6 +465,93 @@ def test_an_outcome_refused_for_itself_keeps_statistics_on(monkeypatch, caplog):
         family_mail_results.settle_with_stats(settle, timed, semantic_key=KEY)
     assert len(calls) == 2 and family_mail_results._admitted == admitted
     assert not caplog.records
+
+
+def printed(caplog):
+    """The WARNING lines' extra fields, as the production log keeps them."""
+    formatter = SafeJsonFormatter()
+    return [
+        json.loads(formatter.format(record))["extra"]
+        for record in caplog.records
+        if record.levelname == "WARNING"
+    ]
+
+
+NOT_COUNTED = {"failure_kind": "mail_refusals_not_counted"}
+
+
+def test_a_refusal_is_logged_by_its_code_when_it_cannot_be_counted(monkeypatch, caplog):
+    """While the database takes no statistics, the general warning says that the
+    automatic stop may not work, and each refusal leaves its code in the
+    production log; an accepted email leaves nothing (#3791)."""
+    admitted = {"value": None, "checked": 0.0, "refused": False}
+    monkeypatch.setattr(family_mail_results, "_admitted", admitted)
+    monkeypatch.setattr(family_mail_results, "expected_validator_md5", lambda: None)
+    monkeypatch.setattr(family_mail_results.transaction, "atomic", nullcontext)
+    settle_with_stats = family_mail_results.settle_with_stats
+    refusal = FamilyDeliveryResult(Status.PERMANENT, 1, refused="550 5.7.1")
+    accepted = FamilyDeliveryResult(Status.ACCEPTED, 1, stats={"smtp_ms": 3})
+    for result in (refusal, accepted, refusal):
+        assert settle_with_stats(lambda evidence: "ok", result, semantic_key=KEY) == (
+            "ok"
+        )
+    coded = NOT_COUNTED | {"mail_refusal_code": "550 5.7.1"}
+    assert printed(caplog) == [NOT_COUNTED, coded, coded]
+    assert "the automatic stop may not work" in caplog.records[0].getMessage()
+
+
+def test_a_refusal_whose_statistics_are_refused_is_logged_by_its_code(
+    monkeypatch, caplog
+):
+    """Refused by the database and then recorded without them, the statistics
+    take the code along: the log keeps it."""
+    monkeypatch.setattr(family_mail_results, "stats_admitted", lambda: True)
+    monkeypatch.setattr(family_mail_results.transaction, "atomic", nullcontext)
+    admitted = {"value": True, "checked": 0.0, "refused": False}
+    monkeypatch.setattr(family_mail_results, "_admitted", admitted)
+
+    def settle(evidence):
+        if '"stats"' in evidence.evidence_note:
+            raise refused("23514")
+        return "settled"
+
+    result = FamilyDeliveryResult(Status.PERMANENT, 1, refused="554")
+    assert (
+        family_mail_results.settle_with_stats(settle, result, semantic_key=KEY)
+        == "settled"
+    )
+    assert printed(caplog) == [
+        NOT_COUNTED,
+        NOT_COUNTED | {"mail_refusal_code": "554"},
+    ]
+    assert "the automatic stop may not work" in caplog.records[0].getMessage()
+
+
+def test_a_counted_refusal_logs_nothing(monkeypatch, caplog):
+    """Its code is stored, so there is nothing to say."""
+    monkeypatch.setattr(family_mail_results, "stats_admitted", lambda: True)
+    monkeypatch.setattr(family_mail_results.transaction, "atomic", nullcontext)
+    notes = []
+    result = FamilyDeliveryResult(Status.PERMANENT, 1, refused="550 5.7.1")
+    family_mail_results.settle_with_stats(
+        lambda evidence: notes.append(evidence.evidence_note),
+        result,
+        semantic_key=KEY,
+    )
+    assert '"refused_reply":550' in notes[0] and not caplog.records
+
+
+def test_a_log_that_fails_never_fails_the_settlement(monkeypatch):
+    """Whatever logging does, the outcome is recorded."""
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("synthetic logging failure")
+
+    monkeypatch.setattr(family_mail_results.LOG, "warning", broken)
+    monkeypatch.setattr(family_mail_results, "stats_admitted", lambda: False)
+    result = FamilyDeliveryResult(Status.PERMANENT, 1, refused="550 5.7.1")
+    settle_with_stats = family_mail_results.settle_with_stats
+    assert settle_with_stats(lambda evidence: 1, result, semantic_key=KEY) == 1
 
 
 def test_elapsed_ms_is_whole_and_never_negative():
