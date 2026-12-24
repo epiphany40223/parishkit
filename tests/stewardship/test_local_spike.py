@@ -2,6 +2,7 @@
 
 import json
 import random
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -451,7 +452,24 @@ def test_shards_share_one_count_and_each_family_runs_once():
 def test_a_shard_records_its_deadline_and_the_report_fails_short_runs(capsys):
     """Too few messages: the shard waits out its limit, logs it, and the
     report fails for fewer Families than asked."""
-    clock, ran = Clock(), []
+    clock, started = Clock(), threading.Event()
+
+    class Ran(list):
+        """The tokens run; says when the first one's thread has started."""
+
+        def append(self, token):
+            super().append(token)
+            started.set()
+
+    def pause(seconds, tick=clock.pause):
+        """Once the Family has surely been given to its thread, let the
+        thread start before the made-up clock reaches the limit: a Family
+        still queued then is cancelled, as it was on a slow machine."""
+        if clock() >= spike.THINK_SECONDS:
+            assert started.wait(30)
+        tick(seconds)
+
+    clock.pause, ran = pause, Ran()
     link = f"{spike.ORIGIN}/access/{TOKEN}"
     owner = next(shard for shard in range(4) if in_shard(TOKEN, shard, 4))
     document = shard_run(
@@ -737,7 +755,6 @@ def test_a_backlog_run_lists_mailpit_once():
 
 def test_families_still_queued_at_the_deadline_never_start(capsys):
     """--wait bounds the run: queued Families are cancelled, not run late."""
-    import threading
 
     clock, started, release = Clock(), [], threading.Event()
     tokens = [f"{TOKEN}{index:03d}" for index in range(6)]
