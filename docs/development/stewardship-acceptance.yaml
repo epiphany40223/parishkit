@@ -768,6 +768,7 @@ sections:
     "Schedule fields": [ADM-04]
     "Blocks field": [ADM-04]
     "Review and Apply": [ADM-04]
+    "Send times already passed": [ADM-04, BG-04]
     "Preview": [ADM-04]
     "Send a test to me": [ADM-04, BG-07]
     "Send now": [ADM-04, BG-07]

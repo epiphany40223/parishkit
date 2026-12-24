@@ -7,28 +7,53 @@ say when the email goes out, and Apply still accepts what it accepted. The
 clock the review reads is pinned, as in
 ``test_schedule_apply_recheck_postgresql.py``. The words of every state are in
 ``test_schedule_past_sends.py``, without a database.
+
+So do the reviews of a new text on Pages and emails, of a report email's
+change and of changed dates that move a report's sends (#3776).
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
+import re
 from datetime import UTC, datetime, timedelta
 from html import unescape
 from uuid import uuid4
 
 import pytest
+from django.urls import reverse
 
 from parishkit.stewardship.accounts import campaign_wizard
 from parishkit.stewardship.campaigns.runtime_models import ActivationCatchUpDemand
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.send_progress import owed_afresh
+from parishkit.stewardship.reports import report_email_changes
+from parishkit.stewardship.reports.report_email_ownership import owes_send
 
+from ..test_content_forms import fields as content_fields
+from .admin_cli_helpers.report_email import report_values
 from .auth_builders import signed_in
-from .campaign_builders import complete_empty_catchup
+from .campaign_builders import campaign_clock, complete_empty_catchup
+from .report_builders import (
+    WEEKLY_INSTANT,
+    add_digest,
+    add_report,
+    allocated,
+    edit_report,
+    prepare_due,
+    run_finalizers,
+    settle_messages,
+)
 from .response_builders import activate_response_service
+from .task_logins import task_login
 from .test_admin_generic_campaign_postgresql import generic, reviewed
 from .test_campaign_series_postgresql import FIRST, reminder, series_deployment
 from .test_campaign_views_postgresql import apply, post
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_outbox_boundaries_postgresql import control
 from .test_parish_views_postgresql import token
+from .test_report_email_editor_postgresql import fields as report_fields
+from .test_report_email_editor_postgresql import post as report_post
+from .test_report_email_editor_postgresql import started
 from .test_schedule_apply_recheck_postgresql import clock  # noqa: F401
 from .test_schedule_entry_postgresql import LIST, NEW, definition, entry, setup
 from .test_schedule_series_page_postgresql import edit_post
@@ -219,3 +244,148 @@ def test_the_host_command_reads_the_same_notice(
     assert code == 0, edit
     review = reviewed(run, secret, edit, "schedule-entry-form", "schedule-time=07:00")
     assert any(LINKS in notice["text"] for notice in review["notices"]), review
+
+
+def new_text(harness, browser, subject):
+    """Review a new subject of the invitation's email on Pages and emails."""
+    template = definition("initial").current_revision.values["template_version"]
+    store = harness.service.store
+    [saved] = [
+        row["values"]
+        for row in store.active().document()["sections"]["content"]
+        if row["id"] == template
+    ]
+    path = f"/admin/campaign/content/email/{saved['slot']}/{template}/"
+    page = browser.get(path).content.decode()
+    # The banner box as saved, so only the subject changes.
+    box = re.search(r'<input[^>]*name="show_banner"[^>]*>', page)
+    banner = {"show_banner": "on"} if box and "checked" in box[0] else {}
+    given = content_fields(
+        base_digest=store.active().digest,
+        action="preview",
+        subject=subject,
+        html=saved["html"],
+        **banner,
+    )
+    response = post(browser, path, given)
+    assert response.status_code == 200, response.content
+    return unescape(response.content.decode())
+
+
+def test_a_new_text_of_a_passed_email_says_that_it_goes_out(family_mail, google, clock):
+    """Nothing before its send time; after it, at once in Testing, to the
+    Testing recipient for the Families counted as planning counts them, or
+    when Testing email resumes (#3776)."""
+    browser, _ = signed_in()
+    clock.at(INVITED - timedelta(hours=1))
+    text = new_text(family_mail, browser, "New subject")
+    assert "data-review-answer" in text and "schedule-review-past" not in text
+    assert "data-review-accept" not in text and "data-pk-confirm" not in text
+    clock.at(INVITED)
+    row = definition("initial")
+    owed = owed_afresh(family_mail.campaign.pk, row.pk, "initial", "testing", 0)
+    assert owed
+    text = new_text(family_mail, browser, "New subject")
+    assert AT_ONCE + "Testing recipient only, for the Families still owed it" in text
+    assert re.search(rf"Right now that is {owed} Famil(y|ies)\.", text)
+    assert 'data-review-accept="Apply and send"' in text
+    assert 'data-pk-confirm="destructive"' in text
+    control(family_mail.campaign, "pause")
+    text = new_text(family_mail, browser, "New subject")
+    assert "Testing email is paused, so it goes out when Testing email" in text
+    assert "data-review-accept" not in text and "data-pk-confirm" not in text
+
+
+def test_a_changed_report_says_that_its_passed_sends_go_out(
+    live_response_service, google, monkeypatch
+):
+    """Edit of a report whose past send times nothing settled: at once, or
+    when mail resumes. Once they are settled, the same schedule owes nothing
+    and one with new past days does, as the scheduler decides (#3776)."""
+    harness = live_response_service
+    monkeypatch.setattr(report_email_changes, "database_now", lambda: WEEKLY_INSTANT)
+    with campaign_clock(WEEKLY_INSTANT):
+        admin = started(harness)
+        store = harness.service.store
+        report = add_digest(store, harness.campaign, weekly=True)
+        path = reverse("admin:report_email_edit", args=[report])
+        change = report_fields(
+            name="Renamed report",
+            sends="repeat",
+            editor_mode="advanced",
+            frequency="weekly",
+            weekdays=["2", "4"],
+            from_kind="campaign_start",
+            until_kind="campaign_end",
+            time="10:30",
+            recipient=["group:administrators"],
+        )
+        answer = report_post(admin, path, change)
+        assert answer.status_code == 200, answer.content
+        text = unescape(answer.content.decode())
+        assert "One email for them goes out right after this change" in text
+        assert 'data-review-accept="Apply and send"' in text
+        assert 'data-pk-confirm="destructive"' in text
+        prepare_due()
+        settle_messages()
+        assert prepare_due() == []
+        harness.campaign.refresh_from_db()
+        window = harness.campaign.active_configuration.values
+        saved = report_values(report)
+        both = saved | {"schedule": saved["schedule"] | {"weekdays": [2, 4]}}
+        for values, owes in ((saved, False), (both, True)):
+            found = owes_send(report, values, window, "production", WEEKLY_INSTANT)
+            assert found is owes
+        control(harness.campaign, "pause")
+        text = unescape(report_post(admin, path, change).content.decode())
+        assert "Campaign email is paused. One email for them goes out when" in text
+        assert "data-review-accept" not in text and "data-pk-confirm" not in text
+
+
+def test_a_send_that_made_up_for_earlier_ones_is_owed_after_an_edit(
+    live_response_service,
+):
+    """An unfinished email for several past days is made again even when the
+    new schedule keeps none of them, so the review says so (#3776)."""
+    harness = live_response_service
+    with campaign_clock(WEEKLY_INSTANT):
+        store = harness.service.store
+        report = add_digest(store, harness.campaign, weekly=True)
+        saved = report_values(report)
+        ahead = saved["schedule"] | {"weekdays": [5], "from": "2054-10-30"}
+        harness.campaign.refresh_from_db()
+        window = harness.campaign.active_configuration.values
+        given = (report, saved | {"schedule": ahead}, window, "production")
+        # The new schedule has no past day of its own.
+        assert not owes_send(*given, WEEKLY_INSTANT)
+        allocated(harness, identifier=report)
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            assert owes_send(*given, WEEKLY_INSTANT)
+        edit_report(store, report, schedule=ahead)
+        assert len(prepare_due()) == 1
+        settle_messages()
+        run_finalizers()
+        assert prepare_due() == []
+        assert not owes_send(*given, WEEKLY_INSTANT)
+
+
+def test_changed_dates_name_the_report_whose_passed_sends_go_out(
+    auth_service, google, clock
+):
+    """A new time zone remakes every report's sends; none was made yet, so
+    the review names the report and when its email goes out (#3776)."""
+    store = auth_service.store
+    campaign, path = campaign_with_reminder(store)
+    add_report(store, campaign, name="Morning report")
+    campaign.refresh_from_db()
+    browser, _ = signed_in()
+    clock.at(datetime(2054, 10, 10, 13, tzinfo=UTC))
+    data, _ = window_fields(store, campaign)
+    review = post(browser, path, data | {"window-timezone": "America/Halifax"})
+    text = text_of(review)
+    assert (
+        "Send times of this report email have already passed: Morning report. One "
+        "email for them goes out right after this change is applied, to the Testing "
+        "recipient only"
+    ) in text
+    assert "Nothing is sent now" not in text

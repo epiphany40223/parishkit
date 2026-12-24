@@ -1,11 +1,12 @@
 """Admin-only content catalog, sanitized previews and exact revision requests."""
 
+import logging
 from dataclasses import dataclass
 from uuid import uuid4
 
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -23,6 +24,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.jobs.send_progress import owed_afresh
+from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import (
     prepare_content,
@@ -37,7 +39,13 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 
-from . import admin_navigation, campaign_wizard, setup_help
+from . import (
+    admin_editing,
+    admin_navigation,
+    campaign_wizard,
+    schedule_local,
+    setup_help,
+)
 from .admin_editing import (
     confirm,
     direct_key,
@@ -67,6 +75,7 @@ from .content_forms import (
 from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
+from .past_sends import FAMILY_MAIL, past_sends, time_passed
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
 from .request_patch import build_candidate
@@ -79,7 +88,7 @@ from .schedule_forms import (
     excerpt,
     schedule_order,
 )
-from .schedule_preview import shown_summary
+from .schedule_preview import shown_summary, work_summary
 from .schedule_table import schedule_rows
 from .sessions import authenticated_admin
 
@@ -649,7 +658,8 @@ def review_change(
     ``before`` and ``after``, the saved schedules the change switches
     (``_affected_rows``: those still to send as ``affected``, those that
     already sent as ``already_sent``, and those whose send is stopped and
-    stays stopped as ``stays_stopped``) and the signed ``preview``.
+    stays stopped as ``stays_stopped``), what goes out for those whose send
+    time has passed (``past``, ``_past``) and the signed ``preview``.
 
     Refusals of the values raise ``Refused`` with the reason added to the
     form. Outside a direct save, an unchanged request and removing an email
@@ -785,6 +795,11 @@ def review_change(
         "affected": upcoming,
         "already_sent": sent,
         "stays_stopped": stopped,
+        "past": _past(
+            base.document(), patch, campaign, configuration, {r.row.id for r in stopped}
+        )
+        if affected
+        else None,
         "preview": token,
     }
 
@@ -863,6 +878,7 @@ def _preview(
             "affected": result["affected"],
             "already_sent": result["already_sent"],
             "stays_stopped": result["stays_stopped"],
+            "past": result["past"],
             "preview": result["preview"],
         },
     )
@@ -907,6 +923,103 @@ def _stopped(rows, campaign, mode):
         for row in rows
         if row.id in stopped
     ]
+
+
+def _owed_now(campaign, key, kind, mode, cycle):
+    """How many Families a new revision of a schedule is owed, or None unknown.
+
+    ``owed_afresh``, except before the Family links are made, when there is
+    no Family to count. The count is only shown, so one that fails is logged
+    and left out: its savepoint keeps the review's transaction usable.
+    """
+    if campaign.active_token_generation_id is None:
+        return None
+    try:
+        with transaction.atomic():
+            return owed_afresh(campaign.pk, key, kind, mode, cycle)
+    except DatabaseError as error:
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        return None
+
+
+def _past(document, patch, campaign, configuration, stopped):
+    """What the review says of switched emails whose send time has passed (#3776).
+
+    A new text makes a new revision of each schedule that sends it, due at
+    once when its time has passed, so every Family still owed the email gets
+    it: one whose email failed, or who was skipped and can be emailed now. A
+    schedule in ``stopped`` stays stopped, and one that planning's own rules
+    owe to no Family now (``owed_afresh``) sends nothing, so neither is
+    named; one whose Families cannot be counted now is. A reminder's count is
+    left out while a later one is owed too, since a Family gets only the
+    latest (``plan_recovery``). Returns
+    ``past_sends``'s answer, or None when nothing goes out. It is only shown,
+    never signed: a count that moves on does not refuse Apply.
+    """
+    mode, values = configuration.mode, campaign.active_configuration.values
+    cycle = campaign.production_cycle if mode == "production" else 0
+    now = admin_editing.database_now()
+    prior = {
+        row["id"]: row["values"]
+        for row in document["sections"].get("schedules", [])
+        if row["values"]["campaign_id"] == str(campaign.pk)
+        and row["values"].get("kind") in FAMILY_MAIL
+    }
+    changes, families = [], {}
+    for row in patch:
+        key = row["id"]
+        if row["section"] != "schedules" or key in stopped:
+            continue
+        after = prior[key] | row["values"]
+        if not time_passed(after, values["timezone"], now):
+            continue
+        count = _owed_now(campaign, key, after["kind"], mode, cycle)
+        if count == 0:
+            continue
+        families[key] = count
+        changes.append({"operation": "update", "id": key, "values": after})
+    if not changes:
+        return None
+    later = set()
+    if len(changes) == 1 and changes[0]["values"]["kind"] == "reminder":
+        [key], zone = families, values["timezone"]
+        since = schedule_local.instant(changes[0]["values"], zone, now)
+        later = {
+            other
+            for other, saved in prior.items()
+            if other != key
+            and saved["kind"] == "reminder"
+            and since <= schedule_local.instant(saved, zone, now) <= now
+            and _owed_now(campaign, other, "reminder", mode, cycle) != 0
+        }
+        if later:
+            families[key] = None
+    past = past_sends(
+        changes,
+        prior,
+        mode=mode,
+        campaign=campaign,
+        window=values,
+        now=now,
+        names=campaign_email_names(
+            configuration.active_configuration,
+            campaign.pk,
+            [row for row in patch if row["section"] == "content" and "values" in row],
+        ),
+        sent={
+            key
+            for key, counts in work_summary(campaign.pk).items()
+            if (counts["delivered"] or counts["covered"])
+            and key not in later.union(families)
+        },
+        families=families,
+    )
+    return None if past and past["sends"] == "never" else past
 
 
 def _affected_rows(affected, campaign, document, mode, names=None):

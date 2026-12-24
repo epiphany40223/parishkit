@@ -1543,11 +1543,8 @@ made are not recalled; planned sends not started are cancelled; sends in
 progress or uncertain block the change, and then no Apply is offered and
 Sent mail is named; a new report has no sends yet, so its review says
 instead "Nothing is sent until its first send time.",
-[#1976](https://github.com/epiphany40223/parishkit/issues/1976), or, when a
-repeating report starts in the past, the irreversible caution "Send times of
-this report have already passed. One email for them goes out right after this
-change is applied, and cannot be recalled.",
-[#3740](https://github.com/epiphany40223/parishkit/issues/3740)), and the
+[#1976](https://github.com/epiphany40223/parishkit/issues/1976), unless a
+[send time has already passed](#send-times-already-passed)), and the
 [after-the-campaign confirmation](#sends-after-the-campaign-ends) when it
 applies. **Apply** records the change with the signed preview, the
 blocking-work recheck under the work lock, the stale and two-tab checks,
@@ -1558,6 +1555,46 @@ Once applied, the reader returns to the list, whose status line says what
 was applied and when ("Report email added.", "Report email changed."). An
 edit applies to later sends only; a send already prepared keeps its
 snapshot.
+
+### Send times already passed
+
+From [#3740](https://github.com/epiphany40223/parishkit/issues/3740) for a new
+report and [#3776](https://github.com/epiphany40223/parishkit/issues/3776) for any
+other change. Every change of a report is a new revision, so each past send
+time that nothing settled (no send, no restore hold, no post-close resolution)
+is made up for with
+[one email](#catch-up-recovery-and-holds). A repeating report whose schedule
+gains past days, or one whose earlier send never went out, so sends at once.
+The review of New, Edit, Skip and Send selected sends then says so first:
+"Send times of this report have already passed. One email for them goes out
+right after this change is applied, to the recipients still owed it, and
+cannot be recalled." It is an irreversible caution
+([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), the dialog's
+question ends "and send it now?" (New) or "and send email now?", the accept
+button reads **Apply and send**, and Apply needs `--yes`
+([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
+
+- In Testing it says that the email goes to the Testing recipient only.
+- When the email waits, it says for what, and Apply stays **Apply**: a pause of
+  campaign or Testing email, go-live still preparing the mail already due,
+  every mail sender on hold, or a Testing draft whose start is still ahead.
+  These follow the
+  [schedule reviews' states](../admin-portal/spec.md#a-send-time-already-past),
+  but a report does not wait for the Family links, and still sends after the
+  campaign's end.
+- For a report set to send only when there is something to report, it adds
+  that nothing is sent if there is nothing.
+- An unfinished email that already made up for earlier send times is made
+  again after any change, even one that leaves no past send time in the
+  schedule, so the review says so then too.
+- `report_email_ownership.owes_send` asks the scheduler's own question about
+  the changed values. When it finds nothing owed, the review adds nothing.
+- An edit that cancels a [failed email](#report-list)
+  says that its send is made again; while the email waits it does not say "at
+  once". When nothing is owed, as after a failed Send now, it says that the
+  email is not sent again by itself, and Apply stays **Apply**.
+- The review of changed campaign dates names each such report
+  ([send time already past](../admin-portal/spec.md#a-send-time-already-past)).
 
 ### Preview
 

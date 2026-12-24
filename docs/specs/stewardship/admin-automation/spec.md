@@ -2093,13 +2093,16 @@ form needs `--yes` when it:
   [#3772](https://github.com/epiphany40223/parishkit/issues/3772)): a
   schedule's or reminder series' whose Apply itself sends an email with a
   [send time already past](../admin-portal/spec.md#a-send-time-already-past)
-  (**Apply and send**, in Testing too), a new report email's whose send
-  times have already passed, and a report email's change that cancels its
-  failed email and may send it again. A schedule's Apply whose email waits,
-  for a pause, a hold, go-live's preparation or the Family links, needs no
-  `--yes`, nor does one whose review says nothing of a send, nor the setup
-  wizard's direct save in Testing. A report email's review doesn't look at a
-  pause, so its Apply needs `--yes` then too.
+  (**Apply and send**, in Testing too); a new text's on Pages and emails for
+  such an email that some Family is still owed; and a report email's, or changed
+  campaign dates', that leaves a report owing an email for
+  [send times already passed](../report-emails/spec.md#send-times-already-passed)
+  ([#3776](https://github.com/epiphany40223/parishkit/issues/3776)).
+  An Apply whose email waits, for a pause, a hold, go-live's preparation, the
+  Family links (Family mail only) or the campaign's start, needs no `--yes`,
+  nor does one whose review says nothing of a send, a report email's change
+  that cancels a failed email not made again included, nor the setup wizard's
+  direct save in Testing.
 
 A failed email's own Send it again, on its Mail message page, needs no
 `--yes`: it is one email, and the page asks for a note, with no review and

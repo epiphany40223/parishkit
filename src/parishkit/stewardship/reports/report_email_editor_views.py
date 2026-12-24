@@ -510,6 +510,7 @@ def _review(request, service, actor, report_id, entries, *, kind):
             "after": editor.describe(change.get("after"), values, now, choices),
             "preview": reviewed["preview"],
             "releases": reviewed["releases"],
+            "past": reviewed["past"],
             "after_campaign": change.get("after_campaign"),
             "end_date": values["end_date"],
         },

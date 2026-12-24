@@ -7,17 +7,27 @@ draws. The review pages, through real PostgreSQL, are in
 ``database/test_schedule_past_sends_postgresql.py``.
 """
 
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from html import unescape
 from types import SimpleNamespace
 
 import pytest
+from django.db import DatabaseError
 from django.template.loader import render_to_string
 
 from parishkit.automation.extract import extract
 from parishkit.stewardship import admin_automation
 from parishkit.stewardship.accounts import past_sends as module
-from parishkit.stewardship.accounts.past_sends import When, past_sends, when_sent
+from parishkit.stewardship.accounts.past_sends import (
+    REPORT_WHEN,
+    When,
+    past_sends,
+    report_notice,
+    report_past,
+    together,
+    when_sent,
+)
 from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
 
 from .campaign_factory import campaign, schedule
@@ -368,3 +378,275 @@ def test_a_hold_that_has_ended_is_not_one(held):
         assert held(sender(state, until=SOON))
     assert held(sender("daily_limit"), sent=MANY)
     assert not held(sender("daily_limit"))
+
+
+def test_the_daily_limit_holds_family_mail_before_a_report(held, monkeypatch):
+    """The limit keeps some sends in reserve, which a report may use."""
+    from parishkit.stewardship.jobs import family_mail_dispatch
+
+    assert held(sender("daily_limit"), sent=family_mail_dispatch.DAILY_SEND_LIMIT - 1)
+    assert not module._sender_held(NOW, "report")
+
+
+def test_a_counted_email_says_how_many_families(reviewed):
+    """One email names its count (#3776); several, which one Family may both
+    be owed, and one whose Families could not be counted do not."""
+    first, second = saved(time="08:00:00"), saved(time="09:00:00")
+    rows, texts = [first, second], []
+    for changed, count in (([first], 1), ([first], 1234), ([first], None), (rows, 3)):
+        families = {row["id"]: count for row in changed}
+        email = [edited(row, subject="Other") for row in changed]
+        past = reviewed(email, rows, families=families)
+        texts.append(past["notices"][0]["text"])
+    assert "cannot be recalled. Right now that is 1 Family." in texts[0]
+    assert "Right now that is 1,234 Families." in texts[1]
+    assert not any("Right now" in text for text in texts[2:])
+
+
+@pytest.fixture
+def new_text(monkeypatch):
+    """``content_views._past`` of a new text for the given saved schedules."""
+    from parishkit.stewardship.accounts import content_views
+
+    def answer(rows, *, owed, when=When.NOW, stopped=(), links=True, others=()):
+        """The review's answer; ``owed`` counts each schedule's Families, or
+        is the error that counting them raises. ``others`` keep their text."""
+        asked = []
+
+        def owed_afresh(_campaign, key, _kind, _mode, _cycle):
+            asked.append(key)
+            if isinstance(owed, Exception):
+                raise owed
+            return owed
+
+        monkeypatch.setattr(content_views, "owed_afresh", owed_afresh)
+        monkeypatch.setattr(content_views.transaction, "atomic", nullcontext)
+        monkeypatch.setattr(content_views, "work_summary", lambda _campaign: {})
+        monkeypatch.setattr(content_views, "campaign_email_names", lambda *_: {})
+        monkeypatch.setattr(content_views.admin_editing, "database_now", lambda: NOW)
+        monkeypatch.setattr(module, "_read_when", lambda *_: when)
+        monkeypatch.setattr(module, "_stopped", lambda ids, *_: set())
+        owner = SimpleNamespace(
+            pk=OWNER["id"],
+            production_cycle=1,
+            active_token_generation_id=1 if links else None,
+            active_configuration=SimpleNamespace(values=OWNER["values"]),
+        )
+        values = {"template_version": "new", "subject": "New subject"}
+        patch = [{"section": "content", "id": "new", "operation": "add", "values": {}}]
+        patch += [
+            {"section": "schedules", "id": row["id"], "values": values} for row in rows
+        ]
+        past = content_views._past(
+            {"sections": {"schedules": [*rows, *others]}},
+            patch,
+            owner,
+            SimpleNamespace(mode="production", active_configuration=None),
+            set(stopped),
+        )
+        return past, asked
+
+    return answer
+
+
+def test_a_new_text_says_that_it_goes_out_to_the_families_still_owed_it(new_text):
+    """#3776: a passed schedule's new text is a new send, due at once."""
+    row = saved("initial", time="09:00:00")
+    past, _asked = new_text([row], owed=3)
+    assert past == {
+        "notices": [
+            {
+                "text": "This email's send time has passed: Initial invitation "
+                "(New subject). It goes out right after this change is applied, to "
+                "the Families still owed it, and cannot be recalled. Right now "
+                "that is 3 Families.",
+                "caution": True,
+            }
+        ],
+        "sends": "now",
+    }
+    # The Families cannot be counted while their list is being refreshed.
+    past, _asked = new_text([row], owed=None)
+    assert past["sends"] == "now" and "Right now" not in past["notices"][0]["text"]
+    past, _asked = new_text([row], owed=3, when=When.RESUME)
+    assert past["sends"] == "later"
+    assert "goes out when mail resumes" in past["notices"][0]["text"]
+
+
+def test_a_new_text_that_sends_nothing_says_nothing(new_text):
+    """A send still ahead, a stopped one, one owed to no Family and one whose
+    campaign has ended add no line; only a passed one is counted."""
+    ahead, passed = saved(), saved(time="09:00:00")
+    assert new_text([ahead], owed=3) == (None, [])
+    assert new_text([passed], owed=3, stopped=[passed["id"]]) == (None, [])
+    assert new_text([passed], owed=0) == (None, [passed["id"]])
+    assert new_text([passed], owed=3, when=When.ENDED)[0] is None
+    past, asked = new_text([passed], owed=0, when=When.TESTING_LINKS, links=False)
+    assert past["sends"] == "later" and asked == []
+
+
+def test_a_reminders_count_is_left_out_while_a_later_one_is_owed(new_text):
+    """Each Family then gets only the latest, so the count would be too high;
+    an earlier reminder, or one still ahead, changes nothing."""
+    first, second = saved(time="08:00:00"), saved(time="09:00:00")
+    ahead = saved()
+    text = new_text([first], owed=3, others=[second])[0]["notices"][0]["text"]
+    assert "Right now" not in text and "gets only one" in text
+    text = new_text([second], owed=3, others=[first, ahead])[0]["notices"][0]["text"]
+    assert "Right now that is 3 Families." in text
+
+
+def test_a_count_that_fails_is_logged_and_left_out(new_text, monkeypatch):
+    """A database error in the count never refuses the review."""
+    from parishkit.stewardship.accounts import content_views
+
+    logged = []
+    monkeypatch.setattr(
+        content_views, "emit_failure", lambda error, **_: logged.append(error)
+    )
+    error = DatabaseError("canceled")
+    past, _asked = new_text([saved("initial", time="09:00:00")], owed=error)
+    assert past["sends"] == "now" and logged == [error]
+    assert "Right now" not in past["notices"][0]["text"]
+
+
+@pytest.mark.parametrize("when", list(When))
+def test_the_content_review_and_its_apply_say_the_same(reviewed, when):
+    """The notice comes first; the question, the button and the command
+    line's mark follow it, and nothing is drawn without one (#3776)."""
+    row = saved(time="09:00:00")
+    past = reviewed([edited(row, subject="Other")], [row], when)
+    context = {"label": "Invitation", "before": None, "after": None}
+    name = "stewardship/content-review.html"
+    text = unescape(render_to_string(name, context | {"past": past}))
+    assert text.index(past["notices"][0]["text"]) < text.index("Fictional sample")
+    sends = when in module.SENDS_NOW
+    assert ('data-review-accept="Apply and send"' in text) is sends
+    assert ("send email now?" in text) is sends
+    assert ('data-pk-confirm="destructive"' in text) is sends
+    text = render_to_string(name, context | {"past": None})
+    for mark in ("schedule-review-past", "data-review-accept", "data-pk-confirm"):
+        assert mark not in text
+
+
+@pytest.fixture
+def reports(monkeypatch):
+    """``report_past`` of a campaign's reports, all owing an email or none."""
+    from parishkit.stewardship.campaigns import family_send_stop
+    from parishkit.stewardship.reports import report_email_ownership
+
+    def answer(count=1, *, mode="production", owed=True, now=NOW, **facts):
+        """The answer for ``count`` reports in the state ``facts``."""
+        monkeypatch.setattr(report_email_ownership, "owes_send", lambda *_: owed)
+        waits = facts.pop("preparing", False)
+        monkeypatch.setattr(family_send_stop, "stop_waits", lambda *_: waits)
+        monkeypatch.setattr(module, "_sender_held", lambda *_: facts.pop("held", False))
+        # No Family links: a report never waits for them.
+        owner = SimpleNamespace(
+            pk=1,
+            delivery_paused=facts.get("paused", False),
+            active_token_generation_id=None,
+        )
+        shared = {"content_required": facts.get("content_required", False)}
+        return report_past(
+            [
+                (index, shared | {"name": f"Report {index + 1}"})
+                for index in range(count)
+            ],
+            mode=mode,
+            campaign=owner,
+            window=OWNER["values"],
+            now=now,
+            named=count > 1,
+        )
+
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("facts", "words", "sends"),
+    [
+        ({}, REPORT_WHEN[When.NOW], "now"),
+        ({"paused": True}, REPORT_WHEN[When.RESUME], "later"),
+        ({"preparing": True}, REPORT_WHEN[When.PREPARING], "later"),
+        ({"held": True}, REPORT_WHEN[When.HELD], "later"),
+        ({"mode": "testing"}, REPORT_WHEN[When.TESTING], "now"),
+        (
+            {"mode": "testing", "paused": True},
+            REPORT_WHEN[When.TESTING_PAUSED],
+            "later",
+        ),
+        (
+            {"mode": "testing", "now": datetime(2054, 9, 1, tzinfo=UTC)},
+            module.REPORT_WAITS_FOR_START,
+            "later",
+        ),
+        # A report still sends after the campaign's end.
+        ({"now": datetime(2054, 12, 1, tzinfo=UTC)}, REPORT_WHEN[When.NOW], "now"),
+    ],
+)
+def test_a_reports_passed_sends_follow_the_campaigns_state(
+    reports, facts, words, sends
+):
+    """What a review says of a report email owed one (#3776)."""
+    past = reports(**facts)
+    assert past["sends"] == sends
+    [item] = past["notices"]
+    assert item["text"] == (
+        "Send times of this report have already passed. "
+        + words % {"email": "One email for them"}
+    )
+    assert item["caution"] is ("cannot be recalled" in words)
+
+
+def test_a_report_that_may_have_nothing_to_report_says_so(reports):
+    """Its setting can leave the email unsent, so the notice is hedged."""
+    words = module.REPORT_MAY_BE_EMPTY
+    assert reports(content_required=True)["notices"][0]["text"].endswith(words)
+    assert words not in reports()["notices"][0]["text"]
+
+
+def test_no_report_owing_an_email_says_nothing(reports):
+    """The usual case, in which the review's words do not change."""
+    assert reports(owed=False) is None
+
+
+def test_changed_dates_name_the_reports_that_send_at_once(reports, reviewed):
+    """The dates' review never says that nothing is sent when a report's
+    email goes out (#3776), alone or beside an invitation that waits."""
+    past = together(None, reports(2))
+    text = drawn(past, dates=True, reports=["Report 1", "Report 2"])
+    assert (
+        "Send times of these report emails have already passed: Report 1, Report 2. "
+        "One email for each goes out right after this change is applied, to the "
+        "recipients still owed it, and cannot be recalled."
+    ) in text
+    assert 'data-review-accept="Apply and send"' in text
+    assert 'data-pk-confirm="destructive"' in text
+    assert not any(words in text for words in (*UNTRUE, "Nothing is sent now"))
+    row = saved(time="09:00:00")
+    waits = reviewed([edited(row)], [row], When.RESUME)
+    both = together(waits, past)
+    assert both["sends"] == "now" and len(both["notices"]) == 2
+    assert together(waits, None) == waits and together(None, None) is None
+
+
+def test_the_short_confirmation_is_only_for_a_change_that_sends_nothing():
+    """It says "Nothing is sent now.", so a report owed an email gets the
+    full review instead."""
+    from parishkit.stewardship.accounts.schedule_views import pane_confirmation
+
+    from .test_review_dialog import scheduled
+
+    change = scheduled()
+    change["operation"] = "add"
+    change["after"] = {
+        "kind": "reminder",
+        "date": "2054-10-20",
+        "occurrences": {"state": "shown", "days": [], "dst_note": False},
+    }
+    review = {"changes": [change], "window_changes": {}, "blocking": 0}
+    review |= {"preview": "signed", "past": None}
+    assert pane_confirmation(review)["pane_confirmation"] is True
+    past = {"notices": [report_notice(When.RESUME, ["Weekly"])], "sends": "later"}
+    assert pane_confirmation(review | {"past": past}) == {}

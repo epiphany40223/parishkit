@@ -251,9 +251,9 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   page asks about in its confirmation dialog first (deleting or removing
   something, revoking a session), the Apply of a review that deletes or
   removes something, as well as Email Ministry leaders' Apply, Sent mail's
-  bulk Send again, Report emails' Send now and the Apply of a schedule's or
-  report email's review that says an email goes out at once, which send
-  email that cannot be recalled.
+  bulk Send again, Report emails' Send now and the Apply of a schedule's, an
+  email text's, a report email's or a date change's review that says an email
+  goes out at once, which send email that cannot be recalled.
 
 ## Ending sessions
 
@@ -1561,9 +1561,9 @@ pk-admin post --from delete.json --form report-delete-review-apply --yes
 - Review's answer is the review dialog's: its Apply form
   (`report-review-apply`) applies it as a configuration request. A report
   that sends after the campaign's last day asks for **Send after the
-  campaign ends**: give `after_campaign=yes` and `--yes`. A new report
-  whose send times have already passed, and a change that cancels the
-  report's failed email and may send it again at once, need `--yes` too. A
+  campaign ends**: give `after_campaign=yes` and `--yes`. A new or changed
+  report owed an email for send times already passed needs `--yes` too,
+  unless the review's `notices` say that the email waits. A
   refused field is `invalid`, named at its field.
 - Send a test to me sends the form as it is, saving nothing but the test;
   it reads as `saved` and lands on the editor again.
@@ -1845,6 +1845,16 @@ automation session named.
 
 ## Output changelog
 
+- `pk-page/1` (#3776): a change of meaning, kept on version 1. More Applies
+  that send an email at once now say so in the review's `notices` and need
+  `--yes` (exit 4 without it): a new text on Pages and emails for an
+  invitation or reminder whose send time has passed and that some Family is
+  still owed (`content-review-apply`), and an edit of a report email, changed
+  dates or a live campaign's new end date (`campaign-review-apply`) that leaves
+  a report email owing one for send times already passed. A new report email
+  whose email waits, for example while mail is paused, no longer needs `--yes`,
+  nor does an edit that cancels a failed email that is not made again, such as
+  a failed Send now.
 - `pk-page/1` (#3772): a change of meaning, kept on version 1. The Apply of a
   review that says an email goes out at once now needs `--yes` (exit 4
   without it): New, Edit or a date change that leaves an invitation or

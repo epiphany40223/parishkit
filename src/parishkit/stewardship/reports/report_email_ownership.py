@@ -12,6 +12,7 @@ Nothing allocates a preparation until the conversion compiles the producer
 into the scheduler and admits ``report`` schedules.
 """
 
+from datetime import UTC
 from uuid import UUID, uuid4
 
 from django.db import connection
@@ -245,6 +246,89 @@ def checkpoint_preparation(claim, *, phase, **changes):
     return ReportEmailPreparation.objects.get(pk=row.pk)
 
 
+def settled_slots(definition_id, mode, keys):
+    """The slot keys among ``keys`` settled whatever the report's revision.
+
+    A slot is settled by a fulfillment, an unreviewed or assumed-delivered
+    restore hold, or a post-close resolution.
+    """
+    from parishkit.stewardship.campaigns.postclose_coverage import resolved_slots
+    from parishkit.stewardship.campaigns.schedule_models import ScheduleFulfillment
+
+    settled = set(
+        ScheduleFulfillment.objects.filter(
+            definition_id=definition_id, mode=mode, target="admins", slot__in=keys
+        ).values_list("slot", flat=True)
+    )
+    settled |= set(
+        RestoreDeliveryHold.objects.filter(
+            definition_id=definition_id,
+            mode=mode,
+            target="admins",
+            slot__in=keys,
+            state__in=("unreviewed", "assumed_delivered"),
+        ).values_list("slot", flat=True)
+    )
+    return settled | {
+        item["slot"] for item in resolved_slots(definition_id, mode, slots=keys)
+    }
+
+
+# Whether a change of one report leaves a send that made up for earlier ones
+# to be made again, whatever its new schedule: ``DUE``'s second half
+# (stewardship_report_email_predecessors_v1, 0156) as it will answer once the
+# change has replaced the current revision and its open occurrences.
+REPLACED = """SELECT EXISTS(SELECT 1 FROM stewardship_schedule_occurrence o
+    WHERE o.definition_id=%s AND o.mode=%s AND o.target='admins'
+      AND (o.state IN ('pending','running')
+          OR o.state='skipped' AND o.reason='schedule_replaced')
+      AND NOT EXISTS(SELECT 1 FROM stewardship_recovery_replacement e
+          WHERE e.previous_id=o.id)
+      AND (EXISTS(SELECT 1 FROM stewardship_schedule_fulfillment f
+              WHERE f.occurrence_id=o.id AND f.disposition='coalesced')
+          OR EXISTS(SELECT 1 FROM stewardship_recovery_replacement e
+              WHERE e.replacement_id=o.id))
+      AND (o.mode='production' OR EXISTS(
+          SELECT 1 FROM stewardship_report_email_preparation p
+          JOIN stewardship_campaign_credentials k ON k.campaign_id=p.campaign_id
+              AND k.rehearsal_epoch_id=p.rehearsal_epoch_id
+          WHERE p.occurrence_id=o.id)))"""
+
+
+def replaced_send(definition_id, mode):
+    """Whether a change of the report owes a made-up send again (``REPLACED``)."""
+    with connection.cursor() as cursor:
+        cursor.execute(REPLACED, [definition_id, mode])
+        return cursor.fetchone()[0]
+
+
+def owes_send(definition_id, values, campaign, mode, now):
+    """Whether a change that leaves the report with ``values`` owes a send.
+
+    For a change's review (#3776): the change is a new revision, which has no
+    occurrence, so the scheduler makes up for every send time passed by
+    ``now`` that nothing settled (``ReportEmailProducer._uncovered``), and
+    ``covered_slots``'s third cover, the current revision's occurrences, does
+    not count. An unfinished send that had made up for earlier ones is made
+    again too, even when no past day is left in ``values`` (``replaced_send``).
+    ``campaign`` is the campaign's values after the change. A new report's
+    ``definition_id`` names no definition, so nothing settled it.
+    """
+    from parishkit.stewardship.campaigns.schedule_evaluation import SchedulePlan
+
+    if replaced_send(definition_id, mode):
+        return True
+    plan, after = SchedulePlan.from_values(values, campaign), None
+    while True:
+        page = plan.page(through=now.astimezone(UTC), after=after, limit=1000)
+        keys = {slot.key for slot in page.slots}
+        if keys and keys - settled_slots(definition_id, mode, keys):
+            return True
+        if page.exhausted:
+            return False
+        after = page.cursor
+
+
 def covered_slots(definition, mode, cycle, keys):
     """The slot keys among ``keys`` that owe ``definition`` no new send.
 
@@ -257,30 +341,12 @@ def covered_slots(definition, mode, cycle, keys):
     does not ask the scheduler's ``DUE`` question, so a send that question
     alone finds is not shown until the scheduler takes it.
     """
-    from parishkit.stewardship.campaigns.postclose_coverage import resolved_slots
-    from parishkit.stewardship.campaigns.schedule_models import (
-        ScheduleFulfillment,
-        ScheduleOccurrence,
-    )
+    from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 
-    covered = set(
-        ScheduleFulfillment.objects.filter(
-            definition=definition, mode=mode, target="admins", slot__in=keys
-        ).values_list("slot", flat=True)
-    )
-    covered |= set(
-        RestoreDeliveryHold.objects.filter(
-            definition=definition,
-            mode=mode,
-            target="admins",
-            slot__in=keys,
-            state__in=("unreviewed", "assumed_delivered"),
-        ).values_list("slot", flat=True)
-    )
     # Only this Production cycle's occurrences cover a slot, as in the dates
     # phase (report_email_planning._excluded): a withdrawn cycle's retired
     # sends are owed again after the next go-live.
-    covered |= set(
+    return settled_slots(definition.pk, mode, keys) | set(
         ScheduleOccurrence.objects.filter(
             revision_id=definition.current_revision_id,
             mode=mode,
@@ -289,10 +355,6 @@ def covered_slots(definition, mode, cycle, keys):
             production_cycle=cycle,
         ).values_list("slot", flat=True)
     )
-    covered |= {
-        item["slot"] for item in resolved_slots(definition.pk, mode, slots=keys)
-    }
-    return covered
 
 
 # The scheduler's question for one report: an occurrence (which the

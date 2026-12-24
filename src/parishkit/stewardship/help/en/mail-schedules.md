@@ -69,6 +69,9 @@ one, then choose **Review changes**. The review shows what would change and
 the sends it affects. Nothing changes until you choose Apply and it says
 Applied.
 
+New dates also move the report emails that follow them. If one then has send
+times that passed without a send, the review says when its email goes out.
+
 ## Related {#related}
 
 - [Before the campaign: plan the dates and mail](help:before-the-campaign#dates)

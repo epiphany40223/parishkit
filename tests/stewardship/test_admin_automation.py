@@ -1295,18 +1295,29 @@ def test_an_apply_that_sends_at_once_needs_yes():
 
     def schedule(sends, **context):
         """A schedule review whose passed email goes out ``sends``, or None."""
-        past = sends and {
-            "sends": sends,
-            "notices": [{"text": "Its send time has passed.", "caution": True}],
-        }
-        given = {"changes": [scheduled()], "window_changes": {}, "past": past}
+        given = {"changes": [scheduled()], "window_changes": {}, "past": past(sends)}
         return apply("schedule-review.html", **given | context)
 
-    def report(before=None, *, due_now=False, **context):
+    def past(sends):
+        """What a review says of an email whose time has passed, or None."""
+        text = "Its send time has passed."
+        return sends and {"sends": sends, "notices": [{"text": text, "caution": True}]}
+
+    def content(sends):
+        """A new text's review (#3776)."""
+        given = {"label": "Invitation", "before": None, "after": None}
+        return apply("content-review.html", **given, past=past(sends))
+
+    def settings(sends):
+        """A live campaign's new end date's review (#3776)."""
+        given = {"preview": "signed", "changes": [], "past": past(sends)}
+        return apply("campaign-settings-review.html", review=given)
+
+    def report(before=None, *, sends=None, **context):
         """A New report email's review, or with ``before`` a change's."""
         side = {"name": "Weekly", "recipients": [], "blocks": [], "schedule": []}
-        change = {"name": "Weekly", "due_now": due_now}
-        given = {"kind": "write", "change": change, "after": side}
+        given = {"kind": "write", "change": {"name": "Weekly"}, "after": side}
+        given["past"] = past(sends)
         return apply(
             "report-email-review.html", before=before and side, **given | context
         )
@@ -1315,8 +1326,12 @@ def test_an_apply_that_sends_at_once_needs_yes():
     schedules = ({}, {"new": True, "confirmation": True}, {"dates": True}, series)
     for form in (
         *(schedule("now", **kind) for kind in schedules),
-        report(due_now=True),
-        report(True, releases=True),
+        content("now"),
+        settings("now"),
+        report(sends="now"),
+        report(True, sends="now"),
+        report(True, sends="now", releases=True),
+        report(True, kind="skip", sends="now"),
     ):
         assert form["confirm"] == "destructive", form["id"]
         with pytest.raises(errors.ConfirmationRequired) as refused:
@@ -1329,13 +1344,18 @@ def test_an_apply_that_sends_at_once_needs_yes():
             for k in schedules
             for sends in ("later", "never", None)
         ),
+        *(draw(sends) for draw in (content, settings) for sends in ("later", None)),
         report(),
+        report(sends="later"),
         report(True),
+        report(True, sends="later", releases=True),
+        # A failed email cancelled and not made again: nothing goes out.
+        report(True, releases=True),
     ):
         assert form["confirm"] is None and submission(form, {}), form["id"]
     # The tick the review also asks for names the mark.
     late = datetime(2054, 11, 1, tzinfo=UTC)
-    assert report(due_now=True, after_campaign=late)["confirm"] == "acknowledgement"
+    assert report(sends="now", after_campaign=late)["confirm"] == "acknowledgement"
 
 
 def test_an_unavailable_page_is_not_available_to_a_get():
