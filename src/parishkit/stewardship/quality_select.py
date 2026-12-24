@@ -1009,7 +1009,8 @@ def _named(path, reach, mentions):
 def needles(path):
     """The strings whose presence in a test's source may mean it reads ``path``.
 
-    The file's name; its directory's name, so a test that globs or builds
+    ``names_in_code`` looks for them in a source's imports and strings. The
+    file's name; its directory's name, so a test that globs or builds
     the path from parts (``ROOT / "tools" / "stewardship-ops"``) still
     counts; and for Python, the module name, for a test that imports it by
     name. Matching too much only selects more.
@@ -3846,6 +3847,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
     sources = {}  # Read once, and only when a data file or src file changed.
+    codes = {}  # Each such source's _code_names, parsed when first needed.
     # The checkout's scans, shared by global_change's cross-module check
     # (#3031) and the template and module rules.
     cache = {}
@@ -3897,12 +3899,18 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return sources
 
     def mentions(path):
-        """The test-tree modules whose source names a changed file."""
+        """The test-tree modules whose code names a changed file."""
         texts = test_sources()
         if texts is None:
             return None
         wanted = needles(path)
-        return {name for name, text in texts.items() if any(n in text for n in wanted)}
+        return {
+            name
+            for name, text in texts.items()
+            # The plain search comes first: parsing every module is slow.
+            if any(n in text for n in wanted)
+            and names_in_code(name, text, wanted, codes, path.endswith(".py"))
+        }
 
     # global_change's cross-module import-time check (#3031) scans the
     # checkout; each call sets its deadline from its diff's clock.
@@ -4502,6 +4510,37 @@ def _code_names(text, lists=frozenset()):
             elif isinstance(node.value, str):
                 strings.append(node.value)
     return "\0".join(imports), "\0".join(strings)
+
+
+def names_in_code(name, text, wanted, codes, python=False):
+    """Whether a Python source's code holds one of the ``wanted`` strings
+    (``needles``), in an import or a string (``_code_names``, #3854).
+
+    Prose names nothing a test reads: "fixtures" in a docstring is an
+    English word, not the directory of a changed test data file. Source
+    that cannot be parsed counts as naming it. ``codes`` keeps each file's
+    parsed names, by its ``name``.
+
+    Unless the changed file is ``python``, no import can load it. An import
+    then counts only when it may give the package the file lies in: a bare
+    name (``from tests.stewardship import fixtures``) or a module of
+    ``tests``, not one of another package (``pytest_django.fixtures``).
+    """
+    if name not in codes:
+        try:
+            codes[name] = _code_names(text)
+        except (SyntaxError, ValueError):
+            codes[name] = None
+    if codes[name] is None:
+        return True
+    imports, strings = codes[name]
+    if not python:
+        imports = "\0".join(
+            item
+            for item in imports.split("\0")
+            if "." not in item or item.startswith("tests.")
+        )
+    return any(needle in part for needle in wanted for part in (imports, strings))
 
 
 def _link_targets(root):
