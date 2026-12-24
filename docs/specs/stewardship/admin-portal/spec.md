@@ -5254,8 +5254,11 @@ uses the count-from-now scope: its next five sends after now, each line
 naming the day in words ("Tuesday, October 20, 2026") and the
 browser-local time. A dated email lists its one send. A report email whose
 sends move with the new dates is reviewed here too, its sides listed as
-[Report emails](../report-emails/spec.md#schedule-fields) lists them. A side with nothing ahead says so ("No more
-sends: this email's time has passed."), where it showed nothing before.
+[Report emails](../report-emails/spec.md#schedule-fields) lists them. A side
+with nothing ahead says so ("This email's send time has passed."), where it
+showed nothing before; it does not say that nothing more is sent, since an
+unsent email whose time has passed still goes out
+([below](#a-send-time-already-past)).
 While [live delivery is paused](#live-delivery-pause) the sends are
 listed under the component's paused notice, with a link to Pause and
 resume mail, which shows what resume's recovery plan sends (while
@@ -5507,9 +5510,10 @@ without an edited email, is a
 nothing exists yet, so the dialog, "Add this scheduled email?", repeats none
 of the form's values and no counts (all zero for an add) and says only
 "This schedules the email to send once, at the date and time chosen;
-nothing is sent now." A recurring schedule, a repeat or an edited
-email keeps the full review, since its send times, generated reminders or
-email sample are not on the page. While sends block the change it says so and offers
+nothing is sent now." (or, when that time has passed,
+[when it goes out](#a-send-time-already-past)). A recurring schedule, a
+repeat or an edited email keeps the full review, since its send times,
+generated reminders or email sample are not on the page. While sends block the change it says so and offers
 no Apply. **Apply** records the change, with the same signed preview,
 blocking-work recheck and audit as before; reminder planning and emailed
 Family codes and links are unaffected by how the review is shown.
@@ -5837,6 +5841,73 @@ Deleting a series
 is Edit's Delete ([Delete a scheduled email](#delete-a-scheduled-email)).
 Editing from the calendar is in
 [Editing from the calendar](#editing-from-the-calendar).
+
+##### A send time already past
+
+From [#3740](https://github.com/epiphany40223/parishkit/issues/3740). A
+change may leave an invitation or reminder with a send time that has
+passed: New with Once, the ordinary Edit (its time moved into the past, or a
+passed time kept while its email changes), the edited reminder of a series
+edit, or a draft's new time zone. It is not refused, since it is the known way
+to send a missed email now. The applied change is a new send that is due at
+once, so the review says so first, before the change itself, and the notice
+describes the dialog. It names each such email ("This email's send time has
+passed: Reminder (First reminder).") and says when it goes out:
+
+| State | When it goes out |
+| --- | --- |
+| Testing, no Family links yet (in setup) | Once the links are made; it cannot be recalled. |
+| Testing | Right after the change is applied; it cannot be recalled. |
+| Testing, Testing email paused | When Testing email resumes. |
+| Production, sending | Right after the change is applied; it cannot be recalled. |
+| Production, go-live still preparing the mail already due | Once that is done; it cannot be recalled. |
+| Production, mail paused | When mail resumes. |
+| Either mode, every mail sender held at a limit, after an outage or halted | Once sending starts again; it cannot be recalled. |
+| After the campaign's end | Not at all. |
+
+- It goes to the Families still owed it, and in Testing to the Testing
+  recipient only, for those Families; a rehearsal may have sent some of them
+  already. In Testing the notice adds that the email goes out to the
+  Families at once after go-live.
+- When the review cannot be sure that the email waits, it says that it goes
+  out at once. So a hold is named only while every mail sender is held, each
+  keeping its own, and only while the hold's end time, or the daily count,
+  still holds: a sender's status record can outlive its hold.
+- "Cannot be recalled" stands wherever the email then goes out with nobody
+  doing anything more, at once or when a wait ends by itself. A pause waits
+  for somebody to resume, so its words leave this out.
+- When more than one email whose time has passed may be owed, it adds that a
+  Family gets only one: the Initial invitation, or else the latest reminder
+  ([missed emails](../background-processing/spec.md#schedule-replacement-and-removal)).
+  An email whose Production send was stopped is not counted.
+- When the Initial invitation's send was stopped, the notice of a reminder
+  adds that Families the invitation did not reach get no reminder (in
+  Testing, none in Testing).
+- Before the campaign's start no send time can have passed, since every one
+  falls within the campaign dates. While go-live's cleanup, a purge or
+  a restore review holds the campaign, these pages refuse every change.
+- A stopped Production send whose email alone changes
+  [stays stopped](../background-processing/spec.md#keeping-a-stop-across-an-email-change),
+  so nothing is said of it. In Testing the notice says its Testing send stays
+  stopped.
+- The notice of an email that cannot be recalled is the irreversible caution
+  ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)); any other is
+  a plain notice.
+- When Apply itself sends an email, in either mode, the dialog's question ends
+  "and send it now?" (New) or "and send email now?" (any other change), and
+  its accept button and last line read **Apply and send**. The
+  [label names no count](../ui-conventions/spec.md#review-dialog), since
+  planning decides the Families when it sends.
+- Neither "it does not send any email" nor "nothing is sent now" is drawn
+  unless the campaign has ended or the send stays stopped.
+
+One rule (`accounts/past_sends.py`) words every schedule review, so
+`pk-admin post` answers with the same notices. Until go-live starts, the
+campaign wizard covers every Testing draft, so there every New and Edit saves
+directly, with no review to say it in; the email then goes only to the Testing
+recipient. On the pages the Testing states above so show only in the
+date-change review.
+What is sent, and when, does not depend on any of this.
 
 ##### Delete a scheduled email
 

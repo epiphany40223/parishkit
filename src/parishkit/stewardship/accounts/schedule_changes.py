@@ -30,6 +30,7 @@ from .admin_editing import sign_preview
 from .campaign_views import _state
 from .content_forms import EMAIL_LABELS
 from .email_order import campaign_email_names
+from .past_sends import past_sends
 from .request_patch import build_candidate
 from .schedule_preview import fingerprint, work_summary
 from .schedule_reads import refuse_archived
@@ -101,7 +102,8 @@ def reviewed_sends(changes, prior, before_zone, after_zone):
     has passed (``admin_editing.refuse_passed_sends``). A moment already
     past at review is not listed: the ordinary Edit may move its reminder
     into the past, and a series edit may add a missed reminder again, both
-    meant to send at once. Returns the sorted, distinct instants.
+    meant to send at once, as the review says (``past_sends``, #3740).
+    Returns the sorted, distinct instants.
     """
     now = admin_editing.database_now()
     due = set()
@@ -125,7 +127,9 @@ def reviewed_sends(changes, prior, before_zone, after_zone):
 # The schedule preview's words for one side of a schedule change (#1129;
 # ui-conventions "Schedule previews"; admin-portal "Dates and mail
 # schedules").
-NO_MORE_SENDS = _("No more sends: this email's time has passed.")
+# A side with nothing ahead. It never says that nothing more is sent: an
+# unsent email whose time has passed still goes out (#3740, ``past_sends``).
+SEND_PASSED = _("This email's send time has passed.")
 NO_BROWSER_ZONE = _(
     "Your browser didn't report a time zone, so the send times can't be "
     "shown. Check your computer's time zone setting, then review again."
@@ -231,7 +235,7 @@ def sends_preview(values, campaign, page, *, now, zone=None, paused=False):
         if paused
         else None,
         layout="compact",
-        empty=NO_MORE_SENDS,
+        empty=SEND_PASSED,
         unavailable=unavailable,
     )
 
@@ -322,6 +326,8 @@ def build_preview(
     report emails, #2038); they are validated, signed and applied with the
     schedules in the one request. No review dialog shows them (the wizard
     saves without one), so the review does not name them.
+    The review's ``past`` says when each email the change leaves with a
+    passed send time goes out (``past_sends``, #3740), or is None.
     """
     configuration = state[0]
     digest = configuration.active_configuration.digest
@@ -483,6 +489,23 @@ def build_preview(
         "before_window": campaign.active_configuration.values,
         "after_window": window.values(),
         "blocking": blocking,
+        # Nothing can be applied while work blocks the change.
+        "past": None
+        if blocking
+        else past_sends(
+            schedule_changes,
+            prior,
+            mode=configuration.mode,
+            campaign=campaign,
+            window=window.values(),
+            now=shown["now"],
+            names=shown["names"],
+            sent={
+                key
+                for key, counts in summary.items()
+                if counts["delivered"] or counts["covered"]
+            },
+        ),
         "delivered": delivered,
         "series": [
             {

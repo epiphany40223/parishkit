@@ -127,6 +127,7 @@ sections:
     "Week view": [ADM-04]
     "Operational events on the calendar": [ADM-04]
     "Editing from the calendar": [ADM-04]
+    "A send time already past": [ADM-04]
     "Delete a scheduled email": [ADM-04]
     "Ministry leader roles": [ADM-04, ADM-07]
     "Roles that count as active": [ADM-04]

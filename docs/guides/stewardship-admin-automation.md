@@ -484,7 +484,9 @@ pk-admin get configuration_request request_id=REQUEST_ID --watch 5
   form `schedule-entry-form` is the page's Review changes. Its answer is
   the review, with the page's affected work, and its Apply form,
   `schedule-review-apply` (for a new schedule that sends once, the page's
-  short confirmation with the same Apply). Inside the campaign wizard a
+  short confirmation with the same Apply). When an email's send time has
+  already passed, the review's `notices` say when it goes out, which may be
+  right after Apply, as on the page. Inside the campaign wizard a
   Testing draft's New and Edit save directly, as the page does, and the
   form's answer is the saved change. Edit's Delete is
   `schedule-delete-form`, whose review's Apply is

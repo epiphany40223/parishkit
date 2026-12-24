@@ -479,7 +479,9 @@ def change_rows(entries, records, campaign, now, *, campaign_id=None, users=()):
     per entry for the review and the command line. A ``create`` or
     ``edit`` change carries its ``before`` and ``after`` values, the skips
     it drops and its first send after the campaign's last day
-    (``after_campaign``, decision 9), or None.
+    (``after_campaign``, decision 9), or None; ``due_now`` says that a new
+    report has a send time already passed, so planning sends one email for
+    such times at once (``report_email_planning.cover_dates``, #3740).
     """
     patch, due, changes = [], [], []
     stamp = now.astimezone(UTC)
@@ -623,6 +625,8 @@ def _write(entry, records, campaign, now, campaign_id, users, patch, due):
         "after": values,
         "dropped_skips": dropped,
         "after_campaign": late.due_at if late is not None else None,
+        "due_now": saved is None
+        and bool(plan(values, campaign).page(through=now.astimezone(UTC)).slots),
     }
 
 

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from django.template.loader import render_to_string
@@ -373,6 +374,32 @@ def test_change_rows_name_each_report_and_its_values():
             NEW_YORK,
             NOW,
         )
+
+
+def test_a_new_report_says_when_a_send_time_has_already_passed():
+    """Planning then sends one email for such times at once, so the review
+    does not say that nothing is sent before the first send time (#3740)."""
+    values = {name: report()[name] for name in changes.EDITABLE}
+
+    def reviewed(now):
+        """The New review's change at ``now``, and its drawn words."""
+        entry = {"operation": "create", "values": values}
+        _patch, _due, described = changes.change_rows(
+            [entry], {}, NEW_YORK, now, campaign_id=UUID(int=7)
+        )
+        context = {"kind": "write", "change": described[0], "preview": "signed"}
+        name = "stewardship/report-email-review.html"
+        return described[0]["due_now"], render_to_string(name, context)
+
+    nothing = "Nothing is sent until its first send time."
+    due_now, text = reviewed(NOW)
+    assert due_now is True and nothing not in text
+    assert "One email for them goes out right after this change" in text
+    assert 'id="report-review-due"' in text and "data-irreversible-caution" in text
+    assert 'data-review-describedby="report-review-due"' in text
+    due_now, text = reviewed(datetime(2026, 10, 1, tzinfo=UTC))
+    assert due_now is False and nothing in text
+    assert "data-irreversible-caution" not in text
 
 
 def test_a_skip_names_sends_still_ahead(monkeypatch):

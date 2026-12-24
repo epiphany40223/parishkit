@@ -67,7 +67,8 @@ def test_a_dated_email_lists_its_one_send_on_its_browser_day():
 
 
 def test_a_passed_send_is_the_empty_state():
-    """Nothing ahead: the empty line, no list and no "When it sends"."""
+    """Nothing ahead: the empty line, no list and no "When it sends". It does
+    not say that nothing more is sent, which may be untrue (#3740)."""
     owner = campaign()
     value, html = side(
         schedule(owner["id"])["values"],
@@ -77,9 +78,7 @@ def test_a_passed_send_is_the_empty_state():
     )
     assert value["resolved_slots"] == [] and value["more_slots"] is False
     assert value["occurrences"]["state"] == "empty"
-    assert (
-        '<p class="help">No more sends: this email&#x27;s time has passed.</p>' in html
-    )
+    assert '<p class="help">This email&#x27;s send time has passed.</p>' in html
     assert "When it sends" not in html and "<ul" not in html
 
 
