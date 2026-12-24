@@ -7,7 +7,8 @@ records the worklist's decisions through the census services
 and role actions are ``parishkit.stewardship.pipeline``'s; nothing here
 restates them, and nothing here decides what is allowed: the services and
 their SQL guards (migrations 0060, 0096, 0107, 0108 and 0128) refuse
-anything a reader may not do.
+anything a reader may not do (one rule is the service's alone,
+``responses.census_resolution``).
 """
 
 from dataclasses import replace
@@ -29,7 +30,6 @@ from parishkit.stewardship.pipeline import (
     allowed_actions,
     census_addition_actions,
     census_addition_placement,
-    census_by_hand,
     census_placement,
     may_add,
     role_actions,
@@ -55,7 +55,9 @@ from parishkit.stewardship.responses.census_additions import (
 from parishkit.stewardship.responses.census_resolution import (
     NoteRequired,
     ReopenCovered,
+    by_hand,
     member_correctable,
+    updates_on,
 )
 from parishkit.stewardship.responses.census_review import (
     FIELDS,
@@ -903,6 +905,7 @@ class CensusDecisions:
             proposals=list(final),
             versions={str(pk): proposal.version for pk, proposal in final.items()},
         )
+        updates = updates_on()
         stages = [
             (
                 census_placement(
@@ -911,16 +914,17 @@ class CensusDecisions:
                     handling=proposal.handling,
                     entity_kind=proposal.entity_kind,
                     admin_value_set=proposal.admin_value_set,
+                    updates_on=updates,
                     check=checks[str(pk)].outcome if str(pk) in checks else None,
                 ).stage,
-                census_by_hand(proposal.handling, proposal.entity_kind),
+                by_hand(proposal, updates_on=updates),
                 proposal,
             )
             for pk, proposal in proposals.items()
             if proposal.version == versions[pk]
         ]
-        for stage, by_hand, proposal in stages:
-            offered = allowed_actions(Stream.CENSUS, stage, roles, by_hand=by_hand)
+        for stage, manual, proposal in stages:
+            offered = allowed_actions(Stream.CENSUS, stage, roles, by_hand=manual)
             correction = (
                 proposal is not None
                 and action is Action.ENTERED_BY_HAND

@@ -98,11 +98,12 @@ def test_census_count_is_the_same_for_both_roles(response_service):
     assert census_count(harness, LEADER) is None
 
 
-def test_census_count_is_to_review_and_conflict_only(response_service):
+def test_census_count_is_to_review_and_conflict_only(response_service, settings):
     """The count follows each change's stage: a Conflict still counts, an
     accepted change (To enter by hand or Ready to update) no longer does,
     for Staff and an Administrator alike (Administrator decision,
     2026-10-18)."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, _, staff, rows = prepared(response_service)
 
     def counts():

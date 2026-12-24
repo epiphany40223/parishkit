@@ -41,7 +41,9 @@ def mark(harness, actor, rows, *, note="", key=None, **options):
     one-step mark of a To review By hand change is refused, so a test that
     only needs a change marked accepts it first, as Staff now do. A change
     already accepted, or Entered by hand (marked again over Entered
-    incorrectly), is marked as it is. Returns the mark's result.
+    incorrectly), is marked as it is. Returns the mark's result. A Member's
+    name or contact change is marked too while the site's ParishSoft update is
+    off, as it is in tests unless they switch it on (#3713).
     """
     waiting = [
         fresh(row)

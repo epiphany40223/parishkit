@@ -183,11 +183,12 @@ def test_undoing_confirmed_reopens_it_for_the_next_refresh(response_service):
 
 
 def test_an_administrator_undoes_updated_in_parishsoft_and_it_plans_again(
-    response_service,
+    response_service, settings
 ):
     """Updated in ParishSoft (and Confirmed after it) goes back to Ready to
     update, nothing written to ParishSoft and the publication history kept;
     a later update run plans it again at its new version."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = answered(response_service, first_name)
     admin = user("admin@example.org").pk
     decide(harness, staff, [rows["first_name"]], "accept")
@@ -216,9 +217,16 @@ def test_an_administrator_undoes_updated_in_parishsoft_and_it_plans_again(
     ) == {accepted.version, back.version}
 
 
-def test_staff_undo_a_confirmed_update(response_service):
+@pytest.mark.parametrize(
+    ("updates", "stage"),
+    [(True, Stage.READY_TO_UPDATE), (False, Stage.TO_ENTER_BY_HAND)],
+    ids=["update on", "update off"],
+)
+def test_staff_undo_a_confirmed_update(response_service, settings, updates, stage):
     """A refresh that finds the written value confirms an Updated in
-    ParishSoft change; Staff's Back to review returns it to Ready to update."""
+    ParishSoft change; Staff's Back to review returns it to Ready to update,
+    or To enter by hand once the site's update is off (#3713)."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = updates
     harness, staff, rows = answered(response_service, first_name)
     change = published(harness, staff, rows["first_name"])
     refresh_family(harness, member={"firstName": "Requested"})
@@ -226,7 +234,7 @@ def test_staff_undo_a_confirmed_update(response_service):
     assert confirmed.execution == "published"
     assert census_row(harness, confirmed)["stage"] == Stage.CONFIRMED
     undo(harness, staff, confirmed)
-    assert census_row(harness, confirmed)["stage"] == Stage.READY_TO_UPDATE
+    assert census_row(harness, confirmed)["stage"] == stage
 
 
 def already_held(change, decision):
@@ -262,8 +270,7 @@ def one_step(change):
 
 def test_already_in_parishsoft_goes_back_to_the_stage_before_it(response_service):
     """A change ParishSoft already held that nobody decided (history since
-    #1890) is To review after the undo; one that was accepted (an Edit
-    ParishSoft reached) is Ready to update, its value kept."""
+    #1890) is To review after the undo."""
     harness, staff, rows = prepared(response_service)
     refresh(harness, member={"firstName": "Requested"})
     already_held(fresh(rows["first_name"]), "unreviewed")
@@ -275,9 +282,10 @@ def test_already_in_parishsoft_goes_back_to_the_stage_before_it(response_service
     assert census_row(harness, held)["stage"] == Stage.TO_REVIEW
 
 
-def test_an_accepted_already_in_parishsoft_keeps_its_edit(response_service):
+def test_an_accepted_already_in_parishsoft_keeps_its_edit(response_service, settings):
     """An Edit ParishSoft reached is Confirmed, Accepted (edited); the undo
     leaves it Ready to update with the Reviewer's value."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = prepared(response_service)
     decide(harness, staff, [rows["first_name"]], "edit", value="Corrected")
     refresh(harness, member={"firstName": "Corrected"})

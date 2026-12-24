@@ -93,11 +93,14 @@ def admin_browser():
     return browser
 
 
-def test_census_changes_check_brings_a_change_made_elsewhere(response_service, google):
+def test_census_changes_check_brings_a_change_made_elsewhere(
+    response_service, google, settings
+):
     """Census changes' table (To review) checks its four rows: nothing while
     none changed, unaudited and passive; once another session accepts one,
     only that row, now Ready to update though the page lists To review, and
     one automatic view counting it."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, admin, _staff, rows = prepared(response_service)
     browser = admin_browser()
     response, body = get(browser, CENSUS)

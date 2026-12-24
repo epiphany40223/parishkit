@@ -239,11 +239,12 @@ def test_an_opt_out_without_the_flag_gets_no_check(response_service):
     ],
 )
 def test_an_open_change_whose_member_left_keeps_its_stage(
-    response_service, leaving, status
+    response_service, settings, leaving, status
 ):
     """Rule 4: the refresh no longer cancels an open change whose Member
     left the Family; it is left as it was, at its version, and the page
     marks the Member with the shared status."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = answered(response_service, first_name)
     accepted = fresh(rows["first_name"])
     decide(harness, staff, [accepted], "accept")

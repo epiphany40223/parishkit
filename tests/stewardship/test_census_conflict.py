@@ -10,12 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from parishkit.stewardship.reports.census_changes import shape
 from parishkit.stewardship.responses.census_review import resolvable
 from parishkit.stewardship.responses.publication import Outcome, plan_entity
 from parishkit.stewardship.responses.reconciliation import resets_approval
 
-from .census_factory import address, row
+from .census_factory import address, row, shape
 from .test_response_publication import outcomes, payload, proposal
 
 

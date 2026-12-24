@@ -36,7 +36,6 @@ from parishkit.stewardship.accounts.actor_names import (
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.hub_actions import census_subject
-from parishkit.stewardship.reports.hub_census import shape
 from parishkit.stewardship.reports.hub_streams import (
     financial_tab,
     ministry_rows,
@@ -73,6 +72,7 @@ from ..hub_samples import (
     pledge_tab,
     shaped_pledge,
 )
+from ..hub_samples import hub_shape as shape
 from ..response_samples import START
 from ..timeline_samples import (
     CAMPAIGN,

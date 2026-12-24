@@ -19,7 +19,6 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.reports import review_sections
-from parishkit.stewardship.reports.hub_census import shape as hub_shape
 from parishkit.stewardship.reports.review_sections import Part, Section, read_section
 
 from .hub_samples import (
@@ -30,6 +29,7 @@ from .hub_samples import (
     census_worklist,
     change,
     hub_rows,
+    hub_shape,
 )
 
 CAMPAIGN = SimpleNamespace(pk="campaign")

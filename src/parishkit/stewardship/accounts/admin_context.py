@@ -877,6 +877,7 @@ def _read_open_counts(
         selection_filters,
     )
     from parishkit.stewardship.reports.response_dashboard import counted_now
+    from parishkit.stewardship.responses.census_resolution import updates_on
     from parishkit.stewardship.workflows.roster import ROSTER_OUTCOMES, can_tick
 
     # The answers that count now (#3151); None for live ones, asked of the
@@ -967,7 +968,10 @@ def _read_open_counts(
     # read (NULL, and so None, when the entry was not asked for or its
     # report is unavailable).
     stages = {
-        "census_changes": _decoded(row["census_groups"], census_changes.group_stages),
+        "census_changes": _decoded(
+            row["census_groups"],
+            lambda groups: census_changes.group_stages(groups, updates_on=updates_on()),
+        ),
         "information_queue": _decoded(
             row["information"], information_worklist.group_stages
         ),

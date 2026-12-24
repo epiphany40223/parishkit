@@ -485,9 +485,11 @@ def test_a_leaders_review_work_reads_review_in_bulk(response_service, google):
     assert b'aria-current="page">Review in bulk' in body
 
 
-def test_an_administrator_keeps_home(response_service, google):
+def test_an_administrator_keeps_home(response_service, google, settings):
     """An Administrator, who also holds the Staff and leader roles, keeps Home,
-    with the same counts as its Review work panel."""
+    with the same counts as its Review work panel. Ready to update at 0 has a
+    card only while the ParishSoft update is on (#3713)."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness = setup(response_service)
     browser, _, _, _ = leader(harness, google, roles=("administrator",))
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
@@ -504,6 +506,12 @@ def test_an_administrator_keeps_home(response_service, google):
         b"0",
         b"changes",
     ) in cards(census)
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = False
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = get(browser, "/admin/")
+    assert response.status_code == 200
+    labels = [card[1] for card in cards(panel(body, "census"))]
+    assert b"To enter by hand" in labels and b"Ready to update" not in labels
 
 
 def bulk_badge(body):

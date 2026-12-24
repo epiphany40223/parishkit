@@ -38,6 +38,7 @@ from parishkit.stewardship.responses.publication_worker import (
 from parishkit.stewardship.source.leases import acquire_source, release_source
 from parishkit.stewardship.source.models import SourceMutationLease
 
+from .census_decisions import mark
 from .source_builders import running_source_task
 from .task_logins import task_login
 from .test_publication_plans_postgresql import (
@@ -269,6 +270,20 @@ def test_a_changed_proposal_invalidates_without_writing(confirmed):
     assert run(state).invalidated == 1
     assert state.gateway.writes == []
     assert results(state.entity) == [("invalidated", "")]
+
+
+def test_a_mark_between_the_confirmation_and_the_run_stops_the_write(confirmed):
+    """The update was switched off after the confirmation, somebody entered the
+    change by hand, and the run came later (#3713): it writes nothing over the
+    mark, which stays."""
+    state = confirmed
+    mark(state.harness, state.admin, [state.first])
+    marked = proposal(state.first)
+    assert marked[0] == "resolved_external"
+    assert run(state).invalidated == 1
+    assert state.gateway.writes == []
+    assert results(state.entity) == [("invalidated", "")]
+    assert proposal(state.first) == marked
 
 
 def test_testing_mode_refuses_and_a_switch_stops_every_write(confirmed):

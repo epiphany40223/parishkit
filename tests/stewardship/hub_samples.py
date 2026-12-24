@@ -11,16 +11,24 @@ from parishkit.stewardship.reports.census_changes import (
     EVERY_STAGE,
     CensusQuery,
     select,
-    shape,
 )
 from parishkit.stewardship.reports.census_worklist import worklist_page
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
-from parishkit.stewardship.reports.hub_census import shape as hub_shape
+from parishkit.stewardship.reports.hub_census import shape as shape_hub
 from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.web.tables import paginate
 
-from .census_factory import row
+from .census_factory import row, shape
+
+
+def hub_shape(*args, updates_on=True, **options):
+    """``hub_census.shape``, for a site whose ParishSoft update is on.
+
+    A test about a site with it off (#3713) says so.
+    """
+    return shape_hub(*args, updates_on=updates_on, **options)
+
 
 HOME = {
     "line1": "1 Old Road",

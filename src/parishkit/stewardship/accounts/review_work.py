@@ -738,7 +738,8 @@ def panels(chrome, review):
     greyed out with the menu's reason while it is not, so a card never
     leads to a page its viewer may not open. ``review`` is ``observe``'s
     value (or Admin Home's, which has the same shape). An Administrator
-    (``chrome["admin"]``) also gets Ready to update. A Ministry leader's
+    (``chrome["admin"]``) also gets Ready to update; while the ParishSoft
+    update is off, only if its count is not 0 (#3713). A Ministry leader's
     Ministry panel has one card per Ministry they lead, linking the queue
     filtered to it, as My Ministries did. Staff's Ministry To enter by hand
     and Not seen in ParishSoft cards come only with their roster work
@@ -746,6 +747,8 @@ def panels(chrome, review):
     only while some item carries the flag, as each worklist offers that
     Stage choice.
     """
+    from parishkit.stewardship.responses.census_resolution import updates_on
+
     entries = chrome.get("entries") or {}
     # The menu's own read by stage (#2101), by entry name: None while the
     # entry is greyed or its count could not be read.
@@ -778,6 +781,11 @@ def panels(chrome, review):
             # carries the flag, so its card is too (#2101).
             if not stream_counts.get(NOT_SEEN):
                 stream_counts.pop(NOT_SEEN, None)
+            # With the update off, only a change an earlier run left failed is
+            # still Ready to update. An unread count (None) keeps its card.
+            ready = Stage.READY_TO_UPDATE.value
+            if stream_counts.get(ready) == 0 and not updates_on():
+                stream_counts.pop(ready)
             cards = _stage_cards(view, item, stream_counts)
         else:
             continue

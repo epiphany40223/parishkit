@@ -26,8 +26,9 @@ from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.views import PUBLICATION_CHECK, UPDATE_RUN
 from parishkit.stewardship.reports import census_publication as publication
-from parishkit.stewardship.reports.census_changes import shape
 from parishkit.stewardship.web.tables import paginate
+
+from ..census_factory import shape
 
 PUBLICATION = reverse("admin:update_parishsoft")
 CONFIRMATION = reverse("admin:update_parishsoft_confirmation")

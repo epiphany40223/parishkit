@@ -7,10 +7,10 @@ Status: **built**, as revised after the Administrator's review of 2026-10-18
 ([#1705](https://github.com/epiphany40223/parishkit/issues/1705)) included.
 One part is built but not in use: the
 [automatic update](#automatic-update) is switched off in Production, and
-could write nothing if it were switched on, so an accepted change it would
-carry waits at Ready to update, and staff have no way yet to enter it by hand
-([#3713](https://github.com/epiphany40223/parishkit/issues/3713)). Staff enter
-every other accepted ParishSoft change by hand. The shared code is
+could write nothing if it were switched on, so staff enter every accepted
+ParishSoft change by hand, also those it would carry
+([updating switched off](../reports/spec.md#updating-switched-off)).
+The shared code is
 `parishkit.stewardship.pipeline` (vocabulary, stage mapping, role-action table
 and refresh comparison),
 `web/review_worklist.py` with `components/review-worklist.html` (the
@@ -177,7 +177,7 @@ again), never on a To review or Conflict one
 
 | Stream | Ministry leader | Staff | Administrator |
 | --- | --- | --- | --- |
-| Census | nothing (never sees it) | Accept, Edit, Ignore, Back to review, Add; Entered by hand; Withdraw (an addition) | everything Staff can, plus start an update run |
+| Census | nothing (never sees it) | Accept, Edit, Ignore, Back to review, Add; Entered by hand; Withdraw (an addition) | everything Staff can, plus start an update run (while updating is on) |
 | Ministry | on requests for Ministries they lead only: Accept, Edit (into another Ministry they lead), Ignore, Back to review | Accept, Edit (into any campaign Ministry), Ignore, Back to review, Add (within the limits below); Entered by hand | as Staff (rosters are never written automatically) |
 | Financial | nothing | Accept, Edit (amount, frequency), Ignore, Back to review; Entered by hand | as Staff |
 | Cannot participate | nothing | Accept, Ignore, Back to review; Handled | as Staff |
@@ -235,8 +235,9 @@ Details the table cannot hold:
 ### Updated in ParishSoft stage
 
 An accepted item whose stream and field ParishSoft's API can write is
-**Ready to update**. An Administrator (never automatically, never Staff or a
-leader) starts an update run of the Ready items, once the update is in use
+**Ready to update**, or To enter by hand while
+[updating is switched off](../reports/spec.md#updating-switched-off). An
+Administrator (never automatically, never Staff or a leader) starts an update run of the Ready items, once the update is in use
 ([automatic update](#automatic-update)). The run is
 the existing [publication pipeline](../data/spec.md#review-and-publication)
 (preflight, plan, confirmation, fenced writes, read-after-write, final
@@ -247,7 +248,7 @@ already holding, with nothing written
 
 ### Reported stage
 
-An accepted item ParishSoft's API cannot carry is **To enter by hand** (or,
+An accepted item no update carries is **To enter by hand** (or,
 for data that never goes to ParishSoft, **To handle**). It appears in its
 stream's manual report until someone marks it **Entered by hand** (or
 **Handled**). Manual reports use the shared export component
@@ -345,10 +346,11 @@ The rule, for every stream and every terminal stage:
   item and stays in its history. A later mark starts afresh: Not seen
   counts from it.
 - **Updated in ParishSoft** is undone in the portal only: the change is
-  Ready to update again, nothing is written to or read from ParishSoft, and
-  the dialog says so. A later update run plans it from a fresh read, like
-  any Ready change, so it is written again only if ParishSoft no longer
-  holds it.
+  Ready to update again (To enter by hand while
+  [updating is switched off](../reports/spec.md#updating-switched-off)),
+  nothing is written to or read from ParishSoft, and the dialog says so.
+  A later update run plans it from a fresh read, like any Ready change, so it
+  is written again only if ParishSoft no longer holds it.
 - **The next refresh re-evaluates the item as an open one**
   ([baseline refresh re-evaluation](#baseline-refresh-re-evaluation)): a
   Ministry request whose roster already shows the change, or a value
@@ -2070,10 +2072,10 @@ introduce its own word for a shared stage.
 | Added by the parish | a reviewer-created item | new |
 | Ignored | Reviewed, nothing carried forward | "Ignored" (census), "Declined" / "Duplicate" (Ministry) |
 | Conflict | ParishSoft changed under the item to a third value | unchanged |
-| Ready to update | accepted, the API can write it | "To do" for an approved Automatic row |
+| Ready to update | accepted, the update can write it | "To do" for an approved Automatic row |
 | Updating | in a running update | "Being published" |
 | Updated in ParishSoft | written and read back | "Published" |
-| To enter by hand | accepted, the API cannot write it | "To do" for a By hand row; "Not yet" on the retired Roster changes to enter |
+| To enter by hand | accepted, the API cannot write it or updating is switched off | "To do" for a By hand row; "Not yet" on the retired Roster changes to enter |
 | Entered by hand | a person recorded entering it | "Entered by hand", "Entered in ParishSoft: Yes" |
 | Entered incorrectly | ParishSoft shows a different value after Entered by hand | new |
 | Not seen in ParishSoft | Entered by hand, but ParishSoft still shows the old value after two refreshes (a flag, not a stage) | new |
@@ -2113,7 +2115,12 @@ in one step.
 hand is offered and admitted only on an accepted By hand change (To enter by
 hand, and Entered incorrectly for Entered by hand again), never on a To
 review or Conflict one, and forward migration 0159 (provisional number)
-narrows the census resolution guard to match. Staff working through a list
+narrows the census resolution guard to match. Since forward migration 0262
+([#3713](https://github.com/epiphany40223/parishkit/issues/3713)) that guard
+also admits the mark on an accepted, pending Automatic change, so for such a
+change only the service decides whether to admit it: only while
+[updating is switched off](../reports/spec.md#updating-switched-off).
+Staff working through a list
 Accept (in bulk if they like), then mark Entered by hand (in bulk too).
 Changes already marked in one step keep their history and are shown
 Accepted.
@@ -2510,7 +2517,9 @@ changes what each role lands on:
   - The counts update themselves while the page is open, card by card
     ([concurrency](#concurrency), live while open, #2174).
 - **Administrators** keep the full Home and menu, and also get the same
-  panels, plus a Ready to update count per stream with its update link.
+  panels, plus a Ready to update count per stream with its update link;
+  while [updating is off](../reports/spec.md#updating-switched-off), only if
+  it is not 0.
   As built (#1690), they are one **Review work** panel on Home (placed as
   the [Home page](../admin-portal/spec.md#home-page) list orders it), with
   each stream a group in it; Ready to update is on Census
@@ -3689,7 +3698,8 @@ Family addresses stay by hand ([Family addresses](#family-addresses)). The
 run is the [Update ParishSoft](../reports/spec.md#update-parishsoft) page,
 renamed from Publish to ParishSoft, Administrator-only, still behind the
 `parishsoft_publication` switch (off in Production until the Administrator
-turns it on). The switch alone is not enough: which ParishSoft read returns a
+turns it on; [while it is off](../reports/spec.md#updating-switched-off),
+staff enter these changes by hand too). The switch alone is not enough: which ParishSoft read returns a
 Member's whole contact record is not confirmed yet, so against the real
 ParishSoft the run's check stops with `read_unconfirmed` at the first Member
 it reads, and nothing is planned or written.
@@ -4094,7 +4104,7 @@ that is done safely.
 | --- | --- | --- |
 | Census | `unreviewed` + `pending` | To review (By hand rows too: today's *To do*; since #1890 they are accepted before Entered by hand, [decision 2](#decisions)) |
 | Census | `unreviewed` or `approved` + `conflict` | Conflict (an approval stays visible, not in force) |
-| Census | `approved` + `pending`, `api` / `manual` | Ready to update / To enter by hand; Accepted (edited) when an edited value is set |
+| Census | `approved` + `pending`, `api` / `manual` | Ready to update (To enter by hand while [updating is switched off](../reports/spec.md#updating-switched-off)) / To enter by hand; Accepted (edited) when an edited value is set |
 | Census | `approved` + `failed` | Ready to update, with the failure shown |
 | Census | `queued` / `published` | Updating / Updated in ParishSoft (Confirmed by its latest [refresh check](#refresh-checks)) |
 | Census | `resolved_external` / `resolved_upstream` | Entered by hand (Confirmed or Entered incorrectly by its latest [refresh check](#refresh-checks)) / Confirmed (since #1890 only for a queued change a refresh finds ParishSoft already holding; no other refresh or update run stores it, and since #1895 no Family resubmission) |

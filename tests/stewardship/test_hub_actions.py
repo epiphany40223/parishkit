@@ -13,7 +13,6 @@ from django.urls import reverse
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
 from parishkit.stewardship.reports.hub_census import FieldRow
-from parishkit.stewardship.reports.hub_census import shape as hub_shape
 from parishkit.stewardship.reports.hub_streams import participate_label
 
 from .hub_samples import (
@@ -24,6 +23,7 @@ from .hub_samples import (
     census_worklist,
     family_tab,
     hub_rows,
+    hub_shape,
     pledge_tab,
     stream_page_links,
 )

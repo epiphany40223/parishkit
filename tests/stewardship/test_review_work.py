@@ -113,22 +113,22 @@ def test_each_streams_groups_are_placed_by_the_shared_mapping():
         limitation_worklist,
     )
 
-    assert census_changes.group_stages(
-        [
-            ["api", "member", "unreviewed", "pending", 2],
-            ["api", "member", "approved", "conflict", 1],
-            ["api", "member", "approved", "pending", 3],
-            ["manual", "member", "approved", "pending", 4],
-            ["manual", "member", "approved", "resolved_external", 5],
-            ["api", "member", "ignored", "pending", 6],
-        ]
-    ) == {
-        "to_review": 2,
-        "conflict": 1,
+    groups = [
+        ["api", "member", "unreviewed", "pending", 2],
+        ["api", "member", "approved", "conflict", 1],
+        ["api", "member", "approved", "pending", 3],
+        ["manual", "member", "approved", "pending", 4],
+        ["manual", "member", "approved", "resolved_external", 5],
+        ["api", "member", "ignored", "pending", 6],
+    ]
+    other = {"to_review": 2, "conflict": 1, "entered_by_hand": 5, "ignored": 6}
+    assert census_changes.group_stages(groups, updates_on=True) == other | {
         "ready_to_update": 3,
         "to_enter_by_hand": 4,
-        "entered_by_hand": 5,
-        "ignored": 6,
+    }
+    # With the ParishSoft update off, Staff's own card counts them all (#3713).
+    assert census_changes.group_stages(groups, updates_on=False) == other | {
+        "to_enter_by_hand": 7
     }
     # A To review request needs neither follow-up nor an Ignore saved.
     assert information_worklist.group_stages(
@@ -142,12 +142,12 @@ def test_each_streams_groups_are_placed_by_the_shared_mapping():
         + [["accepted", True, 4], ["handled", True, 5], ["ignored", True, 6]],
         contributions=7,
     ) == {"to_review": 13, "to_handle": 4, "handled": 5, "ignored": 6}
-    for group_stages, unknown in (
-        (census_changes.group_stages, [["api", "member", "maybe", "pending", 1]]),
-        (limitation_worklist.group_stages, [["maybe", True, 1]]),
-    ):
-        with pytest.raises(ValueError):
-            group_stages(unknown)
+    with pytest.raises(ValueError):
+        census_changes.group_stages(
+            [["api", "member", "maybe", "pending", 1]], updates_on=True
+        )
+    with pytest.raises(ValueError):
+        limitation_worklist.group_stages([["maybe", True, 1]])
 
 
 def test_a_count_adds_its_reads_and_has_no_number_when_one_is_unread():
@@ -427,6 +427,26 @@ def test_an_administrator_also_gets_ready_to_update():
         3,
         "changes",
     )
+
+
+@pytest.mark.parametrize(
+    ("updates", "count", "shown"),
+    [(True, 0, True), (False, 0, False), (False, 1, True), (False, None, True)],
+)
+def test_ready_to_update_with_the_update_off_is_shown_only_for_a_leftover(
+    settings, updates, count, shown
+):
+    """With the update off, 0 has no card (#3713); a change an earlier run left
+    failed keeps it, as does a count that could not be read."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = updates
+    menu = chrome(
+        names=["census_changes"], stages={"census_changes": {"ready_to_update": count}}
+    )
+    (panel,) = review_work.panels(menu | {"admin": True}, staff_counts(census={}))
+    found = {str(card.label): card.count for card in panel.cards}
+    assert ("Ready to update" in found) is shown
+    assert found.get("Ready to update") == count or not shown
+    assert "To enter by hand" in found
 
 
 def test_home_is_named_my_review_work_for_those_who_land_there():

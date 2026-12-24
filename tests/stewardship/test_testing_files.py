@@ -16,7 +16,6 @@ from parishkit.stewardship.reports.census_changes import (
     census_csv,
     census_pdf,
     census_xlsx,
-    shape,
 )
 from parishkit.stewardship.reports.charts import pdf_frame
 from parishkit.stewardship.reports.information_rendering import (
@@ -39,7 +38,7 @@ from parishkit.stewardship.reports.testing_files import (
 )
 
 from . import test_ministry_followup_exports as ministry_samples
-from .census_factory import SUBMITTED, row
+from .census_factory import SUBMITTED, row, shape
 from .digest_samples import document as dashboard
 from .test_timeline_exports import PAYLOAD
 from .test_timeline_exports import document as timeline

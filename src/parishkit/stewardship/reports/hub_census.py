@@ -31,6 +31,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage, census_placement
 from parishkit.stewardship.responses.census import FAMILY_FIELDS
+from parishkit.stewardship.responses.census_resolution import updates_on
 from parishkit.stewardship.responses.member_census import MEMBER_FIELDS
 from parishkit.stewardship.responses.member_requests import REQUEST_FIELDS
 from parishkit.stewardship.source.household import entity_order
@@ -506,6 +507,7 @@ def read_hub_census(campaign_id, family_id, *, census, scope=None):
         rows,
         roster,
         json.loads(entered),
+        updates_on=updates_on(),
         census=census,
     )
     if result.members:
@@ -572,9 +574,10 @@ def member_label(answer, source):
     return ", ".join(parts) or str(_(NAME_NOT_RECORDED))
 
 
-def placed(row):
+def placed(row, *, updates_on):
     """A change row's ``Placement``, the review worklist's own mapping.
 
+    ``updates_on`` is whether the ParishSoft update is on (#3713).
     ``census_placement`` refuses a state the SQL guards never store. One
     such row must not take the whole Family page (its Timeline tab
     included) down with it, so it is logged and shown with no stage.
@@ -586,6 +589,7 @@ def placed(row):
             handling=row["handling"],
             entity_kind=row["entity_kind"],
             admin_value_set=row["admin_value_set"],
+            updates_on=updates_on,
         )
     except ValueError as error:
         emit_failure(
@@ -636,21 +640,22 @@ def field_rows(names, values, changes):
     return tuple(rows)
 
 
-def shape(answers, names, rows, roster=(), entered=None, *, census=True):
+def shape(answers, names, rows, roster=(), entered=None, *, updates_on, census=True):
     """The tabs' subjects from a response's census answers and its changes.
 
     ``answers`` holds the response's ``family``, ``members`` and
     ``proposed_members``; ``names`` maps a Member DUID to its ParishSoft
     ``[first, last, type, birth date]``; ``rows`` are the decoded
-    ``PROPOSALS`` rows. A row kept only for history (superseded or
-    cancelled) is no change. ``roster`` holds the Family's current ParishSoft
-    Members as ``ROSTER``'s rows: each one the response does not name joined
-    the Family after it answered (#2319) and gets a fieldless Joined tab,
-    named from ParishSoft. A Member only earlier requests keep who is in the
-    roster again is marked ``rejoined``, not ``missing`` (#2321).
-    ``answers`` may also name the ``unseen`` Members (#3483), whom the submitted
-    page did not show: each is taken as one the response does not name. Not one
-    whom the Family added itself and staff entered.
+    ``PROPOSALS`` rows, placed with ``updates_on`` (``placed``). A row kept
+    only for history (superseded or cancelled) is no change. ``roster`` holds
+    the Family's current ParishSoft Members as ``ROSTER``'s rows: each one
+    the response does not name joined the Family after it answered (#2319)
+    and gets a fieldless Joined tab, named from ParishSoft. A Member only
+    earlier requests keep who is in the roster again is marked ``rejoined``,
+    not ``missing`` (#2321). ``answers`` may also name the ``unseen`` Members
+    (#3483), whom the submitted page did not show: each is taken as one the
+    response does not name. Not one whom the Family added itself and staff
+    entered.
     ``entered`` maps an added Member's local id to the ParishSoft Member DUID
     staff marked it Entered by hand with: the roster Member it names is that
     addition, so it gets no Joined tab, and the New Member tab is marked
@@ -663,7 +668,7 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     """
     changes = {}
     for row in rows:
-        placement = placed(row)
+        placement = placed(row, updates_on=updates_on)
         if placement is not None and placement.stage is Stage.HISTORY:
             continue
         kind = row["entity_kind"]

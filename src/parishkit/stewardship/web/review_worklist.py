@@ -269,6 +269,9 @@ UNDO_PORTAL_ONLY = (
     " Nothing is written to ParishSoft: only this portal's record changes, and "
     "a later update reads ParishSoft again first."
 )
+# The same after an update while the update is off (#3713): the change goes back
+# to To enter by hand, and no later update is coming.
+UNDO_UPDATED = " Nothing is written to ParishSoft: only this portal's record changes."
 # What the reviewed Family form (#1705) shows a Family that signs in again,
 # said in the dialogs whose decision it shows: Ignore on an item whose
 # ParishSoft value the form shows (``shown_baseline`` rows), and Add.
@@ -321,7 +324,7 @@ def undo_body(stream, placement, *, by_hand=False):
     (``pipeline.undo_stage``), and, whenever it returns to Ready to update
     (Updated in ParishSoft, or a census change Confirmed or Already in
     ParishSoft that the update run carries), that nothing is written to
-    ParishSoft.
+    ParishSoft. An undone update says so wherever it returns to.
     """
     stage = undo_stage(stream, placement, by_hand=by_hand)
     body = UNDO_BODY.format(
@@ -331,6 +334,8 @@ def undo_body(stream, placement, *, by_hand=False):
     )
     if stage is Stage.READY_TO_UPDATE:
         body += UNDO_PORTAL_ONLY
+    elif placement.stage is Stage.UPDATED:
+        body += UNDO_UPDATED
     return body
 
 

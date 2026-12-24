@@ -16,7 +16,7 @@ from django.template.loader import render_to_string
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.reports.hub_census import HubCensus, shape
+from parishkit.stewardship.reports.hub_census import HubCensus
 from parishkit.stewardship.reports.hub_streams import (
     HubFinancial,
     HubOther,
@@ -42,6 +42,7 @@ from .hub_samples import (
     request,
     shaped_pledge,
 )
+from .hub_samples import hub_shape as shape
 from .response_samples import START
 from .timeline_samples import CAMPAIGN, FAMILY, IDENTITY, TIMELINE
 
@@ -390,7 +391,7 @@ def test_only_a_member_with_no_response_skips_the_ministry_read(monkeypatch):
     from types import SimpleNamespace
 
     from parishkit.stewardship.reports import timeline_views
-    from parishkit.stewardship.reports.hub_census import shape, unsubmitted
+    from parishkit.stewardship.reports.hub_census import unsubmitted
 
     calls = []
     monkeypatch.setattr(

@@ -118,13 +118,14 @@ def test_an_updated_change_back_at_the_baseline_is_a_conflict(response_service):
     assert fresh(moved).version == moved.version
 
 
-def test_an_updated_change_at_a_third_value_is_a_conflict(response_service):
+def test_an_updated_change_at_a_third_value_is_a_conflict(response_service, settings):
     """Rule 3: ParishSoft changed after the update; the row says so until a
     review decides the Conflict again, and only a review puts it back in
     force: ParishSoft moving on and back to the Baseline leaves it To
     review, never Ready to update."""
     from .test_census_pipeline_review_postgresql import decide
 
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     harness, staff, rows = answered(response_service, first_name)
     change = published(harness, staff, rows["first_name"])
     refresh(harness, member={"firstName": "Someone"})

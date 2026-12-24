@@ -3373,7 +3373,8 @@ per-change decisions on the worklist
 ([Automatic census review](../reports/spec.md#automatic-census-review)). Only changes the
 [handling registry](#proposed-changes) marks API-writable are ever written;
 staff enter every other census change by hand from the
-[Census changes](../reports/spec.md#pending-census-changes) worklist.
+[Census changes](../reports/spec.md#pending-census-changes) worklist, and
+these too while [updating is switched off](../reports/spec.md#updating-switched-off).
 Pledges and share methods have no proposed changes: they reach ParishSoft
 through the
 [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail)

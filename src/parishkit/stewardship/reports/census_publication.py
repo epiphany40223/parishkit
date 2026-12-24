@@ -26,7 +26,6 @@ shows no ParishSoft value, since the plan did not keep the one it read.
 from dataclasses import dataclass
 from datetime import timedelta
 
-from django.conf import settings
 from django.utils import timezone
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
@@ -37,6 +36,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
 from parishkit.stewardship.responses.accepted_base import with_accepted_base
+from parishkit.stewardship.responses.census_resolution import updates_on
 from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.responses.publication import Outcome
 from parishkit.stewardship.responses.publication_models import (
@@ -154,7 +154,8 @@ OFF = Gate(
     "publication_off",
     _(
         "Updating ParishSoft is switched off, so nothing is read or written "
-        "here. Ready to update changes wait on Census changes."
+        "here. Type accepted changes into ParishSoft, then mark them on Census "
+        "changes."
     ),
 )
 NOTHING_APPROVED = Gate(
@@ -215,7 +216,7 @@ FINISHED = Gate(
 
 def enabled():
     """Whether this web deployment's ``parishsoft_publication`` is on."""
-    return getattr(settings, "STEWARDSHIP_PARISHSOFT_PUBLICATION", False) is True
+    return updates_on()
 
 
 def waiting(campaign_id):

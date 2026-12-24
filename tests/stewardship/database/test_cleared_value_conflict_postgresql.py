@@ -231,10 +231,11 @@ def undone(case, change, *reads):
         ("", (None, "")),
     ],
 )
-def test_an_undone_update_stays_a_conflict(response_service, nothing, reads):
+def test_an_undone_update_stays_a_conflict(response_service, settings, nothing, reads):
     """ParishSoft has no value again, stored the other way than before the
     update. That Conflict is a real one: only a review ends it, and Back to
     review after that puts it back, for the next refresh too."""
+    settings.STEWARDSHIP_PARISHSOFT_PUBLICATION = True
     case = MemberCase(response_service, "nickname", nothing, "Dr.", "Rev.")
     begin(response_service, case)
     change = case.answer("Dr.")

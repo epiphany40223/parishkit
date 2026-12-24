@@ -22,8 +22,9 @@ in order.
 
 Watch the mail go out, follow the responses and share the review work with
 Staff. [During the campaign](help:during-the-campaign) says where to find
-each. [Update ParishSoft](help:update-parishsoft) sends the accepted contact
-changes to ParishSoft.
+each. While updating is switched on,
+[Update ParishSoft](help:update-parishsoft) sends the accepted contact changes
+to ParishSoft.
 
 ## After the campaign {#after}
 

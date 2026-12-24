@@ -26,11 +26,10 @@ from parishkit.stewardship.responses.comparison import (
     value_key,
 )
 
+from .census_decisions import decide, fresh
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
-from .test_census_pipeline_review_postgresql import decide
-from .test_census_review_postgresql import fresh
 from .test_census_taken_back_postgresql import CASES, Case, begin
 from .test_refresh_checks_postgresql import (
     checks,
@@ -159,6 +158,47 @@ def test_a_gender_an_earlier_release_called_wrong_is_marked_again(
     case.refresh("F")
     assert checks(proposal=change) == ["entered_incorrectly"]
     assert case.row(change)["stage"] == Stage.ENTERED_BY_HAND
+
+
+@pytest.mark.usefixtures("started")
+@pytest.mark.parametrize(
+    ("field", "answer", "read"),
+    [
+        ("nickname", "Bobby", "Bobby"),
+        ("birth_date", "1962-03-04", date(1962, 3, 4)),
+        ("language", "French", "French"),
+        ("email", "new@example.org", "new@example.org"),
+        ("mobile_phone", "502-555-0109", "502-555-0109"),
+    ],
+)
+def test_an_automatic_change_entered_by_hand_is_checked(
+    response_service, field, answer, read
+):
+    """While the site's ParishSoft update is off, Staff accept and mark an
+    Automatic change (#3713), and the refresh reads it as any other: Not seen
+    while the old value stands, Entered incorrectly, then Confirmed."""
+    _, old, third = (SOURCES | {"birth_date": BIRTH})[field]
+    case = MemberCase(response_service, field, old, answer, third)
+    begin(response_service, case)
+    change = case.answer(answer)
+    assert change.handling == "api"
+    decide(case.harness, case.staff, [change], "accept")
+    assert case.row(change)["stage"] == Stage.TO_ENTER_BY_HAND
+    case.enter(change)
+    case.refresh(old)
+    case.refresh(old)
+    row = case.row(change)
+    assert row["stage"] == Stage.ENTERED_BY_HAND and row["not_seen"]
+    case.refresh(third)
+    assert case.row(change)["stage"] == Stage.ENTERED_INCORRECTLY
+    case.refresh(read)
+    assert case.row(change)["stage"] == Stage.CONFIRMED
+    assert checks(proposal=change) == [
+        "unchanged",
+        "unchanged",
+        "entered_incorrectly",
+        "confirmed",
+    ]
 
 
 def test_a_testing_answer_is_confirmed(response_service):

@@ -1024,6 +1024,7 @@ def test_data_to_fix_counts_what_its_menu_counts(response_service, google):
             )
             assert text.count("Testing answers are counted here:") == 2
             assert "Fix: enter each change" not in text
+            assert "Fix: accept or ignore each change" not in text
 
     counted(3, 0)
     staff = actor(harness, ("staff",), ())

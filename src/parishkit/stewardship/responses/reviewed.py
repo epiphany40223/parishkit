@@ -236,9 +236,13 @@ def census_entries(inputs, prior, family=None, removed=frozenset()):
     """
     if prior is None or "census" not in inputs.modules:
         return []
+    from .census_resolution import updates_on
     from .effective import census_submission, proposal_index
     from .refresh_checks import FINAL_EXECUTIONS, check_states
 
+    # Only for the stage's sake: an accepted change shows the same value
+    # whoever carries it into ParishSoft (``pipeline.shown_value``, #3713).
+    updates = updates_on()
     last = census_submission(prior)
     sources = {
         (field.entity, str(field.identity), field.field): field.source
@@ -281,6 +285,7 @@ def census_entries(inputs, prior, family=None, removed=frozenset()):
             handling=row.handling,
             entity_kind=row.entity_kind,
             admin_value_set=row.admin_value_set,
+            updates_on=updates,
             check=check.outcome if check else None,
         )
         if placement is None:

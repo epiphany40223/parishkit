@@ -17,7 +17,7 @@ stewardship-parts.css. The URL, view, forms, POST targets, audit, server
 checks, live status polling, in-place answers and every reserved line are
 as they were on the classic base.
 {% endcomment %}
-<div class="parishsoft-page">{% if not enabled %}<div class="notice notice-info" id="publication-off"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "Updating ParishSoft is switched off, so nothing is read or written here. Ready to update changes wait on Census changes." %}</p></div>
+<div class="parishsoft-page">{% if not enabled %}<div class="notice notice-info" id="publication-off"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "Updating ParishSoft is switched off, so nothing is read or written here. Type accepted changes into ParishSoft, then mark them on Census changes." %}</p></div>
 {% else %}
 {# What waits, in a region of its own, so the in-place re-read when a check ends updates it; data-keep-height keeps that re-read from moving the button below. #}<div id="publication-waiting" data-in-place-region data-keep-height><section class="panel">
 <p>{% if waiting.changes %}{% blocktranslate count changes=waiting.changes with count_text=waiting.changes|number members=waiting.members|number trimmed %}{{ count_text }} change is Ready to update, for {{ members }} Member.{% plural %}{{ count_text }} changes are Ready to update, for {{ members }} Members.{% endblocktranslate %}{% else %}{% translate "No changes are Ready to update." %}{% endif %} <a href="{% url 'admin:census_changes' %}">{% translate "Review more on Census changes" %}</a></p>
