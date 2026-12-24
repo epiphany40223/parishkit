@@ -83,6 +83,9 @@ its end date, Ministries, Ministry leader roles and roles that count as active
 can change, and a Ministry change is reviewed on its own. Families see an added Ministry at their next
 visit. Once the campaign closes, only the two kinds of roles can change.
 
+You can't add back a Ministry that is no longer in ParishSoft unless ParishSoft
+lists it again.
+
 A Family whose form is open when you remove a Ministry can still submit it. The
 Ministry is left out of its response, and the Thank You page tells the Family.
 

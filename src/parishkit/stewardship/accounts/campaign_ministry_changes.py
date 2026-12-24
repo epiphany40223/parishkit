@@ -27,6 +27,19 @@ SALT = "stewardship-live-ministries-preview-v1"
 OPEN_REQUEST_STATES = ("new", "assigned", "in_progress")
 
 
+def listed(source):
+    """The DUIDs (strings) in the current ParishSoft catalog; none without one."""
+    if source is None or source.snapshot_id is None:
+        return set()
+    return {
+        str(int(row.source_key))
+        for row in SnapshotMinistry.objects.filter(
+            snapshot_id=source.snapshot_id
+        ).select_related("payload")
+        if row.payload.payload.get("catalog_present") is True
+    }
+
+
 def addable(choices, source, selected):
     """Keep current selections plus Ministries ParishSoft still lists.
 
@@ -34,18 +47,7 @@ def addable(choices, source, selected):
     "Not in ParishSoft data". The installer and SQL refuse to add such a
     Ministry to a live campaign, so the live list never offers it.
     """
-    present = (
-        set()
-        if source is None or source.snapshot_id is None
-        else {
-            str(int(row.source_key))
-            for row in SnapshotMinistry.objects.filter(
-                snapshot_id=source.snapshot_id
-            ).select_related("payload")
-            if row.payload.payload.get("catalog_present") is True
-        }
-    )
-    keep = present | {str(duid) for duid in selected}
+    keep = listed(source) | {str(duid) for duid in selected}
     return [row for row in choices if row[0] in keep]
 
 
@@ -85,11 +87,13 @@ def impact(campaign, duids):
     return open_forms, counts
 
 
-def review(campaign, names, before, after):
+def review(campaign, names, before, after, source):
     """The impact review of changing ``before`` to ``after`` (sorted DUIDs).
 
-    ``names`` maps each offered DUID (a string) to its display name. Returns
-    the Ministries to add and to remove, each with its counts, the Families
+    ``names`` maps each offered DUID (a string) to its display name, and
+    ``source`` is the promoted ParishSoft data the configuration can use, or
+    None. Returns the Ministries to add and to remove, each with its counts,
+    whether one to remove can't be added back (``listed``), the Families
     with a form open now, and the audit companion the signed preview carries.
     """
     added = sorted(set(after) - set(before))
@@ -106,6 +110,7 @@ def review(campaign, names, before, after):
     return {
         "added": rows(added),
         "removed": rows(removed),
+        "no_way_back": bool(removed) and not {*map(str, removed)} <= listed(source),
         "open_forms": open_forms,
     }, {
         "campaign_id": str(campaign.pk),

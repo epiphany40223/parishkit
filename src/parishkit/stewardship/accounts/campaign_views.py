@@ -44,6 +44,10 @@ from parishkit.stewardship.source.catalog_names import (
     fund_display_name,
     ministry_display_name,
 )
+from parishkit.stewardship.source.ministry_catalog import (
+    configured_organization,
+    last_names,
+)
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.source.version_models import SnapshotFund, SnapshotMinistry
 from parishkit.stewardship.storage import StaleRecordError
@@ -225,10 +229,7 @@ def _catalog(configuration, source, previous):
 
         With the configured tenant's source promoted (``organization_id``),
         a saved Ministry or fund that its current data no longer has shows
-        the name it had in the latest promoted snapshot that still held it.
-        That is read through the snapshot, not the version rows: versions
-        are content-addressed and reused, so after a rename A, B, then A the
-        newest version row would say B. Without a promoted source, no name
+        its last name (``last_names``). Without a promoted source, no name
         is borrowed from an unavailable tenant, so the label only says it is
         unavailable.
         """
@@ -237,19 +238,7 @@ def _catalog(configuration, source, previous):
             if kind == "ministry"
             else (SnapshotFund, fund_display_name)
         )
-        known = {}
-        if organization_id is not None and identifiers:
-            # Earliest promotion first, so each DUID keeps its latest name.
-            for key, text in (
-                model.objects.filter(
-                    snapshot__organization_id=organization_id,
-                    snapshot__promoted_at__isnull=False,
-                    source_key__in=[str(duid) for duid in identifiers],
-                )
-                .order_by("snapshot__promoted_at")
-                .values_list("source_key", "payload__canonical")
-            ):
-                known[int(key)] = json.loads(text).get("name")
+        known = last_names(model, organization_id, identifiers)
         choices = []
         for duid in sorted(identifiers):
             if duid in known:
@@ -263,16 +252,8 @@ def _catalog(configuration, source, previous):
             choices.append((str(duid), label))
         return choices
 
-    integrations = configuration.active_configuration.canonical_document[
-        "sections"
-    ].get("integrations", [])
-    organization = next(
-        (
-            row["values"]["settings"]["organization_id"]
-            for row in integrations
-            if row["values"]["kind"] == "parishsoft"
-        ),
-        None,
+    organization = configured_organization(
+        configuration.active_configuration.canonical_document
     )
     if (
         source is None
@@ -968,8 +949,9 @@ def _ministries_review(service, actor, state, campaign, form, changed):
     carries the audit companion that confirming records.
     """
     from . import campaign_ministry_changes
+    from .ministry_views import current_catalog
 
-    configuration, fingerprint = state[0], state[-1]
+    configuration, source, fingerprint = state[0], state[2], state[-1]
     before = sorted(campaign.active_configuration.values["ministry_duids"])
     after = changed["ministry_duids"]
     patch = [
@@ -985,7 +967,11 @@ def _ministries_review(service, actor, state, campaign, form, changed):
         raise stale_page()
     build_candidate(base, patch, candidate_id=uuid4())
     ministries, extra = campaign_ministry_changes.review(
-        campaign, dict(form.fields["ministry_duids"].choices), before, after
+        campaign,
+        dict(form.fields["ministry_duids"].choices),
+        before,
+        after,
+        current_catalog(configuration.active_configuration.canonical_document, source),
     )
     return {
         "kind": "ministries",

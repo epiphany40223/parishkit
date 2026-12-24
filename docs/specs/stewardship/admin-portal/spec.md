@@ -3270,7 +3270,9 @@ saved through the [review dialog](../ui-conventions/spec.md#review-dialog)
 WorkGroup?", which repeats neither the typed name nor the current one shown
 under "Now" and says only that, from the next ParishSoft refresh, Families
 in this WorkGroup get no Reminder emails (or, when it is cleared, that every
-eligible Family that has not responded gets them again). It is editable while the campaign is live because staff mark Families
+eligible Family that has not responded gets them again). When the newest
+refresh already read the name, it says instead that the change applies at once
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). It is editable while the campaign is live because staff mark Families
 in ParishSoft during the campaign. Below that, the page says what the
 newest refresh found: no WorkGroup set, the name not read yet (it takes
 effect at the next refresh; meanwhile the page says how many Families of
@@ -4532,7 +4534,8 @@ The Admin home page shows Administrators with configuration access a
 snapshots from the last seven days (at most five refreshes, newest first). A
 rename shows the old and the new full names and reads nothing into either
 (#971). Every entry names its Ministry and never shows its DUID
-([table column order](../ui-conventions/spec.md#table-column-order)). The
+([table column order](../ui-conventions/spec.md#table-column-order)), except a
+Ministry with no name in any data still kept, which is "Ministry" and its DUID. The
 panel links to Ministries and, with a current campaign, to its Ministry
 selections, where an Administrator can remove a retired Ministry.
 
@@ -4540,8 +4543,11 @@ While the current campaign is in draft, scheduled or open, entries for
 Ministries in its selections are marked "in the current campaign", the panel
 also links to that campaign's Ministry selections, and it lists, independent of
 the seven days, the campaign's selected Ministries that are missing from the
-current catalog (Families cannot see them). A closed or archived campaign shows Families nothing, so none of this
-applies to it. The whole panel costs the home page one query.
+current catalog (Families cannot see them), each by its last known name, as
+[Campaign settings](#campaign-settings-page) shows it
+([#3774](https://github.com/epiphany40223/parishkit/issues/3774)). A closed or archived campaign shows Families nothing, so none of this
+applies to it. The whole panel costs the home page one query, and one more, for
+all of them, while a missing Ministry's removal is older than the changes above.
 
 No System logs entry is written: the closed operational-event list is enforced
 in SQL, so a new event would be a schema change. A durable
@@ -4588,7 +4594,10 @@ campaign's selections never change.
   Family form.
 - **Add** accepts only a DUID that is in the current ParishSoft catalog.
   Families see it on their next visit. Families who already
-  submitted are not asked again and get no mail.
+  submitted are not asked again and get no mail. So a Ministry that ParishSoft
+  no longer lists can't be added back once it is removed, unless ParishSoft lists
+  it again; the review of its removal says so
+  ([#3774](https://github.com/epiphany40223/parishkit/issues/3774)).
 
 The review lists each added and removed Ministry, with each one's submitted
 answers (current join and stop requests) and open follow-up requests (the

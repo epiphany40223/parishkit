@@ -17,7 +17,8 @@ Staff member who already responded as a parishioner.
 
 In ParishSoft, add those Families to one Family WorkGroup. Type its name here,
 choose **Save**, then choose Apply. It takes effect at the next ParishSoft
-refresh. **Now** says how many Families the newest refresh found in it.
+refresh, or at once if the newest refresh already read that name. **Now** says
+how many Families the newest refresh found in it.
 
 ## What changes for those Families {#effect}
 

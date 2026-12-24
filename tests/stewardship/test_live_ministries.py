@@ -22,6 +22,31 @@ def test_only_open_locked_campaigns_take_the_exemption(state, locked, admitted):
     assert live_change_admitted(state, locked=locked) is admitted
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "said"),
+    [([4, 9], [9], False), ([4, 9], [4], True), ([4], [4, 9], False), ([9], [], True)],
+)
+def test_a_review_says_when_a_removal_cannot_be_undone(
+    monkeypatch, before, after, said
+):
+    """ParishSoft lists Ministry 4 and no longer 9 (#3774)."""
+    from types import SimpleNamespace
+
+    from django.template.loader import render_to_string
+
+    from parishkit.stewardship.accounts import campaign_ministry_changes as changes
+
+    counts = {duid: {"answers": 0, "open": 0} for duid in (4, 9)}
+    monkeypatch.setattr(changes, "impact", lambda campaign, duids: (0, counts))
+    monkeypatch.setattr(changes, "listed", lambda source: {"4"})
+    names = {"4": "Choir", "9": "Greeters (no longer in ParishSoft)"}
+    context, _ = changes.review(SimpleNamespace(pk=1), names, before, after, None)
+    html = render_to_string(
+        "stewardship/campaign-ministries-review.html", {"ministries": context}
+    )
+    assert ("add back a Ministry that is no longer in ParishSoft" in html) is said
+
+
 def test_audit_context_accepts_the_change_lists():
     """Each list is sorted, distinct positive DUIDs, like ministry_duids."""
     context = {

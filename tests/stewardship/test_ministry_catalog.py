@@ -15,11 +15,15 @@ from parishkit.stewardship.observability import (
     emit,
     emit_failure,
 )
+from parishkit.stewardship.source import ministry_catalog
 from parishkit.stewardship.source.catalog_names import clean_ministry_name
 from parishkit.stewardship.source.ministry_catalog import (
     MAX_LISTED,
     _entries,
+    _missing,
     catalog_changes,
+    configured_organization,
+    last_names,
     selected_ministries,
 )
 
@@ -110,6 +114,47 @@ def test_selected_ministries_only_while_the_campaign_is_open(state, expected):
     configuration, campaign = _configuration(state, [3, 5])
     assert selected_ministries(configuration, campaign) == expected
     assert selected_ministries(configuration, None) == frozenset()
+
+
+def test_missing_ministries_without_a_recent_record_are_looked_up_together(
+    monkeypatch,
+):
+    """One lookup for all that no recent removal names, in the configured
+    organization (#3774), and none while there is nothing to look up."""
+    asked = []
+
+    def names(model, organization, duids):
+        """Every kept snapshot's names: none has Ministry 9."""
+        asked.append((model.__name__, organization, duids))
+        return {5: "Ushers ", 7: "Lectors"}
+
+    monkeypatch.setattr(ministry_catalog, "last_names", names)
+    configuration, _ = _configuration("active", [])
+    document = configuration.active_configuration.canonical_document
+    document["sections"]["integrations"] = [
+        {"values": {"kind": "slack", "settings": {}}},
+        {"values": {"kind": "parishsoft", "settings": {"organization_id": "12"}}},
+    ]
+    selected, removed = frozenset({3, 4, 5, 7, 9}), {4: "Greeters"}
+    assert _missing(selected, {3}, removed, configuration) == [
+        {"duid": 4, "name": "Greeters"},
+        {"duid": 5, "name": "Ushers"},
+        {"duid": 7, "name": "Lectors"},
+        {"duid": 9, "name": "Ministry 9"},
+    ]
+    assert asked == [("SnapshotMinistry", "12", [5, 7, 9])]
+    assert _missing(frozenset({3, 4}), {3}, removed, configuration) == [
+        {"duid": 4, "name": "Greeters"}
+    ]
+    assert _missing(frozenset(), set(), {}, None) == []
+    assert len(asked) == 1
+
+
+def test_no_lookup_without_an_organization_or_a_ministry():
+    """No name is borrowed from another organization, and nothing is read."""
+    assert configured_organization({"sections": {}}) is None
+    assert last_names(None, None, [5]) == {}
+    assert last_names(None, "12", []) == {}
 
 
 def test_the_notice_names_changes_and_links_to_ministry_activity():

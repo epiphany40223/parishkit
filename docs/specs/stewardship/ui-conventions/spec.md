@@ -1223,7 +1223,8 @@ never scrolls to show it (Administrator, pk-local review of
   change (hint "Change the WorkGroup name to save it.") and opens a
   confirmation, since the new name is the form's and the current one is on
   the page under "Now": one sentence says what Apply does, from the next
-  ParishSoft refresh. What the newest ParishSoft refresh found is an
+  ParishSoft refresh, or, when the newest one already read the name, that the
+  change applies at once. What the newest ParishSoft refresh found is an
   in-place region of its own, so the redraw once a change is applied brings
   it up to date; it sits below the form and its status line, so a status
   whose length changes never moves the form.

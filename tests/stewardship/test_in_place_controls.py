@@ -931,6 +931,31 @@ def test_the_workgroup_confirms_in_the_dialog():
     assert "gets the Reminders again" in cleared
 
 
+@pytest.mark.parametrize(
+    ("after", "recorded", "first", "second"),
+    [
+        ("Staff", {"name": "Staff"}, "The newest ParishSoft refresh already", None),
+        ("Staff", {"name": "Other"}, "From the next ParishSoft refresh", "The change"),
+        ("Staff", None, "From the next ParishSoft refresh", "The change"),
+        (None, {"name": "Staff"}, "Every campaign Family", "Turning it off"),
+        (None, None, "Every campaign Family", "Turning it off"),
+    ],
+)
+def test_the_workgroup_review_says_one_time_only(after, recorded, first, second):
+    """When the newest refresh already read the name, nothing says that the change
+    waits for the next one (#3774). The first sentence describes the dialog."""
+    review = {"clears": after is None, "after": after, "preview": "signed"}
+    html = render_to_string(
+        "stewardship/reminder-workgroup-review.html",
+        {"review": review, "recorded": recorded},
+    )
+    said = re.findall(r"<p(?: id=\"workgroup-review-summary\")?>(.*?)</p>", html, re.S)
+    assert html.count('<p id="workgroup-review-summary">' + first) == 1
+    assert len(said) == (2 if second else 1)
+    assert not second or said[1].startswith(second)
+    assert second or "next ParishSoft refresh" not in html
+
+
 def test_campaign_settings_reviews_in_the_dialog_once():
     """Campaign settings is one editor with one Review changes (#1119): its
     form opens the shared review dialog (#750), waits for a real change
