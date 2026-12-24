@@ -27,7 +27,9 @@ class Event(StrEnum):
     # An online service began waiting at startup for its database (#541):
     # logged once per process at INFO, with the limit and the seconds already
     # spent, and the line that ends the wait says how long it took. Process
-    # log only. A wait that runs out is a task_timed_out line instead.
+    # log only. A wait that runs out is a task_timed_out line instead. The
+    # scheduler logs the same pair, with a ``reason`` and no limit, while a
+    # new site's setup is not finished (#3826).
     STARTUP_WAITING = "startup_waiting"
     STARTUP_WAIT_ENDED = "startup_wait_ended"
     # A process started with debug logging on (#546): its lines keep free
@@ -316,10 +318,15 @@ SHAPING_STEPS = frozenset(
         "refused_form_page",
     }
 )
-# Why a consumer drained and exited to be admitted again
-# (Event.CONSUMER_READMISSION, #2228): setup completed after it started
-# without a setup credential.
-READMISSION_REASONS = frozenset({"setup_completed"})
+# The closed ``reason`` words, by the event that may carry them. A consumer
+# drained and exited to be admitted again (#2228): setup completed after it
+# started without a setup credential. The scheduler waits for a new site's
+# setup, and goes on once it is completed (#3826).
+EVENT_REASONS = {
+    Event.CONSUMER_READMISSION: frozenset({"setup_completed"}),
+    Event.STARTUP_WAITING: frozenset({"initial_setup"}),
+    Event.STARTUP_WAIT_ENDED: frozenset({"setup_completed"}),
+}
 DRIVE_FAILURES = frozenset(
     {
         "authorization",
@@ -804,10 +811,8 @@ def emit(
             raise ValueError("A refusal's page must be a registered Admin page.")
     if actor_id is not None and not isinstance(actor_id, UUID):
         raise ValueError("A refused user is named by their internal UUID.")
-    if reason is not None and (
-        event is not Event.CONSUMER_READMISSION or reason not in READMISSION_REASONS
-    ):
-        raise ValueError("A readmission reason must be a reviewed name.")
+    if reason is not None and reason not in EVENT_REASONS.get(event, ()):
+        raise ValueError("A reason must be a reviewed name of its event.")
     if submit is not None and (
         event is not Event.FAMILY_SUBMIT_FAILED or not _safe_submit(submit)
     ):
@@ -1293,9 +1298,8 @@ class SafeJsonFormatter(JsonLogFormatter):
                         safe.extra["watched_page"] = page
                     if isinstance(context.get("subject_id"), UUID):
                         safe.extra["subject_id"] = str(context["subject_id"])
-            if (
-                record.msg is Event.CONSUMER_READMISSION
-                and context.get("reason") in READMISSION_REASONS
+            if isinstance(record.msg, Event) and (
+                context.get("reason") in EVENT_REASONS.get(record.msg, ())
             ):
                 safe.extra["reason"] = context["reason"]
             if (

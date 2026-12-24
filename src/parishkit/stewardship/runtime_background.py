@@ -74,6 +74,9 @@ def matching_authority(store):
     A selection exactly one activation ahead of SQL raises AuthorityChanging
     (#429): the installer is between selecting the YAML and committing the
     database pointer, so callers may wait briefly instead of failing.
+
+    Returns the active configuration's validation schema, by which the
+    scheduler knows a site whose setup is not finished (#3826).
     """
     from .accounts.authority import authority_mismatch
     from .accounts.runtime_models import SystemConfiguration
@@ -101,6 +104,7 @@ def matching_authority(store):
             message="Background configuration changed during admission.",
             **active,
         )
+    return active["active_schema"]
 
 
 def mail_authority(store):

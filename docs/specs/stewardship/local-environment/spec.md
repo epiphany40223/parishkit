@@ -1299,7 +1299,10 @@ schema:
   mail and scheduler-produced work. The seeder uses the code's task-type to
   queue mapping, since `TaskRun` has no queue column;
 - no outbox message is `pending`, `submitting`, or `retry_wait` with
-  `not_before` at or before the current fake time;
+  `not_before` at or before the current fake time. A `pending` message whose
+  delivery task is `queued` for a later time does not count: Production
+  reminders are prepared up to two hours before they are due
+  ([#3833](https://github.com/epiphany40223/parishkit/issues/3833));
 - every schedule occurrence due at or before the current fake time is
   `succeeded` or `skipped`.
 
@@ -1331,7 +1334,8 @@ rows created since the seed began:
 Each wait has a limit (10 minutes by default). While it waits the seeder logs
 what it is waiting for every 30 seconds; on expiry it stops, and it records
 which condition was unmet, the limit and the elapsed time in its log before it
-exits.
+exits. The error names what is left, and how many messages prepared ahead it
+did not wait for and until when they wait.
 
 ### Post-seed invariant check
 
@@ -1343,8 +1347,9 @@ operational collection) until they have drained. It then runs, under the
 offline `migration` identity, a `DO` block that raises unless:
 
 - parent and child timestamps are monotone, in the order the real code writes
-  them: each occurrence's due instant is at or before the message it produced,
-  which is at or before the fulfillment that records its delivery; each Family
+  them: each occurrence's message is written at most two hours before the due
+  instant and sent at or after it, and the fulfillment that records its
+  delivery is at or after both; each Family
   session is at or before its form baseline, which is at or before its
   submission, which is at or before its receipt;
 - a daily-fact row exists for exactly each elapsed campaign-local day from the

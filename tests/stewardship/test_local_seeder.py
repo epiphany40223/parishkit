@@ -236,6 +236,44 @@ def test_wait_until_returns_elapsed_and_logs_the_unmet_condition_on_expiry(caplo
     assert "elapsed 12.0 s" in message
 
 
+def test_a_stopped_settle_names_what_is_left_and_what_it_did_not_wait_for(
+    monkeypatch,
+):
+    """The error itself says what is left; messages prepared ahead are a note."""
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
+    note = "not waited for: 1057 message(s) prepared ahead, until 2026-12-24T14:00:00"
+    reasons = ["2 outbox message(s) pending, submitting or due"]
+    monkeypatch.setattr(seeder, "fatal_conditions", lambda *args, **kwargs: [])
+    monkeypatch.setattr(seeder, "database_now", lambda: now)
+    monkeypatch.setattr(
+        seeder, "unsettled_conditions", lambda *args, **kwargs: list(reasons)
+    )
+    monkeypatch.setattr(seeder, "ahead_note", lambda *args: note)
+    with pytest.raises(SeedFailed) as stopped:
+        seeder.settle(now, limit=0)
+    assert str(stopped.value) == (
+        f"Timed out waiting for work to settle. Left: {reasons[0]}; {note}."
+    )
+    # Only messages prepared ahead remain: settled at once.
+    reasons.clear()
+    assert seeder.settle(now, limit=0) >= 0
+
+
+def test_the_message_order_check_allows_the_lead_window():
+    """The check's two hours are the product's own lead window (#3833)."""
+    from parishkit.stewardship.source.send_windows import PREPARE_AHEAD
+
+    (query,) = [
+        query
+        for query, label in seeder.MONOTONE_CHECKS
+        if label == "messages before their occurrence"
+    ]
+    hours = PREPARE_AHEAD // timedelta(hours=1)
+    assert timedelta(hours=hours) == PREPARE_AHEAD
+    assert f"m.created_at < o.due_at - interval '{hours} hours'" in query
+    assert "OR m.submitted_at < o.due_at" in query
+
+
 # The drive loop.
 class FakeClock:
     """A forward-only clock whose jumps are recorded, with no real waiting."""

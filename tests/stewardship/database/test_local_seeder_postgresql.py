@@ -10,6 +10,7 @@ the real request and installation path and lands as schedules.
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ from django.db import transaction
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign, ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.jobs.outbox_storage import create_message
 from parishkit.stewardship.jobs.storage import change_run
 from parishkit.stewardship.local import seed_timeline, seeder
 
@@ -31,6 +33,7 @@ from .campaign_builders import (
     occurrence,
 )
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
+from .test_outbox_postgresql import claim, inputs  # noqa: F401
 from .test_setup_staging_postgresql import setup_service  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -83,6 +86,47 @@ def test_settled_conditions_follow_real_task_and_occurrence_states(tmp_path):
     fail_task(run)
     assert seeder.fatal_conditions(LONG_AGO) == ["task in failed"]
     assert seeder.unsettled_conditions(now + timedelta(seconds=1), LONG_AGO) == []
+
+
+def test_a_message_prepared_for_later_is_not_waited_on(inputs):
+    """Not counted before its delivery task's time, counted from it on (#3833)."""
+    with transaction.atomic():
+        now = seeder.database_now()
+    due_at = now + timedelta(hours=2)
+    one_left = ["1 outbox message(s) pending, submitting or due"]
+    create_message(**inputs, not_before=due_at)
+    before = due_at - timedelta(seconds=1)
+    assert seeder.unsettled_conditions(before, LONG_AGO) == []
+    assert seeder.unsettled_conditions(due_at, LONG_AGO) == one_left
+    assert seeder.settle(LONG_AGO, limit=0) >= 0
+    until = due_at.isoformat(timespec="seconds")
+    note = f"not waited for: 1 message(s) prepared ahead, until {until}"
+    assert seeder.ahead_note(before, LONG_AGO) == note
+    assert seeder.ahead_note(due_at, LONG_AGO) is None
+    # One due now still stops the run, and the error names both.
+    second = {
+        "identity": replace(inputs["identity"], semantic_key=uuid4()),
+        "command_id": uuid4(),
+    }
+    due = create_message(**(inputs | second))
+    with pytest.raises(seeder.SeedFailed) as stopped:
+        seeder.settle(LONG_AGO, limit=0)
+    assert f"Left: {one_left[0]}; {note}." in str(stopped.value)
+    # Tried and deferred is unfinished work, not work prepared ahead.
+    run = claim(due)
+    with work_transaction():
+        change_run(
+            run_id=run.run_id,
+            action="retryable_failure",
+            expected_version=run.version,
+            actor_id=run.worker_id,
+            fence=run.fence,
+            correlation_id=uuid4(),
+            admit=lambda *args: True,
+            retry_seconds=3600,
+        )
+    soon = now + timedelta(minutes=5)  # Well before its retry is due.
+    assert seeder.unsettled_conditions(soon, LONG_AGO) == one_left
 
 
 def fail_task(run):

@@ -650,7 +650,9 @@ DESCRIPTIONS = {
         "just after a server restart. A wait-ended entry follows when the "
         "database answers; if the limit runs out, a timeout entry follows and "
         "the service stops, to be restarted by its restart policy (as "
-        "Production's services are)."
+        "Production's services are). With the reason initial_setup, the "
+        "scheduler is waiting for a new site's setup to be finished instead, "
+        "for as long as that takes."
     ),
     # Process log only (#546); System health's debug logging panel shows
     # the same state for every running service.
@@ -683,7 +685,9 @@ DESCRIPTIONS = {
         "The database answered a starting service that had been waiting for "
         "it; the detail gives the seconds since the service started waiting. "
         "A second such entry can follow when the service waits again while "
-        "checking its database access. Nothing needs to be done."
+        "checking its database access. With the reason setup_completed, a new "
+        "site's setup was finished and the scheduler does all its work from "
+        "now on. Nothing needs to be done."
     ),
     "request_completed": _("A web request finished."),
     "report_audit_failed": _(

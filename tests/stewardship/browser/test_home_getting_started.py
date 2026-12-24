@@ -47,6 +47,15 @@ BOX = """(selector) => {
   const box = document.querySelector(selector).getBoundingClientRect();
   return [box.left, box.top + scrollY, box.width, box.height].map(Math.round);
 }"""
+# From the panel's top to Next steps' top: what a remembered Hide can move.
+# Not Next steps' place on the page: the campaign facts above the panel show
+# raw UTC times until the deferred scripts rewrite them, which can take a row
+# off that strip at 320 px after the first frame (#3838).
+GAP = f"""(() => {{
+  const top = (selector) =>
+    document.querySelector(selector).getBoundingClientRect().top;
+  return top('[data-next-steps]') - top('{PANEL}');
+}})()"""
 # What follows the panel: Next steps, or with no campaign (no Next steps)
 # the site footer; querySelector takes whichever comes first.
 NEXT = "[data-next-steps], .site-footer"
@@ -240,33 +249,30 @@ def test_hide_and_show_act_in_place_and_are_remembered(
 @pytest.mark.parametrize("width", [320, 1366])
 def test_a_remembered_hide_moves_nothing_on_load(page, component_origin, width):
     """With Hide remembered, the panel is collapsed before Next steps is
-    parsed, and once loaded Next steps sits where the collapsed panel puts
-    it: nothing moved after the page showed."""
+    parsed, and once loaded Next steps is as far below the panel's top as at
+    the first frame: the panel moved nothing after the page showed."""
     page.set_viewport_size({"width": width, "height": 768})
     page.goto(component_origin + PATH)
     page.evaluate(f"localStorage.setItem('{KEY}', 'hidden')")
-    # Next steps' top, in page coordinates, at the first frame after its
-    # panel is parsed and at load: the same when nothing shifted.
+    # GAP at the first frame after Next steps is parsed, and at load: the
+    # same unless the panel changed height in between.
     page.add_init_script(
         WHEN_PARSED
-        + """
-        new MutationObserver((records, observer) => {
-          const steps = document.querySelector('[data-next-steps]');
-          if (!steps) return;
+        + f"""
+        new MutationObserver((records, observer) => {{
+          if (!document.querySelector('[data-next-steps]')) return;
           observer.disconnect();
-          requestAnimationFrame(() => {
-            window.__stepsFirstTop = steps.getBoundingClientRect().top + scrollY;
-          });
-        }).observe(document, {childList: true, subtree: true});"""
+          requestAnimationFrame(() => {{ window.__firstGap = {GAP}; }});
+        }}).observe(document, {{childList: true, subtree: true}});"""
     )
     errors = watch(page)
     page.goto(component_origin + PATH)
     page.wait_for_load_state("load")
     assert page.evaluate("window.__hiddenWhenParsed") is True
     expect(page.locator(BODY)).to_be_hidden()
-    eventually(page, "window.__stepsFirstTop !== undefined")
-    first = page.evaluate("window.__stepsFirstTop")
-    assert abs(page.evaluate(BOX, "[data-next-steps]")[1] - first) <= 1
+    eventually(page, "window.__firstGap !== undefined")
+    first = page.evaluate("window.__firstGap")
+    assert abs(page.evaluate(GAP) - first) <= 1
     assert_clean(page, errors)
 
 

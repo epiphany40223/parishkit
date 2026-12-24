@@ -63,6 +63,19 @@ guards that need scheduler ownership check its lock in the caller's own
 session, and the only exposure is a duplicate hint, which a consumer's
 claim ignores under the task's row lock.
 
+Until a new site's setup is finished, only its bootstrap configuration is
+active: there is no parish, time zone or ParishSoft integration, so the
+scheduler plans no ParishSoft refresh
+([#3826](https://github.com/epiphany40223/parishkit/issues/3826)). Its other
+producers run and find nothing of a campaign. This is no failure: the scheduler
+logs one INFO `startup_waiting` line (reason `initial_setup`) at its first such
+loop and one INFO `startup_wait_ended` line (reason `setup_completed`) at the
+first loop with the parish's configuration, and nothing of it in between. A
+restart while setup is unfinished logs the first line again. Everything else
+stays an ERROR in this time too: a configuration that is missing or unreadable,
+or on which the files and the database disagree other than while setup applies
+its own, and a database that does not answer.
+
 Each scheduler loop, every two seconds, runs about twenty producers. A
 producer first asks "is there anything to do?" with plain reads that take no
 lock, and joins the global work-order lock only when the answer is yes

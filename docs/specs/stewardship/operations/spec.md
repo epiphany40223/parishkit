@@ -955,9 +955,11 @@ lease, so offline work still cannot start meanwhile. The first pause logs
 one INFO `startup_waiting` line per process (`startup_database_wait`, its
 limit and the seconds already spent), never one per retry, so a slow start is
 visible without debug logging (#541). When the database then answers, an INFO
-`startup_wait_ended` line gives the seconds waited. A wait that runs out
-logs an ERROR `task_timed_out` (`startup_database_wait`, its limit and the
-elapsed seconds), then the refusal. A wrong password and a database that
+`startup_wait_ended` line gives the seconds waited. (With a `reason`, the same
+two lines are the scheduler's
+[wait for a new site's setup](../background-processing/spec.md#durable-scheduling-and-task-execution).)
+A wait that runs out logs an ERROR `task_timed_out` (`startup_database_wait`,
+its limit and the elapsed seconds), then the refusal. A wrong password and a database that
 stays down therefore both end as `failure_kind` `database_unavailable`; the
 preceding `task_timed_out` line is what marks the database that stayed down.
 The connection wait comes before the service's cheaper mount and credential

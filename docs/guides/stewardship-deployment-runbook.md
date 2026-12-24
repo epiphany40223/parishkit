@@ -317,7 +317,14 @@ either resumes with the same inputs or refuses; none deletes or adopts data.
    [Health, credentials and incidents](stewardship-runtime.md#health-credentials-and-incidents)
    describes, and open `/admin/login` on the public origin: it must serve
    the sign-in page over HTTPS. The origin must deny `/health/` and
-   `/metrics`. Before setup, `/` answers 503 "not configured yet".
+   `/metrics`. Before setup, `/` answers 503 "not configured yet". The
+   scheduler's log then says once that it waits for setup (`startup_waiting`,
+   reason `initial_setup`; again after a restart) and once that it goes on
+   (`startup_wait_ended`, reason `setup_completed`). Two other services do log ERROR lines in this
+   time with nothing wrong: `web` one `unstructured_log_suppressed` for each
+   page it answers with 503, and the configuration installer a few
+   `configuration_unavailable`, while setup finishes, until each new
+   credential is installed and acknowledged.
 5. Sign in as the initial Administrator and run the setup wizard, entering
    the ParishSoft, mail-provider and optional Slack credentials. Nothing
    needs doing on the server: `worker` and `mail-dispatch` pick up and
