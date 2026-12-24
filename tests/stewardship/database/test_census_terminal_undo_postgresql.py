@@ -159,6 +159,32 @@ def test_undoing_a_one_step_mark_returns_it_accepted(response_service):
     assert census_row(harness, marked)["stage"] == Stage.TO_REVIEW
 
 
+def test_a_repeated_back_to_review_survives_a_later_mark(response_service):
+    """Back to review of an accepted change, posted again after the change was
+    accepted and marked anew, returns its first review and undoes nothing (#3836).
+    A first post from that old page is stale; the key with another note is refused."""
+    from parishkit.stewardship.responses.census_resolution import KeyRebound
+    from parishkit.stewardship.responses.census_review import BulkStale
+
+    harness, staff, rows = prepared(response_service)
+    decide(harness, staff, [rows["prefix"]], "accept")
+    accepted, key = fresh(rows["prefix"]), uuid4()
+    (first,) = undo(harness, staff, accepted, key=key)
+    mark(harness, staff, [fresh(accepted)])
+    marked = fresh(accepted)
+    assert marked.execution == "resolved_external"
+    (again,) = undo(harness, staff, accepted, key=key)
+    assert again.pk == first.pk
+    with pytest.raises(BulkStale):
+        undo(harness, staff, accepted)
+    with pytest.raises(KeyRebound):
+        undo(harness, staff, accepted, key=key, note="Another reason")
+    assert (fresh(marked).version, fresh(marked).execution) == (
+        marked.version,
+        "resolved_external",
+    )
+
+
 def test_undoing_confirmed_reopens_it_for_the_next_refresh(response_service):
     """A Confirmed entered change goes back to To enter by hand; its
     confirmed check no longer places it, and the next refresh, finding the

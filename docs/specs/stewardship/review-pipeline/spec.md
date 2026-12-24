@@ -773,6 +773,9 @@ somebody the parish said no to (Administrator, 2026-12-16,
   page or with `pk-admin`. A decision from a page drawn earlier, or one that meets
   the Ignore, is refused whole, and the notice says "not recorded, this New Member is
   Ignored."
+  A repeat of a post that was recorded before the Ignore is no new decision: it gets
+  the first one's notice again and writes nothing, as after a Member left
+  ParishSoft (#3836).
 - **Where it shows.** It leaves To review and every other stage, the leaders' lists,
   By Ministry, the counts, every download but History's and the contact details a
   request shares.
@@ -2776,8 +2779,13 @@ one submitter (`decide`) per decision the shared dialog would record for
 it; the row's Edit and Entered by hand forms, Add's form and the bulk
 bar's form hold their decision fields too (the bulk bar's as an empty
 `bulk` choice), which the dialogs' script also sends from the icon or
-button. A decision that stands marks the worklist's notice line
-`data-pk-outcome="saved"`, since it answers in place with 200.
+button. A decision that stands, a repeat of a recorded one included, marks the
+worklist's notice line `data-pk-outcome="saved"`, since it answers in place
+with 200. One that
+was not recorded, because the item changed first, marks it `refused`, so
+`pk-admin post` exits 1 with the reason `stale_version`
+([markers](../admin-automation/spec.md#in-process-dispatch), #3836). The
+Family hub and Review one at a time post to the same pages.
 
 ### Selected-state icons
 

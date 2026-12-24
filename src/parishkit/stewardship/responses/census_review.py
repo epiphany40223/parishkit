@@ -651,13 +651,17 @@ def _decide(proposal, action, actor_id, version, key, note, parish, value, membe
             parish,
             member_duid=member_id(proposal, member),
         )
+    # A repeated Back to review (the same request key) follows its first
+    # post's path, whatever the change is now: one that undid a terminal
+    # step left it open, and one that was a review may have been followed
+    # by another Accept and mark (#3836).
+    mine = {"actor_id": actor_id, "request_key": key}
     if action == BACK and (
-        proposal.execution in TERMINAL_EXECUTIONS
-        # A repeated post (the same request key) follows its first post's
-        # path: that post reopened the change, which is no longer terminal.
-        or ProposalResolution.objects.filter(
-            actor_id=actor_id, request_key=key
-        ).exists()
+        ProposalResolution.objects.filter(**mine).exists()
+        or (
+            proposal.execution in TERMINAL_EXECUTIONS
+            and not ProposalReview.objects.filter(**mine).exists()
+        )
     ):
         return record_resolution(
             proposal, actor_id, version, key, "reopened", note, parish

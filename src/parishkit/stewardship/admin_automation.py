@@ -424,8 +424,11 @@ MARKUP = Markup(
     # An Apply answered in place with 200 after its change committed (Update
     # ParishSoft's run queued, System health's actions, Sent mail's bulk
     # actions, Email Ministry leaders) marks a line of its answer, so its
-    # outcome is saved rather than the convention's none (AUTO-R-018).
+    # outcome is saved rather than the convention's none (AUTO-R-018). A
+    # review worklist's notice line also marks a decision that was not
+    # recorded refused, with its closed reason (#3836).
     outcome_attribute="data-pk-outcome",
+    outcome_reason_attribute="data-pk-outcome-reason",
 )
 
 

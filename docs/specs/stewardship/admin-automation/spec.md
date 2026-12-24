@@ -2450,7 +2450,13 @@ what it needs to run an Admin view without HTTP:
     resolved at least one email); Email Ministry leaders' Apply; Restore
     review's and Held emails' settled line, and Restore review's found
     line when it found more; and a review worklist's decision (its
-    notice line, when the decision stands; issue 2780).
+    notice line, when the decision stands; issue 2780). That notice line
+    is marked `refused` instead, with `data-pk-outcome-reason`
+    (`stale_version`), when someone else changed the item first and the
+    decision was not recorded: the post exits 1 and, as for every refusal
+    under `--out`, writes no file; its summary gives the reason and that
+    code's message, never the line's own words, which can name a person
+    (`AUTO-R-013`; issue 3836).
     Import Ministry leaders' Apply redirects, so it needs none. A repeated
     Apply that returns the first one's receipt is marked too, as a
     repeat returns the first receipt (`AUTO-R-011`): `saved` says the

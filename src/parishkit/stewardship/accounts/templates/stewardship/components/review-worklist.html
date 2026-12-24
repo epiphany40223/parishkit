@@ -15,7 +15,8 @@
   - the notice line, the answer to the reader's own last decision, between
     the filters and the table (marked data-pk-outcome="saved" when that
     decision stands, review_worklist.Recorded, so pk-admin post reads the
-    in-place answer as saved; AUTO-R-018, #2780): one line, reserved while empty so a notice
+    in-place answer as saved; AUTO-R-018, #2780; "refused" with its reason
+    when a race dropped it, review_worklist.NotRecorded, #3836): one line, reserved while empty so a notice
     never moves the table (UX conventions, "Admin tables", R38 finding 10).
     It also holds the view's own address (worklist.address, hidden
     a[data-page-address]), which ui-v1.js puts in the address bar after
@@ -74,7 +75,7 @@
 {% with apply_hint=w.prefix|add:"-filter-hint" %}{% include "stewardship/components/filter-actions.html" with apply_hint=apply_hint %}
 <p class="help" id="{{ apply_hint }}" data-complete-hint="reserve"></p>{% endwith %}
 </form>
-<div id="{{ w.prefix }}-notice" class="action-status worklist-notice" tabindex="-1" data-table-sync>{% if w.address %}<a href="{{ w.address }}" data-page-address hidden></a>{% endif %}{% if notice %}<p data-confirm-announce{% if notice.saved %} data-pk-outcome="saved"{% endif %}>{{ notice }}</p>{% endif %}</div>
+<div id="{{ w.prefix }}-notice" class="action-status worklist-notice" tabindex="-1" data-table-sync>{% if w.address %}<a href="{{ w.address }}" data-page-address hidden></a>{% endif %}{% if notice %}<p data-confirm-announce{% if notice.saved %} data-pk-outcome="saved"{% elif notice.refused %} data-pk-outcome="refused" data-pk-outcome-reason="{{ notice.refused }}"{% endif %}>{{ notice }}</p>{% endif %}</div>
 <div id="{{ table.anchor }}" class="worklist-table" data-table-region data-live-items="{% if w.live_address %}{{ w.live_address }}{% else %}{{ w.action }}{% endif %}" data-live-view="{{ w.prefix }}-decide" data-live-columns="{{ w.live_columns }}">
 {% if w.testing %}{% include "stewardship/components/testing-answers.html" %}{% if w.testing_template %}{% include w.testing_template %}{% endif %}{% endif %}{% include "stewardship/table-navigator.html" with table=table label=w.pages_label empty_said=True %}
 {% if w.selectable %}<div data-select-table data-missing-hint="{% blocktranslate with items=w.items %}Tick {{ items }} on this page to decide them together.{% endblocktranslate %}" data-kind-hint="{% blocktranslate with items=w.items %}Not every ticked row offers that action. Tick {{ items }} at the same stage, or use each row's own buttons.{% endblocktranslate %}">{% endif %}

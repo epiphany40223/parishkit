@@ -1715,6 +1715,39 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
     assert MinistryWorkflowRevision.objects.count() == 0
 
 
+@pytest.mark.parametrize("bulk", [False, True], ids=["one", "bulk"])
+def test_a_repeat_after_the_member_left_gets_its_notice_again(response_service, bulk):
+    """A worklist decision recorded before the Member left ParishSoft, posted again
+    with its key, is not refused and writes nothing (#3836); a first post is, and so
+    is the key with another decision."""
+    from parishkit.stewardship.web.review_worklist import StaleDecision
+
+    from .test_ministry_review_postgresql import decide
+
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ())
+    join, leave = requests()
+    targets, key = ([join, leave] if bulk else [join]), uuid4()
+
+    def post(action, used):
+        """A page drawn at the first version, posted with its key."""
+        for target in targets:
+            target.version = 1
+        return decide(harness, staff, action, *targets, key=used)
+
+    first = post("accept", key)
+    member_gone(harness, "missing")
+    revisions = MinistryWorkflowRevision.objects.count()
+    events = AuditEvent.objects.count()
+    assert post("accept", key) == first
+    with pytest.raises(StaleDecision):
+        post("accept", uuid4())
+    with pytest.raises(ValueError, match="already bound"):
+        post("ignore", key)
+    assert MinistryWorkflowRevision.objects.count() == revisions == len(targets)
+    assert AuditEvent.objects.count() == events
+
+
 def test_save_and_next_skips_members_no_longer_in_parishsoft(response_service, google):
     """Save and next opens the next request there is something to record
     for: once ParishSoft marks Member 3 inactive, a request page's next
