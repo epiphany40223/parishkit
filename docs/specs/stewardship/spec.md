@@ -360,7 +360,8 @@ The Administrator decided on 2026-12-06
 [#143](https://github.com/epiphany40223/parishkit/issues/143)) that a
 Stewardship installation runs exactly one campaign, forever. It never runs one
 campaign and then a different one. A later campaign is a fresh installation:
-before the old installation is taken down, the Administrator downloads its
+before the old installation is
+[taken down](../../guides/stewardship-take-down.md), the Administrator downloads its
 [archive workbook](campaign-history/spec.md), and the new installation imports
 it as a past campaign for comparisons. Year-over-year comparisons come from
 those imported workbooks, never from an earlier campaign kept in the database.
