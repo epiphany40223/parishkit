@@ -815,12 +815,18 @@ The selector computes two decisions from the same map and diff:
   one no database test imports selects nothing, since the non-database
   baseline runs its own tests anyway. A changed file outside `src/` (ops
   scripts and SQL, tools, test data) selects the database test files whose
-  source names it: its file name, its directory's name, or for Python its
-  module name. A conftest that pytest loads for the database tests, or a
-  shared database builder, that imports such a module or names such a file
-  still runs the whole group, as does run configuration (`pyproject.toml`,
-  `requirements*`, the coverage scope) and anything under `src/` that
-  coverage cannot see (templates, static files).
+  code names it: its file name, its directory's name, or for Python its
+  module name, in an import or a string (`quality_select.names_in_code`).
+  A comment, a docstring or a function's name does not count, nor, for a
+  file that is not Python, does an import from another package
+  ([#3854](https://github.com/epiphany40223/parishkit/issues/3854)): the
+  word "fixtures" in a conftest's docstring, and another conftest's import
+  from `pytest_django.fixtures`, ran the whole group for any change to a
+  file in a directory of that name. A conftest that pytest loads for the
+  database tests, or a shared database builder, that imports such a module
+  or names such a file still runs the whole group, as does run
+  configuration (`pyproject.toml`, `requirements*`, the coverage scope) and
+  anything under `src/` that coverage cannot see (templates, static files).
 
 The step logs a `CI_DATABASE_SHADOW subset: ...` or `CI_DATABASE_SHADOW
 all: reason` line, which `tools/ci/pr-ready` prints, and adds it to the job
@@ -1329,7 +1335,7 @@ this order:
    rendering it, so the render record cannot credit it.
 3. Rendered outside every test phase (`unattributed`): the whole group.
 4. Known to the map and still present: the tests that rendered it, plus the
-   database test files whose source names it (its `stewardship/...` name
+   database test files whose code names it (its `stewardship/...` name
    or its file name), with their importers. A conftest or shared database
    builder naming it runs the whole group.
 5. Known and deleted: as 4, plus every file under `src` that still names
