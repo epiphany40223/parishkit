@@ -263,7 +263,10 @@ def test_the_panel_grows_for_longer_words_and_never_shrinks(
     button.click()
     visible(page.locator("[data-load-again-notice]"))
     assert same_place(places(page, lasting), taller)
-    for count in (2, 3):
+    final = page.locator('[data-finishing-step="source"]')
+    for count, state in ((2, "active"), (3, "failed")):
         next_poll(page, polls, count)
-        assert same_place(places(page, lasting), taller)
+        # The poll is sent; measure once its answer is on the page.
+        has_attribute(final, "data-stage-state", state)
+        assert same_place(places(page, lasting), taller), state
     visible(page.locator(PANEL).get_by_text("could not be read."))
