@@ -3334,9 +3334,10 @@ key's fingerprint. Outgoing email addresses has settings only. The
 Integrations list (above) shows each integration's state. Of the integration
 pages, only Off-site backups has a test, **Test access**. A changed delegated
 mailbox, From address or Reply-to address should be tried before it is relied
-on; as a known fault, one saved without a new key goes into use untried and
-without a warning
-([#3773](https://github.com/epiphany40223/parishkit/issues/3773)). Secret replacement (also from a
+on: one saved without a new key goes into use unchecked, and while the
+campaign is live the review of the change says so, with the steps to try it
+(below; [#3773](https://github.com/epiphany40223/parishkit/issues/3773)).
+Secret replacement (also from a
 full-scope [automation session](../admin-automation/spec.md#secret-replacement)) and
 reviewing, confirming or removing a settings change, such as the reply-to
 address, the backup folder or Slack, need an Administrator's current session
