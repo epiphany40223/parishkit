@@ -6,6 +6,39 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.55.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.54.0...stewardship-v1.55.0) (2026-12-24)
+
+
+### Features
+
+* **stewardship:** remind to delete test emails with real codes ([b6a34c5](https://github.com/epiphany40223/parishkit/commit/b6a34c581d4aa6174f9cefbc1750cfbac8abb319))
+
+
+### Bug Fixes
+
+* **stewardship:** correct closing help and match specs to the code ([4c5f991](https://github.com/epiphany40223/parishkit/commit/4c5f991df4772bc95e482c35c8460f6b51bc4a79))
+* **stewardship:** halt a send whose emails keep being refused ([ce03acb](https://github.com/epiphany40223/parishkit/commit/ce03acb2d23e8edf3ad7b3876b584101b94e3a5a))
+* **stewardship:** keep good addresses when mail is refused by policy ([4cf6c11](https://github.com/epiphany40223/parishkit/commit/4cf6c11f9a7eaff5fae333072ef1f791e5b6ebf2))
+* **stewardship:** keep statistics on after a refused outcome ([8128014](https://github.com/epiphany40223/parishkit/commit/81280146be2be0b8385ffd808226282db7475672))
+* **stewardship:** let refreshes run past emails that failed ([3cffef1](https://github.com/epiphany40223/parishkit/commit/3cffef171f4774dbcf961ed14f5e025aae42df36))
+* **stewardship:** make pk-admin ask for --yes before risky forms ([750e728](https://github.com/epiphany40223/parishkit/commit/750e728e81f972dab310d73ad3103d9eb0fd206a)), refs [#3762](https://github.com/epiphany40223/parishkit/issues/3762)
+* **stewardship:** make pk-admin ask for --yes to apply and send ([9ba6e61](https://github.com/epiphany40223/parishkit/commit/9ba6e61ee680b2eabb1fe613e3f9cde9602709ab)), refs [#3772](https://github.com/epiphany40223/parishkit/issues/3772)
+* **stewardship:** make pk-admin's answers match what happened ([a583926](https://github.com/epiphany40223/parishkit/commit/a583926de70c618ea93f645fd4cf9a40818b1a4b)), refs [#3754](https://github.com/epiphany40223/parishkit/issues/3754)
+* **stewardship:** name a Ministry choice that a role setting drops ([278a115](https://github.com/epiphany40223/parishkit/commit/278a115ee536e09c8f0168b9e147b7e7b44d7d1b))
+* **stewardship:** refuse to stop a send while go-live prepares mail ([874202f](https://github.com/epiphany40223/parishkit/commit/874202f2b9c23f0aa7ffb2e0429bde5aaf0f137f))
+* **stewardship:** say in the log what happened to go-live ([ed76264](https://github.com/epiphany40223/parishkit/commit/ed76264cf191b0e47235e5fc3a2cc0a4e923b652))
+* **stewardship:** say what holds after a campaign closes ([22d22ea](https://github.com/epiphany40223/parishkit/commit/22d22ea0cb53e21f69b9575c9d9aa353ebb17f09)), refs [#527](https://github.com/epiphany40223/parishkit/issues/527)
+* **stewardship:** say when a change sends email; keep a pause a pause ([555f571](https://github.com/epiphany40223/parishkit/commit/555f571790a97014e29ecc70f936d18b128d8888))
+* **stewardship:** say when a new text or date sends email at once ([1b61df9](https://github.com/epiphany40223/parishkit/commit/1b61df9a00b21f1d1ca8d887cf1c8e516c58bf93)), refs [#3776](https://github.com/epiphany40223/parishkit/issues/3776)
+* **stewardship:** say when an email whose time has passed goes out ([09372b2](https://github.com/epiphany40223/parishkit/commit/09372b2a4443300edcb9150024b000698386a239))
+* **stewardship:** say when no address of a Family has an email ([f3b029a](https://github.com/epiphany40223/parishkit/commit/f3b029a19ead8ca9e570b749dfe6f0237a7fefec))
+* **stewardship:** send nothing of a report email while it is paused ([f2c837c](https://github.com/epiphany40223/parishkit/commit/f2c837cd43735eff0edf40d3c37a3a307eada086)), refs [#3779](https://github.com/epiphany40223/parishkit/issues/3779)
+* **stewardship:** send reports that only compare past campaigns ([6d24a3d](https://github.com/epiphany40223/parishkit/commit/6d24a3d8b0cb7a5d43296ed7d7e4722f49bb65b9))
+* **stewardship:** show an email that failed before sending as Failed ([ffc2d42](https://github.com/epiphany40223/parishkit/commit/ffc2d42be147e5e6e8b2e301a69c627a5d6e14a6))
+* **stewardship:** show failed emails and stopped sends as such ([484c488](https://github.com/epiphany40223/parishkit/commit/484c48857f17d44eb22ad929b41e25e2d675a2fb))
+* **stewardship:** show how to check entries no refresh checks ([19a1be3](https://github.com/epiphany40223/parishkit/commit/19a1be3606625a885ad27c49fc5b2df506e9783b))
+* **stewardship:** stop misjudging typed genders and emails ([f46723f](https://github.com/epiphany40223/parishkit/commit/f46723fe7b02b66b05ddcc544d931bf5c480433e))
+
 ## [1.54.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.53.1...stewardship-v1.54.0) (2026-12-22)
 
 
