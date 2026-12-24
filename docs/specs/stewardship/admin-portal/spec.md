@@ -2125,6 +2125,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    place of the last check, with the time the updater last ran, since that
    is how old the answer is
    ([#3641](https://github.com/epiphany40223/parishkit/issues/3641)).
+   After a person went back from a release that had not failed, the row
+   also says which and when that was recorded ("Rolled back: from version
+   1.62.0 (recorded …)"), until that release or a newer one runs
+   ([#3835](https://github.com/epiphany40223/parishkit/issues/3835)).
    Nothing in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
@@ -14600,6 +14604,12 @@ This panel answers "what is running?" (ADM-40):
   describes", meaning its
   [upgrade section](../../../guides/stewardship-deployment-runbook.md#upgrade),
   and each service's line names its own version;
+- the version a person went back from, if any, for as long as Home's
+  updates line names it ([Home](#home-page),
+  [#3835](https://github.com/epiphany40223/parishkit/issues/3835)): here in
+  a full sentence, with when that was recorded and that the server installs
+  only a newer version by itself. It is no problem, so the tile stays
+  Working;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production).
 

@@ -4,8 +4,9 @@ and the two alerts about updates (``jobs.update_health``).
 The updater (``parishkit-stewardship-update``, which runs on the server as
 root) writes one small JSON file (the host-tooling spec, HT-R-031). Its
 directory, which holds nothing else, is mounted read-only into ``web`` and
-``worker`` (``runtime_topology``); ``read`` reads the file once for each Home
-and once a minute for each of the worker's two checks.
+``worker`` (``runtime_topology``); ``read`` reads the file once for each Home,
+once for each System health page and each of its polls, and once a minute for
+each of the worker's two checks.
 
 The file may come from another release's updater, so ``read`` trusts nothing
 about it: not that it is there, a plain file, small, JSON, or of the fields
@@ -54,6 +55,9 @@ AHEAD = timedelta(minutes=10)
 # The results that mean the server could not install updates, and may need a
 # person. "deferred" (the site was busy) is ordinary, and tried again.
 STOPPED = frozenset({"refused", "abandoned", "interrupted"})
+# The outcome of the mark that ``--record-running`` leaves on a release that
+# ran and that a person went back from (*Proposed, #3835*): no failure.
+WENT_BACK = "rolled back from"
 # A stuck update (*Proposed, #3628*; the Administrator's answers 2 and 3 on
 # #3622): this many nights in a row put off because the site was busy (the
 # updater counts a night once its window has ended), or no answer from the
@@ -89,6 +93,15 @@ class Trouble(NamedTuple):
     worked: bool = False
 
 
+class RolledBack(NamedTuple):
+    """A release that a person went back from (*Proposed, #3835*): when that
+    was recorded, and its ``version``, None when the file does not say. It is
+    no trouble: the updater installs a newer one, not that one again."""
+
+    at: datetime
+    version: str | None = None
+
+
 class Updates(NamedTuple):
     """``state`` is "missing" (no file: automatic updates are not set up),
     "unreadable", "newer" (an updater whose file this release does not know;
@@ -99,7 +112,8 @@ class Updates(NamedTuple):
     ``allowed`` is how long the updater may go without a successful check, or
     None while its policy has checks turned off (``_allowed``): then
     ``checked`` is no check, only when it last ran. ``since`` is when that
-    time starts (``_since``, or a later change of how often it checks)."""
+    time starts (``_since``, or a later change of how often it checks).
+    ``rolled_back`` is the ``RolledBack`` release, if any."""
 
     state: str
     version: str | None = None
@@ -110,6 +124,7 @@ class Updates(NamedTuple):
     troubles: tuple[Trouble, ...] = ()
     since: datetime | None = None
     allowed: timedelta | None = STALE
+    rolled_back: RolledBack | None = None
 
 
 def read(now, path=None):
@@ -168,7 +183,8 @@ def _updates(fields, now):
     held = _typed(fields.get("held_for_person"), bool)
     update = _typed(fields.get("last_update") or {}, dict)
     updated = _time(update.get("time")) if update else None
-    failed = _failed(_typed(fields.get("failed") or {}, dict))
+    mark = _typed(fields.get("failed") or {}, dict)
+    failed, rolled_back = _marked(mark)
     troubles = []
     if held:
         # The file does not say which update: the last one it has may be an
@@ -185,7 +201,7 @@ def _updates(fields, now):
     first = troubles[0] if troubles else None
     done = update.get("outcome") == "done"
     found = Updates("known", None, checked, updated, done, first, tuple(troubles))
-    return found._replace(since=since, allowed=allowed)
+    return found._replace(since=since, allowed=allowed, rolled_back=rolled_back)
 
 
 def _allowed(fields, now):
@@ -274,18 +290,26 @@ def _stuck(fields, now):
     return found
 
 
-def _failed(mark):
-    """The trouble a failed release's ``mark`` (HT-R-032) tells of, or None.
+def _marked(mark):
+    """What the updater's ``mark`` on a release it does not install again by
+    itself (HT-R-032) tells of: the "failed" trouble, or the ``RolledBack``
+    release, as (trouble, rolled back), None for what it is not.
     The updater keeps the mark until that release itself runs, so one for this
-    site's own release or an older one is settled: it says nothing."""
+    site's own release or an older one is settled: it says nothing.
+
+    A person's rollback is no failure (*Proposed, #3835*). Any other outcome
+    is one, an unknown word too: a failure must never be hidden."""
     if not mark:
-        return None
+        return None, None
     at, version = _time(mark.get("time")), _version(mark.get("release"))
     if version and _parts(version) <= _parts(VERSION):
-        return None
+        return None, None
+    if mark.get("outcome") == WENT_BACK:
+        return None, RolledBack(at, version)
     step = mark.get("step")
     word = isinstance(step, str) and STEP.fullmatch(step)
-    return Trouble("failed", at, version, step.replace("_", " ") if word else None)
+    step = step.replace("_", " ") if word else None
+    return Trouble("failed", at, version, step), None
 
 
 def _typed(value, kind):

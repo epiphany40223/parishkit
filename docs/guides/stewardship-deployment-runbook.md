@@ -2651,8 +2651,9 @@ site for a person. It ends in one of these ways:
 3. **After a restore,** settle and release the Restore review (backup
    runbook, step 8).
 4. **After a rollback,** step 5 leaves the release you left marked failed
-   (as rolled back from, unless the failed update marked it already), so
-   the updater installs it again only when it is named with `--to`.
+   (as `rolled back from`, or as `failed, then rolled back from` if its
+   update did not finish; a mark that the failed update left stays), so the
+   updater installs it again only when it is named with `--to`.
 5. **Record the release that runs:**
    `sudo parishkit-stewardship-update --record-running`. Before it records
    anything it checks that the site serves as that release: one healthy
@@ -2697,16 +2698,23 @@ purpose, expect that alert unless somebody runs `--now` at least that often.
 If the policy had `check` false when the updater last ran, no alert comes:
 only the time beside "turned off" on Home shows that the timer has stopped.
 
-**After a rollback, once step 5 has recorded it, Home says which update
-failed,** until that release or a newer one runs. At most one more alert tells
-of it. Until a release newer than the one you left is published, every check
-finds nothing to install, and so does a plain `--now`: it ends with "nothing
-to do", and the update log says that the release failed on this server and
-"nothing newer than it is published". These checks count as checks that
-worked, so the alert above does not come. Wait for the newer release, or, once
-the cause is gone, try the one you left again with the command that the log
-gives. If that release has been withdrawn, the log says so instead, and it
-cannot be tried again.
+**After a rollback, once step 5 has recorded it, Home says so,** until the
+release you left or a newer one runs. If that release worked and you went back
+on purpose, Home and System health say which version a person went back from.
+No alert comes, and an open alert that the server could not update is closed.
+If its update had failed, Home says which update failed, and at most one more
+alert tells of it. The release you went back to decides what is said: one that
+does not yet tell the two apart says in both cases that the update failed, and
+alerts once. After a rollback on purpose, nothing is wrong then.
+
+Until a release newer than the one you left is published, every check finds
+nothing to install, and so does a plain `--now`: it ends with "nothing to do",
+and the update log says that the release you left "is not installed by itself
+on this server and nothing newer than it is published". These checks count as
+checks that worked, so the alert above about missing checks does not come.
+Wait for the newer release, or, once the cause is gone, try the one you left
+again with the command that the log gives. If that release has been withdrawn,
+the log says so instead, and it cannot be tried again.
 
 **When an update leaves the site held, or down,** the server itself emails
 the Administrators at once, and Slack where that is set up, also when a person

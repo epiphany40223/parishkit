@@ -4010,6 +4010,14 @@ need wake intake:
 - **`update_failed`**, "The server could not update Stewardship":
   - A release marked as failed (HT-R-032), or a site held for a person,
     alerts at once.
+  - A release that ran and that a person went back from alerts nobody
+    ([#3835](https://github.com/epiphany40223/parishkit/issues/3835)):
+    its mark says so (HT-R-033), and Home and System health do too. An
+    open alert, such as of the checks refused before the rollback was
+    recorded, ends once it is. When the person went back from an update
+    that did not finish, the failure was real: it stays one, told once and
+    open until that release or a newer one runs, as when the updater itself
+    rolls back, since the server still cannot install that release.
   - A check that was refused, abandoned or interrupted, or that failed
     without a mark, alerts only when a later day's check could not install
     either: one at least 20 hours after the first was seen, since a daily

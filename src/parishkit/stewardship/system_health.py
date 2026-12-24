@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
 
+from . import update_status
 from .service_status import NOT_RUNNING_SECONDS
 
 # A process whose record is older than this is shown as not running.
@@ -1067,7 +1068,9 @@ class SystemHealth:
     (#530). ``links_missing`` is whether the Testing draft has its Families
     but not their links, which its Testing email carries (#205), and
     ``preparation_failed`` whether preparing go-live's mail has failed, which
-    holds all scheduled mail until it is retried (#3724).
+    holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
+    the release a person went back from (``update_status.RolledBack``,
+    #3835), or None.
     """
 
     checked_at: datetime
@@ -1102,6 +1105,7 @@ class SystemHealth:
     drop_acceptance: object = None
     links_missing: bool = False
     preparation_failed: bool = False
+    rolled_back: object = None
 
     @property
     def running(self):
@@ -2676,6 +2680,7 @@ def read_health(store):
         debug_switch=debug_switch,
         drop_acceptance=drop_acceptance,
         links_missing=links_missing,
+        rolled_back=update_status.read(now).rolled_back,
     )
     return model, page
 

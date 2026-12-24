@@ -1225,7 +1225,8 @@ def test_record_running_after_a_rollback_from_a_stopped_change_marks_its_target(
     assert started(host, "--record-running")[0] == 0
     state = read(host, paths.FILES.state)
     assert (state["release"], state["failed"]["release"]) == (RUNNING.tag, TARGET.tag)
-    assert state["failed"]["outcome"] == "rolled back from"
+    # Its update did not finish, so the portal still tells of it (#3835).
+    assert state["failed"]["outcome"] == "failed, then rolled back from"
     status, out, _ = started(host, "--now")
     assert status == 0 and f"--now --to {TARGET.tag}" in out
 
@@ -1844,7 +1845,8 @@ def advice(tag):
     """The log's line while the failed release ``tag`` is still published:
     its command ends the line, with no full stop to copy with it."""
     return (
-        f"{tag} failed on this server and nothing newer than it is published. "
+        f"{tag} is not installed by itself on this server and nothing newer "
+        "than it is published. "
         "To try it again once the cause is gone: "
         f"sudo parishkit-stewardship-update --now --to {tag}"
     )
@@ -1977,7 +1979,8 @@ def test_a_failed_release_since_withdrawn_is_named_without_a_command(host, betwe
     status, out, _ = started(host, "--now")
     assert status == 0 and "already runs; nothing to do" in out
     assert (
-        f"{tag} failed on this server and nothing newer than it is published. "
+        f"{tag} is not installed by itself on this server and nothing newer "
+        "than it is published. "
         "It is no longer published itself, so it cannot be tried again."
     ) in out.splitlines()
     assert "--to" not in out and "compose stop" not in host.docker.done
@@ -1992,10 +1995,10 @@ def test_a_failed_release_older_than_the_running_one_changes_nothing(host):
     listed(host, listing(*map(entry, ("1.60.0", "1.59.0"))))
     status, out, _ = started(host, "--now")
     assert status == 0 and "already runs; nothing to do" in out
-    assert "failed on this server" not in out
+    assert "not installed by itself" not in out
     listed(host, listing(*map(entry, ("1.61.0", "1.60.0", "1.59.0"))))
     status, out, _ = started(host, "--now")
-    assert status == 0 and "failed on this server" not in out
+    assert status == 0 and "not installed by itself" not in out
     state = read(host, paths.FILES.state)
     assert (state["release"], state["failed"]) == (TARGET.tag, mark)
 

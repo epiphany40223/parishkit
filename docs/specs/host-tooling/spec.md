@@ -1100,7 +1100,13 @@ every updater that pins an older one.
   newer than the running one, is published: it is not installed. The log
   names the failed release, and the command that tries it again while it
   is still published; if it was withdrawn (P-5), the log says that it
-  no longer is. A refusal
+  no longer is.
+  *(Proposed, [#3835](https://github.com/epiphany40223/parishkit/issues/3835))*
+  A release that ran and that a person then went back from carries the
+  same mark, with the outcome `rolled back from` (HT-R-033), so that it is
+  not installed again; but nothing failed, so the portal says that it was
+  rolled back, and alerts nobody. The log's words, that the release is not
+  installed by itself on this server, are true of both. A refusal
   before the barrier (busy, disk, a manual prerequisite) is not a failure,
   nor is a run abandoned with the release unchanged
   ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as usual.
@@ -1368,7 +1374,15 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       records, unless a mark already names it or a newer release. The
       record's target counts since a change that failed or was cut short
       past the point of no return leaves `state.json` naming the release
-      it went from. The first rule stays open.
+      it went from. The first rule stays open. *(Proposed,
+      [#3835](https://github.com/epiphany40223/parishkit/issues/3835))*
+      The mark of that target says that its update did not finish: the
+      outcome `failed, then rolled back from`, the stage the change reached
+      as its step, and the time it began, or now when the record's time is
+      none or still to come. It also replaces a `rolled back from` mark of
+      the same release, from before that update. No field or `format` is
+      new: a portal from before takes both marks for a failure, as it
+      always did.
   - **The scripted upgrade** refuses a host with the tools' state, naming
     `update --now`, before anything stops. *(Proposed, #3550)*
     `STEWARDSHIP_BESIDE_UPDATER=1` overrides that, as the way back while

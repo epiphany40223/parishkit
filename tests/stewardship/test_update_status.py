@@ -108,6 +108,40 @@ def test_a_failure_is_settled_once_that_release_or_a_newer_one_runs(
     assert found == (FAILURE._replace(version=release) if said else None)
 
 
+# What ``--record-running`` leaves on a release a person went back from
+# (*Proposed, #3835*).
+WENT_BACK = {**FAILED, "step": "record-running", "outcome": "rolled back from"}
+TO_IT = {**LAST, "to": "stewardship-v1.62.0"}
+STOPPED_TO_IT = {**TO_IT, "outcome": "interrupted", "step": "backup"}
+
+
+@pytest.mark.parametrize("last", [None, LAST, TO_IT, STOPPED_TO_IT])
+def test_a_release_a_person_went_back_from_is_no_trouble(answer, last):
+    """Whatever the last update was: the mark alone says it (#3835)."""
+    found = answer({**REPORT, "failed": WENT_BACK, "last_update": last})
+    assert (found.trouble, found.troubles) == (None, ())
+    assert found.rolled_back == update_status.RolledBack(BROKE, "1.62.0")
+    # Another trouble is still told.
+    held = {**REPORT, "failed": WENT_BACK, "held_for_person": True}
+    assert answer(held).trouble == Trouble("held")
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    ["rolled back", "left for a person", "failed, then rolled back from", 7, None],
+)
+def test_any_other_mark_is_a_failure(answer, outcome):
+    found = answer({**REPORT, "failed": {**FAILED, "outcome": outcome}})
+    assert (found.trouble, found.rolled_back) == (FAILURE, None)
+
+
+@pytest.mark.parametrize("release", ["1.60.0", "1.61.0"])
+def test_a_rollback_is_settled_once_that_release_or_a_newer_one_runs(answer, release):
+    mark = {**WENT_BACK, "release": f"stewardship-v{release}"}
+    found = answer({**REPORT, "failed": mark})
+    assert (found.trouble, found.rolled_back) == (None, None)
+
+
 @pytest.mark.parametrize("outcome", ["failed", "interrupted", "abandoned", None])
 def test_an_update_held_for_a_person(answer, outcome):
     """It comes first, and names no release: the last update may be an earlier

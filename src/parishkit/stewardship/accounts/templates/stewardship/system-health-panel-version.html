@@ -11,10 +11,14 @@
   (``versions_differ``) and a database that does not match
   (``schema_mismatch``) are the tile's problems, in their own sentences,
   so the panel keeps only the facts: the one version while every service
-  runs it, each service's line, that the database matches while it does,
-  and the mode.
+  runs it, a version that a person went back from (#3835), each service's
+  line, that the database matches while it does, and the mode.
+  ``rolled_back`` is an update_status.RolledBack; its time is when the
+  rollback was recorded, not when it was made. The sentence promises no newer
+  version: the policy may have checks or installing off.
 {% endcomment %}{% if health.versions|length == 1 %}<p>{% blocktranslate with version=health.versions.0 trimmed %}All services run version {{ version }}.{% endblocktranslate %}</p>
 {% elif not health.versions %}<p>{% translate "No service has reported its version." %}</p>{% endif %}
+{% if health.rolled_back %}<p data-health-rolled-back>{% if health.rolled_back.version %}{% blocktranslate with version=health.rolled_back.version when=health.rolled_back.at|instant trimmed %}A person returned this site from version {{ version }} to an earlier one (recorded <time datetime="{{ when }}" data-local-instant>{{ when }}</time>). The server will not install {{ version }} again by itself, only a newer version.{% endblocktranslate %}{% else %}{% blocktranslate with when=health.rolled_back.at|instant trimmed %}A person returned this site from a newer version to an earlier one (recorded <time datetime="{{ when }}" data-local-instant>{{ when }}</time>). The server will not install that newer version again by itself, only one newer than it.{% endblocktranslate %}{% endif %}</p>{% endif %}
 {% if health.processes %}<div class="table-scroll" tabindex="0" role="region" aria-label="{% translate 'Services' %}"><table class="data-table"><caption>{% translate "Services" %}</caption>
 <thead><tr><th scope="col">{% translate "Service" %}</th><th scope="col">{% translate "State" %}</th><th scope="col">{% translate "Version" %}</th><th scope="col">{% translate "Started" %}</th></tr></thead>
 <tbody>{% for line in health.processes %}<tr><th scope="row">{{ line.label }}</th><td>{% if not line.running %}{% translate "Not running" %}{% elif line.service == "web" and line.live > 1 %}{% blocktranslate with count=line.live trimmed %}Running ({{ count }} processes){% endblocktranslate %}{% else %}{% translate "Running" %}{% endif %}</td><td>{{ line.version }}</td><td class="nowrap"><time datetime="{{ line.started_at|instant }}" data-local-instant data-compact>{{ line.started_at|instant }}</time></td></tr>{% endfor %}</tbody></table></div>{% endif %}

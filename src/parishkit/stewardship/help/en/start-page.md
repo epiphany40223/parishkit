@@ -61,6 +61,8 @@ line shows the installed version. Where automatic updates are set up, it
 also shows the last check for updates, or that checks are turned off, and
 the last update.
 
+If a person put the site back from a newer version, that line says which.
+
 **Getting started** shows which part of the campaign year you are in.
 **All three parts** shows what is done before, during and after the
 campaign. **Open the getting-started guide** opens the help centre.

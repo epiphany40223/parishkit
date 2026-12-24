@@ -399,6 +399,19 @@ def test_the_updates_line_says_each_state(updates, words):
 
 
 @pytest.mark.parametrize(
+    ("version", "name"), [("1.62.0", "version 1.62.0"), (None, "a newer version")]
+)
+def test_a_rollback_is_a_quiet_fact_of_the_updates_line(version, name):
+    """#3835: a person went back on purpose, so nothing needs attention."""
+    back = update_status.RolledBack(LOOKED, version)
+    html = updates_home("known", None, LOOKED, INSTALLED, True, rolled_back=back)
+    assert text(html, "data-home-updates").endswith(
+        f"Rolled back: from {name} (recorded {LOOKED_TEXT} )"
+    )
+    assert "home-alerts" not in html
+
+
+@pytest.mark.parametrize(
     ("trouble", "level", "words"),
     [
         (

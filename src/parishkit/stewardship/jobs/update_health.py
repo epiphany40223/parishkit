@@ -13,6 +13,9 @@ other:
   says so only once it has lasted (*Proposed, #3628*): put off three nights
   in a row because the site was busy, or the busy check with no answer a
   day after the first (``update_status``'s "put_off" and "unanswered").
+  A release that a person went back from is no failure, and alerts nobody
+  (*Proposed, #3835*, ``update_status``'s ``RolledBack``); one whose update
+  failed first still is one, told once as any other.
 - ``update_checks_stopped``: no successful check for ``Updates.allowed``
   (counted from ``Updates.since``), which follows the updater's policy and is
   None with checks turned off (*Proposed, #3641*), or a report that cannot be
