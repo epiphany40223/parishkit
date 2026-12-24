@@ -30,6 +30,8 @@ UPDATE_STOPPED_PATH = "/home-update-stopped"
 UPDATES_OFF_PATH = "/home-updates-off"
 UPDATES_MISSING_PATH = "/home-updates-missing"
 UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
+# The same Home with two campaign Ministries nobody leads (#3801).
+LEADERLESS_PATH = "/home-leaderless"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1673),
     state="active",
@@ -72,6 +74,7 @@ def updates_states(now):
     stopped = Trouble("stopped", checked)
     return {
         PATH: Updates("known", None, checked, updated, True),
+        LEADERLESS_PATH: Updates("known", None, checked, updated, True),
         UPDATE_FAILED_PATH: Updates("known", None, checked, checked, False, failed),
         UPDATE_HELD_PATH: Updates("known", None, checked, checked, False, held),
         UPDATE_STALE_PATH: Updates("known", None, old, updated, True, stale),
@@ -148,7 +151,11 @@ def components(context, admin):
                     "admin_chrome": chrome,
                     "principal": actor,
                     "configuration": configuration,
-                    "dashboard": dashboard | {"updates": updates},
+                    "dashboard": dashboard
+                    | {
+                        "updates": updates,
+                        "leaderless": 2 if path == LEADERLESS_PATH else 0,
+                    },
                 },
             ),
         )

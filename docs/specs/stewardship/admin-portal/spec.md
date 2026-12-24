@@ -2075,9 +2075,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [Response dashboard](../reports/spec.md#response-dashboard) on the
    heading's row (each as the viewer's menu offers it); one key/value
    strip: status, dates, days left (or days until it opens), the next
-   planned Family mailing and "ParishSoft data as of"; and, for viewers who
-   may read campaign reports, the **Responses** stat tiles for one
-   population, the campaign Families (below). With no current campaign the
+   planned Family mailing, "ParishSoft data as of" and, when there are any,
+   Ministries with no leader (below); and, for viewers who may read campaign
+   reports, the **Responses** stat tiles for one population, the campaign
+   Families (below). With no current campaign the
    panel says so, or offers Create the campaign.
 5. **Getting started**, one compact heading row
    ([#3028](https://github.com/epiphany40223/parishkit/issues/3028)): the
@@ -2258,6 +2259,32 @@ between all Families and those who can use the Family form now; Home does
 not repeat it. The campaign panel's heading row links the Response
 dashboard, shown as the viewer's menu entry is.
 
+The campaign panel's strip ends with "Ministries with no leader" and their
+number, its words linking [Leaders by Ministry](#ministry-leaders-tabs)
+([#3801](https://github.com/epiphany40223/parishkit/issues/3801)). The number
+is the Ministries that tab marks "No leader in ParishSoft", so a Ministry
+whose leaders have no usable email is not counted, nor is one gone from
+ParishSoft, which the
+[Ministry catalog changes](#parishsoft-ministry-catalog-changes) notice
+names. At zero the fact is left out.
+
+It shows only while the campaign is scheduled, open or closed and asks about
+Ministries, once ParishSoft data is loaded, to those who may open that tab. A
+closed campaign is included because its requests are still being decided, and
+leader roles often end with the year, after the close; a draft is not, as its
+Ministries and leader roles are still being chosen.
+
+A parish may leave a Ministry without a leader on purpose, and the data
+cannot tell that from a leader lost. So it is a fact of the campaign, not a
+line of Needs attention, and never warns. Like the strip's other facts it has
+no explanation beside it: the help says that Staff or an Administrator decides
+the requests, and that a planned gap needs nothing.
+
+It adds no row at 1366 × 768 with the menu open, where Home has no room for
+one: the strip's six facts, each at its longest, fit side by side. With less
+room, or wider text, it is the last fact and so the first to wrap, onto a row
+of its own.
+
 The Next steps panel comes after the campaign panel and Getting started,
 before Review work. Home has no Today line
 ([decision 29](#navigation-decisions)): the Families who submitted in the
@@ -2315,8 +2342,13 @@ the 24-hour count and the campaign Families with a response ride on the
 Responses statement; the days left are computed from the campaign's dates
 and the snapshot's clock; the failed-task line is one count where the list
 was one query; and the automation notice line is one count where the panel
-was two. Home no longer reads the unreachable-Family count or the off-site
-copy outcome. The
+was two. The Ministries without a leader (#3801) are one count, read only
+when their fact may show. It reads the records itself rather than through
+the tab's function, whose audit event would be written at every view of
+Home; a PostgreSQL test holds the count to the tab. It turns JIT off first,
+for the rest of Home's snapshot, as the
+[leaders definition](../data/spec.md#ministry-leaders) does. Home no longer
+reads the unreachable-Family count or the off-site copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
 
 Problems that need action (failed background tasks and the

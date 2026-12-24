@@ -100,6 +100,11 @@ says.
 campaign yet, [create the campaign](help:before-the-campaign#create) here, once
 ParishSoft data is loaded.
 
+**Ministries with no leader** shows when ParishSoft lists no leader for some of
+the campaign's Ministries. Choose it to find them in Leaders by Ministry. Staff
+or an Administrator decides their requests. If your parish planned it, there is
+[nothing to do](help:ministries#none).
+
 ## Open your review work {#review roles=administrator,staff}
 
 1. Choose a card to open what it counts. Each card counts what waits at one

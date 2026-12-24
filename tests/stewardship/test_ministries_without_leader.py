@@ -1,0 +1,104 @@
+"""When Home counts the Ministries with no leader (#3801), without a database.
+
+The count itself is SQL (``database/test_ministries_without_leader_postgresql``
+holds it to the Leaders by Ministry tab); these are the times it is not asked,
+which cost Home no query, and what it is asked with.
+"""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from parishkit.stewardship.accounts import ministries_without_leader as counting
+from parishkit.stewardship.accounts.ministries_without_leader import (
+    ministries_without_leader,
+)
+
+
+class Database:
+    """A stand-in connection and transaction that records each statement and
+    answers 3."""
+
+    def __init__(self):
+        self.asked = []
+        self.statements = []
+
+    def atomic(self, *, savepoint):
+        """Home's own transaction is joined, never a savepoint in it."""
+        assert savepoint is False
+        return self
+
+    def cursor(self):
+        """This object is its own cursor."""
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        return False
+
+    def execute(self, sql, parameters=None):
+        """Keep the statement, and the parameters of one that has any."""
+        self.statements.append(sql)
+        if parameters is not None:
+            self.asked.append(parameters)
+
+    def fetchone(self):
+        """The count."""
+        return (3,)
+
+
+@pytest.fixture
+def database(monkeypatch):
+    """The module's connection and transaction, replaced."""
+    fake = Database()
+    monkeypatch.setattr(counting, "connection", fake)
+    monkeypatch.setattr(counting, "transaction", fake)
+    return fake
+
+
+def campaign(state="active", **values):
+    """A campaign that asks about two Ministries, unless ``values`` say else."""
+    values = {"modules": ["ministry"], "ministry_duids": [4, 9]} | values
+    return SimpleNamespace(
+        state=state, active_configuration=SimpleNamespace(values=values)
+    )
+
+
+@pytest.mark.parametrize("state", ["scheduled", "active", "closed"])
+def test_a_campaign_whose_requests_can_wait_is_counted_in_one_query(database, state):
+    """Its Ministries, and no saved leader roles: SQL has the default. A closed
+    campaign's requests are still being decided. JIT is off for the count."""
+    assert ministries_without_leader(campaign(state)) == 3
+    (asked,) = database.asked
+    assert asked == {"ministries": ["4", "9"], "roles": "{}"}
+    assert database.statements == ["SET LOCAL jit = off", counting.COUNT_SQL]
+
+
+def test_the_campaigns_own_leader_roles_are_sent_alone(database):
+    """The campaign's saved list decides; its other settings stay here."""
+    ministries_without_leader(
+        campaign(ministry_leader_roles=["Coordinator"], name="Example")
+    )
+    assert json.loads(database.asked[0]["roles"]) == {
+        "ministry_leader_roles": ["Coordinator"]
+    }
+
+
+@pytest.mark.parametrize(
+    "current",
+    [
+        None,
+        campaign("draft"),
+        campaign("archived"),
+        campaign(modules=["census"]),
+        campaign(ministry_duids=[]),
+    ],
+    ids=["none", "draft", "archived", "no module", "no Ministries"],
+)
+def test_nothing_is_read_when_nobody_is_missing(database, current):
+    """No fact and no query between campaigns, or without Ministries."""
+    assert ministries_without_leader(current) == 0
+    assert database.statements == []

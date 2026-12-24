@@ -152,6 +152,8 @@ PYTHON_EXEMPT = {
     "responses/grants.py": "names the tables a login may read",
     "source/version_models.py": "the models",
     "accounts/admin_context.py": "another roster: the counts of entries to make",
+    # Home's count of Ministries with no leader (#3801).
+    "accounts/ministries_without_leader.py": LEADS,
 }
 
 

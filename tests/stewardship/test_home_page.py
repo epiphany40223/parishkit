@@ -80,6 +80,24 @@ def test_each_attention_count_agrees_with_its_words(key, marker, one, many):
     assert marker not in home({key: 0})
 
 
+@pytest.mark.parametrize("count", [1, 2])
+def test_ministries_with_no_leader_are_the_strips_last_fact(count):
+    """A Ministry may have no leader on purpose (#3801): the count is a fact of
+    the campaign, its words linking Leaders by Ministry, and brings no Needs
+    attention row. At zero it is left out."""
+    html = home({"campaign": campaign(), "leaderless": count})
+    strip = re.search(r'<dl class="facts home-facts">.*?</dl>', html, re.S)[0]
+    fact = strip[strip.rindex("<div") :]
+    assert fact.startswith("<div data-home-leaderless>")
+    assert text(html, "data-home-leaderless") == f"Ministries with no leader {count}"
+    assert (
+        '<dt><a href="/admin/parish/ministries/?tab=by-ministry">'
+        "Ministries with no leader</a></dt>"
+    ) in fact
+    assert "home-alerts" not in html
+    assert "data-home-leaderless" not in home({"campaign": campaign(), "leaderless": 0})
+
+
 def test_the_system_problems_count_agrees_with_its_words():
     """One problem, many problems; the line leads with its state word."""
     problems = [SimpleNamespace(kind="a"), SimpleNamespace(kind="b")]
