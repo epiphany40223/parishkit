@@ -104,9 +104,10 @@ def remove_channel(setup, kind):
 
 @pytest.mark.parametrize("outcome", list(DeliveryOutcome))
 def test_independent_current_slack_preserves_all_provider_outcomes(
-    slack_setup, monkeypatch, outcome
+    slack_setup, monkeypatch, settings, outcome
 ):
     """Email absence cannot suppress Slack, and neither Testing routing nor PII leak."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
     remove_channel(slack_setup, "email")
     (identifier,) = schedule()
     assert schedule() == ()
@@ -125,6 +126,11 @@ def test_independent_current_slack_preserves_all_provider_outcomes(
         assert notification.channel_id == "C123"
         assert "[TESTING]" in notification.message()["text"]
         assert "@example.org" not in notification.message()["text"]
+        # Its page's link (#3766).
+        assert notification.message()["text"].endswith(
+            "\n\nOpen System logs: "
+            "<https://stewardship.parish.example/admin/system/logs/>"
+        )
         calls.append(notification.delivery_id)
         return outcome
 

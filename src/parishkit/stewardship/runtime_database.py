@@ -317,6 +317,9 @@ def profile_settings(configuration):
         "STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES": (
             configuration.export_download_window_minutes
         ),
+        # The site's address: the web's pages, and the link that closes an
+        # operational alert, which the worker and mail-dispatch build (#3766).
+        "STEWARDSHIP_PUBLIC_ORIGIN": configuration.public_origin,
         # The name every mail connection gives the SMTP relay in EHLO: the
         # public origin's host (#2541; deployment.recorded_ehlo_name).
         "STEWARDSHIP_SMTP_EHLO_NAME": ehlo_name(configuration.public_origin),

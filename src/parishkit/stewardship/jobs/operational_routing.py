@@ -8,6 +8,8 @@ Campaign gates and Testing redirection deliberately do not apply to this owner.
 from dataclasses import dataclass
 from uuid import UUID
 
+from django.conf import settings
+
 from parishkit.stewardship.accounts.configuration_models import (
     AppliedIntegration,
     Parish,
@@ -116,6 +118,15 @@ def notice_alert(notice_id, mode, configuration_id):
     )
 
 
+def site_origin():
+    """The deployment's own public origin for an alert's link (#3766), or None.
+
+    Only the setting ``profile_settings`` records, never a request's host.
+    The message types drop an unusable one, so it can't hold up an alert.
+    """
+    return getattr(settings, "STEWARDSHIP_PUBLIC_ORIGIN", None)
+
+
 def current_mail(store, *, notice_id, address, semantic_key):
     """Recheck this exact Admin and rebuild current-mode content and audit render."""
     route = current_routing(store)
@@ -135,9 +146,14 @@ def current_mail(store, *, notice_id, address, semantic_key):
 
 
 def mail_render(*, configuration_id, sender, reply_to, address, semantic_key, alert):
-    """Compile a journal envelope; neither retained nor current input is authority."""
+    """Compile a journal envelope; neither retained nor current input is authority.
+
+    The journal's copy has no link: SQL compares it with its own content.
+    """
     content = render_alert(alert)
-    mail = OperationalMail(semantic_key, sender, reply_to, (address,), alert)
+    mail = OperationalMail(
+        semantic_key, sender, reply_to, (address,), alert, site_origin()
+    )
     render = RenderInput(
         configuration_id=configuration_id,
         template_id=None,
@@ -161,4 +177,5 @@ def current_slack(store, *, notice_id, delivery_id):
         delivery_id,
         route.slack_channel,
         notice_alert(notice_id, route.mode, route.configuration_id),
+        site_origin(),
     )

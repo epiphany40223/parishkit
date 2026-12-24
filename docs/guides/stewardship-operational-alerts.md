@@ -62,6 +62,33 @@ hourly automation maintenance task resolves an episode after an hour without
 events, which sends the routes' resolved notice with its own fixed text. See
 the [specification](../specs/stewardship/admin-automation/spec.md#notifications).
 
+## The link in each alert
+
+Each alert, by email and in Slack, ends with a line such as
+`Open System health: https://stewardship.parish.example/admin/system/health/#health-mail`
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)). The
+[specification](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)
+has the rules. For operators:
+
+- `PAGES` in `jobs/operational_content.py` holds each kind's page, which must
+  show the problem in the state the site is in when the alert goes out. A new
+  kind must be added there, or to `NO_PAGE`; a test fails otherwise.
+- The site's address is the deployment's `public_origin`, which every role
+  records as `STEWARDSHIP_PUBLIC_ORIGIN`. If it is missing or unusable, the
+  alert goes out without the line.
+- The copy of the email kept in the database has no link line: SQL compares
+  that copy with its own content, which knows no address. The line is added
+  each time the message is built for sending, so an alert that was waiting
+  during an upgrade has it too.
+- Sign-in returns to the page, with its filter, but at its top, not at the
+  tile.
+- During a restore review alerts still go out, but System health, System logs
+  and Background work don't open until the review is released.
+- After the release that brings the link, send one real test alert to Slack
+  and tap it. Slack's documentation doesn't say whether the link form works
+  with `mrkdwn: false`. If it can't be tapped, check that the bare address can
+  still be read and copied, and report it on the issue.
+
 ## Process-log warning categories
 
 Some advice is logged as a WARNING in the process log only, as a failure
@@ -222,7 +249,8 @@ or external I/O.
 
 Operational mail and Slack now have separate closed private-pipe schemas. Both
 accept only typed incident facts and rebuild fixed content inside their isolated
-helper. They have no body/template/attachment/access-link input. Each email has
+helper. They have no body/template/attachment/access-link input (since #3766
+they carry the site's address, for [the link](#the-link-in-each-alert)). Each email has
 exactly one recipient; Slack disables markup and previews. Existing SMTP
 acceptance/uncertainty and bounded Slack POST behavior are reused without
 widening the Family, digest or fictional readiness payload types. Provider

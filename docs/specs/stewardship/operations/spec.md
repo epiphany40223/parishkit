@@ -3646,7 +3646,8 @@ bytes in the reports and media stores, the database's connection count, and
 HTTP responses by status class with a request-duration histogram
 (the
 [speed of the Family form](#counters-for-the-speed-of-the-family-form)
-is counted beside them, for System health alone); the rest are deferred with the
+is counted beside them, for System health alone, which also shows the
+[free disk space](#free-disk-space)); the rest are deferred with the
 [Phase 7 hardening cuts](../../../plans/stewardship/v1-launch.md#reduced-for-v1),
 and Administrators see backup age, ParishSoft data age and the mail
 sender's state on [System health](../admin-portal/spec.md#system-health)
@@ -3939,6 +3940,67 @@ adds no call to a request. The answer is made before the call, which has a
   [table and warning](../admin-portal/spec.md#speed-of-the-family-form) use
   them. `/metrics` does not show these figures.
 
+### Free disk space
+
+System health and Home show the server's free disk space and warn before it
+runs out ([#3768](https://github.com/epiphany40223/parishkit/issues/3768),
+`disk_space.py`). Web measures it, through the `reports` and `media` folders it
+already mounts, so it needs no other mount or right.
+
+**Whose disk it is.** By default the database, the uploaded files, the backups
+and the reports are all under the site's root, so what web reads is the
+database's disk too. Web cannot prove that, and these stay unseen:
+
+- **The database's or the backups' path is set elsewhere:** neither in the
+  site's persistent folder together with the uploaded files, nor under the
+  site's root with one of the two folders. Two folders side by side anywhere
+  else, such as in `/mnt`, may be two disks, so they count as elsewhere. Web
+  reads that from its settings, and System health says so.
+- **A separate disk is mounted at the database's or the backups' own folder.**
+  Nothing tells web.
+- **Docker's images are on another disk.**
+- **A disk that fills within minutes, has no inodes left, or is failing.**
+- **A database that a full disk already stopped:** System health cannot open,
+  and only `/status` tells.
+
+If the two folders are on different disks, the one with less free space counts.
+
+**The limits.** "Free" is what an ordinary program may use, without root's
+reserve. A GB here is 2^30 bytes, as in the size of a backup.
+
+| State | Free space is below | On an 80 GB disk |
+| --- | --- | --- |
+| Low, a warning | the largest of 10 GB, 15% of the disk (at most 15 GB), and 5 GB plus twice the last backup | 12 GB |
+| Nearly full, an error | 5% of the disk, but at least 2 GB and at most 5 GB | 4 GB |
+
+A share alone is too little on a small disk, and warns too early on a large
+one. The third part is about what the updater asks for, new images and two
+backups, so the warning is meant to come before it refuses an update. That is
+an estimate, not measured: the updater works from the size of the running
+image. The release images together take about 3.5 GB.
+
+The share stops at 15 GB because the installer accepts a disk with 20 GB free.
+After the images about 16 GB of that is left, so a new site does not start with
+the warning.
+
+**Reading it** asks the filesystem for its size, in a thread of its own. Each
+web process keeps a reading for ten seconds, a failed one too, so the processes
+agree within about that time. A page waits at most a second for a new one, and
+after that second no page waits for a disk that hangs. While a new reading is
+slow, the last one still serves until it is a minute old, so a slow disk does
+not take a warning away. A figure that could not be read is said to be so, and
+is neither a warning nor an error of the page. Near a limit the warning can
+come and go.
+
+Each web process logs one `request_completed` WARNING with the `failure_kind`
+`disk_space_unread` when its pages can no longer say the figures, and one INFO,
+`disk_space_read_again`, when they can. The first names the error's type, or
+none when the reading took too long, and never a path. A low disk logs nothing.
+
+**Later parts of #3768:** `/status` does not judge the disk yet, and no email or
+Slack alert is sent for it. Until then the server operator watches the disk
+with the server's own monitoring.
+
 ### Status for an outside monitor
 
 A site cannot report its own end: the scheduler queues each alert, the worker
@@ -4027,14 +4089,10 @@ rights, and needs no session.
   than three minutes, the services read as stopped until they next report.
 - **The disk is left out**, and is part of
   [#3768](https://github.com/epiphany40223/parishkit/issues/3768).
-  Web sees only the filesystem with the reports and
-  uploaded files. The database's directory is not mounted into web, may be on
-  another disk, and web cannot tell whether it is, so "enough space" could be
-  said while the database's disk is full. To judge it, web would need a
-  read-only mount of an empty directory on the database's filesystem, whose
-  free space it could then read, and one limit shared with a new line on
-  System health. Until #3768 does that, a full disk shows here only once it stops the
-  database or the services' reports.
+  Web can measure the disk that holds the database in a standard installation,
+  and System health [shows it](#free-disk-space). A later part of #3768 makes
+  this answer "not ok" when that disk is nearly full. Until then, a full disk
+  shows here only once it stops the database or the services' reports.
 
 **What the answer holds.** Two words, and never which part, a version, a time
 or a name. It has `Cache-Control: no-store` and sets no cookie of its own. The

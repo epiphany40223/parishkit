@@ -37,6 +37,8 @@ from .system_health_components import (
     DEBUG_SIGNED_OUT,
     DEBUG_STATUS,
     DEBUG_TILE,
+    DISK,
+    DISK_STATES,
     HEALTHY,
     HELP_PAGE,
     MAIL,
@@ -663,6 +665,67 @@ def test_a_poll_of_the_speed_keeps_the_details_place_and_height(
     before, tops = places(), page.evaluate(TOPS)
     poll()
     expect(table.locator("td")).to_have_text(SPEED_CELLS["unread"])
+    assert same_place(places(), before)
+    assert same_place(page.evaluate(TOPS), tops)
+
+
+DISK_LINES = {
+    "roomy": "Server disk: 41 GB free of 80 GB.",
+    "unread": "Free disk space could not be read.",
+    "elsewhere": "Server disk: 41 GB free of 80 GB.",
+    "low": "Server disk: 9 GB free of 80 GB.",
+    "full": "Server disk: 2 GB free of 80 GB.",
+}
+DISK_TILES = {"low": "Warning", "full": "Error"}
+
+
+@pytest.mark.parametrize("state", DISK_STATES)
+def test_the_servers_disk_fits_a_phone_in_every_state(
+    page, component_origin, axe_source, state
+):
+    """#3768: the line always shows, and only a disk that is low or nearly
+    full changes the tile."""
+    page.set_viewport_size({"width": 320, "height": 900})
+    page.goto(component_origin + DISK + state)
+    expect(_word(page, "version")).to_have_text(DISK_TILES.get(state, "Working"))
+    if state not in DISK_TILES:
+        _toggle(page, "version").click()
+    band = _band(page, "version")
+    expect(band).to_be_visible()
+    expect(band.locator("[data-server-disk]")).to_have_text(DISK_LINES[state])
+    for words in ("The database is on another path", "The backups are on another"):
+        expect(band.get_by_text(words)).to_have_count(int(state == "elsewhere"))
+    expect(band.locator('[data-problem^="disk_"]')).to_have_count(
+        int(state in DISK_TILES)
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # As in the speed's test: axe measures only what the top bar leaves.
+    page.evaluate("scrollTo(0, 0)")
+    assert _axe(page, axe_source) == []
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_a_poll_of_the_disk_keeps_the_details_place_and_height(
+    page, component_origin, poll, width
+):
+    """#3768, UI-R-011: a reading that failed changes the line's words, never
+    its height nor anything below it."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + DISK + "roomy")
+    _toggle(page, "version").click()
+    band = _band(page, "version")
+    line = band.locator("[data-server-disk]")
+    expect(line).to_have_text(DISK_LINES["roomy"])
+    _away(page)
+
+    def places():
+        """The top and height of the line and of the whole details."""
+        boxes = [line.bounding_box(), band.bounding_box()]
+        return [box[side] for box in boxes for side in ("y", "height")]
+
+    before, tops = places(), page.evaluate(TOPS)
+    poll()
+    expect(line).to_have_text(DISK_LINES["unread"])
     assert same_place(places(), before)
     assert same_place(page.evaluate(TOPS), tops)
 

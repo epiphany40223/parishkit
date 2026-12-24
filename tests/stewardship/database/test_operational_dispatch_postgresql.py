@@ -388,9 +388,10 @@ def test_revoked_admin_cancels_without_attempt_and_inflight_result_survives(rout
     "status", [FamilyDeliveryStatus.ACCEPTED, FamilyDeliveryStatus.SYSTEMIC]
 )
 def test_maintained_operational_consumer_commits_before_private_transport(
-    routing, tmp_path, monkeypatch, status
+    routing, tmp_path, monkeypatch, settings, status
 ):
     """Exercise process ownership; replace only the external provider boundary."""
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://stewardship.parish.example"
     store, _, _, _ = routing
     recipient = allocated(routing)[0]
     path = tmp_path / "workspace"
@@ -405,7 +406,10 @@ def test_maintained_operational_consumer_commits_before_private_transport(
         assert settings["sender_name"] == "Example Parish"
         assert 0 < seconds <= 30
         assert isinstance(mail, OperationalMail)
-        assert OutboxMessage.objects.get(pk=recipient.outbox_id).state == "submitting"
+        # SQL admitted the kept copy without the link the message has (#3766).
+        assert mail.origin == "https://stewardship.parish.example"
+        kept = OutboxMessage.objects.get(pk=recipient.outbox_id)
+        assert kept.state == "submitting" and "http" not in kept.render.text
         check()
         calls.append(mail.semantic_key)
         return FamilyDeliveryResult(status, 1)

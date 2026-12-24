@@ -38,6 +38,8 @@ PAGES = {
     health.NOTICES: "Check these numbers in ParishSoft first.",
     health.SLACK: "The newest alert to Slack failed at",
     health.SPEED + "slow": "most Families waited longer than 5 seconds",
+    health.DISK + "low": "The server's disk is filling up: 9 GB free of 80 GB.",
+    health.DISK + "full": "The server's disk is nearly full: 2 GB free of 80 GB.",
     **{health.ACCEPT_REFUSED + reason: text for reason, text in REFUSALS.items()},
     health.ACCEPT_LAPSED: "The next full refresh will use it",
     health.BACKUP_HELD: "A backup was requested at",

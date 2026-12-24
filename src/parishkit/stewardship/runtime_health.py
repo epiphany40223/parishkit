@@ -13,6 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from time import monotonic, time
 
+from .disk_space import DiskReader, DiskSpace, elsewhere
 from .health_probe import HealthProbe
 from .observability import debug_swallowed
 from .outside_status import OutsideStatus
@@ -37,6 +38,7 @@ class RuntimeHealth:
     _status: OutsideStatus = field(
         default_factory=OutsideStatus, repr=False, compare=False
     )
+    _disk: DiskReader = field(default_factory=DiskReader, repr=False, compare=False)
 
     def __post_init__(self):
         if (
@@ -62,6 +64,20 @@ class RuntimeHealth:
     def status_ok(self):
         """What /status answers an outside monitor (``outside_status``)."""
         return self._status.ok(self.client)
+
+    def disk_space(self):
+        """The server's disk for System health and Home (``DiskSpace``, #3768).
+
+        Bounded, and never an error: without a reading its sizes are None.
+        Where the database and the backups are comes from the settings, so it
+        is said even then.
+        """
+        paths = self.configuration.paths
+        return DiskSpace(
+            *self._disk.read(paths),
+            elsewhere(paths, "postgresql"),
+            elsewhere(paths, "backups"),
+        )
 
     def dependency_observation(self):
         """Unknown/in-flight observation is not evidence that a dependency failed."""

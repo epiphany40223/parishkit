@@ -17,6 +17,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.runtime_health import (
     FAMILY_LAG_MINUTES,
     FAMILY_SLOW_REQUESTS,
@@ -362,6 +363,8 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "sender_halted",
         "sender_outage",
         "refusal_unrecorded",
+        "disk_low",
+        "disk_nearly_full",
         "not_running",
         "not_reported",
         "submit_failed",
@@ -1326,6 +1329,105 @@ def test_the_speed_table_keeps_its_rows_in_every_state():
         [head, ["Opening the form", *unread], ["Submit", *unread]],
         measured,
     )
+
+
+DISK_WORDS = {
+    "disk_low": (
+        9,
+        "warning",
+        "The server's disk is filling up",
+        "The server's disk is filling up: 9 GB free of 1,080 GB. Backups and "
+        "updates may soon fail. Ask the server operator to free some space or "
+        "enlarge the disk.",
+    ),
+    "disk_nearly_full": (
+        2,
+        "error",
+        "The server's disk is nearly full",
+        "The server's disk is nearly full: 2 GB free of 1,080 GB. Backups and "
+        "updates may fail, and the site may stop. Ask the server operator to free "
+        "some space now.",
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(DISK_WORDS))
+def test_a_full_disk_is_listed_before_the_services_it_stops(kind):
+    """#3768: in Version and services, with the figures and what to do, and
+    with no banner of its own."""
+    free, severity, summary, sentence = DISK_WORDS[kind]
+    disk = DiskSpace(1080 * GB, free * GB)
+    found = find_problems(
+        mode="production",
+        processes=group_processes([row("worker", age=900)], NOW),
+        missing=("scheduler",),
+        schema_current=True,
+        incidents={"mail_provider_unavailable": NOW},
+        refresh=None,
+        backup_at=None,
+        disk=disk,
+    )
+    assert [problem.kind for problem in found] == [
+        "mail_provider_unavailable",
+        kind,
+        "not_running",
+        "not_reported",
+    ]
+    problem = found[1]
+    assert (problem.tiles, problem.severity) == (("version",), severity)
+    assert problem.summary == summary
+    assert kind not in BANNER_PROBLEMS.values()
+    alone = dashboard(health(problems=(problem,)))
+    assert alone.state == severity
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert " ".join(body.split()) == sentence
+
+
+def test_a_roomy_or_unread_disk_is_no_problem_and_a_large_backup_counts():
+    """What is not known is no problem; an update needs room for two backups."""
+    assert problems(disk=None) == problems(disk=DiskSpace()) == []
+    roomy = DiskSpace(80 * GB, 13 * GB)
+    assert problems(disk=roomy, backup_bytes=None) == []
+    assert problems(disk=roomy, backup_bytes=4 * GB) == []
+    assert problems(disk=roomy, backup_bytes=5 * GB) == ["disk_low"]
+
+
+ELSEWHERE = "The {} on another path, which this page cannot measure."
+
+
+@pytest.mark.parametrize(
+    ("disk", "line"),
+    [
+        (DiskSpace(80 * GB, 41 * GB), "Server disk: 41 GB free of 80 GB."),
+        (DiskSpace(), "Free disk space could not be read."),
+        (
+            DiskSpace(80 * GB, 41 * GB, backups_elsewhere=True),
+            "Server disk: 41 GB free of 80 GB.",
+        ),
+        (
+            DiskSpace(80 * GB, 41 * GB, database_elsewhere=True),
+            "Server disk: 41 GB free of 80 GB.",
+        ),
+        (
+            DiskSpace(database_elsewhere=True, backups_elsewhere=True),
+            "Free disk space could not be read.",
+        ),
+    ],
+)
+def test_the_disks_line_is_drawn_in_every_state(disk, line):
+    """One line whatever the reading, so a poll moves nothing (UI-R-011). That
+    the database or the backups are elsewhere is said without one too."""
+    body = render_to_string(
+        "stewardship/system-health-panel-version.html", {"health": health(disk=disk)}
+    )
+    assert re.findall(r"<p [^>]*data-server-disk>(.*?)</p>", body) == [line]
+    for what, told in (
+        ("database is", disk.database_elsewhere),
+        ("backups are", disk.backups_elsewhere),
+    ):
+        assert body.count(f"<p>{ELSEWHERE.format(what)}</p>") == int(told)
 
 
 def test_a_failed_family_submit_is_a_problem_naming_the_family():

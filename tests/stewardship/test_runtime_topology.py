@@ -15,6 +15,7 @@ from parishkit.stewardship.deployment import (
     DeploymentProfile,
     load_deployment,
 )
+from parishkit.stewardship.disk_space import STORES, elsewhere
 from parishkit.stewardship.runtime_ingress import (
     ARCHIVE_REVIEW_LIMIT,
     HOSTED_FILE_UPLOAD_LIMIT,
@@ -329,6 +330,21 @@ def test_web_and_worker_alone_see_the_updaters_status_directory(tmp_path, produc
     }
     wanted = [(name, mount) for name in ("web", "worker")] if production else []
     assert sorted(found, key=lambda pair: pair[0]) == wanted
+
+
+def test_web_measures_the_databases_disk_through_the_mounts_it_has(tmp_path):
+    """#3768 added no mount: web still has none of the database's folder, and
+    in a default installation the uploaded files are beside it."""
+    configuration = configuration_at(tmp_path, production=True)
+    paths = configuration.paths
+    compose, _ = render_runtime(configuration, image=IMAGE)
+    mounts = {Path(m["source"]) for m in compose["services"]["web"]["volumes"]}
+    assert {paths[name] for name in STORES} <= mounts
+    database = paths["postgresql"]
+    assert not mounts & {database, *database.parents}
+    assert not any(mount.is_relative_to(database) for mount in mounts)
+    assert database.parent == paths["media"].parent
+    assert not elsewhere(paths, "postgresql")
 
 
 def test_initial_topology_is_the_configured_one(tmp_path):

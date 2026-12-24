@@ -35,6 +35,7 @@ from functools import cache
 from time import time
 
 from . import update_status
+from .disk_space import LOW, NEARLY_FULL, DiskSpace
 from .runtime_health import (
     FAMILY_LAG_MINUTES,
     FAMILY_SLOW_SECONDS,
@@ -128,6 +129,9 @@ REGISTRY = {
     "mail_provider_unavailable": ("mail", "error"),
     # A CRITICAL entry: later emails still go to the refused address (#1201).
     "refusal_unrecorded": ("mail", "error"),
+    # The server's disk (#3768), before the services that a full one stops.
+    NEARLY_FULL: ("version", "error"),
+    LOW: ("version", "warning"),
     "not_running": ("version", "error"),
     "not_reported": ("version", "error"),
     # A Family's submit ended in an internal error (#3317).
@@ -394,7 +398,8 @@ class Problem:
     (``source_tenant_mismatch``) words name. ``task_id`` is the failed
     Slack alert's task (``slack_alert_failed``, #3457), which its sentence
     links. For ``family_pages_slow`` (#3802) ``detail`` is the slow step,
-    "form" or "submit", or "both".
+    "form" or "submit", or "both". ``disk`` is the ``DiskSpace`` whose
+    figures the disk's two sentences state (#3768).
     """
 
     kind: str
@@ -410,6 +415,7 @@ class Problem:
     kept: bool = False
     also_kept: bool = False
     task_id: str | None = None
+    disk: DiskSpace | None = None
 
     @property
     def names(self):
@@ -457,6 +463,8 @@ class Problem:
             "sender_halted": _("%(name)s halted"),
             "sender_outage": _("%(name)s paused after an outage"),
             "mail_provider_unavailable": _("email provider unavailable"),
+            NEARLY_FULL: _("The server's disk is nearly full"),
+            LOW: _("The server's disk is filling up"),
             "not_running": _("%(name)s not running"),
             "not_reported": _("%(name)s not reporting"),
             "source_failing": _("ParishSoft could not be reached"),
@@ -871,6 +879,8 @@ def find_problems(
     slack_failure=None,
     key_refused_at=None,
     speed=None,
+    disk=None,
+    backup_bytes=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -903,7 +913,9 @@ def find_problems(
     ``key_refused_at`` is ``HealthFacts.key_refused_at``: when ParishSoft
     refused the key, while that is the newest refresh failure (#3765).
     ``speed`` is ``family_speed``'s answer (#3802), None when it is not known,
-    which is no problem.
+    which is no problem. ``disk`` is the server's ``DiskSpace`` (#3768), None or
+    without figures when it could not be read, which is no problem either, and
+    ``backup_bytes`` the newest backup's size, which an update needs room for.
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -944,6 +956,10 @@ def find_problems(
                 message_id=unrecorded.message_id,
             )
         )
+    # Before the stopped processes: a full disk may be why they stopped.
+    disk_kind = None if disk is None else disk.state(backup_bytes)
+    if disk_kind is not None:
+        problems.append(Problem(disk_kind, disk=disk))
     # Stopped processes are stated from the most recent report among them.
     problems += _grouped(
         "not_running",
@@ -1102,7 +1118,9 @@ class SystemHealth:
     holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
     the release a person went back from (``update_status.RolledBack``,
     #3835), or None. ``speed`` is how long the Family form took lately
-    (``family_speed``, #3802), or None when that is not known.
+    (``family_speed``, #3802), or None when that is not known. ``disk`` is
+    the server's ``DiskSpace`` (#3768), without figures when it could not be
+    read.
     """
 
     checked_at: datetime
@@ -1139,6 +1157,7 @@ class SystemHealth:
     preparation_failed: bool = False
     rolled_back: object = None
     speed: tuple | None = None
+    disk: DiskSpace = DiskSpace()
 
     @property
     def speed_words(self):
@@ -1924,9 +1943,12 @@ HEALTH_SQL = (
     # newest refusal with no full refresh promoted since, the one the page
     # shows, so this is the page's own ``accept_state`` of "accepted".
     f"{KEY_REFUSED},"
-    "(public.stewardship_source_drop_acceptance_active_v1() IS NOT NULL)"
+    "(public.stewardship_source_drop_acceptance_active_v1() IS NOT NULL),"
+    # The newest backup's size: an update needs room for two (#3768).
+    "(SELECT database_bytes+files_bytes FROM public.stewardship_backup_run "
+    "ORDER BY completed_at DESC,id DESC LIMIT 1)"
 )
-HEALTH_COLUMNS = 16
+HEALTH_COLUMNS = 17
 _TIMES = ("started_at", "reported_at", "sender_since", "sender_until")
 
 
@@ -2010,7 +2032,8 @@ class HealthFacts:
     ``SlackFailure`` or None; ``key_refused_at`` when ParishSoft refused the
     key, while that is the newest refresh failure, or None; and
     ``change_accepted`` whether the refused large change was accepted once
-    and still waits for its full refresh (#3765).
+    and still waits for its full refresh (#3765). ``backup_bytes`` is the
+    newest backup's size (#3768).
     """
 
     rows: list
@@ -2029,6 +2052,7 @@ class HealthFacts:
     slack_failure: SlackFailure | None = None
     key_refused_at: datetime | None = None
     change_accepted: bool = False
+    backup_bytes: int | None = None
 
 
 def _instant(value):
@@ -2044,7 +2068,7 @@ def health_facts(columns):
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
     fingerprint, started_at, key_set_at, request, workgroup, scheduled, *rest = rest
     refused, (failed, since, duid, mode, routes, family_id), *rest = rest
-    slack, key_refused_at, change_accepted = rest
+    slack, key_refused_at, change_accepted, backup_bytes = rest
     kept = [route == "family:submit:ministry" for route in routes or ()]
     for row in rows:
         for name in _TIMES:
@@ -2078,6 +2102,7 @@ def health_facts(columns):
         None if slack is None else SlackFailure(slack[0], _instant(slack[1])),
         key_refused_at,
         change_accepted,
+        backup_bytes,
     )
 
 
@@ -2499,19 +2524,31 @@ def failing_services(rows, now):
     return names + (("mail-halted",) if halted else ())
 
 
-def _speed():
-    """How long the Family form took lately (``family_speed``), else None.
+def _runtime():
+    """The web process's ``RuntimeHealth``, else None.
 
-    One Valkey round trip within the counters' own 50 ms limits, and no SQL.
-    The Admin command line runs these views without a health runtime, so there
-    it is not known.
+    The Admin command line runs these views without one, so there neither the
+    Family form's speed nor the disk is known.
     """
     from django.conf import settings
 
     runtime = getattr(settings, "STEWARDSHIP_HEALTH_RUNTIME", None)
-    if not isinstance(runtime, RuntimeHealth):
-        return None
-    return family_speed(runtime.counters, time())
+    return runtime if isinstance(runtime, RuntimeHealth) else None
+
+
+def _speed():
+    """How long the Family form took lately (``family_speed``), else None.
+
+    One Valkey round trip within the counters' own 50 ms limits, and no SQL.
+    """
+    runtime = _runtime()
+    return None if runtime is None else family_speed(runtime.counters, time())
+
+
+def _disk():
+    """The server's ``DiskSpace`` (#3768), without figures when not known."""
+    runtime = _runtime()
+    return DiskSpace() if runtime is None else runtime.disk_space()
 
 
 def shared_inputs(configuration, facts, now, *, key_fallback=False):
@@ -2522,8 +2559,8 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
     already loaded with its settings. Every input comes from the facts or
     from the applied configuration, so none costs a query, but the loaded
     ParishSoft organization's name, read only while a refused organization
-    is open (#1554), and the Family form's speed, which is not in the
-    database (``_speed``). A configured
+    is open (#1554), and the Family form's speed and the server's disk, which
+    are not in the database (``_speed``, ``_disk``). A configured
     backup key that cannot be read raises ``ConfigError`` (the page's 503),
     unless ``key_fallback``: Home then lists ``backup_key_unchecked``.
     """
@@ -2558,6 +2595,8 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "slack_failure": facts.slack_failure,
         "key_refused_at": facts.key_refused_at,
         "speed": _speed(),
+        "disk": _disk(),
+        "backup_bytes": facts.backup_bytes,
     }
 
 
@@ -2750,6 +2789,7 @@ def read_health(store):
         links_missing=links_missing,
         rolled_back=update_status.read(now).rolled_back,
         speed=inputs["speed"],
+        disk=inputs["disk"],
     )
     return model, page
 

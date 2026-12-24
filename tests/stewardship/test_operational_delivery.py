@@ -286,19 +286,23 @@ def test_malformed_slack_input_never_enters_transport(monkeypatch):
 
 @pytest.mark.parametrize("purpose", ["mail", "slack"])
 def test_real_operational_helpers_reject_invalid_credentials_without_network(purpose):
-    """Exercise installed isolated entry points without repeating service bootstrap."""
+    """Exercise installed isolated entry points without repeating service bootstrap.
+
+    Each payload has the site's address, so the started helper accepts it (#3766).
+    """
+    origin = "https://stewardship.parish.example"
     request = (
         json.dumps(
             {
                 "candidate": base64.b64encode(b"synthetic").decode(),
                 "settings": SETTINGS,
-                "mail": mail().payload(),
+                "mail": replace(mail(), origin=origin).payload(),
                 "profile": "production",
                 "ehlo_name": "stewardship.example.org",
             }
         ).encode()
         if purpose == "mail"
-        else slack_request()
+        else slack_request(replace(slack(), origin=origin))
     )
     if purpose == "slack":
         value = json.loads(request)

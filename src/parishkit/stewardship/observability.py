@@ -152,6 +152,10 @@ class FailureKind(StrEnum):
     STATUS_MAIL_HALTED = "outside_status_mail_sender_halted"
     STATUS_HUNG = "outside_status_check_hung"
     STATUS_OK_AGAIN = "outside_status_ok_again"
+    # Web could not read the server's free disk space, or can again (#3768,
+    # disk_space): process log only, once for each change, like the above.
+    DISK_UNREAD = "disk_space_unread"
+    DISK_READ_AGAIN = "disk_space_read_again"
 
     DATABASE = "database_unavailable"
     # The database answered but a constraint or guard refused the statement

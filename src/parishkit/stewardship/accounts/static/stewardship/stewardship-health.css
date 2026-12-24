@@ -104,6 +104,9 @@
 .health-band :is(.health-problems, section.panel) { margin-bottom: var(--s4); }
 .health-band > :last-child > :last-child { margin-bottom: 0; }
 .health-band > p { margin-top: var(--s3); }
+/* The free disk space's words may take one line or two on a phone, so a poll
+   that changes them moves nothing below (UI-R-011, #3768). */
+@media (max-width: 40rem) { .health-disk { min-height: 2lh; } }
 .health-band h3 { margin-bottom: var(--s2); font-size: var(--text-base); }
 .health-band :where(ul:not(.health-problems)) { margin: 0 0 var(--s3); padding-inline-start: var(--s5); }
 .health-band :where(ul:not(.health-problems) > li + li) { margin-top: var(--s1); }

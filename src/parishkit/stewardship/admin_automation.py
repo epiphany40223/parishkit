@@ -744,9 +744,10 @@ class StewardshipAdapter(SessionAdapter):
         The views read the authority runtime (``authentication.runtime()``),
         the Family keys (``family_authentication.runtime()``: the Family
         directory and a Family's timeline decrypt codes with them, a
-        delivery retry seals with them) and the public origin, which the
-        web's own startup sets; ``runtime_web.install_request_runtimes``
-        installs the first two here as there. The Family keyrings are the
+        delivery retry seals with them) and the public origin, which
+        ``profile_settings`` already records for the real command (#3766);
+        ``runtime_web.install_request_runtimes`` installs the first two
+        here as there. The Family keyrings are the
         running web's, checked against its published receipts
         (``admin_cli.load_keyrings``: exit 2 when they differ). No sign-in
         limiter is assembled: the few Admin actions that consult one (user
