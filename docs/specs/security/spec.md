@@ -63,7 +63,10 @@ rather than restating them.
   ([identity and session security](../stewardship/architecture/spec.md#identity-and-session-security)).
   Every Admin return address, for sign-in and for the
   [error pages](../stewardship/ui-conventions/spec.md#error-page-ways-on),
-  passes `admin_return_path` (SEC-R-002).
+  passes `admin_return_path` (SEC-R-002). The Family page for a
+  [busy emailed link](../stewardship/parishioner-portal/spec.md#availability-and-entry)
+  offers that link again only when its path is `/access/` and one segment of
+  a link token's characters (SEC-R-002).
 - **Sync:** its step-up for revealing credentials is removed by
   [#2484](https://github.com/epiphany40223/parishkit/issues/2484). Its
   sign-in's `next` passes `safe_next`, and the shell follows the Referer

@@ -1881,6 +1881,13 @@ def component_responses():
         ),
         ("/denied-code", "family-denied", {"retry_path": "/", "kind": "code"}),
         ("/denied-link", "family-denied", {"retry_path": "/", "kind": "link"}),
+        # An emailed link refused for a few seconds (#3802): the button opens
+        # the address the page is at.
+        (
+            "/denied-busy-link",
+            "family-denied",
+            {"retry_path": "/denied-busy-link", "kind": "busy_link"},
+        ),
         (
             "/denied-unavailable",
             "family-denied",

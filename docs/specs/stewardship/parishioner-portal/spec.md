@@ -92,6 +92,23 @@ entropy, failures do not consume guessable-code counters; ordinary request-
 abuse limits still apply uniformly through the
 [secure-link anti-flood policy](../architecture/spec.md#identity-and-session-security).
 
+A link that this limit refuses, because many were opened from one network at
+once, usually works again within seconds, so its page (status `429`) doesn't
+send the Family away to the Family code
+([#3802](https://github.com/epiphany40223/parishkit/issues/3802)). Under the
+heading "Sign-in is busy right now" it says "Many people are signing in at
+once. Wait a few seconds, then choose Try again." Its one button, **Try
+again**, opens the same address again; the page never tries by itself. These
+words are shown only while the wait is at most 5 seconds (1 second with the
+default limits); a longer one, and every throttled Family code, keeps the
+"Sign-in temporarily unavailable" page. The refusal comes before the token is read, so every link gets the same answer,
+valid or not. An address under `/access/` that isn't one segment of a link
+token's characters can't be a link, so it is never offered again and gets the
+"Sign-in temporarily unavailable" page
+([SEC-R-002](../../security/spec.md#return-addresses)). The page holds only
+the address the browser already asked for, and, like every `/access/` answer,
+is never stored and sends no Referer.
+
 An explicit Cancel and sign out action is available throughout: centered in
 the button row of every editing page, and on Review drawn as a quiet link
 at the end of the content, below the flow, while Submit takes Next's place
@@ -155,7 +172,7 @@ the ordinary failed-attempt accounting, and changes no emailed code or link.
 Only the page body changes. The status stays 403 with `Cache-Control:
 no-store`, and rate limiting, lockout, anti-flood and failed-attempt audit
 behave exactly as for any rejected credential; a throttled (429) or
-unavailable (503) attempt still shows the temporary-unavailability page. The
+unavailable (503) attempt still shows its own page, as before the end. The
 outer gates keep precedence: restore review, Administrator
 [Family portal maintenance](../admin-portal/spec.md#family-portal-maintenance),
 and an unconfigured site. Before start, while a campaign or its Testing
