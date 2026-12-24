@@ -73,6 +73,28 @@ def test_middleware_picks_the_admin_store_only_for_admin_paths(path, admin):
         assert seen[0] is import_module(settings.SESSION_ENGINE).SessionStore
 
 
+@pytest.mark.parametrize(
+    "path, name, ends", [("/", "pk_family", False), ("/admin/", "pk_admin", True)]
+)
+def test_only_the_admin_cookie_carries_an_end_time(monkeypatch, path, name, ends):
+    """The Family cookie goes when the browser closes (#3737), though its
+    stored session has an end; the Admin cookie names that end."""
+
+    def view(request):
+        monkeypatch.setattr(type(request.session), "save", lambda self: None)
+        request.session["synthetic"] = True
+        request.session.set_expiry(4 * 60 * 60)
+        return HttpResponse()
+
+    monkeypatch.setattr(settings, "SESSION_COOKIE_SECURE", True)
+    cookie = NamespacedSessionMiddleware(view)(RequestFactory().get(path)).cookies[name]
+    assert (cookie["max-age"], bool(cookie["expires"])) == (
+        (4 * 60 * 60, True) if ends else ("", False)
+    )
+    assert cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Lax"
+    assert cookie["path"] == path
+
+
 def test_a_family_cookie_in_digest_form_opens_no_session():
     """An Admin digest presented as pk_family never loads that Admin row."""
     seen = []

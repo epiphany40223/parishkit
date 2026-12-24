@@ -136,6 +136,9 @@ def test_open_form_marks_the_response_as_entered_by_staff(
     engagement = list(FamilyEngagement.objects.filter(family=family).values())
     redeemed = redeem(admin, secret)
     assert redeemed.status_code == 302 and redeemed["Location"] == "/family/"
+    # Its Family cookie too goes when the browser closes (#3737).
+    assert not redeemed.cookies["pk_family"]["max-age"]
+    assert not redeemed.cookies["pk_family"]["expires"]
     session = FamilySession.objects.exclude(pk__in=before).get()
     assert session.family_id == family.pk and session.revoked_at is None
     # SQL records the Admin on Open form's session (#2294); the Family's own

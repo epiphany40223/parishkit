@@ -189,12 +189,19 @@ def test_code_exchange_and_token_link_use_clean_isolated_session(family_service)
     assert "pk_admin" not in response.cookies
     assert response.cookies["pk_family"]["httponly"]
     assert response.cookies["pk_family"]["samesite"] == "Lax"
-    assert client.get("/family/").status_code == 200
+    # No end time, by code or by link: it goes with the browser (#3737).
+    assert not response.cookies["pk_family"]["max-age"]
+    assert not response.cookies["pk_family"]["expires"]
+    # Opening the form renews the server's record, not the cookie.
+    response = client.get("/family/")
+    assert response.status_code == 200 and "pk_family" not in response.cookies
     first = client.cookies["pk_family"].value
     previous = FamilySession.objects.get(revoked_at__isnull=True)
     response = client.get("/access/" + family_service.token)
     assert response.status_code == 302 and response["Location"] == "/family/"
     assert client.cookies["pk_family"].value != first
+    assert not response.cookies["pk_family"]["max-age"]
+    assert not response.cookies["pk_family"]["expires"]
     assert response["Referrer-Policy"] == "no-referrer"
     assert FamilySession.objects.filter(revoked_at__isnull=True).count() == 1
     assert (

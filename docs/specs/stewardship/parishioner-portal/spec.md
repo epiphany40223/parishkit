@@ -639,6 +639,15 @@ or prayer services at this time." The answer is recorded with every response
 (unchecked by default, prefilled on a repeat visit), shown on Review when
 checked, and reported to Staff; it is never written to ParishSoft.
 
+Under that panel, as the page's last line, a quiet line says "On a shared
+computer, sign out if you leave before you submit."
+([#3737](https://github.com/epiphany40223/parishkit/issues/3737)): closing the
+browser usually signs a Family out, but
+[not in every browser](../architecture/spec.md#identity-and-session-security).
+It names no button, since a phone's says only "Sign out". It is not shown in a
+session [Open form](../reports/spec.md#open-form) started, where signing out
+leaves Staff's own Admin sign-in as it is.
+
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
 find your code? It's in your invitation email. Or use the personal link in

@@ -184,10 +184,10 @@ days behind real time, so that a later seed can start forward of every row:
 Valkey), writes `fake` and the offset `-1468800` under `run/local/clock/`,
 and runs the install steps and the services with the override
 `config/services/compose.faketime.json`. Pages then show dates about 17 days
-in the past; browser cookies still work (they carry `Max-Age`). Every command
-that starts services reads the marker and applies the override when it says
-`fake`; a missing or unknown marker is an error. A seeded deployment runs in
-normal mode (offset zero, no preload).
+in the past; browser cookies still work (they carry `Max-Age`, or no end time
+at all). Every command that starts services reads the marker and applies the
+override when it says `fake`; a missing or unknown marker is an error. A
+seeded deployment runs in normal mode (offset zero, no preload).
 
 ### The setup wizard
 

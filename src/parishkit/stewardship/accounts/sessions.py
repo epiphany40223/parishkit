@@ -99,7 +99,17 @@ class NamespacedSessionMiddleware:
         elif (
             session.modified or getattr(session, "stewardship_persisted", False)
         ) and response.status_code < 500:
-            age = session.get_expiry_age()
+            # The Family cookie carries no end time, so it goes when the
+            # browser closes and a shared computer keeps no household signed
+            # in (#3737). The server's own limits (authenticated_family) end
+            # the session either way. The Admin cookie names its end.
+            lifetime = {}
+            if path == ADMIN_PREFIX:
+                age = session.get_expiry_age()
+                lifetime = {
+                    "max_age": age,
+                    "expires": http_date(timezone.now().timestamp() + age),
+                }
             try:
                 if session.modified:
                     session.save()
@@ -110,12 +120,11 @@ class NamespacedSessionMiddleware:
             response.set_cookie(
                 name,
                 session.session_key,
-                max_age=age,
-                expires=http_date(timezone.now().timestamp() + age),
                 path=path,
                 secure=settings.SESSION_COOKIE_SECURE,
                 httponly=True,
                 samesite="Lax",
+                **lifetime,
             )
         return response
 

@@ -544,6 +544,16 @@ namespace has its own session and CSRF cookies (`pk_family` and
 sign-in or CSRF rotation in one never invalidates the other's open pages (see
 the [CSRF namespaces guide](../../../guides/stewardship-csrf-namespaces.md)).
 
+The `pk_family` cookie is sent without an end time (no `Max-Age` or
+`Expires`), so it goes when the browser closes and the next person at a shared
+computer doesn't open the last household's form
+([#3737](https://github.com/epiphany40223/parishkit/issues/3737)). The
+server's idle and absolute limits above hold whatever the browser does: some
+browsers bring such cookies back with their tabs. A Family that closed its
+browser signs in again with the same code or link. The `pk_admin` cookie
+carries the session's end. The CSRF cookies keep their own age: they sign
+nobody in.
+
 The database never holds a usable Admin session key
 ([#995](https://github.com/epiphany40223/parishkit/issues/995)). The `pk_admin`
 cookie carries the key, but the Admin session store keeps the Django session

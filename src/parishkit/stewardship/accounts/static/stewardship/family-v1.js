@@ -2898,6 +2898,14 @@
     node("h2", "Attending Mass and prayer services", worship);
     limitationBox(worship, "cannot-attend", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.",
       answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
+    // Closing the browser signs a Family out only where the browser doesn't
+    // bring its cookies back with its tabs (#3737). Not for Staff: signing
+    // out here leaves their own Admin sign-in as it is. It names no button:
+    // a phone's says only "Sign out" (#3089).
+    if (!assisted) {
+      node("p", "On a shared computer, sign out if you leave before you submit.",
+        intro.element, {class: "muted", id: "family-shared-computer"});
+    }
     if (form.household) {
       const household = addPage(editor, HOUSEHOLD, HOUSEHOLD_TITLE, "census");
       block("census", household.element);
