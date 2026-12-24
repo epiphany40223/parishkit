@@ -6338,7 +6338,8 @@ or a page opened before this setting existed, changes nothing it didn't show.
 - **Review.** It lists the setting as "All roles" or "All except Inactive", says
   for the roles that stop counting, and for those that count again, how many
   current memberships and Members have them in the latest data, in every
-  Ministry. It says what Families are asked from their next visit, that no
+  Ministry. It says what Families are asked from their next visit, what a form
+  open now [leaves out](../data/spec.md#last-submit-wins), that no
   answer is deleted, and that a stop marked Entered by hand becomes Confirmed
   at the next refresh once no role that counts is left. Ticking the role again
   doesn't take that back; Staff can.

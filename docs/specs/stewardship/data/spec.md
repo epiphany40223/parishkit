@@ -1836,9 +1836,9 @@ what a refresh loaded stay counts of ParishSoft's own rows.
 **When the setting changes while Families answer**, nothing a Family sent is
 deleted or decided:
 
-- A form open now keeps working for a Family whose Ministries it doesn't change.
-  Any other Family is asked to look at its Ministries again before submitting,
-  as after a ParishSoft change, with the rest of its answers kept.
+- A form open now can still be submitted ([last Submit wins](#last-submit-wins)).
+  A new choice to join or stop a Ministry that the change moves the Member into
+  or out of, or to take such a request back, is left out, and the Family is told.
 - An earlier **All correct** is asked again only if the Member's Ministries
   differ from those the Family confirmed.
 - A request to stop or join stays with the stage it had. One that the setting
@@ -2945,11 +2945,23 @@ nothing it typed or chose for the parish is dropped silently:
   required. A Ministry request the Family had made earlier stays with Staff as it
   is; asking for a stop, or taking a request back, that the form no longer offers
   says to call the parish office.
-- **A join or a stop the parish has made meanwhile** has nothing left to ask,
-  so it goes without a line.
+- **A join or a stop the parish has made meanwhile** in ParishSoft has nothing
+  left to ask, so it goes without a line.
+- **A join or a stop that only the setting makes so.** A change of the
+  [roles that count](#active-ministry-roles) can move a Member into or out of a
+  Ministry while ParishSoft lists them as before
+  ([#3771](https://github.com/epiphany40223/parishkit/issues/3771)). A new choice
+  to join or stop that Ministry, or to take such a request back, is left out and
+  a line names the Member and the Ministry and says to call the parish office.
+  To tell the two apart, the server reads the current ParishSoft data by the
+  roles that counted when the page was drawn: a Member who is in the Ministry by
+  those roles and not by the current ones, or the reverse, was moved by the
+  setting. A choice the page drew as made already had its request then, so it
+  gets no line. Nor do the stops of a "Cannot participate" that was checked
+  before, even one that has no request yet; that answer itself is kept.
 - **"Cannot participate"** stops every Ministry the person is in now, also one
   the page did not list. Checked on this page, a Ministry it was to stop that is
-  no longer offered is named.
+  no longer offered, or that the setting took the person out of, is named.
 - **A Member gone from the household**, or reported moved or deceased on
   another device, stays so. A line names them, and says which, when the page had
   changes for them. The page's own report counts over anything else.

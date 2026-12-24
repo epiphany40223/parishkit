@@ -11,7 +11,12 @@ from parishkit.stewardship.accounts.assisted_entry import entered_by
 from parishkit.stewardship.accounts.sessions import database_now, revoke_family_sessions
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
-from parishkit.stewardship.campaigns.models import CampaignControlChange
+from parishkit.stewardship.campaigns.active_roles import inactive_keys
+from parishkit.stewardship.campaigns.configuration import MINISTRY_INACTIVE_ROLES
+from parishkit.stewardship.campaigns.models import (
+    CampaignConfiguration,
+    CampaignControlChange,
+)
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.demand import request_rebuild
@@ -39,6 +44,7 @@ from .presentation import form_presentation
 from .proposals import derive_proposals
 from .receipts import create_submission_receipt, receipt_sender
 from .reviewed import carried_mailing, entered_members
+from .source_inputs import load_ministry_inputs
 from .stale import as_sent, check_page, rebased, with_page_values
 from .validation import validate_baseline
 
@@ -110,6 +116,31 @@ def _asked_members(payload):
         return frozenset(payload["ministries"]["members"])
     except (KeyError, TypeError):
         return frozenset()
+
+
+def _page_rosters(opened, campaign):
+    """Each Member's Ministries now, by the roles that counted on the open form.
+
+    ``opened`` is that form's validation. Only the roles are the page's: the
+    Ministries offered and the ParishSoft data are the current ones, so what
+    differs from the current form is the setting's doing alone (#3771). None if
+    the same roles count now, or if the form doesn't ask about Ministries.
+    """
+    if opened.current.ministries is None:
+        return None
+    now = campaign.active_configuration.values
+    then = CampaignConfiguration.objects.get(
+        configuration_id=opened.baseline.configuration_id, record_id=campaign.pk
+    ).values
+    if inactive_keys(then) == inactive_keys(now):
+        return None
+    inputs = load_ministry_inputs(
+        opened.validation_snapshot_id,
+        [str(member) for member in opened.current.member_duids],
+        configuration=now
+        | {MINISTRY_INACTIVE_ROLES: then.get(MINISTRY_INACTIVE_ROLES)},
+    )
+    return {str(member): duids for member, duids in inputs.memberships}
 
 
 def _refused(request, service, unseen):
@@ -189,6 +220,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 current,
                 card_answers=card_answers,
                 entered=frozenset(entered_members(family, new_members)),
+                rosters=_page_rosters(opened, campaign),
             )
             payload, card_answers = onto.answers, onto.card_answers
             validated, household, stale = validate(refreshed.baseline.pk, payload)

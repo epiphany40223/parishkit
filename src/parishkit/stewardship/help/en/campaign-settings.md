@@ -69,9 +69,12 @@ Family form doesn't ask about it, but offers it to join. Roles that are new in
 ParishSoft count until you untick them. A Ministry leader role always counts, so
 its box stays ticked.
 
-You can change this while Families answer. No answer is deleted. A Family whose
-Ministries it changes looks at them again, and Staff find every request on
-[Ministry requests](help:ministry-requests).
+You can change this while Families answer. No answer is deleted, and Staff find
+every request on [Ministry requests](help:ministry-requests).
+
+A Family whose form is open can still submit it. A new choice to join or stop a
+Ministry, or to take back such a request, is left out if this changes whether the
+Member is in it, and the Thank You page tells the Family.
 
 ## Once the campaign is live {#live}
 

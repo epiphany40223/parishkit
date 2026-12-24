@@ -66,6 +66,20 @@ NOTE_BACK = (
     + NOT_IN_RESPONSE
     + " Please call the parish office."
 )
+# The campaign's setting of which roles count moved the person into or out of a
+# Ministry (#3771). ParishSoft itself didn't, so the parish may not have done what
+# the page asks, and a request it takes back stays with Staff.
+SET_OUT = "{ministry} is no longer one of {person}'s ministries on this form, so "
+SET_IN = "The parish already lists {person} in {ministry}, so "
+SET_END = NOT_IN_RESPONSE + " Please call the parish office."
+NOTE_SET = {
+    "leave": SET_OUT + "your request to stop it " + SET_END,
+    "join": SET_IN + "your request to join it " + SET_END,
+}
+NOTE_SET_BACK = {
+    action: why + "taking back your request about it " + SET_END
+    for action, why in (("leave", SET_OUT), ("join", SET_IN))
+}
 NOTE_MINISTRIES = (
     "This form no longer asks about ministries, so your ministry choices aren't "
     "in your response."
@@ -199,13 +213,15 @@ def check_page(payload, form):
         )
 
 
-def rebased(payload, shown, current, *, card_answers=None, entered=()):
+def rebased(payload, shown, current, *, card_answers=None, entered=(), rosters=None):
     """``payload``, a stale form's Submit, put onto the current form.
 
     ``shown`` is the open form as its page drew it, which can have sent
     ``payload`` (``check_page``), and ``current`` the fresh form, both
     ``form_presentation``. ``entered`` are the New Members (local ids) Staff have
-    already put into ParishSoft.
+    already put into ParishSoft. ``rosters`` are each Member's Ministries (by id)
+    in the current ParishSoft data by the roles that counted when the page was
+    drawn, or None if the same roles count now.
     """
     result, notes = dict(payload), []
     details, choices = _edited(payload, shown)
@@ -223,7 +239,7 @@ def rebased(payload, shown, current, *, card_answers=None, entered=()):
         details, choices = set(), {one for one in choices if one[0] == "members"}
     edited = details | choices
     notes += _lost(result, payload, shown, current, edited, entered)
-    differ = _ministries(result, payload, shown, current, notes)
+    differ = _ministries(result, payload, shown, current, notes, rosters or {})
     _financial(result, payload, shown, current, notes)
     if not (shown["additional_enabled"] and current["additional_enabled"]):
         result["additional_information"] = current["additional_information"]
@@ -299,6 +315,17 @@ def _census(result, payload, shown, current, edited, entered):
     result["proposed_members"] = people
 
 
+def _name(person):
+    """A drawn person's name, or an empty text."""
+    drawn = {field["name"]: field["value"] for field in person["fields"]}
+    name = " ".join(
+        str(drawn[part]).strip()
+        for part in ("first_name", "last_name")
+        if drawn.get(part)
+    )
+    return name or person.get("display_name") or ""
+
+
 def _lost(result, payload, shown, current, edited, entered):
     """A line for each person whose changes on the page could not be kept: gone
     from the household, reported moved or deceased elsewhere, or (on a form without
@@ -310,13 +337,7 @@ def _lost(result, payload, shown, current, edited, entered):
     for group in GROUPS:
         for person in shown[group]:
             key, kept = person["id"], result[group].get(person["id"])
-            drawn = {field["name"]: field["value"] for field in person["fields"]}
-            name = " ".join(
-                str(drawn[part]).strip()
-                for part in ("first_name", "last_name")
-                if drawn.get(part)
-            )
-            name = name or person.get("display_name") or "This person"
+            name = _name(person) or "This person"
             if key not in payload[group]:
                 if key in entered and key not in here and current["household"]:
                     yield NOTE_REMOVED.format(name)
@@ -332,7 +353,7 @@ def _lost(result, payload, shown, current, edited, entered):
                 yield NOTE_REPORTED.format(name, "has moved or passed away")
 
 
-def _ministries(result, payload, shown, current, notes):
+def _ministries(result, payload, shown, current, notes, rosters):
     """Each person's Ministry choices and "cannot participate", as the page sent them.
 
     The people are those the answers now have. Returns the id of each Member
@@ -354,6 +375,7 @@ def _ministries(result, payload, shown, current, notes):
         for option in (form["ministries"] or {"options": ()})["options"]
     }
     offered = {option["id"] for option in current["ministries"]["options"]}
+    called = {person["id"]: _name(person) for person in shown["members"]}
     chosen, limits = {group: {} for group in GROUPS}, {group: {} for group in GROUPS}
     for person in [(group, key) for group in GROUPS for key in result[group]]:
         group, key = person
@@ -369,8 +391,20 @@ def _ministries(result, payload, shown, current, notes):
             notes += _no_longer_offered(
                 choices, before, offered, names, unable=unable, checked=checked
             )
+            listed = set(rosters.get(key, roster))
+            notes += _set_otherwise(
+                choices,
+                before,
+                {"join": set(roster) - listed, "leave": listed - set(roster)},
+                names,
+                called.get(key) or "this person",
+                unable=unable,
+                checked=checked,
+            )
         # A Ministry ParishSoft now lists the person in needs no join, and one it
-        # no longer does no stop: the parish has done it. The validation sorts them.
+        # no longer does no stop: the parish has done it. Where only the setting of
+        # which roles count did (#3771), a new choice has its line above. The
+        # validation sorts them.
         join = {d for action, d in choices if action == "join"} & offered
         # "Cannot participate" joins none, as the page sends it. The current form
         # can still draw a join under it, such as a request the parish added, for
@@ -407,6 +441,28 @@ def _no_longer_offered(choices, before, offered, names, *, unable, checked):
         for _action, duid in sorted(before - choices):
             if duid not in offered:
                 yield NOTE_BACK.format(names[duid])
+
+
+def _set_otherwise(choices, before, moved, names, person, *, unable, checked):
+    """A line for each Ministry that the setting of which roles count, and not
+    ParishSoft, moved the person into or out of, if the page newly asks to join or
+    to stop it, or takes such a request back (#3771).
+
+    ``moved`` are those Ministries by the action that the form no longer draws for
+    them. A choice the page drew as made already had its request then, and so gets
+    no line. Nor, as in ``_no_longer_offered``, do the stops of a "Cannot
+    participate" that was checked before, though one can have no request yet, if
+    the person was put in that Ministry since. Unchecking it takes back the stops
+    the page drew, and each gets its line; ``_no_longer_offered`` gives those none.
+    """
+    if not (unable and checked):
+        for action, duid in sorted(choices - before):
+            if duid in moved[action]:
+                yield NOTE_SET[action].format(ministry=names[duid], person=person)
+    if not unable:
+        for action, duid in sorted(before - choices):
+            if duid in moved[action]:
+                yield NOTE_SET_BACK[action].format(ministry=names[duid], person=person)
 
 
 def _financial(result, payload, shown, current, notes):
