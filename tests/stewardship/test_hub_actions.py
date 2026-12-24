@@ -9,7 +9,9 @@ from dataclasses import replace
 from html import unescape
 
 from django.urls import reverse
+from django.utils.safestring import mark_safe
 
+from parishkit.stewardship.accounts.templatetags.stewardship import address_breaks
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
 from parishkit.stewardship.reports.hub_census import FieldRow
@@ -51,6 +53,132 @@ def test_a_change_is_given_its_items_row_and_stage():
     unknown = FieldRow("Nickname", "B", True, item_id="none")
     assert attach(unknown, items) is unknown
     assert attach(None, items) is None
+
+
+NOW = '<span class="value-label">ParishSoft now</span>'
+
+
+def family_rows(**values):
+    """The Family tab's Changed table row for its home address change with
+    ``values``, and Census changes' own decorated row for it."""
+    worklist = census_worklist({"id": HOME_ID, "field": "email_address", **values})
+    page = unescape(render("family", family_tab(worklist)))
+    drawn = page.split(f'<tr id="hub-family-census-row-{HOME_ID}"')[1]
+    return drawn.split("</tr>")[0], worklist.rows[0]
+
+
+def test_a_change_says_what_census_changes_says_under_its_stage():
+    """The hub's row says Census changes' own line, from the same decorated
+    row: the decision, a refresh's Conflict, a value already held (#3751)."""
+    said = {
+        "Accepted.": {"decision": "approved", "handling": "manual"},
+        "ParishSoft no longer holds the update.": {
+            "execution": "conflict",
+            "shaped": {"refresh_conflict": True},
+        },
+        "ParishSoft already holds this value.": {"shaped": {"already_held": True}},
+    }
+    for words, values in said.items():
+        drawn, item = family_rows(**values)
+        assert item["decision_label"].endswith(words)
+        assert f'<span class="help">{item["decision_label"]}</span>' in drawn
+        # Under the stage's chip, in the block that never widens its column.
+        assert drawn.index('class="stage-chip') < drawn.index('class="stage-facts"')
+
+
+def test_a_row_with_actions_keeps_room_for_its_line():
+    """Before a decision an acting row draws the block empty, one line high,
+    so "Accepted." does not push the rows below down (UI-R-011, #3751); a
+    row with neither facts nor actions draws none."""
+    from django.template.loader import render_to_string
+
+    drawn, item = family_rows()
+    assert item["icons"] and not item["decision_label"]
+    assert '<span class="stage-facts"></span>' in drawn
+    row = attach(FieldRow("Home address", "x", True, item_id=HOME_ID), items(item))
+    bare = replace(row, item={**item, "icons": []})
+    for quiet in (bare, replace(row, item=None)):
+        drawn = render_to_string("stewardship/hub-stage.html", {"row": quiet})
+        assert "stage-chip" in drawn and "stage-facts" not in drawn
+
+
+def test_a_change_shows_what_parishsoft_holds_now_where_it_is_in_question():
+    """A Conflict and a Not seen in ParishSoft change show the value now, "(blank)"
+    for a read empty one, as Census changes does; any other stage does not, nor
+    a value that was not read (#3751)."""
+    drawn, _ = family_rows(execution="conflict", current_value="new@example.org")
+    assert f"{NOW}{address_breaks('new@example.org')}</span>" in drawn
+    drawn, _ = family_rows(execution="conflict", current_value="")
+    assert f'{NOW}<span class="cell-blank">(blank)</span>' in drawn
+    drawn, _ = family_rows(execution="conflict", current_available=False)
+    assert NOW not in drawn
+    drawn, _ = family_rows()
+    assert NOW not in drawn and "Not seen in ParishSoft" not in drawn
+    entered = {"decision": "approved", "execution": "resolved_external"}
+    drawn, _ = family_rows(handling="manual", **entered, shaped={"not_seen": True})
+    flag = '<span class="status-word">Not seen in ParishSoft</span>'
+    assert flag in drawn and NOW in drawn
+
+
+def test_an_address_under_a_stage_breaks_only_between_its_parts():
+    """Before its "@" and its dots, not before the full stop after it; other
+    words, markup and escaping stay as they are (#3759)."""
+    from django.template.loader import render_to_string
+
+    drawn = address_breaks("Entered: <b> pat.lee@example.org. Check it. 1.5")
+    assert drawn == (
+        "Entered: &lt;b&gt; "
+        '<span class="email-address">pat<wbr>.lee<wbr>@example<wbr>.org.</span>'
+        " Check it. 1.5"
+    )
+    chip = mark_safe('<i title="a@b.c">x</i>')
+    assert address_breaks(chip) == chip
+    assert address_breaks("") == ""
+    # The line under the stage draws it too, not only ParishSoft now.
+    row = FieldRow("Email address", "", True, item_id=HOME_ID)
+    row = attach(row, items({**family_rows()[1], "entry_note": "Was a@example.org."}))
+    drawn = render_to_string("stewardship/hub-stage.html", {"row": row})
+    assert f'<span class="help">{address_breaks("Was a@example.org.")}</span>' in drawn
+
+
+def test_a_new_members_line_says_its_facts_after_its_buttons():
+    """On the addition's line what the stage says follows the actions, so it
+    never moves them (UI-R-011)."""
+    from django.template.loader import render_to_string
+
+    worklist = census_worklist({"id": HOME_ID, "execution": "conflict"})
+    row = FieldRow("New Member", "Zed", True, item_id=HOME_ID)
+    item = {**worklist.rows[0], "hub_row": "hub-row"}
+    subject = {"mark": "removed", "addition": attach(row, {HOME_ID: item})}
+    line = render_to_string(
+        "stewardship/components/review-census-section.html",
+        {"subject": subject, "prefix": "p", "w": worklist},
+    )
+    assert line.count("stage-facts") == 1
+    assert line.index("data-row-action") < line.index("stage-facts")
+
+
+def test_a_ministry_leader_never_reads_the_update_phase_on_a_section():
+    """Review one at a time draws a leader's request from the worklist's row,
+    so an entered one reads Accepted there too (#1160, #3751)."""
+    from django.template.loader import render_to_string
+
+    from .test_roster import LEADER, request_row, requests_worklist
+
+    marks = {request_row()["id"]: {"entered": True, "sequence": 1, "by": "", "at": ""}}
+    worklist = requests_worklist(
+        [request_row()], principal=LEADER, stage="accepted", marks=marks
+    )
+    item = worklist.rows[0]
+    row = attach(FieldRow("Food pantry", "Join", True, item_id=item["id"]), items(item))
+    drawn = render_to_string("stewardship/hub-stage.html", {"row": row})
+    assert '<span class="status-word">Accepted</span>' in drawn
+    assert "Entered by hand" not in drawn
+
+
+def items(*rows):
+    """Decorated worklist rows by their item id, as ``attach`` takes them."""
+    return {row["id"]: row for row in rows}
 
 
 def test_a_member_without_a_tab_has_the_worklists_name():
@@ -245,6 +373,61 @@ def test_each_acting_tab_draws_the_dialogs_focus_fallback():
         f'<p id="{worklist.notice_id}" class="visually-hidden" tabindex="-1">' in page
     )
     assert worklist.notice_id == "hub-family-census-notice"
+
+
+def test_each_acting_section_keeps_room_for_a_decision_not_recorded():
+    """Every section whose rows offer actions draws one empty line before its
+    rows, where ui-v1.js says that a decision was not recorded (#3756); one
+    that offers none draws no line, so it keeps no empty room."""
+    from types import SimpleNamespace
+
+    from django.template.loader import render_to_string
+
+    worklist = census_worklist({"id": HOME_ID})
+    item = {**worklist.rows[0], "hub_row": "hub-row"}
+    row = attach(FieldRow("Home address", "x", True, item_id=HOME_ID), {HOME_ID: item})
+    line = (
+        '<p id="{}-decision-notice" class="decision-notice" data-decision-notice></p>'
+    )
+    idle = SimpleNamespace(acting=False)
+    bare = replace(row, item={**item, "icons": []})
+    subject = family_tab(worklist).family
+    pledge = pledge_tab(fresh=True)
+    sections = {
+        "census": ({"subject": subject}, {"subject": replace(subject, rows=(bare,))}),
+        "pledge": (
+            {"financial": pledge, "pledge": pledge.pledge},
+            {"financial": pledge, "pledge": replace(pledge.pledge, actions=idle)},
+        ),
+        "answers": (
+            {"rows": [row], "actions_column": True},
+            {"rows": [bare], "actions_column": False},
+        ),
+        "ministry": ({"rows": [row], "w": worklist}, {"rows": [bare], "w": idle}),
+    }
+    for name, (acting, quiet) in sections.items():
+        template = f"stewardship/components/review-{name}-section.html"
+        drawn = render_to_string(template, acting | {"prefix": "p"})
+        expected = line.format("p-ministry" if name == "ministry" else "p")
+        assert drawn.count("data-decision-notice") == 1, name
+        assert drawn.index(expected) < drawn.index("<table"), name
+        drawn = render_to_string(template, quiet | {"prefix": "p"})
+        assert "<table" in drawn and "data-decision-notice" not in drawn, name
+
+
+def test_a_new_members_line_comes_after_the_notice():
+    """The addition's buttons follow the line too, as ui-v1.js finds it."""
+    from django.template.loader import render_to_string
+
+    worklist = census_worklist({"id": HOME_ID})
+    item = {**worklist.rows[0], "hub_row": "hub-row"}
+    row = attach(FieldRow("New Member", "Zed", True, item_id=HOME_ID), {HOME_ID: item})
+    subject = {"mark": "removed", "acting": True, "addition": row}
+    drawn = render_to_string(
+        "stewardship/components/review-census-section.html",
+        {"subject": subject, "prefix": "p"},
+    )
+    assert drawn.index("data-decision-notice") < drawn.index("census-addition")
 
 
 def test_an_edits_share_methods_are_named_by_short_label():

@@ -8,6 +8,8 @@ a decided request gets no second request.
 """
 
 import re
+from html import unescape
+from urllib.parse import parse_qsl
 from uuid import uuid4
 
 import pytest
@@ -56,8 +58,12 @@ def requests():
     )
 
 
-def decide(harness, principal, action, *targets, note="", fields=None, key=None):
-    """Record one worklist decision through the page's service as web."""
+def decide(
+    harness, principal, action, *targets, note="", fields=None, key=None, seen=None
+):
+    """Record one worklist decision through the page's service as web; every
+    target seen at stage ``seen``, or, without one, as from a page drawn
+    before its rows sent their stage (#3752)."""
     decision = WorklistDecision(
         Action(action),
         {str(target.pk): target.version for target in targets},
@@ -65,6 +71,7 @@ def decide(harness, principal, action, *targets, note="", fields=None, key=None)
         key or uuid4(),
         bulk=len(targets) > 1,
         fields=fields or {},
+        seen={str(target.pk): seen for target in targets} if seen else {},
     )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         service = MinistryDecisions(
@@ -618,10 +625,17 @@ def test_the_page_records_a_decision_in_place(response_service, google):
         assert str(leave.pk).encode() not in body
         assert b"Follow-up progress" not in body
         assert b'name="decide" value="add"' not in body
-        key = re.search(
-            rb'data-confirm-with="decide=accept&amp;version=1&amp;request_key=([^"]+)"',
-            body,
-        )[1].decode()
+        # The button's own fields, whatever their order, posted as drawn: the
+        # stage its reader saw is one of them (#3752).
+        row = body.decode().split(f'id="requests-row-{join.pk}"')[1]
+        button = re.search(
+            r'<button[^>]*data-row-action="accept"[^>]*>', row.split("</tr>")[0]
+        )[0]
+        drawn = dict(
+            parse_qsl(unescape(re.search(r'data-confirm-with="([^"]+)"', button)[1]))
+        )
+        assert (drawn["decide"], drawn["version"]) == ("accept", "1")
+        assert drawn["seen_stage"] == "to_review"
         response, body = search(
             browser,
             route,
@@ -634,12 +648,10 @@ def test_the_page_records_a_decision_in_place(response_service, google):
                 "page": "1",
                 "size": "50",
                 "sort": "newest",
-                "decide": "accept",
                 "item": str(join.pk),
-                "version": "1",
-                "request_key": key,
                 "note": "",
-            },
+            }
+            | drawn,
         )
     assert response.status_code == 200
     assert b"accepted." in body

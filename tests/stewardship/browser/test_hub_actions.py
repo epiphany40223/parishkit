@@ -14,13 +14,20 @@ the pledge's table, as an edited census field's is (R46 Part J).
 
 import pytest
 
+from parishkit.stewardship.web.review_worklist import STALE
+
 from .test_charts import assert_clean, watch
 from .test_table_sorting import MARK, MARKED
 from .timeline_components import (
     HUB_ACCEPTED,
     HUB_ACTIONS,
+    HUB_CONFLICT,
     HUB_PLEDGE,
     HUB_PLEDGE_FRESH,
+    HUB_SHORT,
+    HUB_SHORT_ACCEPTED,
+    LONG_NOTE,
+    SHORT_ID,
 )
 from .waits import focused, has_attribute, has_text, hidden, visible
 
@@ -33,9 +40,22 @@ AXE = """async () => (await axe.run(document, {
 })).violations.map(({id, impact, nodes}) => ({
   id, impact, html: nodes.map(node => node.html.slice(0, 300))
 }))"""
+# The parts of an address (the text between its line-break opportunities)
+# that are drawn on more than one line, those with a hyphen left out.
+BROKEN_PARTS = """node => [...node.childNodes]
+  .filter((part) => part.nodeType === Node.TEXT_NODE && !part.data.includes('-'))
+  .filter((part) => {
+    const range = document.createRange();
+    range.selectNodeContents(part);
+    const tops = [...range.getClientRects()].filter((box) => box.width > 0.5)
+      .map((box) => Math.round(box.top));
+    return new Set(tops).size > 1;
+  }).map((part) => part.data)"""
 CENSUS = "/admin/reports/census/"
 PLEDGES = "/admin/reports/financial/pledges/"
 NOTICE = "Home address for Family DUID 1234 accepted."
+STALE_NOTICE = STALE.format(name="Home address for the Family in Family DUID 1234")
+STATUS = "main > div[role=status].visually-hidden"
 
 
 def home(page):
@@ -46,10 +66,11 @@ def home(page):
     )
 
 
-def answer_decisions(page, origin):
-    """Answer a POST to Census changes as its page does (a notice), and the
-    tab's own address, which the dialog redraws from, with the accepted
-    tab. Returns the POST bodies sent."""
+def answer_decisions(page, origin, accepted=HUB_ACCEPTED, refused=0):
+    """Answer a POST to Census changes as its page does (a notice, marked
+    saved), and the tab's own address, which the dialog redraws from, with
+    the ``accepted`` tab. The first ``refused`` posts are answered as not
+    recorded instead. Returns the POST bodies sent."""
     sent = []
 
     def census(route):
@@ -58,14 +79,16 @@ def answer_decisions(page, origin):
             route.continue_()
             return
         sent.append(route.request.post_data)
+        saved = f'<p data-confirm-announce data-pk-outcome="saved">{NOTICE}</p>'
+        stale = f"<p data-confirm-announce>{STALE_NOTICE}</p>"
         route.fulfill(
             content_type="text/html",
-            body=f"<!doctype html><p data-confirm-announce>{NOTICE}</p>",
+            body=f"<!doctype html>{stale if len(sent) <= refused else saved}",
         )
 
     def tab(route):
         """The tab's address after the decision: the accepted tab."""
-        route.fulfill(response=route.fetch(url=origin + HUB_ACCEPTED, method="GET"))
+        route.fulfill(response=route.fetch(url=origin + accepted, method="GET"))
 
     page.route("**" + CENSUS, census)
     page.route(lambda url: url.endswith("?tab=family"), tab)
@@ -107,7 +130,9 @@ def test_accept_from_the_family_tab_redraws_it_in_place(page, component_origin):
     )
     focused(accept)
     # The answer's notice is said in the page's status line.
-    has_text(page.locator("main > div[role=status].visually-hidden"), NOTICE)
+    has_text(page.locator(STATUS), NOTICE)
+    # Only a decision that was not recorded shows above the rows (#3756).
+    has_text(page.locator("#hub-family-decision-notice"), "")
     body = sent[-1]
     assert "decide=accept" in body and "stage=all" in body
     assert "item=11111111-0000-4000-8000-000000000001" in body
@@ -119,6 +144,115 @@ def test_accept_from_the_family_tab_redraws_it_in_place(page, component_origin):
     # Nothing was typed, so no "not kept" line: the dialog's note going back
     # to empty as it opened is no edit, though the redraw drew its form anew.
     assert page.locator("[data-edits-lost]").count() == 0
+    assert_clean(page, errors)
+
+
+def test_a_conflicts_facts_come_and_go_without_moving_its_buttons(
+    page, component_origin
+):
+    """A Conflict says why and what ParishSoft holds now under its stage, as
+    Census changes does (#3751). Once it is accepted the tab says neither,
+    and the row's buttons are where they were (UI-R-011)."""
+    errors = watch(page)
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.goto(component_origin + HUB_CONFLICT)
+    answer_decisions(page, component_origin)
+    row = home(page)
+    facts = row.locator(".stage-facts")
+    visible(facts.get_by_text("ParishSoft no longer holds the update."))
+    visible(facts.get_by_text("ParishSoft now", exact=True))
+    # The block's words wrap inside the Stage cell, a long address too.
+    visible(facts.get_by_text(LONG_NOTE))
+    assert facts.evaluate("node => node.scrollWidth <= node.clientWidth")
+    # The address breaks between its parts, never inside one (#3759); a
+    # hyphenated part may break at its hyphen.
+    assert facts.locator(".email-address").first.evaluate(BROKEN_PARTS) == []
+    accept = row.locator("[data-row-action='accept']")
+    before = accept.bounding_box()["y"]
+    accept.click()
+    dialog = page.locator("#hub-family-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    row = home(page)
+    has_text(row.locator(".stage-chip .status-word"), "To enter by hand")
+    assert row.get_by_text("ParishSoft now", exact=True).count() == 0
+    accept = row.locator("[data-row-action='accept']")
+    assert accept.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert_clean(page, errors)
+
+
+def test_a_decision_that_adds_one_line_keeps_its_rows_height(page, component_origin):
+    """Accept adds "Accepted." under the stage. The row, whose values are one
+    line each, kept room for it, so it grows no taller and no row below it
+    moves (UI-R-011, #3751)."""
+    errors = watch(page)
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.goto(component_origin + HUB_SHORT)
+    answer_decisions(page, component_origin, HUB_SHORT_ACCEPTED)
+    row = page.locator(f"#hub-family-census-row-{SHORT_ID}")
+    before = row.bounding_box()["height"]
+    row.locator("[data-row-action='accept']").click()
+    dialog = page.locator("#hub-family-census-decide-dialog")
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    visible(row.locator(".stage-facts").get_by_text("Accepted.", exact=True))
+    assert row.bounding_box()["height"] == pytest.approx(before, abs=1)
+    assert_clean(page, errors)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_a_decision_not_recorded_is_said_above_the_rows(
+    page, component_origin, axe_source, width
+):
+    """Someone else accepted the change first (#3756). The stream page's words
+    show in the room kept above the rows, so nothing moves; focus goes back
+    to Accept as ever; only the page's status line is a live region, so they
+    are heard once. The next decision, recorded, takes them away."""
+    from playwright.sync_api import expect
+
+    errors = watch(page)
+    page.set_viewport_size({"width": width, "height": 700})
+    page.goto(component_origin + HUB_SHORT)
+    page.evaluate(MARK)
+    sent = answer_decisions(page, component_origin, HUB_SHORT_ACCEPTED, refused=1)
+    line = page.locator("#hub-family-decision-notice")
+    row = page.locator(f"#hub-family-census-row-{SHORT_ID}")
+    dialog = page.locator("#hub-family-census-decide-dialog")
+
+    def places():
+        """The rows' tops and the notice's height, whatever the scroll."""
+        top = page.locator("#hub-family-heading").bounding_box()["y"]
+        tops = [part.bounding_box()["y"] - top for part in (home(page), row)]
+        return [*tops, line.bounding_box()["height"]]
+
+    has_text(line, "")
+    before = places()
+    row.locator("[data-row-action='accept']").click()
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    has_text(line, STALE_NOTICE)
+    # A caution is never its colour alone (UI-R-022).
+    visible(line.locator('.icon use[href$="#i-warning"]').locator(".."))
+    expect(line).to_be_in_viewport()
+    has_text(row.locator(".stage-chip .status-word"), "To enter by hand")
+    focused(row.locator("[data-row-action='accept']"))
+    has_text(page.locator(STATUS), STALE_NOTICE)
+    live = "node => node.closest('[role=status], [role=alert], [aria-live]')"
+    assert line.evaluate(f"{live} === null")
+    assert places() == pytest.approx(before, abs=1)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    if width > 320:
+        page.evaluate(axe_source)
+        assert page.evaluate(AXE) == []
+
+    home(page).locator("[data-row-action='accept']").click()
+    dialog.get_by_role("button", name="Record").click()
+    hidden(dialog)
+    has_text(page.locator(STATUS), NOTICE)
+    has_text(line, "")
+    assert len(sent) == 2
+    assert places() == pytest.approx(before, abs=1)
+    assert page.evaluate(MARKED) == "kept"
     assert_clean(page, errors)
 
 
@@ -204,7 +338,8 @@ def test_accept_on_the_pledge_returns_focus_to_its_icon(page, component_origin):
         sent.append(route.request.post_data)
         route.fulfill(
             content_type="text/html",
-            body="<!doctype html><p data-confirm-announce>Pledge accepted.</p>",
+            body="<!doctype html><p data-confirm-announce "
+            'data-pk-outcome="saved">Pledge accepted.</p>',
         )
 
     page.route("**" + PLEDGES, pledges)
@@ -247,7 +382,8 @@ def test_a_saved_pledge_edit_shows_no_not_kept_line(page, component_origin, redr
         sent.append(route.request.post_data)
         route.fulfill(
             content_type="text/html",
-            body="<!doctype html><p data-confirm-announce>Pledge edited.</p>",
+            body="<!doctype html><p data-confirm-announce "
+            'data-pk-outcome="saved">Pledge edited.</p>',
         )
 
     page.route("**" + PLEDGES, pledges)

@@ -221,6 +221,20 @@ def test_bulk_buttons_follow_the_role():
     assert back["title_many"] == "Send {count} changes back to review?"
 
 
+def test_the_bulk_mark_speaks_of_one_item_or_of_several():
+    """Entered by hand's bulk words for several rows are their own (#3759);
+    one ticked row keeps the row's words, and so does every other action."""
+    buttons = {b["value"]: b for b in bulk_buttons("census", STAFF)}
+    mark = buttons.pop("entered_by_hand")
+    assert mark["body"] == worklist.BODIES[Action.ENTERED_BY_HAND]
+    assert mark["body"].startswith("Record that you typed this into ParishSoft.")
+    assert mark["body_many"] == (
+        "Record that you typed them into ParishSoft. Check ParishSoft first; "
+        "choose Entered by hand again on a row to undo its mark."
+    )
+    assert {b["body_many"] for b in buttons.values()} == {None}
+
+
 def test_stage_choices_count_each_stage_and_end_with_every_stage():
     """To review first, the Not seen flag when counted, then Every stage."""
     choices = stage_choices(
@@ -498,6 +512,8 @@ def test_each_row_s_decisions_are_complete_server_drawn_forms():
     assert 'value="edit"' not in own
     edit = html.split('<form id="census-edit-0"')[1].split("</form>")[0]
     assert 'name="decide" value="edit"' in edit and 'name="item" value="0"' in edit
+    # Only a row that gives the stage its reader sees sends one (#3752).
+    assert "seen_stage" not in html
     bulk = html.split('<form id="census-bulk"')[1].split("</form>")[0]
     assert '<select id="census-bulk-choice" name="bulk"><option value="">' in bulk
     assert 'data-pk-outcome="saved"' in html
@@ -645,12 +661,58 @@ def test_read_decision_reads_a_row_add_and_bulk_post():
     }
     decided = read_decision(bulk)
     assert decided.bulk and decided.versions == {"1": 4, "2": 5}
+    assert decided.seen == {}
     assert read_decision({"stage": ["all"]}) is None
+
+
+def test_read_decision_reads_the_stage_a_row_was_seen_at():
+    """A row's form, and each ticked box, may say the stage its reader saw
+    (#3752); a page drawn before they did says none (the test above)."""
+    row = {
+        "decide": ["back_to_review"],
+        "item": ["7"],
+        "version": ["2"],
+        "request_key": [KEY],
+        "note": [""],
+        "seen_stage": ["to_enter_by_hand"],
+        "stage": ["all"],
+    }
+    assert read_decision(row).seen == {"7": "to_enter_by_hand"}
+    assert row == {"stage": ["all"]}
+    bulk = {
+        "bulk": ["back_to_review"],
+        "bulk_key": [KEY],
+        "bulk_note": [""],
+        "item": ["1:4:accepted", "2:5"],
+    }
+    decided = read_decision(bulk)
+    assert decided.versions == {"1": 4, "2": 5}
+    assert decided.seen == {"1": "accepted"}
 
 
 @pytest.mark.parametrize(
     "parameters",
     [
+        {
+            "decide": ["accept"],
+            "item": ["1"],
+            "version": ["1"],
+            "request_key": [KEY],
+            "note": [""],
+            "seen_stage": ["elsewhere"],
+        },
+        {
+            "decide": ["add"],
+            "request_key": [KEY],
+            "note": [""],
+            "seen_stage": ["to_review"],
+        },
+        {
+            "bulk": ["accept"],
+            "bulk_key": [KEY],
+            "bulk_note": [""],
+            "item": ["1:1:"],
+        },
         {"item": ["1"]},
         {
             "decide": ["start_update"],

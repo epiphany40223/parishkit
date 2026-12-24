@@ -179,12 +179,12 @@ heading to sort by it. The Submitted column says when each request came in.
 ## Members no longer in ParishSoft {#gone roles=administrator,staff}
 
 Requests for a Member that ParishSoft no longer lists in that Family, or lists
-as inactive or deceased, are left out of the list and every count: there is
-nothing to record for them. Nothing is deleted. If ParishSoft lists the Member
-again, the request comes back as it was.
+as inactive or deceased, are left out of the list and its counts, except at To
+enter by hand and Entered by hand: nobody can decide them. Nothing is deleted.
+If ParishSoft lists the Member again, the request comes back as it was.
 
-To see them, set **Members** to No longer in ParishSoft. They offer no
-actions.
+To see them, set **Members** to No longer in ParishSoft. An accepted one still
+offers **Entered by hand**; the others offer no actions.
 
 ## What the Family sees {#family roles=administrator,staff}
 

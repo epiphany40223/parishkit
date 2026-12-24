@@ -1592,8 +1592,8 @@ details, says that ParishSoft changes (new Families, status and Send No
 Mail changes, Members, Ministry rosters, Ministries and giving among them)
 wait for the next full refresh, and
 disappears once a later full refresh succeeds. Admins who may change the
-configuration also get a "Run a full refresh now" button there, which submits
-the [manual refresh](../admin-portal/spec.md#manual-parishsoft-refresh). A scan that shifted between
+configuration also get a "Run a full refresh now" button on the ParishSoft
+page, which submits the [manual refresh](../admin-portal/spec.md#manual-parishsoft-refresh). A scan that shifted between
 pages (a record repeated from an earlier page, a total or row order that
 changed mid-read, or a scan that ended short of or past its total) means
 ParishSoft's data changed while that collection was being read. That one collection is first read again in place, whole and

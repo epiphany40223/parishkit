@@ -94,10 +94,12 @@ REQUEST_COLUMNS = (
     "set_aside",
 )
 # Where Ministry requests lists a request whose Member ParishSoft no longer
-# lists as current in the Family (#1217): only under that Status choice.
+# lists as current in the Family (#1217): under that Members choice, at its own
+# Stage, while the page opens at To review. Not "only": an accepted one, still
+# roster work, is listed under the default Members choice too.
 NOT_CURRENT = _(
-    "%(status)s: Ministry requests lists this request only with Status set "
-    "to Members no longer in ParishSoft"
+    "%(status)s: to find this request on Ministry requests, set Members to "
+    "No longer in ParishSoft and Stage to Every stage"
 )
 # A request whose New Member Staff ignored (#3307).
 SET_ASIDE = _("Set aside: this New Member is Ignored")

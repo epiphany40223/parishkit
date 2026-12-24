@@ -2795,7 +2795,9 @@ offers any action the bar has. The bulk bar offers Accept,
 Ignore, Back to review and Entered by hand / Handled, and on Census changes
 Withdraw while the page lists a change the parish added (#2041)
 ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
-the exact count in the dialog. Edit, Add and a New Member's Member DUID
+the exact count in the dialog, whose words for Entered by hand speak of one
+item or of several
+([#3759](https://github.com/epiphany40223/parishkit/issues/3759)). Edit, Add and a New Member's Member DUID
 correction are one item at a time. The
 typical flow the Administrator described is a handful of Edits, then select
 all on the page and Accept; pledges work the same way.
@@ -2809,6 +2811,50 @@ it is and the notice says so. Bulk decisions are all or none. A pledge's
 version also advances with every refresh check of it
 ([Financial stream](#financial-stream)), so a decision is never applied over
 a Confirmed or Conflict the reader was not shown.
+
+A review worklist shows that notice on its notice line, above the table. A
+Family hub tab and a review wizard page show it above the rows it is about
+([#3756](https://github.com/epiphany40223/parishkit/issues/3756)):
+
+- Each section whose rows offer actions keeps the line's room while it is
+  empty, so nothing moves when it shows
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+- It has the stream page's own words, in the tone of a caution and after its
+  icon ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). While it
+  shows, it stays at the top of the window as the
+  rest of the tab scrolls, and a control that takes focus stops clear of it.
+- It stays until the reader's next decision redraws the section. If the
+  redrawn section has no such line, because its rows no longer offer an
+  action, the notice comes first in it. The page's live check keeps it in
+  the same way.
+- Focus goes where it goes after a decision that stands. The page's status
+  line says the words to a screen reader, so the shown line is no live
+  region and takes no focus.
+- A decision that stands shows no line there: the row shows it, and the
+  status line says it.
+
+A Ministry request's version does not advance when Staff mark it Entered by
+hand or a refresh Confirms it: each is a row of its own. So each of its
+decisions, single or bulk, on Ministry requests, a Family hub or through
+`pk-admin post`, also carries the stage its reader saw
+([#3752](https://github.com/epiphany40223/parishkit/issues/3752)). The check
+runs beside the version's, in the same transaction and under the same lock,
+and a request at another stage now is changed by someone else, as above.
+Otherwise a Back to review meant to undo an Accept would remove a
+colleague's mark made since. A Ministry leader's form carries Accepted for
+both stages of the update phase, never which one
+([Role-specific actions](#role-specific-actions)). A post without a stage,
+from a page drawn before the forms held one, is checked by its version
+alone, so every action of a page left open over an update keeps working; the
+page sends the stage once it is loaded or redrawn.
+
+The Entered by hand toggle on a request's own page is checked by the mark's
+sequence, and also by what else can move without it: marking carries the
+request's version, since a request sent back and accepted again, perhaps for
+another Ministry, keeps its sequence; undoing carries the stage shown, since
+a refresh may have Confirmed the request. If either changed, nothing is
+recorded and the page answers as for a stale follow-up save. A page drawn
+before the forms held them is checked by the sequence alone.
 
 **Live while open** (Administrator, 2026-10-25,
 [#2174](https://github.com/epiphany40223/parishkit/issues/2174)). Two
@@ -3388,7 +3434,8 @@ earlier unfinished runs in the campaign, and finished ones stay:
   a refresh or the Family's resubmission left. A Family that answered again
   shows its new items in place of the replaced ones.
 - **Stale actions refused as today.** Every action posts the item's
-  version as the page drew it to the stream's own decision path
+  version (and a Ministry request's stage) as the page drew it to the
+  stream's own decision path
   (`review_worklist.record`), so a decision over a change someone else made
   first is refused with the stream's notice
   ([concurrency](#concurrency)), and the section is redrawn in place from

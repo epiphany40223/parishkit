@@ -119,6 +119,7 @@ def test_entered_by_hand_asks_with_no_note_and_records_in_place(page, component_
     body = sent[-1]
     assert "decide=entered_by_hand" in body and f"item={ACCEPTED}" in body
     assert "note=&" in body and "stage=to_enter_by_hand" in body
+    assert body.count("seen_stage=to_enter_by_hand") == 1
     assert page.evaluate(MARKED) == "kept"
 
 
@@ -141,6 +142,7 @@ def test_bulk_entered_by_hand_asks_with_no_note(page, component_origin):
     body = sent[-1]
     assert "bulk=entered_by_hand" in body and "bulk_note=" in body
     assert f"item={ACCEPTED}" in body and f"item={EDITED}" in body
+    assert body.count("%3Ato_enter_by_hand") == 2
     assert page.evaluate(MARKED) == "kept"
 
 

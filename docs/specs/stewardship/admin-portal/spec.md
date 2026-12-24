@@ -11721,11 +11721,12 @@ line; the operator's offline recovery still signs everyone out.
 
 Admins may request an immediate full refresh from a confirmation page (the
 Refresh from ParishSoft menu entry), or with the "Run a full refresh now"
-button on the ParishSoft page and in the Admin home page's refresh
-notice (same capability and CSRF rules). The action inserts a durable task and
-returns immediately to the Refresh from ParishSoft page, which shows the task's
-status ([navigation rule 5](../ui-conventions/spec.md#navigation-rules)). If a poll is running, no
-concurrent poll starts; one manual full refresh may be queued to follow it.
+button on the ParishSoft page (same capability and CSRF rules). The action
+inserts a durable task and returns immediately to the Refresh from ParishSoft
+page, which shows the task's status
+([navigation rule 5](../ui-conventions/spec.md#navigation-rules)). If a poll
+is running, no concurrent poll starts; one manual full refresh may be queued
+to follow it.
 Repeated clicks return/link to the existing queued run.
 
 On the page itself, Refresh now acts
@@ -11964,9 +11965,13 @@ Notes on the sections:
   all. A refused address stops every later campaign email to it, usually
   for a handful of Families. A Family no mail can reach gets no invitation,
   but the fix (finding an address) is slower. The census and roster
-  worklist is the largest and least urgent: it is entered at any time and
-  published after the campaign closes
+  worklist is the largest and least urgent: it is worked at any time
   ([#528](https://github.com/epiphany40223/parishkit/issues/528)).
+- **Census changes** says to decide each change first, then to enter the
+  accepted ones that are at To enter by hand and mark them. It does not say
+  that ParishSoft can be updated from there, which only the
+  [automatic update](../review-pipeline/spec.md#updated-in-parishsoft-stage)
+  can do ([#3751](https://github.com/epiphany40223/parishkit/issues/3751)).
 - **Families no mail can reach** uses the directory's "neither" definition, not "no
   deliverable email": a Family with a usable mailing address still gets a
   postal invitation, and many Families have no email by choice, so their
@@ -12068,16 +12073,17 @@ Additional-information requests are reviewed on the
 worklist ([#1685](https://github.com/epiphany40223/parishkit/issues/1685)):
 To review, To handle, Handled or Ignored, decided one by one or in bulk,
 with no assignment. A request's own page shows its text, contact details and
-history; it has no follow-up form, so the Save and Save and next described
-below are the Ministry follow-up request's.
+history; it has no follow-up form, so the Save follow-up and Save and next
+described below are the Ministry request page's alone.
 
 Save follow-up on a Ministry follow-up request acts
 [in place](../ui-conventions/spec.md#in-place-controls) (#519): the request's panel, its form and its
 history are refreshed where the reader is, and "Follow-up saved." is
 announced.
 
-Both follow-up queues remember the view the reader is working through
-([#534](https://github.com/epiphany40223/parishkit/issues/534)). Each queue page
+Ministry requests remembers the view the reader is working through
+([#534](https://github.com/epiphany40223/parishkit/issues/534)); Additional
+information does not. The page
 remembers its applied filters, sort, page and page size in the signed-in
 session (never in the URL), as a change's origin is remembered (navigation
 rule 5). Links carry only an opaque token, and the session keeps the last 20
@@ -12112,8 +12118,7 @@ holds opens the default queue. Beside Save follow-up, **Save and next** saves
 the same way (the same optimistic version check, history and audit event) and
 then opens the next open item after this one in that view. The item just saved
 is skipped, and so is any item that is not open: a Ministry request whose Contact status is
-no longer Not contacted or Contacting, or an information item that is not a current
-actionable request awaiting completion. An item that isn't in the view leads
+no longer Not contacted or Contacting. An item that isn't in the view leads
 to the view's first open item. The item page finds the next item while it
 renders, inside its own guarded read, and a help line beside the button says
 where it leads. After the last item, Save and next returns to the queue view
@@ -12166,7 +12171,7 @@ A request whose Member is no longer active in ParishSoft is not in the file
 (Administrator decision, 2026-10-13): the rows are the worklist's own
 default Members choice, and the export refuses (400) the Staff-only choice
 of #1217 that lists only those requests. The one exception is Staff's
-roster rows at To enter by hand and Entered by hand, which the default
+roster rows at To enter by hand, Entered by hand and Confirmed, which the default
 choice lists with their badge because the roster work may still be real
 ([roster entry](#roster-entry-on-ministry-requests)), as Roster changes to
 enter's file did.
@@ -12387,7 +12392,12 @@ shared confirmation dialog and its optional note):
 - **Back to review** returns an accepted or ignored request to To review
   (Contacting), clearing an edited Ministry, until Staff tick it Entered in
   ParishSoft; reopening an ignored request takes an optional note
-  ([#1889](https://github.com/epiphany40223/parishkit/issues/1889)). A
+  ([#1889](https://github.com/epiphany40223/parishkit/issues/1889)). At
+  Entered by hand and Confirmed it is Staff's and Administrators' only,
+  needs a note, and returns the request to To enter by hand with its decision
+  kept; one that a refresh resolved before #1890 has no decision to keep and
+  returns to To review
+  ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage)). A
   request the parish added goes back to To review the same way and stays
   listed; Staff drop it with Ignore, which keeps its Added by the parish
   value, and choosing Ignore again undoes that
@@ -12395,12 +12405,9 @@ shared confirmation dialog and its optional note):
 - **Entered by hand** (Staff and Administrators only, one row or in bulk,
   at To enter by hand) ticks Entered in ParishSoft
   ([roster entry](#roster-entry-on-ministry-requests)); its dialog has no
-  note, since a tick records none, and clearing a tick stays on the request
-  page.
-- A Confirmed request offers only Back to review, with a required note, to
-  Staff and Administrators ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage)).
-  A request for a Member no longer in ParishSoft offers only Entered by hand,
-  at To enter by hand.
+  note, since a tick records none.
+- A request for a Member no longer in ParishSoft offers only Entered by
+  hand, at To enter by hand.
 
 **Names.** Icons, dialogs and notices name a row "Member — Ministry". Rows that
 would share a name also say what they ask, for example "(join)" beside "(edited
@@ -12410,7 +12417,9 @@ date)" ([#3325](https://github.com/epiphany40223/parishkit/issues/3325)).
 Accept, Ignore and Entered by hand are drawn selected while in force, and
 Back to review is the undo. Each decision is one revision of the request,
 with its own `ministry_request_updated` audit event and replay key, and the
-request page's history lists it with its note and any edited Ministry.
+request page's history lists it with its note and any edited Ministry. For a
+Ministry leader, the history and Last decision leave out the undo of an entry,
+with its note.
 
 **Add** (Staff and Administrators only, in the selection bar) records a
 request the Family did not ask for: a Member's DUID, a Ministry of the
@@ -12466,9 +12475,13 @@ file shows it
 Every decision is checked on the server and in the database, never only by
 hiding an icon: the actor's current authority for the request's current
 Ministry (the edited one once edited) and, for an Edit, for the Ministry
-chosen; the request's version; the stage's own rules (Back to review never
-on a ticked or refresh-resolved request; a note to undo a terminal step);
-and the campaign's work gate.
+chosen; the request's version and the stage that the page showed, so that
+Back to review from a row drawn before someone else's Entered by hand is
+refused, not taken as the undo of that mark
+([concurrency](../review-pipeline/spec.md#concurrency)); the stage's own rules
+(on a ticked or Confirmed request, Back to review is Staff's and
+Administrators' only, needs a note and keeps the decision); and the campaign's
+work gate.
 
 Ministry follow-up has no assignment (Administrator decision, 2026-10-04,
 [#552](https://github.com/epiphany40223/parishkit/issues/552)): each
@@ -12486,8 +12499,7 @@ request that a refresh resolved, before
 automatically". A
 request recorded as Assigned before this decision reads as Not contacted
 (that state only ever meant "has an assignee") until its next save stores the
-chosen status with no assignee; until then an explicit `new` filter does
-not match it, while `unresolved` (Not done) and `any` do.
+chosen status with no assignee; the worklist lists it at To review.
 Past history entries keep the assignment they recorded. The data model
 keeps the unused column and state, as described in
 the [data specification](../data/spec.md#follow-up-records).
@@ -12519,8 +12531,11 @@ form is never one. One SQL function decides this
   Entered by hand on an accepted join or leave still to enter. A
   request page opened from it gives the specific reason (no longer in
   ParishSoft, now in another Family, inactive or deceased) and has no
-  follow-up form.
-- Staff's To enter by hand and Entered by hand Stages still list such a
+  follow-up form. It says that there is nothing to record or, on an accepted
+  join or leave, whose Entered by hand toggle it still has, that only that
+  mark can be changed
+  ([#3751](https://github.com/epiphany40223/parishkit/issues/3751)).
+- Staff's To enter by hand, Entered by hand and Confirmed Stages still list such a
   Member's accepted joins and leaves under the default Members choice too,
   marked with the badge and with the same words in the file's ParishSoft
   status column, because the roster work may still be real
@@ -12540,7 +12555,7 @@ share another, while Notes and "What happened" span the form; at phone width
 every field takes its own row. The form enables only the fields that apply,
 and the others stay in place, greyed, so a choice never moves the fields
 after it ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The
-outcome is available only for Resolved, which requires one; Closed: no
+outcome is available only for Done, which requires one; Closed: no
 response always records the outcome No response, and open statuses have none.
 A contact attempt's date, time and "What happened" are available only once a
 channel is chosen; the date and time are then required and the description is
@@ -12552,13 +12567,12 @@ re-evaluate whenever the browser restores the page or its values (going back
 to it). The Admin portal requires JavaScript
 ([#565](https://github.com/epiphany40223/parishkit/issues/565)), so there is
 no script-off variant; the server still ignores whatever does not apply to the
-chosen status or channel and refuses an incomplete Resolved. The outcome list
+chosen status or channel and refuses Done without an outcome. The outcome list
 offers only the outcomes the request's kind can record, from the same rule the
 server applies, in that kind's words: a join offers Joined the Ministry and
 Declined / no longer interested, and a leave offers Left the Ministry and
 Stayed in the Ministry, which is the stored `declined` on a leave request (the
-Member did not leave), beside the outcomes both kinds share. The queue's
-Outcome filter, which covers both kinds, shows declined as Declined / stayed.
+Member did not leave), beside the outcomes both kinds share.
 Every outcome label follows the
 [outcome labels](../reports/spec.md#ministry-request-outcome-labels). If the server still refuses a save (for example a contact time in the
 future), it shows the same request page again in place, with the submitted
@@ -12612,14 +12626,12 @@ always entered in ParishSoft by hand
 request resolved by a person as *joined* or *leave confirmed* carries an
 **Entered by hand** tick that Staff and Admin set or clear
 [in place](../ui-conventions/spec.md#in-place-controls), on the request's
-page and on Ministry requests at To enter by hand; who and when
-are kept as history. The request page words it in the
-[review pipeline terms](../ui-conventions/spec.md#review-pipeline-terms):
-To enter by hand, then **Mark Entered by hand**, then Entered by hand with
-who and when (until
-[#2102](https://github.com/epiphany40223/parishkit/issues/2102) it said
-Not yet entered in ParishSoft, Mark entered in ParishSoft and Entered in
-ParishSoft). A request a refresh resolved before #1890 because the
+page and on Ministry requests (set at To enter by hand, cleared at Entered by
+hand or Confirmed); who and when are kept as history. The request page words
+it in the [review pipeline terms](../ui-conventions/spec.md#review-pipeline-terms):
+To enter by hand, then Entered by hand with who and when, above the one
+**Entered by hand** toggle
+([roster entry](#roster-entry-on-ministry-requests)). A request a refresh resolved before #1890 because the
 ParishSoft roster already showed the change (it has a resolution source)
 needs no tick; a
 refresh no longer resolves requests, so every new request is decided and
@@ -12629,18 +12641,26 @@ hand icon sets the tick, and the request page gives who and when. Ministry
 leaders have no ParishSoft access, so they
 never see the tick
 ([#1160](https://github.com/epiphany40223/parishkit/issues/1160)): no mark,
-who, when or form on their request pages, the stage Accepted in their
+who, when, form or undo of a mark on their request pages or in Last decision,
+the stage Accepted in their
 worklist, and the server refuses their set or clear (the view, the service
-and the SQL guard each check). Their page help and the Status field's help
-say Staff enter roster changes in ParishSoft, where Staff and Admin read
+and the SQL guard each check). Staff's Back to review of a tick or of
+Confirmed, which keeps the decision, and its note are left out of a leader's
+Last decision, which stays the decision it kept, and of the request's
+history, whose pages stay full
+([#3751](https://github.com/epiphany40223/parishkit/issues/3751)); one that
+opens the request again is shown. Their page help and the Contact status
+field's help say Staff enter roster changes in ParishSoft, where Staff and Admin read
 "enter the change in ParishSoft by hand". Ministry leaders never see the roster rows
 either. A Family's response never ends a ticked request
 ([Ministry requests at a submit](../review-pipeline/spec.md#ministry-requests-at-a-submit)),
 so the tick stays with the request it was made on. Back to review on a ticked request undoes only the tick, with its
 decision kept (below). The tick is not a field on the request: each set or clear is an
 immutable row of its own history table, added by forward migration 0061, and
-the request row never changes. Marking a request resolved never changes
-ParishSoft, and this tick only records that a person did.
+setting the tick leaves the request row as it is. Clearing it also records a
+revision, with the note, which advances the request's version. Marking a
+request resolved never changes ParishSoft, and this tick only records that a
+person did.
 
 ### Roster entry on Ministry requests
 
@@ -12661,9 +12681,9 @@ staff guidance says; the page's help says the same.
 For Administrators and Staff, To enter by hand lists every accepted join or
 leave with no resolution source (the ones a ParishSoft refresh has not
 already shown) that nobody has marked yet, and Entered by hand the marked
-ones, each with its count in the Stage choices. Both also list one kind of
-row the review stages leave out, because the roster work may still be
-real: an accepted request for a
+ones, each with its count in the Stage choices. Both, and Confirmed, also list
+one kind of row that the other stages leave out, because the roster work may
+still be real: an accepted request for a
 [Member no longer in ParishSoft](#follow-up-workflows), marked with the
 shared badge, under the default Members choice as under "No longer in
 ParishSoft". An older request the Family has since asked about again is a row
@@ -12685,7 +12705,9 @@ mistaken mark is undone by choosing the row's pressed Entered by hand again
 (Back to review, [decision toggles](../ui-conventions/spec.md#decision-toggles)), with a required
 note, which returns the request to To enter by hand with its decision kept
 ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage));
-a Confirmed request offers the same on its pressed Accept. The request's
+a Confirmed request offers the same on its pressed Accept. For a Member no
+longer in ParishSoft the pressed icon is unavailable, and the mark is undone
+on the request's own page. The request's
 own page draws the tick as one **Entered by hand** toggle in both states
 (#2131): unpressed it marks the request; pressed, its tooltip says choosing
 it again sends the request back, and it opens the worklist's dialog: "Send Member — Ministry back to review?", the
@@ -12721,8 +12743,8 @@ Every Admin table's Family name already links here through
 `{% family_link %}`. The hub draws a header strip above a row of
 [tabs](../ui-conventions/spec.md#tabs), which follow the shared tab rules.
 
-The hub is built in slices, each its own pull request; each subsection below
-says which slice delivers it:
+The hub was built in slices, each its own pull request; each subsection below
+says which slice delivered it:
 
 1. **Slice 1:** the header strip, the tab row and the Timeline tab.
 2. **Slice 2:** the Family tab and the Member tabs' census fields.
@@ -12805,8 +12827,9 @@ information", with the tabs in this order:
    current Member's. Shown when census or Ministry stewardship is part of the
    campaign, and only once the Family has submitted a response, since the
    Members come from it ([Family and Member tabs](#family-and-member-tabs)).
-4. **Financial stewardship**: the Family's financial information. Shown when Financial
-   stewardship is part of the campaign.
+4. **Financial stewardship**: the Family's financial information. Shown when
+   Financial stewardship is part of the campaign, to a reader who may open
+   [Pledges](../reports/spec.md#pledges).
 5. **Additional**: the cannot-participate answers and Additional
    information. Shown when Ministry stewardship (where the
    cannot-participate answers are given) or Additional information is part
@@ -12815,16 +12838,14 @@ information", with the tabs in this order:
 A tab whose subject is not part of the campaign is left out, not greyed
 ([conditional fields](../ui-conventions/spec.md#conditional-fields)).
 
-While the slices were landing, a tab that applied to the campaign but was
-not built yet was drawn as an
-[unavailable tab](../ui-conventions/spec.md#tabs) with the reason "Coming
-soon", so the Administrator saw the hub's whole shape from the first slice.
-Since slice 4 every tab is built, so no hub tab is drawn "Coming soon" any
-more; a Member tab in a campaign with Ministry stewardship but no census
+A Member tab in a campaign with Ministry stewardship but no census
 opens on its Ministry joins and leaves.
 
-Administrators and Staff both see every tab, since both review these
-streams; Ministry leaders cannot open the page. Within the Timeline tab each
+Administrators see every tab, and so do Staff, except Financial stewardship,
+which only Staff with the
+[Family pledges designation](../spec.md#family-pledges-designation) see
+([Hub Financial tab](#hub-financial-tab)); Ministry leaders cannot open the
+page. Within the Timeline tab each
 role sees what it saw before.
 
 ### Hub content tabs
@@ -12862,8 +12883,8 @@ links to that page or says it lists every Family's items: the sentence and
 link that used to end each panel repeated what the tab already lists, so
 they were removed (Administrator, 2026-12-13,
 [#3180](https://github.com/epiphany40223/parishkit/issues/3180)); the menu
-opens each stream page. Each slice specifies its tab's columns and reads
-here before it is built, and adds a query-count test for its panel.
+opens each stream page. Each tab's columns and reads are in its own
+subsection below.
 
 ### Hub row actions
 
@@ -12899,8 +12920,9 @@ same icons, selected states, words and dialogs:
 - **Where it posts.** Each decision posts to the stream page with that
   page's view fields, through the same decision path, so the role checks,
   version checks, refusals, audit and the notice are the stream's; a row
-  someone else changed first is left as it is and the notice says so
-  ([concurrency](../review-pipeline/spec.md#concurrency)).
+  someone else changed first is left as it is and the notice says so, above
+  the tab's rows
+  ([concurrency](../review-pipeline/spec.md#concurrency), #3756).
 - **Redraw.** The tab's content is a region of its own: once the decision is
   applied, the dialog redraws it from the tab's own address, in place, with
   focus back on the same action's icon in the redrawn row
@@ -12977,17 +12999,20 @@ it never mixes the two, and it has no mode control.
 ### Family and Member tabs
 
 **Slice 2.** The Family tab and each Member tab show the census fields of
-the Family's latest live census response, read through the
+the Family's latest census response, read through the
 [census stream](../review-pipeline/spec.md#census-stream)'s stage mapping
-(`pipeline.census_placement`). Only Production (live) responses are read, as
-on the Timeline tab.
+(`pipeline.census_placement`). In this section and those on the other tabs,
+the Family's responses are the
+[answers that count now](../reports/spec.md#answers-that-count-now): the
+current rehearsal's in Testing mode, the live ones otherwise
+([Testing answers in the hub](#testing-answers-in-the-hub)).
 
 **Which changes.** A field's change is the census change row that is in
 force for it, by the same rule the Family form uses when a Family answers
 again (`responses.effective.proposal_index`): the rows of the latest
 response that carries census answers, and for a Member's No longer in this
 household, Deceased and Death date requests the newest row of any of the
-Family's live responses, since those survive a later response that no longer
+Family's responses, since those survive a later response that no longer
 shows the Member. Any other field's change counts while it is open, whichever
 response it is on
 ([Family resubmission](../review-pipeline/spec.md#family-resubmission)), so the
@@ -13078,8 +13103,25 @@ held none, "(blank)" for an empty one), **Family's answer**, **Reviewer's
 value** (drawn only when a change on the tab has one) and **Stage**, the
 stage's chip with its word ([pipeline vocabulary](../review-pipeline/spec.md#pipeline-vocabulary));
 an Entered incorrectly chip takes the Error look
-([status indicators](../ui-conventions/spec.md#status-indicators)), and a
-failed update attempt adds "Last update failed". A change whose stored
+([status indicators](../ui-conventions/spec.md#status-indicators)). Under
+the chip a change says what
+[Census changes](../reports/spec.md#pending-census-changes) says of it, so
+that it can be decided here with the same facts
+([#3751](https://github.com/epiphany40223/parishkit/issues/3751)): the Not
+seen in ParishSoft flag; the line under its stage (its decision, an earlier
+one not in force, that its last update failed, why a refresh put it in
+Conflict, that ParishSoft already holds the value); and **ParishSoft now**,
+at the stages Census changes shows it and when the value is known. They
+come from the row that gives its actions, through the shared includes
+(`review-stage.html`, `review-now.html`), and are never computed again. The
+line and the value take no width of the column and, on a New Member's
+addition line, follow its actions, so the row's own buttons don't move on a
+click ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). An email
+address too long for the column breaks before its "@" or a dot, not in the
+middle of a word unless one part alone is wider than the column ([#3759](https://github.com/epiphany40223/parishkit/issues/3759)).
+A row with actions keeps room for one line, so a decision that adds one line doesn't move the
+rows below it; one that adds or drops more, as deciding a Conflict does, still
+can, as on Census changes. A change whose stored
 state has no stage (one the SQL guards never store) shows no chip and is
 logged, so one bad row never takes down the page. Unchanged fields follow in
 a closed **Show unchanged** disclosure with **Field** and **Value**. A blank
@@ -13087,16 +13129,14 @@ mailing address is left out, since no form asks for one
 ([#3274](https://github.com/epiphany40223/parishkit/issues/3274)); one given
 before shows. A New
 Member's tab shows the addition's stage once, above a table of **Field** and
-**Family's answer**. The Not seen in ParishSoft flag is shown once the
-census stream records it
-([#1683](https://github.com/epiphany40223/parishkit/issues/1683)). Each
+**Family's answer**. Each
 change offers the row actions it has on
 [Census changes](../reports/spec.md#pending-census-changes)
 ([hub row actions](#hub-row-actions)), in a last **Actions** column.
 
 **Reads.** When census is part of the campaign the page reads two
 statements more, whichever tab is chosen, since the Member tabs' labels need
-them: the latest live response (with the Member names of the ParishSoft
+them: the latest response (with the Member names of the ParishSoft
 records the Family answered from, the Family's current ParishSoft Members, #2319,
 and the ParishSoft Member DUIDs staff entered its added Members as, #2321)
 and its changes in force. With Ministry
@@ -13118,12 +13158,14 @@ mapping (`pipeline.ministry_placement`), the mapping
 [Ministry requests](../reports/spec.md#ministry-change-summary) uses.
 
 **Which requests.** The Member's requests that Ministry requests lists, among the
-Family's live responses: each one that stands, whatever the Family asked since,
+Family's responses: each one that stands, whatever the Family asked since,
 and each Ministry's newest
 ([#3325](https://github.com/epiphany40223/parishkit/issues/3325);
 `stewardship_ministry_request_stands_v1`, frozen file 0250). A request that is
 superseded or
-cancelled is kept only for history and is not shown. A Member the Family
+cancelled is kept only for history and is not shown. One
+[set aside with an ignored New Member](../review-pipeline/spec.md#requests-of-an-ignored-new-member)
+is shown at History, and its note says so. A Member the Family
 added is matched by its local identity, as its requests are. A Member with
 no tab of its own (ParishSoft no longer lists the Member in the Family and no
 census request keeps it) has no hub row. A No submission yet tab (the
@@ -13133,31 +13175,36 @@ did not show the Member) is read, and has the Ministry part only with a request
 to show. A No census answers yet tab (a response from before census joined)
 still shows its Ministry joins and leaves after the mark. Ministry
 requests leaves out, by default, a request whose Member ParishSoft no longer
-lists as current in the Family (#1217) and lists it only with Status set to Members no longer in
-ParishSoft; the hub still shows such a request on the Member's tab, with its
-stage, and its note says so (the Member's standing is read as Ministry
+lists as current in the Family (#1217), except accepted roster work
+([roster entry](#roster-entry-on-ministry-requests)), and lists every such
+request with Members set to No longer in ParishSoft, at the chosen Stage; the
+hub still shows such a request on the Member's tab, with its stage, and its
+note says how to find it there (the Member's standing is read as Ministry
 requests reads it, `stewardship_ministry_request_member_status_v1`).
 
-**Columns.** One table, **Ministry joins and leaves**: **Ministry** (its name
+**Columns.** One table, **Ministry joins and leaves**, whose caption is the
+part's only heading and its name for a screen reader, as Changed fields' is
+([#3759](https://github.com/epiphany40223/parishkit/issues/3759)): **Ministry** (its name
 in the current catalog, or the shared "Ministry" and DUID fallback),
 **Baseline** ("In this Ministry" for a leave, "Not in this Ministry" for a
 join: the roster the Family answered from), **Family's answer** (**Join** or
 **Leave**) and **Stage**, the stage's chip and word as on the other tabs,
 followed for a decided request by its outcome in the words Ministry requests
 uses (for example "Stayed in the Ministry"), or by the note above for a
-Member no longer current in ParishSoft. The table lists only the
+Member no longer current in ParishSoft. The Not seen in ParishSoft flag and
+**ParishSoft now** show under the stage where Ministry requests shows them. The table lists only the
 changes the Family asked for: the Ministries a Member stays in are not
 requests, so there is no Show unchanged list (each Ministry's roster is on
 the Ministry pages). A Member with no request says "No Ministry joins or
-leaves requested." Each request offers the row actions it has on Ministry
-requests ([hub row actions](#hub-row-actions)).
+leaves requested." under the heading Ministry joins and leaves. Each request
+offers the row actions it has on Ministry requests ([hub row actions](#hub-row-actions)).
 
 **Reads.** Only the chosen Member tab reads them, so they add nothing to the
 other tabs: one statement for the Member's requests, each with its latest
 Entered in ParishSoft tick (the tick `workflows.roster.roster_marks` reads
-for Roster changes to enter), and, when there is a request, the Ministry
+for Ministry requests), and, when there is a request, the Ministry
 names from the current catalog (`accounts.leader_import.ministry_names`, two
-statements). They use the web login's existing grants; nothing new is
+statements) and the [row actions' reads](#hub-row-actions). They use the web login's existing grants; nothing new is
 audited.
 
 ### Hub Financial tab
@@ -13167,8 +13214,8 @@ The tab is drawn only for a reader who may open
 [Family pledges designation](../spec.md#family-pledges-designation). For anyone else the hub has no Financial stewardship tab, and a
 `tab=financial` address falls back to the Timeline tab.
 
-**Slice 3.** The Financial stewardship tab shows the Family's current live pledge (its
-effective live response's financial answers) exactly as
+**Slice 3.** The Financial stewardship tab shows the Family's current pledge (its
+current response's financial answers) exactly as
 [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail)
 reads and words it: the same selection (`stewardship_financial_report_v1`,
 unpaged and narrowed by the Family's DUID, keeping the Family's own row) and
@@ -13177,14 +13224,14 @@ the same completeness proof before any ParishSoft money is shown
 
 A pledge is one item of the
 [financial stream](../review-pipeline/spec.md#financial-stream), not one per
-field, so its stage (`pipeline.financial_placement`: To review, since no
-decision is stored yet,
-[#1686](https://github.com/epiphany40223/parishkit/issues/1686)) is shown
-once. The pledge's fields are drawn as the census tabs' Changed table, with
-the same columns: **Field**, **Baseline**, **Family's answer**, a
+field, so its stage, the one its row on Pledges has, is shown once. The
+pledge's fields are drawn as the census tabs' Changed table, with the same
+columns: **Field**, **Baseline**, **Family's answer**, a
 **Reviewer's value** column while a reviewer's Edit is in force, **Stage**
 and, when the pledge offers its row actions, **Actions**; the Stage and
-Actions cells are drawn once, spanning the pledge's rows:
+Actions cells are drawn once, spanning the pledge's rows. The Not seen in
+ParishSoft flag and **ParishSoft now** show under the stage where Pledges shows
+them:
 
 - **Annual pledge**: the Baseline is the Family's pledges recorded in
   ParishSoft for the campaign's comparison period (the report's ParishSoft
@@ -13221,9 +13268,10 @@ pledge offers the row actions it has there
 ([hub row actions](#hub-row-actions)).
 
 **Reads.** Only the Financial stewardship tab reads them: the proof's two statements
-(the current or pinned snapshot and its giving cursor), the selection and
-the configurations the Family's response was answered under (for the share
-methods' words), four statements in all. The page's one audited view covers
+(the current or pinned snapshot and its giving cursor), the selection and,
+when the Family has a pledge, the configurations its response was answered
+under (for the share methods' words) and the
+[row actions' read](#hub-row-actions). The page's one audited view covers
 them; nothing new is audited.
 
 ### Hub Additional tab
@@ -13240,10 +13288,8 @@ list for the Family:
 - **Cannot attend Mass or prayer services**, the Family's welcome-page
   answer, and, in a campaign with Ministry stewardship, **Cannot participate
   in ministries** for each Member, labelled with the Member's name as its
-  tab is and in tab order. A Yes is an item, staged by
-  `pipeline.cannot_participate_placement` (To review until decisions are
-  stored, [#1685](https://github.com/epiphany40223/parishkit/issues/1685));
-  a No is unchanged. The Baseline is "(not read)": ParishSoft holds none.
+  tab is and in tab order. A Yes is an item, at the stage its row on
+  Limitations has; a No is unchanged. The Baseline is "(not read)": ParishSoft holds none.
   A No stored for somebody whose Ministries the submitted page did not ask about
   (`not_asked` in the response's
   [card answers](../data/spec.md#last-submit-wins)) is nobody's answer and is left
@@ -13253,10 +13299,8 @@ list for the Family:
   response." after its stage. A Member without a tab has the name that Limitations
   shows, here and in Review one at a time.
 - In a campaign with Additional information, the Family's current item (its
-  newest current, actionable one), with its text as the Family's answer,
-  staged by `pipeline.information_placement` from its follow-up needed and
-  followed-up state (To review, To handle or Handled; Ignored waits for the
-  one-time migration of #1685). A superseded or withdrawn item is kept only
+  newest current, actionable one), with its text as the Family's answer, at
+  the stage its row on the Additional information page has. A superseded or withdrawn item is kept only
   for history and is not shown. A Family with no current item lists
   Additional information as "None given" under Show unchanged.
 
@@ -13268,9 +13312,9 @@ offers the row actions it has on Limitations or Additional information
 campaign without Additional information never mentions it on this tab. A
 Family with no response yet says so.
 
-**Reads.** Only this tab reads them: one statement for the effective live
+**Reads.** Only this tab reads them: one statement for the current
 response's answers, the earlier ones that still count and the Family's current
-Additional information item. Member names come from the census read the page already
+Additional information item, then the [row actions' reads](#hub-row-actions). Member names come from the census read the page already
 makes, or from the Limitations row whose actions the answer has. The page's
 one audited view covers them; nothing new is audited.
 

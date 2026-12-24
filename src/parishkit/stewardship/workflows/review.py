@@ -28,7 +28,10 @@ each reader may do is the pipeline's role-action table
 (``pipeline.allowed_actions``) at the request's current stage, and the SQL
 guards (migrations 0131, 0148 and 0180) check it all again. The stage is the pipeline's
 mapping (``ministry_placement``) of the locked row, so a decision against a
-row someone else changed first is a ``StaleDecision``, never a guess.
+row someone else changed first is a ``StaleDecision``, never a guess. A
+roster tick or a refresh check moves the stage without advancing the
+request's version, so a decision also names the stage its reader saw
+(``_changed``, #3752).
 """
 
 from dataclasses import replace
@@ -51,6 +54,7 @@ from parishkit.stewardship.pipeline import (
     Action,
     Decision,
     NoteRequired,
+    Stage,
     Stream,
     allowed_actions,
     ministry_placement,
@@ -174,6 +178,37 @@ def _locked_placement(target):
     )
 
 
+# What a Ministry leader sees of an accepted request, whether or not Staff
+# entered it yet: never the update phase (#1160).
+ACCEPTED = Decision.ACCEPTED.value
+
+
+def reader_stage(placement, leader):
+    """The value of the stage ``placement`` shows its reader: its own or, for
+    a Ministry leader, Accepted in place of the two stages of the update phase."""
+    if leader and placement.stage in (Stage.TO_ENTER_BY_HAND, Stage.ENTERED_BY_HAND):
+        return ACCEPTED
+    return placement.stage.value
+
+
+def _changed(target, version, seen, current, principal):
+    """Whether a locked request is no longer what the decision's page showed.
+
+    Its version says so or, where that is the same, its stage: a roster tick
+    is a row of its own, so a colleague's Entered by hand leaves the version
+    alone, and a Back to review meant to undo the Accept would remove that
+    mark instead (#3752). ``current`` is the request's locked placement and
+    ``seen`` the stage the reader saw (``reader_stage``), or None from a page
+    drawn before its forms carried one. Then the version alone is checked, as
+    it was: every action of a page left open over an update goes on working,
+    and the page sends its stages once it is loaded or redrawn.
+    """
+    return target.version != version or (
+        seen is not None
+        and seen != reader_stage(current, leader=not roster.can_tick(principal))
+    )
+
+
 def _stale(target):
     """A StaleRecordError naming ``target``, so a bulk notice names its row."""
     error = StaleRecordError("The Ministry request changed.")
@@ -181,9 +216,10 @@ def _stale(target):
     return error
 
 
-def _ids(versions):
-    """The posted item ids as request UUIDs (a malformed one is a 400)."""
-    return {UUID(identity): version for identity, version in versions.items()}
+def _ids(posted):
+    """What was posted for each item id (its version, or the stage seen), by
+    request UUID (a malformed id is a 400)."""
+    return {UUID(identity): value for identity, value in posted.items()}
 
 
 def _ministry(fields, name, campaign_id):
@@ -229,12 +265,13 @@ class MinistryDecisions:
     def decide(self, principal, decision):
         """Record ``decision`` for ``principal``; the notice the page shows.
 
-        A request someone else changed first (its version, its roster tick,
-        or its Member leaving ParishSoft) is a ``StaleDecision`` naming it,
-        and nothing is recorded, as for one set aside with its ignored New
-        Member, which the notice says (#3307); a request outside the reader's scope is a
-        PermissionError; anything the request's stage does not offer, or a
-        malformed field, is a ValueError.
+        A request someone else changed first (its version, its stage, its
+        roster tick, or its Member leaving ParishSoft) is a
+        ``StaleDecision`` naming it, and nothing is recorded, as for one set
+        aside with its ignored New Member, which the notice says (#3307); a
+        request outside the reader's scope is a PermissionError; anything the
+        request's stage does not offer, or a malformed field, is a
+        ValueError.
         """
         actor = principal.identity
         if len(decision.note) > MAX_NOTE:
@@ -255,7 +292,7 @@ class MinistryDecisions:
 
     def _decide(self, actor, decision):
         """Record one decision on every chosen request, all or none."""
-        versions = _ids(decision.versions)
+        versions, seen = _ids(decision.versions), _ids(decision.seen)
         with correlation(bound_correlation()), work_transaction():
             principal = current_principal(self.store, actor)
             roles = reader_roles(principal)
@@ -302,6 +339,7 @@ class MinistryDecisions:
                     roles,
                     target,
                     versions[target.pk],
+                    seen.get(target.pk),
                     key,
                     decision,
                     notes[target.pk],
@@ -337,13 +375,16 @@ class MinistryDecisions:
         found = written.objects.filter(actor_id=actor, request_key__in=keys)
         return found.count() == len(versions)
 
-    def _one(self, principal, roles, target, version, key, decision, notes, system):
+    def _one(
+        self, principal, roles, target, version, seen, key, decision, notes, system
+    ):
         """Record ``decision`` on one locked request; 1 if written, 0 on replay.
 
-        The action must be one the request's current stage offers this
-        reader (the pipeline's table): the page offered it, so a request
-        whose stage changed since is stale. A replayed key returns without
-        writing, as long as it meant the same.
+        The request must still be what the page showed (``_changed``), and
+        the action one its current stage offers this reader (the pipeline's
+        table): the page offered it, so a request whose stage changed since
+        is stale. A replayed key returns without writing, as long as it meant
+        the same.
         """
         action = decision.action
         current = _locked_placement(target)
@@ -353,8 +394,9 @@ class MinistryDecisions:
             roles,
             leads=leads(principal, target.current_ministry_duid),
         )
+        changed = _changed(target, version, seen, current, principal)
         if action is Action.ENTERED_BY_HAND:
-            return self._entered(principal, target, version, key, current, offered)
+            return self._entered(principal, target, changed, key, offered)
         previous = target.revisions.filter(
             actor_id=principal.identity, request_key=key
         ).first()
@@ -378,7 +420,7 @@ class MinistryDecisions:
             return 0
         # A newer request for the same Ministry changes nothing here: this one
         # counts until somebody closes it (#3325).
-        if target.version != version or action not in offered:
+        if changed or action not in offered:
             raise _stale(target)
         if (
             action is Action.BACK_TO_REVIEW
@@ -444,12 +486,12 @@ class MinistryDecisions:
             "decision_note": decision.note,
         }
 
-    def _entered(self, principal, target, version, key, current, offered):
+    def _entered(self, principal, target, changed, key, offered):
         """Tick one accepted request Entered in ParishSoft (Staff only).
 
-        The row's version is the request's; the tick's own sequence is read
-        under the lock, so a tick someone else set first is stale rather
-        than set twice.
+        ``changed`` is whether the request moved since the page (``_changed``);
+        the tick's own sequence is read under the lock, so a tick someone
+        else set first is stale rather than set twice.
         """
         if not roster.can_tick(principal):
             raise PermissionError("The roster tick is unavailable.")
@@ -460,7 +502,7 @@ class MinistryDecisions:
             if previous.request_id != target.pk or not previous.entered:
                 raise ValueError("This request key is already bound.")
             return 0
-        if target.version != version or Action.ENTERED_BY_HAND not in offered:
+        if changed or Action.ENTERED_BY_HAND not in offered:
             raise _stale(target)
         latest = MinistryRosterEntry.objects.filter(request_id=target.pk).aggregate(
             sequence=Max("sequence")
@@ -641,7 +683,9 @@ def _undo(actor_id, target, version, key, note, current):
     )
 
 
-def undo_entered(store, actor_id, request_id, *, sequence, note, request_key):
+def undo_entered(
+    store, actor_id, request_id, *, sequence, note, request_key, seen=None
+):
     """The request page's Back to review of the tick (#1840, #1893).
 
     The same undo as the worklist's Back to review on Entered by hand
@@ -649,7 +693,10 @@ def undo_entered(store, actor_id, request_id, *, sequence, note, request_key):
     as the tick itself, for a Member no longer in ParishSoft too.
     ``sequence`` is the clearing entry's sequence as the page saw it (the
     tick's current sequence plus one), so a page drawn before someone
-    else's change is stale. The same ``request_key`` again returns the
+    else's change is stale. So is one drawn before a refresh Confirmed the
+    request, which moves neither the sequence nor the version: ``seen`` is
+    the stage the page showed, None from a page drawn before its form held
+    one (#3752). The same ``request_key`` again returns the
     first entry; with another intent it is refused. Returns the entry.
     """
     if (
@@ -680,6 +727,9 @@ def undo_entered(store, actor_id, request_id, *, sequence, note, request_key):
             ):
                 raise ValueError("This request key is already bound.")
             return previous
+        current = _locked_placement(target)
+        if seen is not None and seen != current.stage.value:
+            raise _stale(target)
         if not roster.eligible(target):
             raise ValueError("This request does not take the roster tick.")
         latest = (
@@ -697,7 +747,7 @@ def undo_entered(store, actor_id, request_id, *, sequence, note, request_key):
             target.version,
             request_key,
             note,
-            _locked_placement(target),
+            current,
         )
 
 

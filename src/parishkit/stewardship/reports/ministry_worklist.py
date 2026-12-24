@@ -69,10 +69,12 @@ from parishkit.stewardship.web.tables import (
 )
 from parishkit.stewardship.workflows.models import MinistryRequest
 from parishkit.stewardship.workflows.review import (
+    ACCEPTED,
     SILENT,
     leads,
     ministry_placement_of,
     reader_roles,
+    reader_stage,
 )
 from parishkit.stewardship.workflows.roster import eligible, mark, roster_marks
 
@@ -80,6 +82,7 @@ from .information import parse_page
 from .ministries import NOT_IN_CAMPAIGN, outcome_label
 from .ministry_contacts import current_ministry, row_contacts, scoped
 from .ministry_followup import (
+    KEPT_UNDO,
     NOT_IN_SOURCE,
     PAGE_SIZE,
     SORTING,
@@ -98,7 +101,6 @@ STAFF_STAGES = (
     Stage.IGNORED,
     Stage.CONFIRMED,
 )
-ACCEPTED = "accepted"
 LEADER_STAGES = (Stage.TO_REVIEW.value, ACCEPTED, Stage.IGNORED.value, "confirmed")
 EVERY = "all"
 # History (#2180): the superseded and cancelled requests, read-only, for
@@ -260,13 +262,6 @@ class WorklistQuery:
     def open_query(self):
         """The same view's open requests (To review), for Save and next."""
         return replace(self.selection(), state="unresolved")
-
-
-def stage_of(placement, leader):
-    """The Stage choice a row is counted and filtered under, for its reader."""
-    if leader and placement.stage in (Stage.TO_ENTER_BY_HAND, Stage.ENTERED_BY_HAND):
-        return ACCEPTED
-    return placement.stage.value
 
 
 def is_leader(principal):
@@ -492,7 +487,8 @@ def place(result, principal, *, marks=None, checks=None):
             placement = Placement(Stage.HISTORY)
         check = checks.get(str(row["id"]))
         row["placement"] = placement
-        row["stage"] = stage_of(placement, leader)
+        # The Stage choice it is counted and filtered under, for its reader.
+        row["stage"] = reader_stage(placement, leader)
         row["not_seen"] = bool(
             not leader
             and check
@@ -609,12 +605,14 @@ def _labels(identities):
     return actor_names(identities)
 
 
-def _last_decisions(rows):
+def _last_decisions(rows, leader):
     """Each row's latest revision (who, when, its note), across its chain.
 
     One statement for the rows shown, through the same same-intent chain the
     request page's history reads, so a Family's resubmission keeps the
-    reviewer's last word.
+    reviewer's last word. A Ministry ``leader``'s leaves out Staff's undo of
+    an entry, as that history does (``KEPT_UNDO``): it is the decision that
+    the undo kept.
     """
     ids = [row["id"] for row in rows]
     if not ids:
@@ -625,8 +623,9 @@ def _last_decisions(rows):
             "v.decision_note FROM unnest(%s::uuid[]) t(id) "
             "CROSS JOIN LATERAL stewardship_ministry_workflow_chain_v1(t.id) c "
             "JOIN stewardship_ministry_revision v ON v.request_id=c.request_id "
+            f"WHERE NOT (%s AND {KEPT_UNDO}) "
             "ORDER BY t.id,c.depth,v.expected_version DESC",
-            [ids],
+            [ids, leader],
         )
         found = cursor.fetchall()
     labels = _labels(identity for _key, identity, _at, _note in found)
@@ -973,7 +972,7 @@ def decorate(
     if families is None:
         hub = allows(principal, Capability.CAMPAIGN_REPORT)
         families = _family_ids(rows) if hub else {}
-    decisions = _last_decisions(rows) if decisions is None else decisions
+    decisions = _last_decisions(rows, leader) if decisions is None else decisions
     asked = _asked_again(rows) if asked is None else asked
     contacts = contacts or {}
     replacements = {}
@@ -995,6 +994,10 @@ def decorate(
             {
                 "id": key,
                 "version": row["version"],
+                # Staff's mark leaves the version alone, so each decision says
+                # which stage its reader saw (``workflows.review``, #3752). A
+                # leader's is their Accepted: no form names the update phase.
+                "seen_stage": row["stage"],
                 "name": names[key],
                 # Nothing is recorded for a Member no longer in ParishSoft
                 # (#1217), so such a row is drawn with no actions at all.

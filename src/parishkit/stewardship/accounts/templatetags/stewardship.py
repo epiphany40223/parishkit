@@ -100,6 +100,35 @@ def underscore_breaks(text):
     return mark_safe(str(conditional_escape(text)).replace("_", "_<wbr>"))
 
 
+# A markup tag (left as it is), or a word with an "@" in it.
+ADDRESS_OR_TAG = re.compile(r"(<[^>]*>)|[^\s<>]+@[^\s<>]+")
+# Where an email address may break: before its "@" or a dot, but never before
+# the full stop that ends the sentence it stands in.
+ADDRESS_PART = re.compile(r"(?=[@.]\w)")
+
+
+@register.filter
+def address_breaks(value):
+    """Text with each email address in it breaking only between its parts.
+
+    A narrow cell whose words may break anywhere cuts a long address in the
+    middle of a word. ``<wbr>`` before each "@" and dot gives it better
+    places (#3759), and the ``email-address`` span
+    (stewardship-parts.css) keeps one that fits a line whole. Plain text is
+    escaped first; text already marked safe keeps its markup. The words, and
+    a copy of them, are unchanged.
+    """
+
+    def parts(match):
+        """A tag as it is; an address with its line-break opportunities."""
+        if match[1]:
+            return match[1]
+        address = ADDRESS_PART.sub("<wbr>", match[0])
+        return f'<span class="email-address">{address}</span>'
+
+    return mark_safe(ADDRESS_OR_TAG.sub(parts, conditional_escape(value)))
+
+
 @register.filter
 def scope_label(scope):
     """A population scope's words, as the Families counted choice says them.

@@ -166,8 +166,10 @@ def test_member_ministry_rows_follow_the_ministry_mapping(response_service, goog
         names[4]: ministry(leave),
     }
     for row in rows:
-        assert row.note.startswith("Not in ParishSoft: Ministry requests lists")
-        assert "Members no longer in ParishSoft" in row.note
+        assert row.note == (
+            "Not in ParishSoft: to find this request on Ministry requests, set "
+            "Members to No longer in ParishSoft and Stage to Every stage"
+        )
 
 
 def test_a_member_of_a_family_with_no_response_reads_no_ministry(

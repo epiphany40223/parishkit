@@ -83,7 +83,9 @@ screen reader.
 ## When someone else is working too {#others}
 
 A row that someone else changes updates by itself, usually within a minute.
-It then says “Changed by someone else”.
+It then says “Changed by someone else”. If you decide it before that, nothing
+is recorded. A line above the rows says so, and the row shows what they did.
+Look at it again, then decide.
 
 ## Download the list {#download}
 

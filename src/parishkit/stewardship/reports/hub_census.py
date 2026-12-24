@@ -307,10 +307,10 @@ class FieldRow:
     page words "(not read)". ``reviewer`` is the Reviewer's value, "" when
     no reviewer set one. ``placement`` is the change's ``Placement`` (None
     for a report-only one); ``changed`` is False for an unchanged field,
-    whose one value is ``answer``. ``note`` is any words shown after the
+    whose one value is ``answer``. ``note`` is any words shown under the
     stage chip (a decided Ministry request's outcome, why a Testing text
-    from before migration 0238 offers no action, ``hub_streams``, or that a
-    change takes back an entered value, ``hub_actions.attach``).
+    from before migration 0238 offers no action, ``hub_streams``, or a
+    census change's own line on Census changes, ``hub_actions.attach``).
     ``item_id`` is the change's own id (its stream's worklist item) and
     ``item`` that item's row as its stream's review worklist decorates it
     (``hub_actions``, #2064): the icons and dialogs its stream page draws,
@@ -344,6 +344,16 @@ class FieldRow:
     def failed(self):
         """Whether the change's last update attempt failed."""
         return bool(self.placement and self.placement.failed)
+
+    @property
+    def shows_now(self):
+        """Whether to say what ParishSoft holds now, under the stage: where
+        the item's own row does (``shows_now``) and the value is known (#3751)."""
+        item = self.item or {}
+        return bool(
+            item.get("shows_now")
+            and (item.get("parishsoft_read") or item.get("parishsoft_now"))
+        )
 
 
 @dataclass(frozen=True)

@@ -24,6 +24,7 @@ from parishkit.stewardship.reports.hub_streams import (
     ministry_rows,
     other_tab,
 )
+from parishkit.stewardship.reports.ministry_worklist import MEMBERS
 from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.timeline_views import page_context
 from parishkit.stewardship.web.dates import using
@@ -93,8 +94,11 @@ def test_a_member_no_longer_current_keeps_its_stage_with_a_note():
         NAMES_BY_DUID,
     )
     assert row.stage_label == "To enter by hand"
-    assert "Members no longer in ParishSoft" in row.note
-    assert row.note.startswith("Not in ParishSoft: ")
+    # By the filter's and the choice's own names (#3751).
+    assert row.note == (
+        "Not in ParishSoft: to find this request on Ministry requests, set "
+        f"Members to {MEMBERS['gone']} and Stage to Every stage"
+    )
     # A current Member, or one the Family added, has no such note.
     for status in ("current", None):
         (row,) = ministry_rows([request(9) | {"member_status": status}], NAMES_BY_DUID)
@@ -257,7 +261,7 @@ def test_the_financial_panel_draws_the_pledge():
     )
     assert page.count("data-tab-loaded") == 1
     drawn = panel(page, "financial")
-    assert '<td rowspan="3"><span class="stage-chip">' in drawn
+    assert '<td class="hub-stage" rowspan="3"><span class="stage-chip">' in drawn
     assert 'id="hub-financial-caption"' in drawn
     assert '<span class="cell-blank">(not read)</span>' in drawn
     assert "ParishSoft contributions for 2026: $900.00." in drawn
@@ -339,6 +343,9 @@ def test_member_panels_add_ministry_joins_and_leaves():
     assert 'id="hub-member-1-changed-caption"' in drawn
     assert 'id="hub-member-1-ministry-caption"' in drawn
     assert drawn.index("hub-member-1-changed-caption") < drawn.index("Adult Choir")
+    # The caption is the part's one heading and names its region (#3759).
+    assert drawn.count("Ministry joins and leaves") == 1
+    assert 'aria-labelledby="hub-member-1-ministry-caption"' in drawn
     assert '<span class="help">Stayed in the Ministry</span>' in drawn
     # Neither part points at its stream page (#3180).
     assert "Open Census changes" not in drawn and "Open Ministry requests" not in drawn
@@ -362,6 +369,8 @@ def test_member_panels_add_ministry_joins_and_leaves():
     assert "<h2" in drawn and "Adams, Bo" in drawn
     assert "Census changes" not in drawn and "Show unchanged" not in drawn
     assert "No Ministry joins or leaves requested." in drawn
+    # With no table the part has a heading of its own.
+    assert "Ministry joins and leaves</h3>" in drawn
     assert 'aria-disabled="true"' not in page
     # The Family tab never draws a Ministry part.
     page = render("family", sections=("family", "members"), census=census)

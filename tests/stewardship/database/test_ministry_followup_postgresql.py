@@ -1490,8 +1490,8 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
 ):
     """A Member ParishSoft drops, moves, deactivates or marks deceased takes
     their requests out of a leader's queue, request pages, counts and My
-    Ministries; Staff list them only with Status set to Members no longer
-    in ParishSoft, marked; no edit, single or bulk, records anything; and
+    Ministries; Staff list them only with Members set to No longer in
+    ParishSoft, marked; no edit, single or bulk, records anything; and
     when the Member is current again every request is back unchanged
     (#1217)."""
     from parishkit.stewardship.accounts import admin_context
@@ -1673,7 +1673,8 @@ def test_queue_pages_mark_and_refuse_members_no_longer_in_parishsoft(
     }
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert option not in before
-        assert f'value="{join.pk}:1" form="requests-bulk"'.encode() in before
+        box = f'value="{join.pk}:1:to_review" form="requests-bulk"'
+        assert box.encode() in before
         # The leader: nothing listed, nothing to choose, nothing to open.
         _, body = search(browser, route, {"stage": "all"})
         assert str(join.pk).encode() not in body and option not in body

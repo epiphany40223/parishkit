@@ -27,7 +27,9 @@ from .auth_builders import signed_in
 from .response_builders import activate_response_service, load_form
 from .role_grants import web_login
 from .task_logins import task_login
+from .test_census_conflict_postgresql import conflicted
 from .test_census_pipeline_review_postgresql import prepared, state
+from .test_census_review_postgresql import review
 from .test_census_worklist_page_postgresql import ROUTE, staff_browser
 from .test_financial_report_postgresql import pledge
 from .test_financial_source_postgresql import financial_source
@@ -99,6 +101,28 @@ def test_staff_accept_a_change_from_the_family_tab(response_service, google):
     assert 'aria-pressed="true"' in row
     # Its Back to review is now offered, as on Census changes.
     assert "decide=back_to_review" in row
+
+
+def test_a_conflict_says_on_the_hub_what_census_changes_says(response_service, google):
+    """A change in Conflict shows ParishSoft's value now and Census changes'
+    line, here the earlier Accept, on its Member's tab, as on Census changes
+    (#3751)."""
+    harness, _, staff, rows = prepared(response_service)
+    review(harness, staff, rows["first_name"], "approved")
+    name = conflicted(rows["first_name"], "Parishioner")
+    browser = staff_browser(google)
+    key = "member-1"
+    panel = tab(browser, name.submission.family_id, key)
+    row = panel.split(f'id="hub-{key}-census-row-{name.pk}"')[1].split("</tr>")[0]
+    now = '<span class="value-label">ParishSoft now</span>'
+    assert f"{now}Parishioner</span>" in row
+    response, body = search(browser, ROUTE, {"stage": "all"})
+    assert response.status_code == 200
+    listed = body.decode().split(f'id="census-row-{name.pk}"')[1].split("</tr>")[0]
+    assert now in listed and "Parishioner" in listed
+    (line,) = re.findall(r'<span class="help">([^<]*)</span>', row)
+    assert line.startswith("Earlier: Accepted, not in force.")
+    assert f'<span class="help">{line}</span>' in listed
 
 
 def test_a_member_tab_offers_its_own_changes_only(response_service, google):

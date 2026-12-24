@@ -334,6 +334,10 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .worklist-table > .table-nav:first-child { margin: 0 0 var(--s2); }
 .worklist-table .table-scroll { container: review-worklist / inline-size; margin: var(--s2) 0 var(--s3); }
 .worklist-table caption { padding-block: var(--s2); }
+/* The bar's reason line is as wide as the bar, not 60ch: on a desktop its
+   longest reason then stays on one line, below the buttons, and ticking a
+   row does not move the table (UI-R-011, #3759). */
+.worklist-table .bulk-hint { max-width: none; }
 
 /* The review table (UX conventions, "Review work tables"): names, fields
    and stages keep a minimum width and wrap only between words; free text

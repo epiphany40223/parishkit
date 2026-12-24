@@ -388,11 +388,15 @@ def test_testing_answers_are_not_to_be_entered_in_parishsoft():
     html = render([_row(key, count=2, testing=True) for key in keys])
     assert html.count("Testing answers are counted here:") == 2
     assert html.count("enter them in ParishSoft.") == 2
-    assert "Fix: enter each change" not in html
-    assert "Fix: accept or ignore each change" not in html
+    assert "Fix:" not in html
     live = render([_row(key, count=2, testing=False) for key in keys])
-    assert live.count("Fix: enter each change") == 1
-    assert live.count("Fix: accept or ignore each change") == 1
+    # A census change is decided first (its Accept), then entered (#3751).
+    assert (
+        "Fix: accept or ignore each change in Census changes first. Then, for "
+        "each one at the To enter by hand stage, make the change in ParishSoft "
+        "and mark it Entered by hand."
+    ) in live
+    assert live.count("Fix: enter each change in the Ministry") == 1
     assert "Testing answers" not in live
 
 

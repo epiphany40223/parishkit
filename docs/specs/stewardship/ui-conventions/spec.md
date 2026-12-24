@@ -6165,6 +6165,10 @@ when the hint clears (Administrator decision, 2026-10-10;
 never moves a control under the pointer: the hint's line is reserved, and the
 count and Select all button sit after the action buttons and keep reserved
 widths, so their changing text cannot push them or rewrap the bar (#563).
+On a [review worklist](../review-pipeline/spec.md#review-worklist) the line
+is as wide as the bar, so on a desktop each of its reasons fits it and the
+table below stays still as rows are ticked
+([#3759](https://github.com/epiphany40223/parishkit/issues/3759)).
 With no rows at all the line is blank, since the table says it is empty,
 unless the table gives an empty-table reason (such as why there is nothing
 to import), which the line then shows and the unavailable buttons name.

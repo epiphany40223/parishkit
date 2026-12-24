@@ -4901,6 +4901,12 @@
       const copy = whole.querySelector(liveKey(key));
       if (copy) showTags(copy);
     });
+    // So does a shown "not recorded" line, until the reader's own next redraw.
+    region.querySelectorAll("[data-decision-notice]:not(:empty)").forEach((line) => {
+      const copy = whole.querySelector(`#${CSS.escape(line.id)}`);
+      if (copy) copy.replaceChildren(...line.cloneNode(true).childNodes);
+      else whole.prepend(document.importNode(line, true));
+    });
     const open = [...region.querySelectorAll("details")].map((node) => node.open);
     whole.querySelectorAll("details").forEach((node, index) => {
       if (open[index]) node.open = true;
@@ -6779,7 +6785,8 @@
     const body = dialog.querySelector("[data-confirm-body]");
     if (body) {
       if (body.dataset.default === undefined) body.dataset.default = body.textContent;
-      body.textContent = opener.dataset.confirmBody || body.dataset.default;
+      body.textContent = (chosen.length > 1 && opener.dataset.confirmBodyMany)
+        || opener.dataset.confirmBody || body.dataset.default;
     }
     // A consequence the opener says on its own (confirm-dialog.html warning):
     // its own error notice, hidden while this opener carries none (#2041).
@@ -7193,6 +7200,25 @@
       document.getElementById(dialog.dataset.confirmFallback || "")?.focus({preventScroll: true});
     }
   };
+  // The line above a Family hub's or Review one at a time's rows that says a
+  // decision was not recorded (decision-notice.html, #3756): the last one
+  // before the button that asked. Null on every other page: a review
+  // worklist's answer draws its own notice.
+  const noticeLine = (region, opener) => [...(region?.querySelectorAll("[data-decision-notice]") || [])]
+    .filter((line) => line.compareDocumentPosition(opener) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .pop() || null;
+  // Write `text` in that line's fresh copy, after the warning icon, since a
+  // colour alone is no level (UI-R-022). A redraw that drew none (what
+  // the other person did left the rows no action) gets the old line, first
+  // in its region, so the words are never lost.
+  const showNotRecorded = (line, region, text) => {
+    let shown = document.getElementById(line.id);
+    if (!shown) {
+      shown = line;
+      document.getElementById(region.id)?.prepend(shown);
+    }
+    shown.replaceChildren(...[levelIcon(REFUSAL_WARNING), text].filter(Boolean));
+  };
   const acceptConfirm = async (state) => {
     const {dialog, form, chosen} = state;
     // The form's own fields (CSRF, base version), never its row boxes: the
@@ -7248,11 +7274,25 @@
     state.done = true;
     dialog.close();
     const fallback = dialog.dataset.confirmFallback || "";
+    // An action that turned out to change nothing says so on the page its
+    // answer redirects to, in a hidden data-confirm-announce line (Signed-in
+    // sessions: the session had already ended, #953). That line is said
+    // instead of the dialog's own "done" words, which would claim a change.
+    // A review decision's answer carries its notice so too. One that stands
+    // is marked data-pk-outcome="saved" (review_worklist.Recorded); any other
+    // was not recorded, and is also shown above the rows it was about.
+    const answered = new DOMParser().parseFromString(answer.text, "text/html")
+      .querySelector("[data-confirm-announce]");
+    const outcome = answered?.textContent.trim();
+    const line = outcome && answered.dataset.pkOutcome !== "saved"
+      ? noticeLine(region, state.opener) : null;
     // Each named row before the redraw (Pages and emails): one left with
     // another name is a later copy that closed up after a deletion, which
     // the dialog's data-done-moved sentence then says (#3421).
     const named = [...document.querySelectorAll("tr[id][data-row-name]")];
     redrawFrom(fresh);
+    // Before focus scrolls, which stops clear of the shown line.
+    if (line) showNotRecorded(line, region, outcome);
     const moved = named.some(({id, dataset}) => {
       const left = document.getElementById(id);
       return left !== null && left.dataset.rowName !== dataset.rowName;
@@ -7264,12 +7304,6 @@
       || document.getElementById(fallback) || document.querySelector("main h1");
     target?.focus({preventScroll: true});
     target?.scrollIntoView({block: "nearest"});
-    // An action that turned out to change nothing says so on the page its
-    // answer redirects to, in a hidden data-confirm-announce line (Signed-in
-    // sessions: the session had already ended, #953). That line is said
-    // instead of the dialog's own "done" words, which would claim a change.
-    const outcome = new DOMParser().parseFromString(answer.text, "text/html")
-      .querySelector("[data-confirm-announce]")?.textContent.trim();
     const done = fillIn(chosen.length === 1 ? state.doneOne : state.doneMany, state.values);
     const also = moved ? dialog.dataset.doneMoved || "" : "";
     announce(outcome || [done, also].filter(Boolean).join(" "));
