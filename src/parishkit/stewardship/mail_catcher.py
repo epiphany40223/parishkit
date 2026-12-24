@@ -41,8 +41,9 @@ from .deployment import DeploymentProfile
 # Plain SMTP to the Mailpit service on the backend network: no TLS, no
 # authentication. The host is the Compose service name.
 LOCAL_SMTP_ENDPOINT = ("mailpit", 1025)
-# The type marker of the mail-catcher credential document. ``up`` installs
-# exactly MAIL_CATCHER_DOCUMENT as the LOCAL ``google_workspace`` credential.
+# The type marker of the mail-catcher credential document. ``up`` prints
+# MAIL_CATCHER_DOCUMENT, and the setup wizard installs it as the LOCAL
+# ``google_workspace`` credential.
 MAIL_CATCHER_TYPE = "parishkit-mail-catcher"
 MAIL_CATCHER_DOCUMENT = json.dumps({"type": MAIL_CATCHER_TYPE}).encode() + b"\n"
 

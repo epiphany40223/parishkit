@@ -7,9 +7,7 @@ are built and the email is compiled outside the lifecycle locks; a chart
 the renderer cannot draw is retried until the last attempt, which sends the
 report without its server-drawn charts rather than not at all.
 
-The handler is registered with the worker and the scheduler, but nothing
-creates its task until the conversion admits report schedules (delivery
-plan item 4).
+The handler is registered with the worker and the scheduler.
 """
 
 from dataclasses import replace

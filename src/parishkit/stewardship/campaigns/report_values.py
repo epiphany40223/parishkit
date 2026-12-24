@@ -8,9 +8,8 @@ rules that span a campaign's reports (distinct names, at most 20).
 dates, which the schedule evaluator (``schedule_evaluation.ReportPlan``)
 and the database's slot check (``stewardship_report_slot_due_v1``) share.
 
-Nothing calls these for a stored configuration yet: the conversion (spec,
-delivery plan item 4) admits ``report`` records into the campaign
-configuration's validation together with its new schema name.
+``accounts.reports_schema`` calls the first two for every configuration
+document that holds a report email.
 """
 
 from datetime import UTC, date, datetime, time, timedelta

@@ -3362,8 +3362,10 @@ refresh catches up. Publication ships switched off;
 the [publication guide](../../../guides/stewardship-member-requests.md#parishsoft-publication)
 says what must happen before it is switched on.
 
-Admins may publish any reviewed subset during or after an active campaign.
-They need not finish review in one session. Later Family submissions supersede
+Admins may publish during or after an active campaign. There is no choice of
+a subset: each check takes every Ready to update change, but for those that
+[checking ParishSoft](../reports/spec.md#checking-parishsoft) leaves out. They
+need not finish review in one session. Later Family submissions supersede
 unpublished proposals as appropriate but never rewrite publication history.
 
 Only an Administrator publishes. Staff and Administrators record the

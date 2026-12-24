@@ -2,10 +2,9 @@
 
 The report-emails spec (#1786, "Report send records" and "Report
 pipeline") holds one send's work in these four tables, which replace the
-daily and weekly digest tables for new sends. Their writes are admitted by
-the guards of frozen migration file 0156, which also
-owns the tables; nothing writes them until the conversion rewrites the
-shared guards that admit a report's occurrence, outbox and pin writes.
+daily and weekly digest tables for new sends. Frozen migration file 0156
+created the tables and their guards; the conversion (0161) made the shared
+guards admit a report's occurrence, outbox and pin writes.
 
 A preparation is opaque ownership metadata, as a digest preparation is;
 the snapshot is the send's only copy of Family data, and the recipient rows

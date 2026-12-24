@@ -2350,10 +2350,9 @@ migration:
   (`report_email_prepare`, added to the two task-type maps, the only
   existing objects it replaces; the metadata finalizer's
   `report_email_finalize` comes with the scheduler's producers in the
-  conversion file). Nothing uses them
-  yet: the shared guards that would admit the pipeline's occurrence,
-  outbox, pin and cleanup writes still admit only the digests until the
-  conversion file rewrites them.
+  conversion file). Nothing used them
+  until the conversion file rewrote the shared guards, which admitted only
+  the digests' occurrence, outbox, pin and cleanup writes.
 - **The conversion file** (delivery PR 4) converts the rows and, in the
   same file, replaces every shared function above that names a digest kind
   or purpose with a report-aware body copied whole from the baseline, which
