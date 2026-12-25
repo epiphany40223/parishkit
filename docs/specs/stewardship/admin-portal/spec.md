@@ -6490,7 +6490,28 @@ checkboxes, one per role label the current ParishSoft rosters use (each
 label's whitespace collapsed as the comparison reads it, and only labels that
 can be saved), plus any saved name no roster uses now; with no saved value
 the default roles
-(Chairperson and Staff) are ticked. The help says, in plain words, that a
+(Chairperson and Staff) are ticked.
+
+Each box says how many people have the role, such as "Staff (31 people)"
+([#3877](https://github.com/epiphany40223/parishkit/issues/3877)): the different
+Members with a current membership in that role, in every Ministry of the latest
+ParishSoft data. It isn't limited to the campaign's Ministries, which can be
+changed on the same page. It is what ParishSoft lists, not who leads: somebody
+[who can't lead](../data/spec.md#ministry-leaders), such as an inactive Member,
+counts too. Somebody with the role in several Ministries is one person, so the
+number can be lower than the memberships under
+[Roles that count as active](#roles-that-count-as-active). A saved name nobody
+has says "(0 people)". With no roles in the data the boxes show the names alone.
+The review of a change (#3801) can show lower numbers: it counts only who leads
+the campaign's Ministries and who gains or loses one.
+The number is only shown: what a box posts and the campaign saves is the name.
+
+The line under the boxes says "The numbers are the people with each role in the
+latest ParishSoft data, in any Ministry. A role that ordinary members have makes
+all of them leaders." Its first sentence is left out while there are no numbers.
+It informs and refuses nothing: a small parish may mean such a role.
+
+The help says, in plain words, that a
 Ministry leader sees the reports and follow-up of each Ministry where they
 hold one of these ParishSoft Ministry roles, matched by an email address
 their ParishSoft Member record lists, and that signing in still needs a

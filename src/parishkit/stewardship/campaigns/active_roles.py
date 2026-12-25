@@ -65,11 +65,13 @@ def saveable(name):
 class RosterRole:
     """A role in the latest ParishSoft data: None for no role, else its label.
 
-    ``memberships`` counts its current memberships, in every Ministry.
+    ``memberships`` counts its current memberships, in every Ministry, and
+    ``people`` the different Members who hold them.
     """
 
     label: str | None
     memberships: int
+    people: int
 
 
 # The promoted source's roster rows, with ``doc`` and its role's text.
@@ -89,30 +91,38 @@ def roster_roles():
     """Every role in the latest ParishSoft data (``merge_roles``), or none."""
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT named.role, count(*) FILTER (WHERE {IS_CURRENT}) "
+            f"SELECT named.role, count(*) FILTER (WHERE {IS_CURRENT}), "
+            f"array_agg(DISTINCT roster.member_key) FILTER (WHERE {IS_CURRENT}) "
             f"{ROSTER} GROUP BY named.role"
         )
         return merge_roles(cursor.fetchall())
 
 
 def merge_roles(rows):
-    """One ``RosterRole`` for each role of (role text, memberships) ``rows``.
+    """One ``RosterRole`` for each role of ``rows``.
 
-    Sorted, no role last. Names that compare alike are one role, with their
-    whitespace collapsed (``leader_role_label``) and spelled as the first in
-    sorted order. A name that cannot be saved, such as one over the length cap,
-    is left out, so every box can be saved: it always counts.
+    A row is (role text, memberships, the keys of the Members who hold them,
+    or None for none). Sorted, no role last. Names that compare alike are one
+    role, with their whitespace collapsed (``leader_role_label``) and spelled
+    as the first in sorted order; a Member with two spellings of it is one
+    person, so the keys are joined, not their numbers added. A name that cannot
+    be saved, such as one over the length cap, is left out, so every box can be
+    saved: it always counts.
     """
-    spelled, counted = {}, {}
-    for role, memberships in rows:
+    spelled, counted, holders = {}, {}, {}
+    for role, memberships, members in rows:
         key = ministry_role_key(role)
         label = leader_role_label(role) if key else None
         if label is not None and not saveable(label):
             continue
         spelled[key] = min(spelled.get(key, label), label) if label else None
         counted[key] = counted.get(key, 0) + memberships
+        holders.setdefault(key, set()).update(members or ())
     return sorted(
-        (RosterRole(label, counted[key]) for key, label in spelled.items()),
+        (
+            RosterRole(label, counted[key], len(holders[key]))
+            for key, label in spelled.items()
+        ),
         key=lambda role: _order(role.label),
     )
 

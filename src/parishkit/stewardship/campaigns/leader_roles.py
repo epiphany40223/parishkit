@@ -11,6 +11,7 @@ rosters use as choices.
 import json
 
 from django.db import connection
+from django.utils.translation import ngettext
 
 from .active_roles import roster_roles
 from .configuration import MINISTRY_LEADER_ROLES, leader_role_key
@@ -47,19 +48,39 @@ def roster_role_names(roles=None):
 
 
 def role_choices(selected, roles=None):
-    """Form choices: the selected names, then every other current roster label.
+    """Form choices, (role name, box label): the selected names, then every
+    other current roster label.
 
     A saved name stays selectable even when no roster uses it now, and keeps
     its saved spelling. The list is sorted case-insensitively. ``roles`` is
     ``active_roles.roster_roles`` when the caller has read it.
+
+    The value is always the name alone. The label adds how many people have
+    the role (#3877), 0 for a saved name nobody has; with no roles in the
+    data there is nothing to count, so it is the name alone too.
     """
+    roles = roster_roles() if roles is None else roles
+    people = {
+        leader_role_key(role.label): role.people
+        for role in roles
+        if role.label is not None
+    }
     unique = {leader_role_key(name): name for name in selected}
     for name in roster_role_names(roles):
         unique.setdefault(leader_role_key(name), name)
     return [
-        (name, name)
+        (name, _box_label(name, people.get(leader_role_key(name), 0)))
+        if roles
+        else (name, name)
         for name in sorted(unique.values(), key=lambda name: (name.casefold(), name))
     ]
+
+
+def _box_label(name, people):
+    """A box's words: the role and how many people have it, in any Ministry."""
+    return ngettext(
+        "%(role)s (%(count)s person)", "%(role)s (%(count)s people)", people
+    ) % {"role": name, "count": f"{people:,}"}
 
 
 def canonical_roles(names):

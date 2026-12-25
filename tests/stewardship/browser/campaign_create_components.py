@@ -55,6 +55,7 @@ from parishkit.stewardship.accounts.admin_editing import (
 )
 from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
 from parishkit.stewardship.campaigns.active_roles import RosterRole
+from parishkit.stewardship.campaigns.leader_roles import role_choices
 from parishkit.stewardship.help import rendering
 
 from .stepper_components import PATH as STEPPER
@@ -82,10 +83,10 @@ POSTS = {PAGE: (303, APPLIED, "")}
 ROLES = ["Chairperson", "Staff"]
 # The roles in the data, drawn as boxes of their own (#3369).
 ROSTER_ROLES = [
-    RosterRole("Chairperson", 42),
-    RosterRole("Member", 1184),
-    RosterRole("Staff", 31),
-    RosterRole(None, 7),
+    RosterRole("Chairperson", 42, 38),
+    RosterRole("Member", 1184, 902),
+    RosterRole("Staff", 31, 1),
+    RosterRole(None, 7, 7),
 ]
 COUNTING = {
     "ministry_active_roles": ["Chairperson", "Member", "Staff", " "],
@@ -110,7 +111,7 @@ def _form(data=None, families=None):
             previous={},
             ministries=[("4", "Community outreach"), ("5", "Choir")],
             funds=[("9", "Offertory")],
-            leader_choices=[(role, role) for role in ROLES],
+            leader_choices=role_choices(ROLES, ROSTER_ROLES),
             leader_roles=ROLES,
             roster_roles=ROSTER_ROLES,
         ),

@@ -306,6 +306,56 @@ def test_changed_leader_roles_say_who_loses_ministries(
 ACTIVE = "Roles that count as active"
 
 
+@pytest.mark.parametrize("width", [1366, 320])
+def test_each_leader_role_says_how_many_people_have_it(
+    page, component_origin, axe_source, width
+):
+    """The leader boxes count people, not memberships (#3877), and the line
+    under them, which describes the group, says so. Ticking a common role moves
+    nothing, and the post carries the role's name without its number."""
+    from playwright.sync_api import expect
+
+    reviews = answer_reviews(page, component_origin, LIVE_LEADERS_REVIEW, address=LIVE)
+    answer_checks(page, component_origin)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + LIVE)
+    failures = watch(page)
+    leaders = page.get_by_role("group", name="Ministry leader roles")
+    labels = [text.strip() for text in leaders.locator("label").all_inner_texts()]
+    assert labels == [
+        "Chairperson (38 people)",
+        "Inactive (12 people)",
+        "Interested (290 people)",
+        "Member (902 people)",
+        "Staff (1 person)",
+    ]
+    expect(leaders).to_have_accessible_description(
+        re.compile(
+            "The numbers are the people with each role in the latest ParishSoft "
+            "data, in any Ministry. A role that ordinary members have makes all "
+            "of them leaders."
+        )
+    )
+    member = leaders.get_by_label("Member (902 people)")
+    line = page.locator("#id_ministry_leader_roles_help")
+    before = member.evaluate(PLACE), line.evaluate(PLACE)
+    member.check()
+    assert same_place(member.evaluate(PLACE), before[0])
+    assert same_place(line.evaluate(PLACE), before[1])
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    assert axe_violations(page, axe_source) == []
+    page.get_by_role("button", name="Save", exact=True).click()
+    visible(page.get_by_role("dialog"))
+    assert parse_qs(reviews[0])["ministry_leader_roles"] == [
+        "Chairperson",
+        "Member",
+        "Staff",
+    ]
+    assert not failures
+
+
 def test_a_role_stops_counting_on_a_live_campaign(page, component_origin):
     """The roles that count (#3369): one box each with its memberships, all
     ticked; unticking one is reviewed with what it touches, and applied in

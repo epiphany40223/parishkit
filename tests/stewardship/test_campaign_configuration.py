@@ -544,10 +544,12 @@ def test_offered_role_labels_can_all_be_saved():
         "Bad\x7fcontrol",
         " \u00a0 ",
     ]
-    roles = merge_roles([(name, 1) for name in labels])
+    roles = merge_roles([(name, 1, ["3"]) for name in labels])
     # A blank label is no role, which isn't a name and comes last.
-    assert roles.pop() == RosterRole(None, 1)
+    assert roles.pop() == RosterRole(None, 1, 1)
     assert [role.memberships for role in roles] == [1, 2, 2]
+    # One Member with two spellings of a role is one person.
+    assert [role.people for role in roles] == [1, 1, 1]
     offered = [role.label for role in roles]
     assert offered == ["L" * ROLE_NAME_LIMIT, "Staff", "Team 1 leader"]
     assert all(saveable(name) for name in offered)

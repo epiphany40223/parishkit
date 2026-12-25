@@ -23,10 +23,12 @@ from parishkit.stewardship.campaigns.active_roles import (
     role_counts,
     roster_roles,
 )
+from parishkit.stewardship.campaigns.leader_roles import role_choices
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from .campaign_builders import change
+from .leader_builders import leader, promote_leaders
 from .rebase_notes import rebase_notes
 from .response_builders import (
     activate_response_service,
@@ -372,6 +374,27 @@ def test_a_change_counts_the_memberships_and_members_it_touches(response_service
     )
     assert notes[1].startswith("Counts as active again: No role given (")
     assert change_notes(["Inactive"], ["INACTIVE"]) == []
+
+
+def test_leader_boxes_count_a_person_once(response_service):
+    """People, not memberships (#3877): one Member with a role in two Ministries,
+    and in two spellings, is one person; another Member, though inactive, makes
+    two; an ended membership counts nobody."""
+    promote_leaders(
+        response_service,
+        roles_source(choir=["Usher", "Reader"], pantry=[" usher", "Reader"]),
+        [
+            leader("second@example.org", 9, role="Reader", status="Inactive"),
+            leader("ended@example.org", 9, role="Usher", ended=True),
+        ],
+    )
+    roles = roster_roles()
+    assert [(role.memberships, role.people) for role in roles] == [(3, 2), (2, 1)]
+    assert role_choices(["Staff"], roles) == [
+        ("Reader", "Reader (2 people)"),
+        ("Staff", "Staff (0 people)"),
+        ("Usher", "Usher (1 person)"),
+    ]
 
 
 def test_a_leader_role_always_counts(response_service):
