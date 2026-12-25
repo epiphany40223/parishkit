@@ -262,8 +262,9 @@ def lost(why):
         f"({why}), so nothing was started",
         advice="If it is on a separate disk that is not connected, connect that and "
         "run the installer again. Do not make a folder there yourself. If the data is "
-        f'lost, it must come back from a backup ("Restore for real" in {RUNBOOK}). If '
-        "you are not sure, ask for help.",
+        'lost, it must come back from a backup ("Restore for real", or, if only the '
+        'database is lost, "The database is gone, the server is not", in '
+        f"{RUNBOOK}). If you are not sure, ask for help.",
     )
 
 

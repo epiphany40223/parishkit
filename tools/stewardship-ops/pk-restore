@@ -1256,6 +1256,15 @@ store_empty() {
     entries=$(ls -A "$store_dir") || refuse "cannot list $store_dir"
     [ -z "$entries" ]
 }
+store_holds_no_file() {
+    # Whether the PostgreSQL store is missing or holds folders alone, such as
+    # an empty 18/docker: starting postgres there makes a new database. Unlike
+    # store_empty it refuses nothing; a store it cannot read is not lost.
+    local found
+    [ -e "$store_dir" ] || return 0
+    found=$(find -H "$store_dir" ! -type d -print -quit 2>/dev/null) || return 1
+    [ -z "$found" ]
+}
 postgres_running() {
     # Whether this project's postgres service runs; a failed listing refuses.
     local running
@@ -1268,7 +1277,17 @@ postgres_down() {
     # It mounts a file of the credentials tree, which step 4 moves aside just
     # as it does config, so a server that restarted between those two moves
     # cannot start postgres until the tree is back (#3728).
-    local start="docker compose -f $compose -p $project up --detach --wait postgres valkey" tree aside=""
+    # On the deployment's own host the files may be lost or damaged (#3850): a
+    # start on a store without any would hide that behind a new database, so it
+    # is never told there. A replacement's --from has this run's own store, and
+    # the runbook's part would send its reader back to the start.
+    local start="docker compose -f $compose -p $project up --detach --wait postgres valkey" tree aside="" lost=""
+    if [ "$replace" -eq 0 ]; then
+        ! store_holds_no_file ||
+            refuse "postgres is not running, and its folder $store_dir holds no file or is missing. Do not start it: that would make a new, empty database there. Go on with: runbook, The database is gone, the server is not"
+        lost="
+If that start fails too: runbook, The database is gone, the server is not"
+    fi
     if [ ! -e "$credentials_dir" ] && [ ! -L "$credentials_dir" ]; then
         for tree in "$credentials_dir".pre-restore-*; do
             [ ! -d "$tree" ] || aside=$tree
@@ -1279,7 +1298,7 @@ postgres_down() {
   mv $aside $credentials_dir
   $start"
     refuse "postgres is not running (after a restart of this server during a restore, or a step 7 that stopped partway recreating it). Start it, then run again with the same options:
-  $start"
+  $start$lost"
 }
 oneoff() {
     # oneoff WHAT SERVICE ARGS...: a named `docker compose run` one-off, so a
@@ -2064,7 +2083,7 @@ else
     postgres_running || postgres_down
     marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
     [ "$marker" = "parishkit-stewardship:$uuid" ] ||
-        refuse "the database is not deployment $uuid's (its provisioning marker differs)"
+        refuse "the database is not deployment $uuid's (its provisioning marker differs); if it is new and empty: runbook, The database is gone, the server is not"
     # Before anything stops, with this release's rendering (step 4 puts the
     # set's own back, and step 6 checks again with that one).
     [ "$from" -gt 6 ] || check_lock_table

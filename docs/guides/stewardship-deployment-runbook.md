@@ -1007,13 +1007,13 @@ in the first run's `stewardship-upgrade-TIMESTAMP.log` and in
 and off-site) is the database as the first run left it, taken under the
 new release, which its manifest names. Once any of the release's
 migrations has applied, that set is half-migrated: `restore-check` with the
-previous image reports `mismatch`, and with the new one `swap_pending`, so
-it could restore only under the new release, and no way to do that is
-written yet ([#3850](https://github.com/epiphany40223/parishkit/issues/3850)):
-the restored database would still need the rest of the release's migrations
-and grants. Wherever this guide or the run's own message
-says to restore the pre-upgrade backup after a repeat, it means the first
-run's set.
+previous image reports `mismatch`, and with the new one `swap_pending`, and
+it can't be restored
+([#3871](https://github.com/epiphany40223/parishkit/issues/3871)): the
+restored database would still need the rest of the release's migrations and
+grants. Choose the first run's set, from before the update. Wherever this
+guide or the run's own message says to restore the pre-upgrade backup after a
+repeat, it means the first run's set.
 
 If the repeat instead ends with `The backup did not complete with its
 off-host copy; abandoning the upgrade`, the maintenance page stays up and

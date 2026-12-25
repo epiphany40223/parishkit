@@ -1374,18 +1374,29 @@ def test_a_config_that_came_back_during_the_wait_is_left_alone(host):
 
 
 START = " up --detach --wait postgres valkey"
+GONE = "runbook, The database is gone, the server is not"
+
+
+def with_database_files(host):
+    """Give the store what every used one has: PostgreSQL's files."""
+    data = host["store"] / "18" / "docker"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "PG_VERSION").write_text("18\n")
 
 
 def test_a_stopped_postgres_is_named_with_its_whole_command(host):
     """After a power cut nothing runs: --from 4 puts config back and then
     says, once, how to start postgres and to run again (#3728)."""
     between_the_moves(host)
+    with_database_files(host)
     result, calls = restore(host, "--from", "4", FAKE_RUNNING="valkey")
     assert result.returncode == 1
     compose = host["root"] / "config" / "services" / "compose.json"
     assert f"docker compose -f {compose} -p stewardship{START}" in output(result)
     assert "run again with the same options" in output(result)
     assert "back in place" in output(result)
+    # And where to go on when PostgreSQL's files are damaged (#3850).
+    assert f"If that start fails too: {GONE}" in output(result)
     assert not stopped(calls)
     result, _ = restore(host, "--from", "4")
     assert result.returncode == 0, output(result)
@@ -1396,6 +1407,7 @@ def test_a_postgres_without_its_credentials_names_the_tree_to_move_back(host):
     a file of it: a server that restarted between those two moves cannot
     start postgres, so the refusal names the newest tree (#3728)."""
     root = host["root"]
+    with_database_files(host)
     (root / f"credentials{EARLIER}").mkdir()
     aside = (root / "credentials").rename(root / f"credentials{MOVED}")
     result, calls = restore(host, "--from", "4", FAKE_RUNNING="valkey")
@@ -1408,6 +1420,37 @@ def test_a_postgres_without_its_credentials_names_the_tree_to_move_back(host):
     aside.rename(root / "credentials")
     result, _ = restore(host, "--from", "4")
     assert result.returncode == 0, output(result)
+
+
+@pytest.mark.parametrize("store", ["missing", "empty", "empty data folder"])
+@pytest.mark.parametrize("moved", [False, True])
+def test_a_lost_database_is_never_started(host, store, moved):
+    """A start on a store without a file makes a new, empty database, so the
+    refusal gives no command that starts one, also where step 4 moved the
+    credentials aside, and names the runbook's part (#3850)."""
+    if store == "missing":
+        host["store"].rmdir()
+    elif store == "empty data folder":
+        (host["store"] / "18" / "docker").mkdir(parents=True)
+    if moved:
+        root = host["root"]
+        (root / "credentials").rename(root / f"credentials{MOVED}")
+    result, calls = restore(host, FAKE_RUNNING="valkey")
+    assert result.returncode == 1
+    text = output(result)
+    assert "postgres is not running" in text and "holds no file" in text
+    assert "Do not start it" in text and GONE in text
+    assert START not in text
+    assert not stopped(calls) and not any(" up " in c for c in calls)
+
+
+def test_another_database_names_the_runbooks_part(host):
+    """A new, empty database carries no marker (#3850)."""
+    result, calls = restore(host, FAKE_MARKER="")
+    assert result.returncode == 1
+    assert "its provisioning marker differs" in output(result)
+    assert GONE in output(result)
+    assert not stopped(calls)
 
 
 def test_from_seven_needs_the_load_committed(host):
@@ -2290,6 +2333,22 @@ def test_a_failed_load_on_a_new_host_did_not_commit_and_resumes_at_six(new_host)
     result, calls = new(new_host, "--from", "6")
     assert result.returncode == 0, output(result)
     assert not any("database-roles" in c for c in calls)
+
+
+@pytest.mark.parametrize("start", ["5", "6", "7"])
+def test_a_resumed_replacement_starts_postgres_and_goes_on(new_host, start):
+    """With postgres down, --from 5 to 7 only says how to start it: the
+    runbook's part on a lost database would send its reader, who may be in
+    that part's own step 5, back to its moves (#3850)."""
+    result, _ = new(new_host, FAKE_FAIL="database-roles")
+    assert result.returncode == 1, output(result)
+    with_database_files(new_host)
+    result, calls = new(new_host, "--from", start, FAKE_RUNNING="valkey")
+    assert result.returncode == 1, output(result)
+    assert "postgres is not running" in output(result)
+    assert START in output(result)
+    assert "The database is gone" not in output(result)
+    assert not any(" up " in c for c in calls)
 
 
 def test_from_five_needs_the_files_restored(new_host):

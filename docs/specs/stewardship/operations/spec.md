@@ -3298,7 +3298,8 @@ release after its migrations had stopped partway, so that it lacks only the
 users swap or its dependents (#952). Only such a set could restore under this
 image, into the same half-migrated state, but neither `pk-restore` nor the
 backup runbook's steps by hand can finish that yet
-([#3850](https://github.com/epiphany40223/parishkit/issues/3850)).
+([#3871](https://github.com/epiphany40223/parishkit/issues/3871)); the set to
+restore is the one from before the update.
 An ordinary set of an older release usually lacks nothing else either, since
 nearly every later migration depends on that swap, but the manifest's
 `application_version` is not this image's, so it exits 3
@@ -3345,6 +3346,17 @@ host, it starts `web` alone with no route out, so a drill restore of a
 Production set can send nothing (see the runbook's
 [Scripted replacement and drill restore](../../../guides/stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)).
 
+Neither mode takes a server that has lost only its database: the first asks
+that database, and `--replacement` finds the rest of the deployment. When
+PostgreSQL does not run and its store holds no file, the same-host refusal
+says not to start it, since that would make a new, empty database. The
+operator then moves the rest aside and uses `--replacement`, as the runbook's
+[The database is gone, the server is not](../../../guides/stewardship-backup-runbook.md#the-database-is-gone-the-server-is-not)
+says
+([#3850](https://github.com/epiphany40223/parishkit/issues/3850)). A mode of
+`pk-restore` that does the moves itself was not built: it would be more code
+that moves the only copies aside, for a rare case.
+
 `pk-restore` records one exception to PS-R-003 of the
 [process-safety spec](../../process-safety/spec.md#starting-programs)
 (a signal is never set to "ignore";
@@ -3370,7 +3382,7 @@ describes both, and the risks that remain.
 Both modes verify manifest/digests, application/schema compatibility, credential
 availability, and the target-mode precondition before writing. They restore
 database/media/config, run no forward migration (so neither takes a
-half-migrated `swap_pending` set yet, #3850), and require the
+half-migrated `swap_pending` set yet, #3871), and require the
 restored active Stewardship YAML digest to match an applied/prepared database
 configuration snapshot. A recoverable installer checkpoint is completed
 idempotently; an unexplained mismatch blocks readiness and requires operator

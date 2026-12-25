@@ -1439,7 +1439,8 @@ deployment's own host the
 everything first, stops at the first thing that is wrong, and names the step
 to go on from. You still open the set yourself (step 2) and do the end of
 step 8 and steps 9 and 10. If it refuses or stops, mend what it names and run
-it again.
+it again. If PostgreSQL's files are lost or damaged but the server works, start
+with [The database is gone, the server is not](#the-database-is-gone-the-server-is-not).
 
 **By hand only when the script can't run:** it says "restore by hand", or it
 does not start on this host and you cannot mend that. The steps below are then
@@ -1682,10 +1683,9 @@ for where its commands differ.
    Such a half-migrated set is not the restore point for going back to the
    previous release: that is the first run's step-1 set, whose manifest's
    `image` names the previous release; check that one with that image and
-   restore it instead. **A half-migrated set itself can't be restored with
-   these steps as written:** step 7 refuses a database whose migrations are
-   not complete, and nobody has worked out the order that would finish them
-   ([#3850](https://github.com/epiphany40223/parishkit/issues/3850)). If you
+   restore it instead. **A half-migrated set itself can't be restored,** by
+   these steps or by `pk-restore`: choose the one from before the update
+   ([#3871](https://github.com/epiphany40223/parishkit/issues/3871)). If you
    need that very set, stop here, before anything is moved, and ask for help.
    A set taken before the manifest recorded its migrations
    needs its decrypted dump as well: also mount the output directory
@@ -2526,7 +2526,9 @@ Before anything changes, it refuses unless:
   (a project started without `-p` is named `parishkit-stewardship`). The
   PostgreSQL store is absent or empty, and (on a full run) no `config`,
   `credentials`, media tree or provisioning record is there. A live host
-  fails all three, Production included.
+  fails all three, Production included. One that has lost only its database
+  does too: see
+  [The database is gone, the server is not](#the-database-is-gone-the-server-is-not).
 - **The UUID is the deployment's.** It must be the id of the set's own
   runtime row, which the image's `pg_restore` reads from the dump with no
   network. Then it is typed again.
@@ -2647,6 +2649,325 @@ a set, not host provisioning: with the images kept, the second run did not
 exercise step 5's PostgreSQL and Valkey pulls or a fresh install of Docker
 and the rule, so the first drill on a new operating system image still
 needs a rebuild.
+
+### The database is gone, the server is not
+
+*Not yet tried on a server: written from what the scripts do.*
+
+For a server on which everything works but PostgreSQL's files are lost or
+damaged. `pk-restore` refuses there in both its ways: one asks the old
+database, the other wants a new server. So move the rest of the site aside,
+then restore as onto a new server.
+
+You have time: nothing before step 7 deletes anything. Only do not restart the
+server before step 2 is done, since that starts PostgreSQL. What was recorded
+after the backup set was made is lost.
+
+**Before you start,** open one root shell inside `tmux` (`sudo -i`, `tmux`,
+then `bash`) and go to the folder that holds `tools/stewardship-ops`. Put your
+own values in this block (`DATE` is today's; `UUID`, `SET` and `DIGEST` come in
+step 3) and keep a copy. Paste all of it in every new shell and after every
+change:
+
+```sh
+ROOT=/opt/parishkit
+PROJECT=stewardship
+DATABASE=stewardship
+YAML=/etc/parishkit/stewardship-deployment.yaml
+UUID=THE-DEPLOYMENT-UUID
+SET=YYYYMMDDTHHMMSSZ
+DIGEST=MANIFEST_SHA256
+OPENED=/root/opened-set
+COMPOSE=$ROOT/config/services/compose.json
+STORE=$ROOT/run/persistent/postgresql
+ASIDE=$ROOT/database-gone-DATE
+NOT_USED=$ROOT/not-used-DATE
+FIVE=("$ROOT/config" "$ROOT/credentials" "$ROOT/run/persistent/media" "$STORE" "$ROOT/.stewardship-provisioned.json")
+dc=(docker compose -f "$COMPOSE" -p "$PROJECT")
+```
+
+`docker compose ls --all` shows the project's name and its Compose file. If
+they differ, use what it shows.
+
+1. **See whether the database is really gone.** Start nothing yet:
+
+   ```sh
+   lsblk --output NAME,SIZE,MOUNTPOINTS
+   journalctl -k -p err -n 20 --no-pager
+   df -h "$ROOT"
+   find "$STORE" ! -type d -print -quit
+   ```
+
+   - **A disk that should be mounted is not:** mount it, start the site, and
+     leave this page.
+   - **The second command shows read or write errors of a disk:** restore onto
+     [another server](#scripted-replacement-and-drill-restore) instead.
+   - **The disk is full:** make room, start the site, and look again.
+   - **`find` prints nothing, or `No such file or directory`:** this is sign 1.
+     Start nothing, and go to step 2.
+
+   Only if `find` prints a file's name, start PostgreSQL and ask it whose
+   database it has:
+
+   ```sh
+   "${dc[@]}" up --detach --wait --wait-timeout 300 postgres
+   "${dc[@]}" logs --tail 40 postgres
+   "${dc[@]}" exec -T postgres psql --username pk_stewardship_operator --dbname "$DATABASE" -At -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()" </dev/null
+   ```
+
+   | Sign | What you see | `pk-restore` says | Start PostgreSQL? |
+   | --- | --- | --- | --- |
+   | 1. Files lost | `find` prints no file | `postgres is not running`, and `holds no file` | **Never:** it would make a new, empty database there |
+   | 2. Files damaged | It does not start, and the log says `PANIC`, `invalid checkpoint record`, `could not open file`, `could not find the database system`, `exists but is not empty` or `is not a valid data directory`. Or it starts, and the log says `invalid page` or `could not read block` | `postgres is not running`, or `cannot read` | Not again, and never run `pg_resetwal` |
+   | 3. New and empty | It starts, and the last command prints an empty line | `its provisioning marker differs` | Does no harm |
+
+   With one of these signs, go to step 2. Otherwise:
+
+   - **The log ends with `starting up`, `redo in progress` or `not properly
+     shut down`:** it is repairing itself. Do not stop it. Look at the log
+     again every few minutes, then repeat the last command.
+   - **`No space left on device`, `Permission denied`, or a missing file in
+     `config` or `credentials`:** mend that instead.
+   - **The last command prints `parishkit-stewardship:` and your UUID:** the
+     database is there. To go back to a backup, use the
+     [same-host restore](#scripted-same-host-restore). If that stops with
+     `cannot read`, it is sign 2 after all.
+   - **Anything else:** stop, and ask for help.
+
+2. **Turn off what starts by itself, then stop everything.** Run neither the
+   installer nor an update until step 7.
+
+   - On a server
+     [with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater),
+     do that section's step 1, but start no update and no `--resume`, whatever
+     it says about one that did not finish.
+   - Find the scheduled backups and copies, also in the crontab of the user
+     you sign in as (`crontab -l -u USER`):
+
+     ```sh
+     grep -niE 'backup|rsync|rclone' /etc/crontab /etc/cron.d/*
+     crontab -l
+     systemctl list-timers --all --no-pager
+     ```
+
+     Put a `#` before each such line, with `nano FILE` or `crontab -e`. Turn
+     off each such timer with `systemctl disable --now NAME.timer`, but leave
+     `dpkg-db-backup`, the system's own. `pk-restore` refuses while one is on,
+     so this includes the backups of other programs on this server. Write down
+     each one: they stay off until step 7.
+   - Repeat this until it prints only its heading:
+
+     ```sh
+     docker ps --filter name=backup-worker --filter name=backup-uploader
+     ```
+
+   - Remove the containers and networks. The data is not in them. Never add
+     `-v`:
+
+     ```sh
+     "${dc[@]}" down --remove-orphans
+     docker ps --all --filter label=com.docker.compose.project="$PROJECT"
+     docker network ls --filter label=com.docker.compose.project="$PROJECT"
+     ```
+
+     The last two must print only their heading. If a container with `run` in
+     its name is left, wait until it has ended, then remove it with `docker rm
+     NAME` and repeat all three.
+
+3. **Choose a set, open it and check it, before anything is moved.** The last
+   line of this is the newest set. Put its name in `SET`:
+
+   ```sh
+   ls -d "$ROOT"/backups/*/manifest.json
+   ```
+
+   Each backup printed a line with a `manifest_digest`, to be kept off the
+   server. `sha256sum "$ROOT/backups/$SET/manifest.json"` must print one of
+   those: that one is `DIGEST`. If some were kept and none is the same, do not
+   use this set. If none was kept, use `unrecorded`, and say in the restore
+   notes that nothing proves where the set came from.
+
+   Then do step 2 of [Restore for real](#restore-for-real), with `OPENED` as
+   the new folder for the opened files. Leave out what asks the old database
+   (its first query, and "This is the right deployment") and the comparison of
+   PostgreSQL versions, and count the room as on a replacement host. If there
+   is not enough, delete nothing: ask for help, or restore onto
+   [another server](#scripted-replacement-and-drill-restore). **Go on only when
+   `restore-check` printed `"result": "match"`** and both files have the right
+   SHA-256.
+
+   Last, see that `pk-restore` can take this site. Each command must print what
+   the line above it says:
+
+   ```sh
+   # Your UUID (this tells you, if you did not keep it):
+   jq -r '.deployment' "$ROOT/config/deployment/bootstrap.json"
+   # Only paths in /opt/parishkit (your ROOT):
+   jq -r '.deployment.paths[]' "$ROOT/config/services/web.yaml"
+   # null:
+   jq '.bind_source_root' "$ROOT/.stewardship-provisioned.json"
+   # 0:
+   grep -c 'backup-uploader' "$YAML"
+   # One folder, such as / (what step 4 moves is then all on one disk):
+   for place in "$ROOT" "${FIVE[@]}"; do findmnt --noheadings --output TARGET --target "$place"; done | sort -u
+   # Only with the updater: a release
+   jq -r .release /var/lib/parishkit-stewardship/state.json
+   # Only with the updater: true, or that there is no such file
+   jq .failed /var/lib/parishkit-stewardship/changing
+   ```
+
+   If one of the first five differs, ask for help before you move anything:
+   step 5 then has to be done by hand. If one of the updater's two differs, an
+   update was cut short, and the updater can't settle it without a database. Do
+   points 1 to 4 of "missing, damaged or not root's alone" in
+   [its section](stewardship-deployment-runbook.md#on-a-server-with-the-updater).
+   In step 7, leave its timer off and leave out its steps 5 and 6.
+
+4. **Move five things aside,** into one new folder:
+
+   ```sh
+   (
+     set -eu
+     : "${FIVE:?}" "${ASIDE:?}"
+     if [ -e "$ASIDE/complete" ]; then echo "all aside already, nothing moved"; exit; fi
+     install -d -m 0700 "$ASIDE"
+     for old in "${FIVE[@]}"; do
+       new=$ASIDE/${old##*/}
+       if [ -e "$old" ] && [ -e "$new" ]; then echo "STOP, in both places: $old"; exit 1; fi
+       if [ -e "$old" ]; then mv -T "$old" "$new"; echo "moved: $old"; else echo "not there: $old"; fi
+     done
+     sync
+     touch "$ASIDE/complete"
+     echo "all aside"
+   )
+   ```
+
+   The last line must be `all aside`. `not there` is right for what is moved
+   already, and for a PostgreSQL folder that was missing. After any other last
+   line, mend what it says and paste the block again, which is always safe. At
+   `STOP`, ask for help. Move nothing else, and make no folder in place of the
+   five: `pk-restore` does that.
+
+5. **Restore, as onto a new server.** First
+   [check the server's clock](#check-the-hosts-clock), and for a set of an
+   older release read the restored sign-ins entry of
+   [the limitations](#restore-limitations-in-v1). Then:
+
+   ```sh
+   restore=(--replacement --manifest-digest "$DIGEST" --confirm-deployment "$UUID"
+     --set "$ROOT/backups/$SET" --database-dump "$OPENED/database.pgdump"
+     --files-tar "$OPENED/files.tar" --deployment-yaml "$YAML"
+     --runtime-root "$ROOT" --project "$PROJECT" --compose "$COMPOSE")
+   tools/stewardship-ops/pk-restore plan "${restore[@]}"
+   tools/stewardship-ops/pk-restore run "${restore[@]}"
+   ```
+
+   `plan` prints `restore set`, your set and `onto a new replacement host`,
+   then the steps, and changes nothing. `run` checks, asks for the UUID, and
+   does its own steps 3 to 8. It ends with `Restored set`, your set and `web is
+   healthy`, and a list of what is next.
+
+   **If it stops,** its last lines say why and how to go on. Mend the cause,
+   then run the same `run` line again, with `--from` and the number at its end
+   if they name one. Do not repeat steps 1 to 4 of this section. If Valkey does
+   not start with a set of an older release, see Valkey under the deployment
+   runbook's [Rollback](stewardship-deployment-runbook.md#rollback). If the
+   script itself can't run, do steps 3 to 10 of
+   [Restore for real](#restore-for-real) by hand, as on a replacement host.
+
+6. **Check, then open the site.** Do step 8 of
+   [Restore for real](#restore-for-real) from the Restore review on: an
+   Administrator settles and releases it. Only after that, start the other
+   services:
+
+   ```sh
+   "${dc[@]}" up --detach --wait
+   "${dc[@]}" ps
+   ```
+
+   Every service must be `Up`, and none `unhealthy` or `Restarting`. In the
+   portal, compare the Families, the campaign's answers and the users with what
+   you know from the time of the set.
+
+7. **Take a backup, then turn the schedules on again.** A backup deletes old
+   sets ([Retention](#retention)): if the one you restored is more than a week
+   old, first copy its folder to another place.
+
+   ```sh
+   "${dc[@]}" run --rm backup-worker
+   ```
+
+   It prints one JSON line. Keep its `manifest_digest` off the server. If it
+   fails, mend that first. Then take away each `#` that you put in step 2, and
+   turn each timer on again with `systemctl enable --now NAME.timer`. With the
+   updater, do steps 5 and 6 of
+   [its section](stewardship-deployment-runbook.md#on-a-server-with-the-updater).
+
+   Last, delete the opened copies in `OPENED` (of each set you tried), as step
+   10 of [Restore for real](#restore-for-real) says. Once the restored site is
+   accepted, delete the same way what this lists. It holds every Family's data
+   and every credential too:
+
+   ```sh
+   find "$ROOT" -maxdepth 3 \( -name 'database-gone-*' -o -name 'not-used-*' -o -name '*.pre-restore-*' -o -name '.restore-staging.*' \) -prune
+   ```
+
+**To go back,** at any time before the review is released. It undoes step 4, so
+you have the broken database again, for somebody who can mend the old files.
+First stop everything. If the first command says that there is no such file,
+nothing was started. The second must print only its heading:
+
+```sh
+"${dc[@]}" down --remove-orphans
+docker ps --all --filter label=com.docker.compose.project="$PROJECT"
+```
+
+Then move away what the restore made. The last line must be `the places are
+free`, or `nothing was restored` if step 4 of this section did not finish. At
+`STOP`, choose another `NOT_USED`:
+
+```sh
+(
+  set -eu
+  : "${FIVE:?}" "${ASIDE:?}" "${NOT_USED:?}"
+  if [ ! -e "$ASIDE/complete" ]; then echo "nothing was restored"; exit; fi
+  install -d -m 0700 "$NOT_USED"
+  for old in "${FIVE[@]}"; do
+    new=$NOT_USED/${old##*/}
+    if [ -e "$old" ] && [ -e "$new" ]; then echo "STOP, in both places: $old"; exit 1; fi
+    if [ -e "$old" ]; then mv -T "$old" "$new"; echo "moved: $old"; fi
+  done
+  sync
+  echo "the places are free"
+)
+```
+
+**To try another set,** stop here. Put new values for `SET`, `DIGEST`, `OPENED`
+and `NOT_USED` in your block and paste it. Do step 3 without its last block,
+then go on with step 5.
+
+Otherwise put the old ones back. The last line must be `all back`. At `STOP`,
+paste the block above first:
+
+```sh
+(
+  set -eu
+  : "${FIVE:?}" "${ASIDE:?}"
+  for old in "${FIVE[@]}"; do
+    if [ -e "$old" ] && [ -e "$ASIDE/${old##*/}" ]; then echo "STOP, its place is taken: $old"; exit 1; fi
+  done
+  if [ -e "$ASIDE/complete" ]; then mv -T "$ASIDE/complete" "$ASIDE/undone"; fi
+  for old in "${FIVE[@]}"; do
+    if [ -e "$ASIDE/${old##*/}" ]; then mv -T "$ASIDE/${old##*/}" "$old"; echo "back: $old"; fi
+  done
+  sync
+  echo "all back"
+)
+```
+
+If the restore's log says `kept` and a name that begins with
+`cache/static.pre-restore-`, also move `cache/static` into `NOT_USED` and that
+folder back to `cache/static`. Leave the schedules off until a database works.
 
 ### Drill record
 
