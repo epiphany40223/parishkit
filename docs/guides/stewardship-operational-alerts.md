@@ -218,7 +218,8 @@ deployment:
 `suppression_seconds` is the gap before an open incident's first repeat
 notice; later repeats back off to at most one a day, as
 [Critical errors and notification](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)
-describes.
+describes. A few kinds repeat once a day whatever this says, such as those about
+[mail that waits for a person](../specs/stewardship/background-processing/spec.md#mail-that-waits-for-a-person).
 
 Each window is bounded to 60–86,400 seconds. Services read the policy from
 their rendered configuration, which provisioning writes from the deployment

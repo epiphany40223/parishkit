@@ -798,7 +798,9 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0264 (#3791) creates nothing: it replaces the alert content, which 0260's
 # rerun brings back older, so it runs again whole, after 0262.
 # 0265 (#3768) creates nothing: it replaces 0260's incident kinds and safe
-# context and 0264's alert content, so it runs again whole, last of all.
+# context and 0264's alert content, so it runs again whole, after 0264.
+# 0266 (#3724) creates nothing: it replaces 0265's incident kinds and alert
+# content, so it runs again whole, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3283,8 +3285,9 @@ def swap_pending():
             # (#3553), which replaces 0248's incident kinds, 0251's safe
             # context and 0255's alert content, 0262 (#3713), which
             # replaces 0235's census resolution guard, 0264 (#3791), which
-            # replaces 0260's alert content, and 0265 (#3768) last, which
-            # replaces 0260's kinds and safe context and 0264's content.
+            # replaces 0260's alert content, 0265 (#3768), which replaces
+            # 0260's kinds and safe context and 0264's content, and 0266
+            # (#3724) last, which replaces 0265's kinds and content.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3323,6 +3326,7 @@ def swap_pending():
                 ("stewardship_responses", "0050_automatic_by_hand"),
                 ("stewardship_jobs", "0054_mail_alert_words"),
                 ("stewardship_jobs", "0055_disk_alert"),
+                ("stewardship_jobs", "0056_send_alerts"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

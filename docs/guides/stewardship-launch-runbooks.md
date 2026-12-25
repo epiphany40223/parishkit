@@ -184,7 +184,12 @@ refresh only adds a link for a Family that has none.
    active. Initial campaign mail is prepared.**; Sending then links to Sent
    mail, where delivery is followed. If preparation fails after its
    automatic retries, its box is Failed and the page offers **Retry**, which
-   repeats no work already done; nothing rolls Production back. A campaign
+   repeats no work already done; nothing rolls Production back.
+   Administrators then get an alert, "Preparing mail after going live
+   failed", which ends by itself once the mail is prepared. Another, "Email
+   of a send failed before it was sent", comes when a single email could not
+   be prepared or handed to the mail service, and says where to act. If many
+   failed, find the cause before anybody tries them again. A campaign
    confirmed before its start says **Campaign scheduled.**: no initial
    preparation runs, and the ordinary mail schedules send its mail from the
    start.

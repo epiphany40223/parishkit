@@ -3804,7 +3804,10 @@ including:
 - failed backup beyond RPO;
 - a server that cannot [update itself](#the-servers-updates), or no longer
   looks for updates;
-- a server [disk](../operations/spec.md#free-disk-space) that is low; or
+- a server [disk](../operations/spec.md#free-disk-space) that is low;
+- [mail that nothing sends without a person](#mail-that-waits-for-a-person):
+  go-live's mail preparation failed for good, or email of a send failed
+  before it was sent; or
 - purge inconsistency/exhausted cleanup.
 
 The scheduler and the worker make these notifications, and the database holds
@@ -3867,8 +3870,9 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
 Every other kind keeps its backed-off repeats and its resolved notification;
-the two about [the server's updates](#the-servers-updates) wait a day between
-repeats.
+the two about [the server's updates](#the-servers-updates) and the two about
+[mail that waits for a person](#mail-that-waits-for-a-person) wait a day
+between repeats.
 
 CRITICAL and other privileged operational notifications follow the
 [operational routing exception](#mode-routing), including while the deployment
@@ -4077,6 +4081,68 @@ nothing the database refuses. It is for a fault nobody foresaw.
 - **The Family** is told on the
   [thank-you page](../parishioner-portal/spec.md#review-and-submission). Its next form shows the
   requests as they stand, so it can choose again, and that submit asks again.
+
+### Mail that waits for a person
+
+Two alerts tell Administrators of mail that nothing sends any more unless a
+person acts. Operational intake, in the general worker, judges both once a
+minute from what is stored (`jobs/failed_send_health.py`). Nothing is written
+where mail is prepared or sent, and neither needs a log entry.
+
+- **`mail_preparation_failed`**, "Preparing mail after going live failed"
+  ([#3724](https://github.com/epiphany40223/parishkit/issues/3724)):
+  the [activation catch-up](#activation-catch-up)'s task has used its last
+  try, so every invitation, reminder and report email is held.
+  - It alerts at once, and again once a day while the task stays failed.
+  - After Retry it is neither repeated nor ended while the new run is tried.
+  - It ends once the catch-up completes, or no longer belongs to the current
+    campaign in Production.
+  - It links Production activation, which has Retry.
+- **`send_emails_failed`**, "Email of a send failed before it was sent"
+  ([#3734](https://github.com/epiphany40223/parishkit/issues/3734)):
+  an invitation, reminder or report email
+  [failed before it was sent](../admin-portal/spec.md#emails-that-failed-before-they-were-sent),
+  or its own preparation failed for good, so that no email exists. A fault
+  common to all Families would stop a whole send that second way.
+  - **One alert, then one a day.** It alerts at once, and again once a day
+    while such an email is left, however many there are and of however many
+    sends. #3734 asked for one alert per send. Once a day is simpler, and an
+    email that somebody overlooked is not forgotten. A further send that fails
+    while the alert is open is so told within a day.
+  - **It ends 30 minutes after such an email was last seen.** That is longer
+    than the automatic tries after a Retry take, at most about 22 minutes.
+    Emails that are tried again at once and fail again then keep one alert
+    open, and don't send opened and resolved in turn. A failure after the end
+    opens a new incident.
+  - It ends at once when the campaign goes live or back to Testing, so that a
+    failure of the new mode has an alert of its own.
+  - It links Sent mail's Needs attention, whose emails offer Try again now. Its
+    words, and the System health row, also name Background work: an email that
+    was never made is not on Sent mail, and its failed task has the Retry.
+  - **What nobody can try again is not counted**: a Family that has answered,
+    can no longer be emailed or has the message by another email, a campaign
+    that has ended, or a schedule or rehearsal that has been replaced. Nor is
+    a report's preparation that failed before it chose which send to make, once
+    a later one of the same report is complete: the scheduler made that one for
+    the same dates. Such an
+    email neither opens the incident nor keeps it open. A pause passes, so an
+    email that failed counts while mail is paused. So does a report email after
+    the campaign's end, which can still be sent.
+
+**Not judged.** Mail held by a pause, Stop this send, a halted sender or a
+reminder's wait for its invitation has no failed task, so it is neither. An
+email that the mail service refused, or that is uncertain, is shown in its own
+place. So are a confirmation, a leader email and a test: they alert nobody
+here. Only the current campaign's mail in the current mode counts, in Testing
+as in Production. During a restore review nothing is judged, so an open
+incident stays as it is.
+
+**Cost.** One query a minute, under the work order that operational intake
+holds. It reads the current campaign's waiting emails by their (campaign,
+state) index, the open occurrences of its current sends by theirs, and one row
+per sending of a report. For each it reads the newest run of its task by index.
+Only a failed one is looked at further, and the first that counts ends the
+query.
 
 ### The server's updates
 

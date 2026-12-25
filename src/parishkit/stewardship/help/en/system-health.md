@@ -48,8 +48,8 @@ sending pauses for a while, then tries again by itself. An email a mail server
 refused for now is tried again by itself at the time shown.
 
 A pause after a mail outage is a Warning. A halted or stopped mail sender, an
-open alert "Email sending failed", or a refused address that could not be set
-aside is an Error.
+open alert "Email sending failed", preparation that failed at go-live, or a
+refused address that could not be set aside is an Error.
 
 When a mail sender is halted, first look at what the tile says. If the mail
 service [refuses the emails themselves](help:system-health#emails-refused),
@@ -95,6 +95,45 @@ report email, which can't be sent while mail is paused.
 
 If sending halts again while the alert is open, the alert comes again, 15
 minutes or more after the last one.
+
+## Mail that waits for you {#mail-waits}
+
+Two alerts, by email and in Slack if you use it, tell you that mail goes out
+only after you act. This page's Mail tile shows both.
+
+The alert "Preparing mail after going live failed" means that no invitation,
+reminder or report email goes out until this is done:
+
+1. Open [Production activation](page:production_progress) and choose
+   **Retry**.
+2. If it fails again, ask the server operator.
+
+The alert comes again once a day until the preparation is done.
+
+The alert "Email of a send failed before it was sent" is about an invitation,
+reminder or report email. It holds back no other Family's email:
+
+1. If mail is paused, [resume it](page:delivery_control) first.
+2. Open [Sent mail](page:deliveries) and choose Needs attention. Open each
+   email that failed and choose "Try again now". If the button is greyed,
+   the page says why.
+3. An email that couldn't be prepared isn't on Sent mail. Open
+   [Background work](page:background), show the failed tasks, open its task
+   and choose "Retry preparation" or "Retry report work".
+4. If it fails again, ask the server operator.
+
+If many failed, ask the server operator for the cause first. Then, if the
+[Mail queue](page:mail_queue) offers **Stop this send**, that and **Send to
+the rest** are quicker than trying each email again.
+
+You get one alert, however many emails fail. It comes again once a day while
+one is left that can still be sent. An email whose Family has answered or can't
+be emailed any more doesn't count, nor does an invitation or reminder after the
+campaign's end.
+
+Each alert ends by itself, and another message tells you so. This one ends 30
+minutes after no such email is left. Mail that only waits because it is paused
+or stopped raises neither.
 
 ## The mail service refuses the emails {#emails-refused}
 

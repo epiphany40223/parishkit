@@ -830,6 +830,9 @@ FROZEN = {
     "0265_disk_alert.sql": (
         "1800895082f98bc7e3d923415fb2d81ae85a94183688b43e7f15084c61ef0951"
     ),
+    "0266_send_alerts.sql": (
+        "556b507d67cc09de8b307f6a0ac25d33528d0903f85661362fa061a864b15a80"
+    ),
 }
 
 

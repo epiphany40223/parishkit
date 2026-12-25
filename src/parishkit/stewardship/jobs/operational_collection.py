@@ -24,6 +24,11 @@ from .backup_health import needs_backup_observation, observe_backup_health
 from .disk_health import needs_disk_observation, observe_disk
 from .dispatch import Handler, RecoveryPlan
 from .due_work_health import needs_due_work_observation, observe_due_work_health
+from .failed_send_health import (
+    needs_failed_send_observation,
+    observe_failed_sends,
+    observe_mail_preparation,
+)
 from .mail_health import (
     needs_mail_observation,
     observe_follow_up_halt,
@@ -107,6 +112,7 @@ def produce_collection(guard):
             and not needs_submit_observation()
             and not needs_update_observation()
             and not needs_disk_observation()
+            and not needs_failed_send_observation()
         ):
             return ()
         key = _minute_key(database_now())
@@ -219,6 +225,8 @@ def _execute(execution, read_disk):
             ("source_health_check", observe_source_health),
             ("mail_health_check", observe_follow_up_halt),
             ("mail_health_check", observe_mail_health),
+            ("mail_health_check", observe_mail_preparation),
+            ("mail_health_check", observe_failed_sends),
             ("due_work_health_check", observe_due_work_health),
             ("backup_health_check", observe_backup_health),
             ("web_health_check", observe_web_health),
