@@ -592,6 +592,13 @@ audiences under [help](#help).
     still moves nothing
     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). From
     40rem up, 768 px included, the notices are as before.
+  - With larger text a word or a code name longer than its line breaks in a
+    page's running text; tables and rows of controls keep their least
+    width. In help a badge and the help centre's audience filter wrap too,
+    so neither a help page nor the help panel scrolls sideways at 320 px
+    and 200% text
+    ([UI-A-001](../../ui-conventions/spec.md#accessibility),
+    [#3899](https://github.com/epiphany40223/parishkit/issues/3899)).
 - **Family:** a header with the parish's identity, the step bar, and a
   sticky bar with Back and the filled primary button. It has no sidebar and
   no account.

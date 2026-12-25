@@ -17,7 +17,8 @@ a run of that name (WCAG 2.5.3, Label in Name), and each count's number is
 the one element both forms show, so ui-v1.js's in-place updates keep them
 in step. At 768 px and wider nothing changes. Nor does anything run past
 the page's edge at 320 px when the reader's text is twice as large, where a
-link that may not wrap is wider than its notice. The pages are
+link that may not wrap is wider than its notice, nor a word or a help
+topic's badge longer than its line (#3899). The pages are
 ``notice_components``' phone pages: an Administrator in Testing with both
 counts, without and with the warning for the operating mode's email.
 """
@@ -28,6 +29,7 @@ import re
 import pytest
 
 from .notice_components import PHONE_PATH, PHONE_REVIEW_PATH
+from .setup_help_components import PARISH as SETUP_PARISH
 from .test_filter_bar_larger_text import LARGER_TEXT
 from .waits import eventually, visible
 
@@ -87,6 +89,17 @@ PAST = """() => {
   };
 }"""
 FITS = {"sideways": False, "past": []}
+# A word of 40 letters, wider than a 320 px window at 200% text, and what
+# puts it into a box as a paragraph and as a link, so that a check of long
+# words never depends on what the page happens to say.
+LONG_WORD = "incomprehensibilities" + "misunderstandings" + "ab"
+PLANT = """(box, word) => {
+  for (const tag of ['p', 'a']) {
+    const part = document.createElement(tag);
+    part.textContent = word;
+    box.append(part);
+  }
+}"""
 BANNER = "[data-testing-banner]"
 STATUS = ".page-status"
 WARNING = "[data-delivery-warning]"
@@ -235,6 +248,38 @@ def test_nothing_runs_past_the_page_at_larger_text(page, component_origin, font,
         expect(dash).to_have_css("visibility", "visible")
     visible(page.locator("[data-delivery-other]"))
     assert page.evaluate(PAST) == FITS
+
+
+@pytest.mark.parametrize(
+    ("path", "box"),
+    # Each page, and the box a long word is put into: a flex row of the help
+    # centre (which has the filter too), two topics' text, the second with
+    # the longest badge, and the column of a page that is not help, where
+    # only the shell's own rule breaks it.
+    [
+        ("/admin/help/", ".help-phase-head > h3"),
+        ("/admin/help/refresh-from-parishsoft/", ".help-body"),
+        ("/admin/help/review-work/", ".help-body"),
+        (SETUP_PARISH, ".page"),
+    ],
+)
+def test_the_shell_never_scrolls_sideways_at_larger_text(
+    page, component_origin, path, box
+):
+    """At 320 px and 200% text a long word and a badge wrap in the shell's
+    page column, so the page never scrolls sideways (UI-A-001, #3899)."""
+    page.add_init_script(LARGER_TEXT.replace("SIZE", "200%"))
+    open_page(page, component_origin, path, 320, 568)
+    size = page.evaluate("getComputedStyle(document.documentElement).fontSize")
+    assert size == "32px"
+    page.locator(box).first.evaluate(PLANT, LONG_WORD)
+    assert page.evaluate(PAST) == FITS
+    if path == "/admin/help/review-work/":
+        # The badge really is longer than its line, so it had to wrap.
+        badge = page.locator(".help-audience > .badge")
+        assert badge.evaluate(
+            "el => el.clientHeight >= 2 * parseFloat(getComputedStyle(el).lineHeight)"
+        )
 
 
 @pytest.mark.parametrize("width", [320, 768, 1366])
