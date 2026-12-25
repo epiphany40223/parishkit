@@ -278,7 +278,7 @@ def setup_step(request, step):
             # A wizard heading uses its stepper label (one name per page).
             | {"form": form, "step": step, "step_label": BY_KEY[step].label}
             | _slack_context(draft, context["wizard"], options)
-            | (_backup_context(form, options) if step == "backup" else {}),
+            | (_backup_context(options) if step == "backup" else {}),
             status=status,
         )
         return _checked(request, service, response, draft)
@@ -302,18 +302,15 @@ def _backup_options(draft):
     }
 
 
-def _backup_context(form, options):
+def _backup_context(options):
     """What the Off-site backups step's page draws besides its form (#2200).
 
-    ``backup_on`` is whether the box is ticked as drawn (the posted value on
-    a refused save), which picks the primary's label before the page's
-    script runs; ``backup_mailbox`` the saved delegated mailbox user the
-    Google steps name; ``backup_missing`` the complete gate's hint.
+    ``backup_mailbox`` is the saved delegated mailbox user the Google steps
+    name; ``backup_missing`` the complete gate's hint.
     """
     from .setup_forms import BACKUP_MISSING
 
     return {
-        "backup_on": bool(form["enabled"].value()),
         "backup_mailbox": options["mailbox"],
         "backup_missing": BACKUP_MISSING,
     }

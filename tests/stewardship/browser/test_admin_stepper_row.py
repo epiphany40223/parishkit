@@ -91,7 +91,9 @@ MEASURE = """(row) => {
     return {
         order: [...row.querySelectorAll(":scope > [data-nav-slot]")].map(
             (node) => node.dataset.navSlot),
+        // Setup's invisible copy of a Continue still to come is no control.
         unslotted: [...row.children].filter((node) => !node.dataset.navSlot
+            && !node.matches(".setup-continue-ghost")
             && node.getBoundingClientRect().width > 0).length,
         slots,
         width: frame.width,

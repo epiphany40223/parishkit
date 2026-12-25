@@ -67,7 +67,7 @@ def test_a_failed_test_links_its_fix_and_the_fix_leads_back_to_the_test(
     notice.get_by_role("link", name="Go to “Outgoing email settings”").click()
     page.wait_for_url(component_origin + FIX)
     has_text(page.locator("h1"), "Outgoing email settings")
-    page.get_by_role("button", name="Save and continue").click()
+    page.get_by_role("button", name="Continue to Test email").click()
     page.wait_for_url(component_origin + RETEST)
     has_text(page.locator("h1"), "Test email")
     assert page.locator(NOTICE).count() == 0
@@ -194,7 +194,7 @@ def test_the_slack_step_takes_the_token_and_offers_turning_slack_off(
     switch = page.get_by_label("Enable Slack notifications")
     channel = page.get_by_label("Slack channel ID")
     token = page.locator('input[name="candidate"]')
-    save = page.get_by_role("button", name="Save and continue")
+    save = page.locator('.setup-actions [data-nav-slot="next"]')
     visible(channel)
     visible(token)
     assert token.get_attribute("type") == "password"

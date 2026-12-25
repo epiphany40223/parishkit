@@ -65,8 +65,8 @@ def credential_page(
 
 
 def submit(html):
-    """The Save and continue button's opening tag."""
-    (tag,) = re.findall(r"<button[^>]*>(?=Save and continue)", actions(html))
+    """The step's submit button's opening tag."""
+    (tag,) = re.findall(r'<button[^>]*data-nav-slot="next"[^>]*>', actions(html))
     return tag
 
 

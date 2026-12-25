@@ -717,8 +717,8 @@ def test_a_refused_apply_keeps_the_reviewed_version(auth_service, google):
     assert digest(browser.get(url(row))) == store.active().digest
 
 
-def live_ministry_campaign(store):
-    """A live campaign that asks about Ministries."""
+def live_ministry_campaign(store, **values):
+    """A live campaign that asks about Ministries, with ``values`` set too."""
     add_draft(store, store.active(), uuid4())
     row = Campaign.objects.get()
     result = change(
@@ -730,7 +730,7 @@ def live_ministry_campaign(store):
                 "operation": "update",
                 "section": "campaigns",
                 "id": str(row.pk),
-                "values": {"modules": ["census", "ministry"]},
+                "values": {"modules": ["census", "ministry"]} | values,
             }
         ],
     )
@@ -879,6 +879,40 @@ def test_a_draft_locked_after_loading_refuses_its_review(auth_service, google):
     refusal = refused.json()["refusal"]
     assert refusal["message"] == LOCKED_NOW
     assert "scheduled or live in Production" in refusal["fix"]
+    assert ConfigurationChangeRequest.objects.count() == requests
+
+
+def test_every_ministry_removed_from_a_list_locked_since_says_why(
+    auth_service, google, monkeypatch
+):
+    """A list with nothing chosen is not sent, so ministries_offered says it
+    was open: once it is locked, the post is refused with the reason (#3806).
+    A post without the field reads as it did before."""
+    from parishkit.stewardship.accounts import campaign_views
+
+    row = live_ministry_campaign(auth_service.store, ministry_duids=[1, 2])
+    browser, _ = signed_in()
+    page = browser.get(url(row))
+    assert b'name="ministries_offered" value="on"' in page.content
+    monkeypatch.setattr(
+        campaign_views, "live_ministries_editable", lambda *args, **kwargs: False
+    )
+    assert b'name="ministries_offered"' not in browser.get(url(row)).content
+    sent = {
+        "action": "preview",
+        "base_digest": digest(page),
+        "end_date": row.active_configuration.values["end_date"],
+        "ministry_leader_roles": ["Chairperson", "Staff"],
+    }
+    requests = ConfigurationChangeRequest.objects.count()
+    refused = post(browser, url(row), sent | {"ministries_offered": "on"})
+    assert refused.status_code == 409
+    refusal = refused.json()["refusal"]
+    assert refusal["message"] == LOCKED_NOW
+    assert "scheduled or live in Production" in refusal["fix"]
+    before = post(browser, url(row), sent)
+    assert before.status_code == 400
+    assert before.json()["refusal"]["message"] == "No settings have changed."
     assert ConfigurationChangeRequest.objects.count() == requests
 
 

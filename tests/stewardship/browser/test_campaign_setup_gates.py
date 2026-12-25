@@ -247,15 +247,21 @@ def test_slack_channel_shows_and_is_required_only_while_enabled(page, component_
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/setup-slack")
-    save = page.get_by_role("button", name="Save and continue")
+    save = page.locator('.setup-actions [data-nav-slot="next"]')
     hint = page.locator("#setup-complete-hint")
     enabled = page.get_by_label("Enable Slack notifications")
     channel = page.get_by_label("Slack channel ID")
     form = page.locator("form.panel")
     hidden(channel)
     ready(save, hint)
+    # Unticked, the button says what it records (wizard rule 9, #3806).
+    skip = page.get_by_role("button", name="Continue without Slack for now", exact=True)
+    visible(skip)
     box = spot(enabled)
+    width = save.bounding_box()["width"]
     enabled.check()
+    hidden(skip)
+    assert save.bounding_box()["width"] == pytest.approx(width, abs=0.5)
     visible(channel)
     assert spot(enabled) == box
     waits_with(save, hint, SLACK_HINT)
@@ -269,6 +275,7 @@ def test_slack_channel_shows_and_is_required_only_while_enabled(page, component_
     enabled.uncheck()
     hidden(channel)
     hidden(token)
+    visible(skip)
     assert spot(enabled) == box
     ready(save, hint)
     sent = form.evaluate("form => Array.from(new FormData(form).keys())")
@@ -294,7 +301,7 @@ def test_setup_testing_step_waits_for_a_valid_address(page, component_origin):
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/setup-testing")
-    save = page.get_by_role("button", name="Save and continue")
+    save = page.locator('.setup-actions [data-nav-slot="next"]')
     hint = page.locator("#setup-complete-hint")
     address = page.get_by_label("Testing recipient")
     waits_with(save, hint, TESTING_HINT)
@@ -317,7 +324,7 @@ def test_setup_mail_step_waits_for_every_address(page, component_origin):
     """Setup › Outgoing email's Save waits for all three addresses (#1332
     item 27); the optional From name does not hold it."""
     page.goto(component_origin + "/setup-mail")
-    save = page.get_by_role("button", name="Save and continue")
+    save = page.locator('.setup-actions [data-nav-slot="next"]')
     hint = page.locator("#setup-complete-hint")
     waits_with(save, hint, MAILBOX_HINT)
     page.get_by_label("Delegated mailbox").fill("stewardship@example.org")
@@ -327,7 +334,7 @@ def test_setup_mail_step_waits_for_every_address(page, component_origin):
     ready(save, hint)
 
 
-LOGO_HINT = "Choose the parish logo image to save."
+LOGO_HINT = "Choose the parish logo image to continue."
 LOGO_LIMIT = 5 * 1024 * 1024
 
 
@@ -347,7 +354,7 @@ def test_setup_logo_is_refused_at_its_field_when_too_large(page, component_origi
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/setup-branding")
-    save = page.get_by_role("button", name="Save and continue")
+    save = page.locator('.setup-actions [data-nav-slot="next"]')
     hint = page.locator("#setup-complete-hint")
     field = page.locator("#id_logo")
     error = page.locator("#id_logo_error")

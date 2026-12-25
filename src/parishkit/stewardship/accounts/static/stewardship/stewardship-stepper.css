@@ -33,11 +33,11 @@
 .setup-stepper-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); font-size: var(--text-md); }
 .setup-stepper-summary p { margin: 0; }
 .setup-stepper-current { flex: 1 1 14rem; }
-.setup-stepper-count, .setup-stepper-moves, .setup-overview-link { color: var(--text-muted); font-size: var(--text-sm); }
-.setup-stepper-moves { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); }
-/* Leave campaign setup, and the setup wizard's Setup overview and
-   cancellation, keep a tap target's height without a box. */
-.setup-stepper-moves a, .setup-overview-link a { display: inline-block; padding-block: var(--s2); color: var(--accent-text); font-weight: 500; }
+.setup-stepper-count, .setup-stepper-moves { color: var(--text-muted); font-size: var(--text-sm); }
+.setup-stepper-moves { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s5); }
+/* Leave campaign setup and Leave setup keep a tap target's height
+   without a box. */
+.setup-stepper-moves a { display: inline-block; padding-block: var(--s2); color: var(--accent-text); font-weight: 500; }
 
 /* ---- The step bar (stepper-steps.html) ------------------------------------ */
 

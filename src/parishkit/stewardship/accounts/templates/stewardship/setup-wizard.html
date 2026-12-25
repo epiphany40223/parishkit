@@ -5,8 +5,13 @@ stepper-steps.html, which the Campaign setup stepper shares. Each bar
 segment of a step that can open is a link to it (#1402); the list stays an
 <ol> with aria-current="step" and a text status per step, so color is never
 the only signal. ``stepper_open`` opens the list (the setup overview page).
-On a step's page the question that Back, the step links and the overview
-link ask while its form holds typing follows it (step-discard.html, #3782);
+On a step's page the summary names the next step that is not done yet and
+offers Leave setup, in the Campaign setup stepper's own places (wizard rules
+1 and 11, #3806). Home is closed until setup finishes, so Leave setup opens
+the setup overview, which offers Continue setup, Cancel setup and Sign out;
+the overview itself draws neither.
+On a step's page the question that Back, the step links and Leave setup
+ask while its form holds typing follows it (step-discard.html, #3782);
 the page's saving form is marked data-setup-save.
 {% endcomment %}{% if wizard %}
 <nav class="setup-stepper" aria-labelledby="setup-stepper-heading">
@@ -14,7 +19,7 @@ the page's saving form is marked data-setup-save.
 <div class="setup-stepper-summary">
 <p class="setup-stepper-current">{% if wizard.current %}{% blocktranslate trimmed with number=wizard.current.number total=wizard.total %}Step {{ number }} of {{ total }}:{% endblocktranslate %} <strong>{{ wizard.current.label }}</strong>{% else %}<strong>{% translate "Initial setup" %}</strong>{% endif %}</p>
 <p class="setup-stepper-count">{% blocktranslate trimmed with done=wizard.completed total=wizard.total %}{{ done }} of {{ total }} steps completed{% endblocktranslate %}</p>
-<p class="setup-overview-link"><a href="{% url 'admin:setup' %}">{% translate "Setup overview and cancellation" %}</a></p>
+{% if wizard.current %}<p class="setup-stepper-moves">{% if wizard.upcoming %}<span data-setup-step-next>{% blocktranslate trimmed with label=wizard.upcoming.label %}Next: {{ label }}{% endblocktranslate %}</span>{% endif %}<a href="{% url 'admin:setup' %}" data-setup-leave>{% translate "Leave setup" %}</a></p>{% endif %}
 </div>
 {% translate "Setup steps" as track_label %}{% translate "All setup steps" as list_summary %}{% include 'stewardship/stepper-steps.html' with track_label=track_label list_id='setup-stepper-list' list_summary=list_summary list_open=stepper_open %}
 </nav>

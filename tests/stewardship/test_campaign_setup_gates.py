@@ -29,8 +29,11 @@ from parishkit.stewardship.web.content import MAX_IMAGE_BYTES
 
 from .test_setup_final_steps import page
 
-# The wizard's Save button, naming the complete gate's hint.
-SAVE_NAMES_HINT = r'aria-describedby="setup-complete-hint"[^>]*>Save and continue'
+# The wizard's submit button, with its labels, naming the complete gate's hint.
+SAVE_NAMES_HINT = (
+    r'aria-describedby="setup-complete-hint"[^>]*>'
+    r'<span class="setup-label-switch"'
+)
 
 
 def form_tag(html):
@@ -72,10 +75,11 @@ def test_slack_channel_shows_and_is_required_only_while_slack_is_enabled():
 # Each form step's own hint, used for a missing field without a hint of its
 # own (#1332 item 27).
 STEP_HINTS = {
-    "parish": "Fill in the parish name, website, time zone and telephone correctly",
-    "access": "Fill in every required field correctly to save.",
-    "mail": "Enter a valid mailbox, From address and Reply-to address to save.",
-    "testing": "Enter a valid Testing recipient address to save.",
+    "parish": "Fill in the parish name, website, time zone and telephone correctly"
+    " to continue.",
+    "access": "Fill in every required field correctly to continue.",
+    "mail": "Enter a valid mailbox, From address and Reply-to address to continue.",
+    "testing": "Enter a valid Testing recipient address to continue.",
 }
 
 
@@ -113,7 +117,7 @@ def test_setup_logo_checks_its_size_and_waits_for_a_file():
     )
     (tag,) = re.findall(r'<form method="post" enctype[^>]*>', html)
     assert "data-require-complete" in tag
-    assert 'data-missing-hint="Choose the parish logo image to save."' in tag
+    assert 'data-missing-hint="Choose the parish logo image to continue."' in tag
     (field,) = re.findall(r'<input type="file"[^>]*>', html)
     assert f'data-max-bytes="{MAX_IMAGE_BYTES}"' in field
     assert 'data-max-bytes-message="Parish logo: the file is {size}' in field

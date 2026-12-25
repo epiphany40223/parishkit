@@ -473,6 +473,5 @@ def test_a_ready_checks_continue_opens_the_next_step_not_done(backup):
     label = "Finish setup" if backup else "Off-site backups (optional)"
     assert (
         '<a class="setup-continue btn btn-primary" data-nav-slot="next" '
-        f'href="{target}">Continue'
-        f'<span class="setup-sr-only">: {label}</span></a>' in html
+        f'href="{target}">Continue to {label}</a>' in html
     )

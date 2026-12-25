@@ -21,6 +21,11 @@ from parishkit.stewardship.accounts.setup_wizard import build
 from .setup_samples import VALUES, draft, wizard
 
 NOW = datetime(2026, 9, 27, 12, tzinfo=UTC)
+# The invisible copy of a Continue still to come (#3806).
+GHOST = (
+    '<span class="btn setup-continue-ghost" aria-hidden="true" '
+    'data-label="Continue to %s"></span>'
+)
 
 
 def page(template, current, **context):
@@ -53,12 +58,19 @@ def body(html):
 @pytest.mark.parametrize("slack", [False, True])
 def test_email_test_sends_until_accepted_then_continues(slack):
     """Before acceptance the primary action sends; afterwards it is Continue,
-    to the Slack step, which follows Test email whether Slack is on or not
-    (#1578)."""
+    to the next step not done yet (wizard rule 8, #3806): here Test Slack
+    while Slack is on, else Off-site backups."""
     form = SetupMailForm(
         initial={"test_token": "token", "request_key": uuid4(), "slot": "initial"}
     )
-    after = reverse("admin:setup_step", args=["slack"])
+    label, after = (
+        ("Test Slack", reverse("admin:setup_notification"))
+        if slack
+        else (
+            "Off-site backups (optional)",
+            reverse("admin:setup_step", args=["backup"]),
+        )
+    )
     common = {"form": form, "items": [], "testing_recipient": "t@example.org"}
     waiting = page(
         "setup-mail.html",
@@ -73,9 +85,11 @@ def test_email_test_sends_until_accepted_then_continues(slack):
     send += 'form="setup-test" class="btn btn-primary">'
     assert send in row
     assert "Send test email" in row
-    # No hidden Continue: once a test settles, the live status region
-    # re-reads this panel in place, which brings the row back with Continue.
-    assert "setup-continue" not in row
+    # No hidden Continue, only an invisible copy that keeps its height
+    # (#3806): once a test settles, the live status region re-reads this
+    # panel in place, which brings the row back with Continue.
+    assert '<a class="setup-continue' not in row
+    assert GHOST % label in row
     assert 'action="#setup-test-panel" id="setup-test" data-in-place' in waiting
     assert "Send another test" not in waiting
     done = page(
@@ -88,8 +102,8 @@ def test_email_test_sends_until_accepted_then_continues(slack):
     )
     row = actions(done)
     assert (
-        f'class="setup-continue btn btn-primary" data-nav-slot="next" href="{after}"'
-        in row
+        f'class="setup-continue btn btn-primary" data-nav-slot="next" href="{after}">'
+        f"Continue to {label}</a>" in row
     )
     assert "hidden" not in row and "data-mail-send" not in row
     assert "Send another test" in done
@@ -113,7 +127,8 @@ def test_slack_test_follows_the_same_pattern():
     row = actions(html)
     assert "Send Slack test" in row and " disabled" in row
     # Continue comes with the panel's in-place re-read once a test settles.
-    assert "setup-continue" not in row
+    assert '<a class="setup-continue' not in row
+    assert GHOST % "Off-site backups (optional)" in row
     assert f'href="{reverse("admin:setup_step", args=["slack"])}"' in row  # Back
 
 

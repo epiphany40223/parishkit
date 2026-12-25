@@ -23,7 +23,7 @@ which says why Continue waits, keeps its place, invisible, in every other
 state.{% endcomment %}
 <div id="setup-source-panel" data-in-place-region class="setup-page form-fields">
 <a hidden data-in-place data-in-place-quiet data-reread-on-show href="#setup-source-panel">{% translate "Show the current check" %}</a>
-{% translate "Continue" as continue_label %}{% translate "Available once the check finishes." as wait_reason %}
+{% blocktranslate trimmed asvar continue_label with label=wizard.upcoming.label %}Continue to {{ label }}{% endblocktranslate %}{% translate "Available once the check finishes." as wait_reason %}
 {% if source_step.state == 'blocked' %}
 <p class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{{ source_step.status }} <a href="{{ source_step.fix_url }}">{% blocktranslate trimmed with step=source_step.fix_label %}Go to “{{ step }}”{% endblocktranslate %}</a></span></p>
 {% include 'stewardship/setup-navigation.html' %}
@@ -32,9 +32,9 @@ state.{% endcomment %}
 {% comment %}Every state's invisible copy is drawn, the shown state's too: a copy holds the widest words its state can show (sample totals, the longest failure), which can take a line more than the words shown, so the slot keeps that height whichever state is shown.{% endcomment %}<div class="setup-check-slot">{% for state in check_states %}{% if state == check_shown %}{% include 'stewardship/setup-source-status.html' with ghost=False %}{% endif %}{% include 'stewardship/setup-source-status.html' with ghost=True %}{% endfor %}</div>
 {% if check_shown == 'waiting' %}{% include 'stewardship/setup-navigation.html' with continue_reason="setup-check-reason" %}
 <p class="help" id="setup-check-reason" data-continue-reason>{{ wait_reason }}</p>
-{% else %}{% if check_shown == 'ready' %}{% translate "Check again" as secondary %}{% include 'stewardship/setup-navigation.html' with continue_url=wizard.onward.href continue_name=wizard.onward.label secondary_label=secondary secondary_value="check" %}
-{% elif check_shown == 'failed' %}{% translate "Check again" as submit %}{% include 'stewardship/setup-navigation.html' with submit_value="check" %}
-{% else %}{% translate "Check parish data" as submit %}{% include 'stewardship/setup-navigation.html' with submit_value="check" %}
+{% else %}{% if check_shown == 'ready' %}{% translate "Check again" as secondary %}{% include 'stewardship/setup-navigation.html' with continue_url=wizard.upcoming.href secondary_label=secondary secondary_value="check" %}
+{% elif check_shown == 'failed' %}{% translate "Check again" as submit %}{% include 'stewardship/setup-navigation.html' with submit_value="check" continue_ghost=continue_label %}
+{% else %}{% translate "Check parish data" as submit %}{% include 'stewardship/setup-navigation.html' with submit_value="check" continue_ghost=continue_label %}
 {% endif %}<p class="help reserve-ghost" aria-hidden="true">{{ wait_reason }}</p>
 {% endif %}</form>
 {% if check_shown == 'waiting' %}<a hidden data-in-place data-in-place-quiet data-reread-every="3000" href="{{ request.path }}#setup-source-panel">{% translate "Check for updates" %}</a>{% endif %}

@@ -106,7 +106,9 @@ MULTIPLE_FIELDS = frozenset(
 # The form field of a live setting whose stored value has another name.
 FIELD_NAMES = {MINISTRY_INACTIVE_ROLES: "ministry_active_roles"}
 # What the form carries for itself: no setting, so never locked or compared.
-CARRIED_FIELDS = frozenset({"base_digest", "ministry_roles_offered"})
+CARRIED_FIELDS = frozenset(
+    {"base_digest", "ministry_roles_offered", "ministries_offered"}
+)
 # The settings a live campaign may still change (#1119): its end date (#912),
 # Ministry leader roles (#922), the roles that count as active (#3369, stored
 # as those that don't) and Ministry selections (#342). Every other
@@ -523,7 +525,10 @@ def _refuse_locked_changes(form, open_fields, reason, reasons):
     with that setting's reason: any posted locked field whose value differs
     from the saved one, and any post from a draft's whole form (it sends the
     name, which only an open draft sends) once the draft is locked, since
-    unticked boxes are not sent and their change could not be seen.
+    unticked boxes are not sent and their change could not be seen. A live
+    campaign's Ministry list with nothing chosen is not sent either: the
+    page's ``ministries_offered`` says it was open, so it counts as empty
+    (#3806).
     """
 
     def refuse(name):
@@ -532,8 +537,11 @@ def _refuse_locked_changes(form, open_fields, reason, reasons):
 
     if "name" in form.data and "name" not in open_fields:
         raise refuse("name")
+    sent = set(form.data)
+    if form.data.get("ministries_offered"):
+        sent.add("ministry_duids")
     for name, field in form.fields.items():
-        if name in CARRIED_FIELDS | open_fields or name not in form.data:
+        if name in CARRIED_FIELDS | open_fields or name not in sent:
             continue
         key = form.add_prefix(name)
         posted = field.widget.value_from_datadict(form.data, form.files, key)

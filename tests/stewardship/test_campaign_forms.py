@@ -694,3 +694,80 @@ def test_the_roles_that_count_in_the_review():
 def test_a_malformed_list_of_drawn_roles_is_none(sent):
     """The page's hidden list, posted by hand, is ignored rather than a fault."""
     assert posted_values(sent) == []
+
+
+def locked_live(data, *, open_fields=frozenset({"end_date"})):
+    """A live campaign's posted form, its Ministries locked since it was drawn."""
+    from django.http import QueryDict
+
+    from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
+    from parishkit.stewardship.accounts.campaign_views import lock_settings
+
+    posted = QueryDict(mutable=True)
+    for name, value in data.items():
+        posted.setlist(name, value if isinstance(value, list) else [value])
+    return lock_settings(
+        CampaignSettingsForm(
+            posted,
+            initial={"ministry_duids": [1, 2]},
+            previous={"ministry_duids": [1, 2]},
+            ministries=[("1", "First ministry"), ("2", "Second ministry")],
+            whole=False,
+        ),
+        open_fields=open_fields,
+        reason="Locked now.",
+    )
+
+
+def refuse(form, open_fields=frozenset({"end_date"})):
+    """What the view does first with a posted form."""
+    from parishkit.stewardship.accounts.campaign_views import _refuse_locked_changes
+
+    _refuse_locked_changes(form, open_fields, "Locked now.", {})
+
+
+def test_removing_every_ministry_of_a_locked_list_says_why():
+    """A list with nothing chosen is not sent; ministries_offered says it was
+    open, so the change is refused with the reason (#3806)."""
+    from parishkit.stewardship.storage import StaleRecordError
+
+    with pytest.raises(StaleRecordError) as refused:
+        refuse(locked_live({"ministries_offered": "on"}))
+    assert "Locked now." in str(refused.value.refusal.fix)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"ministries_offered": ""},
+        {"ministries_offered": "on", "ministry_duids": ["1", "2"]},
+    ],
+)
+def test_a_locked_list_that_did_not_change_is_not_refused(data):
+    """A post without the field is read as before, and so is the list as it
+    was saved."""
+    refuse(locked_live(data))
+
+
+def test_an_open_list_is_never_refused_as_locked():
+    """While the list is open its own rule answers, not the lock."""
+    names = frozenset({"end_date", "ministry_duids"})
+    refuse(locked_live({"ministries_offered": "on"}, open_fields=names), names)
+
+
+@pytest.mark.parametrize("is_open", [True, False])
+def test_the_page_says_its_ministry_list_was_open_only_while_it_is(is_open):
+    """A locked list is not sent, which must not read as an emptied one."""
+    import re
+
+    from django.template.loader import render_to_string
+
+    names = {"end_date"} | ({"ministry_duids"} if is_open else set())
+    form = locked_live({}, open_fields=frozenset(names))
+    html = render_to_string("stewardship/campaign-fields.html", {"form": form})
+    (group,) = re.findall(
+        r'<fieldset id="ministry-selections".*?</fieldset>', html, re.S
+    )
+    assert ('name="ministries_offered"' in group) is is_open
+    assert html.count('name="ministries_offered"') == is_open
