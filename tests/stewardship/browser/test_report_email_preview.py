@@ -187,6 +187,8 @@ def check_room(dialog):
     """At a laptop width the dialog is wider than every other review
     dialog's 44rem, so the email's desktop layout fits without
     scrolling sideways, and the answer's parts stand apart."""
+    # The dialog opens before its answer is there.
+    visible(dialog.locator("[data-preview-email]"))
     room = dialog.evaluate(DIALOG_ROOM)
     assert room["width"] > 44
     assert room["sideways"] == 0
