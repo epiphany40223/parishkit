@@ -18,6 +18,7 @@ from .campaign_work_components import HOME_HELD
 from .conftest import NOW
 from .home_overview_components import (
     LEADERLESS_PATH,
+    MISSING_PATH,
     PATH,
     UPDATE_FAILED_PATH,
     UPDATES_OFF_PATH,
@@ -28,7 +29,7 @@ from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
 from .test_family_response import expect
 from .test_in_place import MARK, MARKED
 from .test_review_live import TICK, answer_checks
-from .waits import has_text, painted, same_place
+from .waits import eventually, has_text, painted, same_place
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -52,15 +53,20 @@ STEP_BOTTOMS = """() => [...document.querySelectorAll(
 )].map((card) => card.getBoundingClientRect().bottom + scrollY)"""
 
 
-@pytest.mark.parametrize("path", [PATH, LEADERLESS_PATH])
-def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path):
+@pytest.mark.parametrize(
+    ("path", "lines"), [(PATH, 3), (LEADERLESS_PATH, 3), (MISSING_PATH, 4)]
+)
+def test_overview_fits_a_laptop_window(page, component_origin, axe_source, path, lines):
     """Every overview region ends above the fold at 1366 x 768, menu open,
     Next steps' heading and every one of its cards included: Getting
     started, before it (#2994), is one compact row (#3028). So it does with
-    the no-leader fact (#3801), which may stay all campaign."""
+    the no-leader fact (#3801), which may stay all campaign, and with a
+    fourth line of Needs attention, campaign Ministries gone from ParishSoft
+    (#3885)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + path)
     assert page.locator(".admin-nav, nav").first.is_visible()
+    expect(page.locator(".home-alerts > li")).to_have_count(lines)
     bottoms = page.evaluate(BOTTOMS)
     assert all(bottom <= 768 for bottom in bottoms.values()), bottoms
     cards = page.evaluate(STEP_BOTTOMS)
@@ -110,6 +116,43 @@ def test_overview_counts_link_their_pages(page, component_origin):
     main_box, other_box = mail.bounding_box(), other.bounding_box()
     assert other_box["x"] >= main_box["x"] + main_box["width"] - 0.5
     assert other_box["y"] < main_box["y"] + main_box["height"]
+
+
+# Whether the heading a link leads to is in the window with nothing over it.
+IN_VIEW = """() => {
+  const heading = document.querySelector('#ministry-catalog-heading');
+  const box = heading.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > innerHeight) return false;
+  const middle = document.elementFromPoint(box.left + 5, (box.top + box.bottom) / 2);
+  return middle !== null && (heading === middle || heading.contains(middle));
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_gone_ministries_line_leads_to_its_panel(
+    page, component_origin, axe_source, width
+):
+    """See which (#3885) brings the panel's heading into view, on a phone
+    below the top bar that stays on screen; nothing scrolls sideways."""
+    page.set_viewport_size({"width": width, "height": 768})
+    page.goto(component_origin + MISSING_PATH)
+    alerts = page.get_by_role("list", name="Needs attention")
+    expect(alerts.locator("[data-home-missing-ministries]")).to_contain_text(
+        "Warning 12 campaign Ministries are no longer in ParishSoft."
+    )
+    assert page.evaluate(IN_VIEW) is False
+    alerts.get_by_role(
+        "link", name="See which campaign Ministries are no longer in ParishSoft"
+    ).click()
+    eventually(page, IN_VIEW)
+    panel = page.get_by_role("region", name="ParishSoft Ministry changes")
+    expect(panel.get_by_role("heading", level=3)).to_have_text(
+        "Other changes in the past 7 days"
+    )
+    expect(panel.get_by_role("alert")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
 
 
 def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):

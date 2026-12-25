@@ -80,6 +80,66 @@ def test_each_attention_count_agrees_with_its_words(key, marker, one, many):
     assert marker not in home({key: 0})
 
 
+def gone(count, campaign_id="c"):
+    """A Ministry catalog notice with ``count`` campaign Ministries missing."""
+    names = ("Choir", "Greeters")[:count]
+    return {
+        "missing": [{"duid": 8, "name": name} for name in names],
+        "refreshes": [],
+        "campaign_id": campaign_id,
+    }
+
+
+@pytest.mark.parametrize(
+    ("count", "words"),
+    [
+        (1, "1 campaign Ministry is no longer in ParishSoft."),
+        (2, "2 campaign Ministries are no longer in ParishSoft."),
+    ],
+)
+def test_gone_campaign_ministries_are_a_warning_that_leads_to_their_panel(count, words):
+    """Counted in Needs attention (#3885), after what failed and before what
+    waits for a decision, linking the panel on the same page."""
+    html = home(
+        {
+            "ministry_catalog": gone(count),
+            "failed_tasks": 1,
+            "automation_pending": 1,
+        }
+    )
+    marker = "data-home-missing-ministries"
+    assert text(html, marker) == (
+        f"Warning {words} See which campaign Ministries are no longer in ParishSoft"
+    )
+    assert f'<li class="notice notice-warning" {marker}>' in html
+    assert (
+        '<a href="#ministry-catalog">See which<span class="visually-hidden"> '
+        "campaign Ministries are no longer in ParishSoft</span></a>"
+    ) in html
+    assert html.count('id="ministry-catalog"') == 1
+    places = [
+        html.index(name)
+        for name in ("data-home-failed-tasks", marker, "data-home-automation")
+    ]
+    assert places == sorted(places)
+    # The line alone is enough to draw the row.
+    assert 'class="home-alerts"' in home({"ministry_catalog": gone(count)})
+
+
+@pytest.mark.parametrize(
+    ("notice", "panel"),
+    [(None, False), (gone(0), True), (gone(1, campaign_id=None), True)],
+    ids=["no-notice", "other-changes-only", "closed"],
+)
+def test_no_line_for_what_nobody_can_or_need_clear(notice, panel):
+    """Other Ministry changes get no line, nor does a closed campaign, whose
+    Ministries can no longer change: the panel alone says it (#3885)."""
+    html = home({"ministry_catalog": notice})
+    assert "data-home-missing-ministries" not in html
+    assert "home-alerts" not in html
+    assert ('id="ministry-catalog"' in html) is panel
+
+
 @pytest.mark.parametrize("count", [1, 2])
 def test_ministries_with_no_leader_are_the_strips_last_fact(count):
     """A Ministry may have no leader on purpose (#3801): the count is a fact of

@@ -5142,7 +5142,10 @@ without scrolling.
 
 - **Problems are a count.** Problems another page lists are one short line
   each on the overview: the count in plain words ("2 system problems") and
-  one link to the page that lists them, never the problems themselves. A
+  one link to the page that lists them, never the problems themselves (or
+  to the overview's own panel lower down, when that is what lists them:
+  Home's campaign Ministries gone from ParishSoft,
+  [#3885](https://github.com/epiphany40223/parishkit/issues/3885)). A
   line that reports a problem is a [status indicator](#status-indicators)
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for

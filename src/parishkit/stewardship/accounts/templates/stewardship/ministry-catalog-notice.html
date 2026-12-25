@@ -1,22 +1,27 @@
 {% load i18n static stewardship %}{% comment %}
-The Admin home page's ParishSoft Ministry catalog notice (#342): the current
-campaign's Ministries that are gone from ParishSoft, then the
-Ministries recent refreshes added, removed or renamed. notice.campaign_id is
-set only while the campaign's selections can change; after that nobody can
-clear the notice, so it is a warning and no alert. See the admin portal
-spec, "ParishSoft Ministry catalog changes".
+The Admin home page's ParishSoft Ministry catalog panel (#342): the current
+campaign's Ministries that are gone from ParishSoft, with what to do about
+them, then the other Ministries recent refreshes added, removed or renamed
+(catalog_notice leaves out of those what the notice names, #3885).
+notice.campaign_id is set only while the campaign's selections can change:
+only then is there a fix to offer, and a line in Home's Needs attention. The
+notice is a standing state, a warning, and has no role (#3885). See the admin
+portal spec, "ParishSoft Ministry catalog changes".
 {% endcomment %}<section class="panel home-catalog" id="ministry-catalog" aria-labelledby="ministry-catalog-heading">
     <div class="panel-header"><h2 id="ministry-catalog-heading">{% translate "ParishSoft Ministry changes" %}</h2></div>
-    <div class="panel-body">{% if notice.missing %}{% if notice.campaign_id %}<p class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% else %}<p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% endif %}<span class="notice-body">{% translate "These Ministries are in the current campaign but are no longer in ParishSoft, so Families cannot see them and their leaders no longer see their requests:" %}</span></p>
-    <ul>{% for row in notice.missing %}<li>{{ row.name }}</li>{% endfor %}</ul>{% endif %}
+    <div class="panel-body">{% if notice.missing %}<p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "These campaign Ministries are no longer in ParishSoft. Families cannot see them, and their leaders no longer see their requests." %}</span></p>
+    <ul>{% for row in notice.missing %}<li>{{ row.name }}</li>{% endfor %}</ul>
+    {% if notice.campaign_id %}{% url 'admin:campaign_settings' as settings_url %}<p>{% blocktranslate with selections=settings_url|add:"#ministry-selections" trimmed %}If the parish ended a Ministry, remove it in <a href="{{ selections }}">Campaign settings</a>. You can't add it back unless ParishSoft lists it again. If it should still be there, check it in ParishSoft first.{% endblocktranslate %}</p>
+    {% else %}<p>{% translate "Staff or an Administrator decides the requests already sent." %}</p>{% endif %}{% endif %}
+    {% if notice.refreshes %}<h3>{% if notice.missing %}{% translate "Other changes in the past 7 days" %}{% else %}{% translate "Changes in the past 7 days" %}{% endif %}</h3>
     {% for refresh in notice.refreshes %}<div class="ministry-catalog-refresh">
-      <p><strong>{% translate "Found by the ParishSoft refresh at" %} <time datetime="{{ refresh.promoted_at|instant }}" data-local-instant>{{ refresh.promoted_at|instant }}</time></strong></p>
-      {% if refresh.added %}<p>{% translate "Added:" %}</p>
+      <p>{% translate "Found by the ParishSoft refresh at" %} <time datetime="{{ refresh.promoted_at|instant }}" data-local-instant>{{ refresh.promoted_at|instant }}</time></p>
+      {% if refresh.added or refresh.more.added %}<p>{% translate "Added:" %}</p>
       <ul>{% for row in refresh.added %}<li>{{ row.name }}{% if row.in_campaign %} — {% translate "in the current campaign" %}{% endif %}</li>{% endfor %}{% if refresh.more.added %}<li>{% blocktranslate count counter=refresh.more.added %}and {{ counter }} more{% plural %}and {{ counter }} more{% endblocktranslate %}</li>{% endif %}</ul>{% endif %}
-      {% if refresh.removed %}<p>{% translate "Removed:" %}</p>
+      {% if refresh.removed or refresh.more.removed %}<p>{% translate "Removed:" %}</p>
       <ul>{% for row in refresh.removed %}<li>{{ row.name }}{% if row.in_campaign %} — {% translate "in the current campaign" %}{% endif %}</li>{% endfor %}{% if refresh.more.removed %}<li>{% blocktranslate count counter=refresh.more.removed %}and {{ counter }} more{% plural %}and {{ counter }} more{% endblocktranslate %}</li>{% endif %}</ul>{% endif %}
-      {% if refresh.renamed %}<p>{% translate "Renamed:" %}</p>
+      {% if refresh.renamed or refresh.more.renamed %}<p>{% translate "Renamed:" %}</p>
       <ul>{% for row in refresh.renamed %}<li>{{ row.before }} → {{ row.name }}{% if row.in_campaign %} — {% translate "in the current campaign" %}{% endif %}</li>{% endfor %}{% if refresh.more.renamed %}<li>{% blocktranslate count counter=refresh.more.renamed %}and {{ counter }} more{% plural %}and {{ counter }} more{% endblocktranslate %}</li>{% endif %}</ul>{% endif %}
     </div>{% endfor %}
-    <p>{% translate "Campaigns never change their Ministries on their own." %}{% if notice.campaign_id %} {% translate "To hide a Ministry from the Family form, remove it from the campaign's Ministry selections." %}{% endif %} <a href="{% url 'admin:ministries' %}">{% translate "Ministries" %}</a>{% if notice.campaign_id %} · <a href="{% url 'admin:campaign_settings' %}#ministry-selections">{% translate "Campaign settings" %}</a>{% endif %}</p></div>
+    <p>{% translate "Campaigns never change their Ministries on their own." %} <a href="{% url 'admin:ministries' %}">{% translate "Ministries" %}</a>{% if notice.campaign_id and not notice.missing %} · <a href="{% url 'admin:campaign_settings' %}#ministry-selections">{% translate "Campaign settings" %}</a>{% endif %}</p>{% endif %}</div>
   </section>

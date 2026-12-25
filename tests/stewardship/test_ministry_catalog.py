@@ -159,74 +159,171 @@ def test_no_lookup_without_an_organization_or_a_ministry():
     assert last_names(None, "12", []) == {}
 
 
-def test_the_notice_names_changes_and_links_to_ministry_activity():
-    """The panel lists every kind and points at the pages that act on it."""
-    notice = {
-        "missing": [{"duid": 77, "name": "Ministry 77"}],
-        "refreshes": [
-            {
-                "promoted_at": datetime(2026, 9, 30, 6, tzinfo=UTC),
-                "added": [{"duid": 12, "name": "Lectors", "in_campaign": False}],
-                "removed": [{"duid": 77, "name": "Greeters", "in_campaign": True}],
-                "renamed": [
-                    {
-                        "duid": 3,
-                        "before": "Choir",
-                        "name": "X-Choir",
-                        "in_campaign": True,
-                    }
-                ],
-                "more": {"added": 2, "removed": 0, "renamed": 0},
-            }
-        ],
-        "campaign_id": CAMPAIGN,
+WHEN = datetime(2026, 9, 30, 6, tzinfo=UTC)
+# The notice's own words, once for one Ministry or many (#3801, #3885).
+GONE = (
+    "These campaign Ministries are no longer in ParishSoft. Families cannot see "
+    "them, and their leaders no longer see their requests."
+)
+
+
+def _record(added=(), removed=(), renamed=()):
+    """One refresh's recorded changes, from ``(DUID, name)`` pairs."""
+    listed = {"added": added, "removed": removed, "renamed": renamed}
+    return {"counts": {kind: len(rows) for kind, rows in listed.items()}} | {
+        kind: [
+            {"duid": duid, "name": name, "before": f"Old {name}"} for duid, name in rows
+        ]
+        for kind, rows in listed.items()
     }
+
+
+def _notice(monkeypatch, state, records, *, present=frozenset({3})):
+    """The notice of a campaign with Ministries 3 and 5, and its panel."""
+    read = [(WHEN, number, record) for number, record in enumerate(records)]
+    monkeypatch.setattr(ministry_catalog, "_read", lambda _now, _duids: (read, present))
+    configuration, campaign = _configuration(state, [3, 5])
+    notice = catalog_notice(configuration, campaign, None, promoted=True)
     html = render_to_string(
         "stewardship/ministry-catalog-notice.html", {"notice": notice}
     )
+    return notice, html
+
+
+def test_the_panel_names_each_gone_ministry_once_and_then_the_other_changes(
+    monkeypatch,
+):
+    """Ministry 5 is gone and in the refresh's Removed list: the notice names
+    it, and the other changes leave it out (#3885)."""
+    notice, html = _notice(
+        monkeypatch,
+        "active",
+        [
+            _record(
+                added=[(12, "Lectors")],
+                removed=[(5, "Greeters"), (8, "Ushers")],
+                renamed=[(3, "X-Choir")],
+            )
+        ],
+    )
+    assert notice["missing"] == [{"duid": 5, "name": "Greeters"}]
     assert "ParishSoft Ministry changes" in html
+    assert html.count("Greeters") == 1
+    order = [
+        GONE,
+        "<li>Greeters</li>",
+        "If the parish ended a Ministry",
+        "<h3>Other changes in the past 7 days</h3>",
+        f'<time datetime="{WHEN.isoformat()}" data-local-instant>',
+        "<li>Lectors</li>",
+        "<li>Ushers</li>",
+        # The full new name, with no "possibly retired" guess (#971).
+        "Old X-Choir → X-Choir — in the current campaign",
+        "Campaigns never change their Ministries on their own.",
+        'href="/admin/parish/ministries/"',
+    ]
+    places = [html.index(words) for words in order]
+    assert places == sorted(places)
     # Each Ministry is named, never shown by its DUID (#1123).
-    assert "<li>Ministry 77</li>" in html
-    # What a gone Ministry means, for Families and for its leaders (#3801).
-    assert (
-        "no longer in ParishSoft, so Families cannot see them and their "
-        "leaders no longer see their requests:"
-    ) in html
-    assert "<li>Lectors</li>" in html and "and 2 more" in html
-    assert "<li>Greeters — in the current campaign</li>" in html
-    # The full new name, with no "possibly retired" guess (#971).
-    assert "Choir → X-Choir — in the current campaign" in html
-    assert "DUID" not in html
-    assert "retired" not in html and "X-”" not in html
-    assert 'href="/admin/parish/ministries/"' in html
-    assert "/admin/campaign/settings/#ministry-selections" in html
-    assert "To hide a Ministry from the Family form, remove it" in html
+    assert "DUID" not in html and "retired" not in html
+    # One link to the fix, in the advice.
+    assert html.count("/admin/campaign/settings/#ministry-selections") == 1
+
+
+def test_a_refresh_with_nothing_else_to_show_is_left_out(monkeypatch):
+    """The gone Ministry's removal was the older refresh's only change."""
+    records = [_record(added=[(12, "Lectors")]), _record(removed=[(5, "Greeters")])]
+    notice, html = _notice(monkeypatch, "active", records)
+    assert [refresh["added"][0]["name"] for refresh in notice["refreshes"]] == [
+        "Lectors"
+    ]
+    assert html.count("Found by the ParishSoft refresh at") == 1
+    notice, html = _notice(monkeypatch, "active", records[1:])
+    assert notice["missing"] and notice["refreshes"] == []
+    assert "in the past 7 days" not in html and "Found by" not in html
+
+
+def test_and_more_still_counts_what_the_record_does_not_name(monkeypatch):
+    """Leaving the gone Ministry out does not add it to "and N more", and the
+    ones a record only counts are still said when it was the last one named."""
+    record = _record(removed=[(5, "Greeters"), (8, "Ushers")])
+    record["counts"]["removed"] = 4
+    notice, html = _notice(monkeypatch, "active", [record])
+    (refresh,) = notice["refreshes"]
+    assert [row["name"] for row in refresh["removed"]] == ["Ushers"]
+    assert refresh["more"]["removed"] == 2
+    assert "<li>Ushers</li><li>and 2 more</li>" in html
+    record = _record(removed=[(5, "Greeters")])
+    record["counts"]["removed"] = 3
+    notice, html = _notice(monkeypatch, "active", [record])
+    assert len(notice["refreshes"]) == 1
+    assert "<p>Removed:</p>" in html and "<ul><li>and 2 more</li></ul>" in html
+
+
+def test_a_gone_ministry_is_named_once_whatever_happened_before(monkeypatch):
+    """Back for a while, or renamed, and then gone: neither is told below the
+    notice, where it would read as if the Ministry were still there."""
+    gone = _record(removed=[(5, "Greeters")])
+    for before in ({"added": [(5, "Greeters")]}, {"renamed": [(5, "Greeters")]}):
+        notice, html = _notice(monkeypatch, "active", [gone, _record(**before)])
+        assert notice["missing"] == [{"duid": 5, "name": "Greeters"}]
+        assert notice["refreshes"] == [] and html.count("Greeters") == 1
+
+
+@pytest.mark.parametrize("kind", ["added", "renamed"])
+def test_and_more_stands_alone_in_every_list(monkeypatch, kind):
+    """A list whose only named entry left still says how many more there are."""
+    record = _record(**{kind: [(5, "Greeters")]})
+    record["counts"][kind] = 3
+    notice, html = _notice(monkeypatch, "active", [record])
+    assert notice["missing"] and len(notice["refreshes"]) == 1
+    assert f"<p>{kind.capitalize()}:</p>" in html
+    assert "<ul><li>and 2 more</li></ul>" in html
+
+
+def test_a_ministry_that_came_back_stays_in_the_changes(monkeypatch):
+    """Only a Ministry the notice names leaves the Removed list."""
+    notice, html = _notice(
+        monkeypatch,
+        "active",
+        [_record(added=[(5, "Greeters")]), _record(removed=[(5, "Greeters")])],
+        present={3, 5},
+    )
+    assert notice["missing"] == [] and len(notice["refreshes"]) == 2
+    assert html.count("<li>Greeters — in the current campaign</li>") == 2
+    # With none missing, the changes stand alone, with their own link.
+    assert GONE not in html and "Other changes" not in html
+    assert "<h3>Changes in the past 7 days</h3>" in html
+    assert "If the parish ended" not in html and "already sent" not in html
+    assert html.count("/admin/campaign/settings/#ministry-selections") == 1
 
 
 @pytest.mark.parametrize(
-    ("state", "linked"),
+    ("state", "changeable"),
     [("draft", True), ("scheduled", True), ("active", True), ("closed", False)],
 )
 def test_a_closed_campaign_lists_gone_ministries_without_offering_a_change(
-    monkeypatch, state, linked
+    monkeypatch, state, changeable
 ):
     """Its leaders lose requests still being decided (#3801), but its
-    selections never change, so nothing says to remove the Ministry."""
-    monkeypatch.setattr(ministry_catalog, "_read", lambda _now, _selected: ([], {3}))
-    configuration, campaign = _configuration(state, [3, 5])
-    notice = catalog_notice(configuration, campaign, None, promoted=True)
+    selections never change, so nothing says to remove the Ministry. In each
+    state it is a warning, and no alert: a standing state (#3885)."""
+    notice, html = _notice(monkeypatch, state, [])
     assert notice["missing"] == [{"duid": 5, "name": "Ministry 5"}]
-    assert notice["campaign_id"] == (CAMPAIGN if linked else None)
-    html = render_to_string(
-        "stewardship/ministry-catalog-notice.html", {"notice": notice}
+    assert notice["campaign_id"] == (CAMPAIGN if changeable else None)
+    assert GONE in html and "<li>Ministry 5</li>" in html
+    assert '<p class="notice notice-warning"><svg' in html
+    assert "notice-danger" not in html and "role=" not in html
+    advice = (
+        "<p>If the parish ended a Ministry, remove it in "
+        '<a href="/admin/campaign/settings/#ministry-selections">Campaign '
+        "settings</a>. You can't add it back unless ParishSoft lists it again. "
+        "If it should still be there, check it in ParishSoft first.</p>"
     )
-    assert "<li>Ministry 5</li>" in html
-    assert "Campaigns never change their Ministries on their own." in html
-    # Nobody can clear it after the close: a warning, announced to nobody.
-    assert ('notice-danger" role="alert"' in html) is linked
-    assert ("notice-warning" in html) is not linked
-    assert ("To hide a Ministry" in html) is linked
-    assert ("/admin/campaign/settings/" in html) is linked
+    assert (advice in html) is changeable
+    assert ("/admin/campaign/settings/" in html) is changeable
+    decided = "<p>Staff or an Administrator decides the requests already sent.</p>"
+    assert (decided in html) is not changeable
 
 
 @pytest.mark.parametrize("step", ["ministry_catalog", "source_changes"])

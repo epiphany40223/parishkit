@@ -31,6 +31,7 @@ KINDS = ("added", "removed", "renamed")
 MAX_LISTED = 50
 # The home page shows changes from refreshes promoted this recently, at most
 # this many refreshes. Full refreshes run daily, so a week of them fits.
+# The panel's heading says "in the past 7 days" (ministry-catalog-notice.html).
 WINDOW = timedelta(days=7)
 MAX_REFRESHES = 5
 # Campaign states whose Ministries the notice marks and lists when missing. A
@@ -232,6 +233,27 @@ def _refreshes(records, selected):
     return refreshes
 
 
+def _others(refreshes, missing):
+    """The refreshes without what the notice already names (#3885).
+
+    A missing campaign Ministry leaves every list, also when it was renamed
+    first, or came back for a while, which would read as if it were there. A
+    refresh with nothing left to show is left out. ``more`` was counted
+    against the lists as recorded, so it still says how many entries the
+    record doesn't name.
+    """
+    named = {row["duid"] for row in missing}
+    kept = []
+    for refresh in refreshes:
+        left = refresh | {
+            kind: [row for row in refresh[kind] if row["duid"] not in named]
+            for kind in KINDS
+        }
+        if any(left[kind] or left["more"][kind] for kind in KINDS):
+            kept.append(left)
+    return kept
+
+
 def _missing(selected, present, removed_names, configuration):
     """The campaign's selected Ministries no longer in the current catalog.
 
@@ -282,7 +304,10 @@ def catalog_notice(configuration, campaign, now, *, promoted):
     Entries are marked "in the current campaign", and the campaign's missing
     Ministries listed, until that campaign is archived
     (``selected_ministries``). ``campaign_id`` is set only while its
-    selections can still change, which a closed campaign's never do.
+    selections can still change, which a closed campaign's never do; Home's
+    Needs attention counts the missing Ministries only then (#3885).
+    ``refreshes`` are the other changes: they leave out every change of a
+    Ministry that ``missing`` names.
     """
     if not promoted:
         return None
@@ -298,7 +323,7 @@ def catalog_notice(configuration, campaign, now, *, promoted):
     if not (refreshes or missing):
         return None
     return {
-        "refreshes": refreshes,
+        "refreshes": _others(refreshes, missing),
         "missing": missing,
         "campaign_id": campaign.pk
         if selected and campaign.state in CHANGEABLE_STATES

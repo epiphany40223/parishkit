@@ -184,7 +184,8 @@ def summary(actor, configuration, now):
         from parishkit.stewardship.source.ministry_catalog import catalog_notice
 
         # Ministries ParishSoft added, removed or renamed recently, and the
-        # current campaign's Ministries that are gone or look retired (#342).
+        # current campaign's Ministries that are gone from it (#342), which
+        # Needs attention counts while the campaign can change (#3885).
         # Those who may change campaign settings see it. One query, and one
         # more while a missing Ministry has no recent record to name it (#3774).
         result["ministry_catalog"] = catalog_notice(

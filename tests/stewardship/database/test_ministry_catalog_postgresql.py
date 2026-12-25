@@ -144,7 +144,8 @@ def test_the_campaigns_ministries_are_marked_in_one_query():
     assert notice["campaign_id"] == CAMPAIGN
     (refresh,) = notice["refreshes"]
     assert [row["in_campaign"] for row in refresh["added"]] == [True]
-    assert [row["in_campaign"] for row in refresh["removed"]] == [True]
+    # The notice names Ministry 8, so the changes leave its removal out (#3885).
+    assert refresh["removed"] == []
     # A closed campaign's requests are still being decided (#3801): the same
     # marks and list, but no link, since its selections never change.
     configuration, campaign = open_campaign([3, 8, 9, 77], state="closed")
