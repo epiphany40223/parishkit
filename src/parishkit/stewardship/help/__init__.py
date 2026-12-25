@@ -38,8 +38,14 @@ give the rules. A topic is one file, ``en/<topic>.md``:
   place a staff topic may link an IT topic or use an IT word. It is drawn as an
   information notice titled Ask IT. A Ministry leader reads none: they ask the
   parish office or a Staff person.
-- Only paragraphs, lists (one inside another at most), Ask IT callouts, bold,
-  emphasis, links and code words. No code block: name a command in the text.
+- A diagram, at most one in a topic, is a fenced block that opens with
+  ``flow`` and the diagram's name. Each line is one step, ``Label: words``;
+  the two lines after a step that start with ``- `` are its named branches,
+  for one choice at most (``topics._flow`` has an example). It is drawn as a
+  list of boxes joined by arrows.
+- Only paragraphs, lists (one inside another at most), Ask IT callouts,
+  diagrams, bold, emphasis, links and code words. No code block: name a
+  command in the text.
 
 ``topics`` reads and checks the files, ``access`` decides who sees what,
 ``rendering`` draws a topic as sanitized HTML and ``centre`` gathers them for

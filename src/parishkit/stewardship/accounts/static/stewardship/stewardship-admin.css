@@ -27,6 +27,21 @@
    header's side so this sheet names no classic class (#2615). */
 .page > * + .page-header { margin-top: var(--s4); }
 
+/* ---- A help topic's diagram (#3016) --------------------------------------- */
+
+/* On a topic's page and in the Help panel: a named list of boxes, one under
+   another so it fits the panel, joined by arrows drawn with borders, which
+   no screen reader reads. The selectors outweigh both places' list rules. */
+.flow-name { font-weight: 600; }
+.flow-name + .flow { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); max-width: 34rem; margin: var(--s2) 0 var(--s4); padding: 0; list-style: none; }
+.flow-name + .flow > li { position: relative; margin: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border-control); border-radius: var(--radius-lg); background: var(--surface-subtle); overflow-wrap: anywhere; break-inside: avoid; }
+.flow > li + li::before, .flow > li + li::after { content: ""; position: absolute; left: 50%; border: 0 solid var(--text-muted); }
+.flow > li + li::before { bottom: calc(100% + 3px); height: calc(var(--s6) - 6px); margin-left: -1px; border-left-width: 2px; }
+.flow > li + li::after { bottom: calc(100% + 4px); width: .5rem; height: .5rem; margin-left: -.25rem; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* A choice: its two named branches, side by side where they fit. */
+.flow > li > .flow-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.flow .flow-choice > li { margin: 0; padding: var(--s2) var(--s3); border: 1px dashed var(--border-control); border-radius: var(--radius); background: var(--surface); }
+
 /* ---- Page-wide notices (admin-notices.html, #2663) ----------------------- */
 
 /* The status counts and the standing banners at the page column's top, on
