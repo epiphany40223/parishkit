@@ -273,6 +273,43 @@ def test_a_status_read_whose_answer_never_ends_is_read_again(page, component_ori
     assert seen[-1] == ("download", "POST")
 
 
+# Answers the ready file's Download with its headers, then loses the
+# connection partway through the file, which a route cannot do.
+CUT_DOWNLOAD = """([address, disposition]) => {
+    const real = window.fetch;
+    window.fetch = (input, init) => {
+        if (!String(input).includes(address)) return real(input, init);
+        const body = new ReadableStream({
+            start(controller) { controller.enqueue(new Uint8Array([80, 75])); },
+            pull(controller) { controller.error(new TypeError("Lost")); },
+        });
+        return Promise.resolve(new Response(
+            body, {headers: {"Content-Disposition": disposition}}));
+    };
+}"""
+
+
+def test_a_finished_export_cut_off_is_not_said_to_be_starting(page, component_origin):
+    """The connection lost while a finished export's file arrives is said as
+    that: the export is known to have started (#3849)."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/family-directory")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    _serve_status(page, component_origin, ["pending", "ready"])
+    _answer_export(page, component_origin, _action(button), queued=True)
+    page.evaluate(CUT_DOWNLOAD, [DOWNLOAD, 'attachment; filename="export.xlsx"'])
+    button.click()
+    line = page.locator("#directory-export-status")
+    expect(line).to_have_text(
+        "The server could not be reached. Check your connection, then try again.",
+        timeout=15_000,
+    )
+    _said_at_level(line, "warning")
+    assert button.get_attribute("aria-disabled") is None
+
+
 @pytest.mark.parametrize(
     ("states", "said"),
     [
@@ -339,6 +376,39 @@ def test_a_refused_export_is_said_in_place_and_a_new_key_is_sent(
         for body in posted
     ]
     assert keys[0] != keys[1]
+
+
+@pytest.mark.parametrize(
+    ("path", "group", "name"),
+    [
+        ("/financial-report", "Export complete results", "Export XLSX"),
+        ("/logs", "Export these log entries", "Export CSV"),
+    ],
+)
+def test_an_export_with_no_connection_says_it_may_have_started(
+    page, component_origin, path, group, name
+):
+    """A start that gets no answer, queued or in-memory, is said as one that
+    ran out of time is: a warning that the export may have started (#3849).
+    The line keeps its height and the button is released."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + path)
+    button = _button(page, group, name)
+    visible(button)
+    page.route("**" + _action(button), lambda route: route.abort())
+    where = page.url
+    line = button.locator("xpath=ancestor::form").locator("[data-export-status]")
+    height = line.bounding_box()["height"]
+    button.click()
+    expect(line).to_have_text(
+        "No response from the server yet. Your export may still have been "
+        "started; try again in a few minutes."
+    )
+    _said_at_level(line, "warning")
+    assert line.bounding_box()["height"] == height
+    assert button.get_attribute("aria-disabled") is None
+    assert page.url == where
 
 
 def test_an_admin_error_page_says_its_own_reason(page, component_origin):

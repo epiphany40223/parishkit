@@ -5785,8 +5785,12 @@ another test.") or what the send did: queued, with the time in this
 browser's zone; the text's problems, each named by its field; or a refusal,
 such as a test already on its way. The acknowledgment of an uncertain
 earlier test shows below that line when the page is drawn with one or a send
-is refused for one. A send that gets no answer is not repeated, and the line
-says to check the Testing recipient's inbox first
+is refused for one. A refusal has the icon and colour of its level
+([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)). A send that
+gets no answer is not repeated, and the line says, as a warning since the
+test may be on its way
+([#3849](https://github.com/epiphany40223/parishkit/issues/3849)), to check
+the Testing recipient's inbox first
 ([Testing recipient](../ui-conventions/spec.md#testing-recipient)).
 
 On New, a Reminder's Sends **Repeating**

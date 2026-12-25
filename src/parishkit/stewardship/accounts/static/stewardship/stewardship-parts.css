@@ -889,10 +889,11 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 /* A refusal in the row's status line, or in the campaign wizard's
    (#3806), has the icon and colour of its level (ui-v1.js sayExport and
    sayStep; UI-R-025): an error, or a warning when only waiting clears it.
+   A test email's line does the same (sayTest, #3849).
    The icon is as tall as the text, so the line keeps its height. */
 :is(.export-status, .campaign-step-status).error { color: var(--danger); font-weight: 600; }
-:is(.export-status, .campaign-step-status).warning { color: var(--warning); font-weight: 600; }
-:is(.export-status, .campaign-step-status) > .icon { width: 1em; height: 1em; margin-inline-end: var(--s1); }
+:is(.export-status, .campaign-step-status, .review-outcome, .report-test-status, .schedule-email-test-status).warning { color: var(--warning); font-weight: 600; }
+:is(.export-status, .campaign-step-status, .review-outcome, .report-test-status, .schedule-email-test-status) > .icon { width: 1em; height: 1em; margin-inline-end: var(--s1); }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 

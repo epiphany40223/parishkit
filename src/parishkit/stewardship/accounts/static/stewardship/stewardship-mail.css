@@ -208,6 +208,12 @@ fieldset.choice-question { margin: 0; }
 
 /* ---- Report emails --------------------------------------------------------- */
 
+/* The page's status line also says why a test email was refused or got no
+   answer, so it wraps within two reserved lines, four on a phone: the whole
+   warning of a test with no answer. A longer refusal is cut short there,
+   whole in its title, so the table never moves (UI-R-011, #3849). */
+#report-emails-outcome { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2lh; white-space: normal; }
+@media (max-width: 40rem) { #report-emails-outcome { -webkit-line-clamp: 4; min-height: 4lh; } }
 /* The region's forms hold only hidden fields (each row action submits one
    by its form attribute), so they take no room between its lines. */
 .report-emails .panel-body > form { margin: 0; }
@@ -336,6 +342,8 @@ fieldset.choice-question { margin: 0; }
 .report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
 .report-actions > a { font-size: var(--text-md); }
 .report-test-status.is-error { color: var(--danger); }
+/* On a phone the warning of a test with no answer takes four lines. */
+@media (max-width: 40rem) { .report-test-status { min-height: 4lh; } }
 /* The review dialog's answer (report-email-review.html): the before and
    after table's words break only where a line would overflow
    ("Admini" / "strators" is not a line), so on a phone it scrolls in its

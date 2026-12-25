@@ -5,11 +5,12 @@ page script, with no dialog and no page load; the server's answer (routed
 here) is written to a status line that is already there, so nothing moves:
 the row's to the page's status line above the table ("Test of Weekly report
 sent to you at …", in this browser's time), the editor's to the reserved
-lines under its buttons. A refusal says why, in the error colour. The page
-fits a 320 px phone without a page scroll, and axe passes.
+lines under its buttons. A refusal says why, with the icon and colour of its
+level. The page fits a 320 px phone without a page scroll, and axe passes.
 """
 
 import json
+import re
 
 import pytest
 
@@ -38,13 +39,32 @@ PENDING = json.dumps(
 )
 
 
+BUSY = json.dumps({"refusal": {"message": "Try again in a moment.", "link": None}})
+
+
+def says_level(status, level):
+    """The line has ``level``'s icon and only its colour (UI-R-022)."""
+    from playwright.sync_api import expect
+
+    icon = status.locator("svg.icon use")
+    expect(icon).to_have_attribute("href", re.compile(f"#i-{level}$"))
+    classes = status.get_attribute("class").split()
+    assert ("warning" in classes) == (level == "warning")
+    assert ("is-error" in classes) == (level == "error")
+
+
 def route(page, url, answers, posted):
-    """Answer each post to ``url`` with the next of ``answers`` (status, body)."""
+    """Answer each post to ``url`` with the next of ``answers`` (status, body);
+    None is no answer at all."""
 
     def answer(request_route):
         """Keep what was posted, then answer it."""
         posted.append(request_route.request.post_data or "")
-        status, body = answers.pop(0)
+        reply = answers.pop(0)
+        if reply is None:
+            request_route.abort()
+            return
+        status, body = reply
         request_route.fulfill(status=status, body=body, content_type="application/json")
 
     page.route(url, answer)
@@ -91,6 +111,11 @@ def test_a_rows_test_says_it_was_sent_in_place(
     page.keyboard.press("Enter")
     expect(outcome).to_contain_text("already on its way to you")
     expect(outcome).to_have_class("review-outcome is-error")
+    says_level(outcome, "error")
+    # Longer than its room: cut short, whole in its title, and nothing moves.
+    expect(outcome).to_have_attribute("title", outcome.text_content())
+    assert button.bounding_box() == box
+    assert page.locator("#report-emails-table").bounding_box() == table
     assert len(posted) == 2
     assert axe_violations(page, axe_source) == []
 
@@ -146,6 +171,71 @@ def test_the_editor_tests_the_form_as_it_is(page, component_origin, axe_source, 
     expect(status).to_have_class("reserve-lines-wrap report-test-status is-error")
     assert button.bounding_box() == box
     assert axe_violations(page, axe_source) == []
+
+
+# 641 px is the narrowest window with the room of a wide one.
+@pytest.mark.parametrize(
+    ("width", "scheme"), [(320, "light"), (641, "dark"), (1280, "light")]
+)
+@pytest.mark.parametrize(
+    ("path", "url", "name", "line", "below"),
+    [
+        (
+            PAGE,
+            TEST,
+            "Send a test of Weekly report to me",
+            "#report-emails-outcome",
+            "#report-emails-table",
+        ),
+        (
+            EDIT,
+            "/admin/mail/report-emails/*/",
+            "Send a test to me",
+            "#report-test-status",
+            "#report-complete-hint",
+        ),
+    ],
+)
+def test_a_test_with_no_answer_is_a_warning(
+    page, component_origin, axe_source, path, url, name, line, below, width, scheme
+):
+    """A test that got no answer isn't known to have failed, so the line is a
+    warning with its icon, not an error (#3849), and shows whole. It is not
+    sent again by itself, and nothing moves. A 503, which waiting clears, is
+    a warning too (UI-R-025), and the next answer takes the warning away."""
+    from playwright.sync_api import expect
+
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 900})
+    posted = []
+    answers = [None, (503, BUSY), (200, QUEUED)]
+    route(page, component_origin + url, answers, posted)
+    page.goto(component_origin + path)
+    button = page.get_by_role("button", name=name, exact=True)
+    visible(button)
+    button.focus()
+    places = [button.bounding_box(), page.locator(below).bounding_box()]
+    page.keyboard.press("Enter")
+    status = page.locator(line)
+    expect(status).to_have_text(
+        "The server could not be reached, so a test may or may not be on its "
+        "way. Check your mailbox before sending another."
+    )
+    says_level(status, "warning")
+    assert status.evaluate(
+        "node => node.scrollWidth <= node.clientWidth"
+        " && node.scrollHeight <= node.clientHeight"
+    )
+    assert [button.bounding_box(), page.locator(below).bounding_box()] == places
+    assert len(posted) == 1
+    assert axe_violations(page, axe_source) == []
+    page.keyboard.press("Enter")
+    expect(status).to_have_text("Try again in a moment.")
+    says_level(status, "warning")
+    page.keyboard.press("Enter")
+    expect(status).to_contain_text("sent to you at")
+    assert "warning" not in status.get_attribute("class").split()
+    assert status.locator("svg").count() == 0
 
 
 def test_a_rows_test_on_its_way_is_never_submitted_again(page, component_origin):

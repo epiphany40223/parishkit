@@ -4236,18 +4236,21 @@
       const body = new URLSearchParams();
       if (status.token) body.set("csrfmiddlewaretoken", status.token);
       let response;
+      let text;
+      // The export is finished, so a connection lost here, even partway
+      // through the file, is said as that, not as a start (#3849).
       try {
         response = await fetchWithin(status.download, {method: "POST", body,
           headers: {"X-Requested-With": "fetch"}}, EXPORT_DOWNLOAD_MS);
+        if (isDownload(response)) {
+          await saveDownload(response);
+          return "";
+        }
+        text = await response.text();
       } catch {
         return EXPORT_TEXT.unreachable;
       }
-      if (isDownload(response)) {
-        await saveDownload(response);
-        return "";
-      }
       if (response.status === 410) return EXPORT_TEXT.gone;
-      const text = await response.text();
       if (response.status !== 503 || attempt + 1 >= EXPORT_DOWNLOAD_TRIES) {
         progress.refused = response.status;
         return exportRefusal(response, text, null);
@@ -4339,8 +4342,9 @@
         progress.refused = response.status;
         refusal = response.ok && !text ? EXPORT_TEXT.empty : exportRefusal(response, text, form);
       }
-    } catch (error) {
-      refusal = error?.name === "AbortError" ? EXPORT_TEXT.noAnswer : EXPORT_TEXT.unreachable;
+    } catch {
+      // Out of time or no connection: either way it may have started (#3849).
+      refusal = EXPORT_TEXT.noAnswer;
     } finally {
       window.clearTimeout(timer);
       // Renewed whatever the answer: even a lost one may have reached the
@@ -10524,6 +10528,18 @@
     });
   });
 
+  // Say ``text`` in the status line of a test email (Send a test to me and
+  // Send a test of this text, below), with the icon and colour of its
+  // ``level`` (UI-R-022, UI-R-025). A test that got no answer isn't known to
+  // have failed, so it is a warning (#3849). A line cut short is whole in
+  // its title, as showOutcome's is.
+  const sayTest = (line, text, level = null) => {
+    line.replaceChildren(...[level && levelIcon(level), text].filter(Boolean));
+    line.classList.toggle("is-error", level === REFUSAL_ERROR);
+    line.classList.toggle("warning", level === REFUSAL_WARNING);
+    if (line.matches(".review-outcome")) line.title = text;
+  };
+
   // Send a test to me (#2036; report-emails spec, "Send a test to me"): a
   // report email's test to the signed-in Administrator, posted in place.
   // The Report emails row action (data-report-test, the report's id) posts
@@ -10543,20 +10559,17 @@
     reportTestSending.add(button);
     button.setAttribute("aria-disabled", "true");
     button.classList.add("is-busy");
-    const say = (text, error) => {
-      line.textContent = text;
-      line.classList.toggle("is-error", Boolean(error));
-    };
-    say("Sending the test…", false);
+    sayTest(line, "Sending the test…");
     let text = "The server could not be reached, so a test may or may not be on its way. "
       + "Check your mailbox before sending another.";
-    let error = true;
+    let level = REFUSAL_WARNING;
     try {
       const response = await fetch(url, {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: {"X-CSRFToken": csrf, "Accept": "application/json"}, body
       });
       const raw = await response.text();
+      level = refusalLevel(response.status);
       let answer = null;
       try { answer = JSON.parse(raw); } catch { answer = null; }
       const problems = Array.isArray(answer?.errors)
@@ -10564,7 +10577,7 @@
       if (response.ok && answer?.queued === true) {
         // The shared clock (date-format-v1.js); without it the time is left out.
         text = sent(clockTime());
-        error = false;
+        level = null;
       } else if (response.status === 400 && problems.length) {
         text = "This form can't be sent as a test. " + problems
           .map((item) => (item.field ? `${item.field}: ${item.message}` : item.message)).join(" ");
@@ -10575,7 +10588,7 @@
     reportTestSending.delete(button);
     button.removeAttribute("aria-disabled");
     button.classList.remove("is-busy");
-    say(text, error);
+    sayTest(line, text, level);
   };
   document.addEventListener("click", (event) => {
     const button = event.target instanceof Element && event.target.closest("[data-report-test]");
@@ -10639,15 +10652,11 @@
         ? "Tick the confirmation below to send another test." : "");
     let sending = false;
     let shown = null; // the reason the line last showed ("" for none)
-    const say = (text, error) => {
-      status.textContent = text;
-      status.classList.toggle("is-error", Boolean(error));
-    };
     const gate = () => {
       const why = reason();
       send.disabled = Boolean(why);
       if (why !== shown) {
-        if (why || shown) say(why, false);
+        if (why || shown) sayTest(status, why);
         shown = why;
       }
     };
@@ -10664,7 +10673,7 @@
       sending = true;
       send.setAttribute("aria-disabled", "true");
       send.classList.add("is-busy");
-      say("Sending the test…", false);
+      sayTest(status, "Sending the test…");
       const data = new FormData(form);
       const body = new URLSearchParams({template_version: choice.value});
       ["subject", "html", "generate_text", "text"].forEach((name) => {
@@ -10673,7 +10682,7 @@
       if (!acknowledgment.hidden && box.checked) body.set("acknowledge_unknown", "on");
       let text = "The server could not be reached, so a test may or may not be on its way. "
         + "Check the Testing recipient's inbox before sending another.";
-      let error = true;
+      let level = REFUSAL_WARNING;
       let unknown = false;
       try {
         const response = await fetch(panel.dataset.url, {
@@ -10681,6 +10690,7 @@
           headers: {"X-CSRFToken": csrf.value, "Accept": "application/json"}, body
         });
         const raw = await response.text();
+        level = refusalLevel(response.status);
         let answer = null;
         try { answer = JSON.parse(raw); } catch { answer = null; }
         const problems = Array.isArray(answer?.errors)
@@ -10692,7 +10702,7 @@
             ? fillIn("Test queued at {time} for the Testing recipient. Check the Testing recipient's inbox.",
               {time})
             : "Test queued for the Testing recipient. Check the Testing recipient's inbox.";
-          error = false;
+          level = null;
         } else if (response.status === 400 && problems.length) {
           text = "This text can't be sent as a test. " + problems
             .map((item) => (item.field ? `${item.field}: ${item.message}` : item.message)).join(" ");
@@ -10708,7 +10718,7 @@
         acknowledgment.hidden = false;
         box.checked = false;
       }
-      say(text, error);
+      sayTest(status, text, level);
       // The answer stays; only a reason that changes from here replaces it.
       shown = reason();
       send.disabled = Boolean(shown);
