@@ -5149,7 +5149,8 @@ queries menu entry offers the choice or draws the fixed line.
 **Rule.** An overview page (Home, and any later dashboard that sums up
 other pages) summarizes and links; the detail lives on the page it links.
 At a laptop window (1366 × 768, with the menu open) its main regions fit
-without scrolling.
+without scrolling. **Exception:** Home after a close while mail is paused
+([Home page](../admin-portal/spec.md#home-page)).
 
 - **Problems are a count.** Problems another page lists are one short line
   each on the overview: the count in plain words ("2 system problems") and

@@ -26,6 +26,10 @@ from . import campaign_wizard
 from .campaign_wizard import invitation_revision
 from .policy import Capability, allows
 
+# The last days of a running campaign, its last day included, in which
+# Home says until when the end date can still be extended (#527).
+LAST_DAYS = 7
+
 
 def observe(actor, store):
     """Read Home's summary in one read-only snapshot.
@@ -346,6 +350,14 @@ def campaign_facts(campaign, now):
     the dates the strip shows. Before the start date it is ``opens_in``
     days; from then until the end date, ``days_left`` (0 on the last day);
     after the end date, or for a closed campaign, nothing.
+
+    In an active campaign's last ``LAST_DAYS`` days, ``extend_until`` is its
+    end date: the campaign closes at the midnight that ends that day, the
+    end date can be extended only before then
+    (``campaigns.live_end_date.live_end_editable``), and the close can't be
+    undone (#527). It is a calendar date, so no browser's zone shifts it, and
+    the days are calendar days, so a daylight-saving change never moves the
+    day the line first shows.
     """
     from zoneinfo import ZoneInfo
 
@@ -366,7 +378,10 @@ def campaign_facts(campaign, now):
     if today < start:
         return {"opens_in": (start - today).days}
     if today <= end:
-        return {"days_left": (end - today).days}
+        facts = {"days_left": (end - today).days}
+        if campaign.state == "active" and facts["days_left"] < LAST_DAYS:
+            facts["extend_until"] = end
+        return facts
     return {}
 
 

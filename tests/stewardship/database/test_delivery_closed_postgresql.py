@@ -61,6 +61,7 @@ from .response_builders import post as family_post
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login, web_login
 from .test_delivery_control_postgresql import accepted_sender_check, sender_check
+from .test_home_next_steps_postgresql import CLOSED_STEPS, panel, steps
 from .test_outbox_postgresql import provider_evidence
 from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
@@ -83,6 +84,42 @@ def assert_current_resolution(resolved, *, current):
             "SELECT id FROM stewardship_postclose_current WHERE id=%s", [resolved.pk]
         )
         assert cursor.fetchone() == ((resolved.pk,) if current else None)
+
+
+def test_closed_while_paused_leads_home_with_the_held_messages(scheduled):
+    """A campaign that closes while mail is paused has a card on Home, right
+    after Memberships to renew, for its held messages, opening the page that
+    offers Resolve held messages; once they are resolved the card goes
+    (#527)."""
+    item = scheduled
+    settings = item.campaign.active_configuration
+    with campaign_clock(settings.starts_at + timedelta(hours=1)):
+        with web_login():
+            _, token = commands.preview_pause(*item.arguments, reason="Review mail")
+            commands.confirm(*item.arguments, token=token)
+        close_campaign(item.campaign, uuid4())
+    assert item.campaign.state == "closed" and item.campaign.delivery_paused
+    with campaign_clock(settings.ends_at + timedelta(hours=1)), web_login():
+        body = item.browser.get("/admin/").content
+        held = item.browser.get("/admin/mail/controls/").content
+    # A module this campaign leaves out greys its card, with the reason after
+    # the name, so only the names' order is compared.
+    listed = steps(panel(body))
+    first, *rest = CLOSED_STEPS
+    expected = [first, "Resolve held messages", *rest]
+    assert len(listed) == len(expected)
+    for step, name in zip(listed, expected, strict=True):
+        assert step.startswith(name)
+    assert 'href="/admin/mail/controls/"' in panel(body)
+    assert b'id="resolve-heading">Resolve held messages<' in held
+    with campaign_clock(settings.ends_at + timedelta(hours=1)), web_login():
+        _, token = commands.preview_resolution(
+            *item.arguments, reason="Nothing is held", decision="clear", types=[]
+        )
+        commands.confirm(*item.arguments, token=token)
+        body = item.browser.get("/admin/").content
+    assert "Resolve held messages" not in panel(body)
+    assert len(steps(panel(body))) == len(CLOSED_STEPS)
 
 
 def test_inflight_retries_acquire_hold_atomically_and_keep_uncertainty(scheduled):
