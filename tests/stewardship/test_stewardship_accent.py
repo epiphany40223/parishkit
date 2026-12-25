@@ -187,6 +187,9 @@ SHELL = read(FAMILY_SHEET.parent / "shell.css")
 # (media, selector); a new one is added here, in review.
 OWN_SHELL_RULES = {
     ("", ".main:focus"),
+    # A word longer than its line breaks (#3899): a behaviour the shell does
+    # not have, for Stewardship's pages only.
+    ("", ".page"),
     ("", ".page > * + .page-header"),
     # The review wizard's pinned row ends the page: no footer, no room
     # (#2354, #2662).

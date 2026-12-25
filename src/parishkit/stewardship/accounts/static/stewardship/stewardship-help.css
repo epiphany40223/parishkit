@@ -8,6 +8,12 @@
  * Specification: docs/specs/stewardship/ui/spec.md, "The help centre".
  */
 
+/* ---- Larger text on a phone (#3899) -------------------------------------- */
+
+/* At 320px and 200% text a long word or code name breaks in a list's link
+   and a flex row too, as in the Help panel (UI-A-001). */
+.help-centre, .help-body, .help-linked { overflow-wrap: anywhere; }
+
 /* ---- The line of links to the parts -------------------------------------- */
 
 .help-parts ul { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0 0 var(--s4); padding: 0; list-style: none; }
@@ -19,7 +25,7 @@
 /* Side by side where they fit; the filter wraps below the search on a
    phone. Their tops are level, so the filter's label lines up with the
    search's. */
-.help-find { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--s6); }
+.help-find { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--s6); container-type: inline-size; }
 .help-search { flex: 1 1 18rem; max-width: 34rem; }
 .help-search .label { display: block; margin-bottom: var(--s1); }
 /* Always one line high, so a count that appears moves nothing; its words fit
@@ -72,6 +78,7 @@
 /* The family's segmented control, its three choices sharing a phone's row;
    their words wrap rather than widen the page. */
 .help-filter .segmented { display: flex; max-width: 100%; }
+@container (max-width: 15rem) { .help-filter .segmented { flex-wrap: wrap; } }
 .help-filter .segmented label { position: relative; flex: 1 1 auto; justify-content: center; min-height: 2.75rem; text-align: center; }
 
 /* ---- The glossary ------------------------------------------------------ */

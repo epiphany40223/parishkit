@@ -201,7 +201,7 @@
 .editor-below { min-height: 1.25rem; margin: var(--s1) 0 0; }
 .editor-below > .errorlist { margin: 0; }
 .editor-status { max-width: none; margin: 0; }
-.editor-below > .errorlist + .editor-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.editor-below > .errorlist + .editor-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---- The two copies, folded ------------------------------------------------ */
 

@@ -666,19 +666,19 @@ def test_a_diagram_fits_the_topics_page_and_the_panel(
     page, component_origin, reads, axe_source, width
 ):
     """A topic's diagram (#3016) is a named list whose steps are one under
-    another. Nothing scrolls sideways, nor does the diagram at 200% text."""
+    another. At 100% and 200% text nothing scrolls sideways: not the
+    diagram, nor the topic's page or the panel round it (#3899)."""
     page.set_viewport_size({"width": width, "height": 800})
     name = "From the Family's form to ParishSoft"
     origin = component_origin
 
-    def fits(place):
-        """The diagram in ``place`` at both text sizes."""
+    def fits(place, box):
+        """The diagram in ``place``, and the ``box`` that scrolls round it,
+        at both text sizes."""
         steps = place.get_by_role("list", name=name)
         visible(steps)
         for size in ("100%", "200%"):
             page.evaluate("s => document.documentElement.style.fontSize = s", size)
-            # The diagram's own boxes: at 320 px and 200% other parts of the
-            # Admin layout are wider than the window (#3899).
             assert steps.evaluate(
                 """list => [list, ...list.querySelectorAll('li')].every(
                     box => box.scrollWidth <= box.clientWidth
@@ -688,16 +688,17 @@ def test_a_diagram_fits_the_topics_page_and_the_panel(
                 "steps => steps.map(step => step.getBoundingClientRect().top)"
             )
             assert len(tops) == 4 and tops == sorted(set(tops))
+            assert box.evaluate("box => box.scrollWidth <= box.clientWidth"), size
         page.evaluate("document.documentElement.style.fontSize = ''")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate(axe_source)
         assert page.evaluate(AXE) == []
 
     page.goto(origin + "/admin/help/review-work/")
-    fits(page.locator("main"))
+    fits(page.locator("main"), page.locator("html"))
     _control, panel = opened(page, origin + publication_components.HELP_PAGE)
     panel.get_by_role("link", name="Review work overview: the steps").click()
-    fits(panel)
+    fits(panel, panel.locator(".help-panel-body"))
 
 
 # The System health group's pages (#3196), in the IT voice.
