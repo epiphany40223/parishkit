@@ -327,7 +327,7 @@ def test_create_is_step_one_of_the_campaign_wizard(page, component_origin):
     # The leader roles belong to Ministry stewardship: hidden until it is
     # ticked, and hidden again once it is unticked.
     ministry = page.get_by_label("Ministry stewardship")
-    leads = page.get_by_label("Chairperson", exact=True)
+    leads = page.get_by_label("Chairperson (38 people)", exact=True)
     # The roles that count as active go with them, all ticked (#3369).
     counts = page.get_by_label("Chairperson (42 memberships)")
     hidden(leads)

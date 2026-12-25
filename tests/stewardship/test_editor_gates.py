@@ -319,7 +319,8 @@ def test_leader_roles_need_one_ticked_while_shown():
     source = (TEMPLATES / "campaign-fields.html").read_text(encoding="utf-8")
     assert (
         '{% include "stewardship/components/choice-group.html" with '
-        "field=form.ministry_leader_roles missing=form.ROLES_MISSING only %}"
+        "field=form.ministry_leader_roles missing=form.ROLES_MISSING "
+        "help=form.leader_roles_note only %}"
     ) in source
     group = (TEMPLATES / "components/choice-group.html").read_text(encoding="utf-8")
     assert 'data-require-one data-missing-hint="{{ missing }}"' in group

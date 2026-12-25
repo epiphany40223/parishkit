@@ -672,6 +672,9 @@ def test_create_the_campaign_is_step_one_of_the_campaign_wizard(auth_service, go
             r"[^>]*checked",
             page,
         ), role
+    # Each says how many people have it in ParishSoft (#3877).
+    assert "Chairperson (1 person)</label>" in page
+    assert "Staff (0 people)</label>" in page
     form = page[page.index('id="settings-form"') :]
     form = form[: form.index("</form>")]
     assert '<div class="campaign-step-actions">' in form

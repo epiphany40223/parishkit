@@ -79,9 +79,21 @@ Member is in it, and the Thank You page tells the Family.
 ## Change the Ministry leader roles {#leader-roles}
 
 A Ministry leader is someone with one of the ticked **Ministry leader roles** in
-ParishSoft. When you change them, the review says how many people will lose or
+ParishSoft. Each role shows how many people have it, in any Ministry. Don't tick a
+role that ordinary members have, such as Active or Member, unless you want all of
+them to be leaders.
+
+If ParishSoft names no leaders, give each leader a role such as Chairperson on
+their Ministry in ParishSoft. Then [refresh the ParishSoft
+data](page:source_refresh) and tick that role here.
+
+When you change the roles, the review says how many people will lose or
 gain Ministries, and how many Ministries will have no leader. It counts from the
 ParishSoft data as of the time it shows.
+
+Its numbers can be lower than those beside the roles. It counts only this
+campaign's Ministries, and leaves out inactive Members, who can't lead, and people
+who gain or lose nothing.
 
 A leader with [no usable email](help:ministries#email) in ParishSoft counts here
 too, but can't sign in.

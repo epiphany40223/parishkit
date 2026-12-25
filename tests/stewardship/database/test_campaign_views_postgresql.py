@@ -767,6 +767,9 @@ def test_a_live_campaign_changes_its_leader_roles_on_the_page(auth_service, goog
     assert "Change a setting to save it." in body
     assert body.count('id="id_ministry_leader_roles_0"') == 1
     assert "sees the reports and follow-up of each Ministry" in body
+    # No ParishSoft data here, so the boxes have no numbers (#3877).
+    assert "0 people" not in body and "The numbers are the people" not in body
+    assert "A role that ordinary members have makes all of them leaders." in body
     for role in ("Chairperson", "Staff"):
         tag = re.search(rf'<input [^>]*value="{role}"[^>]*>', body).group(0)
         assert "checked" in tag and "disabled" not in tag, role
@@ -916,6 +919,18 @@ def test_a_live_campaign_changes_the_roles_that_count_on_the_page(auth_service, 
         body = page.content.decode()
         assert role_boxes(body) == {"Chairperson": True, "Inactive": True}
         assert "Inactive (1 membership)" in body
+        # The leader boxes above count people (#3877); nobody here is Staff.
+        for name, people in (
+            ("Chairperson", "1 person"),
+            ("Inactive", "1 person"),
+            ("Staff", "0 people"),
+        ):
+            assert re.search(
+                rf'name="ministry_leader_roles" value="{name}"[^>]*> '
+                rf"{name} \({people}\)</label>",
+                body,
+            ), name
+        assert "The numbers are the people with each role" in body
         offered = json.loads(
             unescape(
                 re.search(r'name="ministry_roles_offered" value="([^"]*)"', body).group(

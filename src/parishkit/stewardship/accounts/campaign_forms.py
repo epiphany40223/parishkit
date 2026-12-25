@@ -53,6 +53,13 @@ LEADER_ROLES_HELP = _(
     "needs a user; import leaders on the Users page. Choose at least one "
     "role; changes take effect on their next page."
 )
+# The line under the leader roles' boxes (#3877): what their numbers count,
+# said only while they have numbers, and what ticking a common role does.
+LEADER_ROLES_PEOPLE = _(
+    "The numbers are the people with each role in the latest ParishSoft data, "
+    "in any Ministry."
+)
+LEADER_ROLES_WIDE = _("A role that ordinary members have makes all of them leaders.")
 # What the active roles decide (#3369), in plain words.
 ACTIVE_ROLES_HELP = _(
     "A Member is in a Ministry while ParishSoft lists them there with a role "
@@ -623,6 +630,11 @@ class CampaignSettingsForm(CampaignForm):
         super().__init__(*args, **kwargs)
         self.fields["ministry_leader_roles"].choices = leader_choices
         self.leader_roles = canonical_roles(leader_roles)
+        self.leader_roles_note = (
+            f"{LEADER_ROLES_PEOPLE} {LEADER_ROLES_WIDE}"
+            if roster_roles
+            else LEADER_ROLES_WIDE
+        )
         self.role_boxes = role_boxes(self.previous, roster_roles)
         self.fields["ministry_active_roles"].choices = [
             (box.value, box.label) for box in self.role_boxes

@@ -31,6 +31,10 @@ who leads, change the role in ParishSoft; it shows here after the next
 refresh. A leader can sign in only once they are a user: import them on
 [Users](page:users).
 
+If ParishSoft names no leaders, give each leader their role in ParishSoft and
+refresh. Then [choose that role in Campaign
+settings](help:campaign-settings#leader-roles).
+
 ## Ministries with no leader {#none}
 
 Once the campaign is scheduled, its panel on Home counts the Ministries marked

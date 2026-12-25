@@ -71,6 +71,7 @@ from parishkit.stewardship.accounts.campaign_views import (
     lock_settings,
 )
 from parishkit.stewardship.campaigns.active_roles import OPEN_ANSWERS, RosterRole
+from parishkit.stewardship.campaigns.leader_roles import role_choices
 from parishkit.stewardship.help import rendering
 
 DRAFT = "/campaign-settings-editor"
@@ -98,16 +99,15 @@ END_REFUSAL = (
     "The campaign closed, or its previous end date passed, before the end "
     "date could change, so it was not applied."
 )
-ROLE_CHOICES = [(name, name) for name in ("Chairperson", "Member", "Staff")]
 DEFAULT_ROLES = ["Chairperson", "Staff"]
 # The roles in the latest data, a membership with none last (#3369).
 ROSTER_ROLES = [
-    RosterRole("Chairperson", 42),
-    RosterRole("Inactive", 12),
-    RosterRole("Interested", 356),
-    RosterRole("Member", 1184),
-    RosterRole("Staff", 31),
-    RosterRole(None, 7),
+    RosterRole("Chairperson", 42, 38),
+    RosterRole("Inactive", 12, 12),
+    RosterRole("Interested", 356, 290),
+    RosterRole("Member", 1184, 902),
+    RosterRole("Staff", 31, 1),
+    RosterRole(None, 7, 7),
 ]
 COUNTING = ["Chairperson", "Inactive", "Interested", "Member", "Staff", " "]
 MINISTRY_CHOICES = [("4", "Community outreach"), ("9", "Food pantry")]
@@ -149,7 +149,7 @@ def _form(values, *, data=None, open_fields=None, reason=None, reasons=None):
             previous={"ministry_duids": values.get("ministry_duids", [])},
             ministries=MINISTRY_CHOICES,
             funds=[("12", "Offertory")],
-            leader_choices=ROLE_CHOICES,
+            leader_choices=role_choices(DEFAULT_ROLES, ROSTER_ROLES),
             leader_roles=DEFAULT_ROLES,
             roster_roles=ROSTER_ROLES,
             whole=open_fields is None,

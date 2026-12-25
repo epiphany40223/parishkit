@@ -19,8 +19,13 @@ from parishkit.stewardship.accounts.campaign_preview import (
     describe_changes,
     display_value,
 )
-from parishkit.stewardship.campaigns.active_roles import RosterRole, posted_values
+from parishkit.stewardship.campaigns.active_roles import (
+    RosterRole,
+    merge_roles,
+    posted_values,
+)
 from parishkit.stewardship.campaigns.configuration import campaign_values
+from parishkit.stewardship.campaigns.leader_roles import role_choices
 
 from .campaign_factory import campaign, financial
 
@@ -470,13 +475,71 @@ def test_leader_roles_review_lists_the_names():
 
 # The roles in the data, and one the campaign saved that the data no longer has.
 ROSTER_ROLES = [
-    RosterRole("Chairperson", 12),
-    RosterRole("Inactive", 10),
-    RosterRole("Interested", 1369),
-    RosterRole("Staff", 1),
-    RosterRole(None, 8),
+    RosterRole("Chairperson", 12, 9),
+    RosterRole("Inactive", 10, 10),
+    RosterRole("Interested", 1369, 1204),
+    RosterRole("Staff", 1, 1),
+    RosterRole(None, 8, 8),
 ]
 OFFERED = ["Chairperson", "Inactive", "Interested", "Staff", " "]
+
+
+def test_the_leader_boxes_say_how_many_people_have_each_role():
+    """People, not memberships (#3877), one or many, and none for a saved role
+    nobody has, which keeps its spelling. No role given can't lead."""
+    choices = role_choices(["Former Chair", "STAFF"], ROSTER_ROLES)
+    assert choices == [
+        ("Chairperson", "Chairperson (9 people)"),
+        ("Former Chair", "Former Chair (0 people)"),
+        ("Inactive", "Inactive (10 people)"),
+        ("Interested", "Interested (1,204 people)"),
+        ("STAFF", "STAFF (1 person)"),
+    ]
+
+
+def test_only_ended_memberships_are_nobody():
+    """A role with no current membership is offered only when saved, with 0."""
+    roles = merge_roles([("Usher", 0, None), ("Staff", 2, ["3", "4"])])
+    assert role_choices([], roles) == [("Staff", "Staff (2 people)")]
+    assert role_choices(["Usher"], roles)[1] == ("Usher", "Usher (0 people)")
+
+
+def test_without_parishsoft_data_the_leader_boxes_have_no_numbers():
+    """Nothing to count, so no number, and no line about numbers."""
+    assert role_choices(["Chairperson", "Staff"], []) == [
+        ("Chairperson", "Chairperson"),
+        ("Staff", "Staff"),
+    ]
+    assert str(settings_form(None).leader_roles_note) == (
+        "A role that ordinary members have makes all of them leaders."
+    )
+
+
+def test_a_numbered_leader_box_posts_and_saves_the_name_alone():
+    """The number is only a label: the box's value and the saved list keep the
+    names, and a label sent as a role is refused."""
+    choices = role_choices(["Chairperson", "Staff"], ROSTER_ROLES)
+    form = roles_form(
+        OFFERED,
+        data={"ministry_leader_roles": ["Interested", "Staff"]},
+        leader_choices=choices,
+    )
+    boxes = list(form["ministry_leader_roles"])
+    assert [box.data["value"] for box in boxes] == [name for name, _ in choices]
+    assert [box.choice_label for box in boxes] == [label for _, label in choices]
+    assert form.leader_roles_note == (
+        "The numbers are the people with each role in the latest ParishSoft data, "
+        "in any Ministry. "
+        "A role that ordinary members have makes all of them leaders."
+    )
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_leader_roles"] == ["Interested", "Staff"]
+    form = roles_form(
+        OFFERED,
+        data={"ministry_leader_roles": ["Staff (1 person)"]},
+        leader_choices=choices,
+    )
+    assert not form.is_valid() and "ministry_leader_roles" in form.errors
 
 
 def roles_form(ticked, *, offered=OFFERED, previous=None, data=None, **options):
@@ -491,12 +554,12 @@ def roles_form(ticked, *, offered=OFFERED, previous=None, data=None, **options):
     values["ministry_active_roles"] = ticked
     if offered is not None:
         values["ministry_roles_offered"] = json.dumps(offered)
+    options.setdefault("leader_choices", [*ROLE_CHOICES, ("Inactive", "Inactive")])
     return CampaignSettingsForm(
         values | (data or {}),
         previous=previous,
         ministries=[("1", "First ministry"), ("2", "Second ministry")],
         funds=[("1", "Current fund"), ("2", "Comparison fund")],
-        leader_choices=[*ROLE_CHOICES, ("Inactive", "Inactive")],
         leader_roles=("Chairperson", "Staff"),
         roster_roles=ROSTER_ROLES,
         **options,
