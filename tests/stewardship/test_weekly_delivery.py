@@ -335,6 +335,31 @@ def test_larger_weekly_budget_preserves_valid_json_escape_expansion():
     assert decoded == mail
 
 
+@pytest.mark.parametrize("kind", [daily_sample, sample], ids=["image", "no-image"])
+@pytest.mark.parametrize("part", ["html", "text"])
+def test_a_report_has_one_size_limit_with_or_without_an_image(kind, part):
+    """8 MiB of UTF-8 for each part; an image lowered it to 1 MiB (#3734)."""
+    from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+
+    def sized(size):
+        """The mail with ``part`` lengthened to ``size`` bytes."""
+        mail = kind()
+        tags = ("<p>", "</p>") if part == "html" else ("", "")
+        room = size - len((getattr(mail, part) + "".join(tags)).encode())
+        # Two-byte letters: the limit counts bytes, not characters.
+        filler = "é" * (room // 2) + "x" * (room % 2)
+        body = getattr(mail, part) + tags[0] + filler + tags[1]
+        assert len(body.encode()) == size
+        return replace(mail, **{part: body})
+
+    assert MAX_WEEKLY_BODY_BYTES == 8 * 1024 * 1024
+    for size in (1024 * 1024, 1024 * 1024 + 1, MAX_WEEKLY_BODY_BYTES):
+        mail = sized(size)
+        assert type(mail).from_payload(mail.payload()) == mail
+    with pytest.raises(ValueError):
+        sized(MAX_WEEKLY_BODY_BYTES + 1)
+
+
 def test_weekly_settings_mismatch_is_rejected_before_delivery():
     """An otherwise valid report may not select another sender or reply address."""
     mail = replace(sample(), sender="other@example.org")

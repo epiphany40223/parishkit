@@ -430,6 +430,19 @@ def test_a_report_with_any_of_the_two_parts_becomes_a_mail(parts, years, rendere
     ] == list(_images(snapshot))
 
 
+def test_a_report_with_charts_and_a_very_long_list_becomes_a_mail(renderer):  # noqa: F811
+    """1,500 open requests pass 1 MiB, the old limit beside an image (#3734)."""
+    rows = tuple(
+        OpenRequest(UUID(int=n), n, "Example", INSTANT, "Please call us. " * 8)
+        for n in range(1, 1501)
+    )
+    report = replace(from_daily(with_comparison()), information=rows)
+    _, mail = sent_mail(report, (PARTICIPATION, COMPARISON, "additional_information"))
+    assert isinstance(mail, DigestDeliveryMail)
+    assert len(mail.html.encode()) > 1024 * 1024
+    assert "1500. " in mail.text
+
+
 def test_a_comparison_alone_without_its_charts_is_still_sent(renderer):  # noqa: F811
     """Its charts withheld on the last attempt (#477), it has no image left."""
     report = from_daily(with_comparison())

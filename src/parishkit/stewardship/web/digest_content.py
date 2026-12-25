@@ -9,13 +9,13 @@ from PIL import Image
 
 from .content import TAGS
 from .report_markup import LAYOUT_ATTRIBUTES, LAYOUT_TAGS, layout_attribute
+from .weekly_digest_content import MAX_WEEKLY_BODY_BYTES
 
 CHART_ID = "participation@parishkit"
 # The fixed alt text of digests compiled before #720; still accepted so a
 # retained message compiled earlier can be delivered or retried unchanged.
 CHART_ALT = "Family participation chart; exact daily values follow in the table."
 MAX_CHART_BYTES = 1024 * 1024
-MAX_BODY_BYTES = 1024 * 1024
 MAX_ALT_CHARACTERS = 500
 # The chart's CSS width: 880 in the desktop layout (#720), 720 before it.
 EMAIL_CHART_WIDTH = "880"
@@ -119,7 +119,9 @@ def validate_digest_body(html, text, chart, images=()):
             type(value) is not str
             or not value.strip()
             or "\x00" in value
-            or len(value.encode("utf-8")) > MAX_BODY_BYTES
+            # A chart does not shorten the list beside it: the same bound as
+            # a report without an image (#3734).
+            or len(value.encode("utf-8")) > MAX_WEEKLY_BODY_BYTES
             for value in (html, text)
         ):
             raise ValueError

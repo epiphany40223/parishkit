@@ -6,7 +6,8 @@ from .content import TAGS
 from .report_markup import LAYOUT_ATTRIBUTES, LAYOUT_TAGS, layout_attribute
 
 # A reference parish can submit thousands of distinct requests in one interval.
-# This bound is separate from the daily chart and ordinary authored prose limits.
+# Every report email has this bound, with images (``digest_content``) or without;
+# ordinary authored prose has its own. The database admits the same 8 MiB.
 MAX_WEEKLY_BODY_BYTES = 8 * 1024 * 1024
 
 
