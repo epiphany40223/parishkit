@@ -2320,7 +2320,12 @@ they still differ (initial setup, an interrupted save, damage) is backed up
 as it is. After the archive the run compares both IDs with those it started
 from, and a difference starts it again like a changed file. What stays open
 is an interrupted save that outlasts the wait and the whole pass: its set
-holds the same disagreement as the site.
+holds the same disagreement as the site. A restore of such a set, or of one
+made before this rule, is repaired by hand: the operator makes `active.yaml`
+name the restored database's active version, never the reverse. A set whose
+save already stands at `yaml_activated` is not repaired, because the installer
+could then finish neither that save nor a later one; another set is restored
+([runbook](../../../guides/stewardship-backup-runbook.md#when-the-settings-file-and-the-database-disagree)).
 
 The archive is sealed into the set only once it is whole. Each restart is
 an INFO `task_failed` line in the process log naming the tree, never the

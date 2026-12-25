@@ -21,6 +21,8 @@ from parishkit.stewardship.accounts.authority import (
     recover_active,
 )
 
+from .configuration_factory import REPAIRED_MANIFEST_SQL
+
 
 def validate_synthetic_schema(document):
     """A test-only complete schema; no production validator is implied here."""
@@ -547,3 +549,14 @@ def test_unchanged_version_reuses_its_parse_but_any_change_is_reread(
     with pytest.raises(ConfigError, match="^configuration version is unreadable"):
         authority.read_version(version.version_id)
     assert parse.call_count == 3
+
+
+def test_the_runbook_repair_uses_the_tested_query():
+    """The query test_activation_postgresql.py runs is the runbook's own, inside
+    the double quotes of its shell command, which leave it unchanged (#3805)."""
+    root = Path(__file__).resolve().parents[2]
+    runbook = (root / "docs/guides/stewardship-backup-runbook.md").read_text()
+    title = "### When the settings file and the database disagree\n"
+    section = runbook.split(title, 1)[1].split("\n## ", 1)[0]
+    assert f'-c "{REPAIRED_MANIFEST_SQL}"' in section
+    assert not set('"$`!') & set(REPAIRED_MANIFEST_SQL)
