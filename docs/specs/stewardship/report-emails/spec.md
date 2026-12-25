@@ -1758,7 +1758,15 @@ Its details ([#2036](https://github.com/epiphany40223/parishkit/issues/2036)):
   ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)), which
   the database refuses too; and an archived campaign, which offers no
   Send a test to me. Each is said in
-  plain words with its error code; nothing is recorded but the refusal.
+  plain words with its error code, with the icon and colour of its level
+  ([UI-R-025](../../ui-conventions/spec.md#buttons-and-status)); nothing is
+  recorded but the refusal.
+- **No answer.** A request that gets no answer may have been queued, so it is
+  not repeated. The status line says so, and to check your mailbox before
+  sending another, as a warning, not an error
+  ([#3849](https://github.com/epiphany40223/parishkit/issues/3849)). The line
+  keeps room for all of it (on Report emails two lines, four on a phone), so
+  nothing moves; a longer refusal there is cut short, whole in its title.
 - **Delivery.** The worker makes the message from the request's kept
   email, and mail dispatch sends exactly that email, rechecking that the
   campaign, mode, Testing recipient and the Administrator's authority are

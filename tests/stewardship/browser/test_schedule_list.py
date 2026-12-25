@@ -2034,12 +2034,14 @@ def test_a_refused_test_says_why_and_an_uncertain_one_asks_first(
                 },
             ),
             (200, {"queued": True}),
+            (503, {"refusal": {"message": "Try again in a moment."}}),
             None,
         ],
     )
     page.get_by_label("Edit this schedule's email").check()
     button = page.get_by_role("button", name=TEST)
     status = page.locator("[data-schedule-email-test-status]")
+    icon = status.locator("svg.icon use")
     box = page.get_by_label(
         "A previous test may have arrived; I want to send another test."
     )
@@ -2050,17 +2052,18 @@ def test_a_refused_test_says_why_and_an_uncertain_one_asks_first(
         "/can't be sent/.test(document.querySelector("
         "'[data-schedule-email-test-status]').textContent)",
     )
-    assert status.inner_text() == (
+    assert status.inner_text().strip() == (
         "This text can't be sent as a test. Email subject: This field is "
         "required. HTML is missing {{ family_code }}."
     )
+    assert icon.get_attribute("href").endswith("#i-error")
     assert "is-error" in status.get_attribute("class")
     assert button.is_enabled()
     button_at = page_top(button)
     button.click()
     visible(box)
     assert same_place(page_top(button), button_at)
-    assert status.inner_text() == (
+    assert status.inner_text().strip() == (
         "An earlier test may have arrived. Tick the confirmation below."
     )
     assert button.is_disabled() and not box.is_checked()
@@ -2079,6 +2082,15 @@ def test_a_refused_test_says_why_and_an_uncertain_one_asks_first(
     )
     assert sent[2]["acknowledge_unknown"] == ["on"]
     assert "acknowledge_unknown" not in sent[0]
+    # A refusal that waiting clears is a warning (UI-R-025, #3849).
+    button.click()
+    eventually(
+        page,
+        "/^Try again/.test(document.querySelector("
+        "'[data-schedule-email-test-status]').textContent)",
+    )
+    assert "warning" in status.get_attribute("class").split()
+    assert icon.get_attribute("href").endswith("#i-warning")
     # No answer at all: the test may be on its way, so it is not repeated.
     button.click()
     eventually(
@@ -2086,7 +2098,16 @@ def test_a_refused_test_says_why_and_an_uncertain_one_asks_first(
         "/could not be reached/.test(document.querySelector("
         "'[data-schedule-email-test-status]').textContent)",
     )
-    assert len(sent) == 4
+    assert len(sent) == 5
+    # Not known to have failed, so a warning with its icon (#3849).
+    assert status.inner_text().strip() == (
+        "The server could not be reached, so a test may or may not be on its "
+        "way. Check the Testing recipient's inbox before sending another."
+    )
+    classes = status.get_attribute("class").split()
+    assert "warning" in classes and "is-error" not in classes
+    assert icon.get_attribute("href").endswith("#i-warning")
+    assert same_place(page_top(button), button_at)
     # The confirmation is never posted with a Review.
     page.locator('[name="subject"]').fill("Last call")
     with page.expect_request(lambda request: request.url.endswith("/review")) as review:

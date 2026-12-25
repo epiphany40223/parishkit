@@ -133,8 +133,8 @@
 .schedule-page .schedule-email [data-plain-text] > p { margin: var(--s1) 0 var(--s2); }
 .schedule-page .schedule-email-test > p { margin: 0; }
 .schedule-page .schedule-email-test .toggletip { margin-inline-start: var(--s2); }
-/* The test's status line keeps its line while empty; a refusal reads as
-   an error. */
+/* The test's status line keeps its line while empty; a refusal has the
+   icon and colour of its level (ui-v1.js sayTest). */
 .schedule-page .schedule-email-test-status { max-width: none; min-height: 1lh; margin: var(--s2) 0 0; }
 .schedule-page .schedule-email-test-status.is-error { color: var(--danger); font-weight: 600; }
 .schedule-page [data-schedule-email-test-acknowledge]:not([hidden]) { display: flex; gap: var(--s2); align-items: flex-start; }
