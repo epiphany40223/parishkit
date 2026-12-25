@@ -28,8 +28,9 @@
 .finish-page .finish-line-three { min-height: 3lh; }
 .finish-page .finish-line-long { min-height: 5lh; }
 
-/* A link and its count at the row's end, the counts one under another. */
-.finish-page .finish-links > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, auto); gap: var(--s3); }
+/* A link and its count at the row's end, the counts one under another; the
+   counts' 8rem gives way where it would leave the link too little (#3913). */
+.finish-page .finish-links > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(clamp(0rem, 100% - 9rem, 8rem), auto); gap: var(--s3); }
 /* A whole 24 px target on every line of the list (UI-A-004). */
 .finish-page .finish-links a { min-height: 1.5rem; }
 .finish-page .finish-count { text-align: end; font-variant-numeric: tabular-nums; }

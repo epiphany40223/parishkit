@@ -446,6 +446,10 @@ fieldset.choice-question { margin: 0; }
 .digest-tip:not(.digest-tip-open) { display: none; }
 @media (max-width: 40rem) {
   .digest-tip, .digest-tip:not(.digest-tip-open) { position: static; display: inline-block; margin-top: var(--s2); box-shadow: none; }
+  /* Its lines wrap where they are wider than the chart, or the tip, even
+     hidden, would widen the page (UI-A-001, #3913). */
+  .digest-tip { white-space: normal; }
+  .digest-tip-rows { grid-template-columns: auto auto; justify-content: start; }
   .digest-tip:not(.digest-tip-open) { visibility: hidden; }
 }
 /* The weekly report's requests, a panel each, then its page links. */

@@ -6,12 +6,14 @@ step's one primary at its right edge and a secondary alternative, where a
 step has one, centered; up to 48rem the middle action takes its own centered
 line under Back and the primary. A slot a step does not fill keeps its
 space, so Back and the primary sit in the same place on every step of a
-flow. Each page is drawn from the real templates by the shared component
-pages.
+flow. With larger text on a phone, where two buttons no longer fit side by
+side, each takes a line of its own (#3913). Each page is drawn from the real
+templates by the shared component pages.
 """
 
 import pytest
 
+from .go_live_components import GO_LIVE as GO_LIVE_PASSED
 from .setup_back_path_components import (
     CREDENTIAL_CHECKED,
     SOURCE_CHECKED,
@@ -27,6 +29,7 @@ from .stepper_components import (
     SUGGESTED,
 )
 from .test_components import axe_violations
+from .test_filter_bar_larger_text import LARGER_TEXT
 from .waits import visible
 
 pytestmark = pytest.mark.parametrize(
@@ -198,6 +201,29 @@ def test_admin_rows_keep_back_left_action_centered_primary_right(
             seen = {place[name] for place in places if name in place}
             assert len(seen) <= 1, (flow, name, seen)
     assert failures == []
+
+
+def test_each_button_takes_its_own_line_at_larger_text(page, component_origin):
+    """At 320 px and 200% text Back, Next and the middle action stand one
+    under another, each at its own side and none past the row (UI-A-001)."""
+    page.add_init_script(LARGER_TEXT.replace("SIZE", "200%"))
+    page.set_viewport_size({"width": 320, "height": 900})
+    for path, selector in (
+        (SUGGESTED, "[data-campaign-step-actions]"),
+        (SOURCE_CHECKED, ".setup-actions"),
+    ):
+        found = measure(page, component_origin, path, selector)
+        back, after, action = (found["slots"][s] for s in ("back", "next", "action"))
+        assert after["top"] >= back["bottom"] + 1, (path, back, after)
+        assert action["top"] >= after["bottom"] + 1, (path, after, action)
+        assert abs(back["left"]) < 1, (path, back)
+        assert abs(after["right"]) < 1, (path, after)
+        assert abs(action["center"]) < 1.5, (path, action)
+        for slot in (back, after, action):
+            assert slot["width"] <= found["width"] + 1, (path, slot)
+    # The invisible copy of Go live's longer label takes no line above it.
+    found = measure(page, component_origin, GO_LIVE_PASSED, ".go-live-actions")
+    assert abs(found["slots"]["next"]["top"]) < 1, found["slots"]
 
 
 @pytest.mark.parametrize("width", [320, 1280])

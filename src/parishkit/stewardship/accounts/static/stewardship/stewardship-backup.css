@@ -68,7 +68,7 @@
 /* Your computer: radios side by side, which wrap at 320 px; the commands
    they swap are all below them. */
 .key-computer { margin: 0; }
-.page .key-computer > label { display: inline-flex; margin: 0 var(--s5) var(--s1) 0; white-space: nowrap; }
+.page .key-computer > label { display: inline-flex; margin: 0 var(--s5) var(--s1) 0; }
 /* A long command or challenge wraps inside its box, even at 320 px, while
    Copy copies it whole; the button is on its own line under the box. */
 .copy-command { margin: var(--s2) 0 var(--s3); }

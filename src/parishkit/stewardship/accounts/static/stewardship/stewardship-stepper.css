@@ -140,6 +140,19 @@
   :is(.campaign-step-actions, .setup-actions) { grid-template-columns: auto auto; grid-template-areas: "back next" "action action"; }
   :is(.campaign-step-actions, .setup-actions) > [data-nav-slot="action"] { margin-block-start: var(--s3); }
 }
+/* A row with no room for two buttons, as at 320px and 200% text (UI-A-001,
+   #3913): each slot takes a line of its own, in the narrow row's order,
+   still at its own side. The width is in the reader's text size and under
+   any row's at the usual size. The invisible copies of a primary's longer
+   label go with it; the longer selectors here outweigh their own rules. */
+:is(.campaign-step-actions, .setup-actions) { container: step-row / inline-size; }
+@container step-row (width < 12rem) {
+  :is(.campaign-step-actions, .setup-actions) > :is([data-nav-slot], .btn.setup-continue-ghost, .go-live-label-room) { grid-column: 1 / -1; }
+  :is(.campaign-step-actions, .setup-actions) > :is([data-nav-slot="next"], .btn.setup-continue-ghost, .go-live-label-room) { grid-row: 2; }
+  :is(.campaign-step-actions, .setup-actions) > [data-nav-slot="action"] { grid-row: 3; }
+  :is(.campaign-step-actions, .setup-actions) > [data-nav-slot="back"] ~ :is([data-nav-slot="next"], .setup-continue-ghost, .go-live-label-room) { margin-block-start: var(--s3); }
+  :is(.campaign-step-actions, .setup-actions) :is(.btn, .campaign-load-ghost, .go-live-page .go-live-label-room) { padding-inline: var(--s2); overflow-wrap: anywhere; }
+}
 /* A label wraps only between words, inside its own button. */
 :is(.campaign-step-actions, .setup-actions) .btn { height: auto; min-height: var(--control-h); white-space: normal; text-align: center; }
 /* A direct-save step's primary: Continue and Save and continue share one
