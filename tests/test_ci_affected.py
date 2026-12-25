@@ -74,16 +74,29 @@ def once_for_the_checkout(compute, checkout=None):
 
     ``checkout``, when given, returns ROOT's result from a cache of its own.
     Any other root, such as a test's synthetic tmp_path tree that it edits
-    between calls, still gets a fresh computation every time.
+    between calls, still gets a fresh computation every time. Every case gets
+    ROOT's one result, so it must be of a type none can change: the code under
+    test uses ``|=`` on it, which would add to a plain set in place.
     """
     checkout = checkout or functools.cache(lambda: compute(ROOT))
-    return lambda root: checkout() if root == ROOT else compute(root)
+
+    def scan(root):
+        """``compute``'s result, shared for ROOT."""
+        if root != ROOT:
+            return compute(root)
+        result = checkout()
+        assert result is None or isinstance(
+            result, frozenset | types.MappingProxyType
+        ), f"a shared scan returned a {type(result).__name__}, which a case can change"
+        return result
+
+    return scan
 
 
 # What a decision reads from the whole checkout: each takes from a third of a
 # second to several seconds, which nearly every case paid again (#2785,
 # #3864). Built here from the unpatched functions, before any fixture
-# replaces them. Each result is a frozenset, so no case can change what
+# replaces them. once_for_the_checkout checks that no case can change what
 # another gets. test_quality_paths computes the browser and database closures
 # once for its own tests, so a process that runs both files shares them.
 CHECKOUT_SCANS = (
@@ -116,6 +129,18 @@ def checkout_scanned_once(monkeypatch):
     """
     for module, name, scan in CHECKOUT_SCANS:
         monkeypatch.setattr(module, name, scan)
+
+
+def test_a_shared_scan_must_not_be_changeable():
+    """A scan that starts to return a plain set fails where it is shared,
+    rather than leaking one case's deleted paths into the next (#3864)."""
+    for fixed in (None, frozenset({"a"}), types.MappingProxyType({"a": 1})):
+        assert once_for_the_checkout(lambda root, found=fixed: found)(ROOT) is fixed
+    changeable = once_for_the_checkout(lambda root: {"a"})
+    with pytest.raises(AssertionError, match="returned a set"):
+        changeable(ROOT)
+    # Another root's result is fresh at every call, so it may be anything.
+    assert changeable(ROOT / "elsewhere") == {"a"}
 
 
 @pytest.mark.parametrize("changed,expected", PINNED)

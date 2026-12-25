@@ -993,9 +993,12 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_updater_recovery": "0.7",
         "stewardship/test_upgrade_host_progress": "0.99",
         "stewardship/test_upgrade_script": "0.93",
-        # With the import closure it scans again when test_quality_paths.py,
-        # which computes the same one, runs in another part (below).
-        "test_ci_affected": "1.4",
+        # With the import closures it scans again when test_quality_paths.py,
+        # which computes the same ones, runs in another part (below). An
+        # estimate, rounded up, from one run without coverage (51703665502)
+        # after #3864 made the file cheaper; it was 1.4. Refit it from
+        # carrier logs.
+        "test_ci_affected": "0.25",
     }.items()
 }
 # Every other baseline node: the same runs' average, with the database tests

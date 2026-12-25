@@ -769,7 +769,8 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
         # file: (cases, measured seconds per case)
         f"{stewardship}upgrade_script.py": (496 + grown, 0.93),
         f"{stewardship}ops_scripts.py": (189, 1.41),
-        "tests/test_ci_affected.py": (490, 1.37),
+        # Estimated from one later run, since #3864 made it cheaper.
+        "tests/test_ci_affected.py": (490, 0.23),
         f"{stewardship}quality_paths.py": (310, 0.88),
         f"{stewardship}pk_restore.py": (241, 0.6),
         f"{stewardship}backup.py": (97, 2.6),

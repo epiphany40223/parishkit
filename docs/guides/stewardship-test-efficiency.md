@@ -2461,9 +2461,28 @@ their median there. But the split was also uneven, for two reasons:
   ([Refitting the hints](#refitting-the-hints)).
 
 Replayed on the ten runs' medians, the six parts go from 785 to 1,146 s to 925
-to 1,008 s. `test_ci_affected.py`, at about 670 s, is now the largest file: no
-number of parts makes the slowest one shorter than that, so split the file, or
-make its cases cheaper, before adding parts beyond nine.
+to 1,008 s. `test_ci_affected.py`, at about 670 s, was then the largest file,
+and no number of parts makes the slowest one shorter than its largest file.
+
+[#3864](https://github.com/epiphany40223/parishkit/issues/3864) made that file
+scan the checkout once instead of in nearly every case: 29 s instead of 190 on
+a developer's machine. Its rate went from 1.4 to 0.25 s a case, 122 s in all.
+That is an estimate from one pull request run without coverage (51703665502),
+rounded up:
+
+- The file took 17.6 s there, and the import closures it shares with
+  `test_quality_paths.py`, which ran before it in the same part, at most
+  19.5 s: 37 s when it runs in another part.
+- `test_quality_paths.py`, which does the same kind of work, took a third of
+  its weight there, as the median file of 15 s or more in that job did. So the
+  37 s are about 112 s on a carrier. The developer machine's ratio gives
+  about 102 s.
+
+At the old rate the file would fill one of the nine parts alone, for about
+122 s, while the other eight take 655 s each on a median runner. At the new one
+all nine take about 596 s, before each part's start of about 19 s. The
+largest file is now `test_upgrade_script.py`, at about 460 s. Refit the rate
+from carrier logs once there are some.
 
 The split itself had grown too: 89 to 147 s on each carrier, before any part
 starts. Weighing the files takes about 3 s of it. The rest is one pytest
