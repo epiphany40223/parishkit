@@ -55,9 +55,10 @@ Not sent), and Still sending those still on their way.
   again. "Before it was sent" means the mail service never took it and the
   automatic tries have ended: open it to see what to do, usually **Try again
   now**.
-- Still sending: on its way, so nothing is needed. The words in brackets say
-  where it is: queued, waiting to retry, or being handed to the mail service.
-  Its page says when it waits for another email to the Family to be settled.
+- Still sending: on its way. Nothing is needed unless its line says Warning.
+  The words in brackets say where it is: queued, waiting to retry, or being
+  handed to the mail service. A Family email that waits for something else
+  [says what](help:sent-mail#held).
 - Not sent (cancelled): cancelled before it was sent.
 
 A mark such as "1 address refused" means the mail service refused one of the
@@ -68,11 +69,47 @@ The mark opens the Family's [refused addresses](page:delivery_refusals). The
 Review refused addresses link under the heading counts the ones not yet
 resolved. [How campaign mail works](help:how-campaign-mail-works#results) says more.
 
+## When a Family email waits {#held}
+
+A confirmation, invitation or reminder can stay Still sending because something
+holds it. Its row and its page say what, and link where to act.
+
+Once that is settled, the email goes out by itself, unless it is no longer
+needed: for example, you decide after a restore that it was already sent, or
+the campaign closes before an invitation or reminder goes out.
+
+A line marked Warning lasts until a person acts:
+
+- Another email to the Family may not have arrived: open that email and
+  settle it.
+- The Family has no email address, or is no longer in this campaign:
+  correct the Family in ParishSoft. The next refresh brings that in.
+- Every address of the Family is set aside: correct the address in
+  ParishSoft, or clear it on [Refused addresses](page:delivery_refusals).
+- A decision after the restore: decide on
+  [Held emails](page:held_emails).
+- The Family links are not made (Testing only): run a full
+  [refresh from ParishSoft](page:source_refresh).
+
+Other lines, such as ParishSoft data being updated or another email to the Family
+being sent, usually end by themselves within a minute or two. While
+[mail is paused](page:delivery_control), every campaign email waits. After going
+live, [Production activation](page:production_progress) shows whether the mail
+already due is still being prepared.
+
+If a Family calls about a missing confirmation, find the Family here and read the
+line under Delivery. The Family's answers are saved whether or not the email has
+gone out.
+
 ## Notes above the list {#waiting}
 
 A note says when some Family email is waiting to be sent, and links
 [System health](page:system_health):
 
+- Marked Warning, the mail sender is halted: nothing goes out until the fault
+  is fixed. System health says what to do.
+- After a mail outage, sending is paused for a while, then tried again by
+  itself.
 - At a sending limit, the site's own or Gmail's, nothing needs doing: the
   emails go out by themselves when the wait ends.
 - Emails waiting longer than usual to retry are ones the mail service

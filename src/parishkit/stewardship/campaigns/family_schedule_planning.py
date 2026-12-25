@@ -16,6 +16,7 @@ from django.db import connection
 
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.jobs.admission import _scope
+from parishkit.stewardship.jobs.mail_holds import Hold, PlanningHeld
 from parishkit.stewardship.jobs.ownership import TaskClaim, lock_task_claim
 from parishkit.stewardship.jobs.scheduler import SchedulerGuard
 from parishkit.stewardship.jobs.storage import _status
@@ -560,7 +561,7 @@ def _read_planning_scope(
     """
     scope = _scope(campaign_id, share=share)
     runtime = scope.runtime
-    if _planning_held(
+    reason = _planning_held(
         campaign_id,
         scope,
         postclose=postclose,
@@ -575,8 +576,9 @@ def _read_planning_scope(
         catching_up=lambda: ActivationCatchUpDemand.objects.filter(
             campaign_id=campaign_id, completed_at__isnull=True
         ).exists(),
-    ):
-        raise PermissionError("Ordinary schedule planning is held.")
+    )
+    if reason:
+        raise PlanningHeld("Ordinary schedule planning is held.", reason)
     if share:
         # A Family login takes this row FOR SHARE as well (#147). Django has
         # no FOR SHARE, so one raw statement locks and reads the row: the
@@ -618,13 +620,17 @@ def _require_links(scope):
         scope.runtime.mode == "testing"
         and scope.campaign.active_token_generation_id is None
     ):
-        raise PermissionError("Testing planning requires the campaign's Family links.")
+        raise PlanningHeld(
+            "Testing planning requires the campaign's Family links.", Hold.LINKS
+        )
 
 
 def _planning_held(
     campaign_id, scope, *, postclose, gated, catching_up, before_start=False
 ):
-    """Whether ordinary planning is held for ``scope``'s runtime and campaign.
+    """Why ordinary planning is held for ``scope``'s runtime and campaign, or None.
+
+    The ``Hold`` only words what a page says of a waiting email (#3734).
 
     ``before_start`` admits a Testing draft before its start, for creating
     its rehearsal only (#3143); every planner leaves it False, so scheduled
@@ -636,7 +642,7 @@ def _planning_held(
     this one predicate, so the two cannot drift apart.
     """
     campaign, runtime = scope.campaign, scope.runtime
-    return (
+    if (
         campaign is None
         or runtime.current_campaign_id != campaign_id
         or runtime.restore_review_required
@@ -664,8 +670,11 @@ def _planning_held(
             )
         )
         or gated()
-        or (runtime.mode == "production" and catching_up())
-    )
+    ):
+        return Hold.CAMPAIGN
+    if runtime.mode == "production" and catching_up():
+        return Hold.PREPARING
+    return None
 
 
 def _planning_epoch(runtime, credentials, campaign_id, *, allow_missing_epoch):
@@ -706,14 +715,15 @@ def snapshot_planning_scope(settings, *, postclose=False):
         raise PermissionError("Background work requires applied configuration.")
     campaign_id = runtime.current_campaign_id
     scope = WorkScope(runtime, settings.campaign, _now())
-    if _planning_held(
+    reason = _planning_held(
         campaign_id,
         scope,
         postclose=postclose,
         gated=lambda: settings.gated,
         catching_up=lambda: settings.catching_up,
-    ):
-        raise PermissionError("Ordinary schedule planning is held.")
+    )
+    if reason:
+        raise PlanningHeld("Ordinary schedule planning is held.", reason)
     epoch = _planning_epoch(
         runtime, settings.credentials, campaign_id, allow_missing_epoch=False
     )

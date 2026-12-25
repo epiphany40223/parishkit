@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 
 import pytest
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.html import escape
 
 from parishkit.stewardship.jobs.delivery_metadata import NOTICE_ACTIONS
@@ -424,6 +425,22 @@ def test_a_held_email_links_the_one_it_waits_for():
     assert "Still sending</h2>" in waiting
     assert f'<a href="{DELIVERED}">Initial invitation</a>' in waiting
     assert "It is queued, waiting its turn" not in waiting
+    # Only a person ends this wait, so it is a warning by icon and word.
+    assert 'class="notice notice-warning" id="delivery-wait"' in waiting
+    assert "#i-warning" in waiting and "<strong>Warning:</strong>" in waiting
+
+
+def test_a_wait_that_ends_by_itself_is_no_warning():
+    """A refresh being applied is said in plain text, with where to look if it
+    lasts; an email prepared early says when it goes out (#3734)."""
+    waiting = panel(fixture_page("/delivery-updating"))
+    assert '<p id="delivery-wait">It waits while' in waiting
+    assert "That usually takes a minute or two" in waiting
+    assert "Warning" not in waiting and "It is queued" not in waiting
+    assert f'<a href="{reverse("admin:source_refresh")}">' in waiting
+    early = panel(fixture_page("/delivery-early"))
+    assert re.search(r"It is ready, and goes out at <time [^>]+>", early)
+    assert "delivery-wait" not in early
 
 
 def test_sent_mail_says_what_to_do_about_a_stuck_email():

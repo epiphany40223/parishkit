@@ -22,10 +22,7 @@ from parishkit.stewardship.campaigns.family_schedule_planning import (
 )
 from parishkit.stewardship.campaigns.family_send_stop import (
     SEND_STOPPED,
-    occurrence_stopped,
 )
-from parishkit.stewardship.campaigns.models import RestoreDeliveryHold
-from parishkit.stewardship.campaigns.restore_review import later_reminder_reached
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleFulfillment,
     ScheduleOccurrence,
@@ -39,13 +36,14 @@ from parishkit.stewardship.family_delivery import (
     FamilyDeliveryStatus,
     ProviderHealth,
 )
-from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .admission import _scope, remembered_check
 from .delivery_states import DeliveryAction
 from .family_dispatch_grants import METADATA_FIELDS
 from .family_mail_results import settle_with_stats
+from .hold_facts import DISPATCH, unsettled_hold
+from .mail_holds import FamilyDeliveryHeld, Hold
 from .models import TaskRun, TaskRunEvent
 from .outbox_models import OutboxEvent, OutboxMessage
 from .outbox_storage import (
@@ -132,10 +130,6 @@ ACCEPTANCE_WINDOW = timedelta(hours=24)
 # How long a message found over this deployment's own daily limit waits
 # before it is looked at again.
 CAPPED_RETRY_SECONDS = 900
-
-
-class FamilyDeliveryHeld(PermissionError):
-    """Temporary admission loss is not a failed provider or rendering attempt."""
 
 
 def retry_delay(attempt):
@@ -642,18 +636,16 @@ DISPOSITION_FIELDS = (
 )
 
 
-def _scheduled_disposition(message):
+def _scheduled_disposition(message, facts=DISPATCH):
     """disposition() of a scheduled Family email (an invitation or reminder).
 
-    It reads only DISPATCH_TABLES, which a test pins.
+    It reads only DISPATCH_TABLES, which a test pins. Each hold names its
+    reason, which Sent mail reads by running this with a page's ``facts``
+    (``hold_facts``).
     """
-    runtime = SystemConfiguration.objects.get()
-    population = CampaignCredentialState.objects.filter(
-        campaign_id=message.campaign_id
-    ).first()
-    occurrence = ScheduleOccurrence.objects.select_related("definition").get(
-        pk=message.semantic_key
-    )
+    runtime = facts.runtime()
+    population = facts.population(message.campaign_id)
+    occurrence = facts.occurrence(message)
     if (
         # Testing mail queued before #205: its credential no longer exists.
         message.credential_namespace == "rehearsal"
@@ -672,7 +664,7 @@ def _scheduled_disposition(message):
         return "scope_replaced"
     # Admission only: share the runtime and credential rows with Family
     # logins rather than make each login wait for this transaction (#147).
-    scope = _scope(message.campaign_id, share=True)
+    scope = facts.scope(message.campaign_id, share=True)
     if (
         message.mode == "production"
         and occurrence.production_cycle != scope.campaign.production_cycle
@@ -682,7 +674,7 @@ def _scheduled_disposition(message):
     # cancelled, including one a bulk batch held before launch and a resend
     # authorized after the stop. An email already handed over keeps its
     # outcome; this runs only before a submission.
-    if occurrence_stopped(occurrence, message.mode):
+    if facts.stopped(occurrence, message.mode):
         return SEND_STOPPED
     if (
         scope.instant >= scope.campaign.active_configuration.ends_at
@@ -690,81 +682,50 @@ def _scheduled_disposition(message):
     ):
         return "campaign_closed"
     try:
-        _planning_scope(message.campaign_id, share=True)
-    except PermissionError:
-        raise FamilyDeliveryHeld("Family delivery awaits current scope.") from None
+        facts.planning(message.campaign_id)
+    except PermissionError as error:
+        raise FamilyDeliveryHeld(
+            "Family delivery awaits current scope.",
+            getattr(error, "reason", Hold.CAMPAIGN),
+        ) from None
     if scope.campaign.delivery_paused:  # Testing too (#531)
         return "delivery_paused"
     if population is None or population.population_dirty:
-        raise FamilyDeliveryHeld("Family delivery awaits source reconciliation.")
-    if not SourceCurrent.objects.filter(
-        snapshot_id=population.source_snapshot_id,
-        generation=population.source_generation,
-    ).exists():
-        raise FamilyDeliveryHeld("Family delivery awaits source reconciliation.")
-    if (
-        OutboxMessage.objects.filter(
-            family_id=message.family_id,
-            campaign_id=message.campaign_id,
-            mode=message.mode,
-            state__in=("submitting", "delivery_unknown"),
+        raise FamilyDeliveryHeld(
+            "Family delivery awaits source reconciliation.", Hold.SOURCE
         )
-        .exclude(pk=message.pk)
-        .exists()
+    if not facts.source_current(population):
+        raise FamilyDeliveryHeld(
+            "Family delivery awaits source reconciliation.", Hold.SOURCE
+        )
+    if reason := unsettled_hold(facts.unsettled(message)):
+        raise FamilyDeliveryHeld(
+            "Family delivery awaits an unresolved provider outcome.", reason
+        )
+    if message.purpose == "reminder" and facts.invitation_unreviewed(
+        message, occurrence
     ):
         raise FamilyDeliveryHeld(
-            "Family delivery awaits an unresolved provider outcome."
+            "Family delivery awaits initial recovery review.", Hold.RESTORE
         )
-    if (
-        message.purpose == "reminder"
-        and RestoreDeliveryHold.objects.filter(
-            definition__campaign_id=message.campaign_id,
-            definition__kind="initial",
-            mode=message.mode,
-            target=occurrence.target,
-            slot="once",
-            state="unreviewed",
-        ).exists()
-    ):
-        raise FamilyDeliveryHeld("Family delivery awaits initial recovery review.")
     # A restore hold on this message's own email (#537): the SQL dispatch
     # guard refuses it, so check first rather than fail and retry. Assumed
     # sent: the email went out before, so this unsent copy is cancelled.
     # Not yet decided: wait for the Administrator's decision.
-    own_holds = set(
-        RestoreDeliveryHold.objects.filter(
-            definition_id=occurrence.definition_id,
-            mode=message.mode,
-            target=occurrence.target,
-            slot=occurrence.slot,
-            state__in=("unreviewed", "assumed_delivered"),
-        ).values_list("state", flat=True)
-    )
+    own_holds = facts.own_holds(message, occurrence)
     if "assumed_delivered" in own_holds:
         return "restore_assumed_sent"
     if own_holds:
-        raise FamilyDeliveryHeld("Family delivery awaits restore review.")
+        raise FamilyDeliveryHeld("Family delivery awaits restore review.", Hold.RESTORE)
     # A held reminder sent again (#757) never goes out once a later reminder
     # reached the Family: it would arrive out of order, and the SQL dispatch
     # check refuses it, so cancel it rather than fail and retry. (A later
     # reminder still on its way already waits above, as an unresolved
     # provider outcome.)
-    if (
-        message.purpose == "reminder"
-        and RestoreDeliveryHold.objects.filter(
-            definition_id=occurrence.definition_id,
-            mode=message.mode,
-            target=occurrence.target,
-            slot=occurrence.slot,
-            state="resend_authorized",
-        ).exists()
-        and later_reminder_reached(
-            occurrence.definition, message.mode, occurrence.target, occurrence.due_at
-        )
-    ):
+    if message.purpose == "reminder" and facts.superseded(message, occurrence):
         return "restore_superseded"
-    if message.not_before > database_now():
-        raise FamilyDeliveryHeld("Family delivery retry is not due.")
+    if message.not_before > facts.now():
+        raise FamilyDeliveryHeld("Family delivery retry is not due.", Hold.NOT_DUE)
     return None
 
 

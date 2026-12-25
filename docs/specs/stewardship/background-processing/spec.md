@@ -3421,6 +3421,9 @@ submission instant is rendered in the immutable campaign timezone with timezone
 abbreviation; asynchronous email rendering never assumes a browser timezone.
 A delivery failure does not roll back the already accepted submission; it is
 visible/retryable to Admins. In Testing, it routes only to the test recipient.
+A receipt that cannot go out yet is held, not failed: dispatch looks at it again
+every 30 seconds, and Sent mail says
+[what it waits for](../admin-portal/spec.md#what-a-waiting-email-waits-for).
 
 ## Administrator report emails
 

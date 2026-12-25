@@ -10059,14 +10059,80 @@ not under Needs attention, as any Failed one is.
 Only a waiting email costs a look at its newest run, by a unique index, so
 no list or count takes another query.
 
+#### What a waiting email waits for
+
+Mail dispatch holds an unsent Family email (an invitation, reminder,
+confirmation or chosen-Family test) while something keeps it from going out,
+and looks at it again every 30 seconds for as long as that lasts. Its page and
+its row on Sent mail say what it waits for, with a link to where a person can
+act ([#3734](https://github.com/epiphany40223/parishkit/issues/3734)).
+
+**One decision.** The reason is dispatch's own: the code that holds an email
+names a reason (`jobs/mail_holds.py`), and the pages run that same code
+without its locks (`jobs/hold_facts.py`). The words belong to the reason
+(`mail_holds.WORDS`), so a new reason without words fails a test. A page
+changes nothing about whether or when an email is sent.
+
+| Reason | Links | Lasts until a person acts |
+| --- | --- | --- |
+| It isn't certain whether another email to the Family arrived | that email, the oldest when there are several | Yes |
+| The latest ParishSoft data no longer puts the Family in the campaign | the Family's Timeline | Yes |
+| The Family's heads have no usable address | the Family's Timeline | Yes |
+| Every address of the Family is set aside | the Family's [refused addresses](#refused-addresses) | Yes |
+| An email to the Family waits for a decision after a restore | Held emails | Yes |
+| The Family links that a Testing email needs aren't made | Refresh from ParishSoft | Yes |
+| Campaign email is paused | Pause and resume mail | It is a pause somebody chose |
+| Mail already due is still being prepared after going live | Production activation | Only if that failed |
+| The campaign isn't open for sending | Mail queue | No |
+| The Families are being brought up to date with ParishSoft | Refresh from ParishSoft | No |
+| Another email to the Family is being handed to the mail service | none | No |
+
+- **Tone.** A wait that lasts until a person acts is a warning, with its icon
+  and the word Warning
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)). Every other is
+  plain text, so a wait of a minute or two never alarms. Two waits that can need
+  a person are plain text all the same: a pause, which somebody chose and which
+  the email's page has its own notice for, and mail still being prepared after
+  going live, whose line doesn't tell whether that failed.
+- **Order.** The first reason that dispatch meets is named. While campaign email
+  is paused, an uncertain email of the Family is named all the same: a person
+  can settle it now.
+- **Only its turn.** An email that nothing holds has no line in the list. If it
+  isn't due yet, its page says when it is; otherwise, its page says when the mail
+  sender is halted, paused after an outage, or at a sending limit that applies to
+  it, and links [System health](#system-health-page). The list says that once,
+  in the [note above it](#sending-limit-note).
+- **If the reasons can't be read,** the failure is logged and the pages show the
+  emails without them: a hint never takes down the pages where emails are
+  settled.
+- **Not under Needs attention.** That choice lists the emails whose own page
+  settles something, and a waiting email's page offers no answer. The uncertain
+  email that holds it is listed there, and so counted once.
+- **Left out.** Dispatch also holds an email for a moment while the mail
+  settings or the mail key change, and when planning chose another email of the
+  Family first. No page names these. An email's page says only that it is queued
+  while no mail sender runs, or while a confirmation, which may go out past the
+  limit on Family email, waits at the server's full daily limit; System health
+  shows both. A report email's own waits are in the
+  [report emails spec](../report-emails/spec.md#catch-up-recovery-and-holds).
+
+The list judges a page's waiting emails together: the number of queries does not
+grow with the emails, and is zero when no Family email on the page waits. No
+lock is taken.
+
 #### Sending limit note
 
-While Family email is waiting on a sending limit, or because the mail service
-refuses it for now, a note above the list says why, in the same words as System health's
+While Family email is waiting because the mail sender is halted, paused after an
+outage or at a sending limit, or because the mail service refuses it for now, a
+note above the list says why, in the same words as System health's
 [Why sends are waiting](#why-sends-are-waiting) panel, and links to
 [System health](#system-health-page) (#382 item M3a). It names each reason
 that applies:
 
+- a running mail sender is **halted**: a warning, with its icon and the word
+  Warning, since it lasts until a person acts;
+- a running mail sender is **paused after a mail outage**, with the time it tries
+  again (browser-local), when the sender reports one;
 - a running mail sender is **waiting for the daily limit**;
 - a running mail sender is **held at Gmail's sending limit**, with the time
   sending starts again (browser-local), when the sender reports one;
@@ -10088,8 +10154,10 @@ outcome was a temporary refusal, and its wait is longer than halfway between
 the ordinary retry schedule's longest wait (10 minutes) and the shortest
 limit or throttle wait (15 minutes); every value comes from columns the web
 login already reads, so the refused addresses are never read. Those columns
-don't tell a limit from a policy, so the third reason's words hold for both.
-"No action is needed" stands only with the first two reasons. The note says
+don't tell a limit from a policy, so the last reason's words hold for both.
+"No action is needed" stands only with the two limits. A halt or an outage is
+named only while a Family email of the current campaign and mode waits, since a
+sender can stay halted with nothing to send. The note says
 these emails show as Still sending. It is drawn once per
 page load, outside the in-place regions, so it never appears or vanishes
 under the pointer, and it is absent when nothing is held. No schema change
@@ -10376,10 +10444,9 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   handed to the mail service): the status in plain words, with the next
   attempt's time (browser-local) while it waits to retry. While campaign
   email is paused, the panel says the email waits until mail is resumed and
-  links [Pause and resume mail](#live-delivery-pause). An invitation,
-  reminder or confirmation is held while it is not certain whether another
-  email to the same Family arrived; the panel then says so and links that
-  email, the oldest when there are several. It offers no action.
+  links [Pause and resume mail](#live-delivery-pause). A held Family email
+  says [what it waits for](#what-a-waiting-email-waits-for) instead, with a
+  link to where to act. It offers no action.
 - **Failed** before it was sent (`stuck`, an
   [email that failed before it was sent](#emails-that-failed-before-they-were-sent)):
   something went wrong before the mail service accepted it, and the

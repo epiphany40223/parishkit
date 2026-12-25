@@ -3,22 +3,18 @@
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
-    RehearsalEpoch,
 )
-from parishkit.stewardship.campaigns.models import CampaignWorkGate
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.family_delivery import FamilyDeliveryMail
 from parishkit.stewardship.responses.models import (
     Submission,
     SubmissionReceiptOccurrence,
 )
-from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
-from .admission import _scope
 from .family_mail_inputs import load_family_mail_source
-from .outbox_models import OutboxMessage
+from .hold_facts import DISPATCH, address_hold, unsettled_hold
+from .mail_holds import FamilyDeliveryHeld, Hold
 from .outbox_storage import _status
-from .ownership import database_now
 from .receipt_rendering import current_receipt_render
 
 SUBMISSION_FIELDS = (
@@ -49,27 +45,27 @@ def bound_receipt(message):
     )
 
 
-def receipt_disposition(message, *, paused_ok=False):
+def receipt_disposition(message, *, paused_ok=False, facts=DISPATCH):
     """Post-close live receipts remain obligations; only obsolete Testing is cancelled.
 
     A receipt has no schedule revision or Family access credential. Its original
     rehearsal epoch comes from the submission, never from a new current epoch.
     Only resend admission passes ``paused_ok``: it checks everything else while
-    the pause hold, not this check, keeps the resent receipt unsent.
+    the pause hold, not this check, keeps the resent receipt unsent. Each
+    hold names its reason, which Sent mail reads by running this with a
+    page's ``facts`` (``hold_facts``).
     """
-    from .family_mail_dispatch import FamilyDeliveryHeld
-
-    response = bound_receipt(message)
-    scope = _scope(message.campaign_id)
+    response = facts.receipt(message)
+    scope = facts.scope(message.campaign_id)
     runtime, campaign = scope.runtime, scope.campaign
-    population = CampaignCredentialState.objects.get(campaign=campaign)
+    population = facts.population(campaign.pk)
+    if population is None:
+        raise CampaignCredentialState.DoesNotExist
     if message.mode == "testing" and (
         runtime.mode != "testing"
         or runtime.current_campaign_id != campaign.pk
         or population.rehearsal_epoch_id != response.rehearsal_epoch_id
-        or not RehearsalEpoch.objects.filter(
-            pk=response.rehearsal_epoch_id, campaign=campaign, state="active"
-        ).exists()
+        or not facts.epoch_active(response.rehearsal_epoch_id, campaign.pk)
     ):
         return "scope_replaced"
     if (
@@ -83,50 +79,28 @@ def receipt_disposition(message, *, paused_ok=False):
             if message.mode == "testing"
             else {"scheduled", "active", "closed"}
         )
-        or CampaignWorkGate.objects.filter(campaign=campaign)
-        .exclude(state="released")
-        .exists()
+        or facts.gated(campaign.pk)
     ):
-        raise FamilyDeliveryHeld("Receipt delivery awaits current campaign authority.")
-    from .delivery_pause import message_released
-
+        raise FamilyDeliveryHeld(
+            "Receipt delivery awaits current campaign authority.", Hold.CAMPAIGN
+        )
     # A Testing pause holds Testing receipts too (#531).
-    if campaign.delivery_paused and not paused_ok and not message_released(message):
+    if campaign.delivery_paused and not paused_ok and not facts.released(message):
         return "delivery_paused"
-    if (
-        population.population_dirty
-        or not SourceCurrent.objects.filter(
-            snapshot_id=population.source_snapshot_id,
-            generation=population.source_generation,
-        ).exists()
-    ):
-        raise FamilyDeliveryHeld("Receipt delivery awaits source reconciliation.")
-    if not FamilyCampaign.objects.filter(
-        pk=message.family_id,
-        campaign=campaign,
-        source_generation=population.source_generation,
-        active=True,
-        email_eligible=True,
-        email_deliverable=True,
-    ).exists():
+    if population.population_dirty or not facts.source_current(population):
         raise FamilyDeliveryHeld(
-            "Receipt delivery awaits deliverable source recipients."
+            "Receipt delivery awaits source reconciliation.", Hold.SOURCE
         )
-    if (
-        OutboxMessage.objects.filter(
-            family_id=message.family_id,
-            campaign=campaign,
-            mode=message.mode,
-            state__in=("submitting", "delivery_unknown"),
-        )
-        .exclude(pk=message.pk)
-        .exists()
-    ):
+    if reason := address_hold(facts.family(message), population):
         raise FamilyDeliveryHeld(
-            "Receipt delivery awaits an unresolved provider outcome."
+            "Receipt delivery awaits deliverable source recipients.", reason
         )
-    if message.not_before > database_now():
-        raise FamilyDeliveryHeld("Receipt delivery retry is not due.")
+    if reason := unsettled_hold(facts.unsettled(message)):
+        raise FamilyDeliveryHeld(
+            "Receipt delivery awaits an unresolved provider outcome.", reason
+        )
+    if message.not_before > facts.now():
+        raise FamilyDeliveryHeld("Receipt delivery retry is not due.", Hold.NOT_DUE)
     return None
 
 

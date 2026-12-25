@@ -9,6 +9,7 @@ page's query (a ``QueryDict``); repeated, unknown or malformed options are
 refused (``ValueError``) as on the page.
 """
 
+import logging
 import re
 from datetime import timedelta
 from uuid import uuid4
@@ -20,6 +21,7 @@ from parishkit.stewardship.campaigns.family_send_stop import (
     MESSAGE_LATE_SQL,
     MESSAGE_STOPPED_SQL,
 )
+from parishkit.stewardship.observability import emit_failure
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
 from parishkit.stewardship.web.tables import Sorting, bounded_count, read_window
 
@@ -1148,32 +1150,133 @@ def waiting_emails(actor_id):
     )
 
 
-def awaited_email(message):
-    """The Family's other email that ``message`` waits for, or None (#3734).
+def _running_senders(now):
+    """The running mail senders, grouped as System health's panel groups them."""
+    from parishkit.stewardship.system_health import group_processes
 
-    A Family's invitation, reminder or confirmation is held while another
-    email to the same Family, in its campaign and mode, may or may not have
-    arrived (``receipt_dispatch`` and ``family_mail_dispatch``); only an
-    Administrator settles that one, so the waiting email's page links it.
-    The oldest one's ``id`` and ``purpose``: one query by the Family's index,
-    and none for any other email.
-    """
-    from .outbox_models import OutboxMessage
+    from .service_status_models import ServiceStatus
 
-    if message["purpose"] not in {"initial", "reminder", "receipt"}:
-        return None
-    return (
-        OutboxMessage.objects.filter(
-            family_id=message["family_id"],
-            campaign_id=message["campaign_id"],
-            mode=message["mode"],
-            state="delivery_unknown",
-        )
-        .exclude(pk=message["id"])
-        .order_by("created_at", "id")
-        .values("id", "purpose")
-        .first()
+    rows = ServiceStatus.objects.filter(service="mail-dispatch").values(
+        "service",
+        "process",
+        "target",
+        "started_at",
+        "reported_at",
+        "application_version",
+        "debug_logging",
+        "sender_state",
+        "sender_since",
+        "sender_until",
     )
+    return [line for line in group_processes(list(rows), now) if line.running]
+
+
+def _sender_hold(purpose):
+    """Why the mail sender sends no email of ``purpose`` now, or None.
+
+    It is what the running senders last reported (one query). The daily
+    limit holds only the purposes dispatch counts against it.
+    """
+    from parishkit.stewardship.accounts.sessions import database_now
+
+    from .family_mail_dispatch import BULK_PURPOSES
+    from .mail_holds import Hold
+
+    states = {line.sender_state for line in _running_senders(database_now())}
+    for hold in (Hold.HALTED, Hold.OUTAGE, Hold.GMAIL):
+        if hold in states:
+            return hold
+    return Hold.DAILY if Hold.DAILY in states and purpose in BULK_PURPOSES else None
+
+
+def _wait_context(message, reason, other):
+    """What the pages say of one waiting email's ``reason``, or None.
+
+    ``mail_holds.WORDS`` with its link made: ``href`` opens the other email,
+    this Family's Timeline or refused addresses, or the page that settles it.
+    """
+    from django.urls import reverse
+
+    from .mail_holds import WORDS
+
+    if reason is None:
+        return None
+    words = WORDS[reason]
+    href = ""
+    if words.page == "delivery":
+        href = reverse("admin:delivery", args=[other["id"]])
+    elif words.page == "timeline":
+        href = reverse("admin:timeline", args=[message["family_id"]])
+    elif words.page:
+        href = reverse("admin:" + words.page)
+        if words.page == "delivery_refusals" and message["family__family_duid"]:
+            href += f"?duid={message['family__family_duid']}"
+    return words._asdict() | dict(reason=str(reason), href=href, other=other)
+
+
+def _hint(read):
+    """What ``read()`` gives, or None, logged, if it fails.
+
+    A wait's reason is only a hint, so no failure to read it may take down the
+    page where the emails themselves are settled. It is read in a savepoint, so
+    a refused statement or a time limit does not abort the page's transaction.
+    """
+    try:
+        with transaction.atomic():
+            return read()
+    except Exception as error:
+        emit_failure(error, level=logging.WARNING, name_class=True)
+        return None
+
+
+def with_waits(rows):
+    """Each listed email with ``wait``: what a waiting Family email waits for.
+
+    It is mail dispatch's own decision, read without its locks
+    (``hold_facts.read_waits``), for the page's rows together: the number of
+    queries does not grow with the rows, and a page with no waiting Family
+    email takes none. None for every other email, for one that waits only for
+    its turn, and for all of them if the reasons could not be read (``_hint``).
+    """
+    from .hold_facts import FAMILY_PURPOSES, read_waits
+
+    waiting = {
+        row["id"]: row
+        for row in rows
+        if row["shown_state"] in WAITING_STATES and row["purpose"] in FAMILY_PURPOSES
+    }
+
+    def read():
+        """Each waiting email's reason, in words."""
+        return {
+            identifier: _wait_context(waiting[identifier], *found)
+            for identifier, found in read_waits(list(waiting)).items()
+        }
+
+    waits = (_hint(read) if waiting else None) or {}
+    return [row | {"wait": waits.get(row["id"])} for row in rows]
+
+
+def email_wait(message):
+    """What one still-waiting email waits for, for its page, or None.
+
+    Its own reason (``with_waits``); for one that waits only for its turn,
+    why the mail sender sends nothing (``_sender_hold``). None as well if the
+    reason could not be read (``_hint``).
+    """
+    from .hold_facts import FAMILY_PURPOSES, read_waits
+
+    if message["purpose"] not in FAMILY_PURPOSES:
+        return None
+
+    def read():
+        """The email's reason, in words."""
+        reason, other = read_waits([message["id"]]).get(message["id"], (None, None))
+        if reason is None:
+            reason = _sender_hold(message["purpose"])
+        return _wait_context(message, reason, other)
+
+    return _hint(read)
 
 
 def read_detail(message_id, parameters, actor=None):
@@ -1195,8 +1298,8 @@ def read_detail(message_id, parameters, actor=None):
     asked to send it (None before any attempt). Raises
     ``OutboxMessage.DoesNotExist`` for an unknown message. The delivery's
     ``shown_state`` is the state it reads as (``STUCK`` for one that nothing
-    will send without a person, #3734), and ``awaited`` the other email of
-    its Family that a still-waiting one waits for (``awaited_email``).
+    will send without a person, #3734), and ``wait`` what a still-waiting
+    Family email waits for (``email_wait``).
 
     ``actor`` is the admitted Administrator, for whom ``report_waiting``
     (the report sends waiting on this email, #1872) is read; without one it
@@ -1317,7 +1420,7 @@ def read_detail(message_id, parameters, actor=None):
     )
     return dict(
         delivery=message | {"shown_state": shown},
-        awaited=awaited_email(message) if shown in WAITING_STATES else None,
+        wait=email_wait(message) if shown in WAITING_STATES else None,
         events=events,
         task=task,
         notes=with_coverage_decisions(message, notes),
@@ -1396,7 +1499,11 @@ def _long_retry():
 def read_sending_holds(now):
     """Why Family email is waiting to be sent, for Sent mail's note (#382 M3a).
 
-    Returns None when nothing is, else ``daily_limit`` (a running mail
+    Returns None when nothing is, else ``halted`` and ``outage`` (a running
+    mail sender is halted, or paused after a mail outage, while one of the
+    Family emails counted below waits: a sender with nothing to send holds
+    nothing), ``outage_until`` (the latest time such a pause names, or None),
+    ``daily_limit`` (a running mail
     sender waits for this server's daily limit), ``gmail_until`` (a running
     sender is held at Gmail's limit; the latest time it names, or None when
     none does), ``gmail_held``, and ``throttled`` and ``throttled_due``: how
@@ -1418,25 +1525,13 @@ def read_sending_holds(now):
     from django.db.models import Count, Exists, F, Min, OuterRef
 
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-    from parishkit.stewardship.system_health import group_processes
 
     from .outbox_models import OutboxEvent
-    from .service_status_models import ServiceStatus
 
-    rows = ServiceStatus.objects.filter(service="mail-dispatch").values(
-        "service",
-        "process",
-        "target",
-        "started_at",
-        "reported_at",
-        "application_version",
-        "debug_logging",
-        "sender_state",
-        "sender_since",
-        "sender_until",
-    )
-    senders = [line for line in group_processes(list(rows), now) if line.running]
+    senders = _running_senders(now)
     held = [line for line in senders if line.sender_state == "gmail_held"]
+    outage = [line for line in senders if line.sender_state == "outage_paused"]
+    halted = any(line.sender_state == "halted" for line in senders)
     # Only the current campaign's emails in the current mode: a Testing
     # rehearsal's or an earlier campaign's waiting emails are not what the
     # Administrator is looking at.
@@ -1448,14 +1543,15 @@ def read_sending_holds(now):
         current = messages().filter(
             campaign_id=configuration.current_campaign_id, mode=configuration.mode
         )
+    # An email whose tries ended waits for a person, not for the sender.
+    waiting = current.filter(state__in=WAITING_STATES, family_id__isnull=False).filter(
+        ~stuck()
+    )
+    stopped = bool(halted or outage) and waiting.exists()
     throttled = (
-        current.filter(
-            state="retry_wait",
-            family_id__isnull=False,
-            not_before__gt=F("updated_at") + _long_retry(),
+        waiting.filter(
+            state="retry_wait", not_before__gt=F("updated_at") + _long_retry()
         )
-        # An email whose tries ended waits for a person, not for the limit.
-        .filter(~stuck())
         .filter(
             Exists(
                 OutboxEvent.objects.filter(
@@ -1468,6 +1564,11 @@ def read_sending_holds(now):
         .aggregate(count=Count("id"), due=Min("not_before"))
     )
     holds = dict(
+        halted=stopped and halted,
+        outage=stopped and bool(outage),
+        outage_until=max(
+            (line.sender_until for line in outage if line.sender_until), default=None
+        ),
         daily_limit=any(line.sender_state == "daily_limit" for line in senders),
         gmail_held=bool(held),
         gmail_until=max(
@@ -1478,9 +1579,8 @@ def read_sending_holds(now):
         if throttled["due"] and throttled["due"] > now
         else None,
     )
-    if holds["daily_limit"] or holds["gmail_held"] or holds["throttled"]:
-        return holds
-    return None
+    named = ("halted", "outage", "daily_limit", "gmail_held", "throttled")
+    return holds if any(holds[name] for name in named) else None
 
 
 def read_refusals(parameters):
