@@ -5954,7 +5954,7 @@ BEGIN
                 'admin_command','admin_command_outcome_unknown','digest_funnel_chart',
                 'digest_activity_chart','digest_comparison_chart',
                 'retry_refusal','report_facts','submit_health_check',
-                'update_health_check') THEN RETURN false; END IF;
+                'update_health_check','disk_health_check') THEN RETURN false; END IF;
         -- Which check found a shifted ParishSoft read, and the collection it
         -- was reading (#2911): closed words
         -- (parishsoft_pagination.SHIFT_CHECKS, SOURCE_COLLECTIONS).

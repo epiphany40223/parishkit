@@ -314,3 +314,9 @@ number = 264
 issue = 3791
 branch = "pr/halt-alert-words"
 status = "reserved"
+
+[[reservation]]
+number = 265
+issue = 3768
+branch = "pr/disk-alert"
+status = "reserved"

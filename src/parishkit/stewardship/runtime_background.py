@@ -521,7 +521,10 @@ def configure_background(configuration, *, stop, heartbeat, queues=None):
         # Safe operational intake stays available through restore/setup holds.
         # It never reads campaign content or grants provider delivery authority.
         handlers[OPERATIONAL_COLLECT] = replace(
-            collection_handler(scheduler=role is ServiceRole.SCHEDULER), pulse=heartbeat
+            collection_handler(
+                scheduler=role is ServiceRole.SCHEDULER, paths=configuration.paths
+            ),
+            pulse=heartbeat,
         )
         handlers[OPERATIONAL_PREPARE] = replace(
             fanout_handler(store, scheduler=role is ServiceRole.SCHEDULER),

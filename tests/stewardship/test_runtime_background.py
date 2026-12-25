@@ -144,10 +144,11 @@ def queue_login(queue):
 
 @pytest.mark.parametrize("role", [ServiceRole.WORKER, ServiceRole.SCHEDULER])
 def test_background_assembly_binds_exact_keys_role_and_closed_registry(
-    admitted_configuration, role
+    admitted_configuration, monkeypatch, role
 ):
     """Build a real lazy broker without provider sockets or ambient configuration."""
     from parishkit.stewardship.accounts.key_files import file_fingerprint
+    from parishkit.stewardship.disk_space import DiskReader
 
     configuration, calls = admitted_configuration
     if role is ServiceRole.SCHEDULER:
@@ -221,6 +222,14 @@ def test_background_assembly_binds_exact_keys_role_and_closed_registry(
                 assert keywords["enabled"] is configuration.parishsoft_publication
                 assert keywords["enabled"] is False
         assert runtime.handlers["operational_collect"].pulse is pulse
+        if role is ServiceRole.WORKER:
+            # #3768: without the deployment's paths no disk alert ever opens.
+            asked = []
+            monkeypatch.setattr(
+                DiskReader, "read", lambda _self, paths: asked.append(paths)
+            )
+            runtime.handlers["operational_collect"].execute.keywords["read_disk"]()
+            assert asked == [configuration.paths]
         assert runtime.handlers["operational_prepare"].pulse is pulse
         assert runtime.handlers["security_prepare"].pulse is pulse
         assert runtime.handlers["leader_email_prepare"].pulse is pulse

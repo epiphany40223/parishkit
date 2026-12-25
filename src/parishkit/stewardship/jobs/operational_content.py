@@ -60,6 +60,8 @@ class IncidentKind(StrEnum):
     # What the server's updater reports (#3553; jobs.update_health).
     UPDATE_FAILED = "update_failed"
     UPDATE_CHECKS_STOPPED = "update_checks_stopped"
+    # The server's disk is low or nearly full (#3768; jobs.disk_health).
+    DISK_LOW = "disk_low"
 
 
 class IncidentLevel(StrEnum):
@@ -163,6 +165,7 @@ TITLES = MappingProxyType(
         IncidentKind.UPDATE_CHECKS_STOPPED: gettext_noop(
             "The server may have stopped looking for updates"
         ),
+        IncidentKind.DISK_LOW: gettext_noop("The server disk is filling up"),
     }
 )
 
@@ -247,6 +250,13 @@ INSTRUCTIONS = MappingProxyType(
             "them, may not be installed. Ask your IT person to look at the "
             "updater on the server."
         ),
+        # True of a low disk and of one nearly full; no apostrophe here either.
+        IncidentKind.DISK_LOW: (
+            "The server is running out of disk space. Backups and updates may "
+            "soon fail, and a full disk stops the site. Ask your server "
+            "operator to free some space or enlarge the disk. Open System "
+            "health: its Version and services tile says how much is free."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -280,6 +290,10 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
         ),
         IncidentKind.UPDATE_FAILED: _UPDATE_RESOLVED,
         IncidentKind.UPDATE_CHECKS_STOPPED: _UPDATE_RESOLVED,
+        IncidentKind.DISK_LOW: gettext_noop(
+            "The server has enough free disk space again. Open System health: "
+            "its Version and services tile says how much is free."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_RESOLVED),
     }
 )
@@ -336,6 +350,7 @@ PAGES = MappingProxyType(
         IncidentKind.PURGE_INCONSISTENCY: _HEALTH,
         IncidentKind.PURGE_CLEANUP_FAILED: _HEALTH,
         IncidentKind.FAMILY_SUBMIT_FAILED: _VERSION_TILE,
+        IncidentKind.DISK_LOW: _VERSION_TILE,
         IncidentKind.UPDATE_FAILED: _HOME,
         IncidentKind.UPDATE_CHECKS_STOPPED: _HOME,
         # The notices themselves, as Home links them (#1673).

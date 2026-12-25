@@ -88,6 +88,9 @@ FAILURE_TEXT = {
     "update_health_check": gettext_lazy(
         "The check on the server's updates could not run."
     ),
+    "disk_health_check": gettext_lazy(
+        "The check of the server's disk space could not run."
+    ),
     "web_unresponsive": gettext_lazy(
         "The web server did not answer its health check; ask the server "
         "operator to restart web from the deployment's Compose directory "

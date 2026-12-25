@@ -14100,11 +14100,14 @@ in registry order, so the page and Home cannot disagree.
   - The sentence gives the free space and the size, says that backups and
     updates may fail, and when nearly full that the site may stop, and asks for
     the server operator.
+  - An [alert](../operations/spec.md#free-disk-space) tells of it too, since
+    nobody may open the page for days. Its incident is not read here: the
+    page judges its own reading.
   - The newest backup's size, part of the lower limit, is one more column of
     `HEALTH_SQL`, so Home's query count stays the same.
-  - It writes no log entry and opens no incident, so there is no email, Slack
-    message or banner yet; only a reading that fails has a line, in web's
-    process log. It ends once enough space is free.
+  - The page itself writes no log entry and opens no incident; only a reading
+    that fails has a line, in web's process log. It ends once enough space is
+    free.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to

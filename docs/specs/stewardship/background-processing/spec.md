@@ -3800,7 +3800,8 @@ including:
 - exhausted Production-transition cleanup;
 - failed backup beyond RPO;
 - a server that cannot [update itself](#the-servers-updates), or no longer
-  looks for updates; or
+  looks for updates;
+- a server [disk](../operations/spec.md#free-disk-space) that is low; or
 - purge inconsistency/exhausted cleanup.
 
 The scheduler and the worker make these notifications, and the database holds

@@ -5,7 +5,9 @@ database's files are beside the uploaded files, on the same disk, so its free
 space is the database's too. Web cannot prove that: it says so when the
 settings put the database or the backups elsewhere, and it cannot see a
 separate disk mounted at either's own folder (operations spec, "Free disk
-space"). Reading asks the filesystem for its size and opens no file.
+space"). Reading asks the filesystem for its size and opens no file. The
+general worker mounts the same folders, and reads them for the alert
+(``jobs.disk_health``).
 """
 
 import logging

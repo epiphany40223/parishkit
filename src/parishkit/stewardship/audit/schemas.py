@@ -954,6 +954,8 @@ FAILURES = frozenset(
         # The collector's check on the server's updater (#3553;
         # jobs.update_health).
         "update_health_check",
+        # The collector's check of the server's disk (#3768; jobs.disk_health).
+        "disk_health_check",
     }
 )
 # Closed provider results a ``reason`` may hold; mirrored in
