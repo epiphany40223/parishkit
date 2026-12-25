@@ -45,15 +45,15 @@ from .provider_checks import (
 from .readiness_delivery import DeliveryOutcome
 from .readiness_delivery_process import _submit_private
 from .readiness_delivery_worker import MAX_INPUT
-from .web.digest_content import MAX_BODY_BYTES, MAX_CHART_BYTES
+from .web.digest_content import MAX_CHART_BYTES
 from .web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
 
 # JSON may expand each body byte into a six-byte control-character escape;
 # base64 chart overhead is below 2x, for the participation chart, the two
 # Response funnel charts (#477) and the two comparison charts (#1018).
 # Admission and the private pipe must agree.
-MAX_DIGEST_INPUT = MAX_INPUT + 12 * MAX_BODY_BYTES + 5 * 2 * MAX_CHART_BYTES
 MAX_WEEKLY_INPUT = MAX_INPUT + 12 * MAX_WEEKLY_BODY_BYTES
+MAX_DIGEST_INPUT = MAX_WEEKLY_INPUT + 5 * 2 * MAX_CHART_BYTES
 
 
 def submit_family(value, settings, mail, *, seconds, check, session=None):

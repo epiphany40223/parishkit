@@ -239,6 +239,11 @@ rule sends at most once a day), so the key is unique per report.
 - At most 50 recipient entries per report, of which at most 25 outside
   addresses; a group counts as one entry. Refused at the field.
 - At most 100 pause intervals per report, kept with every later revision.
+- At most 8 MiB for the email's HTML and 8 MiB for its text, the same with
+  or without chart images, and 1 MiB for each image. About 850 bytes of
+  HTML per open request leaves room for one from every Family at the
+  [reference size](../architecture/spec.md#availability-and-performance)
+  of 5,000.
 - These bounds, with the six blocks, keep compile work bounded: several
   reports due at the same minute are compiled one after another by the
   existing report worker.

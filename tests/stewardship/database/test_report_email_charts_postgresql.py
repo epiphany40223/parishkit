@@ -8,8 +8,11 @@ no financial stewardship. test_report_email_charts.py checks the stored
 values' own refusals (an unknown chart), which only the retired
 ``report-email preview`` could send (#2780). A report without the block
 whose only charts are its Compared with past campaigns ones is sent too
-(#3729), from a campaign with financial stewardship.
+(#3729), from a campaign with financial stewardship. So is a report with a
+chart and a very long list (#3734).
 """
+
+from dataclasses import replace
 
 import pytest
 from django.urls import reverse
@@ -19,6 +22,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.digest_delivery import DigestDeliveryMail
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.report_dispatch import _images
+from parishkit.stewardship.reports import report_email_tasks
 from parishkit.stewardship.reports.report_email_models import (
     ReportEmailSnapshot,
     ReportEmailTest,
@@ -232,3 +236,40 @@ def test_a_report_comparing_without_participation_charts_is_sent(
         message.refresh_from_db()
         assert message.state == "delivered"
         assert ReportEmailTest.objects.get().state == "settled"
+
+
+def test_a_report_with_a_chart_and_a_very_long_list_is_sent(
+    dispatch_worker,  # noqa: F811
+    family_mail,  # noqa: F811
+    google,
+    monkeypatch,
+):
+    """Nearly 8 MiB of HTML and of text beside a chart is sent (#3734).
+
+    The mail worker refused more than 1 MiB beside an image, although the
+    database admits 8 MiB for every report email. The compiled bodies are
+    lengthened here instead of storing thousands of Families' requests.
+    """
+    _, path = dispatch_worker
+    # Room for the first line that Testing adds to the compiled bodies.
+    size = 8 * 1024 * 1024 - 1024
+    compile_email = report_email_tasks.compile_report_email
+
+    def lengthened(*args, **options):
+        """The compiled email, each body filled up to ``size``."""
+        email = compile_email(*args, **options)
+        room = size - len(email.html.encode()) - len("<p></p>")
+        html = email.html + "<p>" + "x" * room + "</p>"
+        text = email.text + "x" * (size - len(email.text.encode()))
+        return replace(email, html=html, text=text)
+
+    monkeypatch.setattr(report_email_tasks, "compile_report_email", lengthened)
+    with campaign_clock(DAILY_INSTANT):
+        identifier = add_digest(family_mail.service.store, family_mail.campaign)
+        allocated(family_mail, identifier=identifier)
+        with fake_provider(monkeypatch) as sent:
+            deliver_all(family_mail, path)
+    (mail,) = sent
+    assert isinstance(mail, DigestDeliveryMail) and mail.chart
+    assert min(len(mail.html.encode()), len(mail.text.encode())) >= size
+    assert [message.state for message in messages()] == ["delivered"]
