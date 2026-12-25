@@ -111,9 +111,7 @@ TITLES = MappingProxyType(
         IncidentKind.SOURCE_DESTRUCTIVE_CHANGE: gettext_noop(
             "Unexpected parish data loss"
         ),
-        IncidentKind.MAIL_PROVIDER_UNAVAILABLE: gettext_noop(
-            "Email provider unavailable"
-        ),
+        IncidentKind.MAIL_PROVIDER_UNAVAILABLE: gettext_noop("Email sending failed"),
         IncidentKind.SCHEDULER_LAG: gettext_noop("Scheduled work is overdue"),
         IncidentKind.WORKER_UNAVAILABLE: gettext_noop("Background worker unavailable"),
         IncidentKind.ADMIN_ABUSE: gettext_noop("Sustained Admin sign-in abuse"),
@@ -203,6 +201,12 @@ INSTRUCTIONS = MappingProxyType(
             "newest backup with each kept copy of the private key, as the "
             "backup runbook describes."
         ),
+        # True of every cause (#3791): "may", since the fault of a leader email
+        # or a security notice stops no email to Families.
+        IncidentKind.MAIL_PROVIDER_UNAVAILABLE: (
+            "Email to Families may have stopped. Open System health: its Mail "
+            "tile says what happened and what to do."
+        ),
         IncidentKind.SOURCE_RETENTION_FAILING: (
             "Removing old ParishSoft copies was skipped by the last three "
             "refreshes, or kept stopping at its time or lock limits with old "
@@ -258,6 +262,13 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "have not already, ask the server operator to confirm that each "
             "kept copy of the private key opens a new backup, as the backup "
             "runbook describes."
+        ),
+        # Any email the service answers can end it, while a halt of Family
+        # email stands until it is cleared (#3791).
+        IncidentKind.MAIL_PROVIDER_UNAVAILABLE: gettext_noop(
+            "The mail service answers, but email to Families may still be "
+            "stopped. Open System health: its Mail tile says whether it is, "
+            "and what to do."
         ),
         # It can also end by an acknowledgement or a day's quiet, so it never
         # says the Family got through.

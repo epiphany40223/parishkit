@@ -462,7 +462,7 @@ class Problem:
         words = {
             "sender_halted": _("%(name)s halted"),
             "sender_outage": _("%(name)s paused after an outage"),
-            "mail_provider_unavailable": _("email provider unavailable"),
+            "mail_provider_unavailable": _("email sending failed"),
             NEARLY_FULL: _("The server's disk is nearly full"),
             LOW: _("The server's disk is filling up"),
             "not_running": _("%(name)s not running"),

@@ -824,6 +824,9 @@ FROZEN = {
     "0263_recover_designated_staff.sql": (
         "1933da0e774fee37ed33c8b300f5ce4da28777496ab620893bd3ee25b93a2448"
     ),
+    "0264_mail_alert_words.sql": (
+        "e8217f96de246030c0c49cb686490c38569aaace8bf6c82e1e1799529da9c319"
+    ),
 }
 
 

@@ -3846,6 +3846,17 @@ refuses or repeats an alert. The link is added when the message is built for
 sending, so the copy kept in the database, which SQL compares byte for byte,
 has none.
 
+**The mail alert** (`mail_provider_unavailable`) has one text for every cause
+([#3791](https://github.com/epiphany40223/parishkit/issues/3791)): "Email
+sending failed", then "Email to Families may have stopped. Open System health:
+its Mail tile says what happened and what to do." It says "may" because the
+fault of a leader email or a security notice raises it too, and stops no email
+to Families. Its resolved notice never says "recovered", since any email the
+mail service answers can end the alert while Family email is still halted: "The
+mail service answers, but email to Families may still be stopped. Open System
+health: its Mail tile says whether it is, and what to do." An alert that waited
+for its sending during an upgrade goes out with the new words.
+
 Times in operational alerts (first and latest observation, in email and
 Slack) and in security alerts ("When") follow the
 [UX date and time rules](../ui-conventions/spec.md#dates-and-times), never UTC

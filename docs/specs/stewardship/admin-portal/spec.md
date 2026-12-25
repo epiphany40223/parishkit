@@ -13921,17 +13921,18 @@ in registry order, so the page and Home cannot disagree.
     seconds; right after a clear it says that sending starts again by
     itself; and a halt that is never recorded, whose button stays greyed,
     sends the reader to the server operator.
-  - **An unavailable email provider.** `mail_provider_unavailable` says that
-    waiting emails are tried again by themselves, to ask the server operator
-    if they still wait after an hour, and that it ends by itself after emails
-    go through again, so it can stay a while when none is due. While a mail
-    sender is halted, or none is running, nothing is tried by itself, so it
-    says only when it ends; while mail is paused it says too that Family
-    emails wait until it is resumed. While sending is halted because the
-    emails were refused, the provider works, so the sentence and the
-    [mail sender panel](#mail-sender-panel)'s line name the open alert
-    "Email provider unavailable" instead, and the sentence says that it ends
-    after the mail service accepts a Family or report email.
+  - **An open mail alert.** `mail_provider_unavailable` names the open alert,
+    "Email sending failed", whatever its cause, here, in the tile's summary
+    and in the [mail sender panel](#mail-sender-panel)'s line. It says that
+    waiting emails are tried again by themselves but one marked Failed is not
+    (a leader email or a security notice that raised the alert, say), to ask
+    the server operator if they still wait after an hour, and that it ends by
+    itself after emails go through again, so it can stay a while when none is
+    due. While a mail sender is halted, or none is running, nothing is tried
+    by itself, so it says only when it ends; while mail is paused it says too
+    that Family emails wait until it is resumed. While sending is halted
+    because the emails were refused, it says that the mail service works, and
+    that it ends after the service accepts a Family or report email.
 - **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
   `slack_alert_failed` is a warning, since alerts are also sent by email.
   Email has problems of its own, so the sentence promises nothing of it. It
@@ -14504,8 +14505,7 @@ time), one line names both ("Both mail senders: Running."). A stopped
 consumer always has its own line, with when it last reported. An open
 `mail_provider_unavailable` incident (which a `mail_provider_failed` event
 opens too) is the tile's own problem, and the panel names it again below the
-senders' lines, both with when it opened. While sending is halted because the
-emails were refused, both name the open alert instead
+senders' lines, both by the alert's title and with when it opened
 ([words that lead to the action](#health-problem-registry)). The help topic
 explains each state and what the system does about it.
 

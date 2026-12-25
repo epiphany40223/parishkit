@@ -182,3 +182,18 @@ def test_kinds_the_log_cannot_explain_carry_their_own_instruction(alert, kind):
         assert "has recovered" not in resolved.text
     else:
         assert "has recovered" in resolved.text
+
+
+def test_the_mail_alert_is_true_of_every_cause_and_leads_to_system_health(alert):
+    """#3791: never that the provider is unavailable, which may not be so, and
+    at the end never that all is well: Family email may still be halted."""
+    alert = replace(alert, kind=IncidentKind.MAIL_PROVIDER_UNAVAILABLE)
+    for phase, status, may in (
+        (AlertPhase.OPENED, "CRITICAL", "may have stopped"),
+        (AlertPhase.RESOLVED, "RESOLVED", "may still be stopped"),
+    ):
+        body = render_alert(replace(alert, phase=phase))
+        assert body.subject == f"[TESTING] {status}: Email sending failed"
+        said = body.text.split("\n\n")[1]
+        assert f"email to Families {may}." in said.replace("Email", "email")
+        assert "Open System health: its Mail tile says" in said

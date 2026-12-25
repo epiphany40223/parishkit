@@ -48,8 +48,8 @@ sending pauses for a while, then tries again by itself. An email a mail server
 refused for now is tried again by itself at the time shown.
 
 A pause after a mail outage is a Warning. A halted or stopped mail sender, an
-unavailable email provider, or a refused address that could not be set aside
-is an Error.
+open alert "Email sending failed", or a refused address that could not be set
+aside is an Error.
 
 When a mail sender is halted, first look at what the tile says. If the mail
 service [refuses the emails themselves](help:system-health#emails-refused),
@@ -62,11 +62,14 @@ sending mailbox, its key, or the SMTP relay rule.
 2. Fix the cause. If you can't find it, ask the server operator.
 3. Then confirm. If the cause is still there, sending stops again.
 
-When the email provider is unavailable, waiting emails are tried again by
-themselves, unless a sender is halted, none is running, or mail is
-[paused](page:delivery_control). If they still wait after an hour, ask the
-server operator. The error ends by itself after emails go through again, so it
-can stay a while when none is due.
+While the alert "Email sending failed" is open, waiting emails are tried again
+by themselves, unless a sender is halted, none is running, or mail is
+[paused](page:delivery_control). An email marked Failed on
+[Sent mail](page:deliveries) is not. If emails still wait after an hour, ask the
+server operator.
+
+The error ends by itself after emails go through again, so it can stay a while
+when none is due.
 
 The server sends at most 9,750 emails in any 24 hours, under the 10,000 that
 Google's relay allows, and keeps 200 for receipts, reports and alerts. So
@@ -89,9 +92,9 @@ reported for more than three minutes, or keeps restarting.
 ## The mail service refuses the emails {#emails-refused}
 
 When the mail service refuses the emails to three Families in a row and
-accepts none in between, all Family email halts and an alert goes out. The
-alert says "Email provider unavailable", although the provider works. The Mail
-tile shows the mail service's code. None of the refused emails was sent.
+accepts none in between, all Family email halts and an alert goes out: "Email
+sending failed". The Mail tile shows the mail service's code. None of the
+refused emails was sent.
 
 1. Find the cause. It may be the email's text, which can look like spam, or the
    sender's settings. Your IT person can look up the code.

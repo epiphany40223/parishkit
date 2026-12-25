@@ -308,3 +308,9 @@ number = 263
 issue = 3720
 branch = "pr/recover-pledge-staff"
 status = "reserved"
+
+[[reservation]]
+number = 264
+issue = 3791
+branch = "pr/halt-alert-words"
+status = "reserved"
