@@ -564,14 +564,16 @@ for every change.
   is. It runs that updater, its lock holder, the clean-up and the host half
   together: one update to its end, and one whose clean-up is killed while a
   `docker` call of it still works. *(Proposed,
-  [#3842](https://github.com/epiphany40223/parishkit/issues/3842))* Two more
-  start from the running release's updater, with the target's in its image: one
+  [#3842](https://github.com/epiphany40223/parishkit/issues/3842))* Three more
+  start from the running release's updater, with the target's in its image. One
   replaces the first with the second and hands the run over, while another
   process waits for each of the three locks, from the first updater's clean-up
-  on, and gets none before the update is recorded (HT-R-048 to HT-R-051); in the
-  other the target's updater is not the one its record names, and nothing is
-  replaced or stopped (HT-R-049), which the update log and the status file say
-  (HT-R-052). It runs as root, by an
+  on, and gets none before the update is recorded (HT-R-048 to HT-R-051). In the
+  two others nothing is replaced or stopped (HT-R-049), which the terminal, the
+  update log and the status file say (HT-R-052): in one the target's updater is
+  not the one its record names; in the other it is that one but lacks a module, so it
+  fails its self-test, and the next run, with a whole one in the image, makes
+  the update. It runs as root, by an
   [exception to PS-R-019](../process-safety/spec.md#tests).
   - **Not proved there:** verification, which
     `tests/hosttools/process/test_recorded_release.py` (the real cosign on a
@@ -579,8 +581,8 @@ for every change.
     `tests/stewardship/host/`, and `tests/test_host_cosign_pins.py` prove;
     one release's updater and clean-up beside a newer release's updater and
     host half, since all are the checkout's, the two updaters differing in
-    their version alone; a new updater that fails its self-test, and any failure
-    once the new file is in place, with the first updater put back, which
+    their version alone; any failure once the new file is in place, so after its
+    self-test (HT-R-049), with the first updater put back, which
     `test_selfupdate.py`, `test_engine.py` and `test_handoff_recovery.py` in
     `tests/hosttools/` prove on a simulated host; a timer's run, since every run
     is `--now`: `test_engine.py` there has the old unit's limits (HT-R-048), but
