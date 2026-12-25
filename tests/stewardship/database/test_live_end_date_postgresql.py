@@ -1025,6 +1025,8 @@ def test_one_review_moves_the_end_date_and_the_leader_roles_together(
     )
     text = unescape(review.content.decode())
     assert "Campaign end date" in text and "Ministry leader roles" in text
+    # Who gains and loses Ministries (#3801): here no ParishSoft data yet.
+    assert 'id="campaign-review-leaders"' in text
     assert "Family codes and links already sent keep working" in text
     accepted = post(browser, url, {"action": "confirm", "preview": token(review)})
     request = ConfigurationChangeRequest.objects.get(pk=requested(accepted))

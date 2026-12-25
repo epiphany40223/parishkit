@@ -20,6 +20,7 @@ and locks it (``campaign_views.lock_settings``):
   answered with ``LIVE_REVIEW`` (an end date and a leader-role change in one
   review), ``LIVE_MINISTRIES_REVIEW`` (a Ministry removed, with its impact),
   ``LIVE_ROLES_REVIEW`` (a role that no longer counts, with what it touches),
+  ``LIVE_LEADERS_REVIEW`` (a leader role dropped, with whom it touches),
   ``LIVE_MIXED`` (a Ministry change made with another, refused as JSON
   for the dialog) or ``LIVE_REFUSED`` (the page with the end date's own error);
   Apply posts to ``LIVE``, which the fixture server redirects to
@@ -46,6 +47,7 @@ campaign-settings topic (#3196: no About panel).
 """
 
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -82,6 +84,7 @@ LIVE_REVIEW = "/campaign-settings-live-review"
 LIVE_MINISTRIES_REVIEW = "/campaign-settings-live-ministries-review"
 LIVE_MIXED = "/campaign-settings-live-mixed"
 LIVE_ROLES_REVIEW = "/campaign-settings-live-roles-review"
+LIVE_LEADERS_REVIEW = "/campaign-settings-live-leaders-review"
 LIVE_REFUSED = "/campaign-settings-live-refused"
 LIVE_REFUSING = "/campaign-settings-live-refusing"
 LOCKED = "/campaign-settings-locked"
@@ -219,7 +222,7 @@ def components(context, admin):
             reason=LOCKED_LIVE,
         )
 
-    def review(changes, notes=(), ministries=None, compact=False):
+    def review(changes, notes=(), ministries=None, compact=False, leaders=None):
         """The review dialog's fragment for ``changes``; ``compact`` as
         ``campaign_views._compact`` decides it (#1356)."""
         return (
@@ -231,6 +234,7 @@ def components(context, admin):
                         "changes": changes,
                         "ministries": ministries,
                         "notes": list(notes),
+                        "leaders": leaders,
                         "compact": compact,
                         "preview": "synthetic-signed-intent",
                     }
@@ -341,6 +345,22 @@ def components(context, admin):
                 OPEN_ANSWERS,
             ],
             compact=True,
+        ),
+        LIVE_LEADERS_REVIEW: review(
+            [
+                {
+                    "label": "Ministry leader roles",
+                    "before": "Chairperson, Staff",
+                    "after": "Chairperson",
+                }
+            ],
+            compact=True,
+            leaders={
+                "words": "3 people will lose at least one Ministry. 1 of them will "
+                "no longer lead any. 3 of this campaign's Ministries will have no "
+                "leader (now 1).",
+                "as_of": datetime(2054, 10, 3, 7, tzinfo=UTC),
+            },
         ),
         LIVE_MINISTRIES_REVIEW: review(
             [],

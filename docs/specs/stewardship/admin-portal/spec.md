@@ -5218,7 +5218,8 @@ every campaign state. There is no second, read-only copy of the settings.
   [compact review](../ui-conventions/spec.md#review-dialog) instead
   (#1356), titled "Save this change?": one line per changed setting, such
   as "Campaign name: old → new", with the change's notes (what a change of
-  the [roles that count](#roles-that-count-as-active) touches). Every other
+  the [roles that count](#roles-that-count-as-active) or of the
+  [leader roles](#ministry-leader-roles) touches). Every other
   change (such as turning off Financial stewardship, whose review notes the
   share options it discards),
   including a live end date with its re-planned report emails and a live Ministry
@@ -5241,7 +5242,7 @@ every campaign state. There is no second, read-only copy of the settings.
   together: one configuration request with one campaign update holding every value,
   applied together or not at all (decision 2 on #1119). Its review lists the
   end date, the report emails re-planned for it and the roles, with the end
-  date's notes and what a change of the roles that count touches. A Ministry
+  date's notes and what a change of either list of roles touches. A Ministry
   change is the exception: it is reviewed and
   applied on its own, with its impact (the Ministries to add and remove,
   what each touches and the Families with a form open now), and a Review
@@ -6503,6 +6504,37 @@ closed) campaign that asks about Ministries keeps them open on the
 Review may change them alone or with the end date, as one change. Who leads
 which Ministry, and why, is in the
 [data specification](../data/spec.md#ministry-leaders).
+
+The review of changed leader roles also says whom the change touches
+([#3801](https://github.com/epiphany40223/parishkit/issues/3801)), in one
+notice under the changes:
+
+- **People.** How many people will lose at least one Ministry, and how many of
+  them will no longer lead any; then how many will gain at least one. Somebody
+  who exchanges one Ministry for another is in both numbers. A number that is
+  zero is left out. When all are, it says "Nobody gains or loses a Ministry by
+  this change." A person who still leads a Ministry through another role keeps
+  it. A leader with no usable email counts, as on
+  [Leaders by Ministry](#ministry-leaders-tabs), and the page's help says that
+  such a leader can't sign in.
+- **Ministries.** How many of the campaign's Ministries will have no leader, and
+  how many have none now, counted as [Home](#home-page) counts them. It is left
+  out when both are zero, or when nobody is touched and the number stays.
+- **The data.** The numbers come from the current ParishSoft data, and the
+  notice says as of when. Before any is loaded it says that it can't tell.
+- **When it can't count.** The numbers only inform, so they never stop the
+  change. A count that fails, or is stopped after two seconds, is logged
+  without names (`report_shaping_failed`, or `task_timed_out` with the limit).
+  The notice then says that who gains or loses Ministries couldn't be counted,
+  and the change can still be applied.
+
+It is a plain notice in every case, since the change can be undone
+([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)). A direct save in
+the campaign wizard shows no review, so nothing is counted for it.
+
+It compares the campaign's settings now with all those under review, so a
+draft's Ministries changed in the same review count too. It names nobody,
+records nothing and changes nothing about Apply.
 
 ### Roles that count as active
 

@@ -73,7 +73,8 @@ def test_a_campaign_whose_requests_can_wait_is_counted_in_one_query(database, st
     campaign's requests are still being decided. JIT is off for the count."""
     assert ministries_without_leader(campaign(state)) == 3
     (asked,) = database.asked
-    assert asked == {"ministries": ["4", "9"], "roles": "{}"}
+    assert asked["ministries"] == ["4", "9"]
+    assert json.loads(asked["asks"]) == [{"roles": {}, "ministries": ["4", "9"]}]
     assert database.statements == ["SET LOCAL jit = off", counting.COUNT_SQL]
 
 
@@ -82,9 +83,9 @@ def test_the_campaigns_own_leader_roles_are_sent_alone(database):
     ministries_without_leader(
         campaign(ministry_leader_roles=["Coordinator"], name="Example")
     )
-    assert json.loads(database.asked[0]["roles"]) == {
-        "ministry_leader_roles": ["Coordinator"]
-    }
+    (ask,) = json.loads(database.asked[0]["asks"])
+    assert ask["roles"] == {"ministry_leader_roles": ["Coordinator"]}
+    assert "Example" not in database.asked[0]["asks"]
 
 
 @pytest.mark.parametrize(

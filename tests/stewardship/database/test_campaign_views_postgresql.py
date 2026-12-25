@@ -801,6 +801,8 @@ def test_a_live_campaign_changes_its_leader_roles_on_the_page(auth_service, goog
     shown = review.content.decode()
     assert "data-review-answer" in shown
     assert "Ministry leader roles" in shown and "Chairperson, Staff" in shown
+    # No ParishSoft data here: the review opens and says so (#3801).
+    assert "No ParishSoft data has been loaded yet, so this review" in shown
     # A live campaign's leader roles alone: a compact review (#1356).
     assert 'id="campaign-review-summary"' in shown and "<table" not in shown
     response = post(browser, url(row), {"action": "confirm", "preview": token(review)})
