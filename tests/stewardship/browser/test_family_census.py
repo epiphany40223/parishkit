@@ -117,8 +117,8 @@ def review_value(page, term):
 
 
 def test_the_form_asks_for_no_mailing_address(page, component_origin):
-    """#3274: neither the Family information page nor Review names one, though
-    the form's data still carries it for an older tab, and none is sent."""
+    """#3274: neither the Family information page nor Review names one, and
+    none is sent."""
     submissions = []
 
     def submit(route):
@@ -126,9 +126,7 @@ def test_the_form_asks_for_no_mailing_address(page, component_origin):
         submissions.append(route.request.post_data_json)
         route.fulfill(json={"accepted": True})
 
-    form = form_payload()
-    assert [field.get("retired") for field in form["household"]["fields"]].count(True)
-    prepare(page, component_origin, form=form, submit=submit)
+    prepare(page, component_origin, submit=submit)
     home_group(page)
     main = page.locator("main")
     for _ in range(2):
@@ -142,49 +140,6 @@ def test_the_form_asks_for_no_mailing_address(page, component_origin):
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
     assert set(submissions[0]["answers"]["family"]) == {"home_address", "email_opt_out"}
-
-
-def test_a_form_open_across_the_removal_reloads_without_it(page, component_origin):
-    """#3274, #3371: a form drawn with a mailing address, and one typed in it,
-    is refused with reload_required; the current form has none and shows the
-    parish's home address, not the one typed, and then submits."""
-    before = form_payload()
-    asked = before["household"]["fields"][-1]
-    asked |= {"label": "Mailing address", "available": False}
-    del asked["retired"]
-    loads, submissions = [], []
-
-    def load(route):
-        """The form before the upgrade, then the one after it."""
-        form = form_payload() if loads else before
-        loads.append(form["baseline"])
-        route.fulfill(json={"form": form})
-
-    def submit(route):
-        """Refuse the older baseline, as the server does."""
-        body = route.request.post_data_json
-        submissions.append(body)
-        if body["baseline"] == loads[0]:
-            route.fulfill(status=409, json={"error": "reload_required"})
-        else:
-            route.fulfill(json={"accepted": True})
-
-    prepare(page, component_origin, submit=submit, load=load)
-    fill_address(page, "home_address", address(line1="9 Elm Street"))
-    fill_address(page, "mailing_address", address(line1="PO Box 9"))
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
-    expect(page.get_by_text("Mailing address")).to_have_count(0)
-    assert review(page)
-    expect(page.get_by_text("Mailing address")).to_have_count(0)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    assert [entry["baseline"] for entry in submissions] == loads
-    assert submissions[-1]["answers"]["family"] == {
-        "home_address": form_payload()["household"]["fields"][0]["value"],
-        "email_opt_out": None,
-    }
 
 
 def test_us_rules_do_not_block_international_address(page, component_origin):

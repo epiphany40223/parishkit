@@ -96,12 +96,6 @@ def form(
             "fields": [
                 {"name": "home_address", "kind": "text", "value": address},
                 {"name": "email_opt_out", "kind": "boolean", "value": opt_out},
-                {
-                    "name": "mailing_address",
-                    "kind": "text",
-                    "value": "",
-                    "retired": True,
-                },
             ]
         }
         if census
@@ -190,7 +184,6 @@ def sent(drawn):
         "family": {
             field["name"]: field["value"]
             for field in (drawn["household"] or {"fields": ()})["fields"]
-            if not field.get("retired")
         },
         "members": {
             row["id"]: row["request"]

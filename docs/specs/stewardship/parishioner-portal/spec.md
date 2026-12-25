@@ -794,13 +794,20 @@ parish's software. The rules for what remains:
   the two addresses match. A Family that then changes its home address keeps
   its earlier mailing change, at the old address, for Staff to decide beside
   the new home address.
-- **A form open across the upgrade** is refused with `reload_required` as for
-  any other change of the form, and shows the current form; a mailing address
-  typed in it is not an answer. Its tab still runs the script of the release
-  before, which cannot draw a form without the field, so the form's data
-  still carries it, blank, marked `retired` and headed "Mailing address (no
-  longer used)". The present script drops a retired field and the server
-  ignores its answer.
+- **A form open across the upgrade that removed it** (#3274) is refused with
+  `reload_required` as for any other change of the form, and shows the current
+  form; a mailing address typed in it is not an answer.
+- **The form's data has no mailing field, and one that a Submit sends is never
+  stored.** No page sends one. The Submit is refused, as for any answer the
+  form does not ask for; only when the current form no longer asks about the
+  household is it accepted, without any household answer. Until
+  [#3285](https://github.com/epiphany40223/parishkit/issues/3285) the data
+  carried the field, blank, for a tab that still ran the script of the release
+  before #3274, and its answer was ignored. A form open across the upgrade
+  that ended this is accepted with its edits. A tab from before #3274 can't
+  draw the form any more, so the
+  [deployment runbook](../../../guides/stewardship-deployment-runbook.md#upgrade)
+  says which sites must upgrade in two steps.
 
 The home address starts as ParishSoft's primary address of the Family
 ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), which the

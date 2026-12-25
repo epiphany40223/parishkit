@@ -67,9 +67,7 @@ def form(**overrides):
             "fields": [
                 field("line1", "1 Main St"),
                 field("city", "Town"),
-                field("mailing_address", {}) | {"retired": True},
             ],
-            "mailing_same_as_home": False,
         },
         "members": [
             {"id": "1", "fields": [field("first_name", "Ann")], "request": None},

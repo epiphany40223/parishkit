@@ -14,7 +14,6 @@ from parishkit.stewardship.responses.census import (
     us_regions,
 )
 from parishkit.stewardship.responses.inputs import MEMBER_FIELDS
-from parishkit.stewardship.responses.presentation import retired_mailing
 
 from ..census_factory import member
 from .conftest import NOW
@@ -245,11 +244,7 @@ def form_payload(*, testing=False):
                     "conflict": False,
                 }
                 for field in FORM_FIELDS
-            ]
-            # As the server sends it, for an older tab only (#3274): this
-            # page's script must leave it out everywhere.
-            + [retired_mailing()],
-            "mailing_same_as_home": False,
+            ],
             "address_limits": dict(ADDRESS_LIMITS),
             "countries": country_choices(),
             "us_regions": sorted(us_regions()),

@@ -46,7 +46,9 @@ FORM_SCHEMA = "family-response-v1"
 # changed definition needs no new version: the form is out of date by itself
 # (#3265). v10: the primary spoken language is optional (#3258). v11: the home
 # address is ParishSoft's (#3257). v12: so is the email opt-out (#3273). v13:
-# the form no longer asks for the mailing address (#3274).
+# the form no longer asks for the mailing address (#3274). Dropping the blank field
+# that its data still carried needed no raise (#3285): every other value is drawn as
+# before and no v13 page sends that field, so a form open meanwhile is accepted.
 PROJECTION_VERSION = "family-inputs-v13"
 ADDITIONAL_MAX_LENGTH = 5000
 

@@ -232,10 +232,14 @@ def form_asking_for_mailing():
     posted = {}
 
     def validated(payload, *args, **rest):
-        """Note what the form posted, then validate it as ever."""
+        """Note the mailing answer posted, which today's form has not (#3285),
+        and validate the others as ever."""
+        family = dict(payload["family"])
         posted.clear()
-        posted.update(payload["family"])
-        return validate(payload, *args, **rest)
+        for name in ("mailing_address", "mailing_same_as_home"):
+            if name in family:
+                posted[name] = family.pop(name)
+        return validate(payload | {"family": family}, *args, **rest)
 
     def given(validation, home):
         """The posted mailing address and "same as home"."""
@@ -337,16 +341,10 @@ def revisit(harness):
 
 
 def answers_for(form):
-    """Construct the complete declared aggregate exactly as the in-memory UI does.
-
-    A retired household field (the mailing address, #3274) is left out, as
-    the page leaves it out.
-    """
+    """Construct the complete declared aggregate exactly as the in-memory UI does."""
     return {
         "family": {
-            field["name"]: field["value"]
-            for field in form["household"]["fields"]
-            if not field.get("retired")
+            field["name"]: field["value"] for field in form["household"]["fields"]
         }
         if form["household"]
         else {},

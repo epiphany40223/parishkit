@@ -10,21 +10,21 @@ import json
 
 import pytest
 
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.responses import census_additions
+from parishkit.stewardship.responses import census_additions, presentation
 from parishkit.stewardship.responses.models import (
     CensusAdditionResolution,
-    FamilyFormBaseline,
     ProposedChange,
     Submission,
 )
 
 from ..census_factory import address
+from .auth_builders import signed_in
 from .response_builders import (
     answers_for,
     configure,
     form_asking_for_mailing,
-    load_form,
     post,
     respond,
 )
@@ -36,8 +36,11 @@ from .test_census_refresh_sources_postgresql import answered
 from .test_census_review_postgresql import fresh
 from .test_home_address_prefill_postgresql import DRAWN, refresh
 from .test_ministry_responses_postgresql import revisit
+from .test_open_form_postgresql import as_web, open_form, redeem
+from .test_published_refresh_postgresql import new_member
 from .test_refresh_checks_postgresql import census_row, checks
 from .test_reviewed_form_postgresql import again
+from .test_stale_submit_postgresql import Device
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -110,8 +113,9 @@ def test_a_family_that_never_gave_one_stores_a_blank_one(response_service, live)
     assert set(rows) == {"home_address"}
     for change in (None, moved, None):
         form, response = again(harness, change)
-        shown = [f for f in form["household"]["fields"] if not f.get("retired")]
-        assert [f["name"] for f in shown] == ["home_address", "email_opt_out"]
+        fields = form["household"]["fields"]
+        assert [f["name"] for f in fields] == ["home_address", "email_opt_out"]
+        assert "mailing" not in json.dumps(form["household"]).lower()
         family = response.answers["family"]
         assert (family["mailing_address"], family["mailing_same_as_home"]) == (
             None,
@@ -251,6 +255,57 @@ def test_a_refresh_while_the_form_is_open_keeps_it(response_service):
     assert snapshot(change) == before and len(changes("mailing_address")) == 1
 
 
+@pytest.mark.parametrize("kind", sorted(EARLIER))
+def test_the_last_of_two_devices_submits_keeps_it(response_service, kind):
+    """Both devices had the form open. The later Submit is put onto the
+    earlier one's response, and the mailing change is as Staff left it."""
+    harness, staff, change, _ = gave(response_service, EARLIER[kind])
+    before = worked(harness, staff, change, "accepted")
+    phone, laptop = Device.open(harness), Device.open(harness)
+    phone.answers["members"]["3"]["first_name"] = "From the phone"
+    laptop.answers["additional_information"] = "From the laptop"
+    for device in (phone, laptop):
+        response, _ = device.submit()
+        family = response.answers["family"]
+        assert family["mailing_address"] == EARLIER[kind]["mailing_address"]
+        assert family["mailing_same_as_home"] is (kind == "same as home")
+    assert response.answers["members"]["3"]["first_name"] == "From the phone"
+    assert response.answers["additional_information"] == "From the laptop"
+    assert snapshot(change) == before and len(changes("mailing_address")) == 1
+
+
+@pytest.mark.usefixtures("google")
+@pytest.mark.parametrize("kind", sorted(EARLIER))
+def test_staffs_open_form_keeps_it(response_service, kind):
+    """Staff fill in the form for a Family that gave one: they get the
+    Family's other answers, no mailing address, and their Submit keeps it."""
+
+    def renamed(answers):
+        """Another answer of the Family's, which Staff's form must show."""
+        answers["members"]["3"]["first_name"] = "Requested"
+
+    harness, staff, change, _ = gave(response_service, EARLIER[kind], more=renamed)
+    before = worked(harness, staff, change, "accepted")
+    stored = Submission.objects.order_by("-family_version").first()
+    admin, signed = signed_in()
+    assert signed.status_code == 302
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
+    form = as_web(post, admin, "/family/form", {}).json()["form"]
+    answers = answers_for(form)
+    assert set(answers["family"]) == {"home_address", "email_opt_out"}
+    assert answers["family"]["home_address"] == DRAWN
+    assert answers["members"]["3"]["first_name"] == "Requested"
+    sent = {"baseline": form["baseline"], "answers": answers}
+    result = as_web(post, admin, "/family/submit", sent)
+    assert result.status_code == 200, result.content
+    response = Submission.objects.order_by("-family_version").first()
+    assert response.entered_by_id is not None and stored.entered_by_id is None
+    assert response.answers["family"] == stored.answers["family"]
+    assert snapshot(change) == before and len(changes("mailing_address")) == 1
+
+
 def test_a_response_without_census_between_keeps_it(response_service):
     """While the campaign asks only about Ministries, and after it asks for
     census again, the change and its "same as home" are as they were."""
@@ -337,86 +392,94 @@ def test_an_added_mailing_change_is_not_the_familys_answer(
     assert step.action == "withdrawn"
 
 
-# --- A form open across the upgrade ------------------------------------------
+# --- A form open across the upgrade that took the field off its data ---------
 
 
-@pytest.fixture
-def before_the_change(monkeypatch):
-    """The projection of the release before; calling it upgrades. It has no
-    schema change of its own."""
-    from parishkit.stewardship.responses import baselines, inputs, validation
+def opened_before(harness, monkeypatch):
+    """A form opened under the release before #3285, whose data had the retired
+    field too. Nothing else of an open form was different."""
+    drawn = presentation._household_presentation
 
-    for module in (baselines, inputs, validation):
-        monkeypatch.setattr(module, "PROJECTION_VERSION", "family-inputs-v12")
-    return monkeypatch.undo
+    def with_the_field(*args):
+        """Today's household, and the retired field after it."""
+        household = drawn(*args)
+        retired = {"name": "mailing_address", "value": address(line1=""), "retired": 1}
+        return household | {
+            "fields": [*household["fields"], retired],
+            "mailing_same_as_home": False,
+        }
+
+    with monkeypatch.context() as before, web_login():
+        before.setattr(presentation, "_household_presentation", with_the_field)
+        return revisit(harness)
 
 
-@pytest.mark.parametrize("tab", ["page reloaded", "script from before"])
+@pytest.mark.parametrize("meanwhile", [False, True], ids=["as drawn", "refreshed"])
 @pytest.mark.parametrize("given", [False, True], ids=["none before", "one before"])
-def test_a_form_open_across_the_upgrade_is_reloaded_and_submits(
-    response_service, before_the_change, given, tab
+def test_a_form_open_across_the_upgrade_is_accepted(
+    response_service, monkeypatch, given, meanwhile
 ):
-    """A form with a mailing address typed in it is refused with
-    ``reload_required``, storing nothing. Its fresh form takes the Family's
-    other edits. The typed mailing address is not an answer any more, also
-    from a tab that still runs the script of the release before and sends it
-    again; and one given earlier stays as it was."""
-    harness, staff, rows = None, None, {}
+    """Nothing is lost: the Family's edits and New Member are taken, and a
+    mailing address given earlier stays as it was. A value that ParishSoft
+    changed meanwhile is still noticed, and kept."""
     if given:
-        harness, staff, change, rows = gave(response_service, EARLIER["separate"])
+        harness, staff, change, _ = gave(response_service, EARLIER["separate"])
         before = worked(harness, staff, change, "accepted")
     else:
-        harness, staff, rows = answered(response_service, lambda answers: None)
-    with web_login():
-        form = revisit(harness)
-        answers = answers_for(form)
-    typed = {
-        "mailing_address": address(line1="7 Typed Road"),
-        "mailing_same_as_home": False,
-    }
+        harness, _, _ = answered(response_service, lambda answers: None)
+    form = opened_before(harness, monkeypatch)
+    # The script of that release leaves the field out of what it sends.
+    fields = form["household"]["fields"]
+    assert fields.pop()["retired"]
+    answers = answers_for(form)
     moved(answers)
     answers["members"]["3"]["first_name"] = "Edited before"
-    answers["family"] |= typed
-    stored = Submission.objects.count()
-    before_the_change()
+    new_member(answers)
+    if meanwhile:
+        refresh(harness, sendNoMail=True)
     with web_login():
-        refused = post(
-            harness.client,
-            "/family/submit",
-            {"baseline": form["baseline"], "answers": answers},
-        )
-        assert refused.status_code == 409
-        assert refused.json() == {"error": "reload_required"}
-        assert Submission.objects.count() == stored
-        renewed = load_form(harness)
-        merged = answers_for(renewed)
-        moved(merged)
-        merged["members"]["3"]["first_name"] = "Edited before"
-        if tab == "script from before":
-            merged["family"] |= typed
-        response = respond(harness, renewed, merged)
-    assert (
-        FamilyFormBaseline.objects.get(pk=renewed["baseline"]).projection_version
-        == "family-inputs-v13"
-    )
-    assert "7 Typed Road" not in json.dumps(response.answers)
-    assert response.answers["family"]["home_address"]["line1"] == "9 Elm Street"
-    assert len(changes("first_name")) == len(changes("home_address")) == 1
-    assert response.answers["family"]["mailing_address"] == (PO_BOX if given else None)
+        response = respond(harness, form, answers)
+    # An out-of-date form's Submit is stored with the fresh form it was put onto.
+    assert (str(response.baseline_id) != form["baseline"]) is meanwhile
+    assert response.answers["family"] == {
+        "home_address": DRAWN | {"line1": "9 Elm Street"},
+        "email_opt_out": meanwhile,
+        "mailing_address": PO_BOX if given else None,
+        "mailing_same_as_home": False,
+    }
+    assert response.answers["members"]["3"]["first_name"] == "Edited before"
+    (added,) = response.answers["proposed_members"].values()
+    assert added["first_name"] == "Newly"
+    for field in ("first_name", "home_address", "new_member"):
+        assert len(changes(field)) == 1
     assert [snapshot(row) for row in changes("mailing_address")] == (
         [before] if given else []
     )
 
 
-def test_the_script_from_before_can_draw_the_fresh_form(live_response_service):
-    """It needs the mailing field and "same as home" to draw any form, so the
-    form still has them, blank, marked retired and labelled for a reader."""
+@pytest.mark.parametrize("name", sorted(EARLIER["separate"]))
+def test_a_submit_that_sends_one_is_refused(response_service, name):
+    """No page sends one, so it is refused as any unknown answer (#3285): it
+    stores nothing, changes no earlier one, and the form stays open."""
+    harness, staff, change, _ = gave(response_service, EARLIER["separate"])
+    before = worked(harness, staff, change, "accepted")
     with web_login():
-        household = load_form(live_response_service)["household"]
-    (retired,) = [field for field in household["fields"] if field.get("retired")]
-    assert retired["name"] == "mailing_address"
-    assert retired["label"] == "Mailing address (no longer used)"
-    assert set(retired["value"].values()) == {""}
-    assert household["mailing_same_as_home"] is False
-    asked = household["fields"][0]
-    assert set(retired) - {"retired"} == set(asked)
+        form = revisit(harness)
+        answers = answers_for(form)
+        forged = {"mailing_address": EDITED, "mailing_same_as_home": True}
+        extra = answers["family"] | {name: forged[name]}
+        stored = Submission.objects.count()
+        refused = post(
+            harness.client,
+            "/family/submit",
+            {"baseline": form["baseline"], "answers": answers | {"family": extra}},
+        )
+        assert refused.status_code == 422
+        assert refused.json() == {
+            "error": "validation",
+            "fields": {"family": "Review every household census field."},
+        }
+        assert Submission.objects.count() == stored
+        response = respond(harness, form, answers)
+    assert response.answers["family"]["mailing_address"] == PO_BOX
+    assert snapshot(change) == before and len(changes("mailing_address")) == 1

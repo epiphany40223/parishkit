@@ -624,6 +624,12 @@ procedure is the only way forward. It applies the operations specification's
 [production upgrade](../specs/stewardship/operations/spec.md#production-upgrades)
 sequence with the commands that exist.
 
+A site that runs a release before 1.50.0 and has its Family form open (in
+Testing or through Staff's Open form too) must first upgrade to 1.56.0 and run
+it for four hours, the longest a Family session lasts, because a tab opened
+under the older release can't draw the form of a release with
+[#3285](https://github.com/epiphany40223/parishkit/issues/3285).
+
 1. **Check and prepare the release, stop the background services, then back
    up.** Read the release notes first: a release that narrows a runtime
    grant cannot be taken by this procedure (see step 4). While the site is

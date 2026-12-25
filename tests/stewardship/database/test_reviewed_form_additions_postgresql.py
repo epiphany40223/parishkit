@@ -419,7 +419,7 @@ def test_the_payload_carries_only_the_value_and_the_flag(response_service):
         for field in entry["fields"]:
             assert set(field) == FIELD_KEYS, field["name"]
     for field in form["household"]["fields"]:
-        assert set(field) - {"retired"} == HOUSEHOLD_KEYS, field["name"]
+        assert set(field) == HOUSEHOLD_KEYS, field["name"]
     text = json.dumps({key: value for key, value in form.items() if key != "content"})
     assert "Bobby" in text and "5 New St" in text
     for word in (note, "staff@example.org", "Added by the parish"):

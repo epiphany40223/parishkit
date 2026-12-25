@@ -1332,7 +1332,9 @@ def drawn(form):
 def test_what_a_form_draws_is_pinned(response_service):
     """A Submit across a release is compared with its old form drawn again by the
     new code. So a value drawn another way needs a raised PROJECTION_VERSION: else
-    what nobody touched counts as the Family's change, over newer records."""
+    what nobody touched counts as the Family's change, over newer records. A field
+    that is only no longer drawn, and that no open page sends, needs none (#3285).
+    """
     home = Home(response_service)
     key = home.add(PANTRY)
     home.submit(joins(MEMBER, USHERS))
@@ -1354,7 +1356,6 @@ def test_what_a_form_draws_is_pinned(response_service):
                 "country": "US",
             },
             "email_opt_out": None,
-            "mailing_address": dict.fromkeys(address(), ""),
         },
         "people": {
             MEMBER: PERSON

@@ -339,10 +339,16 @@ def test_sql_takes_a_member_id_only_on_a_new_members_mark(response_service):
             )
 
 
-def home(answers, mailing=None):
-    """The Family gives a home address, and the same or a different mailing
-    one where the form still asked for it (the ``mailing_asked`` fixture)."""
+def home(answers):
+    """The Family gives a home address."""
     answers["family"]["home_address"] = address()
+
+
+def home_and_mailing(answers, mailing=None):
+    """The Family gives a home address, and the same or a different mailing
+    one: only where the form still asked for it (the ``mailing_asked``
+    fixture), as today's refuses one (#3285)."""
+    home(answers)
     answers["family"]["mailing_address"] = mailing or address()
     answers["family"]["mailing_same_as_home"] = mailing is None
 
@@ -356,7 +362,7 @@ def test_an_entered_home_address_is_confirmed_by_the_primary_address(
     compared without the country or a ZIP+4. A different one is unchanged
     (the primary may be the mailing block), never Entered incorrectly; the
     mailing address is never checked."""
-    harness, staff, rows = answered(response_service, home)
+    harness, staff, rows = answered(response_service, home_and_mailing)
     change = entered(harness, staff, rows["home_address"])
     mailing = entered(harness, staff, rows["mailing_address"])
     refresh(harness, family=PRIMARY | {"primaryAddress1": "9 Elm Street"})
@@ -395,7 +401,9 @@ def test_a_primary_address_holding_the_mailing_answer_is_no_evidence(
     """When ParishSoft's primary address is the Family's mailing answer, the
     primary is evidently the mailing block: the home address gets no check."""
     po_box = address(line1="PO Box 9")
-    harness, staff, rows = answered(response_service, lambda a: home(a, po_box))
+    harness, staff, rows = answered(
+        response_service, lambda a: home_and_mailing(a, po_box)
+    )
     change = entered(harness, staff, rows["home_address"])
     refresh(harness, family=PRIMARY | {"primaryAddress1": "PO Box 9"})
     assert checks(proposal=change) == []
@@ -706,7 +714,7 @@ def test_the_worker_login_checks_new_members_and_home_addresses(response_service
         """Two New Members and a home address."""
         new_member(answers)
         new_member(answers)
-        home(answers, address(line1="PO Box 9"))
+        home_and_mailing(answers, address(line1="PO Box 9"))
 
     harness, staff, rows = answered(response_service, edit)
     first, second = ProposedChange.objects.filter(field="new_member").order_by("pk")

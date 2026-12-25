@@ -157,11 +157,7 @@ def unchanged_answers(form):
     household = form.get("household")
     family = {}
     if household:
-        family = {
-            field["name"]: field["value"]
-            for field in household["fields"]
-            if not field.get("retired")
-        }
+        family = {field["name"]: field["value"] for field in household["fields"]}
     members, requests = {}, {}
     for member in form.get("members", []):
         members[member["id"]] = {
