@@ -5265,7 +5265,12 @@ every campaign state. There is no second, read-only copy of the settings.
   a change the installer refused when it ran) shows in the dialog. A Review
   that changes a setting locked since the page was loaded (background work
   began, the draft went live, the campaign closed) is refused in the dialog
-  with that setting's reason, so no change is ever quietly dropped.
+  with that setting's reason, so no change is ever quietly dropped. A list
+  with nothing chosen is not sent, so while the Ministries are open the page
+  also sends a hidden field, `ministries_offered`: with it, a missing list
+  means that every Ministry was removed. A post without the field is read as
+  if the list was never shown
+  ([#3806](https://github.com/epiphany40223/parishkit/issues/3806)).
 
 ### Dates and mail schedules
 

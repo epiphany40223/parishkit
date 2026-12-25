@@ -346,6 +346,7 @@ NOT_SETTINGS = {
     r"repeat-dates": "written by the script from the repeat rule's controls",
     r"move": "the Campaign calendar's Move… marker, the same every time (#1521)",
     r"ministry_roles_offered": "which role boxes the page drew (#3369)",
+    r"ministries_offered": "that the page drew its Ministry list open (#3806)",
     r"base_digest": (
         "the configuration version the calendar's Move… posts; its gate's"
         " version is a field the script sets per send (#1521)"

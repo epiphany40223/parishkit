@@ -617,11 +617,17 @@ class CampaignSettingsForm(CampaignForm):
     (``active_roles.roster_roles``). The page names the boxes it drew in
     ``ministry_roles_offered``, hidden, since what is saved is the unticked
     ones: a role that came with a refresh since is not one of them.
+
+    ``ministries_offered``, hidden too, says the page drew its Ministry list
+    open, since a list with nothing chosen is not sent: the view then sees
+    that every Ministry was removed (#3806). A post without it is read as
+    before.
     """
 
     ministry_leader_roles = LeaderRoleChoices(required=False)
     ministry_active_roles = ActiveRoleChoices(required=False)
     ministry_roles_offered = forms.CharField(required=False, widget=forms.HiddenInput)
+    ministries_offered = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(
         self, *args, leader_choices=(), leader_roles=(), roster_roles=(), **kwargs
@@ -645,6 +651,7 @@ class CampaignSettingsForm(CampaignForm):
         self.initial["ministry_roles_offered"] = json.dumps(
             [box.value for box in self.role_boxes]
         )
+        self.initial["ministries_offered"] = "on"
         self.fields["ministry_active_roles"].widget.locked = self.leading()
 
     def leading(self):
