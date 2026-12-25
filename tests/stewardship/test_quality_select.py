@@ -3752,7 +3752,8 @@ def test_path_refusals_lets_only_unnamed_paths_through(tmp_path):
     names pass: another test module, a conftest or a browser-tree helper
     that nothing else names (#3159) naming one does not count, nor does a
     name in a docstring or a comment, nor a stem inside a path the sources
-    do not name. A helper outside the browser tree, a
+    do not name. A helper outside the trees no database test loads
+    (``APART_TREES``; test_selection_path_check.py has their cases), a
     closure file, a named or deleted test module, a named browser-tree file
     and a named data file refuse, and so do an unknown closure and an
     unreadable or unparsable source (#2844 review 2 and the fix's

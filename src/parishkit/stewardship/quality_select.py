@@ -291,6 +291,13 @@ TEMPLATE_NAME = re.compile(r"[\w./-]+\.html")
 # A "templates" path segment as source text shows it: inside quotes or
 # beside a slash (reads_template_files' cheap first look).
 TEMPLATES_SEGMENT = re.compile(r"""["'/]templates["'/]""")
+# The workflow files (#3854). The database jobs run from CI_WORKFLOW alone;
+# another one can reach them only when that one calls it (``uses:``) or a
+# test reads it (``other_workflow``). ci.yml calls none today, and
+# test_selection_workflows.py fails once it does: the called file could call
+# a third, which other_workflow does not follow.
+WORKFLOW_FILES = (".github/workflows/*.yml", ".github/workflows/*.yaml")
+CI_WORKFLOW = ".github/workflows/ci.yml"
 # Calls that read a file or list a directory. A test module that makes one
 # and names a "templates" path segment may read template sources as text,
 # which no render records (``reads_template_files``).
@@ -425,6 +432,30 @@ APPLY_BLOCKERS = ("src/*.py", "src/parishkit/stewardship/help/*")
 # lets a change there through, even a helper's, unless one names it
 # (``path_refusals``).
 BROWSER_TREE = "tests/stewardship/browser/"
+# The test trees no database test loads: the browser tests', Sync's and
+# Statements' (runs of their own) and the host tooling's, whose tests the
+# non-database baseline runs whatever is selected. ``path_refusals`` counts
+# one of their helpers only once something a database test may load or run
+# names it (#3159 for the browser tree, #3854 for the rest).
+# test_quality_paths.py keeps the host tooling out of the database tests'
+# import closure.
+APART_TREES = (
+    BROWSER_TREE,
+    "tests/sync/",
+    "tests/statements/",
+    "tests/hosttools/",
+    "tests/stewardship/host/",
+)
+# The top conftest's lists of test files (#3854): which files run only in a
+# container, and which shared tests Sync's run collects too. pytest's
+# collection compares paths with them; nothing runs or reads a listed file
+# for a database test, so an entry is no use of the file. A change to the
+# lists is a change to the conftest, which runs every test.
+# test_selection_path_check.py pins where the conftest uses them; any
+# assignment to one of these names there is ignored, at whatever depth.
+COLLECTION_LISTS = {
+    "tests/conftest.py": frozenset({"FILES", "RESERVED", "SYNC_SHARED_TESTS"})
+}
 # How the selector lists a diff's paths (``diff_paths``): NUL-separated
 # and never quoted. By default git prints a path holding a non-ASCII
 # byte, a '"' or a backslash C-quoted inside double quotes
@@ -450,6 +481,10 @@ STORING_CALLS = frozenset({"path", "re_path"})
 # A star import (``from x import *``) rebinds every public name of ``x``,
 # so the module rule follows its file whatever names its text spells.
 STAR_IMPORT = re.compile(r"\bimport\s+\*")
+# The end of a directory's name and its slash, right before a file's name
+# (``_elsewhere``, #3854); not ``./`` or ``../``, nor a placeholder: ``$DIR/``,
+# ``%s/`` and ``%(dir)s/`` name no directory.
+NAMED_DIRECTORY = re.compile(r"(?<![\w.$%)-])([\w.-]*\w[\w.-]*)/\Z")
 # A word of a Python file's text, for CheckoutScan.users's index (#3031).
 WORD = re.compile(r"\w+")
 
@@ -980,19 +1015,38 @@ def _named(path, reach, mentions):
     return selected, None
 
 
+def other_workflow(path, workflow):
+    """Whether ``path`` is a workflow file that ``workflow``, the text of
+    ``CI_WORKFLOW``, does not name outside its comment lines.
+
+    A name anywhere else counts, not only in ``uses:``: a step may read or
+    start the file. ``CI_WORKFLOW`` itself never is one.
+    """
+    if not _matches(path, WORKFLOW_FILES) or path == CI_WORKFLOW:
+        return False
+    name = PurePosixPath(path).name
+    lines = (line for line in workflow.splitlines() if name in line)
+    return all(line.lstrip().startswith("#") for line in lines)
+
+
 def needles(path):
     """The strings whose presence in a test's source may mean it reads ``path``.
 
-    The file's name; its directory's name, so a test that globs or builds
+    ``names_in_code`` looks for them in a source's imports and strings. The
+    file's name; its directory's name, so a test that globs or builds
     the path from parts (``ROOT / "tools" / "stewardship-ops"``) still
     counts; and for Python, the module name, for a test that imports it by
-    name. Matching too much only selects more.
+    name. Matching too much only selects more. A workflow file goes by its
+    file name or ``.github``.
 
     A template is named by its Django name (``stewardship/...``) or its
     file name; its directory's name (``stewardship``, ``components``) would
     match nearly every test.
     """
     pure = PurePosixPath(path)
+    if _matches(path, WORKFLOW_FILES):
+        # "workflows" alone is a package of Stewardship's too.
+        return {".github", pure.name}
     if _template_file(path):
         return {template_name(path), pure.name}
     found = {pure.name, pure.parent.name}
@@ -1406,6 +1460,7 @@ def select(
     global_change=_no_global_change,
     reach=None,
     mentions=None,
+    workflow=None,
     database=None,
     templates=None,
     modules=None,
@@ -1433,6 +1488,11 @@ def select(
     (``quality_paths.database_modules``); a changed top-level test module
     outside it is skipped, as the group decision skips it. None, when the
     closure is unknown, judges every changed top-level test module (#2981).
+
+    ``workflow`` (#3854) is the text of ``CI_WORKFLOW``. With it, ``reach``
+    and ``mentions``, a changed workflow file that one does not name
+    (``other_workflow``) selects only the database test files naming it, as
+    a data file does; without it, every workflow file runs the whole group.
 
     ``templates`` (a ``TemplateRules``, shadow-measured only) judges each
     changed template file; without it, a template has no coverage record.
@@ -1464,6 +1524,12 @@ def select(
     by_module, module_files, module_judged = set(), set(), {}
     for path in paths:
         if _matches(path, SYNC_OWN):
+            continue
+        if workflow is not None and other_workflow(path, workflow):
+            dependents, reason = _named(path, reach, mentions)
+            if dependents is None:
+                return None, reason
+            changed |= dependents
             continue
         if _matches(path, ALWAYS_RUN):
             return None, f"{path} always runs every test"
@@ -3820,6 +3886,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
     sources = {}  # Read once, and only when a data file or src file changed.
+    codes = {}  # Each such source's _code_names, parsed when first needed.
     # The checkout's scans, shared by global_change's cross-module check
     # (#3031) and the template and module rules.
     cache = {}
@@ -3871,12 +3938,18 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return sources
 
     def mentions(path):
-        """The test-tree modules whose source names a changed file."""
+        """The test-tree modules whose code names a changed file."""
         texts = test_sources()
         if texts is None:
             return None
         wanted = needles(path)
-        return {name for name, text in texts.items() if any(n in text for n in wanted)}
+        return {
+            name
+            for name, text in texts.items()
+            # The plain search comes first: parsing every module is slow.
+            if any(n in text for n in wanted)
+            and names_in_code(name, text, wanted, codes, path.endswith(".py"))
+        }
 
     # global_change's cross-module import-time check (#3031) scans the
     # checkout; each call sets its deadline from its diff's clock.
@@ -3969,6 +4042,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             changed,
             reach=reach,
             mentions=mentions,
+            workflow=ci_workflow,
             database=loaded(paths),
             templates=rules,
             modules=modules,
@@ -3977,6 +4051,11 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
     source = f"map from run {identifier} ({commit[:12]})"
     on_map = changed_since(commit, "the map")
+    try:
+        ci_workflow = (root / CI_WORKFLOW).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        ci_workflow = None
+
     strict, refined = both(paths, on_map, f"{source}: ")
     stamp = tool(root, "git", "log", "-1", "--format=%ct", commit)
     try:
@@ -4442,34 +4521,74 @@ def empty_selection(selection):
     )
 
 
-def _code_names(text):
+def _code_names(text, lists=frozenset()):
     """What a Python source's code may load or read by name: two strings.
 
-    The first joins its imports' names by NULs (each module and each name
-    taken from one), the second its string and bytes constants. Code names
+    The first joins its imports' names by NULs (each module, a relative one
+    with its dots, and each name taken from one), the second its string and
+    bytes constants. Code names
     a file in one of these only: a module in an import or in a string
     (``import_module("test_x")``), any file in a string (a path, a file
     name, a glob). A comment, a docstring or another bare string statement
     names one only in prose, as ``docs/specs/.../spec.md`` does in many test
     docstrings, and a function or variable may share a module's name; none
-    of these count (#3159). A NUL never occurs in a path, so no name spans
-    two entries.
+    of these count (#3159). Nor does a string in an assignment to one of
+    ``lists`` (``COLLECTION_LISTS``, #3854). A NUL never occurs in a path,
+    so no name spans two entries.
     """
     tree = ast.parse(text)
     imports, strings, prose = [], [], set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            imports.append(getattr(node, "module", None) or "")
+            dots = "." * getattr(node, "level", 0)
+            imports.append(dots + (getattr(node, "module", None) or ""))
             imports.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            # ast.walk visits a statement before the constant it holds.
+            # ast.walk visits a statement before the constants it holds.
             prose.add(id(node.value))
         elif isinstance(node, ast.Constant) and id(node) not in prose:
             if isinstance(node.value, bytes):
                 strings.append(node.value.decode("latin-1"))
             elif isinstance(node.value, str):
                 strings.append(node.value)
+        elif isinstance(node, ast.Assign) and all(
+            isinstance(target, ast.Name) and target.id in lists
+            for target in node.targets
+        ):
+            prose |= {id(item) for item in ast.walk(node.value)}
     return "\0".join(imports), "\0".join(strings)
+
+
+def names_in_code(name, text, wanted, codes, python=False):
+    """Whether a Python source's code holds one of the ``wanted`` strings
+    (``needles``), in an import or a string (``_code_names``, #3854).
+
+    Prose names nothing a test reads: "fixtures" in a docstring is an
+    English word, not the directory of a changed test data file. Source
+    that cannot be parsed counts as naming it. ``codes`` keeps each file's
+    parsed names, by its ``name``.
+
+    Unless the changed file is ``python``, no import can load it. An import
+    then counts only when it may give the package the file lies in: a bare
+    name (``from tests.stewardship import fixtures``), a module of ``tests``
+    or a relative one (``..fixtures.loader``), not one of another package
+    (``pytest_django.fixtures``).
+    """
+    if name not in codes:
+        try:
+            codes[name] = _code_names(text)
+        except (SyntaxError, ValueError):
+            codes[name] = None
+    if codes[name] is None:
+        return True
+    imports, strings = codes[name]
+    if not python:
+        imports = "\0".join(
+            item
+            for item in imports.split("\0")
+            if "." not in item or item.startswith((".", "tests."))
+        )
+    return any(needle in part for needle in wanted for part in (imports, strings))
 
 
 def _link_targets(root):
@@ -4500,22 +4619,103 @@ def _namer(sources, path, followed=frozenset()):
     ``sources`` maps each file to its imports and its strings
     (``_code_names``). Python is named by its stem as a whole word in
     either (``test_x`` does not name ``test_x_postgresql``), any file by its
-    file name anywhere in a string. An import in a ``followed`` source does
-    not count: the import graph follows it.
+    file name anywhere in a string, unless the string puts it in another
+    directory (``_elsewhere``, #3854). An import in a ``followed`` source
+    does not count: the import graph follows it.
+
+    A helper of ``APART_TREES`` outside the browser tree is named otherwise
+    (``_apart_named``): stems there are common words (``guard``, ``lines``).
     """
     pure = PurePosixPath(path)
     # The word search is slow, so a plain search comes first.
     stem = pure.stem if pure.suffix == ".py" else None
     word = re.compile(rf"(?<!\w){re.escape(pure.stem)}(?!\w)")
+    name = re.compile(re.escape(pure.name))
+    apart = (
+        stem is not None
+        and not stem.startswith("test_")
+        and path.startswith(tuple(tree for tree in APART_TREES if tree != BROWSER_TREE))
+    )
+
+    def named(pattern, strings):
+        """Whether a match in ``strings`` may mean this very file."""
+        return any(
+            not _elsewhere(strings, match.start(), pure.parent.name)
+            for match in pattern.finditer(strings)
+        )
+
     for item, (imports, strings) in sources.items():
         if item == path:
             continue
-        texts = (strings,) if item in followed else (strings, imports)
-        if stem and any(stem in text and word.search(text) for text in texts):
+        if apart:
+            if _apart_named(pure, imports, strings):
+                return item
+            continue
+        if stem and item not in followed and stem in imports and word.search(imports):
             return item
-        if pure.name in strings:
+        if stem and stem in strings and named(word, strings):
+            return item
+        if pure.name in strings and named(name, strings):
             return item
     return None
+
+
+def _apart_named(pure, imports, strings):
+    """Whether a source names a helper of ``APART_TREES`` outside the
+    browser tree (#3854).
+
+    It does when its imports hold the helper's directory and its stem
+    (``from tests.hosttools import guard``), when its strings do, together
+    or apart (``"hosttools/guard"``; ``TESTS / "hosttools"`` and
+    ``run("guard")``), or when a string holds its file name, ``guard.py``,
+    not in another directory. The stem alone does not count. A package's
+    ``__init__.py`` goes by the package's name.
+
+    For an ``__init__.py`` or a conftest, strings count only with the two
+    joined: the top conftest holds such words apart (``tests``,
+    ``hosttools``, ``conftest``), and no test runs either file by its path.
+    """
+    stem, parent, file = pure.stem, pure.parent.name, pure.name
+    if stem == "__init__":
+        stem, parent = parent, pure.parent.parent.name
+        file = f"{stem}/{file}"
+
+    def said(text, form):
+        """Whether ``form`` is in ``text`` as whole words."""
+        return re.search(rf"(?<!\w){form}(?!\w)", text) is not None
+
+    word, place = re.escape(stem), re.escape(parent)
+    joined = (rf"{place}[./]{word}",)
+    runnable = pure.name not in ("__init__.py", "conftest.py")
+    for text, forms in (
+        (imports, (word, place)),
+        (strings, (word, place) if runnable else joined),
+    ):
+        if stem in text and all(said(text, form) for form in forms):
+            return True
+    return file in strings and any(
+        not _elsewhere(strings, match.start(), parent)
+        for match in re.finditer(re.escape(file), strings)
+    )
+
+
+def _elsewhere(strings, start, parent):
+    """Whether the name at ``start`` is written in a directory that is not
+    ``parent``, the changed file's own (#3854).
+
+    ``tests/conftest.py`` in a string does not name
+    ``tests/stewardship/browser/conftest.py``: a path ending in
+    ``tests/conftest.py`` is a file of a directory called ``tests``. Only the
+    text right before the slash tells, and it may be the end of the
+    directory's name (a piece of an f-string, or after a wildcard), so a
+    ``parent`` ending in it may still be meant. So may a name alone, after a
+    bare slash, or after ``.``, ``..``, a wildcard or a placeholder
+    (``$DIR/conftest.py``, ``%s/conftest.py``). (A symlink could give
+    the directory another name; ``path_refusals`` refuses a symlink's
+    target itself.)
+    """
+    directory = NAMED_DIRECTORY.search(strings, max(0, start - 256), start)
+    return directory is not None and not parent.endswith(directory[1])
 
 
 def _namers(root, loads):
@@ -4524,16 +4724,19 @@ def _namers(root, loads):
     Those are the modules the database tests load (``loads``) and the
     test-tree helpers: any ``tests/**.py`` file not named ``test_*.py`` or
     ``conftest.py`` (pytest loads a conftest only for the tests under it,
-    and the database tests' conftests are in ``loads``). A browser-tree
-    helper counts only once one of the others names it, or another such
-    browser-tree helper does: only the browser job runs the rest of that
-    tree (#3159). Raises as reading or parsing a file does.
+    and the database tests' conftests are in ``loads``). A helper of
+    ``APART_TREES`` counts only once one of the others names it, or another
+    such helper that counts does: no database test runs the rest of those
+    trees (#3159, #3854). Raises as reading or parsing a file does.
     """
 
     def read(names):
         """Each file's ``_code_names``, by its repository path."""
         return {
-            name: _code_names((root / name).read_text(encoding="utf-8"))
+            name: _code_names(
+                (root / name).read_text(encoding="utf-8"),
+                COLLECTION_LISTS.get(name, frozenset()),
+            )
             for name in names
         }
 
@@ -4542,13 +4745,13 @@ def _namers(root, loads):
         for item in _python_files(root / "tests")
         if not item.name.startswith("test_") and item.name != "conftest.py"
     }
-    browser = {name for name in helpers - loads if name.startswith(BROWSER_TREE)}
-    sources = read(sorted((loads | helpers) - browser))
+    apart = {name for name in helpers - loads if name.startswith(APART_TREES)}
+    sources = read(sorted((loads | helpers) - apart))
     fresh = sources
     while fresh:
         # A helper only a newly counted one names counts in the next round.
-        named = {name for name in browser if _namer(fresh, name)}
-        browser -= named
+        named = {name for name in apart if _namer(fresh, name)}
+        apart -= named
         fresh = read(sorted(named))
         sources = {**sources, **fresh}
     return sources
@@ -4606,19 +4809,22 @@ def path_refusals(root, paths, closure, reach):
       directory above it (``_link_targets``);
     - it is test-tree Python (``TEST_CODE``) that is deleted, that the
       database tests' closure holds (``closure()``, which is
-      ``quality_paths.database_modules``), or that is a helper outside the
-      browser tree (any file not named ``test_*.py``: helpers are what
+      ``quality_paths.database_modules``), or that is a helper outside
+      ``APART_TREES`` (any file not named ``test_*.py``: helpers are what
       tests run by path). A test module in the closure is refused only
       when ``_importing_namer`` says why: the selection already runs it
       and the database tests importing it (``reach``, as for ``select``);
     - it is Python whose stem is a word of an import or a string in the
       source of a closure module or a test-tree helper (``_namer``);
-    - its file name appears in a string of such a source.
+    - its file name appears in a string of such a source, other than under
+      another directory's name (``_elsewhere``).
 
-    ``_namers`` lists those sources: not a browser-tree helper that none of
-    the others names. Comments, docstrings and the names of functions and
-    variables never count (``_code_names``). A path the sources only build
-    from pieces (``"test_" + name``, a directory and a glob) is not seen.
+    ``_namers`` lists those sources: not a helper of ``APART_TREES`` that
+    none of the others names. Comments, docstrings, the names of functions
+    and variables, and the top conftest's lists of test files
+    (``COLLECTION_LISTS``) never count (``_code_names``). A path the sources
+    only build from pieces (``"test_" + name``, a directory and a glob), or
+    name only in another directory, is not seen.
 
     Returns each refused path with why, in diff order; None, which refuses
     them all, when the closure is unknown or a source cannot be read or
@@ -4654,7 +4860,7 @@ def path_refusals(root, paths, closure, reach):
         elif (
             test_code
             and not pure.name.startswith("test_")
-            and not path.startswith(BROWSER_TREE)
+            and not path.startswith(APART_TREES)
         ):
             refused.append(f"{path}, a test-tree helper (tests may run it by path)")
         elif (namer := _namer(sources, path)) is not None:

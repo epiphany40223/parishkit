@@ -816,12 +816,18 @@ The selector computes two decisions from the same map and diff:
   one no database test imports selects nothing, since the non-database
   baseline runs its own tests anyway. A changed file outside `src/` (ops
   scripts and SQL, tools, test data) selects the database test files whose
-  source names it: its file name, its directory's name, or for Python its
-  module name. A conftest that pytest loads for the database tests, or a
-  shared database builder, that imports such a module or names such a file
-  still runs the whole group, as does run configuration (`pyproject.toml`,
-  `requirements*`, the coverage scope) and anything under `src/` that
-  coverage cannot see (templates, static files).
+  code names it: its file name, its directory's name, or for Python its
+  module name, in an import or a string (`quality_select.names_in_code`).
+  A comment, a docstring or a function's name does not count, nor, for a
+  file that is not Python, does an import from another package
+  ([#3854](https://github.com/epiphany40223/parishkit/issues/3854)): the
+  word "fixtures" in a conftest's docstring, and another conftest's import
+  from `pytest_django.fixtures`, ran the whole group for any change to a
+  file in a directory of that name. A conftest that pytest loads for the
+  database tests, or a shared database builder, that imports such a module
+  or names such a file still runs the whole group, as does run
+  configuration (`pyproject.toml`, `requirements*`, the coverage scope) and
+  anything under `src/` that coverage cannot see (templates, static files).
 
 The step logs a `CI_DATABASE_SHADOW subset: ...` or `CI_DATABASE_SHADOW
 all: reason` line, which `tools/ci/pr-ready` prints, and adds it to the job
@@ -1102,11 +1108,13 @@ as before:
   `quality_paths.database_modules`, to be known). It refuses:
   - a symlink, and a path that a symlink under `tests/` points at or into;
   - test-tree Python (`tests/**.py`) that is deleted, or that is a helper
-    (not named `test_*.py`) the database tests load or outside
-    `tests/stewardship/browser/`;
+    (not named `test_*.py`) the database tests load or outside the test
+    trees no database test loads (`quality_select.APART_TREES`: the
+    browser, Sync, Statements and host tooling tests);
   - Python whose stem one of the sources below names in an import or a
     string, as a whole word;
-  - any path whose file name appears in a string in one of those sources;
+  - any path whose file name appears in a string in one of those sources,
+    unless the string puts it in another directory;
   - a test module (`test_*.py`) the database tests load, only when the
     import graph cannot tell the whole story (see below).
 
@@ -1125,12 +1133,12 @@ running a browser-tree script; a data file that only a helper run by path
 names; and a database-tree symlink to a non-database test module.
 
 Helpers are what tests run by path, and a helper may load a module or read
-a file in turn, so the rule refuses every changed helper outside the
-browser tree and every path that the database tests' modules or any
-helper names. A conftest is not read as a helper: pytest loads one only for
+a file in turn, so the rule refuses every changed helper outside those
+trees and every path that the database tests' modules or any helper that
+counts names. A conftest is not read as a helper: pytest loads one only for
 the tests under it, and the database tests' conftests are in their closure.
-A browser-tree file that nothing names is let through, because only the
-browser job runs that tree.
+A file of those trees that nothing names is let through, because no
+database test runs it.
 
 The check was broader at first and kept most pull requests whole, so
 [#3159](https://github.com/epiphany40223/parishkit/issues/3159) narrowed
@@ -1164,9 +1172,27 @@ it in three ways:
   test files is not covered: see the
   [second gap](#shadow-selection-on-pull-requests) of the own-diff decision.
 
-`tests/conftest.py` lists some test modules by path to steer collection, for
-example the container-only ones. A change to one of those still runs the
-whole group: the scan cannot tell that list from a path the conftest runs.
+[#3854](https://github.com/epiphany40223/parishkit/issues/3854) removed
+three more false alarms:
+
+- **The top conftest's lists of test files name nothing**
+  (`quality_select.COLLECTION_LISTS`). `tests/conftest.py` lists the
+  container-only files and the shared tests Sync's run collects.
+  Collection only compares paths with those lists.
+  `test_selection_path_check.py` pins where the conftest reads them, so a
+  new use fails that test. A change to the lists is a change to the
+  conftest, which runs everything.
+- **A path in another directory is another file**
+  (`quality_select._elsewhere`). `tests/conftest.py` in a string does not
+  name `tests/stewardship/browser/conftest.py`. A name with no directory,
+  or with one the scan cannot be sure of (a piece of an f-string, a
+  placeholder such as `$DIR` or `%s`, `..`, a wildcard), still counts.
+- **The helpers of the Sync, Statements and host tooling tests count only
+  once something else names them**, as the browser tree's do. Their stems
+  are common words (`guard`, `tiers`), so a stem counts only in a file
+  that also names its directory (`quality_select._apart_named`).
+  `test_quality_paths.py` keeps the host tooling out of the database tests'
+  closure, and a helper that is in the closure is still refused.
 
 Over the 37 pull requests that ran the database group from 2026-12-10 to
 2026-12-12, the applied selection with the broad check narrows 4 and saves
@@ -1270,6 +1296,22 @@ than blaming the left-out jobs. Release evidence is unchanged: it needs a dispat
 decisions, the map-commit ones and the module-aware one stay shadow-only
 until their measurements support applying them.
 
+##### Other workflow files
+
+The database jobs run from `ci.yml` alone. So for the template-aware and
+module-aware decisions below, one of which a pull request applies, a
+change to another file in `.github/workflows/` selects only the database
+test files whose code names it or `.github`
+([#3854](https://github.com/epiphany40223/parishkit/issues/3854),
+`quality_select.other_workflow`). It still runs the whole group when a line
+of `ci.yml` that is no comment names the file (a `uses:` or a step reading
+it), or when shared test code names it. Today `ci.yml` names no other
+workflow file. A workflow it called could call a third, which the rule
+would miss, so `test_selection_workflows.py` fails as soon as `ci.yml`
+names one: make the rule follow such calls then. `ci.yml` itself, every
+other file under `.github/` and `tools/ci/` still run everything, and the
+browser and image jobs still run for every workflow file.
+
 ##### Template-aware shadow decisions
 
 Coverage cannot see templates, so under the rules above any changed
@@ -1310,7 +1352,7 @@ this order:
    rendering it, so the render record cannot credit it.
 3. Rendered outside every test phase (`unattributed`): the whole group.
 4. Known to the map and still present: the tests that rendered it, plus the
-   database test files whose source names it (its `stewardship/...` name
+   database test files whose code names it (its `stewardship/...` name
    or its file name), with their importers. A conftest or shared database
    builder naming it runs the whole group.
 5. Known and deleted: as 4, plus every file under `src` that still names
