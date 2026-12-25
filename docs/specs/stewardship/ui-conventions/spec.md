@@ -5174,7 +5174,8 @@ without scrolling.
 - **Links to work are link cards.** A list of places to go next is a grid
   of **link cards**: each card is one link whose text reads the page's
   name, then its count in large tabular figures and what the count means
-  ("12", "not yet entered"), in that DOM order. A card is two short
+  ("12", "not yet entered"), in that DOM order; a name that already says
+  what the count means has the count alone. A card is two short
   lines, so a row of them stays compact in wide fonts: the page's name
   above what the count means, with the count large at the card's end,
   spanning both lines. The card's start bar reinforces the count and is

@@ -94,9 +94,10 @@ campaign. **Open the getting-started guide** opens the help centre.
 ## Check the campaign {#campaign roles=administrator}
 
 The campaign's panel shows its dates, the next Family mailing and how many
-Families responded. In [Testing mode](help:glossary#testing-mode), with a
-Testing rehearsal, the response counts are the rehearsal's, as each count
-says.
+Families responded. Until you go live, the mailing is marked “once live”,
+since nothing goes to Families before then. In
+[Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
+response counts are the rehearsal's, as each count says.
 
 **ParishSoft data as of** says when the newest data was read. With no
 campaign yet, [create the campaign](help:before-the-campaign#create) here, once

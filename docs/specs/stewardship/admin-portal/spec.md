@@ -2075,7 +2075,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [Response dashboard](../reports/spec.md#response-dashboard) on the
    heading's row (each as the viewer's menu offers it); one key/value
    strip: status, dates, days left (or days until it opens), the next
-   planned Family mailing, "ParishSoft data as of" and, when there are any,
+   planned Family mailing (in a draft labelled "Next Family mailing, once
+   live", since nothing goes to Families before then,
+   [#3885](https://github.com/epiphany40223/parishkit/issues/3885)),
+   "ParishSoft data as of" and, when there are any,
    Ministries with no leader (below); and, for viewers who may read campaign
    reports, the **Responses** stat tiles for one population, the campaign
    Families (below). With no current campaign the
@@ -2328,7 +2331,9 @@ changes as "To review and
 Conflict N" (its link opens on the page's To review and Conflict Stage,
 which lists exactly those rows), and for the others "To review N", the
 rows its link opens by default; Ministry requests to enter by hand as
-"N to enter by hand" (Ministry requests at its Stage To enter by hand,
+N alone, since the card's name says what it counts
+([#3885](https://github.com/epiphany40223/parishkit/issues/3885);
+Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
 past go-live, or in Testing mode for the rehearsal's requests: no other
 draft has an accepted request to enter); Additional

@@ -125,6 +125,21 @@ def test_the_countdown_agrees_with_its_words(facts, words):
 
 
 @pytest.mark.parametrize(
+    ("state", "label"),
+    [
+        ("draft", "Next Family mailing, once live"),
+        ("scheduled", "Next Family mailing"),
+        ("active", "Next Family mailing"),
+    ],
+)
+def test_a_drafts_next_mailing_waits_for_the_campaign(state, label):
+    """Nothing goes to Families before the campaign is live (#3885)."""
+    html = home({"campaign": campaign(state), "next_mail": {"due_at": NOW}})
+    assert f"<dt>{label}</dt><dd><time " in html
+    assert html.count("Next Family mailing") == 1
+
+
+@pytest.mark.parametrize(
     ("responded", "eligible", "share"),
     [(0, 0, "out of 0"), (1, 1, "out of 1 (100%)"), (0, 2, "out of 2 (0%)")],
 )
@@ -292,15 +307,15 @@ def test_the_card_can_be_hidden_per_browser(dashboard, controls):
 
 @pytest.mark.parametrize("count", [0, 1, 2])
 def test_a_link_cards_count_reads_with_its_words(count):
-    """A Next steps card: its stages, the count and its note, at 0, 1 and 2,
-    and the other mode's small link with its count (#1576)."""
+    """A Next steps card: its stages, the count and its note, at 0, 1 and 2;
+    the count alone where the name says what it counts (#3885); and the other
+    mode's small link with its count (#1576)."""
     cards = [
         home_steps.Step("Census changes", "/c/", count=count, stage="To review"),
         home_steps.Step(
             "Ministry requests to enter by hand",
             "/m/",
             count=count,
-            note="to enter by hand",
         ),
         home_steps.Step(
             "Sent mail",
@@ -320,7 +335,7 @@ def test_a_link_cards_count_reads_with_its_words(count):
     ]
     assert names == [
         f"Census changes To review {count}",
-        f"Ministry requests to enter by hand {count} to enter by hand",
+        f"Ministry requests to enter by hand {count}",
         f"Sent mail {count} may not have arrived",
         f"{count} in Testing may not have arrived",
     ]

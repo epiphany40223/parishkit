@@ -94,8 +94,9 @@ def test_overview_counts_link_their_pages(page, component_origin):
         "href", "/admin/reports/responses/"
     )
     steps = page.get_by_role("list", name="Next steps")
+    # The name says what is counted, so no note repeats it (#3885).
     roster = steps.get_by_role(
-        "link", name="Ministry requests to enter by hand 12 to enter by hand"
+        "link", name="Ministry requests to enter by hand 12", exact=True
     )
     expect(roster).to_be_visible()
     assert "link-card-attention" in roster.locator("..").get_attribute("class")
@@ -171,6 +172,27 @@ def test_ministries_with_no_leader_are_a_fact_of_the_campaign(
         tops = page.evaluate(FACT_TOPS)
         assert len(set(tops)) == 1, tops
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+# A draft's facts at their longest: its mailing's label is the longer one
+# (#3885), and it has no count of Ministries with no leader (#3801).
+DRAFT_LONGEST = [
+    ("Status", "Draft"),
+    *LONGEST[1:3],
+    ("Next Family mailing, once live", "May 30, 2026 10:00 AM"),
+    LONGEST[4],
+]
+
+
+def test_a_drafts_longer_mailing_label_keeps_the_strip_to_one_row(
+    page, component_origin
+):
+    """The words "once live" (#3885) cost Home no second row on a laptop."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + PATH)
+    page.evaluate(LENGTHEN, DRAFT_LONGEST)
+    tops = page.evaluate(FACT_TOPS)
+    assert len(tops) == 5 and len(set(tops)) == 1, tops
 
 
 @pytest.mark.parametrize("width", [320, 1366])
