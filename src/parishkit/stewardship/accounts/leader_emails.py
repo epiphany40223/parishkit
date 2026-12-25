@@ -19,24 +19,28 @@ functions:
 - ``request_emails`` records the reviewed request once; replaying the same
   review returns the first request, never a second send. A request whose
   Ministries or counts, worked out again by its guard, differ from those
-  reviewed (``facts_digest``) is refused, so the email states what the
-  Administrator saw.
+  reviewed, or whose campaign opened since (``facts_digest``), is refused, so
+  the email states what the Administrator saw.
 """
 
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import date
 from uuid import UUID
 
 from django.db import DatabaseError, connection, transaction
 from django.db.models import OuterRef, Subquery
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.delivery_metadata import STATE_LABELS
 from parishkit.stewardship.jobs.leader_email_content import (
     LeaderMinistry,
     counts_text,
+    nothing_waits,
+    opening_date,
     recorded_ministries,
 )
 from parishkit.stewardship.jobs.leader_email_models import (
@@ -237,18 +241,28 @@ def read_facts(session_key):
     }
 
 
-def facts_digest(ministries):
+def campaign_opening(campaign):
+    """The day ``campaign`` opens while it hasn't opened yet, else None."""
+    if campaign is None:
+        return None
+    return opening_date(campaign.state, campaign.active_configuration)
+
+
+def facts_digest(ministries, opening=None):
     """A digest of what the emails state: each address's Ministries and counts.
 
     ``ministries`` maps each emailed address to its ``LeaderMinistry`` tuple,
     as ``read_facts`` (the review) and ``recorded_ministries`` (the request
     the guard recorded at Apply) both give them, so the two compare equal
-    exactly when every email would say the same thing.
+    exactly when every email would say the same thing. ``opening`` is
+    ``campaign_opening``: a campaign that opened in between changes the emails.
     """
     shape = [
         [email, [[m.duid, str(m.name), m.join, m.leave] for m in ministries[email]]]
         for email in sorted(ministries)
     ]
+    if opening is not None:
+        shape.append(opening.isoformat())
     return hashlib.sha256(json.dumps(shape).encode()).hexdigest()
 
 
@@ -258,12 +272,21 @@ class EmailPlan:
 
     ``emailed`` lists ``{"email", "name", "facts"}`` in Name order, at most
     ``REQUEST_LIMIT``; ``skipped`` lists ``{"email", "reason"}``;
-    ``remaining`` counts chosen leaders past the limit.
+    ``remaining`` counts chosen leaders past the limit. ``opening`` is the
+    day the campaign opens while it hasn't opened yet (``campaign_opening``).
     """
 
     emailed: list
     skipped: list
     remaining: int
+    opening: date | None = None
+
+    @property
+    def tells_opening(self):
+        """Whether any of the emails gives the opening date, not counts."""
+        return self.opening is not None and any(
+            nothing_waits(item["facts"].ministries) for item in self.emailed
+        )
 
     @property
     def addresses(self):
@@ -272,20 +295,21 @@ class EmailPlan:
 
     @property
     def digest(self):
-        """``facts_digest`` of the emailed leaders' reviewed Ministries."""
+        """``facts_digest`` of what the review showed."""
         return facts_digest(
-            {item["email"]: item["facts"].ministries for item in self.emailed}
+            {item["email"]: item["facts"].ministries for item in self.emailed},
+            self.opening,
         )
 
 
-def plan_emails(leaders, facts, chosen=None):
+def plan_emails(leaders, facts, chosen=None, opening=None):
     """Plan emailing the chosen leaders (every Ministry leader user when None).
 
     ``leaders`` are ``leader_rows``' rows (the current Ministry leader users);
     ``facts`` is ``read_facts``' answer; ``chosen`` is the addresses the
     Administrator ticked, already trimmed and lowercased. An address that is
     no Ministry leader user now, or whose user leads none of the campaign's
-    Ministries, is skipped and named.
+    Ministries, is skipped and named. ``opening`` is ``campaign_opening``.
     """
     named = {row["email"]: row["name"] for row in leaders}
     wanted = list(named) if chosen is None else chosen
@@ -300,7 +324,7 @@ def plan_emails(leaders, facts, chosen=None):
             emailed.append({"email": email, "name": named[email], "facts": found})
     emailed.sort(key=lambda item: (item["name"].casefold(), item["email"]))
     remaining = max(len(emailed) - REQUEST_LIMIT, 0)
-    return EmailPlan(emailed[:REQUEST_LIMIT], skipped, remaining)
+    return EmailPlan(emailed[:REQUEST_LIMIT], skipped, remaining, opening)
 
 
 def request_emails(
@@ -320,10 +344,11 @@ def request_emails(
     configuration, campaign and mode, and each address again, and records
     each leader's facts and the audit event itself. ``reviewed`` is the
     review's ``EmailPlan.digest``: when given, facts the guard worked out
-    differently (a ParishSoft refresh changed a leader's Ministries or a
-    count changed since the review) raise ``LeaderEmailsChanged`` and the
-    request is rolled back. Returns ``(request, created)``. A replay bound
-    to anything else raises ``LeaderEmailsChanged`` too.
+    differently (a ParishSoft refresh changed a leader's Ministries, a count
+    changed or the campaign opened since the review) raise
+    ``LeaderEmailsChanged`` and the request is rolled back. Returns
+    ``(request, created)``. A replay bound to anything else raises
+    ``LeaderEmailsChanged`` too.
     """
     if not isinstance(key, UUID) or not isinstance(actor_id, UUID):
         raise ValueError("Leader emails require canonical identities.")
@@ -352,7 +377,13 @@ def request_emails(
         # The guard filled in the facts; the INSERT returned only the key.
         request.refresh_from_db(fields=["recipients"])
         if reviewed is not None and reviewed != facts_digest(
-            recorded_ministries(request.recipients)
+            recorded_ministries(request.recipients),
+            # Read under the work-order lock, which the opening takes too.
+            campaign_opening(
+                Campaign.objects.select_related("active_configuration").get(
+                    pk=campaign_id
+                )
+            ),
         ):
             raise LeaderEmailsChanged("Leader email facts changed since the review.")
         return request, True

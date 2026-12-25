@@ -39,6 +39,7 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.text import get_text_list
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST, require_safe
 
@@ -72,8 +73,10 @@ from .leader_import import (
     read_leaders,
     table_rows,
 )
+from .ministries_without_leader import roles_nobody_holds
 from .policy import Capability
 from .request_patch import build_candidate
+from .runtime_models import SystemConfiguration
 from .sessions import passive_read
 from .user_changes import ENTRY_LIMIT, UserRefused, clean_email
 
@@ -113,7 +116,10 @@ def leaders_context(request, paging, carry):
     leaders' tab then says it could not read the list, and the page's other
     tabs stay usable (#952 review). It never shows a partial
     list. ``carry`` keeps the chosen tab in this table's links.
-    An unknown sort is refused before anything is read.
+    An unknown sort is refused before anything is read. With no leader to
+    list, ``leaders_unheld`` names the campaign's leader roles when nobody in
+    ParishSoft holds one (``roles_nobody_holds``, #3891), so the tab never says
+    that every leader is a user while there is no leader.
 
     The section then brings the leaders in by itself (#1863): after the
     reader's own view its status is ready a minute on (``retry``); after
@@ -124,6 +130,12 @@ def leaders_context(request, paging, carry):
     LEADER_SORTING.parse(paging, PREFIX)
     try:
         leaders = read_leaders(request.session.session_key)
+        unheld = None
+        if not leaders.rows and not leaders.unreachable:
+            runtime_row = SystemConfiguration.objects.select_related(
+                "current_campaign__active_configuration"
+            ).first()
+            unheld = roles_nobody_holds(runtime_row and runtime_row.current_campaign)
     except LeadersRefused:
         raise
     except DatabaseError:
@@ -154,6 +166,7 @@ def leaders_context(request, paging, carry):
     return {
         "leaders": table,
         "leaders_unreachable": leaders.unreachable,
+        "leaders_unheld": get_text_list(unheld, _("or")) if unheld else None,
         "import_url": reverse("admin:user_leader_import"),
     }
 

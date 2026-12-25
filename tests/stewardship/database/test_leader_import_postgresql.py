@@ -597,6 +597,30 @@ def test_import_all_and_nothing_left(deployment):
     assert 'name="preview"' not in text
 
 
+def test_the_tab_says_when_nobody_leads(deployment):
+    """No leader role held in ParishSoft is not "everyone is a user" (#3891)."""
+    store, browser = deployment
+    campaign_id = SystemConfiguration.objects.get().current_campaign_id
+    result = change(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "update",
+                "section": "campaigns",
+                "id": str(campaign_id),
+                "values": {"ministry_leader_roles": ["Coordinator"]},
+            }
+        ],
+    )
+    assert result.state == "applied"
+    region = leaders_region(page(browser))
+    assert "whose role in the Ministry is Coordinator." in region
+    assert 'data-empty-hint="Nothing to import: ParishSoft lists no leader' in region
+    assert "already has one" not in region
+
+
 EMAILS = "/admin/users/leader-emails/"
 NEXT = "Next, you can review an email telling them how to sign in."
 # The import answer's email step (#2419): its address and its two fields,
@@ -708,7 +732,7 @@ def test_an_applied_import_goes_on_to_its_email_step(deployment):
         assert f'title="{email}"' in body
     # See the email: the send's own compiled email, links shown as text.
     sample = body[body.index('<details class="disclosure email-sample"') :]
-    assert "How to sign in" in sample and "Waiting in your Ministries" in sample
+    assert "How to sign in" in sample and "When the campaign opens" in sample
     assert "href" not in sample and "https://" not in sample
     assert not LeaderEmailRequest.objects.exists()
     # The step's signed review carries its marker for wording only; its

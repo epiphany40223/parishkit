@@ -55,6 +55,7 @@ from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.jobs.leader_email_content import (
     LeaderEmailFacts,
+    opens_on,
     render_leader_email,
 )
 from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
@@ -76,6 +77,7 @@ from .leader_emails import (
     EMAIL_SORTING,
     SKIP_REASONS,
     LeaderEmailsChanged,
+    campaign_opening,
     counted_requests,
     leader_rows,
     plan_emails,
@@ -437,7 +439,12 @@ def review_plan(service, facts, chosen):
         runtime_row = SystemConfiguration.objects.only(
             "mode", "testing_recipient", "current_campaign_id"
         ).get()
-        plan = plan_emails(leader_rows(rows), facts, chosen)
+        plan = plan_emails(
+            leader_rows(rows),
+            facts,
+            chosen,
+            campaign_opening(runtime_row.current_campaign),
+        )
     return plan, configuration, runtime_row
 
 
@@ -508,6 +515,8 @@ def _review(request, service, actor):
                 for item in plan.skipped
             ],
             "remaining": plan.remaining,
+            # The day the campaign opens, when an email gives it (#3891).
+            "opening": plan.opening if plan.tells_opening else None,
             "testing_recipient": runtime_row.testing_recipient if testing else None,
             "preview": review_token(
                 actor, configuration, runtime_row, plan, follow_on=follow_on
@@ -543,20 +552,21 @@ def sample_email(plan, configuration, runtime_row):
     testing = runtime_row.mode == "testing"
     parish = (
         Parish.objects.filter(configuration_id=configuration.active_configuration.pk)
-        .values_list("name", flat=True)
+        .only("name", "date_format")
         .first()
     )
-    if not parish:
+    if parish is None or not parish.name:
         return None
     campaign = runtime_row.current_campaign
     try:
         facts = LeaderEmailFacts(
-            parish=parish,
+            parish=parish.name,
             campaign=campaign.active_configuration.name if campaign else "",
             public_origin=SAMPLE_ORIGIN,
             mode=runtime_row.mode,
             testing_recipient=runtime_row.testing_recipient if testing else None,
             ministries={first["email"]: first["facts"].ministries},
+            opens_on=opens_on(plan.opening, parish),
         )
         subject, html, _text, _routed = render_leader_email(facts, first["email"])
     except ValueError:

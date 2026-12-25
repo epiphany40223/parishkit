@@ -72,10 +72,14 @@ access to this portal, so tell them who that is.
 
 ## Email Ministry leaders {#email}
 
-The Email leaders tab sends each chosen Ministry leader user one email: that they can sign in, with which address, and how many requests are open in
-each Ministry they lead. It names no parishioner. Tick leaders, choose **Email
+The Email leaders tab sends each chosen Ministry leader user one email: that
+they can sign in, with which address, and how many requests are open in each
+Ministry they lead. It names no parishioner. Tick leaders, choose **Email
 selected** and apply the review. Nothing is ever sent automatically, on
 import or on a schedule.
+
+Before the campaign opens, the email gives the opening date instead of counts,
+and says that there is nothing to review yet.
 
 In [Testing mode](help:glossary#testing-mode) the counts are of the requests
 in the current Testing rehearsal, and every email goes only to the

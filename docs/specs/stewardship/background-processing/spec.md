@@ -3571,7 +3571,10 @@ under its own compiled owner:
   nothing and logs no error, and Last emailed says the email was cancelled.
   Otherwise it creates one outbox message (purpose `leader_email`) per leader,
   with its content compiled once from the request's recorded counts and the
-  deployment's public address for the two links. The recipient row keeps
+  deployment's public address for the two links. Whether the campaign had
+  opened at Apply, which
+  [the wording follows](../admin-portal/spec.md#email-ministry-leaders), is
+  read from the campaign's transitions since then. The recipient row keeps
   that compiled subject and bodies, so every attempt sends exactly what
   preparation compiled.
 - Mail dispatch sends a request's messages in batches over one SMTP

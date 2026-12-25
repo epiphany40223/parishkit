@@ -3,9 +3,10 @@
 One email tells one Ministry leader user that they can sign in to the Admin
 portal, with which address and Google Account, and how many requests are
 open in each Ministry they lead (admin-portal specification, "Email Ministry
-leaders"). It is compiled once, by the preparation Task, from the facts its
-request's database guard recorded; the recipient row keeps the result, and
-every attempt sends exactly that.
+leaders"). Before the campaign opens it says when it opens instead
+(``opening_date``, #3891). It is compiled once, by the preparation Task,
+from the facts its request's database guard recorded; the recipient row keeps
+the result, and every attempt sends exactly that.
 
 The wording is fixed: Pages and emails does not edit it. It names no
 parishioner and carries no contact or request detail (email is not an
@@ -27,12 +28,15 @@ from parishkit.stewardship.accounts.google_account_help import (
 from parishkit.stewardship.reports.links import report_url
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.web.content import text_html
+from parishkit.stewardship.web.dates import format_date, normalized
 from parishkit.stewardship.web.report_markup import STYLES, button
 
 # The Admin portal pages the email links: its sign-in page and the Ministry
 # requests page (admin-portal specification, "Address map").
 SIGN_IN_PATH = "/admin/login"
 REQUESTS_PATH = "/admin/reports/ministries/"
+# The states of a campaign that hasn't opened to Families yet.
+BEFORE_OPENING = frozenset({"draft", "scheduled"})
 # Room for the "[TEST] " prefix within the 254-character subject limit.
 MAX_SUBJECT = 247
 
@@ -72,7 +76,8 @@ class LeaderEmailFacts:
 
     ``ministries`` maps each leader address to its Ministries in the order
     the request recorded them. ``testing_recipient`` is set exactly in
-    Testing, where every email goes to it instead.
+    Testing, where every email goes to it instead. ``opens_on`` is the date the
+    campaign opens, in the parish's date form, exactly while it hasn't opened.
     """
 
     parish: str
@@ -81,6 +86,7 @@ class LeaderEmailFacts:
     mode: str
     testing_recipient: str | None
     ministries: MappingProxyType
+    opens_on: str | None = None
 
     def __post_init__(self):
         """Refuse a mode and Testing recipient that disagree."""
@@ -108,6 +114,33 @@ def recorded_ministries(recipients):
             LeaderMinistry.from_fact(value) for value in item["ministries"]
         )
     return MappingProxyType(result)
+
+
+def opening_date(state, configuration):
+    """The day the campaign opens while it hasn't opened yet, else None.
+
+    ``state`` is the campaign's lifecycle state, never judged from a clock;
+    ``configuration`` is its ``CampaignConfiguration``.
+    """
+    return configuration.start_date if state in BEFORE_OPENING else None
+
+
+def opens_on(opening, parish):
+    """An ``opening_date`` in ``parish``'s date form, or None without one."""
+    return (
+        None
+        if opening is None
+        else format_date(opening, normalized(parish.date_format))
+    )
+
+
+def nothing_waits(ministries):
+    """Whether none of a leader's Ministries has a request To review.
+
+    Before the campaign opens only a Testing rehearsal's practice requests can
+    wait; a leader who has some is told their counts, as after the opening.
+    """
+    return not any(item.join or item.leave for item in ministries)
 
 
 def counts_text(ministry):
@@ -146,6 +179,45 @@ def _heading(value):
     return f'<h2 style="{STYLES["heading"]}">{text_html(value)}</h2>'
 
 
+def _ministries_part(facts, ministries):
+    """What the email says of the leader's Ministries.
+
+    ``(intro, heading, paragraphs, items)``: the email's first paragraph, then
+    the section's heading, its paragraphs and one ``(name, words after it)``
+    per Ministry. Before the campaign opens, with nothing to review, the
+    section says when it opens and that no email follows (#3891).
+    """
+    if facts.opens_on is not None and nothing_waits(ministries):
+        return (
+            f"You can now sign in to the {facts.parish} stewardship portal as a "
+            "Ministry leader. Once the stewardship campaign "
+            f"“{facts.campaign}” opens, you can see there the requests "
+            "parishioners make to join or leave the Ministries you lead, and "
+            "follow them up.",
+            "When the campaign opens",
+            (
+                f"The campaign opens on {facts.opens_on}. There is nothing to "
+                "review yet: requests appear once Families answer.",
+                "The portal sends no email when a request arrives, so sign in "
+                "now and then to look.",
+                "The Ministries you lead:",
+            ),
+            [(item.name, "") for item in ministries],
+        )
+    return (
+        f"You can now sign in to the {facts.parish} stewardship portal as a "
+        "Ministry leader. There you can see the requests parishioners made in "
+        f"the stewardship campaign “{facts.campaign}” to join or leave the "
+        "Ministries you lead, and follow them up.",
+        "Waiting in your Ministries",
+        (
+            "Requests from Families to join or leave your Ministries that are "
+            "still To review in the current campaign:",
+        ),
+        [(item.name, f": {counts_text(item)}") for item in ministries],
+    )
+
+
 def render_leader_email(facts, address):
     """Compile one leader's email: ``(subject, html, text, routed)``.
 
@@ -163,17 +235,8 @@ def render_leader_email(facts, address):
     )
     if len(subject) > MAX_SUBJECT:
         subject = subject[: MAX_SUBJECT - 1].rstrip() + "…"
-    intro = (
-        f"You can now sign in to the {facts.parish} stewardship portal as a "
-        "Ministry leader. There you can see the requests parishioners made in "
-        f"the stewardship campaign “{facts.campaign}” to join or leave the "
-        "Ministries you lead, and follow them up."
-    )
+    intro, heading, paragraphs, items = _ministries_part(facts, ministries)
     address_line = f"Your sign-in address is {address}, the address this email went to."
-    open_line = (
-        "Requests from Families to join or leave your Ministries that are "
-        "still To review in the current campaign:"
-    )
     html = [
         "<p>Hello,</p>",
         _paragraph(intro),
@@ -181,13 +244,12 @@ def render_leader_email(facts, address):
         _heading("How to sign in"),
         _paragraph(address_line),
         _paragraph(str(WHICH_ADDRESS)),
-        _heading("Waiting in your Ministries"),
-        _paragraph(open_line),
+        _heading(heading),
+        *(_paragraph(line) for line in paragraphs),
         "<ul>"
         + "".join(
-            f"<li><strong>{text_html(item.name)}</strong>: "
-            f"{text_html(counts_text(item))}</li>"
-            for item in ministries
+            f"<li><strong>{text_html(name)}</strong>{text_html(words)}</li>"
+            for name, words in items
         )
         + "</ul>",
         f"<p>{_link(requests, 'Open Ministry requests')}</p>",
@@ -200,9 +262,9 @@ def render_leader_email(facts, address):
         "How to sign in",
         address_line,
         str(WHICH_ADDRESS),
-        "Waiting in your Ministries",
-        open_line
-        + "".join(f"\n- {item.name}: {counts_text(item)}" for item in ministries),
+        heading,
+        *paragraphs[:-1],
+        paragraphs[-1] + "".join(f"\n- {name}{words}" for name, words in items),
         f"Open Ministry requests: {requests}",
         str(STILL_STUCK),
     ]

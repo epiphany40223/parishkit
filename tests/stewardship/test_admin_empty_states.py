@@ -45,6 +45,8 @@ ALLOWED = {
     # The shared chart's exact-values table; the page around each chart
     # says what it covers.
     "components/chart.html": {"Nothing to show yet."},
+    # The words between two links of one longer message (#3891).
+    "users-leaders.html": {"and check"},
 }
 
 

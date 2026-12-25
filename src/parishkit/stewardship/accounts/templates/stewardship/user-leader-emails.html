@@ -6,7 +6,8 @@ table's Email selected posts without a page load and ui-v1.js
 moves this fragment's content into the dialog's body. It is a full review,
 since the page does not show what each email will say: each leader who will
 be emailed, with their Ministries in the campaign and each one's open
-requests, read now, then anyone skipped and why. In Testing it says that
+requests, read now, then anyone skipped and why. ``opening`` is the day the
+campaign opens, when an email gives it instead of counts (#3891). In Testing it says that
 every email goes to the Testing recipient instead. That line and the
 at-most-100 line are family warnings with the warning icon (as a review's
 Testing line is in report-email-preview.html): Users, the only page that
@@ -36,7 +37,7 @@ or a Send whose answer was lost), and the status line says both times
 {% if imported is not None %}<p id="leader-emails-context">{% translate "They are users now. Not now keeps them as users and sends nothing." %}</p>
 {% endif %}
 <h3 id="leader-emails-title">{% if emailed %}{% blocktranslate count count=emailed|length %}{{ count }} email{% plural %}{{ count }} emails{% endblocktranslate %}{% else %}{% translate "Nobody to email" %}{% endif %}</h3>
-{% if emailed %}<p>{% translate "Each leader below gets one email saying they can sign in, which address to sign in with, and the open requests in their Ministries, as listed. It names no parishioner." %}</p>
+{% if emailed %}<p>{% if opening %}{% blocktranslate with date=opening|parish_date trimmed %}Each leader below gets one email saying they can sign in, which address to sign in with, and which Ministries they lead. The campaign opens on {{ date }}. Leaders with nothing to review yet are told that date. The email names no parishioner.{% endblocktranslate %}{% else %}{% translate "Each leader below gets one email saying they can sign in, which address to sign in with, and the open requests in their Ministries, as listed. It names no parishioner." %}{% endif %}</p>
 {% if testing_recipient %}<p class="notice notice-warning" id="leader-emails-testing"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% blocktranslate with recipient=testing_recipient %}Testing mode: every email goes to the Testing recipient, {{ recipient }}, instead of the leader.{% endblocktranslate %}</span></p>{% endif %}
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leader-emails-caption">
 <table class="data-table leader-emails-review">

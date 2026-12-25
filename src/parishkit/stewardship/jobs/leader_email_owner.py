@@ -38,12 +38,16 @@ from parishkit.stewardship.accounts.configuration_models import (
 )
 from parishkit.stewardship.accounts.policy_models import AddressRule
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.campaigns.models import CampaignConfiguration
+from parishkit.stewardship.campaigns.runtime_models import CampaignTransition
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 
 from .alert_owner import AlertOwner
 from .family_mail_dispatch import FamilyDeliveryHeld
 from .leader_email_content import (
     LeaderEmailFacts,
+    opening_date,
+    opens_on,
     recorded_ministries,
     render_leader_email,
 )
@@ -170,6 +174,30 @@ def _testing_recipient():
     return runtime["testing_recipient"] if runtime["mode"] == "testing" else None
 
 
+def _opening(request):
+    """The day the campaign opens, when it hadn't opened at Apply, else None.
+
+    The email says what was reviewed, also when the campaign opens before it is
+    prepared. So the state is the one at Apply: that before the campaign's
+    first later transition, or today's without one. The date is that of the
+    configuration the request was reviewed under.
+    """
+    state = (
+        CampaignTransition.objects.filter(
+            campaign_id=request.campaign_id, created_at__gt=request.created_at
+        )
+        .order_by("expected_version")
+        .values_list("before_state", flat=True)
+        .first()
+    )
+    return opening_date(
+        state or request.campaign.state,
+        CampaignConfiguration.objects.get(
+            configuration_id=request.configuration_id, record_id=request.campaign_id
+        ),
+    )
+
+
 def _facts(cohort, mode, *, public_origin):
     """What the cohort's emails say, from its request's recorded facts.
 
@@ -184,16 +212,17 @@ def _facts(cohort, mode, *, public_origin):
         "campaign__active_configuration"
     ).get(pk=cohort.request_id)
     campaign = request.campaign.active_configuration.name
-    parish = Parish.objects.values_list("name", flat=True).get(
+    parish = Parish.objects.only("name", "date_format").get(
         configuration_id=cohort.configuration_id
     )
     return LeaderEmailFacts(
-        parish=parish,
+        parish=parish.name,
         campaign=campaign,
         public_origin=public_origin,
         mode=mode,
         testing_recipient=cohort.testing_recipient,
         ministries=recorded_ministries(request.recipients),
+        opens_on=opens_on(_opening(request), parish),
     )
 
 

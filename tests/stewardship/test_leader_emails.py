@@ -8,11 +8,13 @@ is the third Administrator-notice owner, routed by mode. The facts
 function's filters are the follow-up queue's own defaults.
 """
 
+import hashlib
 import json
 import re
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -23,6 +25,7 @@ from parishkit.stewardship.accounts.leader_emails import (
     EMAIL_SORTING,
     LeaderFacts,
     _outcome,
+    campaign_opening,
     facts_digest,
     plan_emails,
 )
@@ -31,6 +34,7 @@ from parishkit.stewardship.jobs.leader_email_content import (
     LeaderEmailFacts,
     LeaderMinistry,
     counts_text,
+    opens_on,
     portal_urls,
     recorded_ministries,
     render_leader_email,
@@ -97,6 +101,120 @@ def test_a_production_email_says_how_to_sign_in_and_what_waits():
         uuid4(), "s@example.org", "r@example.org", (routed,), subject, html, text
     )
     assert "TEST" not in subject + text
+
+
+@pytest.mark.parametrize(
+    ("routing", "html", "text"),
+    [
+        (
+            (),
+            "104b1eec416d67b964ada535b6c1b2630ddd7b316256e4a7dbf99c377cbfe6c4",
+            "127467892a309071a7beeba35a6db8e641a549d2208e2f0da660a187bc5ccc91",
+        ),
+        (
+            ("testing", "test@example.org"),
+            "8f2f58388e844418652c7864e5c469af936dd783f1b42e4b3bedec712fe4fc62",
+            "db10959850d738542b3f015af8edb2e3963ef3f7874891fae1db437cddf257e9",
+        ),
+    ],
+)
+def test_the_email_of_an_open_campaign_is_byte_for_byte_the_old_one(
+    routing, html, text
+):
+    """#3891 changed only the email sent before the opening. The digests are of
+    the bodies compiled before it."""
+    _subject, drawn, plain, _routed = render_leader_email(
+        facts(*routing), "ann@example.org"
+    )
+    assert hashlib.sha256(drawn.encode()).hexdigest() == html
+    assert hashlib.sha256(plain.encode()).hexdigest() == text
+
+
+def unopened(join=0):
+    """Ann's facts before the campaign opens, with ``join`` practice requests."""
+    waiting = [
+        {
+            "email": "ann@example.org",
+            "ministries": [
+                {"duid": 4, "name": "Choir & <Bells>", "join": join, "leave": 0},
+                {"duid": 9, "name": "Food pantry", "join": 0, "leave": 0},
+            ],
+        }
+    ]
+    return replace(
+        facts(), ministries=recorded_ministries(waiting), opens_on="January 5, 2027"
+    )
+
+
+def test_before_the_opening_the_email_says_when_and_that_no_email_follows():
+    """No counts and no requests "made" yet (#3891), in both bodies."""
+    _subject, html, text, routed = render_leader_email(unopened(), "ann@example.org")
+    assert (
+        "Once the stewardship campaign “Stewardship 2027” opens, you can see there "
+        "the requests parishioners make to join or leave the Ministries you lead, "
+        "and follow them up." in text
+    )
+    assert (
+        "\n\nWhen the campaign opens\n\nThe campaign opens on January 5, 2027. There "
+        "is nothing to review yet: requests appear once Families answer.\n\n"
+        "The portal sends no email when a request arrives, so sign in now and then "
+        "to look.\n\nThe Ministries you lead:\n- Choir & <Bells>\n- Food pantry\n\n"
+        "Open Ministry requests: " in text
+    )
+    assert (
+        "<ul><li><strong>Choir &amp; &lt;Bells&gt;</strong></li>"
+        "<li><strong>Food pantry</strong></li></ul>" in html
+    )
+    for body in (html, text):
+        for absent in (
+            "None to review",
+            "Waiting in your",
+            "requests parishioners made",
+        ):
+            assert absent not in body
+    validate_weekly_body(html, text)
+    WeeklyDeliveryMail(
+        uuid4(), "s@example.org", "r@example.org", (routed,), "S", html, text
+    )
+
+
+def test_practice_requests_before_the_opening_are_still_counted():
+    """ "Nothing to review yet" would be wrong for them."""
+    _subject, _html, text, _routed = render_leader_email(unopened(3), "ann@example.org")
+    assert "- Choir & <Bells>: 3 asking to join · 0 asking to leave" in text
+    assert "When the campaign opens" not in text
+
+
+@pytest.mark.parametrize(
+    ("state", "before"),
+    [
+        ("draft", True),
+        ("scheduled", True),
+        ("active", False),
+        ("closed", False),
+        ("archived", False),
+    ],
+)
+def test_the_campaigns_state_decides_whether_it_opened(state, before):
+    """Never a clock: the start date may be past or to come."""
+    start = date(2027, 1, 5)
+    campaign = SimpleNamespace(
+        state=state, active_configuration=SimpleNamespace(start_date=start)
+    )
+    assert campaign_opening(campaign) == (start if before else None)
+    assert campaign_opening(None) is None
+
+
+def test_the_opening_date_is_in_the_parishs_form():
+    """The parish's own date form, or the default when it chose none."""
+    start = date(2027, 1, 5)
+    for form, expected in (
+        (None, "January 5, 2027"),
+        ("eu_long", "5 January 2027"),
+        ("iso", "2027-01-05"),
+    ):
+        assert opens_on(start, SimpleNamespace(date_format=form)) == expected
+    assert opens_on(None, SimpleNamespace(date_format=None)) is None
 
 
 def test_a_testing_email_goes_to_the_testing_recipient_and_says_so():
@@ -311,6 +429,24 @@ def test_the_review_digest_matches_only_the_same_recorded_facts():
     fewer = json.loads(json.dumps(RECIPIENTS[:1]))
     del fewer[0]["ministries"][0]
     assert plan.digest != facts_digest(recorded_ministries(fewer))
+    # The campaign opening, or another opening date, changes the emails too.
+    before = replace(plan, opening=date(2027, 1, 5))
+    assert before.digest == facts_digest(ministries, date(2027, 1, 5))
+    assert before.digest != plan.digest
+    assert before.digest != replace(plan, opening=date(2027, 1, 6)).digest
+
+
+@pytest.mark.parametrize(("join", "tells"), [(0, True), (1, False)])
+def test_the_plan_knows_whether_an_email_gives_the_opening_date(join, tells):
+    """Only before the opening, and only for a leader with nothing to review."""
+    found = {
+        "ann@example.org": LeaderFacts(
+            "ann@example.org", (LeaderMinistry(9, "F", join, 0),)
+        )
+    }
+    rows = leaders("ann@example.org")
+    assert plan_emails(rows, found, None, date(2027, 1, 5)).tells_opening is tells
+    assert plan_emails(rows, found).tells_opening is False
 
 
 @pytest.mark.parametrize(
@@ -409,6 +545,19 @@ def test_the_email_review_asks_and_accepts_with_the_send(count, send, leaders):
     )
     for absent in ("data-review-step", "data-review-cancel", "queued", "Apply"):
         assert absent not in text
+
+
+def test_the_review_says_when_the_emails_give_the_opening_date():
+    """Before the opening the counts are not what the email says (#3891)."""
+    text = review(opening=date(2027, 1, 5))
+    assert (
+        "which Ministries they lead. The campaign opens on January 5, 2027. Leaders "
+        "with nothing to review yet are told that date."
+    ) in text
+    assert "and the open requests in their Ministries, as listed" not in text
+    opened = review(opening=None)
+    assert "and the open requests in their Ministries, as listed" in opened
+    assert "The campaign opens on" not in opened
 
 
 @pytest.mark.parametrize(("count", "leaders"), [(1, "1 leader"), (2, "2 leaders")])
