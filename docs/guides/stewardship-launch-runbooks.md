@@ -1000,8 +1000,8 @@ them. If one of them stops, on the day the invitations go out for example,
 no alert comes: not of that, nor of anything after it. The site's pages may
 still open. An outside monitoring service notices, because it asks the site.
 
-**What you do, once, before launch.** Any uptime monitoring service will do.
-Enter:
+**What you do, once, before launch.** Any uptime monitoring service will do, such
+as UptimeRobot. Enter:
 
 | Setting | Value |
 | --- | --- |
@@ -1009,7 +1009,7 @@ Enter:
 | Kind of check | HTTP or HTTPS, method GET or HEAD |
 | Good answer | status 200. Every other answer, or none within 10 seconds, is a failure |
 | How often | every minute; every five minutes at most |
-| Alert after | three failures in a row when it asks every minute; two in a row when it asks every five minutes. If it asks again at once to confirm a failure, let it wait at least 30 seconds, since an answer is kept for 15 |
+| Alert after | three failures in a row when it asks every minute; two in a row when it asks every five minutes. Where the service counts minutes instead: two minutes, or five. If it asks again at once to confirm a failure, let it wait at least 30 seconds, since an answer is kept for 15 |
 | Alert whom | the server operator and a second person, at addresses that don't depend on this site: a text message or an app, besides email |
 
 Then open the address in a browser: it says `ok`. Keep the check of the
