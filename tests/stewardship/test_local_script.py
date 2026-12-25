@@ -972,7 +972,14 @@ case "$*" in
             printf '%s' "$FAKE_STEPS"
             exit 0
         fi
+        # FAKE_ORGANIZATION: the loaded data's organization; the image then
+        # answers the fake ParishSoft's real one too.
+        if [ "$name" = LOCAL_ORGANIZATION_ID ] && [ -n "$FAKE_ORGANIZATION" ]; then
+            printf 1001
+            exit 0
+        fi
         printf "constant-%s" "$name" ;;
+    *"FROM stewardship_source_current"*) echo "$FAKE_ORGANIZATION" ;;
     *" local-seed") echo "invalid command; choose ..." >&2; exit 2 ;;
     *" local-seed --step ${FAKE_SEED_FAIL:-none} "*) exit 2 ;;
     *"SELECT EXISTS"*)
@@ -3008,6 +3015,50 @@ def test_a_data_switch_keeps_the_code_and_restores_only_the_data(tmp_path):
     ]
     assert "Switched to the testing snapshot (data)" in output
     assert "http://localhost:8025" in output
+
+
+@pytest.mark.parametrize(
+    ("reads", "organization", "fix"),
+    [
+        ("real", "1001", "fake"),
+        # The fake's neighbors, which its organization choice offers.
+        ("real", "1003", "fake"),
+        ("fake", "4321", "real"),
+        ("fake", "1004", "real"),
+        ("fake", "1001", None),
+        ("fake", "1003", None),
+        ("real", "4321", None),
+        # No data loaded yet (or it can't be read): nothing to compare.
+        ("real", "", None),
+    ],
+)
+def test_a_switch_warns_when_the_data_is_the_other_parishsofts(
+    tmp_path, reads, organization, fix
+):
+    """The choice stays, the key and organization change (#3805): the switch
+    finishes and names the deploy that makes them match, never a key."""
+
+    def prepare(root, etc, snapshots):
+        running(root, etc, snapshots)
+        if reads == "real":
+            service_documents(
+                root / "config" / "services", parishsoft_base_url=DEFAULT_API_BASE_URL
+            )
+        snapshot_of(snapshots, "testing", migrations=MIGRATIONS)
+
+    _, output, _ = run_vm(
+        tmp_path, "snapshot-restore", "testing", str(tmp_path / "host.sh"),
+        prepare=prepare, env={"FAKE_ORGANIZATION": organization},
+    )  # fmt: skip
+    assert "Switched to the testing snapshot (data)" in output
+    if fix is None:
+        assert "WARNING: refreshes will fail" not in output
+    else:
+        assert (
+            f"This deployment reads the {reads} ParishSoft, but the testing "
+            f"snapshot's data and key are from the {fix} one."
+        ) in output
+        assert f"stewardship-local.sh deploy --parishsoft {fix} " in output
 
 
 def test_the_switch_names_the_real_migrations_it_checks():

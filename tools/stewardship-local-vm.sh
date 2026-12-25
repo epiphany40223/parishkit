@@ -1089,6 +1089,27 @@ print_sign_in() {
     echo "  Mail: http://localhost:8025 (Mailpit holds this snapshot's mail)"
 }
 
+warn_other_parishsoft() {
+    # After a switch: the ParishSoft choice is the running deployment's, but
+    # the key and the organization are the data's (#3805). When they differ,
+    # say so and how to make them match. No key can: the organization can't
+    # change after setup, and the portal refuses a key that doesn't reach
+    # it. So the organization alone, which is no secret, tells whose data
+    # and key these are: the fake serves LOCAL_ORGANIZATION_ID and up to two
+    # neighbors numbered after it (`fake-parishsoft organizations`). Silent
+    # when no data is loaded yet or either value can't be read.
+    local name=$1 organization fake reads=fake data=fake
+    organization=$(operator_query "SELECT organization_id FROM stewardship_source_current")
+    fake=$(image_constant parishkit.stewardship.local LOCAL_ORGANIZATION_ID)
+    [[ $organization =~ ^[0-9]+$ && $fake =~ ^[0-9]+$ ]] || return 0
+    if [ "$organization" -lt "$fake" ] || [ "$organization" -gt $(( fake + 2 )) ]; then data=real; fi
+    reads_fake_parishsoft || reads=real
+    [ "$reads" != "$data" ] || return 0
+    echo "WARNING: refreshes will fail. This deployment reads the $reads ParishSoft, but the $name snapshot's data and key are from the $data one."
+    echo "  Entering another key won't help: Integrations refuses a key for another organization."
+    echo "  To read the $data ParishSoft: tools/stewardship-local.sh deploy --parishsoft $data   (it also deploys your checkout)"
+}
+
 switch_to() {
     # switch_to NAME HOST_SCRIPT: the switch without the sign-in lines.
     # Every refusal comes before anything stops. The snapshot itself is
@@ -1184,6 +1205,7 @@ switch_to() {
     phase=""
     trap - EXIT
     echo "Switched to the $name snapshot ($plan) in $(( $(date -u +%s) - began ))s; $IMAGE runs."
+    warn_other_parishsoft "$name"
 }
 
 cmd_restore() {
@@ -1572,7 +1594,7 @@ refuse_real_mail() {
 refuse_real_services() {
     # For a command that writes invented answers and sends mail for them.
     reads_fake_parishsoft ||
-        refuse "This deployment reads the real ParishSoft, or a service document is unreadable, and seeding writes invented answers for its Families. Refusing; nothing was changed. Run 'deploy --parishsoft fake' first, and put back the fake key and organization (Integrations)."
+        refuse "This deployment reads the real ParishSoft, or a service document is unreadable, and seeding writes invented answers for its Families. Refusing; nothing was changed. Run 'deploy --parishsoft fake' first. If this data came from the real ParishSoft, 'reset' to a snapshot made with the fake instead."
     refuse_real_mail
 }
 

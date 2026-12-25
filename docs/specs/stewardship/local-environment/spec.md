@@ -530,9 +530,10 @@ Production in either direction.
   deployment reads the fake (`up` and every `deploy`), never with the real
   API and never into a rollback. Testing mode still stops publication after
   its preflight, as in Production. The seeded campaign, `up` and the
-  setup wizard's printed values use the fake; switching an existing
-  deployment to the real API needs a real `parishsoft` key for the real
-  organization.
+  setup wizard's printed values use the fake. A deployment reads the real API
+  only with data set up from it, since the
+  [organization can't change after setup](../admin-portal/spec.md#parishsoft-organization-choice),
+  so the choice is made before the setup wizard.
 - **Slack.** The `slack` credential target is admitted and checked in LOCAL
   by the same code as in every other profile (#1399). Slack carries only
   operational and readiness alerts to the configured channel, never Family
@@ -2023,6 +2024,13 @@ Otherwise:
 Either way the ParishSoft choice and the mail redirect stay the running
 deployment's, and the installed keys become the snapshot's. The two may then
 not match, for example the real API with the fake's key, which reads nothing.
+The switch then still finishes, since the data can be looked at without a
+refresh, and warns with the `deploy --parishsoft` that makes them match. It
+doesn't ask for a key: the
+[organization can't change after setup](../admin-portal/spec.md#parishsoft-organization-choice),
+and a key for another one is refused. It judges by the loaded data's
+organization ID (#3805), never by a key, and says nothing when no data is
+loaded.
 With the redirect on, switching to a snapshot that holds a real Workspace key
 starts real email to the redirect address, overdue Reminders included.
 Every mail and ParishSoft [guard](#safety-guarantees) still applies.
