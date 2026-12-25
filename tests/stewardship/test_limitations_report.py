@@ -540,6 +540,28 @@ def test_cannot_contribute_rows_follow_the_families_in_every_file():
     )
 
 
+def test_without_ministries_the_files_hold_only_the_families(monkeypatch):
+    """A campaign that doesn't ask about Ministries (#3895) gets one table in
+    each file, and nothing counts Members."""
+    from parishkit.stewardship.reports.limitations import at_stage, summary_line
+
+    shaped = with_contribution() | {"members": [], "no_ministries": True}
+    rows = list(csv.reader(io.StringIO(limitations_csv(shaped, UTC).decode())))
+    assert rows[0] == FAMILY_HEADINGS and len(rows) == 3
+    book = workbook(shaped)
+    assert book.sheetnames == ["Families", "Report information"]
+    details = dict(book["Report information"].iter_rows(values_only=True))
+    assert "Members in this file" not in details
+    assert details["Family rows in this file"] == "2"
+    assert summary_line(shaped) == (
+        "1 Family cannot attend Mass; 1 Family cannot contribute financially."
+    )
+    # The page's Stage filter keeps the mark, so its file does too.
+    assert at_stage(shaped, "to_review")["no_ministries"] is True
+    _, _, captions = captured_pdf(monkeypatch, shaped)
+    assert [caption for caption, _ in captions] == [FAMILY_CAPTION]
+
+
 def test_every_stage_counts_a_cannot_contribute_row_at_a_pledges_stage():
     """A pledge To enter by hand matches no Limitations Stage choice, so
     Every stage lists and counts it; the To review choice does not."""

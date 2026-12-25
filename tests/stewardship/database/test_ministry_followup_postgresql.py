@@ -1223,9 +1223,12 @@ def test_menu_ministry_count_applies_the_follow_up_pages_filters(response_servic
 
     def count(principal, campaign_id=harness.campaign.pk):
         """The menu's count for ``principal``, read as the web role reads it."""
+        campaign = SimpleNamespace(
+            pk=campaign_id, active_configuration=harness.campaign.active_configuration
+        )
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             return admin_context._open_counts(
-                SimpleNamespace(), principal, items, SimpleNamespace(pk=campaign_id)
+                SimpleNamespace(), principal, items, campaign
             ).get("ministry_report")
 
     staff = actor(harness, ("staff",), ())
@@ -1290,7 +1293,7 @@ def test_a_failing_menu_count_leaves_the_page_and_transaction_usable(
         items = [SimpleNamespace(name="ministry_report", url="/admin/follow-up/")]
         with transaction.atomic():
             counts = admin_context._open_counts(
-                SimpleNamespace(), staff, items, SimpleNamespace(pk=harness.campaign.pk)
+                SimpleNamespace(), staff, items, harness.campaign
             )
             assert counts == {}
             with connection.cursor() as cursor:

@@ -20,6 +20,7 @@ from parishkit.stewardship.reports.review_wizard_views import page_url
 from parishkit.stewardship.web import review_live
 
 from .browser.review_wizard_components import (
+    CONTEXTS,
     LEADER,
     MINISTRY_JOIN,
     RUN,
@@ -106,6 +107,16 @@ def test_staff_keep_the_stream_line_and_the_sort_below_the_filters():
     page = start_page(STAFF)
     assert 'id="review-stream-census"' in page and "Stream:" not in page
     assert SORT.search(page)[1] == ""
+
+
+def test_limitations_filters_follow_the_campaign(monkeypatch):
+    """Advanced's Show for Limitations is the table's own: without Ministries
+    it has no "Cannot participate in Ministries" (#3895)."""
+    choice = '<option value="cannot_serve">'
+    assert choice in start_page(STAFF, only="limitations")
+    monkeypatch.setitem(CONTEXTS["limitations"], "no_ministries", True)
+    page = start_page(STAFF, only="limitations")
+    assert choice not in page and '<option value="cannot_attend">' in page
 
 
 def test_a_family_page_is_headed_by_the_family():

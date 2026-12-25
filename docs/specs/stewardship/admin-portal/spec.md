@@ -1763,7 +1763,7 @@ these groups, each listing the entries the viewer's role may open:
 | Review work | Ministry requests (a Ministry leader: Review in bulk) | `/admin/reports/ministries/` | Administrator, Staff, Ministry leader | The campaign has no Ministry module |
 | Review work | Pledges | `/admin/reports/financial/pledges/` | Administrator, Staff with the Family pledges designation | The campaign has no financial module |
 | Review work | Additional information | `/admin/reports/information/` | Administrator, Staff | No current campaign, or ParishSoft data has not been downloaded yet |
-| Review work | Limitations | `/admin/reports/limitations/` | Administrator, Staff | The campaign has no Ministry module |
+| Review work | Limitations | `/admin/reports/limitations/` | Administrator, Staff | No current campaign |
 | Reports and queries | Response dashboard | `/admin/reports/responses/` | Administrator, Staff | No current campaign |
 | Reports and queries | Campaign comparison | `/admin/reports/comparison/` | Administrator, Staff | No current campaign |
 | Reports and queries | Financial stewardship | `/admin/reports/financial/` | Administrator, Staff | The campaign has no financial module |
@@ -13158,10 +13158,10 @@ information", with the tabs in this order:
 4. **Financial stewardship**: the Family's financial information. Shown when
    Financial stewardship is part of the campaign, to a reader who may open
    [Pledges](../reports/spec.md#pledges).
-5. **Additional**: the cannot-participate answers and Additional
-   information. Shown when Ministry stewardship (where the
-   cannot-participate answers are given) or Additional information is part
-   of the campaign.
+5. **Additional**: the cannot-attend and cannot-participate answers and
+   Additional information. Always shown, because every Family form asks
+   whether the Family cannot attend Mass
+   ([#3895](https://github.com/epiphany40223/parishkit/issues/3895)).
 
 A tab whose subject is not part of the campaign is left out, not greyed
 ([conditional fields](../ui-conventions/spec.md#conditional-fields)).

@@ -23,8 +23,7 @@ Basic leaves out what is ignored, finished or ready to send to ParishSoft.
 **Advanced** lets you choose a [stage](help:review-work#stages) and the list's
 other filters.
 
-Families who said they cannot contribute are under Limitations, not Pledges,
-while Limitations is offered.
+Families who said they cannot contribute are under Limitations, not Pledges.
 
 ## Start a review {#leader-start roles=ministry_leader}
 

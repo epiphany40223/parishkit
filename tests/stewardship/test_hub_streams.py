@@ -325,6 +325,10 @@ def test_without_additional_information_the_last_tab_never_mentions_it():
     assert "and the Family's current Additional information" not in page
     hub = other_tab(other(service={}), members, ministry=True, information=False)
     page = render("other", sections=("members", "other"), hub_other=hub)
+    assert "the Family answered No to this.</p>" in panel(page, "other")
+    service = {"members": {"1": {"cannot_serve": False}}}
+    hub = other_tab(other(service=service), members, ministry=True, information=False)
+    page = render("other", sections=("members", "other"), hub_other=hub)
     assert "the Family answered No to each of these.</p>" in panel(page, "other")
 
 

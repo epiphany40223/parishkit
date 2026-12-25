@@ -52,11 +52,11 @@ STAGE_CHOICES = frozenset({*(stage.value for stage in STAGES), EVERY_STAGE})
 OPEN_IN_PLEDGES = "Open in Pledges"
 # The menu's and My review work's read of the stream (#2101;
 # ``admin_context.OPEN_COUNTS`` embeds it): the page's own selection with
-# its default filters (``stewardship_limitations_report_v2``, every
-# answer), each answer grouped by its latest decision and whether that is
-# in force, as JSON text; NULL when the report says its inputs are
-# unavailable. ``group_stages`` places it. Takes ``%(campaign)s`` and
-# ``%(limitation_filters)s`` (``LimitationsQuery().form_values()``).
+# its default filters (every answer the page lists for the campaign), each
+# answer grouped by its latest decision and whether that is in force, as
+# JSON text; NULL when the report says its inputs are unavailable.
+# ``group_stages`` places it. Takes ``%(campaign)s`` and
+# ``%(limitation_filters)s`` (``limitations.menu_filters``).
 OPEN_GROUPS = """
 SELECT CASE WHEN v IS NULL OR v ? 'unavailable' THEN NULL ELSE (
     SELECT coalesce(jsonb_agg(jsonb_build_array(g.decision, g.in_force, g.n)),
@@ -313,7 +313,15 @@ def worklist_rows(rows):
 
 
 def worklist_page(
-    counts, query, table, action, *, mutable, prefix="limitations", testing=False
+    counts,
+    query,
+    table,
+    action,
+    *,
+    mutable,
+    prefix="limitations",
+    testing=False,
+    no_ministries=False,
 ):
     """The page's ``worklist`` and its table, from the placed answers.
 
@@ -323,7 +331,9 @@ def worklist_page(
     service would refuse them. ``prefix`` keeps the element ids apart where
     another page draws these rows (the Family hub's Additional tab, #2064).
     ``testing`` says the rows are the current Testing rehearsal's (#3151):
-    reviewed as live ones are, under the shared notice.
+    reviewed as live ones are, under the shared notice. ``no_ministries``
+    leaves out the Member columns, which a campaign without Ministries has
+    nothing for (#3895).
     """
     rows = worklist_rows(table.rows)
     table = replace(table, rows=rows, method="post", action=action)
@@ -333,7 +343,7 @@ def worklist_page(
         frozenset({"staff"}) if mutable else frozenset(),
         prefix=prefix,
         action=action,
-        columns=COLUMNS,
+        columns=COLUMNS[:1] if no_ministries else COLUMNS,
         stage=query.stage,
         # Every count, so Every stage also counts a Cannot contribute row
         # at a Pledges-only stage (To enter by hand, Entered by hand), which

@@ -78,8 +78,8 @@ asked for.
 
 ## When a Family can't contribute {#cannot}
 
-Its answer is here, and on [Limitations](page:limitations_report) when the
-campaign has that list. Decide it here.
+Its answer is here, and on [Limitations](page:limitations_report). Decide it
+here.
 
 If the Family asks you to change it, choose **Open form** on the Family's
 [Timeline](help:timeline), or beside its code on

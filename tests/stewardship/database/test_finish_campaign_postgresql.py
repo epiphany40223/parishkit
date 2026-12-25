@@ -227,7 +227,6 @@ def test_each_count_is_its_linked_pages(closed):
 def test_a_cannot_contribute_answer_is_on_both_its_pages(response_service, google):
     """It waits on Pledges and on Limitations, and each count is its page's."""
     harness = response_service
-    # Limitations needs Ministries, so the campaign asks about both.
     financial_source(
         harness,
         modules=["financial", "ministry"],

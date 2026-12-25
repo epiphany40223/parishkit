@@ -610,7 +610,9 @@ UNREAD = object()
 # Limitations (R39 finding 10) runs its page's own selection with the page's
 # default filters (limitation_worklist.OPEN_GROUPS: every answer, grouped
 # by its decision and whether it is in force), which Python places
-# (limitation_worklist.group_stages, pipeline.cannot_participate_placement);
+# (limitation_worklist.group_stages, pipeline.cannot_participate_placement),
+# without the Members' answers where the campaign doesn't ask about
+# Ministries (limitations.menu_filters, #3895);
 # the menu counts the To review stage, the page's default. An unavailable
 # report (no Family record or source) reads NULL and no number shows. The
 # page also lists each Family's Cannot contribute financially answer at its
@@ -869,7 +871,7 @@ def _read_open_counts(
         information_worklist,
         limitation_worklist,
     )
-    from parishkit.stewardship.reports.limitations import LimitationsQuery
+    from parishkit.stewardship.reports.limitations import menu_filters
     from parishkit.stewardship.reports.ministry_followup import (
         FollowupQuery,
         followup_counts,
@@ -928,7 +930,7 @@ def _read_open_counts(
                 # for Census changes.
                 "limitations": "limitations_report" in offered
                 and allows(actor, Capability.CAMPAIGN_REPORT),
-                "limitation_filters": json.dumps(LimitationsQuery().form_values()),
+                "limitation_filters": json.dumps(menu_filters(campaign)),
                 "pledges": pledges,
                 "downloaded": bool(pledges and downloaded and downloaded()),
                 "campaign": campaign.pk,

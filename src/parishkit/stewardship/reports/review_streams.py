@@ -167,11 +167,10 @@ def _ministry(campaign_id, values, principal, *, scope=None):
     return _keep(items, stage, leader=is_leader(principal))
 
 
-def _pledges(campaign_id, values, principal, *, defer=True, scope=None):
+def _pledges(campaign_id, values, principal, *, scope=None):
     """Pledges' items: one Family each (``pledge_rows``, ``at_stage``).
 
-    With ``defer`` (the wizard offers Limitations to this reader), the
-    Cannot contribute financially Families are left out; see below.
+    The Cannot contribute financially Families are left out; see below.
     """
     from .pledge_review_views import PledgeQuery, at_stage, pledge_rows
 
@@ -180,10 +179,9 @@ def _pledges(campaign_id, values, principal, *, defer=True, scope=None):
     # A Family that answered Cannot contribute financially (``cannot_give``)
     # is reviewed in the Limitations run instead, which lists that answer
     # (``limitations.cannot_contribute``); the Pledges table keeps it (R52
-    # Part W2). Without Limitations (no Ministry stewardship) nothing else
-    # offers them one at a time, so they stay.
-    if defer:
-        rows = [row for row in rows if not row["cannot_give"]]
+    # Part W2). Whoever may review Pledges is offered Limitations, in every
+    # campaign (#3895).
+    rows = [row for row in rows if not row["cannot_give"]]
     items = [
         Item(
             id=str(row["id"]),
@@ -438,14 +436,15 @@ def _information_context(principal, campaign_id, values):
 def _limitations_context(principal, campaign_id, values):
     """What Limitations' filter template draws: the search and Show."""
     from .limitation_worklist import WorklistQuery
-    from .limitations import LimitationsQuery
+    from .limitations import LimitationsQuery, no_ministries
 
     return {
+        "no_ministries": no_ministries(campaign_id),
         "query": WorklistQuery(
             limitations=LimitationsQuery(
                 search=values.get("search", ""), show=values.get("show", "any")
             )
-        )
+        ),
     }
 
 
@@ -512,11 +511,9 @@ class ReviewStream:
     ``stages`` draw the Advanced filters. ``search_help`` is Basic's help
     under Search name: what the stream's search matches (its table's own
     search) and that a blank search means every waiting item.
-    ``defers_to`` names the stream that reviews the items this stream's
-    run leaves out while that stream is offered (Pledges: Limitations,
-    for the Cannot contribute Families); the read then takes ``defer``.
-    ``basic_note`` is an optional second help line under Basic's search,
-    drawn only while ``defers_to`` is offered: where those items are.
+    ``basic_note`` is an optional second help line under Basic's search:
+    where the items this stream's run leaves out are (Pledges: the Cannot
+    contribute Families, in Limitations).
     """
 
     key: str
@@ -528,7 +525,6 @@ class ReviewStream:
     context: object
     stages: object
     search_help: str = ""
-    defers_to: str = ""
     basic_note: str = ""
     grouped: bool = False
     member: bool = False
@@ -589,7 +585,6 @@ STREAMS = (
         _pledges_stages,
         # The pledge rows' search (0175): Family name and DUID.
         _("Family name or the Family DUID. Leave blank for every waiting pledge."),
-        defers_to="limitations",
         basic_note=_("Families who answered Cannot contribute are in Limitations."),
     ),
     ReviewStream(

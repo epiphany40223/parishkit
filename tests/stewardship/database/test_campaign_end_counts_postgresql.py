@@ -187,7 +187,11 @@ def test_roster_count_is_the_lists_not_yet_entered_rows(response_service):
     stranger = Principal(uuid4(), frozenset({"staff"}))
     assert roster_count(stranger, campaign) is None
     # A draft has nothing to enter yet: the menu does not read the count.
-    draft = SimpleNamespace(pk=campaign.pk, state="draft")
+    draft = SimpleNamespace(
+        pk=campaign.pk,
+        state="draft",
+        active_configuration=campaign.active_configuration,
+    )
     assert roster_count(staff, draft) is None
 
 

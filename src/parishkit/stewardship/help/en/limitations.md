@@ -21,6 +21,8 @@ The list includes Families
 still need a decision. So it can
 [count more than a report](help:questions#counts).
 
+If the campaign doesn't ask about Ministries, the list holds Families only.
+
 ## Decide an answer {#decide}
 
 1. Leave **Stage** on **To review**.
@@ -40,7 +42,8 @@ has no Member.
 ## Choose what you see {#show}
 
 Set **Show** to **Cannot participate in Ministries** or
-**Families that cannot attend Mass**, and choose **Apply filters**.
+**Families that cannot attend Mass**, and choose **Apply filters**. The first
+choice is there only if the campaign asks about Ministries.
 
 ## Families that cannot contribute {#contribute}
 

@@ -4908,6 +4908,15 @@ the stream has no Ready to update stage.
 
 **Access:** Admin and Staff only; both may record its review decisions.
 
+Every campaign offers it
+([#3895](https://github.com/epiphany40223/parishkit/issues/3895)),
+because every Family form asks whether the Family cannot attend Mass, whatever
+else the campaign asks about. Where the campaign doesn't ask about Ministries,
+the page, its counts and its downloads leave the Members out: no Member's row or
+column, no "Cannot participate in Ministries" under Show, and only the Families
+table in each file. What this section says about Members is for a campaign that
+asks about Ministries.
+
 The page is at `/admin/reports/limitations/`. It was "Talents and
 limitations" until the Family form stopped asking for talents
 ([#970](https://github.com/epiphany40223/parishkit/issues/970)); the old
