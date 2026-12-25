@@ -84,6 +84,7 @@ def server():
     found.docker.running = dict.fromkeys(services, OWN)
     found.docker.running["postgres"] = PAIRED["postgres_image"]
     found.docker.images[OWN] = Image(digests=(OWN,))
+    found.docker.versions = {OWN: "1.60.0", NEXT: "1.61.0"}
     found.docker.registry = {
         image: Image(digests=(name,)) for image, name in NAMED.items()
     }

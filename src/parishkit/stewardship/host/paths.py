@@ -61,6 +61,10 @@ COMMAND_LOCK = PurePosixPath("/run/parishkit-stewardship-command.lock")
 # which ``download`` holds to 16 MiB a file there.
 CURL = layout.CURL
 WORK_DIR = PurePosixPath("/run/parishkit-stewardship-update")
+# The live database's schema fingerprint, and the Compose file that gives
+# the one-off reading it its release's own image (``change``, #3591).
+SCHEMA_LIVE = WORK_DIR / "live-schema.json"
+SCHEMA_SERVICE = WORK_DIR / "schema-service.json"
 # The pinned cosign the updater verifies a release with (HT-R-018's
 # library directory): written atomically, its temporary file downloaded
 # by curl into its own directory on disk, never into /run
@@ -161,6 +165,8 @@ IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 WEB_SETTINGS = "/config/services/web.yaml"
 SCHEDULER_SETTINGS = "/config/services/scheduler.yaml"
 MAIL_SETTINGS = "/config/services/mail-dispatch.yaml"
+# And the migration service's, whose login reads the schema (#3591).
+MIGRATION_SETTINGS = "/config/services/migration.yaml"
 # The rendered Compose file that every cron line names, and the settings of
 # the backup's service, both under the runtime root too.
 COMPOSE = "/config/services/compose.json"
@@ -201,6 +207,7 @@ WRITTEN_ATOMICALLY = frozenset(
         COSIGN,
         NOTICE_FACTS,
         NOTICE_SERVICE,
+        SCHEMA_SERVICE,
         DEPLOYMENT_YAML,
         KEY_GIVEN,
         INPUT_DROP,
@@ -219,9 +226,15 @@ WRITTEN_ATOMICALLY = frozenset(
 # client ID can be 43 characters too (a project number of 10 digits, "-"
 # and 32 more). It is no secret, and is left alone, but only as digits,
 # "-", then lowercase letters and digits, right before Google's own ending.
+# So can the names of the database's own objects be, 199 of them in 1.56.0,
+# which a schema that differs is reported by (#3591): left alone are only
+# "stewardship_" and a migration's four digits and "_", each with lowercase
+# letters, digits and "_" to exactly that length. A random token has such a
+# form less than once in 10^14.
 TOKEN = re.compile(
     r"(?<![A-Za-z0-9_-])"
     r"(?![0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com(?!\.?[\w-]))"
+    r"(?!(?:stewardship_[a-z0-9_]{31}|[0-9]{4}_[a-z0-9_]{38})(?![A-Za-z0-9_-]))"
     r"[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"
 )
 SECRETS = layout.Secrets(TOKEN, "[secret removed]")

@@ -131,9 +131,10 @@ by its own release's verified record, and its units, and nothing else
 (``install_self``).
 
 The product's ``releases`` object resolves and verifies the target
-(``resolve.Resolver``, #3526). Left to later slices of #3216: the schema
-comparison itself (Stewardship's ``check_schema`` compares nothing yet,
-#3591) and the link check (HT-R-041).
+(``resolve.Resolver``, #3526). Left to later slices of #3216: refusing on
+a schema that differs (Stewardship's ``check_schema`` only reports it yet,
+#3591, so the comparison after the change comes once the run is recorded
+and reported, ``report_schema``) and the link check (HT-R-041).
 
 The site is checked through HTTPS (HT-R-027, *Proposed, #3661*, ``site``):
 an update fails without an answer, and ``--record-running``, in this first
@@ -548,7 +549,27 @@ class Update(flow.Run):
             self.report(self.interrupted(interrupt), notify=False)
             raise
         self.report(ending, notify=self.kind not in UNTOLD)
+        if self.changed and ending.outcome == DONE and self.module.schema_only_reported:
+            self.report_schema()
         return STATUS[ending.outcome]
+
+    def report_schema(self):
+        """The comparison with the target's fingerprint for a product that
+        only reports it (``hooks.Module.schema_only_reported``, #3591),
+        after the run is recorded and reported done: whatever goes wrong
+        here, a call that could not be stopped too, is logged, and a signal
+        costs only this comparison."""
+        stands = "The update was finished and recorded before this."
+        try:
+            self.schema(self.target)
+        except Interrupted:
+            said = f"The comparison of the database was stopped. {stands}"
+            self.event(said, "warning", step=self.stage)
+            raise
+        except Exception as error:
+            why = str(error).rstrip(".")
+            said = f"The database was not compared: {why}. {stands}"
+            self.event(said, "warning", step=self.stage)
 
     def interrupted(self, interrupt):
         """How a run a signal ended is reported. Its records are left as
@@ -1900,10 +1921,11 @@ class Update(flow.Run):
 
     def change(self):
         """Stages 6 and 7: past the point of no return, ``change`` (given
-        the target and the copy), the schema compared with the target's,
-        ``start``, the site's check through HTTPS unless ``change`` made it
-        (HT-R-027), ``health`` and ``resume``. A resume's record names the
-        release it tries now (HT-R-046)."""
+        the target and the copy), the schema compared with the target's
+        (or later, if that is only reported: ``report_schema``), ``start``, the
+        site's check through HTTPS unless ``change`` made it (HT-R-027),
+        ``health`` and ``resume``. A resume's record names the release it
+        tries now (HT-R-046)."""
         fields = {"stage": "change", "migrations": "partial"}
         if self.resuming:
             target = self.target
@@ -1915,7 +1937,8 @@ class Update(flow.Run):
         # maintenance page (HT-R-047, "The site").
         self.changed, self.serving = True, None
         self.made = self.hook("change", self.target, self.saved)
-        self.schema(self.target)
+        if not self.module.schema_only_reported:
+            self.schema(self.target)
         self.hook("start")
         if "health" not in self.module.covered() and (why := self.site()):
             raise Ending(FAILED, f"The new release does not serve: {why}", "page")

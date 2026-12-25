@@ -31,6 +31,10 @@ FROM_SHARED = frozenset(
     | {"questions", "records", "releases", "resolve", "selfupdate"}
     | {"statefiles", "supervise", "syscalls", "timer", "updater", "workdir"}
 )
+# The one module of neither package that a tool carries: the format of a
+# schema fingerprint and its comparison, which the application uses too
+# (HT-R-044). It imports only the standard library (``test_imports.py``).
+FINGERPRINT = ("parishkit.schema_fingerprint",)
 # What each tool's runtime checks say of the systems it is for: the
 # releases ``--check-host`` accepts, Ubuntu 24.04 alone today (#3527).
 PLATFORM = platforms.runtime_words(needs.NEEDS.releases)
@@ -52,9 +56,10 @@ TOOLS: dict[str, build.Tool] = {
             *("jsondata", "layout", "locks", "names", "needs", "notice"),
             *("output", "paths", "platforms", "policy", "programs", "published"),
             *("records", "release", "releases", "resolve", "selfupdate"),
-            *("statefiles", "supervise", "syscalls", "timer", "update", "updater"),
-            "workdir",
-        ),
+            *("schema", "statefiles", "supervise", "syscalls", "timer"),
+            *("update", "updater", "workdir"),
+        )
+        + FINGERPRINT,
         f"{HOST}.update",
         platform=PLATFORM,
     ),

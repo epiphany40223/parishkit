@@ -269,6 +269,15 @@ match args:
             refuse("unexpected question: " + form)
     case ["compose", "ls", *_]:
         print(json.dumps([{{"Name": "stewardship", "ConfigFiles": str(compose)}}]))
+    case ["compose", "-f", _, "-f", added, "-p", _, "run", "--name", _, *given]:
+        # The live schema (#3591), by the image its service file gives.
+        assert "schema-fingerprint" in given
+        image = json.loads(Path(added).read_text())["services"]["migration"]["image"]
+        version = {{"{OWN}": "{RUNNING}", "{NEXT}": "{TARGET}"}}[image]
+        found = dict(format="parishkit-schema-fingerprint", format_version=1)
+        found |= dict(product="stewardship", release=version, engine="postgresql")
+        found |= dict(engine_version="18.7", objects={{"rules": {{"a": "1" * 64}}}})
+        print(json.dumps(found))
     case ["compose", "-f", _, "-p", _, "config", "--services"]:
         print(*names, sep="\\n")
     case ["compose", "-f", _, "-p", _, "stop", "scheduler"]:
@@ -732,6 +741,12 @@ def the_target_runs():
     assert (STATE / "stopped").read_text().split() == [], said()
     assert (SITE / "scheduler-image").read_text() == NEXT, said()
     assert left_behind() == [], said()
+    # The schema was read by each release's image, and only the release's
+    # own fingerprint, which none is published here, was not there (#3591).
+    for version in (RUNNING, TARGET):
+        why = "s fingerprint: not compared: Could not download schema"
+        whole = (SITE / "terminal.log").read_text()
+        assert f"{release.TAG}{version}'{why}" in whole, said()
 
 
 def test_an_update_ends_with_the_new_release_running(server):

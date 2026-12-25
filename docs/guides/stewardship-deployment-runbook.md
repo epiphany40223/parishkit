@@ -2697,6 +2697,33 @@ site for a person. It ends in one of these ways:
    The updater then starts at every quarter hour, and does what
    [the update policy](#the-update-policy) lets it do.
 
+**To compare the database with its release,** run
+`sudo parishkit-stewardship-update --check-schema`. It reads how the database
+is built (its tables, columns, functions and rights, never what is in them)
+with the image of the release that runs, and compares that with what the
+release published. It covers Stewardship's own tables and functions, not
+Django's, nor the database logins' own settings. It changes nothing, and the
+site may stay up. While it runs (usually well under a minute), an update or
+another command that takes the site's locks is refused. It ends in one of
+these ways:
+
+- **"The database matches stewardship-vX.Y.Z"** (exit status 0).
+- **"The database differs from stewardship-vX.Y.Z"** (exit status 3): the
+  lines before it name each difference, up to 50. Do not change the database
+  yourself. If the message says to finish an update first, do that, then run
+  this again. Otherwise report the lines where the message says. That page is
+  public: look first, and leave out any name that a person at your parish made.
+- **"Not compared: …"** (exit status 1): the reason follows, such as
+  GitHub not answering or Docker not running. Put it right and run it again. A
+  release older than 1.53.0 cannot be compared.
+
+Every update makes the same comparison twice, with the old release before the
+change and with the new one once the update is done, and logs the result in
+`/var/log/parishkit/stewardship-update.log`. For now it is only reported: a
+difference, or a comparison that could not be made, does not stop an update.
+Each may take some minutes when GitHub or Docker does not answer. Stopping the
+updater during the last one leaves the update done.
+
 **A timer left off is noticed.** Once no check for updates has worked for
 three days, or ten if the policy checks weekly, Admin Home says so, and an
 alert goes to the Administrators. A `--now` that works counts as a check;

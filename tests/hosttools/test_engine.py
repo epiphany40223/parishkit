@@ -542,6 +542,65 @@ def test_a_schema_that_cannot_be_read_after_the_change_is_a_failure():
     assert "notified" not in status(machine.host)
 
 
+def only_reports(machine):
+    """Run an update of a product whose schema comparisons only report
+    (#3591); return the run's exit status."""
+    return machine.update(schema_only_reported=True)[1]
+
+
+def test_a_comparison_that_only_reports_comes_after_the_run_is_reported():
+    machine = Machine()
+    assert only_reports(machine) == 0
+    names = machine.product.names()
+    assert names[-3:] == ["resume", "notify", "schema_read"]
+    assert names.count("schema_read") == 2 and len(names) == len(WHOLE)
+    compared = [seen[1] for seen in machine.releases.seen if seen[0] == "check_schema"]
+    assert compared == [RUNNING, TARGET]
+    kinds = [event["event"] for event in events(machine.host)]
+    assert kinds[-4:] == ["end", "step", "step", "check"]  # notify, then it
+
+
+def test_no_comparison_follows_a_run_that_did_not_finish():
+    for hook in ("busy", "health"):
+        machine = Machine()
+        machine.product.raises[hook] = engine.HookFailed("down")
+        assert only_reports(machine) != 0
+        assert machine.product.names().count("schema_read") == 1
+
+
+@pytest.mark.parametrize(
+    ("ending", "code", "why"),
+    [
+        (Interrupted(15), 1, "The comparison of the database was stopped."),
+        (Unfinished("a call"), 0, "a call could not be stopped."),
+        (engine.HookFailed("no database"), 0, "schema_read: no database."),
+        (ValueError("odd"), 0, "failed unexpectedly (odd)."),
+    ],
+)
+def test_nothing_that_ends_the_last_comparison_undoes_the_update(ending, code, why):
+    machine = Machine()
+
+    def after_the_run(context):
+        if state(machine.host)["release"] == TARGET.tag:
+            raise ending
+
+    machine.product.during["schema_read"] = after_the_run
+    assert only_reports(machine) == code
+    found = state(machine.host)
+    assert found["release"] == TARGET.tag and "failed" not in found
+    assert record(machine.host) is None
+    assert ended(machine.host)["outcome"] == "done"
+    assert status(machine.host)["last_update"]["outcome"] == "done"
+    assert status(machine.host)["held_for_person"] is False
+    (warned,) = [e for e in events(machine.host) if e["event"] == "warning"]
+    assert why in warned["message"]
+    assert warned["message"].endswith(
+        "The update was finished and recorded before this."
+    )
+    # The next run is not refused, and finds nothing to do.
+    assert machine.update()[1] == 0 and ended(machine.host)["outcome"] == "none"
+
+
 def test_a_notice_that_cannot_be_sent_is_logged_and_changes_nothing():
     machine = Machine()
     machine.product.raises["notify"] = engine.HookFailed("no mail")

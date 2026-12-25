@@ -958,9 +958,10 @@ it needs.
     apply.
 
   Two parts wait for what is not built:
-  - **The schema comparison**
+  - **The schema comparison as a condition**
     ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)).
-    Until then no step makes one. Once it is built, step 1 also runs
+    Until then no step makes one: `--check-schema` needs `state.json`,
+    which the migration has yet to write. Once it is built, step 1 also runs
     `update --check-schema` (HT-R-042, read-only), given P-13's runtime
     root and YAML path. A difference stops the migration with nothing
     changed: the nightly deploy goes on, and the difference goes to the
@@ -2259,7 +2260,9 @@ steps:
 5. **Pre-change copy** (HT-R-025): `backup`.
 6. **Change:** `change`; a `during` prerequisite pauses the run at the
    stage it declares. Then the comparison with the target release's
-   fingerprint ([HT-R-043](#checks-before-and-after-a-change)).
+   fingerprint ([HT-R-043](#checks-before-and-after-a-change)); while
+   that is only reported, it comes after stage 9 instead (HT-R-043,
+   **Present state**).
 7. **Start and verify:** `start`, the HTTPS check (HT-R-027) of the
    address `page` names, `health`'s own checks, then `resume`.
 8. **Finish or fail:** the core records the new release under
@@ -2298,7 +2301,7 @@ is shown the usage rather than starting a run outside its unit's
 limits; and `--to` is never the timer's, since the timer's run is to
 the eligible release alone: it needs `--now` or `--resume` (HT-R-046).
 Then each of the
-product's own modes (`--check` and `--check-host`, and later
+product's own modes (`--check`, `--check-host` and
 `--check-schema`), given alone; and `-h` or `--help` alone, the usage
 on standard output, exit 0. *Decided (2026-12-20, #3523), as built
 (#3551, #3584):* `self-test FORM` is for an updater's own use
@@ -2384,7 +2387,35 @@ common engine (HT-R-034) to the checks.
   anything stops, the core compares the live database, read-only, with
   the running release's [schema fingerprint](#the-schema-fingerprint),
   and refuses, naming the differences. *Proposed (the details):*
-  - **Who reads.** `schema_read` runs from a one-off of the running
+  - **Present state, for Stewardship**
+    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591),
+    its first slice): this comparison and HT-R-043's are made and logged,
+    and **neither refuses nor fails an update yet**, whatever it finds and
+    also when it could not be made. Refusing comes in the next slice, once
+    real servers have shown no false difference, and accepted differences
+    with it. Until then:
+    - The release's image reads, and the updater compares, since the
+      expected fingerprint is the updater's to download and verify. The
+      comparison is the image command's own (`parishkit.schema_fingerprint`),
+      the one module of the application that the updater carries.
+    - The log names the first 50 differences, a line each, with both
+      digests, and says how many more there are. The line that says the
+      result ends with "For now this is only reported: it does not stop an
+      update" unless the two match.
+    - A comparison that cannot be made is logged as "not compared: …", with
+      the reason: a release below the floor (Stewardship's is 1.53.0), an image
+      without the command, a reading that fails or is stopped, a
+      fingerprint that is missing or not verified for that release. Before
+      the change, a signal still ends the run, and so does a call that
+      could not be stopped, since it may still act.
+    - A comparison's time is bounded: the image stops its own reading after
+      120 seconds, and all of `schema_read` ends within its hook's 300;
+      each of the fingerprint's two downloads has 60 seconds, and cosign
+      60. So one takes at most about 8 minutes, and normally some seconds.
+      The fingerprint is downloaded again for each comparison and kept
+      nowhere.
+  - **Who reads.** *(The plan; **Present state** says what is built.)*
+    `schema_read` runs from a one-off of the running
     release's image, so the code that made that fingerprint in CI
     reads the live database. The comparison runs in the same command,
     given the fingerprint file, so one version of the code makes and
@@ -2422,6 +2453,17 @@ common engine (HT-R-034) to the checks.
     (with the accepted differences of the eligible release, if any) and
     prints its result, changing nothing. On a host without `state.json`
     (P-12) it takes the runtime root and YAML path as options (P-13).
+    *As built for Stewardship (#3591):* it compares with the running
+    release alone, the one `state.json` names, whose verified record must
+    name the image `web` runs; without `state.json` it refuses. It takes
+    the product's two locks and not the server's, since it installs
+    nothing; it never starts a stopped Docker; and it writes only its log
+    and, where missing, the updater's own cosign, as `--check` does. Exit
+    status 0 says that the two match, 3 that they differ (the image
+    command's own), and 1 that they were not compared, with the reason.
+    A difference is to be reported on the public issue page, without any
+    name that a person at the parish made; while a `changing` record is
+    there, that update is to be finished first instead.
   - **No fingerprint.** A running release older than the product's
     first fingerprinted release (a floor each release of the tools
     carries) skips this check, logged with the reason. A later release
@@ -2447,6 +2489,19 @@ common engine (HT-R-034) to the checks.
   Stewardship, and the notice names the differences. *(Proposed)* It
   runs for every release, whether or not its `schema_change` is set,
   and accepts nothing (HT-R-042's entries do not apply here).
+  - **Present state, for Stewardship**
+    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591),
+    its first slice): this comparison is made after the update is recorded
+    and reported done, with every service of the new release already
+    running, since it only reports (HT-R-042, **Present state**). So
+    nothing there, a signal or a reboot included, leaves a finished update
+    held for a person; it is only logged. The product's module says so
+    (`schema_only_reported`); for any other the engine compares after
+    `change`, as this rule says. **The slice in which a difference fails
+    the update must put it elsewhere:** before any background service
+    starts, so in the host half (**Under a coarse hook**, below). It must
+    then also settle what a signal or a power cut during it leaves, and
+    what `undo` says of that.
   - **Under a coarse hook.** *Proposed:* while P-11's first phase
     lasts, Stewardship's coarse `change` makes this comparison itself,
     since the background services start inside it, and the core does
@@ -2510,6 +2565,10 @@ decision, *Proposed* until the Administrator approves them.
     and of what it renders from fixed rows, and fail when either changes
     without `format_version` being raised in the same change. Until a
     release has published a fingerprint, version 1 may still change.
+    A change that raises it keeps the version before among those that are
+    read (`KNOWN_VERSIONS`): the newer updater compares the release before
+    too, by that release's own image and file (HT-R-048). Two versions are
+    never compared with each other.
   - **What it covers:** tables and views; columns (type, nullability,
     default, collation, order); checks, keys and foreign keys; indexes,
     and whether each is valid; function bodies and settings
@@ -3781,7 +3840,10 @@ notices.
   token's, 43 URL-safe characters, "[secret removed]"); the shared tools
   know no product's. *(Proposed, #3655)* Stewardship's spares the start of
   a Google client ID, which can be as long and is no secret, only right
-  before `.apps.googleusercontent.com`.
+  before `.apps.googleusercontent.com`. *(Proposed, #3591)* It spares the
+  names of the database's own objects too, which a schema that differs is
+  reported by: only `stewardship_`, or a migration's four digits and `_`,
+  followed by lowercase letters, digits and `_`.
   Every message is scrubbed of them wherever it goes: the terminal or
   journal, standard error, the log and the status file. Only a
   program's own output that a tool passes to the terminal is not
@@ -5036,10 +5098,10 @@ from the timer or by hand with `update --now`
     (Stewardship updates) where it has none:
     - the schema comparisons
       ([HT-R-042 and HT-R-043](#checks-before-and-after-a-change),
-      [#3591](https://github.com/epiphany40223/parishkit/issues/3591)):
-      Stewardship's `schema_read` reads nothing, and each comparison is
-      logged as not made. *Decided (2026-12-22, #3216):* automatic updates
-      may be turned on before they exist;
+      [#3591](https://github.com/epiphany40223/parishkit/issues/3591))
+      as conditions of an update: they are made and logged, and refuse
+      nothing yet (HT-R-042, **Present state**). *Decided (2026-12-22,
+      #3216):* automatic updates may be turned on before they do;
     - the link check ([HT-R-041](#checks-before-and-after-a-change);
       engine
       [#3216](https://github.com/epiphany40223/parishkit/issues/3216),
@@ -5184,6 +5246,15 @@ from the timer or by hand with `update --now`
     fixed address is its one source, so it is for a run by hand. The
     inspection login cannot be used: it has no password and no source but
     the socket in the PostgreSQL container.
+  - **The one-off** *(as built, #3591)* is Compose's own of the `migration`
+    service, given the release's image by a second Compose file in the
+    run's working directory, never pulled, with no other service started
+    and nothing to read on standard input. Its output goes to a file there,
+    at most 8 MiB, and is read as untrusted. It has the updater's one-off
+    name, so one whose client was stopped is removed at once, or by the
+    next run; and `barrier_on` removes it once more before anything stops,
+    since Docker may have made it late, and the host half's full stop would
+    wait for it with the site down.
   - **Rights in a canonical order** (HT-R-044). `inventory()` renders
     rights as the sorted `aclexplode` set. Where a relation's or a
     function's stored list is NULL, that is the engine's default rights;
@@ -5216,7 +5287,8 @@ from the timer or by hand with `update --now`
     rights, the writer guard and stray operators. Of the stored
     settings, the command itself refuses a `session_replication_role`
     other than `origin`, which would switch triggers and foreign keys
-    off. The slice that adds HT-R-042's comparison decides whether any
+    off. The first slice, which only reports, leaves the rest as it is; the
+    slice in which a difference refuses an update decides whether any
     other, or an event trigger, needs a check.
 - **`link_needs`:** on Production, the pre-upgrade backup's off-host
   copy: about the size of the last nightly backup, the off-site

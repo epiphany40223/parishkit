@@ -285,6 +285,19 @@ PINNED = {
         {"root": "/srv/app"},
         ("/usr/bin/jq", "-er", ".deployment.paths.credentials", TELL[-1]),
     ),
+    # The live schema (#3591): at most 8 MiB, by a one-off with a name.
+    "schema": (
+        COMPOSE | {"root": "/srv/app"},
+        (
+            *("/usr/bin/bash", "-c", 'ulimit -f 8192 && exec "${@:2}" >"$1"'),
+            *("bash", "/run/parishkit-stewardship-update/live-schema.json"),
+            *(*COMPOSED[:4], "-f"),
+            "/run/parishkit-stewardship-update/schema-service.json",
+            *("-p", "parish", "run", "--name", "parishkit-stewardship-update"),
+            *("--rm", "--no-deps", "-T", "migration", "schema-fingerprint"),
+            *("--config", "/srv/app/config/services/migration.yaml"),
+        ),
+    ),
     # HT-R-026's notice (#3590): the facts by a file, never in the arguments.
     "tell": (
         COMPOSE | {"root": "/srv/app"},
