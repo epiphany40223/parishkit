@@ -38,6 +38,7 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
@@ -226,7 +227,17 @@ def rehearsal_refusal(campaign_id):
     return None if state == "active" else Refusal(NO_REHEARSAL)
 
 
-def campaign_refusal(campaign, system):
+def one_rehearsal_reading():
+    """``rehearsal_refusal`` that reads each campaign once, for one request.
+
+    A page that asks both ``campaign_refusal`` and Send to the Testing
+    recipient's ``link_email_reasons`` (#3235) passes one of these to both,
+    so the two agree and the rehearsal is read once (#3170).
+    """
+    return cache(rehearsal_refusal)
+
+
+def campaign_refusal(campaign, system, *, rehearsal=None):
     """Why ``campaign`` refuses Open form now, or None while it admits it.
 
     From the same facts, clock and admission as the hand-off's second step
@@ -236,11 +247,14 @@ def campaign_refusal(campaign, system):
     ``SystemConfiguration`` row. The rehearsal is read only in Testing and
     only once the dates and state admit Open form; a page that needs this
     answer twice (the directory's Testing notice too) passes it on rather
-    than asking again (#3170).
+    than asking again (#3170), or shares its ``rehearsal`` reading
+    (``one_rehearsal_reading``).
     """
     reason = staff_entry_refusal(campaign_facts(campaign, system), _now())
     if reason is None:
-        return rehearsal_refusal(campaign.pk) if system.mode == "testing" else None
+        if system.mode != "testing":
+            return None
+        return (rehearsal or rehearsal_refusal)(campaign.pk)
     if reason is StaffEntryRefusal.NOT_STARTED:
         return Refusal(reason, campaign.active_configuration.start_date)
     return Refusal(reason)

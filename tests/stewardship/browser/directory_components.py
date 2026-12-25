@@ -10,6 +10,8 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.assisted_entry import Refusal
+from parishkit.stewardship.accounts.campaign_family_test import FamilyChoice
+from parishkit.stewardship.accounts.family_link_email_views import ALLOWANCE_USED
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.directories import (
     CHECKS,
@@ -62,6 +64,15 @@ def _table(rows, total, mailing, query=None):
 
 # The directory before the campaign starts (#3142): Open form is unavailable.
 NOT_STARTED = "/family-directory-not-started"
+# Send to the Testing recipient (#3235) in an Administrator's Testing draft:
+# LINK_ROWS Families, the last of which can't be sent now.
+LINK_EMAIL = "/family-directory-link-email"
+LINK_ROWS = 12
+LINK_REASON = "Can't be sent: waiting for the next ParishSoft update."
+# The dialog's answers, which a test's route gives its POSTs.
+LINK_REVIEW = "/family-link-email-review"
+LINK_FULL = "/family-link-email-full"
+LINK_SENT = "/family-link-email-sent"
 # Batch 3 of #3196: the page drawn with its Help control.
 HELP_PAGE = "/page-help/family-directory"
 
@@ -285,6 +296,29 @@ def components(context, admin):
             "filter_sizes": {"directory-filters": CODE_MESSAGE},
         }
     )
+    linked = [
+        values["table_rows"][0]
+        | {
+            "family_id": UUID(int=900 + number),
+            "display_name": f"Example {number}, Anna",
+            "family_duid": 900 + number,
+            "link_email_reason": LINK_REASON if number == LINK_ROWS else None,
+        }
+        for number in range(1, LINK_ROWS + 1)
+    ]
+    pages[LINK_EMAIL] = (
+        values
+        | code_list
+        | {
+            "table": _table(linked, LINK_ROWS, "no"),
+            "total": LINK_ROWS,
+            "link_email": True,
+            "link_email_dialog": True,
+            "testing_codes": True,
+            "testing_codes_administrator": True,
+            "family_test_url": "/admin/test-send/",
+        }
+    )
     pages.update(preset_pages(values | code_list, invited))
     pages.update(sorted_pages(values | code_list))
     result = {
@@ -301,6 +335,7 @@ def components(context, admin):
         )
         for path, data in pages.items()
     }
+    result |= link_email_answers(context)
     # The refusal page, on the converted base too (#2760); its other
     # refusals differ only in their words.
     result["/directory-error-400"] = (
@@ -311,6 +346,29 @@ def components(context, admin):
         ),
     )
     return result
+
+
+def link_email_answers(context):
+    """Send to the Testing recipient's review, ready and at the allowance, and
+    its Send's answer, as accounts/family_link_email_views.py draws them."""
+    review = {
+        "family": FamilyChoice(907, UUID(int=907), "eligible", "Example 7, Anna"),
+        "testing_recipient": "tests@example.org",
+        "preview": "signed-review",
+        "unavailable": None,
+    }
+    full = {"preview": None, "unavailable": ALLOWANCE_USED}
+    return {
+        path: (
+            "text/html",
+            render_to_string(
+                "stewardship/family-link-email-review.html", context | review | values
+            ),
+        )
+        for path, values in ((LINK_REVIEW, {}), (LINK_FULL, full))
+    } | {
+        LINK_SENT: ("text/html", '<p data-pk-outcome="saved">Test email requested.</p>')
+    }
 
 
 # The directory as a site in Testing mode shows it (#2324): the started

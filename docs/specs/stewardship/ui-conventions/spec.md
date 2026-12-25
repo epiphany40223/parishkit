@@ -2627,7 +2627,9 @@ directly, without the dialog (rule 5).
   [next to the control that caused it](#in-place-controls): where panes
   share one dialog, each pane has its own line, which the pane's forms name
   with `data-review-outcome` in place of the dialog's line, so the page
-  never scrolls to a line elsewhere.
+  never scrolls to a line elsewhere. Only when that line is no longer in
+  view, since its table was redrawn behind the dialog, does the dialog's
+  own line say it.
 - **A two-step review.** When one change is usually followed at once by a
   second that has its own review (Users' import of Ministry leaders, then
   the email telling them how to sign in,
@@ -2708,7 +2710,9 @@ directly, without the dialog (rule 5).
   [Go live page](../admin-portal/spec.md#go-live-page)'s Confirm
   Production when emails are due at once, the
   [held emails](../admin-portal/spec.md#restore-release)' send again, the
-  [chosen-Family Testing send](../admin-portal/spec.md#production-transition),
+  [chosen-Family Testing send](../admin-portal/spec.md#production-transition)
+  and its one-Family form,
+  [Send to the Testing recipient](../reports/spec.md#send-to-the-testing-recipient),
   and [Send to the rest](../admin-portal/spec.md#send-to-the-rest). The
   in-place confirmations among them have no review, so only their button
   names the send. A new review of that kind names its send from the start.

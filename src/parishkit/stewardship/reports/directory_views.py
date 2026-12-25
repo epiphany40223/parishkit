@@ -22,9 +22,15 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.accounts import role_refusal
-from parishkit.stewardship.accounts.assisted_entry import campaign_refusal
+from parishkit.stewardship.accounts.assisted_entry import (
+    campaign_refusal,
+    one_rehearsal_reading,
+)
 from parishkit.stewardship.accounts.authentication import denial, runtime
-from parishkit.stewardship.accounts.campaign_family_test import pick_reasons
+from parishkit.stewardship.accounts.campaign_family_test import (
+    link_email_reasons,
+    pick_reasons,
+)
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     runtime as family_runtime,
@@ -359,15 +365,33 @@ def directory(request, campaign_id):
             # (#3142), and the Testing note about codes; neither is read or
             # said for a reader without codes.
             testing = {"testing_codes": False, "family_test_url": None}
-            refused = None
-            if shows_codes:
+            refused, link_emails, link_email_dialog = None, None, False
+            configures = allows(principal, Capability.CONFIGURE)
+            rehearsal = one_rehearsal_reading()
+            if shows_codes or configures:
                 system = SystemConfiguration.objects.select_related(
                     "current_campaign__active_configuration"
                 ).get()
+            if configures:
+                # Send to the Testing recipient (#3235), for the roles of the
+                # send itself, whether or not they may see codes here: None
+                # outside a Testing draft, where the rows leave it out. The
+                # page draws its dialog throughout Testing, since a filter's
+                # answer can bring the rows' buttons in (UI-R-010).
+                link_email_dialog = system.mode == "testing"
+                link_emails = link_email_reasons(
+                    system,
+                    system.current_campaign,
+                    [row["family_duid"] for row in report["rows"]],
+                    rehearsal=rehearsal,
+                )
+            if shows_codes:
                 # Asked once for both, so the Testing note and Open form
                 # agree and the rehearsal is read once (#3154, #3170). The
                 # page is the current campaign's (``current_campaign``).
-                refused = campaign_refusal(system.current_campaign, system)
+                refused = campaign_refusal(
+                    system.current_campaign, system, rehearsal=rehearsal
+                )
                 testing = testing_codes_context(campaign_id, principal, refused=refused)
             report_url = reverse("admin:family_directory")
             # The response columns the Response choice shows (#933):
@@ -381,6 +405,8 @@ def directory(request, campaign_id):
             for row in report["rows"]:
                 row["date_cells"] = [(column, row[column.field]) for column in dates]
                 row["count_cells"] = [row[column.field] for column in counts]
+                if link_emails is not None:
+                    row["link_email_reason"] = link_emails[row["family_duid"]]
             context = (
                 report
                 | testing
@@ -429,6 +455,8 @@ def directory(request, campaign_id):
                     # the downloads (#3018).
                     "show_codes": shows_codes,
                     "open_form_refusal": refused,
+                    "link_email": link_emails is not None,
+                    "link_email_dialog": link_email_dialog,
                     # Where Back from an Open form tab returns (#529): this
                     # page, with its filters, sort and page.
                     "page_path": request.get_full_path(),

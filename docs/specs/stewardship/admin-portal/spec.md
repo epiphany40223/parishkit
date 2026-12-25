@@ -8015,6 +8015,12 @@ review step (D10).
   Families, and in Choose and send the Families last checked for this
   email, checked afresh, until they are sent.
 
+The Campaign Family directory and a Family's Timeline offer the same send for
+one Family's invitation,
+[Send to the Testing recipient](../reports/spec.md#send-to-the-testing-recipient)
+([#3235](https://github.com/epiphany40223/parishkit/issues/3235)); its
+tests are among Earlier test emails here and count toward the same ten.
+
 Each eligible Family's real message for a template its invitation or
 reminder schedules use is prepared with that Family's real code and link,
 which keep working after go-live

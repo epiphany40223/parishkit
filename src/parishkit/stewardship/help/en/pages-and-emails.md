@@ -255,8 +255,13 @@ The codes keep working after go-live, so delete the emails when you're done.
 
 A test isn't a scheduled email: it doesn't count as the Family's invitation or
 reminder, or toward going live. Answers given while testing are deleted when
-you go live. To walk through a Family's form without any email, use Open form
-in the [Campaign Family directory](page:family_directory).
+you go live.
+
+To walk through a Family's form without any email, use Open form
+in the [Campaign Family directory](page:family_directory). To send just one
+Family's invitation, use
+[Send to the Testing recipient](help:family-directory#link-email) there or on
+the Family's Timeline.
 
 Tests can be sent before the campaign starts, once the Testing rehearsal has
 started and a full ParishSoft refresh has made the Family links. Until then,

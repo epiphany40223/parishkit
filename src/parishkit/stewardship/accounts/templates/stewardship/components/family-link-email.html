@@ -1,0 +1,18 @@
+{% load i18n stewardship %}{% comment %}
+  Send to the Testing recipient (#3235; reports spec, "Send to the Testing
+  recipient"): one Family's real invitation, as a test email. A directory
+  row's Contact details and a Family's Timeline draw it, only for an
+  Administrator and only while the campaign is a Testing draft.
+
+  - ``family_id``: the Family's campaign record id, which the form posts.
+  - ``name``: the Family's name, said to screen readers after the label (none
+    for a Family ParishSoft no longer has).
+  - ``reason``: why it can't be sent now, shown beside the unavailable but
+    focusable button (UI-R-013), or none.
+
+  The form's Review opens the page's one family-link-email dialog
+  (components/family-link-email-dialog.html). The result is written to the
+  reserved line under the button, so nothing moves (UI-R-010, UI-R-011).
+{% endcomment %}{% if reason %}{% button type="button" variant="secondary" class="button-small" aria-disabled=True aria-describedby="family-link-email-reason-"|add:family_id %}{% translate "Send to the Testing recipient" %}{% if name %}<span class="visually-hidden"> {% translate "for" %} {{ name }}</span>{% endif %}{% endbutton %}
+<p class="help" id="family-link-email-reason-{{ family_id }}">{{ reason }}</p>{% else %}<form id="family-link-email-{{ family_id }}" method="post" action="{% url 'admin:family_link_email' %}" data-review-open="family-link-email-dialog" data-review-outcome="family-link-email-status-{{ family_id }}">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="family" value="{{ family_id }}">{% button type="submit" variant="secondary" class="button-small" %}{% translate "Send to the Testing recipient" %}{% if name %}<span class="visually-hidden"> {% translate "for" %} {{ name }}</span>{% endif %}{% endbutton %}</form>
+{% include "stewardship/components/review-outcome.html" with outcome_id="family-link-email-status-"|add:family_id %}{% endif %}

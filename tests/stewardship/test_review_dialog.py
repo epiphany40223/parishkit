@@ -130,6 +130,9 @@ DIALOG_PAGES = {
     "system-health-debug-button.html": "system-health.html",
     # Finish switching on an integration's status line (#1568).
     "integration-summary.html": "integration-settings.html",
+    # Send to the Testing recipient's dialog, which the directory and the
+    # Timeline include (#3235; test_family_link_email.py checks both do).
+    "family-link-email.html": "components/family-link-email-dialog.html",
 }
 
 

@@ -165,6 +165,8 @@ PERSONAL = frozenset(
         "family_directory",
         "family_directory_export",
         "find_family",
+        # Its review names the Family (#3235).
+        "family_link_email",
         "timeline",
         "timeline_export",
         "family_open_form",

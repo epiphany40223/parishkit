@@ -1,7 +1,7 @@
 {% load i18n stewardship %}{# The hub's Timeline tab (#1678, admin-portal spec "Hub tabs"): everything the Timeline page showed before the hub, plus the review lines; Administrators and Staff see it all (#1774) and export it (#1799), but only Administrators get the Mail message links. timeline.html includes it through components/tabs.html with the page's context, and only while this tab is chosen. The filter bar and the When heading refresh the table region (#table) inside this panel, in place. Only the converted Timeline (#2761) draws it, so it is in the family's markup: two family panels (header and body), the summary's fields as a labelled list, the filter bar's fields (plain controls, which stewardship-parts.css draws as the family's) and the family table; stewardship-reports.css lays them out. #}
 {% with summary=timeline.summary email=timeline.summary.last_email %}
 <section class="panel" id="timeline-summary" aria-labelledby="summary-heading">
-<div class="panel-header"><h2 id="summary-heading">{% translate "Summary" %}</h2></div>
+<div class="panel-header"><h2 id="summary-heading" tabindex="-1">{% translate "Summary" %}</h2></div>
 <dl class="panel-body">
 {% include "stewardship/timeline-family-fields.html" with engagement=timeline.engagement reason_id="open-form-reason" %}
 </dl>
@@ -35,3 +35,4 @@
 <input type="hidden" name="request_key" value="{{ export.request_key }}">
 {% if not export.mutable %}<p id="timeline-export-unavailable" class="help">{% translate "Exports are unavailable while other campaign work (a restore review, or a cleanup, purge or go-live step) is under way. Try again when it finishes." %}</p>{% endif %}
 {% translate "The file holds this Family's details, the summary and every line of the timeline, whatever Kind, From and Through show, as they are when you export; later activity is not included." as tip %}{% if show_codes %}{% translate "It includes the Family code." as codes %}{% endif %}{# Each button names the reason while exports are held (#563, #1331). #}{% export_actions "csv" "xlsx" "pdf" name="timeline" label=_("Export this timeline") tip=tip tip_more=codes enabled=export.mutable describedby=export.mutable|yesno:",timeline-export-unavailable" %}</form></div>{% endif %}
+{# Send to the Testing recipient's dialog (#3235), in this tab, so choosing the tab in place brings it with its button, and a review answered while another tab is shown opens nothing (ui-v1.js openReview). Nothing redraws the summary, so its own status line is always there for the result. #}{% if link_email %}{% include "stewardship/components/family-link-email-dialog.html" with fallback="summary-heading" %}{% endif %}

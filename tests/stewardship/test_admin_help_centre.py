@@ -351,6 +351,7 @@ def test_glossary_terms_say_which_topics_use_them():
     )
     assert everything["Testing recipient"] == (
         "Before the campaign",
+        "Campaign Family directory",
         "Dates and mail schedules",
         "How Stewardship works",
         "How campaign mail works",
@@ -361,6 +362,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Report emails",
         "Sent mail",
         "Set up Stewardship",
+        "Timeline",
         "Users",
     )
     for actor in EVERYONE:

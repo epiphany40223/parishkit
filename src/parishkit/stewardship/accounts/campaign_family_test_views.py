@@ -39,6 +39,7 @@ from .campaign_family_test import (
     NO_REHEARSAL,
     REASON_LABELS,
     SALT,
+    WORK_HELD,
     duid_list_rules,
     parse_family_duids,
     prepare,
@@ -191,9 +192,7 @@ def _unavailable(preview):
     if not preview.links_ready:
         return NO_LINKS
     if preview.held:
-        return _(
-            "Campaign work is in progress, so no test can be sent until it finishes."
-        )
+        return WORK_HELD
     if not preview.families:
         return CHOOSE_FIRST
     if not all(choice.eligible for choice in preview.families):
