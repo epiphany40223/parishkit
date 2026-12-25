@@ -320,7 +320,8 @@ def update_request(
 
     A request whose Member is no longer in ParishSoft is refused
     (``MemberNotInSource``, #1217), as a stale edit is, and so is one set aside
-    with its ignored New Member (``RequestSetAside``, #3307).
+    with its ignored New Member (``RequestSetAside``, #3307). A repeat of an
+    edit saved before either returns its revision (#3841).
     """
     identities = (actor_id, request_id, request_key)
     if (
@@ -330,7 +331,15 @@ def update_request(
     ):
         raise ValueError("Invalid Ministry follow-up change.")
     with work_transaction():
-        (target,) = _targets(store, actor_id, {request_id: expected_version})
+        (target,) = _targets(
+            store,
+            actor_id,
+            {request_id: expected_version},
+            # ``_revise`` then answers the repeat, or refuses its key (#3841).
+            recorded=MinistryWorkflowRevision.objects.filter(
+                actor_id=actor_id, request_key=request_key, request_id=request_id
+            ).exists,
+        )
         return _revise(
             store, actor_id, target, expected_version, request_key, change, _system()
         )

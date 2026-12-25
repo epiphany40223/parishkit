@@ -231,7 +231,8 @@ def test_edit_moves_the_request_into_another_leaders_scope(response_service):
             reviewed_ministry_duid=4,
         )
     join = withdraw_leave(harness)
-    decide(harness, staff, "edit", join, fields={"value": ["4"]})
+    drawn, edit_key, four = join.version, uuid4(), {"value": ["4"]}
+    notice = decide(harness, staff, "edit", join, fields=four, key=edit_key)
     assert (join.state, join.outcome, join.reviewed_ministry_duid) == (
         "resolved",
         "joined",
@@ -258,7 +259,7 @@ def test_edit_moves_the_request_into_another_leaders_scope(response_service):
     with pytest.raises(PermissionError):
         decide(harness, pantry, "back_to_review", join)
     key = uuid4()
-    decide(harness, fours, "back_to_review", join, key=key)
+    first = decide(harness, fours, "back_to_review", join, key=key)
     assert (join.state, join.reviewed_ministry_duid) == ("in_progress", None)
     assert str(join.pk) not in view(harness, fours)
     # Back with Food pantry, the request is outside the Ministry 4 leader's
@@ -266,14 +267,27 @@ def test_edit_moves_the_request_into_another_leaders_scope(response_service):
     # second, outdated post from them is stale.
     count = MinistryWorkflowRevision.objects.count()
     join.version -= 1
-    decide(harness, fours, "back_to_review", join, key=key)
+    assert decide(harness, fours, "back_to_review", join, key=key) == first
+    # The same key with another decision or note never reads as saved (#3841).
     join.version -= 1
+    for action, note in (("accept", ""), ("ignore", ""), ("back_to_review", "No")):
+        with pytest.raises(ValueError, match="already bound"):
+            decide(harness, fours, action, join, note=note, key=key)
     with pytest.raises(StaleDecision):
         decide(harness, fours, "accept", join)
     # On the request's current version, it is simply not theirs any more.
     join.refresh_from_db()
     with pytest.raises(PermissionError):
         decide(harness, fours, "accept", join)
+    # The Edit repeated, though the request is no longer edited, gets its first
+    # notice; its key with another Ministry or decision is refused (#3841).
+    join.version = drawn
+    again = decide(harness, staff, "edit", join, fields=four, key=edit_key)
+    assert again == notice
+    join.version = drawn
+    for action, fields in (("edit", {"value": ["9"]}), ("accept", {})):
+        with pytest.raises(ValueError, match="already bound"):
+            decide(harness, staff, action, join, fields=fields, key=edit_key)
     assert MinistryWorkflowRevision.objects.count() == count
 
 
