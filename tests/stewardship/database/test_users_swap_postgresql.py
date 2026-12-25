@@ -801,6 +801,9 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # context and 0264's alert content, so it runs again whole, after 0264.
 # 0266 (#3724) creates nothing: it replaces 0265's incident kinds and alert
 # content, so it runs again whole, last of all.
+# 0267 (#3783) creates nothing: it replaces 0161's view of the report emails a
+# resume sends, which 0161's rerun (``CLOSURE_CREATED``) brings back older;
+# ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1845,11 +1848,15 @@ CLOSURE_CONSTRAINTS = {
 # replace a view in place, by view, with the text that marks the later
 # definition. 0211 (#2563) replaces 0208's resume plan, which 0208's rerun
 # above puts back older; its file only replaces that view, so it runs again
-# whole.
+# whole. So does 0267 (#3783), which replaces 0161's view.
 CLOSURE_REPLACED_VIEWS = {
     "public.stewardship_delivery_family_recovery": (
         ("stewardship_jobs", "0046_resend_after_reminder"),
         "'invitation_after_reminder'",
+    ),
+    "public.stewardship_delivery_digest_recovery": (
+        ("stewardship_campaigns", "0031_resume_paused_reports"),
+        "'paused_ranges'",
     ),
 }
 

@@ -512,21 +512,23 @@ prepared in the moment before the pause is applied, applying it cancels that
 email, and its send waits for Resume too. **Send now** is no scheduled send,
 so it still sends a paused report.
 
-Two limits:
+One limit: what is owed from before the pause is read from the schedule as it
+is at Resume, since a pause is kept as moments and a send as its day. So a new
+time of day, time zone or campaign date set while the report is paused can
+move a past send across the moment the pause began. A send on the pause's
+first day that was owed at 7:00 AM, before a 1:00 PM pause, falls inside the
+pause once the time is 2:00 PM, and is not made after Resume; a time moved
+the other way makes that day's send owed. The change's review says when an
+email then waits for Resume, but not that one is no longer owed.
 
-- What is owed from before the pause is read from the schedule as it is at
-  Resume, since a pause is kept as moments and a send as its day. So a new
-  time of day, time zone or campaign date set while the report is paused can
-  move a past send across the moment the pause began. A send on the pause's
-  first day that was owed at 7:00 AM, before a 1:00 PM pause, falls inside the
-  pause once the time is 2:00 PM, and is not made after Resume; a time moved
-  the other way makes that day's send owed. The change's review says when an
-  email then waits for Resume, but not that one is no longer owed.
-- Resuming [campaign mail](#catch-up-recovery-and-holds) still counts a paused
-  report's owed email among the report emails to send, although that email
-  waits for the report's own Resume. The count comes from a database view, so
-  [#3783](https://github.com/epiphany40223/parishkit/issues/3783) corrects it
-  with a migration after the campaign.
+Resuming campaign mail leaves a paused report out too
+([#3783](https://github.com/epiphany40223/parishkit/issues/3783)): what it
+owes is not among the "Report emails to send" that the preview counts, and
+confirming creates no occurrence for it. Both read one view,
+`stewardship_delivery_digest_recovery` (frozen migration 0267), with the same
+rule as the scheduler: the last interval of `paused_ranges` is open. A report
+paused or resumed after the preview changes the plan, so Confirm asks for a
+new preview.
 
 Pausing is refused while a send of the report is in progress or uncertain,
 as every schedule change is. A paused one-time report whose time passes

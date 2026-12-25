@@ -671,6 +671,7 @@ SNAPSHOT_AFFINITY = {
         _modules(
             "delivery_control",
             "delivery_digest_recovery",
+            "resume_paused_reports",
             "resume_sender_check",
             "schedule_test_link",
             "withdrawal",

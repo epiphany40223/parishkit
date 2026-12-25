@@ -833,6 +833,9 @@ FROZEN = {
     "0266_send_alerts.sql": (
         "556b507d67cc09de8b307f6a0ac25d33528d0903f85661362fa061a864b15a80"
     ),
+    "0267_resume_paused_reports.sql": (
+        "2d478927a9ebef84ed2256107896cbfc195b091d66c3edb6df26460b1dff43a2"
+    ),
 }
 
 
@@ -1061,6 +1064,9 @@ MIGRATION_FINAL_VIEWS = {
             "stewardship_delivery_closed_coverage_summary",
             "stewardship_withdrawal_inventory",
         }
+    ),
+    "0267_resume_paused_reports.sql": frozenset(
+        {"stewardship_delivery_digest_recovery"}
     ),
 }
 

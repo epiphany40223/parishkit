@@ -326,3 +326,9 @@ number = 266
 issue = 3724
 branch = "pr/failed-send-alert"
 status = "reserved"
+
+[[reservation]]
+number = 267
+issue = 3783
+branch = "pr/resume-count-paused"
+status = "reserved"
