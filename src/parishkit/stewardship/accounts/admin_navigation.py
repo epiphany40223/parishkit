@@ -196,6 +196,8 @@ PAGES = {
     # Go live page's Activation step, whose Cancel go-live (formerly Withdraw
     # from Production) is a review dialog there (#1585 slice 5).
     "production_progress": Page("campaign", _("Production activation")),
+    # What is left once the campaign has closed (#527): it reads and links.
+    "finish_campaign": Page("campaign", _("Finish the campaign")),
     # Mail and Family portal
     "delivery_control": Page("mail", _("Pause and resume mail")),
     # Every email waiting to go out, with the launch or reminder send's
@@ -414,6 +416,11 @@ NOT_CONFIRMED = _(
     "Production has not been confirmed for this campaign; start at Go live"
 )
 NO_SOURCE_DATA = _("ParishSoft data has not been downloaded yet")
+NOT_CLOSED = _("The campaign has not closed yet")
+# Campaign states that read as closed. A purging campaign is never the
+# current one; reading it as closed keeps the menu and Home sensible if one
+# ever is.
+CLOSED_STATES = frozenset({"closed", "archived", "purging", "purge_cleanup_failed"})
 
 
 def _never(state):
@@ -519,6 +526,13 @@ def _confirmed(state):
     return None
 
 
+def _closed(state):
+    """Finish the campaign: nothing is finished until the campaign closes (#527)."""
+    if not state.campaign:
+        return NO_CAMPAIGN
+    return None if state.campaign.state in CLOSED_STATES else NOT_CLOSED
+
+
 @dataclass(frozen=True)
 class Entry:
     """One menu entry: the page it opens, who may see it and when it is unavailable.
@@ -566,6 +580,8 @@ MENU = (
     Entry("reminder_workgroup", _ADMIN, _unarchived),
     Entry("go_live", _ADMIN, _draft),
     Entry("production_progress", _ADMIN, _confirmed),
+    # What is left before the site can be taken down (#527).
+    Entry("finish_campaign", _ADMIN, _closed),
     # Mail and Family portal
     # Both modes: a Testing pause holds Testing email (#531).
     Entry("delivery_control", _ADMIN, _unarchived),

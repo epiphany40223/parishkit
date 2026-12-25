@@ -44,6 +44,12 @@ answers it had not submitted were not saved. It also sees the "After the
 campaign" text from [Pages and emails](page:content_catalog), so keep the
 parish's contact details there.
 
+## See what is left {#left roles=administrator}
+
+[Finish the campaign](page:finish_campaign) lists what is left before the site
+can be taken down, with a link to each page.
+[Its help](help:finish-the-campaign) explains the list.
+
 ## Enter late answers {#late}
 
 An Administrator, or Staff designated to see pledges, chooses **Open form**

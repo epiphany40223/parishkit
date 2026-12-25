@@ -201,6 +201,7 @@ def test_new_campaign_pages_refuse_without_a_current_campaign(auth_service, goog
         ("go_live_prepare", []),
         ("go_live_confirm", []),
         ("production_progress", []),
+        ("finish_campaign", []),
         ("campaign_mail", [uuid4()]),
         ("campaign_mail_families", [uuid4()]),
     ):

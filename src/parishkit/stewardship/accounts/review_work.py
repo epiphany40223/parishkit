@@ -498,7 +498,9 @@ class Card:
 
     ``url`` is None while the menu greys the stream's page out, and
     ``reason`` is then the menu's reason; ``count`` is None when it could not
-    be read (the card then shows no number).
+    be read (the card then shows no number). ``choice`` is the Stage choice
+    counted (a Stage value or ``NOT_SEEN``), for Finish the campaign, which
+    groups the cards by it (#527); the card itself never draws it.
     """
 
     label: str
@@ -507,6 +509,7 @@ class Card:
     count: int | None = None
     note: str | None = None
     other: None = None
+    choice: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -730,7 +733,7 @@ _MENU_POSITION = {entry.name: position for position, entry in enumerate(MENU)}
 STREAMS = tuple(sorted(_STREAMS, key=lambda view: _MENU_POSITION[view.entry]))
 
 
-def panels(chrome, review):
+def panels(chrome, review, *, every=False):
     """My review work's panels, from the chrome's menu and the view's counts.
 
     ``chrome`` is the Admin chrome (``admin_context``): a stream is shown
@@ -745,7 +748,8 @@ def panels(chrome, review):
     and Not seen in ParishSoft cards come only with their roster work
     (``read_flags``' ``roster``). A Not seen in ParishSoft card is shown
     only while some item carries the flag, as each worklist offers that
-    Stage choice.
+    Stage choice. ``every`` keeps both cards at zero or unread too, for Finish
+    the campaign, which must tell the two apart and keep its shape (#527).
     """
     from parishkit.stewardship.responses.census_resolution import updates_on
 
@@ -779,12 +783,12 @@ def panels(chrome, review):
             }
             # Not seen in ParishSoft is a Stage choice only while some item
             # carries the flag, so its card is too (#2101).
-            if not stream_counts.get(NOT_SEEN):
+            if not every and not stream_counts.get(NOT_SEEN):
                 stream_counts.pop(NOT_SEEN, None)
             # With the update off, only a change an earlier run left failed is
             # still Ready to update. An unread count (None) keeps its card.
             ready = Stage.READY_TO_UPDATE.value
-            if stream_counts.get(ready) == 0 and not updates_on():
+            if not every and stream_counts.get(ready) == 0 and not updates_on():
                 stream_counts.pop(ready)
             cards = _stage_cards(view, item, stream_counts)
         else:
@@ -831,7 +835,16 @@ def _stage_cards(view, item, counts):
             url = reverse("admin:update_parishsoft")
         elif url and view.stream in STAGE_LINKED:
             url = f"{url}?stage={stage}"
-        cards.append(Card(_label(stage), url, item.reason, counts[stage], view.items))
+        cards.append(
+            Card(
+                _label(stage),
+                url,
+                item.reason,
+                counts[stage],
+                view.items,
+                choice=stage,
+            )
+        )
     return cards
 
 

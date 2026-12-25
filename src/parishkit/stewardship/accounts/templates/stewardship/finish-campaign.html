@@ -1,0 +1,33 @@
+{% extends 'stewardship/admin-page.html' %}{% load finish_campaign i18n static stewardship %}
+{% block title %}{% translate "Finish the campaign" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-finish.css' %}">{% endblock %}
+{% block heading %}{% translate "Finish the campaign" %}{% endblock %}
+{% block content %}{% comment %}
+Finish the campaign (finish_campaign_views, #527): what is left before the
+site can be taken down. It reads and links only: no form, no action.
+finish_campaign.checklist builds the rows at render time, from the chrome's
+counts and the view's facts. The region is read again, in place and without
+renewing the sign-in, when its tab is shown again (data-reread-on-show). It
+moves nothing then (UI-R-011): every row and link is always drawn, zero
+included, the counts have a column of their own, and the sentence and each
+row's own line keep their room.
+{% endcomment %}
+<div class="finish-page"><a hidden data-in-place data-in-place-quiet data-reread-on-show href="#finish-checklist">{% translate "Check this page again" %}</a>
+<div id="finish-checklist" data-in-place-region>{% finish_checklist as finish %}
+<p class="finish-sentence" data-finish-sentence>{{ finish.sentence }}</p>
+{% for group in finish.groups %}<section class="panel" aria-labelledby="finish-{{ group.key }}">
+<div class="panel-header"><h2 id="finish-{{ group.key }}">{{ group.title }}</h2></div>
+<ul class="panel-body finish-rows">{% for row in group.rows %}<li class="finish-row{% if group.key == 'keep' %} finish-row-wide{% endif %}" data-finish-row="{{ row.key }}">
+<div class="finish-state">{% include "stewardship/components/state-badge.html" with state=row.state label=row.word %}</div>
+<div class="finish-what"><h3>{{ row.title }}</h3>
+{% if row.key == "renewals" %}<p class="finish-line finish-line-three">{% if row.found.ended %}{% blocktranslate count ended=row.found.ended with shown=row.found.ended|number %}{{ shown }} has already ended.{% plural %}{{ shown }} have already ended.{% endblocktranslate %} {% endif %}{% if row.found.ends %}{% if row.found.ended %}{% blocktranslate with date=row.found.ends|parish_date %}The next ends on {{ date }}.{% endblocktranslate %}{% else %}{% blocktranslate with date=row.found.ends|parish_date %}The earliest ends on {{ date }}.{% endblocktranslate %}{% endif %} {% translate "Do this first, before that date." %}{% elif row.found.ended %}{% translate "Do this first." %}{% endif %}</p>
+{% elif row.key == "mismatched" %}<p class="finish-line finish-line-long">{% if row.found %}{% translate "Checked against ParishSoft as of" %} <time datetime="{{ row.found|instant }}" data-local-instant>{{ row.found|instant }}</time>. {% translate "What was entered after that may not be checked yet." %}{% endif %}</p>
+{% elif row.key == "reports" %}<p class="finish-line finish-line-two">{% if row.state == "look" %}{% translate "Pause them, or let them go on until the site is taken down." %}{% endif %}</p>
+{% elif row.key == "archive" %}<p class="finish-line finish-line-long">{% if row.state == "done" %}{% translate "No Family answered, so there is no file." %}{% elif row.found.changed %}{% translate "An answer or a pledge decision came after the last download." %} {% if row.found.offer.reason %}{% include "stewardship/campaign-archive-reason.html" with archive=row.found.offer %}{% else %}{% translate "Download it again." %}{% endif %}{% elif row.found.at %}{% if row.found.by %}{% actor_link row.found.by as who %}{% blocktranslate %}Downloaded by {{ who }} on{% endblocktranslate %}{% else %}{% translate "Downloaded on" %}{% endif %} <time datetime="{{ row.found.at|instant }}" data-local-instant>{{ row.found.at|instant }}</time>. {% translate "Keep it in the parish's restricted archive folder." %}{% elif row.state == "todo" %}{% translate "Not downloaded yet." %} {% if row.found.offer.reason %}{% include "stewardship/campaign-archive-reason.html" with archive=row.found.offer %}{% endif %}{% endif %}</p>
+{% elif row.key == "backup" %}<p class="finish-line finish-line-long">{% if row.found.problem %}{{ row.found.problem }}. {% elif row.found.message %}{{ row.found.message }} {% elif row.found %}{% translate "Off-site copies are not set up." %} {% endif %}{% if row.found.at %}{% translate "Last copied:" %} <time datetime="{{ row.found.at|instant }}" data-local-instant>{{ row.found.at|instant }}</time>. {% translate "What changed after that isn't in it." %}{% endif %}</p>
+{% endif %}</div>
+<ul class="finish-links">{% for part in row.parts %}<li>{% if part.url %}<a href="{{ part.url }}">{{ part.label }}</a>{% else %}<span>{{ part.label }}{% if part.reason %} ({{ part.reason }}){% endif %}</span>{% endif %}{% if part.unread %} <span class="finish-count">{% translate "Could not check" %}</span>{% elif part.counted %} <span class="finish-count{% if not part.count %} finish-none{% endif %}" data-finish-count>{{ part.count|number }}</span>{% endif %}</li>{% endfor %}</ul>
+</li>{% endfor %}</ul>
+</section>{% endfor %}
+</div></div>
+{% endblock %}

@@ -133,11 +133,13 @@ now. [Review work overview](help:review-work) explains the lists.
 Choose a card under **Next steps**. The cards change as the campaign moves
 from Testing to its close. A greyed card says why it can't be opened now.
 
-After the close, the cards show what is left.
-[Memberships to renew](page:memberships_to_renew) comes first: if your
-memberships end each year, renew them before their end date. Don't wait for
-the reviews. If mail was paused at the close, **Resolve held messages** is
-next: receipts and report emails wait until you release or cancel them on
+After the close, [Finish the campaign](page:finish_campaign) comes first: it
+lists all that is left. [Memberships to renew](page:memberships_to_renew) is
+next: if your memberships end each year, renew them before their end date.
+Don't wait for the reviews.
+
+If mail was paused at the close, **Resolve held messages** follows: receipts
+and report emails wait until you release or cancel them on
 [Pause and resume mail](page:delivery_control).
 
 ## Related {#related}

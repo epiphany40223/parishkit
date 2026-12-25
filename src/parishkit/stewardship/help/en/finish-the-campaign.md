@@ -1,0 +1,72 @@
+---
+title: Finish the campaign
+audience: staff
+group: page
+summary: See what is left before the site can be taken down.
+pages: [finish_campaign]
+roles: [administrator]
+phase: after
+---
+
+This page opens once the campaign has closed. It lists what is left before
+the site can be taken down. Nothing on it changes anything: each link opens
+the page where the work is done.
+
+## Work down the list {#list}
+
+1. If **Memberships to renew** shows a number, do that row first, before the
+   date it names. Don't wait for the reviews.
+2. Then take a row marked **To do**, and choose its link. The number beside a
+   link counts what waits on that page.
+3. Come back. The list is read again by itself.
+4. Then go through the other rows marked **Look**. They may stay as they are;
+   you decide.
+
+**Done** means nothing is left in that row. **Not in this campaign** means the
+campaign didn't ask about it. Some rows never say **Done**, because the page
+can't be sure: they stay at **Look** and say what to check.
+
+## What some rows mean {#rows}
+
+- **Memberships to renew**: renew them before the date in the row. Those that
+  have already ended are no longer in ParishSoft: renew them now, but leave one
+  that somebody ended on purpose. Only Families that answered are listed, so
+  **Done** doesn't mean that every membership is renewed. See
+  [Memberships to renew](help:memberships-to-renew).
+- **Accepted, still to enter or handle**: enter these in ParishSoft, or mark
+  them handled. While updating is switched on, send the ones at Ready to
+  update with [Update ParishSoft](page:update_parishsoft). Changes at Updating
+  are being sent now.
+- **ParishSoft doesn't match**: see
+  [When ParishSoft doesn't match](help:census-changes#mismatch). What you
+  entered is checked only when ParishSoft is read again, so look once more
+  after a refresh or two.
+- **Email not sent yet**: [release or cancel](help:pause-and-resume-mail) what
+  a pause holds, and decide what is on [Held emails](page:held_emails). The
+  rest of the [Mail queue](page:mail_queue) goes out by itself; its number here
+  is everything on that page but **Paused**.
+- **Email that failed or may not have arrived**: settle each one on
+  [Sent mail](page:deliveries).
+- **Final archive file**: [download it](help:past-campaigns#archive) and keep
+  it in the parish's restricted archive folder. The row goes back to **To do**
+  when an answer or a pledge decision comes in after the last download. Some
+  decisions change nothing in the file, so it may ask once too often. It
+  can't tell whether the file was kept.
+- **Off-site backup**: the row shows when the last copy was made. What
+  changed after that isn't in it. On a site without copies to Google Drive it
+  stays at **To do**: your IT person copies the last backup by hand.
+
+One Family's answer can be on two lists: a Cannot contribute answer is on both
+Pledges and Limitations.
+
+## If a row says Could not check {#unknown}
+
+The number couldn't be read just now. Open the row's link to see for
+yourself, or come back in a few minutes.
+
+> **Ask IT:** If it keeps saying so, or **Off-site backup** stays at **To
+> do**, ask your IT person to look at [System health](page:system_health).
+
+## Related {#related}
+
+- [After the campaign](help:after-the-campaign)

@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts import finish_campaign
 from parishkit.stewardship.accounts import integration_views as integrations
 from parishkit.stewardship.accounts.integration_forms import LABELS
 from parishkit.stewardship.backup_sealing import parse_stored_key
@@ -45,6 +46,14 @@ INTEGRATIONS = {
     "unknown": ("neutral", "help"),
     "unset": ("neutral", "unset"),
 }
+# Finish the campaign's rows (#527).
+FINISH = {
+    "todo": ("warning", "warning"),
+    "look": ("info", "eye"),
+    "done": ("neutral", "check"),
+    "unknown": ("neutral", "help"),
+    "unset": ("neutral", "unset"),
+}
 
 
 def look(html):
@@ -70,6 +79,7 @@ def badge(state, label):
     [
         (reports.STATUS_LABELS, REPORT_STATUSES),
         (integrations.STATE_LABELS, INTEGRATIONS),
+        (finish_campaign.STATES, FINISH),
     ],
 )
 def test_every_state_has_its_badge(labels, looks):
@@ -103,6 +113,7 @@ def test_an_unknown_state_draws_no_icon():
         (SEND_RESULTS, set()),
         # Both mean the integration is set up.
         (INTEGRATIONS, {"ok"}),
+        (FINISH, set()),
     ],
 )
 def test_states_side_by_side_have_icons_of_their_own(looks, shared):

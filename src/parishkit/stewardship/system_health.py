@@ -2417,7 +2417,7 @@ def _debug_switch():
     return status, actor
 
 
-def _offsite(configuration):
+def offsite_copies(configuration):
     """The off-site copy status Home shows, or None when copies are not set up."""
     from .accounts.backup_destination import offsite_status
 
@@ -2734,7 +2734,7 @@ def read_health(store):
         # too (#531).
         paused = bool(campaign and campaign.delivery_paused)
         links_missing = _links_missing(configuration, campaign)
-        offsite = _offsite(configuration)
+        offsite = offsite_copies(configuration)
         debug_switch, debug_actor = _debug_switch()
         page = {
             "campaign_id": None if campaign is None else campaign.pk,
@@ -2874,7 +2874,7 @@ def preview_backup(caller, store):
             key=uuid4(),
             backup_at=backup_at,
             backup_bytes=backup_bytes,
-            offsite=_offsite(configuration) is not None,
+            offsite=offsite_copies(configuration) is not None,
             held=family_send_active(),
         )
 

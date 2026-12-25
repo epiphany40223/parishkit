@@ -64,6 +64,7 @@ SLASHLESS = (
     ("campaign/go-live/preparing", "go_live_prepare"),
     ("campaign/go-live/confirmation", "go_live_confirm"),
     ("campaign/production", "production_progress"),
+    ("campaign/finish", "finish_campaign"),
     ("reports", "reports"),
     ("reports/responses", "response_dashboard"),
     ("reports/comparison", "campaign_comparison"),

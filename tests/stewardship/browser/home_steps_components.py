@@ -5,8 +5,8 @@ the Ministry module off, so Ministry follow-up is greyed out with the menu's
 reason, Additional information carries an open count and two emails may not
 have arrived. ``PHONE_PATH`` is the same page; the test reads it at 320 px.
 ``CLOSED_PATH`` is an Administrator's Home on a closed campaign with the
-Ministry module and the census (#1590): Memberships to renew, the campaign-end
-lists, each with its count, then what else is left (#527).
+Ministry module and the census (#1590): Finish the campaign, Memberships to
+renew, the campaign-end lists, each with its count, then what else is left (#527).
 ``CLOSED_PAUSED_PATH`` is the same campaign closed while mail was paused. Home
 is only the Administrator's (#1726); Staff and Ministry leaders sign in to My
 review work (``review_work_components``).
