@@ -12,6 +12,10 @@ until talents were retired (#970); its SQL is
 ``stewardship_limitations_report_v2`` (migration 0126; v1 with each answer's
 key and latest review decision, #1685), which neither lists nor counts the
 talents older submissions recorded.
+
+A campaign that doesn't ask about Ministries has the Families' answers only
+(#3895): the read leaves the Members out and marks its result
+``no_ministries``, and the page and its files then say nothing about them.
 """
 
 import csv
@@ -25,6 +29,7 @@ from django.db import connection
 from django.utils.datastructures import MultiValueDict
 
 from parishkit.stewardship.accounts.policy import Capability, allows
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage, cannot_participate_placement
@@ -141,6 +146,30 @@ class LimitationsQuery:
         return {"search": self.search, "show": self.show}
 
 
+def _no_ministries(values):
+    """Whether a campaign with configuration ``values`` leaves Ministries out."""
+    return "ministry" not in (values or {}).get("modules", ())
+
+
+def no_ministries(campaign_id):
+    """Whether the campaign doesn't ask about Ministries: one read (#3895)."""
+    return _no_ministries(
+        Campaign.objects.values_list("active_configuration__values", flat=True).get(
+            pk=campaign_id
+        )
+    )
+
+
+def menu_filters(campaign):
+    """The selection's parameters for the menu's count of ``campaign``.
+
+    The page's default filters, without the Members' answers where the page
+    leaves them out (``limitations_report``), so the two always agree.
+    """
+    left_out = _no_ministries(campaign.active_configuration.values)
+    return LimitationsQuery(show="cannot_attend" if left_out else "any").form_values()
+
+
 def limitations_report(
     campaign_id, query, principal, *, contributions=True, scope=None
 ):
@@ -150,7 +179,8 @@ def limitations_report(
     (``contributions``, R39 finding 11), as the page and its downloads list
     them; a caller that needs only the summary passes False and pays
     nothing for Pledges' read. ``scope`` is the answers read (live ones
-    when None, #3151).
+    when None, #3151). A campaign without Ministries lists no Member, even
+    one who answered in Testing before Ministries were turned off (#3895).
     """
     if not allows(principal, Capability.CAMPAIGN_REPORT):
         raise PermissionError("The Limitations report is unavailable.")
@@ -160,8 +190,11 @@ def limitations_report(
         answers = (scope.response_mode, scope.rehearsal_epoch_id)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT {call}::text",
-            [campaign_id, json.dumps(query.form_values()), *answers],
+            # The campaign's modules come in the same statement (#3895).
+            f"SELECT {call}::text, (SELECT cc.values->'modules' "
+            "FROM stewardship_campaign c JOIN stewardship_campaign_configuration cc "
+            "ON cc.id=c.active_configuration_id WHERE c.id=%s)::text",
+            [campaign_id, json.dumps(query.form_values()), *answers, campaign_id],
         )
         value = cursor.fetchone()
     if value is None or value[0] is None:
@@ -169,6 +202,10 @@ def limitations_report(
     result = json.loads(value[0])
     if result.get("unavailable"):
         raise ReadUnavailable("Limitations report inputs are unavailable.")
+    result["no_ministries"] = _no_ministries({"modules": json.loads(value[1])})
+    if result["no_ministries"]:
+        result["members"] = []
+        result["summary"]["cannot_serve"] = 0
     # Each Family reads "Squyres, Jeff and Tracy", as in every Admin table
     # (#932), from the snapshot SQL read; the page and its downloads share it.
     source = result["metadata"]["source_id"]
@@ -323,11 +360,10 @@ def summary_line(result):
     """
     attend = len(result["families"])
     give = len(result.get("contributions", []))
-    line = (
-        f"{_counted(len(result['members']), 'Member', 'Members')} cannot "
-        f"participate in Ministries; {_counted(attend, 'Family', 'Families')} "
-        "cannot attend Mass"
-    )
+    line = f"{_counted(attend, 'Family', 'Families')} cannot attend Mass"
+    if not result.get("no_ministries"):
+        members = _counted(len(result["members"]), "Member", "Members")
+        line = f"{members} cannot participate in Ministries; {line}"
     if give:
         line += (
             f"; {_counted(give, 'Family', 'Families')} cannot contribute financially"
@@ -393,13 +429,17 @@ def export_tables(result, zone, *, time_text=iso_time):
 
 
 def limitations_csv(result, zone):
-    """One CSV: the Member table, a blank line, then the Family table."""
+    """One CSV: the Member table, a blank line, then the Family table.
+
+    Only the Family table in a campaign without Ministries (#3895).
+    """
     members, families = export_tables(result, zone)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(MEMBER_HEADINGS)
-    writer.writerows([csv_cell(value) for value in row] for row in members)
-    writer.writerow([])
+    if not result.get("no_ministries"):
+        writer.writerow(MEMBER_HEADINGS)
+        writer.writerows([csv_cell(value) for value in row] for row in members)
+        writer.writerow([])
     writer.writerow(FAMILY_HEADINGS)
     writer.writerows([csv_cell(value) for value in row] for row in families)
     return buffer.getvalue().encode("utf-8")
@@ -413,15 +453,19 @@ def report_information(
     The parish and campaign, the download time ``as_of`` in ``zone`` (a
     native date-time cell), both counts and the privacy line, labeled as
     the response lists' downloads label them. The CSV holds only the two
-    tables, as every report's CSV holds only its table (#966).
+    tables, as every report's CSV holds only its table (#966). ``members`` is
+    None in a campaign without Ministries, which counts none (#3895).
     """
+    counted = (
+        () if members is None else (("Members in this file", f"{len(members):,}"),)
+    )
     return (
         ("Report", TITLE),
         ("Parish", parish),
         ("Campaign", campaign),
         ("Downloaded at", as_of.astimezone(zone)),
         ("Display time zone", zone.key),
-        ("Members in this file", f"{len(members):,}"),
+        *counted,
         ("Family rows in this file", f"{len(families):,}"),
         ("Privacy", PRIVACY),
         *testing_files.details(testing),
@@ -433,7 +477,8 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
 
     ``parish`` and ``campaign`` are names and ``as_of`` the download time,
     as for ``limitations_pdf``; the "Report information" sheet and the
-    workbook's document properties state them.
+    workbook's document properties state them. No Members sheet in a campaign
+    without Ministries (#3895).
     """
     # Imported here, like the other export writers, to keep web startup light.
     from openpyxl import Workbook
@@ -441,13 +486,15 @@ def limitations_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
     from .xlsx_design import describe, style_information, style_table
 
     members, families = export_tables(result, zone)
+    sheets = [("Families", FAMILY_HEADINGS, families)]
+    if result.get("no_ministries"):
+        members = None
+    else:
+        sheets.insert(0, ("Members", MEMBER_HEADINGS, members))
     book = Workbook()
-    sheets = (
-        (book.active, "Members", MEMBER_HEADINGS, members),
-        (book.create_sheet(), "Families", FAMILY_HEADINGS, families),
-    )
-    for sheet, title, headings, rows in sheets:
-        sheet.title = title
+    book.remove(book.active)
+    for title, headings, rows in sheets:
+        sheet = book.create_sheet(title)
         for row_number, values in enumerate((headings, *rows), start=1):
             for column, value in enumerate(values, start=1):
                 # The shared writer keeps text literal, so a parish-typed "=..."
@@ -484,7 +531,8 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     and every page names its table with the page's table heading. The page
     frame names the parish and campaign, the download time ``as_of`` in
     ``zone`` and both counts. The caller lends the parish's date format
-    (``dates.using``).
+    (``dates.using``). A campaign without Ministries has only the Families
+    table (#3895).
     """
     from .pdf_design import (
         ACCENT_STRONG,
@@ -534,10 +582,10 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     # Each page carries the drawer of the table it belongs to, so one frame
     # holds both tables and numbers their pages together.
     pages = []
-    for caption, headings, rows in (
-        (MEMBER_CAPTION, MEMBER_HEADINGS, members),
-        (FAMILY_CAPTION, FAMILY_HEADINGS, families),
-    ):
+    tables = [(FAMILY_CAPTION, FAMILY_HEADINGS, families)]
+    if not result.get("no_ministries"):
+        tables.insert(0, (MEMBER_CAPTION, MEMBER_HEADINGS, members))
+    for caption, headings, rows in tables:
         table = Table.weighted(headings, [PDF_WEIGHTS[name] for name in headings])
         draw = drawer(caption, table)
         pages += [(draw, page) for page in table_pages(table, rows, body)]

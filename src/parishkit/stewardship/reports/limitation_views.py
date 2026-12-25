@@ -484,6 +484,7 @@ def report(request, campaign_id):
             action,
             mutable=mutable,
             testing=extra["scope"].mode == "testing",
+            no_ministries=result["no_ministries"],
         )
         if live is not None:
             # A review region's check: only the rows that changed, or
@@ -501,6 +502,7 @@ def report(request, campaign_id):
                 "campaign_id": campaign_id,
                 "query": worklist_query,
                 "query_fields": worklist_query.form_values(),
+                "no_ministries": result["no_ministries"],
                 "notice": extra.get("notice"),
                 "mutable": mutable,
                 # The answers the page is drawn with, which its in-place

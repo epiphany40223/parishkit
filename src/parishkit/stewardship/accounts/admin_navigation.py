@@ -605,7 +605,9 @@ MENU = (
     # Each Family's pledge: Administrators and designated Staff (#3018).
     Entry("pledges_to_enter", Capability.FINANCIAL_DETAIL, FINANCIAL),
     Entry("information_queue", Capability.ADDITIONAL_FOLLOWUP, _downloaded(_campaign)),
-    Entry("limitations_report", Capability.CAMPAIGN_REPORT, MINISTRY),
+    # Every campaign's Welcome page has the "cannot attend" box, so every
+    # campaign can have an answer here, whatever it asks about (#3895).
+    Entry("limitations_report", Capability.CAMPAIGN_REPORT, _campaign),
     # Reports and queries
     Entry("response_dashboard", Capability.CAMPAIGN_REPORT, _campaign),
     Entry("campaign_comparison", Capability.CAMPAIGN_REPORT, _campaign),
@@ -616,7 +618,7 @@ MENU = (
     # Family pledges designation on the page itself (#3018).
     Entry("family_directory", Capability.FAMILY_DIRECTORY, _downloaded(_campaign)),
     # Administrators and Staff, while the campaign asks about Ministries
-    # (#3361), as Limitations.
+    # (#3361).
     Entry("memberships_to_renew", Capability.CAMPAIGN_REPORT, MINISTRY),
     # Parish data
     Entry("parish_settings", _ADMIN),

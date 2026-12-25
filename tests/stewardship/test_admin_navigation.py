@@ -1439,6 +1439,16 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
             census,
             {"census_changes": 7, **queues, "ministry_entry": 6},
         ),
+        # Without Ministries, Limitations is still counted (#3895).
+        (
+            "staff",
+            _campaign("active", modules=("census",)),
+            {
+                "census_changes": 7,
+                "information_queue": 3,
+                "limitations_report": 4,
+            },
+        ),
         # A leader has no Census changes entry and never sees To enter by
         # hand, so neither count is read.
         ("ministry_leader", census, {"ministry_report": 2}),
@@ -1492,14 +1502,17 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
             # The roster count runs Ministry requests' To enter by hand
             # selection only past go-live, for Administrators and Staff.
             assert statements[0]["roster"] is (
-                role != "ministry_leader" and campaign.state != "draft"
+                role != "ministry_leader"
+                and campaign.state != "draft"
+                and "ministry" in campaign.active_configuration.values["modules"]
             )
             assert json.loads(statements[0]["roster_filters"]) == (
                 FollowupQuery(state="resolved", history="all").form_values()
                 | {"assignee": "any", "presence": "any"}
             )
             assert statements[0]["roster_outcomes"] == ["joined", "leave_confirmed"]
-            # Limitations runs its page's selection with the page's defaults.
+            # Limitations runs its page's selection with the page's defaults,
+            # the Members left out where the page leaves them out (#3895).
             assert statements[0]["limitations"] is (role != "ministry_leader")
             # With Pledges in the menu, Limitations' count adds the Cannot
             # contribute answers at To review (R39 finding 11).
@@ -1508,7 +1521,9 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
             )
             assert json.loads(statements[0]["limitation_filters"]) == {
                 "search": "",
-                "show": "any",
+                "show": "any"
+                if "ministry" in campaign.active_configuration.values["modules"]
+                else "cannot_attend",
             }
     # With the site's ParishSoft update off, a person enters the approved change
     # (#3713), so the menu's own numbers stay and Staff's card counts it.

@@ -334,9 +334,9 @@ def hub_sections(values, *, pledges=True):
     ``values`` is the campaign configuration's values. The Family tab needs
     census; the Member tabs census or Ministry stewardship; Financial needs
     Financial stewardship, and a reader with the Family pledges designation
-    (``pledges``, #3018); the last tab needs Ministry stewardship (where
-    cannot-participate answers are given) or Additional information. A tab
-    whose subject is not in the campaign is left out (ui-conventions
+    (``pledges``, #3018). The last tab is in every campaign, since every
+    form asks whether the Family cannot attend Mass (#3895). A tab whose
+    subject is not in the campaign is left out (ui-conventions
     "Conditional fields").
     """
     modules = set(values.get("modules", ()))
@@ -344,7 +344,7 @@ def hub_sections(values, *, pledges=True):
         "family": "census" in modules,
         "members": "census" in modules or "ministry" in modules,
         "financial": "financial" in modules and pledges,
-        "other": "ministry" in modules or bool(values.get("additional_information")),
+        "other": True,
     }
     return tuple(key for key in SECTIONS if applies[key])
 

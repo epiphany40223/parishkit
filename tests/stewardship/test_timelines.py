@@ -901,7 +901,9 @@ def test_hub_tabs_follow_the_campaign_modules():
         "financial",
         "other",
     )
-    assert hub_sections({"modules": ["financial"]}) == ("financial",)
+    # Every form asks whether the Family cannot attend Mass (#3895).
+    assert hub_sections({"modules": ["financial"]}) == ("financial", "other")
+    assert hub_sections({"modules": ["census"]}) == ("family", "members", "other")
     assert hub_sections({"modules": ["census"], "additional_information": True}) == (
         "family",
         "members",
@@ -912,7 +914,7 @@ def test_hub_tabs_follow_the_campaign_modules():
     assert hub_sections(
         {"modules": ["census", "financial", "ministry"]}, pledges=False
     ) == ("family", "members", "other")
-    assert hub_sections({"modules": ["financial"]}, pledges=False) == ()
+    assert hub_sections({"modules": ["financial"]}, pledges=False) == ("other",)
     path = reverse("admin:timeline", args=[FAMILY])
     members = (Subject("member-1", "Adams, Ann"), Subject("member-2", "Adams, Bo"))
     census = HubCensus(Subject("family", "Family"), members)

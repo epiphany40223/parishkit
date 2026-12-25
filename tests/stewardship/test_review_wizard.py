@@ -266,9 +266,8 @@ def test_the_wizard_orders_its_streams_with_additional_information_last():
 
 
 def test_a_pledges_run_leaves_out_cannot_contribute(monkeypatch):
-    """While Limitations is offered, a Pledges run skips the rows whose
-    Family answered Cannot contribute financially (reviewed there); the
-    others are kept (R52 Part W2)."""
+    """A Pledges run skips the rows whose Family answered Cannot contribute
+    financially (reviewed in Limitations); the others are kept (R52 Part W2)."""
     from types import SimpleNamespace
 
     from parishkit.stewardship.reports import pledge_review_views, review_streams
@@ -291,10 +290,6 @@ def test_a_pledges_run_leaves_out_cannot_contribute(monkeypatch):
     for stage in ("waiting", "all"):
         items = review_streams._pledges("c", {"stage": stage}, None)
         assert [item.id for item in items] == ["pledge-1", "pledge-3"], stage
-    # Without Limitations (no Ministry stewardship) nothing else offers them.
-    kept = review_streams._pledges("c", {"stage": "waiting"}, None, defer=False)
-    assert [item.id for item in kept] == ["pledge-1", "pledge-2", "pledge-3"]
-    assert review_streams.BY_KEY["pledges"].defers_to == "limitations"
     assert review_streams.BY_KEY["pledges"].basic_note == (
         "Families who answered Cannot contribute are in Limitations."
     )

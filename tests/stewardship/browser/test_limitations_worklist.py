@@ -16,6 +16,7 @@ from .limitations_components import (
     ACCEPTED_NOTICE,
     CONTRIBUTION,
     HANDLED,
+    NO_MINISTRIES,
     PATH,
     PLEDGES_LINK,
     UNDONE,
@@ -138,6 +139,26 @@ def test_the_page_fits_and_has_no_wcag_violation(
     WCAG violation."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + "/limitations-report")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert_accessible(page, axe_source)
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_without_ministries_nothing_is_about_members(
+    page, component_origin, axe_source, width
+):
+    """A campaign that doesn't ask about Ministries (#3895) lists its Families
+    alone: no Member column, no Ministries choice, and one table to export."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + NO_MINISTRIES)
+    assert page.locator("#limitations-filter option").all_inner_texts() == [
+        "Everything",
+        "Families that cannot attend Mass",
+    ]
+    assert page.locator("#table tbody tr").count() == 2
+    assert page.locator("#table th", has_text="Member").count() == 0
+    group = page.get_by_role("group", name="Export this list")
+    assert group.get_by_role("button", name="Export XLSX").count() == 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert_accessible(page, axe_source)
 

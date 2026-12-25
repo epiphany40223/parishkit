@@ -45,6 +45,8 @@ UNDONE_NOTICE = "The answer of Family DUID 2 sent back to review."
 CONTRIBUTION = "/limitations-report-cannot-contribute"
 # The current Testing rehearsal's answers (#3151).
 TESTING = "/limitations-report-testing"
+# A campaign that doesn't ask about Ministries: Families only (#3895).
+NO_MINISTRIES = "/limitations-report-no-ministries"
 PLEDGES_LINK = reverse("admin:pledges_to_enter") + "?stage=to_review"
 
 
@@ -120,18 +122,26 @@ def components(context, admin):
         stage="all",
         testing=False,
         chrome=None,
+        no_ministries=False,
     ):
         """Render the worklist with the table sorted as ``paging`` says, from
         ``data`` under the filters ``chosen`` at ``stage``; ``testing`` says
         they are a Testing rehearsal's (#3151). ``chrome``, when given, is the
-        Admin chrome in place of the fixture's (``HELP_PAGE``'s)."""
+        Admin chrome in place of the fixture's (``HELP_PAGE``'s);
+        ``no_ministries`` says the campaign doesn't ask about Ministries."""
         query = WorklistQuery(stage=stage, limitations=chosen or LimitationsQuery())
         shown, counts = at_stage(answer_rows(data or result()), stage)
         table = paginate(
             shown, paging, carry=list(query.form_values().items()), sorting=SORTING
         )
         worklist, table = worklist_page(
-            counts, query, table, PATH, mutable=True, testing=testing
+            counts,
+            query,
+            table,
+            PATH,
+            mutable=True,
+            testing=testing,
+            no_ministries=no_ministries,
         )
         return (
             "text/html",
@@ -147,6 +157,7 @@ def components(context, admin):
                     "query_fields": query.form_values(),
                     "notice": notice,
                     "mutable": True,
+                    "no_ministries": no_ministries,
                 },
             ),
         )
@@ -192,6 +203,7 @@ def components(context, admin):
         UNDONE: page({}, UNDONE_NOTICE, data=result(accepted=True)),
         CONTRIBUTION: page({}, data=contribution, stage="to_review"),
         TESTING: page({}, testing=True),
+        NO_MINISTRIES: page({}, data=result() | {"members": []}, no_ministries=True),
         # Nobody has a limitation yet, and a Stage with nothing at it: the
         # two empty states differ (#227).
         "/limitations-report-none": page({}, data=nobody),

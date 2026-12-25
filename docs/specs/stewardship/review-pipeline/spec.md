@@ -3057,7 +3057,7 @@ stream one at a time exactly when its Review work page is in their menu:
 | Census changes | `census_changes` (`VIEW_CENSUS`, census on) | Administrators, Staff | the Family, then each changed Member |
 | Ministry requests | `ministry_report` (`MINISTRY_REPORT`, scoped) | Administrators, Staff, Ministry leaders (their Ministries only) | one Member |
 | Pledges | `pledges_to_enter` (`FINANCIAL_DETAIL`) | Administrators, Staff with the [Family pledges designation](../spec.md#family-pledges-designation) | one Family |
-| Limitations | `limitations_report` (`CAMPAIGN_REPORT`, Ministry stewardship on) | Administrators, Staff | the Family (only with a Family answer: the financial one, its Pledges page, or Cannot attend Mass), then each Member with a Limitations answer |
+| Limitations | `limitations_report` (`CAMPAIGN_REPORT`) | Administrators, Staff | the Family (only with a Family answer: the financial one, its Pledges page, or Cannot attend Mass), then each Member with a Limitations answer |
 | Additional information | `information_queue` (`ADDITIONAL_FOLLOWUP`) | Administrators, Staff | one Family |
 
 - A stream is offered while its menu entry is available
@@ -3083,9 +3083,8 @@ stream one at a time exactly when its Review work page is in their menu:
   prayer services** is a Family answer too (the Limitations table's
   Families table), so it is on the Family page as well, for every reader
   of Limitations (#2123 slice 1; it has no Member to go to). Every other
-  Limitations answer is per Member and is on that Member's page. While
-  Limitations is offered, a Pledges run leaves a Cannot contribute
-  financially Family out
+  Limitations answer is per Member and is on that Member's page.
+  A Pledges run leaves a Cannot contribute financially Family out
   ([wizard filters and sort](#wizard-filters-and-sort)), so that answer
   is reviewed in Limitations only.
 - While other campaign work holds the campaign, pages draw no action icons,
@@ -3113,11 +3112,10 @@ Advanced when it is drawn with an Advanced filter set):
   - Ministry requests: "Member's name or the Ministry. Leave blank for
     every waiting request."
   - Pledges: "Family name or the Family DUID. Leave blank for every
-    waiting pledge." While Limitations is offered, a second line under
-    it says "Families who answered Cannot contribute are in
-    Limitations." (R52 Part W2; see Pledges below). Only Basic shows
-    that line, as the Administrator asked; Advanced leaves the same
-    Families out.
+    waiting pledge." A second line under it says "Families who answered
+    Cannot contribute are in Limitations." (R52 Part W2; see Pledges
+    below). Only Basic shows that line, as the Administrator asked;
+    Advanced leaves the same Families out.
   - Limitations: "Family name, a Member's name, or the Family DUID. Leave
     blank for every waiting answer."
   - Additional information: "Family name, the Family DUID, or words in
@@ -3156,18 +3154,17 @@ Advanced when it is drawn with an Advanced filter set):
   filters and shown only while Advanced is chosen; Basic starts with Last
   name (A–Z) (the Administrator, 2026-11-08, #2397).
 
-- **Pledges leave out Cannot contribute:** while the reader is offered
-  Limitations (it needs Ministry stewardship), in Basic and Advanced
-  alike, a Pledges run implicitly leaves out the pledge rows whose Family answered
+- **Pledges leave out Cannot contribute:** in Basic and Advanced alike, a
+  Pledges run implicitly leaves out the pledge rows whose Family answered
   **Cannot contribute financially** (the rows `pledge_rows` marks
   `cannot_give`), with no filter to bring them back: that answer is
   reviewed in the Limitations run, which keeps including it on the
   Family's page ([wizard streams and access](#wizard-streams-and-access)).
   Only the Pledges wizard sequence leaves them out; the Pledges table
   keeps listing them (when a start would list only those, the start page
-  says "Nothing matches these filters." and starts nothing). Without
-  Limitations nothing else offers those Families one at a time, so a
-  Pledges run keeps them (R52 Part W2; the Administrator, 2026-10-25).
+  says "Nothing matches these filters." and starts nothing). Whoever may
+  review Pledges is offered [Limitations](../reports/spec.md#limitations),
+  in every campaign (R52 Part W2; the Administrator, 2026-10-25).
 
 Nothing a reader types reaches an address: the search travels only in the
 POST that starts the run, as on the tables
