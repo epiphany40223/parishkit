@@ -7,11 +7,56 @@ pages: []
 roles: [administrator, staff]
 phase: during
 steps:
+  opening-day: The last checks, and what to leave alone while the invitation goes out.
   mail: Queue, sent mail, refused addresses and pausing.
   review: Daily or weekly, for census changes, Ministries, pledges and more.
 ---
 
 Once the campaign is live, look in a few times a week.
+
+## On the opening day {#opening-day roles=administrator}
+
+The day before:
+
+- Read the invitation once more on [Pages and emails](page:content_catalog).
+  Send its [sample test](help:pages-and-emails#test) before you go live: after
+  that, a test can be sent only while mail is paused.
+- Check the times of the invitation and the reminders on
+  [Campaign calendar](page:schedule_calendar).
+- Check that Staff and Ministry leaders are on [Users](page:users).
+- Check that [System health](page:system_health) shows no Warning or Error, and
+  that mail isn't [paused](page:delivery_control): a pause holds the invitation
+  too.
+
+While the invitation goes out:
+
+- Follow it on [Mail queue](page:mail_queue), which updates by itself and
+  estimates when it finishes. A thousand emails can take half an hour or more.
+  Reload [Sent mail](page:deliveries) to see its newest emails.
+- Don't change settings, pages or emails. Each change can refuse Families for
+  a moment.
+- Don't refresh from ParishSoft unless a change can't wait. It slows the emails
+  and the form.
+- Ask your IT person not to restart or update anything until the emails are
+  sent. An email being sent could end as
+  [Not sure it arrived](help:glossary#not-sure).
+
+If something looks wrong:
+
+- No emails go out: [Mail queue](page:mail_queue) says what holds them. A
+  sending limit ends by itself; a halted mail sender needs a person.
+- The form is slow to open: it is usually quicker once the emails are sent.
+  Version and services on [System health](page:system_health) shows how long it
+  takes, and warns when many Families wait.
+- The invitation's text is wrong: [stop the send](help:mail-queue#stop) first,
+  then correct it.
+- A Family can't get in: see
+  [A Family's code is refused](help:during-the-campaign#code-refused).
+
+Before the first reminder, look at
+[Refused addresses](page:delivery_refusals). No reminder goes to an address
+listed there until it is corrected in ParishSoft or, once its mailbox works
+again, cleared.
 
 ## Watch the mail go out {#mail roles=administrator}
 
@@ -112,6 +157,19 @@ which Member and field to correct.
 
 > **Ask IT:** [Families the form cannot open](help:families-the-form-cannot-open)
 > names each Family and the field to correct.
+
+### A Family's code is refused {#code-refused}
+
+Ask the Family to check the code and type it again, or to open the personal
+link in its campaign email, which needs no code.
+
+If it has no email, or the link is refused too, find the Family in the
+[Campaign Family directory](page:family_directory). It shows the Family's code,
+and **Open form** fills the form in for them. If you don't see codes there, ask
+an Administrator.
+
+If the page says "Family codes are paused for now", see
+[When Family codes are paused](help:families-and-codes#paused).
 
 ### A review list counts more than a report {#counts}
 
