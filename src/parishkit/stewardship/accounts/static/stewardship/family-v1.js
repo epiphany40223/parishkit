@@ -557,9 +557,6 @@
     // Draw ``next``, a fresh form: its own current values, nothing kept from
     // a form drawn before (#3371). Unsent changes are lost; Submit is where
     // a form that changed while open is put onto the current one.
-    // A field the form no longer asks for, sent only for a tab loaded before
-    // it was retired (#3274; responses/presentation.py), is never drawn or sent.
-    if (next.household) next.household.fields = next.household.fields.filter((field) => !field.retired);
     form = next;
     answers = {family: Object.fromEntries((next.household?.fields || []).map(
       (field) => [field.name, structuredClone(field.value)])),

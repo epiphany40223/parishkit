@@ -30,8 +30,8 @@ def test_household_http_complete_response_and_revisit(live_response_service, opt
     with web_login():
         form = load_form(harness)
         assert form["family"]["registration_date"] is None
-        asked = [f for f in form["household"]["fields"] if not f.get("retired")]
-        assert {f["name"]: f["available"] for f in asked} == {
+        fields = form["household"]["fields"]
+        assert {f["name"]: f["available"] for f in fields} == {
             "home_address": True,
             "email_opt_out": False,
         }
@@ -58,11 +58,7 @@ def test_household_http_complete_response_and_revisit(live_response_service, opt
         del answers["family"]["mailing_address"]
         del answers["family"]["mailing_same_as_home"]
         assert answers_for(revisited) == answers
-        assert all(
-            field["changed"]
-            for field in revisited["household"]["fields"]
-            if not field.get("retired")
-        )
+        assert all(field["changed"] for field in revisited["household"]["fields"])
         response = post(
             harness.client,
             "/family/submit",

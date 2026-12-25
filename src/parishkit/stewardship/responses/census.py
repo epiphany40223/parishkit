@@ -51,8 +51,6 @@ HOUSEHOLD_FIELDS = frozenset(field.name for field in FAMILY_FIELDS)
 # given before are still kept, shown and worked, and every stored response
 # still has it: ``reviewed.carried_mailing`` supplies it.
 FORM_FIELDS = tuple(field for field in FAMILY_FIELDS if field.name != "mailing_address")
-# What a tab loaded before #3274 still sends for it, which is ignored.
-RETIRED_ANSWERS = frozenset({"mailing_address", "mailing_same_as_home"})
 
 
 class InvalidHousehold(ValueError):
@@ -349,9 +347,9 @@ def validate_household(payload, sources):
     """Validate the household answer the form asks for (``FORM_FIELDS``).
 
     None on an opt-out control means an untouched unavailable source value, not
-    False. An explicit boolean expresses the Family's choice. A tab loaded
-    before #3274 also sends a mailing address (``RETIRED_ANSWERS``), which is
-    left out of the result: the response's own is ``reviewed.carried_mailing``.
+    False. An explicit boolean expresses the Family's choice. Any other key is
+    refused, a mailing address too (#3285): the response's own is
+    ``reviewed.carried_mailing``.
     """
     if (
         type(sources) is not dict
@@ -359,7 +357,7 @@ def validate_household(payload, sources):
         or any(not isinstance(value, KnownValue) for value in sources.values())
     ):
         raise TypeError("Trusted household source availability is required.")
-    if type(payload) is not dict or set(payload) - RETIRED_ANSWERS != {
+    if type(payload) is not dict or set(payload) != {
         field.name for field in FORM_FIELDS
     }:
         raise InvalidHousehold({"family": "Review every household census field."})

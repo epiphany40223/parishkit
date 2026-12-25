@@ -233,7 +233,7 @@ def test_opt_out_does_not_coerce_other_types(value):
 
 
 @pytest.mark.parametrize(
-    "retired",
+    "mailing",
     [
         {"mailing_address": address(), "mailing_same_as_home": False},
         {"mailing_address": {"line1": "1 Half St"}, "mailing_same_as_home": "yes"},
@@ -241,13 +241,14 @@ def test_opt_out_does_not_coerce_other_types(value):
         {"mailing_same_as_home": True},
     ],
 )
-def test_a_mailing_address_from_a_tab_loaded_before_is_ignored(retired):
-    """#3274: the form asks for none. A tab loaded before the upgrade still
-    sends one after it reloaded its form: never an error, never an answer."""
+def test_a_mailing_address_is_refused_as_any_unknown_answer(mailing):
+    """#3274, #3285: the form asks for none and its data has none, so nothing
+    the page sends has one, and no answer is silently dropped."""
     asked = household(home_address=address())
-    assert validate_household(asked | retired, sources()) == validate_household(
-        asked, sources()
-    )
+    assert validate_household(asked, sources())
+    with pytest.raises(InvalidHousehold) as denied:
+        validate_household(asked | mailing, sources())
+    assert denied.value.fields == {"family": "Review every household census field."}
     assert {field.name for field in FORM_FIELDS} == {"home_address", "email_opt_out"}
 
 

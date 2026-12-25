@@ -22,7 +22,6 @@ from .census import (
     FORM_FIELDS,
     HOUSEHOLD_FIELDS,
     address_complete,
-    blank_address,
     country_choices,
     form_address,
     us_region_choices,
@@ -446,37 +445,11 @@ def _household_presentation(values, added=frozenset()):
             }
         )
     return {
-        "fields": [*fields, retired_mailing()],
-        "mailing_same_as_home": False,
+        "fields": fields,
         "address_limits": dict(ADDRESS_LIMITS),
         "countries": country_choices(),
         "us_regions": sorted(us_regions()),
         "us_region_choices": us_region_choices(),
-    }
-
-
-def retired_mailing():
-    """The mailing address as a form still carries it, only for an older tab.
-
-    A tab loaded before #3274 runs the family-v1.js of its day, which cannot
-    draw a refreshed form without this field (and ``mailing_same_as_home``
-    beside it) and would lose the Family's edits. It gets the field blank,
-    under a heading that says it is no longer used; the present family-v1.js
-    drops a ``retired`` field, and ``census.validate_household`` ignores its
-    answer. All three must stay until no such tab can remain open; #3285 removes
-    them.
-    """
-    return {
-        "name": "mailing_address",
-        "label": "Mailing address (no longer used)",
-        "kind": ValueKind.ADDRESS.value,
-        "value": blank_address(),
-        "incomplete": False,
-        "available": True,
-        "changed": False,
-        "conflict": False,
-        "added": False,
-        "retired": True,
     }
 
 

@@ -3,8 +3,7 @@
 This is deliberately a pure function. Neither malformed nor valid input can
 create a draft; the final-submit owner calls it inside its locked transaction.
 Unknown fields and household identities are rejected rather than silently
-discarded (the one exception is ``census.RETIRED_ANSWERS``, #3274), so a
-forged/stale browser cannot choose the scope of validation.
+discarded, so a forged/stale browser cannot choose the scope of validation.
 """
 
 from datetime import date
@@ -61,8 +60,7 @@ def validate_answers(
     Text limits are part of the server-owned form definition. Known source
     multiple-address email fields remain usable; every nonblank address must
     pass the shared syntax validator. No browser-supplied Family identity,
-    source field map, ignored key (except ``census.RETIRED_ANSWERS``, #3274)
-    or disabled-module answer is accepted.
+    source field map, ignored key or disabled-module answer is accepted.
     """
     if (
         not isinstance(inputs, CensusInputs)
