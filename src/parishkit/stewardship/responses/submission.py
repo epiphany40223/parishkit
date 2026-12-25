@@ -44,7 +44,7 @@ from .models import Submission
 from .presentation import form_presentation
 from .proposals import derive_proposals
 from .receipts import create_submission_receipt, receipt_sender
-from .reviewed import carried_mailing, entered_members
+from .reviewed import carried_mailing, entered_members, typed_single_spaced
 from .source_inputs import load_ministry_inputs
 from .stale import as_sent, check_page, rebased, with_page_values
 from .validation import validate_baseline
@@ -273,6 +273,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 payload = with_page_values(held, sent, payload)
                 answers = complete(payload, held)
             if census:
+                answers = typed_single_spaced(answers, validated)
                 # The form does not ask for a mailing address, and the stored
                 # response must have one (#3274).
                 answers["family"] |= carried_mailing(

@@ -171,6 +171,11 @@ _PLUS_FOUR = re.compile(r"[0-9]{4}")
 _US_ZIP = re.compile(r"[0-9]{5}(?:-[0-9]{4})?")
 
 
+def one_spaced(text):
+    """``text`` with each run of white space, a no-break space too, as one space."""
+    return _SPACES.sub(" ", text)
+
+
 def source_address(fields):
     """ParishSoft's primary address as the Family form's parts, or None if blank.
 
@@ -190,7 +195,7 @@ def source_address(fields):
     def part(*names):
         """The named fields' text, joined and tidied; blank when absent or null."""
         text = " ".join(fields.get(name) or "" for name in names)
-        return _SPACES.sub(" ", unicodedata.normalize("NFC", text)).strip(" ")
+        return one_spaced(unicodedata.normalize("NFC", text)).strip(" ")
 
     region, postal = part("primaryState"), part("primaryPostalCode")
     code = (

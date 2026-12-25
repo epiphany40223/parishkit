@@ -286,7 +286,11 @@ define it exactly. It is shown:
   [My review work](#role-views) and an Entered incorrectly choice in the
   Stage filter;
 - with ParishSoft now and the carried-forward value side by side, so the
-  difference is visible without opening anything.
+  difference is visible without opening anything. But a repeated space can't
+  be seen there. It can still be the difference where ParishSoft had it in a
+  name that the Family edited and Staff corrected in place, where Staff typed
+  it in Edit, or in a change stored before
+  [Submit made spaces single](../parishioner-portal/spec.md#common-validation).
 
 It is fixed by Staff or an Administrator in one of two ways: correct the
 value in ParishSoft and mark **Entered by hand** again (the next refresh
