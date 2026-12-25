@@ -39,7 +39,7 @@ from parishkit.stewardship.pipeline import (
     shown_value,
 )
 
-from .census import FAMILY_FIELDS, inferred_country
+from .census import FAMILY_FIELDS, inferred_country, one_spaced
 from .comparison import ValueKind, value_key
 from .effective import (
     CLOSED_EXECUTIONS,
@@ -85,6 +85,11 @@ KINDS = {
 # itself, whatever the Family submits.
 PARISH_FIELDS = frozenset(
     {("member", field.name) for field in MEMBER_FIELDS} | {("family", "home_address")}
+)
+# A Member's fields of plain text, such as a name. The others have rules of
+# their own: a phone, say, is compared by its digits.
+TEXT_FIELDS = frozenset(
+    field.name for field in MEMBER_FIELDS if field.kind is ValueKind.TEXT
 )
 # A census answer the response does not give (a field it does not present,
 # a proposed Member it no longer lists), told apart from a known null.
@@ -673,6 +678,66 @@ def census_fields(inputs, entries, additions=None):
             )
         )
     return tuple(result)
+
+
+def _tidied(values, names):
+    """``values`` with the text of each of ``names`` it has in single spaces."""
+    return values | {
+        name: one_spaced(values[name])
+        for name in names
+        if type(values.get(name)) is str
+    }
+
+
+def typed_single_spaced(answers, validated):
+    """The validated census ``answers`` with single spaces in what the Family typed.
+
+    On the lists that Staff type from, a second space can't be seen and a
+    no-break one looks like any other. So Staff type one ordinary space, and a
+    refresh called their right entry wrong (#3717). This covers a Member's
+    ``TEXT_FIELDS``, a New Member's and the home address. Email addresses,
+    phones, dates, choices, notes and additional information are left alone.
+
+    An answer left as the form drew it stays exactly as it is, whoever put the
+    spaces there (ParishSoft, an earlier answer, Staff): tidied, it would be a
+    change that nobody made. The home address and a New Member are each one
+    answer. ``validated`` is the submit's ``BaselineValidation``.
+
+    What is stored is therefore always an answer that the Family could have typed
+    itself, so the database's checks, which read the stored answers, see nothing
+    new. A Submit with nothing to tidy, nearly every one, makes no query.
+    """
+    home = answers["family"]["home_address"]
+    tidy = answers | {
+        "family": answers["family"] | {"home_address": home and _tidied(home, home)},
+        **{
+            group: {
+                key: _tidied(values, TEXT_FIELDS)
+                for key, values in answers[group].items()
+            }
+            for group in ("members", "proposed_members")
+        },
+    }
+    if tidy == answers:
+        return answers
+    entries = entries_of(validated.baseline.shown_items, CENSUS)
+    fields = {
+        (field.entity, str(field.identity), field.field): field.effective.value.value
+        for field in census_fields(validated.current, entries)
+    }
+    for (entity, key, name), drawn in fields.items():
+        if (entity, name) == ("family", "home_address"):
+            if same(ValueKind.ADDRESS, home, drawn):
+                tidy["family"][name] = home
+        elif entity == "member" and name in TEXT_FIELDS:
+            sent = answers["members"].get(key, {})
+            if name in sent and same(ValueKind.TEXT, sent[name], drawn):
+                tidy["members"][key][name] = sent[name]
+    for key, row in proposed_draw(entries):
+        sent = answers["proposed_members"].get(key)
+        if sent and same(ValueKind.MEMBER, sent, row.submitted_value):
+            tidy["proposed_members"][key] = sent
+    return tidy
 
 
 def carried_mailing(validated, home):
