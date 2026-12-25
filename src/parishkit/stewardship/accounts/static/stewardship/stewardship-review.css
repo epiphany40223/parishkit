@@ -175,7 +175,8 @@
    it takes no height of its own, standing into the row gap under it, so the
    line and the rows under it sit where they do without it. */
 .page-header-help:has(> [data-review-heading]) > .help-slot { height: 0; }
-:is(.review-wizard-heading, [data-review-family]) .status-badge { line-height: 1.2; vertical-align: .1em; }
+/* On these lines of fixed height a badge stays on one line. */
+:is(.review-wizard-heading, [data-review-family]) .status-badge { line-height: 1.2; vertical-align: .1em; white-space: nowrap; }
 /* The navigation rows: the progress line (fixed height, so a longer one
    never moves the buttons) and a slim bar, then Previous, Finish and Next
    in three fixed slots, as the stepper's: Previous at the left, Finish in
