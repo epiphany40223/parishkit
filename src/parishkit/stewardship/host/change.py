@@ -9,8 +9,9 @@ updater. Before the host half, and before its file is judged when it
 ended without its own word, the project's one-off containers are waited
 for (``settled``, HT-R-047's "When to read it"). ``rollback`` says what a
 person does next, since nothing goes back by itself yet. ``schema_read``
-has nothing to do it with yet, and says so in the log. ``notice`` tells
-the Administrators.
+reads the live database's schema for the comparisons before and after the
+change, which only report yet (#3591). ``notice`` tells the
+Administrators.
 
 How a run ends is the host half's own word, never its exit status, which
 is only logged:
@@ -42,14 +43,15 @@ an upgrade by hand may have stopped services on purpose since.
 """
 
 import contextlib
+import dataclasses
 import re
 
-from parishkit.hosttools import engine, supervise
+from parishkit.hosttools import engine, records, supervise
 from parishkit.hosttools.hooks import ABANDONED, DONE, FAILED, HookFailed, Unchanged
-from parishkit.hosttools.output import shown
-from parishkit.hosttools.supervise import Interrupted
+from parishkit.hosttools.output import error_words, shown
+from parishkit.hosttools.supervise import Interrupted, Unfinished
 
-from . import before, docker, paths
+from . import before, docker, paths, schema
 
 # The names the host half's file may hold (contract 1), and their values.
 PHASES = ("prepare", "background", "stopped", "offline", "online")
@@ -95,6 +97,14 @@ WAITING = (
     "A one-off container of the project still works: waiting until none is "
     "left, up to {limit:.0f} minutes, before going on."
 )
+# The limit and the grace, in seconds, of each small call around the reading
+# of the schema. With that one's (``docker.LIMITS``) all of them end well
+# within the hook's 300 s, past which the engine would end the update.
+ASIDE, ASIDE_GRACE = 20.0, 5.0
+# How the image's command says why it read nothing, and what an image that
+# does not have it says (``cli``), each with this status.
+NOT_READ, NO_COMMAND = "ERROR: schema fingerprint refused: ", "invalid command"
+REFUSED_STATUS = 2
 # What a person types to run the updater.
 UPDATE = "sudo parishkit-stewardship-update"
 RECORD_RUNNING = f"{UPDATE} --record-running"
@@ -508,9 +518,9 @@ class Change:
         root, project, yaml, uuid = before.site(
             context, "root", "project", "yaml", "install_id"
         )
-        schema = "0" if target.record.schema_change is False else "1"
+        changes = "0" if target.record.schema_change is False else "1"
         fields = {"image": target.image, "root": root, "project": project}
-        fields |= {"yaml": yaml, "uuid": uuid, "schema": schema}
+        fields |= {"yaml": yaml, "uuid": uuid, "schema": changes}
         given = (context.run_id, str(paths.PROGRESS))
         return supervise.Call(
             "the upgrade's host half",
@@ -570,5 +580,74 @@ class Change:
             raise HookFailed(f"{self.waits}. Nothing is undone by itself")
         raise HookFailed("nothing is undone by itself; the message before says more")
 
-    def schema_read(self, context, release):
-        """No fingerprint yet (``published.Releases.check_schema``)."""
+    def schema_read(self, context, release_of):
+        """The live schema's fingerprint (``schema.document``), read by the
+        image of ``release_of`` (HT-R-042, HT-R-043), or, in words, why it
+        was not, since no ordinary failure here may end an update yet
+        (#3591). Raised are a signal, and a call that could not be stopped
+        (``Unfinished``): it may still act, so nothing more is started. The
+        one-off is removed if its client failed or was killed, which leaves
+        it running, and once more before the site stops
+        (``before.Before.barrier_on``)."""
+        if why := schema.too_old(release_of):
+            return why
+        aside = dataclasses.replace(context, run=hurried(context.run))
+        gone = "removing the one-off container"
+        try:
+            docker.result(aside.run, "remove", "removing an earlier one-off container")
+            try:
+                return self.live_schema(context, aside, release_of)
+            except (Interrupted, Unfinished):
+                raise
+            except Exception:
+                docker.result(aside.run, "remove", gone)
+                raise
+        except (Interrupted, Unfinished):
+            raise
+        except HookFailed as error:
+            why = str(error)
+        except Exception as error:
+            why = error_words(error)
+        return f"the live schema was not read: {why}"
+
+    def live_schema(self, context, aside, release_of):
+        """Read it (``docker.CALLS["schema"]``); any exception says why
+        not. ``aside`` is the context for the small calls."""
+        (root,) = before.site(context, "root")
+        files = before.compose(aside)
+        image = docker.valid("image", release_of.image, "the release's image")
+        adds = {"migration": {"image": image, "pull_policy": "never"}}
+        added = records.dumped({"services": adds}, lambda found: None)
+        context.store.write(paths.SCHEMA_SERVICE, added)
+        what = f"reading the database's schema with {release_of.tag}'s image"
+        ended = docker.result(context.run, "schema", what, root=root, **files)
+        if failed := docker.why(ended):
+            raise HookFailed(unread(ended) or failed)
+        try:
+            data = context.store.read(paths.SCHEMA_LIVE, schema.LIMIT)
+            return schema.document(data, release_of.version)
+        except (OSError, ValueError) as error:
+            raise HookFailed(f"what it wrote: {error_words(error)}") from None
+
+
+def hurried(run):
+    """``run``, with each call held to ``ASIDE`` seconds."""
+
+    def hurry(call):
+        """Run it."""
+        limit = min(call.limit, ASIDE)
+        return run(dataclasses.replace(call, limit=limit, grace=ASIDE_GRACE))
+
+    return hurry
+
+
+def unread(ended):
+    """Why the image's own command read no schema, in its words, or None if
+    it did not say."""
+    if supervise.status(ended) != REFUSED_STATUS:
+        return None
+    wrote = docker.output(ended)
+    if NO_COMMAND in wrote:
+        return "the release's image does not have the command that reads it"
+    said = [line for line in wrote.splitlines() if line.startswith(NOT_READ)]
+    return shown(said[-1].removeprefix(NOT_READ).strip()) if said else None

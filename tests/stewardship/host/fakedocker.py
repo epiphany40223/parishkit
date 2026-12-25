@@ -22,6 +22,9 @@ how it answers ("sent" if not named; an ``Outcome`` for another end), and
 are services in Docker's restart loop: plain ``ps`` lists them, ``exec``
 into one is refused, and a one-off gets its address between restarts, as a
 real Docker does.
+``schema-fingerprint`` is one too (#3591): ``schema`` holds the live
+database's objects by kind, and ``read_by`` the images that read it, each
+of which says it is the release ``versions`` names.
 It shows what the hooks ask and how they read the answers; that the real
 Docker, bash and psql take these calls is a container's to show.
 
@@ -46,6 +49,11 @@ APP = ROOT / "srv" / "app"
 COMPOSE = str(APP / "config" / "services" / "compose.json")
 BACKUPS = str(APP / "backups")
 DATA = ROOT / "var" / "lib" / "docker"
+# A schema's objects, as every release here publishes them (``test_update``).
+SCHEMA = {
+    "columns": {"stewardship_a.id": "1" * 64, "stewardship_a.name": "2" * 64},
+    "migrations": {"stewardship.0001_initial": "3" * 64},
+}
 SERVICES = "postgres\nweb\nscheduler\nworker\nmail-dispatch\n"
 BUSY_SQL = b"SELECT 'predeploy: blocking=...';"
 CHECK_SQL = b"SELECT everything_matches;"
@@ -128,6 +136,7 @@ class FakeDocker:
         self.notices, self.replies, self.told = [], {}, set()
         # Services in Docker's restart loop, which run between restarts.
         self.restarting = set()
+        self.schema, self.read_by = SCHEMA, []
         # What systemd says of the updater's service (#3584).
         self.limits_shown = "TimeoutStopUSec=1h 15min\nKillMode=mixed\n"
 
@@ -189,6 +198,9 @@ class FakeDocker:
             if script == docker.WAIT:
                 return self.act("wait", self.wait, call)
             return self.act("one-offs", self.listed, call)
+        if "schema-fingerprint" in argv:
+            assert script == 'ulimit -f 8192 && exec "${@:2}" >"$1"'
+            return self.act("schema", lambda: self.fingerprint(argv[6:], path), call)
         if "update-notice" in argv:
             assert script == 'exec "${@:2}" <"$1"'
             facts, words = json.loads(self.host.read(path)), argv[6:]
@@ -199,6 +211,27 @@ class FakeDocker:
             return self.query(argv[5:], self.host.read(path), call)
         assert script == 'exec "${@:2}" >"$1"'
         return self.act("render", lambda: self.render(argv[5:], path), call)
+
+    def fingerprint(self, words, path):
+        """``schema-fingerprint`` in a one-off of the migration service, its
+        output written to ``path``."""
+        added = words[4]
+        assert words == ("compose", "-f", COMPOSE, "-f", added, "-p", PROJECT) + (
+            *("run", "--name", docker.ONE_OFF, "--rm", "--no-deps", "-T"),
+            *("migration", "schema-fingerprint", "--config"),
+            str(APP / "config" / "services" / "migration.yaml"),
+        )
+        assert self.one_off is None
+        services = json.loads(self.host.read(added))["services"]
+        (service,) = services.values()
+        assert list(services) == ["migration"]
+        assert service["pull_policy"] == "never" and service["image"] in self.images
+        self.read_by.append(service["image"])
+        header = {"format": "parishkit-schema-fingerprint", "format_version": 1}
+        header |= {"product": "stewardship", "engine": "postgresql"}
+        header |= {"release": self.versions[service["image"]], "engine_version": "18.7"}
+        document = json.dumps(header | {"objects": self.schema})
+        self.host.place(path, document.encode(), truncate=True)
 
     def one_off_tells(self, words, facts):
         """``update-notice`` in a one-off of mail-dispatch's service, whose

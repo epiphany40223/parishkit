@@ -53,7 +53,7 @@ IMAGE_STORES = {"overlay2": (None, 1), "overlayfs": (paths.CONTAINERD, 4)}
 # its longest calls', then its questions'.
 LIMITS = {
     "prune": docker.LIMITS["prune"] + 10 * docker.QUERY,
-    "barrier_on": docker.LIMITS["stop"] + 5 * docker.QUERY,
+    "barrier_on": docker.LIMITS["stop"] + 6 * docker.QUERY,
     "barrier_off": docker.LIMITS["stop"] + docker.LIMITS["start"] + 20 * docker.QUERY,
 }
 # What an image says it is (``docker.CALLS["version"]``).
@@ -575,6 +575,12 @@ class Before:
         stopped. One that does not run is left as it is, and the record
         says so (``barrier``), for the next run's ``barrier_off``."""
         self.stopped = self.stopped or False
+        # Once more: a stuck Docker may have made the schema's one-off after
+        # its removal (#3591), and the host half's full stop waits for any.
+        left = "removing a one-off container that was left"
+        failed = docker.why(docker.result(context.run, "remove", left))
+        if failed and "No such container" not in failed:
+            context.note(f"{left.capitalize()} failed: {failed}.")
         files = compose(context)
         if not runs(context, "scheduler"):
             context.report(barrier=False)

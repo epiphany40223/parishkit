@@ -14,6 +14,7 @@ silent call no output in tier P
 (``tests/sync/host/process/test_locks.py``).
 """
 
+import dataclasses
 import datetime
 import errno
 import hashlib
@@ -29,14 +30,23 @@ from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome
 from hosttools.fakeprogram import ended as ending
+from hosttools.imports import SOURCE
 from hosttools.test_selfupdate import stamped_zipapp
 from hosttools.test_supervise import Execed
 from hosttools.test_timer import systemd
 
-from parishkit.hosttools import cosign, engine, hooks, selfupdate, statefiles
-from parishkit.hosttools.supervise import Interrupted
+from parishkit.hosttools import (
+    cosign,
+    engine,
+    hooks,
+    releases,
+    selfupdate,
+    statefiles,
+)
+from parishkit.hosttools.supervise import Interrupted, Unfinished
 from parishkit.stewardship import update_notice, update_status
 from parishkit.stewardship.host import (
+    before,
     change,
     docker,
     paths,
@@ -58,9 +68,19 @@ from .test_before import (
     SERVED,
     STATE,
     TARGET,
+    context,
     server,
 )
-from .test_update import entry, listed, listing, publish, record, started
+from .test_update import (
+    entry,
+    fingerprint,
+    listed,
+    listing,
+    publish,
+    publish_fingerprint,
+    record,
+    started,
+)
 
 SITE_UP = ("web", "scheduler", "worker", "mail-dispatch")
 
@@ -140,17 +160,209 @@ def test_an_update_by_hand_from_the_list_of_releases_to_the_new_scheduler(host):
     ]
     # With no one-off container, nothing is waited for (HT-R-047).
     assert "wait" not in done and not any("waiting" in t for t in said(host, "note"))
-    assert done[done.index("host half") + 1 :] == ["compose up", *SERVED]
+    after = done[done.index("host half") + 1 :]
+    assert after == ["compose up", *SERVED, "rm", "compose ls", "schema"]
     assert change.BEGINS in said(host, "note") and change.BEGINS in out
-    checks = said(host, "check")
-    assert (
-        sum("not compared, since this updater cannot" in each for each in checks) == 2
-    )
+    # The schema before and after, each by its own release's image (#3591).
+    assert host.docker.read_by == [OWN, NEXT]
+    assert compared(host) == [
+        f"The database against {tag}'s fingerprint: it matches (3 objects)."
+        for tag in (RUNNING.tag, TARGET.tag)
+    ]
     # The host half asked the site through HTTPS: not asked again (#3661).
     assert "origin" not in done
     assert PAGE not in [argv[-1] for argv in host.curl.calls]
     # A good update tells nobody (#3590).
     assert host.docker.notices == [] and said(host, "notify") == []
+
+
+def compared(host):
+    """What the log says of each comparison of the schema."""
+    found = [each for each in said(host, "check") if "'s fingerprint:" in each]
+    return [each for each in found if "The database against" in each]
+
+
+ONLY_SAID = "For now this is only reported: it does not stop an update."
+
+
+def went_on(host):
+    """Whether the update was made whole all the same, telling nobody, with
+    nothing of the comparisons left."""
+    assert ended(host)["outcome"] == "done"
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
+    assert host.read(paths.FILES.changing) is None and host.docker.notices == []
+    return host.stat(paths.WORK_DIR) is None and not host._handles
+
+
+def test_a_schema_that_differs_is_named_and_the_update_goes_on(host):
+    host.docker.schema = {"columns": {"stewardship_a.id": "9" * 64}}
+    status, out, _ = started(host, "--now")
+    assert status == 0 and went_on(host)
+    assert compared(host) == [
+        f"The database against {tag}'s fingerprint: 3 differences, named before "
+        f"this. {ONLY_SAID}"
+        for tag in (RUNNING.tag, TARGET.tag)
+    ]
+    line = (
+        f"Different in the database: column stewardship_a.id (expected {'1' * 64}, "
+        f"found {'9' * 64})."
+    )
+    assert sum(line == each["message"] for each in events(host)) == 2
+    assert line in out
+
+
+# How a reading fails, and what the log says of it.
+UNREAD = {
+    "an image without the command": (
+        Outcome(2, b"error: invalid command; choose web or worker\n"),
+        "the release's image does not have the command that reads it",
+    ),
+    "a refusal": (
+        Outcome(2, b"x\nERROR: schema fingerprint refused: no \x1b[2Jlogin.\n"),
+        "no \\x1b[2Jlogin",
+    ),
+    "a container that failed": (Outcome(1, b"no such network\n"), "no such network"),
+    "a hang": (Outcome(-15, timed_out=True), "did not finish within its limit"),
+    "too much said": (Outcome(-15, overflowed=True), "more output than its limit"),
+    "nothing written": (Outcome(0), "what it wrote: No such file or directory"),
+}
+
+
+@pytest.mark.parametrize(("how", "why"), UNREAD.values(), ids=UNREAD)
+def test_a_schema_that_cannot_be_read_never_stops_the_update(host, how, why):
+    host.docker.ends["schema"] = how
+    assert started(host, "--now")[0] == 0 and went_on(host)
+    said_of = compared(host)
+    assert len(said_of) == 2
+    for each in said_of:
+        assert "not compared: the live schema was not read: " in each
+        assert why in each and each.endswith(ONLY_SAID)
+    # The one-off is removed again after each, since its client's end may
+    # have left it running, and once more just before anything stops.
+    done = host.docker.done
+    assert [done[n + 1] for n, kind in enumerate(done[:-1]) if kind == "schema"] == [
+        *("rm", "rm")
+    ]
+    assert done.index("schema") < done.index("compose stop") < done.index("host half")
+    assert done[done.index("compose stop") - 3 :][:3] == ["rm", "compose ls", "ps"]
+
+
+@pytest.mark.parametrize(
+    ("said_so", "noted"),
+    [(b"Error: No such container: x\n", 0), (b"Docker is stuck\n", 1)],
+)
+def test_a_removal_that_failed_before_the_stop_is_said_and_stops_nothing(
+    host, said_so, noted
+):
+    host.docker.ends["rm"] = Outcome(1, said_so)
+    notes = []
+    given = dataclasses.replace(context(host), note=notes.append)
+    before.Before().barrier_on(given)
+    failed = "Removing a one-off container that was left failed: "
+    assert notes == [f"{failed}it exited with status 1: Docker is stuck."] * noted
+    assert "scheduler" not in host.docker.running
+
+
+@pytest.mark.parametrize(
+    ("written", "why"),
+    [
+        (b"not JSON", "JSON"),
+        (b"{}", "is not a schema fingerprint"),
+        (fingerprint("9.9.9"), "its release is 9.9.9, not 1.6"),
+        (fingerprint("1.60.0", format_version=2), "has another format version"),
+        (b" " * (8 * 1024 * 1024 + 1), "live-schema.json"),
+    ],
+)
+def test_what_the_container_writes_is_read_strictly(host, written, why):
+    def writes(words, path):
+        """Write it in the fingerprint's place."""
+        host.place(path, written, truncate=True)
+
+    host.docker.fingerprint = writes
+    assert started(host, "--now")[0] == 0 and went_on(host)
+    assert len(compared(host)) == 2 and all(why in each for each in compared(host))
+
+
+def test_the_calls_around_a_reading_end_within_the_hooks_time(host):
+    host.docker.ends["schema"] = Outcome(-15, timed_out=True)
+    host.docker.ends["rm"] = Outcome(-15, timed_out=True)
+    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    found = change.Change(None).schema_read(context(host), RUNNING)
+    assert found.startswith("the live schema was not read: ")
+    small = change.ASIDE + 2 * change.ASIDE_GRACE  # after TERM, after KILL
+    assert host.docker.limits["rm"] == (change.ASIDE, change.ASIDE_GRACE)
+    # Two removals and Compose's list, and the reading itself.
+    limit, grace = host.docker.limits["schema"]
+    assert 3 * small + limit + 2 * grace == 245 < hooks.SHORT
+    # The image's own limit ends first, so its own words are heard.
+    image = (SOURCE / "parishkit/stewardship/schema_read.py").read_text()
+    assert "\nREAD_SECONDS = 120\n" in image and limit > 120
+
+
+def test_a_release_older_than_the_first_fingerprint_is_asked_nothing(host):
+    old = hooks.Release("stewardship-v1.52.0", "1.52.0", OWN)
+    assert change.Change(None).schema_read(None, old) == (
+        "stewardship-v1.52.0 is older than stewardship-v1.53.0, the first release "
+        "with a schema fingerprint"
+    )
+
+
+def test_a_release_whose_fingerprint_is_not_there_or_not_its_own(host):
+    # The one that runs has none; the target's is signed for another tag.
+    url = releases.asset_url(RUNNING.tag, releases.FINGERPRINT)
+    host.curl.defaults[url] = scripted(code=b"404", status=22)
+    other = release.SIGNED_BY.identity("1.59.0")
+    publish_fingerprint(host, "1.61.0", signed_by=other)
+    assert started(host, "--now")[0] == 0 and went_on(host)
+    first, second = compared(host)
+    assert "not compared: " in first and "with its schema-finger" in first
+    assert "schema-fingerprint.json of stewardship-v1.61.0 is not verified" in second
+    assert first.endswith(ONLY_SAID) and second.endswith(ONLY_SAID)
+
+
+def test_a_signal_during_the_first_reading_stops_the_run(host):
+    host.docker.ends["schema"] = SIGNAL
+    assert started(host, "--now")[0] != 0
+    assert ended(host)["outcome"] == "interrupted"
+    assert "host half" not in host.docker.done
+
+
+STUCK = Outcome(raises=Unfinished("the reading"))
+
+
+def test_a_first_reading_that_cannot_be_stopped_stops_the_run(host):
+    # It may still act, so nothing more is started, not even its removal.
+    host.docker.ends["schema"] = STUCK
+    assert started(host, "--now")[0] == 2
+    end = ended(host)
+    assert (end["outcome"], end["step"]) == ("failed", "schema_read")
+    assert host.docker.done[-1] == "schema"
+    assert "compose stop" not in host.docker.done
+    assert host.read(paths.FILES.changing) is None
+    assert read(host, paths.FILES.state)["release"] == RUNNING.tag
+
+
+@pytest.mark.parametrize(
+    ("how", "status"), [(Interrupted(15), 1), (Unfinished("the reading"), 0)]
+)
+def test_whatever_ends_the_second_reading_the_update_is_done(host, how, status):
+    real = host.docker.fingerprint
+
+    def reads(words, path):
+        """Read once, and end so the second time."""
+        if host.docker.read_by:
+            raise how
+        return real(words, path)
+
+    host.docker.fingerprint = reads
+    assert started(host, "--now")[0] == status
+    assert went_on(host) and host.docker.done[-1] == "schema"
+    assert "failed" not in read(host, paths.FILES.state)
+    assert read(host, paths.FILES.status)["held_for_person"] is False
+    (warned,) = said(host, "warning")
+    assert warned.endswith("The update was finished and recorded before this.")
+    # The next run is not refused: nothing is newer.
+    assert started(host, "--now")[0] == 0 and ended(host)["outcome"] == "none"
 
 
 def test_the_host_half_is_run_as_its_contract_says(host):
