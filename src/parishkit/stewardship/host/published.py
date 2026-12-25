@@ -14,9 +14,10 @@ and any failure refuses the run.
 import re
 
 from parishkit.hosttools import hooks, releases, resolve
-from parishkit.hosttools.output import shown
+from parishkit.hosttools.output import error_words, shown
+from parishkit.hosttools.supervise import Interrupted, Unfinished
 
-from . import before, paths, release
+from . import before, paths, release, schema
 
 # Stewardship's releases, as the shared resolution reads them.
 SOURCE = resolve.Source(
@@ -30,6 +31,10 @@ RESOLVE_LIMIT = 240
 CONTRACT = re.compile(rb"^progress_contract=(.*)$", re.MULTILINE)
 KNOWN = ("1",)
 SCRIPT_LIMIT = 4 << 20
+# How many of a schema's differences are named, a message each (HT-R-042).
+NAMED = 50
+# What every comparison in an update that found no match ends with (#3591).
+ONLY_SAID = "For now this is only reported: it does not stop an update"
 
 
 class Refused(Exception):
@@ -202,9 +207,58 @@ class Releases:
             raise Refused(f"{shown(tag)} is no release of Stewardship's")
         return self.downloads.resolver(self.run, version).verified(tag, version)
 
-    def check_schema(self, release_of, fingerprint):
-        """No comparison yet (HT-R-042, HT-R-043): the log says so."""
-        return "not compared, since this updater cannot yet"
+    def compared(self, release_of, live):
+        """The database's schema (``live``, what ``change.Change.schema_read``
+        returned) against the fingerprint that ``release_of`` published,
+        verified for that release: how many objects it has and a sentence
+        for each difference, as ``(count, differences)``; or, in words, why
+        they were not compared. Only a signal is raised, and a call that
+        could not be stopped."""
+        if isinstance(live, str):
+            return live
+        tag, version = release_of.tag, release_of.version
+        try:
+            resolver = self.downloads.resolver(self.run, version)
+            expected = schema.document(resolver.fingerprint(tag, version), version)
+            return schema.count(expected), schema.differences(expected, live)
+        except (Interrupted, Unfinished):
+            raise
+        except ValueError as error:
+            return f"{releases.FINGERPRINT} of {tag} cannot be used: {error}"
+        except resolve.Refused as error:  # whole sentences, which a cut would lose
+            return str(error)
+        except Exception as error:
+            return f"{releases.FINGERPRINT} of {tag} was not read: {error_words(error)}"
+
+    def check_schema(self, release_of, live):
+        """The comparison in an update, before and after its change: what
+        the engine logs of it. *Present state (#3591):* it never fails the
+        run, whatever it finds and also when it could not be made, but for
+        a call that could not be stopped (``compared``); refusing
+        (HT-R-042, HT-R-043) comes once real servers have shown no false
+        difference."""
+        found = self.compared(release_of, live)
+        if isinstance(found, str):
+            return f"not compared: {found.rstrip('.')}. {ONLY_SAID}"
+        count, differences = found
+        if not differences:
+            return f"it matches ({count} objects)"
+        name_differences(self.run.say, differences)
+        return f"{counted(differences)}, named before this. {ONLY_SAID}"
+
+
+def counted(differences):
+    """How many there are, in words."""
+    return f"{len(differences)} difference{'' if len(differences) == 1 else 's'}"
+
+
+def name_differences(say, differences):
+    """Say the first ``NAMED`` differences, a message each, and how many
+    more there are."""
+    for line in differences[:NAMED]:
+        say(line)
+    if (more := len(differences) - NAMED) > 0:
+        say(f"And {more} more, not named here.")
 
 
 def found(tag, version, record):

@@ -119,7 +119,7 @@ def test_the_updater_starts_its_entry_point_with_its_release_stamped():
             for n in (
                 *("__init__", "before", "change", "docker", "needs", "notice"),
                 "paths",
-                *("programs", "published", "release", "update"),
+                *("programs", "published", "release", "schema", "update"),
             )
         ),
     }

@@ -213,7 +213,10 @@ class Module:
     call gives neither. ``units`` are the updater's two systemd units by
     file name (``timer.units``), which an updater installs as it takes a
     run over or installs itself (HT-R-048, #3584); None for a product
-    with no timer."""
+    with no timer. ``schema_only_reported`` (#3591) is for a product whose
+    comparisons of the schema never refuse or fail an update yet: the
+    engine then makes the one after the change only once the update is
+    recorded and reported (``engine.Update.report_schema``)."""
 
     name: str
     layout: object
@@ -226,6 +229,7 @@ class Module:
     programs: tuple = ()
     holds: object = None
     units: object = None
+    schema_only_reported: bool = False
 
     def covered(self):
         """The stages a coarse hook covers, each once if declared right."""

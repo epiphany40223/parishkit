@@ -56,6 +56,9 @@ PAGES = 10
 PAGE_FILE = "releases.json"
 PAGE_TOTAL = 120
 ASSET_TOTAL = 60
+# cosign's time for a schema fingerprint, far less than its own limit: an
+# update waits for it with the change just made (HT-R-043).
+FINGERPRINT_VERIFY = 60
 # The most seconds the resolution may take, checked before each page and
 # each release. A release normally takes a few seconds (two small
 # downloads and one cosign check); one at every bound takes about seven
@@ -216,37 +219,54 @@ class Resolver:
         return Found(chosen, tuple(passed), waits)
 
     def verified(self, tag, version):
-        """Release ``version``'s record, once cosign has verified its
-        bundle for the release's exact identity, and only then read
-        (``releases.record``). Both files are removed from the working
-        directory afterwards, whatever happened."""
-        work = self.layout.work_dir
+        """Release ``version``'s record, verified (``asset``) and only
+        then read (``releases.record``)."""
         names = (releases.RECORD, releases.BUNDLE)
-        limits = (releases.RECORD_LIMIT, releases.BUNDLE_LIMIT)
+        data = self.asset(tag, version, names, releases.RECORD_LIMIT)
+        return releases.record(data, self.source.product, version)
+
+    def fingerprint(self, tag, version):
+        """The bytes of release ``version``'s schema fingerprint, verified
+        as its record is (HT-R-045), with ``FINGERPRINT_VERIFY`` seconds
+        for cosign."""
+        names = (releases.FINGERPRINT, releases.FINGERPRINT_BUNDLE)
+        limit = releases.FINGERPRINT_LIMIT
+        return self.asset(tag, version, names, limit, FINGERPRINT_VERIFY)
+
+    def asset(self, tag, version, names, limit, within=None):
+        """The bytes of an asset of release ``version``, at most ``limit``,
+        once cosign has verified its bundle for the release's exact
+        identity (``within`` seconds, else cosign's own limit); ``names``
+        are the asset's and the bundle's. Both files are removed from the
+        working directory afterwards, whatever happened."""
+        work = self.layout.work_dir
+        asset, bundle = names
+        limits = (limit, releases.BUNDLE_LIMIT)
         try:
-            for name, limit in zip(names, limits, strict=True):
+            for name, most in zip(names, limits, strict=True):
                 self.run.step = f"downloading {name} of {tag}"
                 url = releases.asset_url(tag, name)
-                self.fetch(name, url, limit, f"{name} of {tag}", tag)
-            self.run.step = f"verifying {releases.RECORD} of {tag}"
+                self.fetch(name, url, most, f"{name} of {tag}", tag)
+            self.run.step = f"verifying {asset} of {tag}"
             call = cosign.verify_blob_call(
                 self.source.pinned,
                 self.signer,
-                work / releases.RECORD,
-                work / releases.BUNDLE,
+                work / asset,
+                work / bundle,
                 version,
                 self.cosign_fd,
             )
+            if within is not None:
+                call = dataclasses.replace(call, limit=within)
             self.checked(
                 call,
-                f"{releases.RECORD} of {tag} is not verified as signed by its "
+                f"{asset} of {tag} is not verified as signed by its "
                 f"release workflow for {tag}",
             )
-            data = self.received(releases.RECORD, releases.RECORD_LIMIT)
+            return self.received(asset, limit)
         finally:
             for name in names:
                 self.remove(name)
-        return releases.record(data, self.source.product, version)
 
     def check_image(self, tag, version, record):
         """The chosen release's image, by its digest (step 3): its

@@ -46,6 +46,17 @@ TABLE = {
     "docker": set(),
     "change": set(words("import:contextlib contextlib.suppress")),
     "published": set(),
+    # A schema's fingerprint read and compared (#3591): pure logic, over the
+    # application's own format and comparison.
+    "schema": set(
+        words(
+            "parishkit.schema_fingerprint.CHANGED "
+            "parishkit.schema_fingerprint.EXTRA "
+            "parishkit.schema_fingerprint.MISSING "
+            "parishkit.schema_fingerprint.compare "
+            "parishkit.schema_fingerprint.parse"
+        )
+    ),
     # The notice of a failed update (#3590): logic over the run it is given.
     "notice": set(),
     "before": set(
