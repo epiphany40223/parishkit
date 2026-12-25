@@ -300,11 +300,15 @@ def chosen_family_test_url(runtime, campaign):
     The Testing way to try the form is such a send to the Testing recipient,
     so the campaign page and the Family directory's Testing note link here.
     None outside Testing or before an invitation schedule names its email.
+    A deleted schedule keeps its row, with no current revision, so only the
+    one in use is read.
     """
     if runtime.mode != "testing" or campaign is None:
         return None
     revision = (
-        ScheduleDefinition.objects.filter(campaign_id=campaign.pk, kind="initial")
+        ScheduleDefinition.objects.filter(
+            campaign_id=campaign.pk, kind="initial", current_revision__isnull=False
+        )
         .values_list("current_revision__values__template_version", flat=True)
         .first()
     )

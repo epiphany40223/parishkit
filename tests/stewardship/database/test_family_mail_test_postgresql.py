@@ -14,6 +14,7 @@ from parishkit.stewardship.accounts import campaign_family_test as intake
 from parishkit.stewardship.accounts.go_live_views import code_emails_sent
 from parishkit.stewardship.accounts.key_files import file_fingerprint
 from parishkit.stewardship.accounts.models import PortalUser
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.cleanup_catalog import (
     CleanupCategory,
     inventory_queries,
@@ -411,6 +412,33 @@ def test_the_family_page_names_a_later_copy_by_its_number(family_test):
     name = f"{row['values']['subject']} (copy 2)"
     assert page.context["email_name"] == name
     assert f"— {name}</" in unescape(page.content.decode())
+
+
+def replace_invitation(harness):
+    """Delete the invitation schedule and add the same one again.
+
+    The deleted definition's row stays, with no current revision, and sorts
+    before the new one's id.
+    """
+    store = harness.service.store
+    (row,) = store.active().document()["sections"]["schedules"]
+    last = "ffffffff-ffff-4fff-bfff-ffffffffffff"
+    for operation in (
+        {"operation": "remove", "section": "schedules", "id": row["id"]},
+        {"operation": "add", "section": "schedules", **row, "id": last},
+    ):
+        applied = change(store, store.active(), uuid4(), [operation])
+        assert applied.state == "applied"
+    first, second = ScheduleDefinition.objects.order_by("pk")
+    assert first.current_revision is None and str(second.pk) == last
+
+
+def test_a_deleted_invitation_schedule_does_not_hide_the_send(family_test):
+    """The link to the chosen-Family send follows the schedule in use."""
+    harness, _, path, _ = family_test
+    replace_invitation(harness)
+    runtime = SystemConfiguration.objects.get()
+    assert intake.chosen_family_test_url(runtime, harness.campaign) == path
 
 
 def test_the_worker_sends_the_code_that_signs_in_until_the_campaigns_end(
@@ -1497,7 +1525,6 @@ def test_revoked_admin_or_unscheduled_template_cancels_a_prepared_test(family_te
     )
     # The configuration still carries the template; no schedule uses it.
     from parishkit.stewardship.accounts.content_models import ContentVersion
-    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 
     assert ContentVersion.objects.filter(
         configuration_id=SystemConfiguration.objects.get().active_configuration_id,
