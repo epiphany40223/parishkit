@@ -18,7 +18,8 @@ the one element both forms show, so ui-v1.js's in-place updates keep them
 in step. At 768 px and wider nothing changes. Nor does anything run past
 the page's edge at 320 px when the reader's text is twice as large, where a
 link that may not wrap is wider than its notice, nor a word or a help
-topic's badge longer than its line (#3899). The pages are
+topic's badge longer than its line (#3899), nor a long button, a badge or a
+list on the other Admin pages (#3913). The pages are
 ``notice_components``' phone pages: an Administrator in Testing with both
 counts, without and with the warning for the operating mode's email.
 """
@@ -100,6 +101,51 @@ PLANT = """(box, word) => {
     box.append(part);
   }
 }"""
+# Puts a badge of the given class into a box, on a line of its own.
+BADGE = """(box, name) => {
+  const line = document.createElement('p');
+  const badge = document.createElement('span');
+  badge.className = name;
+  badge.textContent = 'No longer in this campaign';
+  line.append(badge);
+  box.append(line);
+}"""
+# The Admin pages a long button, a badge, the selection bar or a list once
+# made wider than a phone's window at 200% text (#3913), each a fixture
+# under /page-help/. Three more still are: daily-digest, go-live and
+# system-health.
+CLEARED = [
+    "artwork-settings",
+    "automation-access",
+    "backup-key",
+    "campaign-create",
+    "campaign-mail",
+    "campaign-mail-families",
+    "campaign-settings",
+    "census-changes",
+    "content-catalog",
+    "content-editor",
+    "delivery-control",
+    "followup-item",
+    "hosted-files",
+    "information",
+    "integration-parishsoft",
+    "limitations-report",
+    "mail-queue",
+    "ministry-requests",
+    "ministry-requests-leader",
+    "parish-logos",
+    "past-campaigns",
+    "pledges",
+    "report-email-copy-item",
+    "schedule-calendar",
+    "schedule-dates",
+    "schedule-list",
+    "schedule-new",
+    "setup-finishing",
+    "share-options",
+    "update-parishsoft",
+]
 BANNER = "[data-testing-banner]"
 STATUS = ".page-status"
 WARNING = "[data-delivery-warning]"
@@ -154,10 +200,12 @@ def assert_label_in_name(page, names):
 
 
 def open_page(page, origin, path, width, height=900):
-    """Open ``path`` at ``width`` x ``height`` in light, with fonts loaded."""
+    """Open ``path`` at ``width`` x ``height`` in light, with fonts loaded.
+    A path no fixture serves fails by its name."""
     page.emulate_media(color_scheme="light", reduced_motion="reduce")
     page.set_viewport_size({"width": width, "height": height})
-    page.goto(origin + path)
+    response = page.goto(origin + path)
+    assert response.ok, (path, response.status)
     visible(page.locator("main h1"))
     eventually(page, "() => document.fonts.status === 'loaded'")
 
@@ -280,6 +328,33 @@ def test_the_shell_never_scrolls_sideways_at_larger_text(
         assert badge.evaluate(
             "el => el.clientHeight >= 2 * parseFloat(getComputedStyle(el).lineHeight)"
         )
+
+
+def test_no_cleared_page_scrolls_sideways_at_larger_text(page, component_origin):
+    """At 320 px and 200% text a long button and a badge wrap, and the
+    selection bar and the lists fit their box, on each page they once
+    widened (UI-A-001, #3913). One window opens them all, to stay quick."""
+    page.add_init_script(LARGER_TEXT.replace("SIZE", "200%"))
+    wide = {}
+    for name in CLEARED:
+        open_page(page, component_origin, f"/page-help/{name}", 320, 568)
+        size = page.evaluate("getComputedStyle(document.documentElement).fontSize")
+        assert size == "32px"
+        if (found := page.evaluate(PAST)) != FITS:
+            wide[name] = found
+    assert wide == {}
+
+
+def test_a_status_badge_wraps_at_larger_text(page, component_origin):
+    """At 320 px and 200% text a status badge and a stage chip outside a
+    table wrap (UI-A-001, #3913). They are put in by hand, with a Family's
+    own words, since no page's fixture shows such long ones."""
+    page.add_init_script(LARGER_TEXT.replace("SIZE", "200%"))
+    open_page(page, component_origin, "/page-help/information", 320, 568)
+    for name in ("status-badge", "stage-chip"):
+        page.locator(".page").evaluate(BADGE, name)
+    visible(page.locator(".page > p > .stage-chip"))
+    assert page.evaluate(PAST) == FITS
 
 
 @pytest.mark.parametrize("width", [320, 768, 1366])

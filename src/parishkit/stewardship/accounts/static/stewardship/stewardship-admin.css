@@ -227,11 +227,6 @@
    a topic's page and in the Help panel: a step from the text round it.
    :where() lets a topic's last part keep no margin below it. */
 :where(.help-body, .help-panel-topic) > .notice { margin-block: var(--s4); }
-/* Help's badges wrap where one is wider than its line, in the help centre, on
-   a topic's page and in the panel: at 320px and 200% text (UI-A-001, #3899).
-   The radius is just over half of one line's height, so a badge on one line
-   keeps the family's pill, and on more lines the corners clear the words. */
-:is(.help-audience, .help-centre, .help-panel-topic) .badge { border-radius: .75rem; white-space: normal; }
 
 /* ---- Print: always the light scheme, with no Help control ----------------- */
 
