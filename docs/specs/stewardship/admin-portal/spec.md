@@ -9239,6 +9239,16 @@ later, the panel summarises the stopped send instead, so its Stopped line
 and [Send to the rest](#send-to-the-rest) show
 ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
 
+When a stop would settle nothing of that send, the panel summarises instead
+the most recently due other send that [can still be stopped](#stop-this-send),
+if there is one: its schedule's current revision, not stopped, with an
+[email that failed before it was sent](#emails-that-failed-before-they-were-sent)
+to a Family that Send to the rest would still email. So a later reminder, or
+the older send that a Send to the rest replaced, never hides failed emails and
+the button for them. One such email of an invitation keeps the invitation on
+the panel, even after a finished reminder, until it is tried again or the send
+is stopped ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)).
+
 **Counts while a send is in progress.** Each Family's email is counted by
 its outbox message state, or, before preparation, by its occurrence:
 
