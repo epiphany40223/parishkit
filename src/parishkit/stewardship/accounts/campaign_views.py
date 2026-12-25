@@ -81,7 +81,7 @@ from .admin_editing import (
 from .authentication import runtime
 from .campaign_family_test import chosen_family_test_url
 from .campaign_forms import CampaignSettingsForm, initial_fields
-from .campaign_preview import describe_changes
+from .campaign_preview import describe_changes, leader_effect
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .request_patch import build_candidate
@@ -726,13 +726,15 @@ def has_schedules(configuration, campaign):
     )
 
 
-def _answer(request, review, page):
+def _answer(request, campaign, review, page):
     """Answer a Review post with ``review_settings``' result.
 
     ``page(status)`` draws this page again: a refusal held by the form is
     status 400. A draft's dates-only change with schedules leads to Dates
     and mail schedules' combined review, where every mailing is reconciled
-    with the new dates; any other review is the dialog's fragment.
+    with the new dates; any other review is the dialog's fragment. Only here
+    are its ``leaders`` counted (``_leaders``): nobody reads the review of a
+    wizard's direct save.
     """
     if review is None:
         return page(400)
@@ -740,7 +742,8 @@ def _answer(request, review, page):
         return HttpResponseRedirect(
             reverse("admin:schedule_settings") + "?" + urlencode(review["reconcile"])
         )
-    return _review(request, review)
+    leaders = _leaders(campaign, review["values"])
+    return _review(request, review | {"leaders": leaders})
 
 
 def _draft_review(service, actor, state, campaign, form, key=None):
@@ -825,6 +828,22 @@ def _role_notes(previous, changed):
         return []
     return change_notes(
         previous.get(MINISTRY_INACTIVE_ROLES), changed[MINISTRY_INACTIVE_ROLES]
+    )
+
+
+def _leaders(campaign, values):
+    """Who gains and loses Ministries by a change of the leader roles (#3801).
+
+    ``values`` are the review's changed ``(before, after)`` pairs. None when the
+    leader roles stay as they are. Any other setting in the same review, such as
+    a draft's Ministries, counts as reviewed. Without saved leader roles the
+    count takes the default itself.
+    """
+    if MINISTRY_LEADER_ROLES not in values:
+        return None
+    saved = campaign.active_configuration.values
+    return leader_effect(
+        saved, saved | {key: after for key, (_before, after) in values.items()}
     )
 
 
@@ -1149,7 +1168,7 @@ def campaign_settings(request, campaign_id):
                     # never shown for any other (``save_step`` refuses it).
                     raise campaign_wizard.setup_ended()
                 else:
-                    response = _answer(request, review, page)
+                    response = _answer(request, campaign, review, page)
         if saved is not None:
             response = campaign_wizard.save_step(
                 request,

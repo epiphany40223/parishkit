@@ -3,30 +3,44 @@
 Under the real web database role: ``ministries_without_leader`` repeats, for a
 count, the conditions of the one leaders definition, so each case here holds it
 to the Ministries that Leaders by Ministry marks "No leader in ParishSoft".
+The review of changed leader roles counts with the same query, and is held to
+the definition itself, before and after the change is applied.
 """
 
+from html import unescape
+from time import monotonic
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from parishkit.stewardship.accounts import campaign_views
 from parishkit.stewardship.accounts import ministries_without_leader as counting
+from parishkit.stewardship.accounts.campaign_preview import leader_effect
 from parishkit.stewardship.accounts.ministries_without_leader import (
+    leader_role_effect,
     ministries_without_leader,
 )
-from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
+from parishkit.stewardship.audit.models import AuditEvent, OperationalLog
 from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 
 from .auth_builders import signed_in
+from .campaign_builders import change
 from .leader_builders import leader, with_leaders
 from .response_builders import response_source
+from .test_campaign_views_postgresql import apply, fields
+from .test_campaign_views_postgresql import url as settings_url
 from .test_leader_import_postgresql import leaders_source
+from .test_parish_views_postgresql import token
 from .test_source_families_postgresql import (
     publish,
     source_singletons,  # noqa: F401
 )
-from .user_builders import convert, web
+from .user_builders import convert, post, web
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -139,3 +153,324 @@ def test_home_says_so_only_once_the_campaign_is_scheduled(
         home = browser.get("/admin/").content.decode()
     assert f'<a href="{TAB}">Ministries with no leader</a></dt><dd>1</dd>' in home
     assert not AuditEvent.objects.filter(event_type="ministry_leaders_listed").exists()
+
+
+def also(ministry, role, member=900):
+    """One more current role of a leader: ``leader_builders`` gives each just one."""
+    return ministry, {
+        "memberId": member,
+        "ministryRoleId": 8,
+        "ministryRoleName": role,
+        "startDate": "2020-01-01",
+        "endDate": None,
+    }
+
+
+def prepared(store, leaders, extra=()):
+    """``signed``, with these further roles in the current data."""
+    browser = signed(store, leaders)
+    source = with_leaders(response_source(), leaders)
+    for ministry, membership in extra:
+        source.ministry_types.setdefault(
+            ministry, {"id": ministry, "name": f"Ministry {ministry}"}
+        )
+        source.ministry_type_memberships.setdefault(ministry, {"membership": []})
+        source.ministry_type_memberships[ministry]["membership"].append(membership)
+    publish(source)
+    return browser
+
+
+def update(store, campaign, values):
+    """Apply these campaign settings through the real installer."""
+    patch = {
+        "operation": "update",
+        "section": "campaigns",
+        "id": str(campaign.pk),
+        "values": values,
+    }
+    assert change(store, store.active(), uuid4(), [patch]).state == "applied"
+
+
+def led(campaign):
+    """The definition's own (Member, Ministry) pairs for the applied campaign."""
+    applied = campaign.active_configuration
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT DISTINCT member_duid, ministry_duid "
+            "FROM public.stewardship_ministry_leaders_at_v1(%s, %s, "
+            "(SELECT snapshot_id FROM public.stewardship_source_current))",
+            [applied.configuration_id, campaign.pk],
+        )
+        return set(cursor.fetchall())
+
+
+def told(before, after):
+    """The numbers of people, from two sets of the definition's pairs."""
+    lost, gained = before - after, after - before
+    left = {member for member, _ in after}
+    losing = {member for member, _ in lost}
+    return {
+        "losing": len(losing),
+        "losing_all": len(losing - left),
+        "gaining": len({member for member, _ in gained}),
+    }
+
+
+ANN = "ann@example.org"
+BEN = "ben@example.org"
+
+
+@pytest.mark.parametrize(
+    ("leaders", "extra", "roles", "people", "unled"),
+    [
+        ([leader(ANN, 9)], [], ["Chairperson", "Staff", "Usher"], (0, 0, 0), (0, 0)),
+        (
+            [leader(ANN, 9, role="Usher"), leader(BEN, 9)],
+            [],
+            ["Chairperson", "Staff", "Usher"],
+            (0, 0, 1),
+            (0, 0),
+        ),
+        (
+            [leader(ANN, 9, role="Usher")],
+            [],
+            ["Chairperson", "Usher"],
+            (0, 0, 1),
+            (1, 0),
+        ),
+        (
+            [leader(ANN, 9), leader(BEN, 9, role="Chairperson")],
+            [],
+            ["Chairperson"],
+            (1, 1, 0),
+            (0, 0),
+        ),
+        ([leader(ANN, 9)], [], ["Chairperson"], (1, 1, 0), (0, 1)),
+        (
+            [leader(ANN, 9)],
+            [also(4, "Chairperson")],
+            ["Chairperson"],
+            (1, 0, 0),
+            (0, 1),
+        ),
+        (
+            [leader(ANN, 9)],
+            [also(4, "Usher")],
+            ["Chairperson", "Usher"],
+            (1, 0, 1),
+            (0, 1),
+        ),
+        # One Ministry lost and two gained is still a loss. Ministry 5 had no
+        # leader before.
+        (
+            [leader(ANN, 9)],
+            [also(4, "Usher"), also(5, "Usher")],
+            ["Chairperson", "Usher"],
+            (1, 0, 1),
+            (1, 1),
+        ),
+        # Ann leads through another role as well: she keeps the Ministry.
+        (
+            [leader(ANN, 9)],
+            [also(9, "Chairperson")],
+            ["Chairperson"],
+            (0, 0, 0),
+            (0, 0),
+        ),
+        # Nobody who leads now, nor later, by an ended role or as inactive.
+        (
+            [leader(ANN, 9, ended=True), leader(BEN, 9, status="Inactive")],
+            [],
+            ["Chairperson"],
+            (0, 0, 0),
+            (1, 1),
+        ),
+    ],
+    ids=[
+        "no change",
+        "gain",
+        "gain fills a gap",
+        "loss",
+        "last leader lost",
+        "one of two lost",
+        "exchange",
+        "one lost, two gained",
+        "another role as well",
+        "never led",
+    ],
+)
+def test_the_review_counts_what_the_change_then_does(
+    auth_service, google, leaders, extra, roles, people, unled
+):
+    """The numbers under review are the leaders definition's own, compared
+    before the change and after it is applied; one query under the web login."""
+    store = auth_service.store
+    prepared(store, leaders, extra)
+    campaign = Campaign.objects.get()
+    if any(ministry == 5 for ministry, _ in extra):
+        # A third Ministry, for the case that needs one.
+        update(store, campaign, {"ministry_duids": [4, 5, 9]})
+        campaign.refresh_from_db()
+    values = campaign.active_configuration.values
+    before = led(campaign)
+    with web(), CaptureQueriesContext(connection) as queries:
+        found = leader_role_effect(values, values | {"ministry_leader_roles": roles})
+    assert sum("jsonb" in query["sql"] for query in queries) == 1
+    assert (found.losing, found.losing_all, found.gaining) == people
+    assert (found.unled_before, found.unled_after) == unled
+    update(store, campaign, {"ministry_leader_roles": roles})
+    campaign.refresh_from_db()
+    after = led(campaign)
+    assert tuple(told(before, after).values()) == people
+    ministries = set(values["ministry_duids"])
+    assert unled == tuple(
+        len(ministries - {ministry for _, ministry in pairs})
+        for pairs in (before, after)
+    )
+
+
+def test_a_leader_with_no_usable_email_counts(auth_service, google):
+    """The one place where the numbers differ from the definition, which lists
+    only who can be emailed: ParishSoft has a leader, as on Leaders by Ministry."""
+    signed(auth_service.store, [leader("not an address", 9)])
+    campaign = Campaign.objects.get()
+    values = campaign.active_configuration.values
+    assert 9 not in {ministry for _, ministry in led(campaign)}
+    with web():
+        found = leader_role_effect(
+            values, values | {"ministry_leader_roles": ["Chairperson"]}
+        )
+    assert (found.losing, found.losing_all, found.gaining) == (1, 1, 0)
+    assert (found.unled_before, found.unled_after) == (0, 1)
+
+
+def test_each_side_counts_its_own_ministries(auth_service, google):
+    """A draft's Ministries reviewed with its roles count as reviewed, and a
+    campaign that did not ask about Ministries had no leaders."""
+    signed(auth_service.store, [leader(ANN, 9)])
+    values = Campaign.objects.get().active_configuration.values
+    with web():
+        dropped = leader_role_effect(values, values | {"ministry_duids": [4]})
+        started = leader_role_effect(values | {"modules": ["census"]}, values)
+    assert (dropped.losing, dropped.losing_all, dropped.unled_after) == (1, 1, 0)
+    assert (started.losing, started.gaining, started.unled_after) == (0, 2, 0)
+
+
+def reviewing(browser, store, campaign, *roles, **more):
+    """Campaign settings' answer to these leader roles, under the web login."""
+    with web():
+        return post(
+            browser,
+            settings_url(campaign),
+            fields(store, campaign, ministry_leader_roles=list(roles)) | more,
+        )
+
+
+def test_the_review_says_it_and_records_nothing(auth_service, google):
+    """The review of a draft that has the default roles: the words and the time
+    of the data, and no name, request or audit event."""
+    store = auth_service.store
+    browser = signed(store, [leader(ANN, 9)])
+    campaign = Campaign.objects.get()
+    requests = ConfigurationChangeRequest.objects.count()
+    events = AuditEvent.objects.count()
+    response = reviewing(browser, store, campaign, "Chairperson")
+    assert response.status_code == 200, response.content
+    text = unescape(response.content.decode())
+    assert "1 person will no longer lead any Ministry. 1 of this campaign's" in text
+    assert "Ministries will have no leader (now 0). ParishSoft data as of" in text
+    assert "notice-warning" not in text
+    assert ANN not in text and "Leader Example" not in text
+    assert ConfigurationChangeRequest.objects.count() == requests
+    assert AuditEvent.objects.count() == events
+
+
+# Two counts that never answer: one the database refuses, one past its limit.
+BROKEN = {"failing": "SELECT 1/0", "too slow": "SELECT pg_sleep(60)"}
+
+
+@pytest.mark.parametrize("sql", BROKEN.values(), ids=BROKEN)
+def test_a_count_that_fails_leaves_a_review_that_can_be_applied(
+    auth_service, google, monkeypatch, sql
+):
+    """The review says it couldn't count, soon, and its signed preview applies.
+    A stopped count leaves its durable entry, with the limit and no name."""
+    store = auth_service.store
+    browser = signed(store, [leader(ANN, 9)])
+    campaign = Campaign.objects.get()
+    monkeypatch.setattr(counting, "EFFECT_SQL", sql)
+    started = monotonic()
+    review = reviewing(browser, store, campaign, "Chairperson")
+    assert monotonic() - started < 30
+    assert review.status_code == 200, review.content
+    text = unescape(review.content.decode())
+    assert "Who gains or loses Ministries couldn't be counted." in text
+    assert "ParishSoft data as of" not in text
+    stopped = OperationalLog.objects.filter(event="task_timed_out")
+    assert [entry.context["what"] for entry in stopped] == (
+        ["statement_timeout"] if "sleep" in sql else []
+    )
+    assert all(entry.context["limit_seconds"] == 2 for entry in stopped)
+    with web():
+        accepted = post(
+            browser,
+            settings_url(campaign),
+            {"action": "confirm", "preview": token(review)},
+        )
+    apply(store, accepted)
+    campaign.refresh_from_db()
+    assert campaign.active_configuration.values["ministry_leader_roles"] == [
+        "Chairperson"
+    ]
+
+
+@pytest.mark.parametrize("sql", [None, *BROKEN.values()], ids=["counted", *BROKEN])
+def test_the_time_limit_ends_with_the_count(auth_service, google, monkeypatch, sql):
+    """Counted or not, the review's transaction goes on, with its own limits."""
+    signed(auth_service.store, [leader(ANN, 9)])
+    values = Campaign.objects.get().active_configuration.values
+    if sql is not None:
+        monkeypatch.setattr(counting, "EFFECT_SQL", sql)
+
+    def limits():
+        """The transaction's time limit and JIT setting."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT current_setting('statement_timeout'), current_setting('jit')"
+            )
+            return cursor.fetchone()
+
+    with web(), work_transaction():
+        with connection.cursor() as cursor:
+            # Neither is what the count sets for itself.
+            cursor.execute("SET LOCAL statement_timeout = '41s'")
+            cursor.execute("SET LOCAL jit = on")
+        found = leader_effect(values, values)
+        assert limits() == ("41s", "on")
+    assert (found["as_of"] is None) is (sql is not None)
+
+
+def test_a_direct_save_in_the_wizard_counts_nothing(auth_service, google, monkeypatch):
+    """Nobody would read the numbers, so they can't delay or fail the save."""
+    store = auth_service.store
+    browser = signed(store, [leader(ANN, 9)])
+    campaign = Campaign.objects.get()
+    asked = []
+    monkeypatch.setattr(campaign_views, "leader_effect", lambda *v: asked.append(v))
+    saved = reviewing(
+        browser,
+        store,
+        campaign,
+        "Chairperson",
+        action="save",
+        request_key=str(uuid4()),
+    )
+    apply(store, saved)
+    assert asked == []
+
+
+def test_before_any_parishsoft_data_there_is_nothing_to_count(auth_service, google):
+    """No row, not a failure, while no data has been loaded."""
+    values = {"modules": ["ministry"], "ministry_duids": [9]}
+    with web():
+        assert leader_role_effect(values, values) is None

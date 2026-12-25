@@ -76,6 +76,19 @@ A Family whose form is open can still submit it. A new choice to join or stop a
 Ministry, or to take back such a request, is left out if this changes whether the
 Member is in it, and the Thank You page tells the Family.
 
+## Change the Ministry leader roles {#leader-roles}
+
+A Ministry leader is someone with one of the ticked **Ministry leader roles** in
+ParishSoft. When you change them, the review says how many people will lose or
+gain Ministries, and how many Ministries will have no leader. It counts from the
+ParishSoft data as of the time it shows.
+
+A leader with [no usable email](help:ministries#email) in ParishSoft counts here
+too, but can't sign in.
+
+You can apply the change even if the review can't count, and you can change it
+back later. [Ministries](page:ministries) shows who leads each Ministry now.
+
 ## Choose at least one Ministry {#ministries}
 
 With Ministry stewardship on, choose at least one Ministry under **Included

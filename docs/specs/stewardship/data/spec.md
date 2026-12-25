@@ -1727,11 +1727,15 @@ The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-ta
 their downloads read through it.
 
 [Home's](../admin-portal/spec.md#home-page) count of the campaign's
-Ministries with no leader
-([#3801](https://github.com/epiphany40223/parishkit/issues/3801)) is the one
-place the web application repeats this definition's conditions, without the
-email address: a change to who leads a Ministry changes
-`accounts/ministries_without_leader.py` too. It returns only a number.
+Ministries with no leader and the review of changed
+[Ministry leader roles](../admin-portal/spec.md#ministry-leader-roles)
+([#3801](https://github.com/epiphany40223/parishkit/issues/3801)) share one
+query, the one place the web application repeats this definition's conditions,
+without the email address: a change to who leads a Ministry changes
+`accounts/ministries_without_leader.py` too. The review can't call the
+definition, which reads a stored configuration, since the roles under review
+are not stored. The query returns only numbers, and tests hold it to the
+definition.
 
 #### Ministry leader changes
 

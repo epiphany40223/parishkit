@@ -32,6 +32,7 @@ from .campaign_settings_components import (
     ELSEWHERE,
     END_REFUSAL,
     LIVE,
+    LIVE_LEADERS_REVIEW,
     LIVE_MINISTRIES_REVIEW,
     LIVE_MIXED,
     LIVE_REFUSING,
@@ -41,6 +42,7 @@ from .campaign_settings_components import (
 )
 from .keyboard import tab_to_next
 from .review_helpers import RESTORE, answer_reviews, expect_review
+from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
 from .test_live_end_date import answer_checks, enabled
 from .waits import (
@@ -260,6 +262,40 @@ def test_a_live_end_date_and_leader_roles_are_one_review(page, component_origin)
     assert "ministry_leader_roles=Chairperson" in reviews[0]
     assert "ministry_leader_roles=Staff" not in reviews[0]
     assert "name=" not in reviews[0].replace("_name", "")
+    dialog.get_by_role("button", name="Apply").click()
+    hidden(dialog)
+    eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+@pytest.mark.parametrize("width", [1366, 320])
+def test_changed_leader_roles_say_who_loses_ministries(
+    page, component_origin, axe_source, width
+):
+    """The review of the leader roles says who gains and loses Ministries
+    (#3801): a plain notice (UI-R-024), read with the dialog, as of a time in the
+    reader's own zone, and it fits the dialog."""
+    page.set_viewport_size({"width": width, "height": 900})
+    answer_reviews(page, component_origin, LIVE_LEADERS_REVIEW, address=LIVE)
+    answer_checks(page, component_origin)
+    page.goto(component_origin + LIVE)
+    failures = watch(page)
+    roles = page.get_by_role("group", name="Ministry leader roles")
+    roles.get_by_label("Staff").uncheck()
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = dialog_of(page, name="Save this change?")
+    note = dialog.locator("#campaign-review-leaders")
+    visible(note)
+    assert note.get_attribute("class") == "notice"
+    text = " ".join(note.inner_text().split())
+    assert text.startswith("3 people will lose at least one Ministry. 1 of them will")
+    assert "(now 1). ParishSoft data as of" in text
+    # 07:00 UTC is midnight in this browser's Pacific time, not a UTC instant.
+    assert "+00:00" not in text and "T07:00" not in text and "12:00" in text
+    assert "campaign-review-leaders" in dialog.get_attribute("aria-describedby")
+    assert note.evaluate("(node) => node.scrollWidth <= node.clientWidth")
+    assert axe_violations(page, axe_source) == []
     dialog.get_by_role("button", name="Apply").click()
     hidden(dialog)
     eventually(page, "document.getElementById('settings-outcome').textContent !== ''")
