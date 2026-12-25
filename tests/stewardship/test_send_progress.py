@@ -22,6 +22,7 @@ from django.urls import reverse
 
 from parishkit.automation.extract import extract
 from parishkit.stewardship.accounts import family_send_stop_commands as stops
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.admin_automation import MARKUP
 from parishkit.stewardship.campaigns import family_send_stop
 from parishkit.stewardship.jobs import send_reads
@@ -94,6 +95,54 @@ def test_a_send_left_with_a_stuck_email_is_finished_but_may_be_stopped():
     assert not settled.unsettled and not settled.stoppable
     stopped = counts(sent=3, failed=1, stuck=1, stopped_at=NOW)
     assert stopped.unsettled and not stopped.stoppable
+
+
+def test_a_send_left_with_a_failed_preparation_may_be_stopped():
+    """An email that could not be prepared (#3917) was never made, so nothing
+    is in progress and Sent mail can't list it; a stop skips its Family."""
+    failed = counts(sent=3, failed=2, prepare_failed=2)
+    assert (progress(failed).active, failed.outbox_failed) == (False, 0)
+    assert failed.unsettled and failed.stoppable
+    stopped = counts(failed=2, prepare_failed=2, stopped_at=NOW)
+    assert stopped.unsettled and not stopped.stoppable
+
+
+FAILED_LINK = "?state=permanent_failure&amp;mode=production"
+PREPARE_LINK = "?state=failed&amp;task_type=family_mail_prepare"
+
+
+@pytest.mark.parametrize(
+    ("values", "words", "links"),
+    [
+        ({"failed": 834, "prepare_failed": 834}, "834 emails", (False, True)),
+        ({"sent": 833, "failed": 1, "prepare_failed": 1}, "1 email", (False, True)),
+        ({"sent": 830, "failed": 4, "stuck": 2}, "2 emails", (True, False)),
+        ({"failed": 3, "stuck": 1, "prepare_failed": 1}, "2 emails", (True, True)),
+        ({"sent": 834}, None, (False, False)),
+        # Refused by the mail service: a stop has nothing to settle.
+        ({"sent": 830, "failed": 4}, None, (False, False)),
+        ({"failed": 4, "prepare_failed": 4, "stopped_at": NOW}, None, (False, False)),
+    ],
+)
+def test_a_send_that_is_over_says_what_to_do_about_its_unsent_emails(
+    values, words, links
+):
+    """Beside Stop this send, a send that is over says how many emails failed
+    before they were sent, what to do, and where they are (#3917)."""
+    extra = {}
+    if "stopped_at" in values:
+        extra["stopped_by"] = Actor("Administrator, IT", "itadmin@example.org")
+    html = render(progress(counts(last_settled_at=NOW, **values)), **extra)
+    assert ("data-send-unsent" in html) is (words is not None)
+    if words:
+        assert f"{words} failed before" in html
+        assert "If there are many, choose Stop this send, then Send to the rest" in html
+        assert "applying the corrected text sends it." in html
+    # A later send may have finished, so one with such emails isn't "last".
+    assert ("Last send:" in html) is (words is None)
+    assert (FAILED_LINK in html, PREPARE_LINK in html) == links
+    every = "Every Family email and its state is listed on"
+    assert (every in html) is not bool(values.get("prepare_failed"))
 
 
 def test_a_young_send_is_measured_from_its_own_start():

@@ -552,6 +552,11 @@ class SendCounts:
         return self.failed - self.prepare_failed
 
     @property
+    def unsent(self):
+        """Failed emails that failed before they were sent (#3917)."""
+        return self.prepare_failed + self.stuck
+
+    @property
     def in_progress(self):
         """Whether the send still has work to do (see the module docstring)."""
         return self.remaining > 0 or self.unplanned is None
@@ -564,13 +569,15 @@ class SendCounts:
 
     @property
     def unsettled(self):
-        """Whether a stop would still find email of the send to cancel.
+        """Whether a stop would still find something of the send to settle.
 
-        Work left to do, or an email stuck before it was sent (#3734): no
-        work goes on for it, but a stop cancels it, and Send to the rest
-        then emails its Family.
+        Work left to do, an email stuck before it was sent (#3734), or one
+        whose preparation failed for good, so that it was never made
+        (#3917). No work goes on for the last two, but a stop cancels the
+        email or skips its occurrence, and Send to the rest then emails the
+        Family.
         """
-        return self.in_progress or self.stuck > 0
+        return self.in_progress or self.unsent > 0
 
     @property
     def stoppable(self):

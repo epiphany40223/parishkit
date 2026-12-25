@@ -1,9 +1,10 @@
 {% load i18n stewardship %}{% comment %}
   Stop this send's button (#531), drawn only while the send the Family send
-  panel shows can be stopped (send.counts.stoppable: work left and not
-  stopped), so it appears and goes with the send (the conditional-fields
-  rule). Every viewer of the Mail queue is an Administrator who may stop a
-  send (the configure capability is the Administrator's, as is the page's
+  panel shows can be stopped (send.counts.stoppable: work left, or an email
+  that failed before it was sent or prepared, and not stopped), so it
+  appears and goes with the send (the conditional-fields rule). Every
+  viewer of the Mail queue is an Administrator who may stop a send (the
+  configure capability is the Administrator's, as is the page's
   background_work). Shared by the #send-stop region (mail-queue-stop.html)
   and its copy in the polled status region
   (template[data-live-mirror="send-stop-offer"]); ``mirrored`` (the polled

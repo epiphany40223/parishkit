@@ -1648,6 +1648,47 @@ def test_a_healthy_page_keeps_the_send_that_fell_due_last(
     assert (counts.sent, counts.not_sent) == ((3, 1) if case == "edited" else (0, 3))
 
 
+@pytest.mark.parametrize("reached", [0, 2])
+def test_a_later_reminder_does_not_hide_an_invitation_that_failed(
+    family_service,  # noqa: F811
+    auth_service,
+    reached,
+):
+    """Preparing an invitation failed for every Family, or for one of three,
+    and a reminder then fell due (#3917). The panel shows the invitation,
+    which can still be stopped, until no Family it failed for would be
+    emailed: then the reminder, as without a failure."""
+    harness, actor = family_service, uuid4()
+    families = three_families(harness)
+    rows = add_reminders(auth_service.store, harness.campaign, actor)
+    reminder = ScheduleDefinition.objects.get(pk=UUID(rows[0]["id"]))
+    initial = ScheduleDefinition.objects.get(kind="initial")
+    with campaign_clock(initial.current_revision.due_at):
+        sweep(actor)
+        got = {f"family:{families[n]}" for n in (1, 2, 3)[:reached]}
+        for row in ScheduleOccurrence.objects.filter(state="pending"):
+            if row.target in got:
+                deliver(row, actor)
+            else:
+                fail_preparation(row.pk)
+    with campaign_clock(reminder.current_revision.due_at):
+        sweep(actor)
+        for row in ScheduleOccurrence.objects.filter(
+            definition=reminder, state="pending"
+        ):
+            deliver(row, actor)
+        states = ScheduleOccurrence.objects.filter(definition=reminder)
+        assert states.filter(state="succeeded").count() == reached
+        assert states.filter(state="coalesced").count() == 3 - reached
+        counts = read_current()
+        assert (counts.kind, counts.stoppable) == ("initial", True)
+        assert (counts.sent, counts.prepare_failed) == (reached, 3 - reached)
+        FamilyCampaign.objects.exclude(
+            pk__in=[families[n] for n in (1, 2, 3)[:reached]]
+        ).update(email_deliverable=False, version=F("version") + 1)
+        assert read_current().kind == "reminder"
+
+
 # One Family per planning rule (#431 review M2). Families 1, 2 and 7 are
 # eligible with a deliverable address; 3 has none; 4 is not email-eligible;
 # 5 is inactive; 6 is eligible but under an unreviewed restore hold for the
