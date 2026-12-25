@@ -1,0 +1,12 @@
+{% load i18n %}{% comment %}
+  The one review dialog of a page's Send to the Testing recipient buttons
+  (components/family-link-email.html, #3235), outside every region that a
+  filter, a sort or a page change redraws. redraw_body: Apply's answer
+  redraws nothing, so a filtered directory, whose filters travel only in
+  POST bodies, stays as it is.
+
+  - ``fallback``: the id of what takes focus after Cancel should the button
+    be gone (its row was redrawn while the dialog was open).
+  - ``outcome_id``: the page's own status line, which says the result when
+    the button's line is gone or closed away, or none where that can't be.
+{% endcomment %}{% url 'admin:family_link_email' as link_email_url %}{% translate "Send this Family's invitation to the Testing recipient?" as link_email_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="family-link-email-dialog" title=link_email_title apply_url=link_email_url describedby="family-link-email-nothing family-link-email-summary" redraw_body=True %}

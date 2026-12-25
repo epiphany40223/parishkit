@@ -7529,6 +7529,8 @@
     line.textContent = text;
     // One line high: a line cut short is whole in its title.
     line.title = text;
+    // A line in a closed <details> shows nobody anything (#3235).
+    if (outOfView(line)) return false;
     line.focus({preventScroll: true});
     line.scrollIntoView({block: "nearest"});
     return true;
@@ -8191,7 +8193,10 @@
     // an integration's settings, which Dismiss and Test access leave alone).
     redrawFrom(fresh, region);
     hold();
-    if (!showOutcome(outcome, text)) announce(text);
+    // The form's own line may be gone, or closed away in a <details>, once
+    // its table was redrawn behind the dialog (a filter chosen while the
+    // review was prepared, #3235): the dialog's line then says it.
+    if (!showOutcome(outcome, text) && !showOutcome(dialog.dataset.reviewOutcome, text)) announce(text);
   };
   // A two-step review's first change is applied (#2419; UX conventions,
   // "Review dialog"): the dialog stays open and busy, so it cannot be

@@ -45,7 +45,7 @@ from parishkit.stewardship.source.snapshot_names import snapshot_family_names
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.field_rules import SPACE
-from parishkit.stewardship.web.refusals import load_preview
+from parishkit.stewardship.web.refusals import UserFacingDenied, load_preview
 
 from .admin_editing import editable_configuration, principal
 from .campaign_mail import recipient_digest
@@ -197,9 +197,11 @@ def pick_reasons(campaign_id, duids):
     ``pick=1``) offers Add only to a Family that can be tried now, and says
     "Can't be tried: …" for the rest, so an ineligible Family is never
     chosen. It reads what ``prepare`` reads (the campaign's population, the
-    current source and the Families' campaign records) in three queries for
-    the at most eight found Families; Send rechecks all of it. Returns each
-    DUID's ``REASON_LABELS`` words, None for a Family that is ready.
+    current source and the Families' campaign records) in three queries,
+    however many Families are asked for: the search's at most eight, or a
+    page of the Campaign Family directory (``link_email_reasons``). Send
+    rechecks all of it. Returns each DUID's ``REASON_LABELS`` words, None
+    for a Family that is ready.
     """
     population = CampaignCredentialState.objects.filter(campaign_id=campaign_id).first()
     current = SourceCurrent.objects.filter(singleton=True).first()
@@ -264,9 +266,10 @@ NO_LINKS = _(
     "can be sent. A full ParishSoft refresh makes them."
 )
 GO_LIVE_RUNNING = _("Go-live is in progress, so no Family test can be sent.")
+WORK_HELD = _("Campaign work is in progress, so no test can be sent until it finishes.")
 
 
-def families_offer(runtime, campaign, revision_id):
+def families_offer(runtime, campaign, revision_id, *, rehearsal=None):
     """``(url, reason)`` for Preview and test email's Try it as real Families.
 
     ``url`` is ``families_link``'s: None hides the panel, since this email
@@ -274,7 +277,8 @@ def families_offer(runtime, campaign, revision_id):
     says why no Family test can be sent for now (no rehearsal yet, go-live
     running, Family links not made), so the panel shows Choose Families to
     try unavailable with it (UI-R-013); None when one can. The page that
-    sends rechecks all of it.
+    sends rechecks all of it. ``rehearsal`` is a page's shared reading of
+    the rehearsal (``assisted_entry.one_rehearsal_reading``).
     """
     from . import assisted_entry
 
@@ -283,7 +287,7 @@ def families_offer(runtime, campaign, revision_id):
         return None, None
     # The rehearsal as the send reads it: active, with the go-live gate
     # open. While go-live runs the scheduler makes none (#3170).
-    refusal = assisted_entry.rehearsal_refusal(campaign.pk)
+    refusal = (rehearsal or assisted_entry.rehearsal_refusal)(campaign.pk)
     if refusal is not None:
         running = refusal == assisted_entry.Refusal(
             assisted_entry.StaffEntryRefusal.OTHER
@@ -300,21 +304,72 @@ def chosen_family_test_url(runtime, campaign):
     The Testing way to try the form is such a send to the Testing recipient,
     so the campaign page and the Family directory's Testing note link here.
     None outside Testing or before an invitation schedule names its email.
-    A deleted schedule keeps its row, with no current revision, so only the
-    one in use is read.
     """
     if runtime.mode != "testing" or campaign is None:
         return None
+    revision = invitation_revision(campaign.pk)
+    if revision is None:
+        return None
+    return families_link(runtime, campaign, revision)
+
+
+def invitation_revision(campaign_id):
+    """The email the campaign's invitation schedule sends, or None without one.
+
+    A deleted schedule keeps its row, with no current revision, so only the
+    one in use is read.
+    """
     revision = (
         ScheduleDefinition.objects.filter(
-            campaign_id=campaign.pk, kind="initial", current_revision__isnull=False
+            campaign_id=campaign_id, kind="initial", current_revision__isnull=False
         )
         .values_list("current_revision__values__template_version", flat=True)
         .first()
     )
-    if not revision:
+    return UUID(revision) if revision else None
+
+
+def link_email_reasons(system, campaign, duids, *, rehearsal=None):
+    """Why Send to the Testing recipient can't be used, by Family DUID (#3235).
+
+    None when the action is not offered at all: outside the current Testing
+    draft, or while no schedule sends an invitation (UI-R-032). Otherwise
+    each DUID's reason in words, or None for a Family whose invitation can
+    be sent now (UI-R-013): the campaign's own reason (``families_offer``'s,
+    or campaign work in progress) for every Family, else the Family's
+    (``pick_reasons``). These are the reasons Try this email as real
+    Families gives, and the send rechecks all of them. The allowance is left
+    to the review dialog, since it passes within minutes and a page that
+    does not update itself would keep saying it. ``rehearsal`` is
+    ``families_offer``'s.
+    """
+    # The mode first, so a page in Production makes no query for this.
+    if campaign is None or system.mode != "testing":
         return None
-    return families_link(runtime, campaign, UUID(revision))
+    revision = invitation_revision(campaign.pk)
+    if revision is None:
+        return None
+    url, reason = families_offer(system, campaign, revision, rehearsal=rehearsal)
+    if url is None:
+        return None
+    if reason is None and _work_held(system, campaign):
+        reason = WORK_HELD
+    if reason is not None:
+        return dict.fromkeys(duids, reason)
+    return {
+        duid: None if why is None else _("Can't be sent: %(reason)s.") % {"reason": why}
+        for duid, why in pick_reasons(campaign.pk, duids).items()
+    }
+
+
+def _work_held(runtime, campaign):
+    """Whether a restore review or unreleased campaign work holds every test."""
+    return (
+        runtime.restore_review_required
+        or CampaignWorkGate.objects.filter(campaign=campaign)
+        .exclude(state="released")
+        .exists()
+    )
 
 
 def in_progress_count(campaign_id):
@@ -326,6 +381,26 @@ def in_progress_count(campaign_id):
         .exclude(state__in=("delivered", "permanent_failure", "cancelled"))
         .count()
     )
+
+
+def _require_testing_draft(runtime, campaign):
+    """Refuse (403) unless ``campaign`` is the current draft in Testing mode.
+
+    Said in words: a page left open across go-live still offers the send
+    (#3235), and its reader is refused for the campaign's state, not for a
+    role they lack.
+    """
+    if (
+        runtime.mode != "testing"
+        or campaign.state != "draft"
+        or runtime.current_campaign_id != campaign.pk
+    ):
+        raise UserFacingDenied(
+            _(
+                "Family tests can be sent only while the campaign is a "
+                "draft in Testing mode."
+            )
+        )
 
 
 def prepare(request, service, campaign_id, revision_id, duids=(), *, request_key=None):
@@ -352,12 +427,7 @@ def prepare(request, service, campaign_id, revision_id, duids=(), *, request_key
             record_id=revision_id,
             kind="email",
         )
-        if (
-            runtime.mode != "testing"
-            or campaign.state != "draft"
-            or runtime.current_campaign_id != campaign_id
-        ):
-            raise PermissionError("Family tests belong to the current Testing draft.")
+        _require_testing_draft(runtime, campaign)
         if not _template_in_schedule(campaign_id, revision_id):
             raise LookupError("This email is not used by a current schedule.")
         population = CampaignCredentialState.objects.filter(campaign=campaign).first()
@@ -367,12 +437,6 @@ def prepare(request, service, campaign_id, revision_id, duids=(), *, request_key
                 pk=population.rehearsal_epoch_id, campaign=campaign, state="active"
             ).first()
         current = SourceCurrent.objects.filter(singleton=True).first()
-        held = (
-            runtime.restore_review_required
-            or CampaignWorkGate.objects.filter(campaign=campaign)
-            .exclude(state="released")
-            .exists()
-        )
         rows = {
             row.family_duid: row
             for row in FamilyCampaign.objects.filter(
@@ -397,7 +461,7 @@ def prepare(request, service, campaign_id, revision_id, duids=(), *, request_key
             in_progress=in_progress_count(campaign_id),
             testing_recipient=runtime.testing_recipient,
             links_ready=links_current(campaign),
-            held=held,
+            held=_work_held(runtime, campaign),
         )
 
 
@@ -513,6 +577,33 @@ def request_tests(request, service, campaign_id, revision_id, *, preview_token):
             row.save(force_insert=True)
             rows.append(row)
         return rows
+
+
+def request_family_link(request, service, campaign_id, *, preview_token):
+    """Send to the Testing recipient's confirmation: one Family's ticket (#3235).
+
+    ``request_tests`` itself, for a signed review of exactly one Family,
+    with the email the review names. Everything the send checks, and the
+    replay of a review already confirmed, is ``request_tests``'s. Production
+    is refused first, so a review already confirmed is refused there too,
+    rather than answered as if a test were still on its way. A one-Family
+    review made by Try this email as real Families is accepted as well: it
+    is the same send, by the same Administrator, to the same address.
+    """
+    binding = _binding(preview_token)
+    if len(binding["families"]) != 1:
+        raise ValueError("This action sends one Family's email.")
+    _require_testing_draft(
+        editable_configuration(service), Campaign.objects.get(pk=campaign_id)
+    )
+    [ticket] = request_tests(
+        request,
+        service,
+        campaign_id,
+        UUID(binding["template"]),
+        preview_token=preview_token,
+    )
+    return ticket
 
 
 def _behind_unknown(campaign_id, messages):

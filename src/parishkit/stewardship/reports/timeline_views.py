@@ -60,8 +60,13 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST, require_safe
 
-from parishkit.stewardship.accounts.assisted_entry import campaign_refusal, refusal
+from parishkit.stewardship.accounts.assisted_entry import (
+    campaign_refusal,
+    one_rehearsal_reading,
+    refusal,
+)
 from parishkit.stewardship.accounts.authentication import denial, runtime
+from parishkit.stewardship.accounts.campaign_family_test import link_email_reasons
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     runtime as family_runtime,
@@ -462,7 +467,9 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
     (``person_identity.family_user_rows``; empty for anyone else), and
     ``testing``, whether the records shown are the current rehearsal's
     Testing ones (``counted_now``, #3151), and ``answers_scope``, their
-    ``drawn_answers.token``, which the page's in-place reads send back.
+    ``drawn_answers.token``, which the page's in-place reads send back, and
+    ``link_email``, Send to the Testing recipient's reasons
+    (``link_email_reasons``; None where it is not offered).
     """
     full = options.get("full", False)
     query = options.get("query") or TimelineQuery()
@@ -475,6 +482,7 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         eligible=options.get("eligible", True),
         campaign=options.get("campaign_refusal"),
     )
+    link_email = options.get("link_email")
     page_url = reverse("admin:timeline", args=[family_id])
     census = options.get("census") or HubCensus()
     tabs = hub_tabs(
@@ -524,6 +532,11 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         "open_form_reason": reason,
         # Open form posts here (#529); the code never goes into a URL.
         "open_form_url": reverse("admin:family_open_form", args=[family_id]),
+        # Send to the Testing recipient (#3235): its form's Family, and why
+        # it is unavailable (None while it can be sent).
+        "link_email": link_email is not None,
+        "link_email_reason": link_email[identity.duid] if link_email else None,
+        "family_id": family_id,
         "page_url": page_url,
         "export": options.get("export") if full else None,
         # Email lines link their Mail message page only for roles that may
@@ -808,6 +821,7 @@ def timeline(request, campaign_id, family_id):
             members = ()
             if chosen == "timeline" and allows(principal, Capability.MANAGE_USERS):
                 members = family_user_rows(family.family_duid, principal.identity)
+            rehearsal = one_rehearsal_reading()
             context = page_context(
                 campaign,
                 family.pk,
@@ -822,7 +836,16 @@ def timeline(request, campaign_id, family_id):
                 show_codes=codes,
                 current=system.current_campaign_id == campaign_id,
                 eligible=family.portal_eligible,
-                campaign_refusal=campaign_refusal(campaign, system) if codes else None,
+                campaign_refusal=campaign_refusal(campaign, system, rehearsal=rehearsal)
+                if codes
+                else None,
+                # Send to the Testing recipient (#3235), for the roles of the
+                # send itself; drawn on the Timeline tab only.
+                link_email=link_email_reasons(
+                    system, campaign, [family.family_duid], rehearsal=rehearsal
+                )
+                if chosen == "timeline" and allows(principal, Capability.CONFIGURE)
+                else None,
                 query=query,
                 values=values,
                 export=export_context(campaign_id, family.pk) if full else None,

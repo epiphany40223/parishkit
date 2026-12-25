@@ -20,7 +20,7 @@ addresses are gone, with no redirect (#864).
 
 from django.urls import path
 
-from ..accounts import assisted_entry
+from ..accounts import assisted_entry, family_link_email_views
 from ..reports import (
     census_change_views,
     census_publication_views,
@@ -213,6 +213,13 @@ patterns = [
         "family_directory_export",
     ),
     _page("reports/families/search/", directory_views.find_family, "find_family"),
+    # Send to the Testing recipient (#3235): the review dialog's two posts,
+    # from the directory and the Timeline, so it has no slashless form.
+    _page(
+        "reports/families/link-email/",
+        family_link_email_views.family_link_email,
+        "family_link_email",
+    ),
     _page(
         "reports/families/<uuid:family_id>/",
         timeline_views.timeline,

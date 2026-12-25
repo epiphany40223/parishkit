@@ -935,6 +935,8 @@ MODULE_TEMPLATES = {
     "information_queue": ("information-worklist-export.html",),
     "limitations_report": ("limitations-worklist-filters.html",),
     "ministry_report": ("ministry-worklist-filters.html",),
+    # Send to the Testing recipient's review (#3235).
+    "family_directory": ("family-link-email-review.html",),
     # The Timeline tab, one of the tabs the view names.
     "timeline": ("timeline-panel.html",),
     # The campaign wizard's action row (base.html draws it), whose Save and

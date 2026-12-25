@@ -1785,7 +1785,9 @@ step:
 - the delivery controls: pause (including the emergency pause), resume and
   closed-campaign resolution;
 - the Mail queue's Stop this send and Send to the rest;
-- chosen-Family test sends;
+- chosen-Family test sends, from their page or with a Family's
+  [Send to the Testing recipient](../reports/spec.md#send-to-the-testing-recipient)
+  form (`family-link-email-<family>` on `timeline` or `family_directory`);
 - Update ParishSoft's Apply (not Run again's);
 - the decisions on Held emails (a personal-data page, so with `--out`),
   and the decisions and the release on the Restore review page, which no

@@ -129,6 +129,9 @@ LATER = canonical(
     )
 )
 STAFF = "/timeline-staff"
+# The Administrator's page in a Testing draft, with Send to the Testing
+# recipient (#3235).
+LINK_EMAIL = "/timeline-link-email"
 # Batch 3 of #3196: the page drawn with its Help control.
 HELP_PAGE = "/page-help/timeline"
 # A pledge Edit's line (#2198): its share method has a short label, which
@@ -455,6 +458,10 @@ def components(context, admin):
             {"full": True, "eligible": False, "export": EXPORT | {"mutable": False}},
         ),
     }
+    pages[LINK_EMAIL] = (
+        TIMELINE,
+        {"full": True, "link_email": {IDENTITY.duid: None}},
+    )
     pages |= {
         path: (
             TIMELINE,

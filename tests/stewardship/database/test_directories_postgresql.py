@@ -836,7 +836,9 @@ def test_testing_notice_links_the_test_page_only_for_administrators(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = read(admin, route)
         assert response.status_code == 200
-        assert link.encode() in body and b"send yourself a test invitation" in body
+        # The notice says where a row's own send is (#3235).
+        assert link.encode() in body
+        assert b"choose Send to the Testing recipient." in body
         response, body = read(browser, route)
         assert response.status_code == 200 and b"keep working after go-live" in body
         assert b"Try the Family form" not in body

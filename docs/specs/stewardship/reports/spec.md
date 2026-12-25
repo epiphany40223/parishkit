@@ -1509,6 +1509,8 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   registered (#1331), and while the campaign itself refuses it
   ([when Open form is unavailable](#open-form), #3142), the refusals Open
   form's hand-off makes.
+- **Test email**, for Administrators while the campaign is a Testing draft:
+  [Send to the Testing recipient](#send-to-the-testing-recipient).
 
 While the Family is in the campaign's No-reminders WorkGroup, both roles see
 "Reminders skipped: in ParishSoft WorkGroup" with its name: the WorkGroup
@@ -2106,6 +2108,64 @@ own code, link or session.
   campaign with even one response before its end, as every real campaign
   has, is not affected.
 
+#### Send to the Testing recipient
+
+**Send to the Testing recipient** sends one Family's real invitation to that
+address, so an Administrator can open its link and walk through the
+form as that Family ([#3235](https://github.com/epiphany40223/parishkit/issues/3235)). It is
+[Try this email as real Families](../admin-portal/spec.md#production-transition)'
+send for one Family and the invitation the schedule sends: the same signed
+review, eligibility, tests in progress, tickets, worker and delivery, with
+no send, message or database rule of its own. What that section says of a
+test holds for this one: it goes only to the Testing recipient, needs no
+acknowledgement, keeps the Family's code and link as they are, and doesn't
+count for go-live.
+
+- **Where.** In each directory row's **Contact details**, last, as **Test
+  email**, so the row keeps its height, its columns and its one button; and
+  in the Timeline tab's summary, after Family code. A user's Timeline
+  leaves it out. While it is offered, the directory's notice that codes work
+  in Testing tells an Administrator where it is.
+- **Who and when.** Only an Administrator, as for the send itself, whether or
+  not they may see Family codes. It is drawn only while the current campaign
+  is a draft in Testing mode whose schedule sends an invitation; otherwise it
+  is absent.
+- **Unavailable.** While it can't be used for now the button is greyed but
+  focusable, with its reason under it
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), in the
+  words that page uses: no rehearsal yet, go-live in progress, Family links
+  not made, campaign work in progress, or "Can't be sent: …" with the
+  Family's own reason.
+- **The dialog.** The button opens the
+  [review dialog](../ui-conventions/spec.md#review-dialog), "Send this
+  Family's invitation to the Testing recipient?". Its first line, on its own,
+  is "Nothing goes to the Family."; then it names the Family and the address
+  the email goes to, and says that the Family code in it is real and keeps
+  working after go-live.
+  Its accept button is **Send 1 test email**. The server checks everything
+  again for the dialog: a reason the page did not know yet, or ten tests
+  already on their way ("Ten Family tests are on their way, the most at
+  once. Try again when one finishes."), shows there with Send unavailable.
+- **The result** is "Test email requested at (time). Look in the Testing
+  recipient's inbox." on the reserved line under the button, which takes
+  focus ([after Apply](../ui-conventions/spec.md#review-dialog)). The page is
+  not read again, so the directory keeps its filters, page and place
+  ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)). Should the
+  directory's table be redrawn while the dialog is open, the result shows on
+  a reserved line above the table instead, and after Cancel focus goes to
+  the table.
+- **Send checks again**, under the work lock and in the database's own ticket
+  guard. A page or dialog left open across go-live therefore sends nothing:
+  once go-live has started the review is out of date (409), and in Production
+  it is refused (403), even one already sent. A review sent twice makes one
+  test. A review that is out of date for any reason says "This review is out
+  of date, so nothing was sent. Close this, then choose Send to the Testing
+  recipient again.", never to reload, which would lose the directory's
+  filters.
+
+Both posts go to `/admin/reports/families/link-email/` (`family_link_email`),
+which names the Family by its opaque record id in the POST body only.
+
 #### Timeline export
 
 The full view offers **Export this timeline** (the shared [export
@@ -2562,7 +2622,9 @@ reads "No email on file". Entries follow the heads' order, which is
 each head's addresses in order. A valid address is selectable text with a
 `mailto:` link; source text that is not a valid address is shown, marked "not
 a valid address; fix in ParishSoft", and is not linked. The exports carry the
-same list in a Family head emails column. Head emails never appear in URLs (query
+same list in a Family head emails column. For an Administrator while the
+campaign is a Testing draft, Contact details end with
+[Send to the Testing recipient](#send-to-the-testing-recipient). Head emails never appear in URLs (query
 strings or paths), logs or audit records. If the page's ParishSoft data is compacted while the page
 is being read, that request fails (the next one reads the new data) rather
 than show a head as having no email.

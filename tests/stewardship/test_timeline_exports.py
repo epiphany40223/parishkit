@@ -207,6 +207,8 @@ def test_the_file_follows_its_page():
     # Administrators' page-only field (#1867): the people of the Family who
     # are users are not part of the report file.
     page_lines.remove("People in this Family who are users")
+    # Nor is Send to the Testing recipient, an action (#3235).
+    page_lines.remove("Test email")
     built = timeline_document(
         PAYLOAD
         | {"family": PAYLOAD["family"] | {"reminder_workgroup": "No reminders"}},

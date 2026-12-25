@@ -117,6 +117,14 @@ after the campaign closes, when Families can no longer sign in, and the
 answer is also marked Late. While **Open form** is greyed, the line beside it
 says why, such as the date the campaign starts.
 
+## Send the Family's invitation as a test {#link-email}
+
+While the campaign is a draft in Testing mode, an Administrator also sees
+**Send to the Testing recipient** in the summary. It sends the Family's real
+invitation to the [Testing recipient](help:glossary#testing-recipient), never
+to the Family, as it does
+[in the Campaign Family directory](help:family-directory#link-email).
+
 ## Download the timeline {#export}
 
 Choose an export button below the timeline. The file holds every line,

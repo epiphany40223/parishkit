@@ -223,6 +223,16 @@ p.notice { max-width: none; }
 .contact-details dl { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .contact-details dt { color: var(--text-muted); font-weight: 600; }
 .contact-details dd { margin: 0 0 var(--s2); }
+/* Send to the Testing recipient (#3235), in a row's contact details and on
+   the Timeline: its status line keeps its lines close under the button, so
+   the result is read whole and moves nothing. Its width never counts toward
+   the table's, or the result would widen the column. */
+.link-email > .review-outcome { width: 0; min-width: 100%; min-height: 3lh; margin: var(--s1) 0 0; font-size: var(--text-sm); white-space: normal; }
+/* The Timeline's summary has room for it on one line in a wide window. */
+@media (min-width: 80rem) { #timeline-summary .link-email > .review-outcome { min-height: 1lh; } }
+/* The directory's line for a result whose row was redrawn: no more room than
+   its one line. */
+#directory-outcome { margin-block: 0; }
 
 /* ---- A Family's Timeline (#2761) ------------------------------------------ */
 

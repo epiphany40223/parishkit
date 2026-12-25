@@ -7,6 +7,8 @@ pages: [family_directory]
 roles: [administrator, staff]
 phase: during
 covers:
+  - src/parishkit/stewardship/accounts/family_link_email_views.py
+  - src/parishkit/stewardship/accounts/templates/stewardship/family-link-email-review.html
   - src/parishkit/stewardship/accounts/templates/stewardship/open-form-handoff.html
   - src/parishkit/stewardship/accounts/templates/stewardship/open-form-refused.html
 ---
@@ -61,6 +63,24 @@ greyed with the reason. Reload the page a few minutes later.
 While go-live runs, the codes don't work and **Open form** is greyed with "Not
 available for this campaign now." Reloading doesn't change that: it lasts
 until an Administrator confirms Production, or stops or cancels go-live.
+
+## Send a Family's invitation as a test {#link-email}
+
+While the campaign is a draft in [Testing mode](help:glossary#testing-mode),
+an Administrator can open a Family's **Contact details** and choose **Send to
+the Testing recipient**. The dialog names the address the email goes to:
+always the [Testing recipient](help:glossary#testing-recipient), never the
+Family. Choose **Send 1 test email**, then open the link in that inbox to
+fill in the form as the Family.
+
+The email's subject starts with [TEST]. If it doesn't arrive, look for it on
+[Sent mail](help:sent-mail#find).
+
+It is the Family's real invitation, as
+[Try this email as real Families](help:pages-and-emails#chosen) sends it, and
+up to ten such tests can be on their way at once. The Family code and link
+keep working after go-live, so delete the email when you're done. While the
+button is greyed, the line under it says why.
 
 ## See how mail reaches a Family {#reach}
 

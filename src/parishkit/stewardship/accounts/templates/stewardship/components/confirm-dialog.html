@@ -118,7 +118,8 @@
     (components/review-outcome.html), which then says what was applied and
     when; a form that opens the dialog may name its own line instead with
     data-review-outcome (a page whose panes share one dialog), and then
-    outcome_id may be left out.
+    outcome_id may be left out, unless a redraw behind the dialog can take
+    that line away: outcome_id then names the line that says it instead.
   - fallback is as above.
   - describedby, for a confirmation (UX conventions, "A confirmation when
     Review would only repeat the page"), is the id of the review
@@ -141,7 +142,9 @@
     read is audited, and Sent mail's bulk actions (#2296). An answer that
     counts what Apply did marks that sentence data-review-applied, which
     then starts the status line in place of the review's data-review-done
-    (Sent mail skips an email that changed since the review).
+    (Sent mail skips an email that changed since the review). An answer
+    that holds no region redraws nothing: Send to the Testing recipient
+    (#3235), which changes nothing the page shows.
   - A review answer's field marked data-review-require (the Confirm
     Production dialog's typed word, #1585) holds Apply until it is valid,
     saying its data-missing-hint in the status line under the buttons,

@@ -830,6 +830,9 @@ NON_PAGES = frozenset(
         "family_directory_export",
         # Open form's hand-off (#529): a POST that opens the Family form.
         "family_open_form",
+        # Send to the Testing recipient (#3235): POSTs that answer the review
+        # dialog with a fragment.
+        "family_link_email",
         # The header's Find a Family results (#561), a fragment for its box.
         "find_family",
         "hosted_file_upload",

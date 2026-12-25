@@ -29,8 +29,9 @@ it in [Parish settings](page:parish_settings).
 
 Scheduled invitations and reminders still wait for their dates. A test an
 Administrator sends goes at once:
-[a test to themselves](help:pages-and-emails#test), or
-[an email tried as real Families](help:pages-and-emails#chosen).
+[a test to themselves](help:pages-and-emails#test),
+[an email tried as real Families](help:pages-and-emails#chosen), or
+[one Family's invitation](help:family-directory#link-email).
 
 ## Try the Family form {#form}
 
