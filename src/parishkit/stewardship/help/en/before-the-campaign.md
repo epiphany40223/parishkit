@@ -32,6 +32,9 @@ on [Parish settings](page:parish_settings), its
 > Later, they use [Integrations](page:integrations), and keep the private
 > key of the [backup encryption key](help:backup-encryption-key) off the
 > server.
+>
+> Also ask them to have the site
+> [watched from outside](help:questions-for-it-staff#outside-monitor).
 
 ## Add the people who use the portal {#people}
 

@@ -268,3 +268,11 @@ before a new attempt can finish. If whoever manages the server recreated the
 worker and mail containers by hand during this setup, for a key file at its
 own path, they recreate them again after cleanup, as the operator guide
 says.
+
+## After setup {#after}
+
+Alerts come from this site, so they stop when it does. Have an outside
+monitoring service, such as UptimeRobot, open the site's /status address and
+alert you when the answer isn't status 200.
+[How do I hear that the site itself has stopped?](help:questions-for-it-staff#outside-monitor)
+says what to enter.

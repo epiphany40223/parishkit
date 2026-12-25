@@ -20,14 +20,15 @@ trying. It turns current again by itself once a check works. See
 
 Alerts come from the site's own services, so they stop when those do. Let an
 outside monitoring service ask, which also notices when the whole site is
-away. Any will do. Enter:
+away. Any will do, such as UptimeRobot. Enter:
 
 - the address: your site's own, with /status at the end, such as
   `https://stewardship.example.org/status`;
 - how often: once a minute, or every five minutes at most;
 - when to alert: after three failures in a row if it asks every minute, or two
   if every five minutes. A failure is any answer but 200, or none within 10
-  seconds.
+  seconds. If the service counts minutes instead, let it wait two minutes if
+  it asks every minute, or five if every five.
 
 Also have it watch the site's certificate. The address says only “ok” or “not
 ok”, never why, since anyone can open it.
