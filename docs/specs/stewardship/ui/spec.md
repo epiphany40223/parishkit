@@ -739,9 +739,19 @@ phases as its stages of work and its three Admin roles as its roles
   titled Ask IT, on a topic's page and in the Help panel. Its title is not a
   heading. The panel's has no icon, since the panel takes every SVG out of
   a topic ([#3428](https://github.com/epiphany40223/parishkit/issues/3428)).
-- **Diagrams** wait for the decision on
-  [#3016](https://github.com/epiphany40223/parishkit/issues/3016). Until
-  then a topic holds no image, and a flow is a numbered list.
+- **Diagrams**
+  ([#3016](https://github.com/epiphany40223/parishkit/issues/3016)). A topic
+  holds no image or screenshot. It may hold a diagram where one says
+  something faster than words: three or more steps in order, or one choice.
+  - At most one in a topic, of at most seven steps, with at most one choice
+    of two named branches, and at most 25 words a line. The topic's text
+    doesn't repeat what the diagram says.
+  - Its author writes plain text, a `flow` block (the docstring of
+    `parishkit.stewardship.help`), and a malformed one fails the tests. The
+    topic's checks of words, links and controls read it too.
+  - It is drawn as a named, ordered list of boxes joined by arrows, from the
+    family's tokens. The arrows are decoration that no screen reader reads,
+    and the branches are told apart by their names, never by colour.
 
 **Cross-links**, as [UI-R-009](../../ui-conventions/spec.md#help-topics)
 asks, for Stewardship's topics:

@@ -445,6 +445,48 @@ def test_a_list_in_a_list_and_bold_in_a_link_are_read():
     assert problems_of(body) == []
 
 
+STEPS = "One: a.\nTwo\nThree\n"
+
+
+def flow(rows=STEPS, name=" How it goes"):
+    """A diagram's block, whose first step is on line 11 of the file."""
+    return f"```flow{name}\n{rows}```\n"
+
+
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        (flow(name=""), "10: a diagram needs its name after the word flow"),
+        (flow().removesuffix("```\n"), "10: a diagram must end with its own ```"),
+        ("- a\n\n  ```flow N\n  A\n  B\n  C\n  ```\n", "12: a diagram can't be in"),
+        (flow() + "\n" + flow(), "16: a topic has at most one diagram"),
+        (flow("One\nTwo\n"), "10: a diagram has 3 to 7 steps"),
+        (flow("Step\n" * 8), "10: a diagram has 3 to 7 steps"),
+        (flow(""), "10: a diagram has 3 to 7 steps"),
+        (flow("One\n\nTwo\nThree\n"), "12: a diagram has one step on each line"),
+        (flow("One\n  Two\nThree\n"), "12: a diagram has one step on each line"),
+        (flow("- A: a\n" + STEPS), "11: a diagram's branch must follow a step"),
+        (flow(STEPS + "- A: a\n- b\n"), "15: a branch must be named"),
+        (flow(STEPS + "- A: a\n"), "10: a choice has 2 branches"),
+        (flow(STEPS + "- A: a\n- B: b\n- C: c\n"), "10: a choice has 2 branches"),
+        (flow("One\n- A: a\n- B: b\n" * 2), "10: a diagram has at most one choice"),
+        (flow(STEPS + "word " * 26 + "\n"), "14: a diagram's line has at most 25"),
+        (flow(STEPS + "![x](a.png)\n"), "14: a help topic can't hold a image"),
+        (flow(STEPS + "**Save\n"), "14: ** here isn't bold"),
+    ],
+)
+def test_a_bad_diagram_is_named_with_its_line(body, expected):
+    found = problems_of(body)
+    assert any(line.startswith(f"users.md:{expected}") for line in found), found
+
+
+def test_a_diagrams_links_are_checked(tmp_path):
+    _topics, problems = read(
+        tmp_path, users=FRONT + flow(STEPS + "[x](help:nowhere)\n")
+    )
+    assert problems == ["users.md:14: there is no help topic 'nowhere'"]
+
+
 def test_a_file_that_is_not_utf_8_is_named_with_its_line(tmp_path):
     (tmp_path / "users.md").write_bytes(FRONT.encode() + b"One\ntwo \xe9.\n")
     (tmp_path / "other.md").write_bytes(b"\xff\xfe")
@@ -514,6 +556,27 @@ def test_the_sanitizer_drops_what_a_topic_never_uses():
         '<a href="javascript:e" target="_blank">f</a><script>g</script>'
     )
     assert html == '<h2 id="a">T</h2><a>f</a>'
+
+
+def test_a_diagram_is_drawn_as_a_named_list(tmp_path):
+    rows = "One: see [Users](page:users).\nTwo <b>\n- Yes: a\n- No: b\n"
+    html = drawn(tmp_path, flow(rows))
+    assert re.sub(r">\s+<", "><", html).strip() == (
+        '<p class="flow-name" id="help-flow">How it goes</p>'
+        '<ol class="flow" role="list" aria-labelledby="help-flow">'
+        '<li><strong>One:</strong> see <a href="/admin/users/">Users</a>.</li>'
+        '<li>Two &lt;b&gt;<ul class="flow-choice" role="list">'
+        "<li><strong>Yes:</strong> a</li><li><strong>No:</strong> b</li>"
+        "</ul></li></ol>"
+    )
+
+
+def test_only_a_diagrams_own_values_pass_the_sanitizer():
+    html = rendering.sanitize(
+        '<ol class="btn" role="alert" aria-labelledby="x"><li class="flow">a</li></ol>'
+        '<p class="notice" id="x">b</p><ul class="flow">c</ul>'
+    )
+    assert html == "<ol><li>a</li></ol><p>b</p><ul>c</ul>"
 
 
 def test_a_section_kept_to_a_role_is_left_out_for_others(tmp_path):

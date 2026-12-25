@@ -5,7 +5,8 @@ A topic is drawn once per process for each kind of reader that sees it
 Ministry), from the parsed Markdown (raw HTML off) with a short token pass
 for headings' anchors and for ``page:`` and ``help:`` links; nh3 then keeps
 only the few tags a topic uses. Last, each Ask IT quote becomes the family's
-information notice (``callouts``), whose markup is this module's own. Nothing
+information notice (``callouts``), whose markup is this module's own. A
+diagram (``topics._flow``) is ordinary lists with fixed classes. Nothing
 here writes a script, a style or an event handler, so the portal's content
 security policy is unchanged.
 """
@@ -25,6 +26,8 @@ from parishkit.stewardship.accounts.policy import role_level
 from .access import may_open, reader_of, sees
 from .topics import (
     ASK_IT,
+    FLOW,
+    FLOW_ID,
     HELP_LINK,
     MARKDOWN,
     PAGE_LINK,
@@ -55,6 +58,13 @@ ATTRIBUTES = {
     "a": {"href"},
     **{tag: {"id"} for tag in ("h2", "h3", "h4", "h5")},
     "ol": {"start"},
+}
+# What a diagram adds, by its exact values; any other class, role or id on
+# these tags is dropped, as everywhere else in a topic.
+FLOW_ATTRIBUTES = {
+    "ol": {"class": {FLOW}, "role": {"list"}, "aria-labelledby": {FLOW_ID}},
+    "p": {"class": {"flow-name"}, "id": {FLOW_ID}},
+    "ul": {"class": {"flow-choice"}, "role": {"list"}},
 }
 # In the help panel the panel's heading is an h2 and the topic's title an h3
 # (UI-R-006, the panel's answer), so a topic's ## and ### headings are drawn
@@ -123,7 +133,7 @@ def draw(topic, reader, topics, levels=MappingProxyType({})):
         for token in section.tokens:
             if token.type == "inline":
                 token = _inline(token, reader, topics)
-            elif token.attrGet("id"):
+            elif token.type == "heading_open" and token.attrGet("id"):
                 anchor = anchor_id(topic.slug, token.attrGet("id"))
                 token = replace(token, attrs={"id": anchor})
             if token.type in {"heading_open", "heading_close"}:
@@ -138,6 +148,7 @@ def sanitize(html):
         html,
         tags=set(TAGS),
         attributes=ATTRIBUTES,
+        tag_attribute_values=FLOW_ATTRIBUTES,
         url_schemes={"https"},
         link_rel=None,
     )

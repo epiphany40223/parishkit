@@ -43,16 +43,23 @@ take it for some addresses and refuse others.
 
 - [Delivered](help:glossary#delivered), called Sent on Mail queue and Family
   email history.
-- [Not sure it arrived](help:glossary#not-sure): it is never sent again by
-  itself. An Administrator settles it on [Sent mail](help:sent-mail#one).
-- Failed: the email could not be sent. Its page on Sent mail says whether it
-  can be sent again.
-- Still sending: on its way. Nothing is needed unless its line on Sent mail
-  says Warning. It may be queued, being handed to the mail service, or waiting
-  to retry because the mail service turned it away for now; it is tried again
-  by itself.
+- [Not sure it arrived](help:glossary#not-sure).
+- Failed: the email could not be sent.
+- Still sending: on its way: queued, being handed to the mail service, or
+  waiting to retry. Nothing is needed unless its line on Sent mail says
+  Warning.
 - Not sent (cancelled): cancelled before it was sent. Family email history
   counts it as Cancelled (below).
+
+```flow When an email fails or may not have arrived
+The mail service didn't accept the email, or didn't confirm that it did.
+- Not accepted: it is tried again by itself while that can help. After that it shows as Failed.
+- Not confirmed: it shows as Not sure it arrived, and is never tried again by itself.
+Settle it: an Administrator opens the email on [Sent mail](help:sent-mail#one) and answers its question, if it asks one.
+Settled: the answer sends the email again, or records it as Delivered or Failed.
+```
+
+The email's page on Sent mail says whether it can be sent again.
 
 ## Why a Family gets no email from a send {#none}
 

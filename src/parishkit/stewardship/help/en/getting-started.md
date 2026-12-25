@@ -23,14 +23,25 @@ brings ParishSoft up to date.
 
 ## Testing mode and Production {#modes}
 
-A new campaign starts in [Testing mode](help:glossary#testing-mode). Families
-see nothing, and every campaign email goes to the
-[Testing recipient](help:glossary#testing-recipient) instead.
+A new campaign starts in [Testing mode](help:glossary#testing-mode), where
+every campaign email goes to the
+[Testing recipient](help:glossary#testing-recipient) instead of a Family.
 [Going live](help:before-the-campaign#go-live) moves it to
-[Production](help:glossary#production), and real Families get their mail.
+[Production](help:glossary#production).
 [Practising in Testing mode](help:testing-mode) says what Testing does.
 
 ## The campaign year {#year}
+
+```flow The life of a campaign
+Draft: an Administrator sets the campaign up and tries it in Testing mode. Families see nothing.
+Go live: an Administrator confirms Production. The start date decides what comes next.
+- Before the start date: the campaign is scheduled. It becomes live by itself on that date.
+- From the start date on: the campaign is live at once.
+Live: Families get their email and answer on their forms.
+Closed: the last day has ended. Families can no longer answer, and the parish finishes the review work.
+```
+
+The work has three parts, each with its guide:
 
 1. [Before the campaign](help:before-the-campaign): set it up and try it.
 2. [During the campaign](help:during-the-campaign): watch the mail, follow the

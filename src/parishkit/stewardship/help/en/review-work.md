@@ -28,16 +28,20 @@ campaign leaves out.
 
 ## The steps {#steps}
 
-1. Decide each item: accept it, or ignore it. Some can also be edited.
-2. Act on what you accepted. Type it into ParishSoft, or follow it up. Don't
-   type a change at Ready to update: an Administrator
-   [sends it](help:census-changes#automatic).
-3. Mark it. Choose **Entered by hand** on [Pledges](page:pledges_to_enter),
-   Census changes or Ministry requests. Choose **Handled** on
-   [Additional information](page:information_queue) or Limitations.
+```flow From the Family's form to ParishSoft
+Submitted: the Family sends its form. What needs a decision waits at To review.
+Decided: you accept the answer, and may edit some first. One you ignore stops here.
+Put into ParishSoft: the stage it now shows says how.
+- To enter by hand: type it into ParishSoft, then choose **Entered by hand** on its list.
+- Ready to update: an Administrator [sends it](help:census-changes#automatic). Don't type it in.
+Confirmed: the next [ParishSoft refresh](help:glossary#parishsoft-refresh) finds it there.
+```
 
-The next [ParishSoft refresh](help:glossary#parishsoft-refresh) then looks for
-what you entered. It can't check a mailing address,
+**Entered by hand** is on [Pledges](page:pledges_to_enter), Census changes and
+Ministry requests. On [Additional information](page:information_queue) and
+Limitations, follow up what you accepted, then choose **Handled**.
+
+A refresh can't check a mailing address,
 [a gender](help:census-changes#mismatch),
 [a New Member's Ministry requests](help:ministry-requests#enter) or
 [a census change the parish added](help:census-changes#check-added). These stay

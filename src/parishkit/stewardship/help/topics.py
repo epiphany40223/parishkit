@@ -16,6 +16,7 @@ from types import MappingProxyType
 import yaml
 from django.urls import NoReverseMatch, reverse
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.integration_forms import LABELS
@@ -77,6 +78,15 @@ INLINES = frozenset(
         "text",
     }
 )
+# A diagram (``_flow``): the word that opens its block, and its limits
+# (Stewardship's UI spec, "Help topic groups", Diagrams).
+FLOW = "flow"
+FLOW_STEPS = (3, 7)
+FLOW_BRANCHES = 2
+FLOW_WORDS = 25
+# The id of a diagram's name, which names its list. A topic has one diagram
+# at most, and a page or a panel shows one topic, so it is unique there.
+FLOW_ID = "help-flow"
 # The deepest list: one in an item of another.
 LIST_LEVEL = 2
 # A YAML value written as plain text, the only kind a field or a name may be.
@@ -445,16 +455,116 @@ def _check_place(token, problems):
         problems.add(token.map[0], "a list can be in a list, but no deeper")
 
 
+def _flow_line(text, line):
+    """One line of a diagram as an inline token, its ``Label:`` a bold lead-in."""
+    label, colon, words = text.partition(": ")
+    source = f"**{label}:** {words}" if colon else text
+    return replace(MARKDOWN.parseInline(source)[0], map=[line, line + 1])
+
+
+def _flow(fence, problems):
+    """The tokens of a diagram, written as a fenced block::
+
+        ```flow The name of the diagram
+        Label: words of the first step.
+        A step may have no label.
+        Choice: a step may be followed by its two branches.
+        - One branch: words.
+        - Other branch: words.
+        ```
+
+    They are an ordinary paragraph and lists, so every check of a topic's
+    words, links and bold reads them too; ``rendering`` allows their fixed
+    classes, and stewardship-admin.css draws the boxes and arrows.
+    """
+    line = fence.map[0]
+    name = fence.info.strip().removeprefix(FLOW).strip()
+    rows = fence.content.split("\n")[:-1]
+    if not name:
+        problems.add(line, "a diagram needs its name after the word flow")
+    if fence.level:
+        problems.add(line, "a diagram can't be in a quote or a list")
+    if fence.map[1] - line != len(rows) + 2:
+        problems.add(line, "a diagram must end with its own ``` line")
+    steps = []  # Each step's inline token, with its branches' tokens.
+    for number, row in enumerate(rows, line + 1):
+        text = row.removeprefix("- ")
+        if not text.strip() or text[0].isspace():
+            problems.add(number, "a diagram has one step on each line, not indented")
+            continue
+        token = _flow_line(text, number)
+        _check_inline(token, problems)
+        if len(plain(token).split()) > FLOW_WORDS:
+            problems.add(number, f"a diagram's line has at most {FLOW_WORDS} words")
+        if text == row:
+            steps.append((token, []))
+        elif not steps:
+            problems.add(number, "a diagram's branch must follow a step")
+        elif ": " not in text:
+            problems.add(number, "a branch must be named, such as - Yes: words")
+        else:
+            steps[-1][1].append(token)
+    choices = [branches for _step, branches in steps if branches]
+    if len(choices) > 1:
+        problems.add(line, "a diagram has at most one choice")
+    if any(len(branches) != FLOW_BRANCHES for branches in choices):
+        problems.add(line, f"a choice has {FLOW_BRANCHES} branches")
+    least, most = FLOW_STEPS
+    if len(steps) > most or (len(steps) < least and not choices):
+        problems.add(
+            line, f"a diagram has {least} to {most} steps, or fewer with a choice"
+        )
+
+    def tag(kind, name, nesting, **attrs):
+        """An opening (1) or closing (-1) block token on the diagram's lines."""
+        end = "open" if nesting > 0 else "close"
+        return Token(
+            f"{kind}_{end}", name, nesting, attrs=attrs, map=fence.map, block=True
+        )
+
+    # A list drawn without its numbers is still a list to every screen
+    # reader when it has its role.
+    named = {"class": FLOW, "role": "list", "aria-labelledby": FLOW_ID}
+    choice = {"class": "flow-choice", "role": "list"}
+    title = replace(MARKDOWN.parseInline(name)[0], map=[line, line + 1])
+    _check_inline(title, problems)
+    tokens = [
+        tag("paragraph", "p", 1, **{"class": "flow-name", "id": FLOW_ID}),
+        title,
+        tag("paragraph", "p", -1),
+        tag("ordered_list", "ol", 1, **named),
+    ]
+    for step, branches in steps:
+        tokens += [tag("list_item", "li", 1), step]
+        if branches:
+            tokens.append(tag("bullet_list", "ul", 1, **choice))
+            for branch in branches:
+                tokens += [
+                    tag("list_item", "li", 1),
+                    branch,
+                    tag("list_item", "li", -1),
+                ]
+            tokens.append(tag("bullet_list", "ul", -1))
+        tokens.append(tag("list_item", "li", -1))
+    return [*tokens, tag("ordered_list", "ol", -1)]
+
+
 def _tokens(body, offset, problems):
     """The body's Markdown tokens, at the file's line numbers.
 
     A line of a token's ``map`` counts from 0 in the body and, here, from 1
     in the file. An inline token has its block's.
     """
-    tokens = []
+    tokens, flows = [], 0
     for token in MARKDOWN.parse(body):
         if token.map:
             token = replace(token, map=[line + offset + 1 for line in token.map])
+        if token.type == "fence" and token.info.split()[:1] == [FLOW]:
+            tokens += _flow(token, problems)
+            flows += 1
+            if flows > 1:
+                problems.add(token.map[0], "a topic has at most one diagram")
+            continue
         if token.type not in BLOCKS:
             kind = token.type.removesuffix("_open").removesuffix("_close")
             if token.map:
