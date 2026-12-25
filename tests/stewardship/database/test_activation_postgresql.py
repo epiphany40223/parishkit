@@ -12,7 +12,7 @@ from django.db.models import F
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts import configuration_installation as installer
 from parishkit.stewardship.accounts import configuration_requests as requests
-from parishkit.stewardship.accounts.authority import AuthorityStore
+from parishkit.stewardship.accounts.authority import AuthorityStore, parse_version
 from parishkit.stewardship.accounts.configuration_models import (
     AppliedConfigurationVersion,
 )
@@ -40,7 +40,11 @@ from parishkit.stewardship.accounts.runtime_models import (
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..configuration_factory import configuration_version, successor_document
+from ..configuration_factory import (
+    REPAIRED_MANIFEST_SQL,
+    configuration_version,
+    successor_document,
+)
 from ..test_request_patch import parish_patch
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -817,10 +821,7 @@ def test_unlocked_materializer_and_unconfigured_coherence_fail_closed(tmp_path):
 @pytest.mark.parametrize("ahead", [1, 2])
 def test_authority_checks_name_only_a_one_step_activation(initialized, ahead):
     """coherent_configuration and mail_authority map the window (#429)."""
-    from parishkit.stewardship.accounts.authority import (
-        AuthorityChanging,
-        parse_version,
-    )
+    from parishkit.stewardship.accounts.authority import AuthorityChanging
     from parishkit.stewardship.runtime_background import mail_authority
 
     store, root, _ = initialized
@@ -834,3 +835,103 @@ def test_authority_checks_name_only_a_one_step_activation(initialized, ahead):
         with pytest.raises(ConfigError, match="recovery") as caught:
             check(store)
         assert isinstance(caught.value, AuthorityChanging) is (ahead == 1)
+
+
+def repaired_manifest():
+    """What the runbook's repair query writes to active.yaml, empty if no row."""
+    with connection.cursor() as cursor:
+        cursor.execute(REPAIRED_MANIFEST_SQL)
+        return "".join(f"{manifest}\n" for (manifest,) in cursor.fetchall())
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_the_runbook_repairs_a_restored_mismatch(initialized, monkeypatch, known):
+    """A set whose file is a save ahead of its database is repaired by hand
+    (#3805). A save the restored database already prepared is finished by the
+    installer afterwards; one it never heard of is lost, and the next save
+    goes on from the repaired settings."""
+    store, root, actor = initialized
+    manifest = store.root / "active.yaml"
+    if known:
+        receipt = stage(root, actor)
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                installer.DatabaseMaterializer,
+                "activate",
+                lambda *args: (_ for _ in ()).throw(OSError()),
+            )
+            with pytest.raises(OSError):
+                install(store, receipt)
+    else:
+        newer = parse_version(
+            successor_document(root), validate_sections=store.validate_sections
+        )
+        store.write_version(newer)
+        store.select(newer)
+    with pytest.raises(ConfigError, match="recovery"):
+        installer.coherent_configuration(store)
+
+    manifest.write_text(repaired_manifest())
+    assert store.active() == root
+    runtime = installer.coherent_configuration(store)
+    assert runtime.active_configuration_id == root.version_id
+
+    if not known:
+        receipt = stage(root, actor)
+    assert install(store, receipt).state == "applied"
+    assert (
+        installer.coherent_configuration(store).active_configuration_id
+        == receipt.candidate_version_id
+    )
+    # An applied save's own yaml_activated checkpoint is history, not a block.
+    assert str(receipt.candidate_version_id) in repaired_manifest()
+
+
+def test_the_runbook_refuses_a_set_whose_save_was_being_activated(
+    initialized, monkeypatch
+):
+    """A save the restored database holds at yaml_activated can't be repaired by
+    pointing the file back (#3805): the site opens, but the installer can never
+    finish that save and never reaches a later one. So the runbook's query
+    prints nothing, and the operator uses another set."""
+    from parishkit.stewardship.runtime_process import next_configuration_request
+
+    store, root, actor = initialized
+    manifest = store.root / "active.yaml"
+    older = manifest.read_text()
+    receipt = stage(root, actor)
+
+    def state(request):
+        """The request's newest checkpoint."""
+        return request_status(request_id=request.request_id, actor_id=actor).state
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            installer.DatabaseMaterializer,
+            "_activation",
+            lambda *args: (_ for _ in ()).throw(OSError()),
+        )
+        with pytest.raises(OSError):
+            install(store, receipt)
+    assert state(receipt) == "yaml_activated"
+    with pytest.raises(ConfigError, match="recovery"):
+        installer.coherent_configuration(store)
+    assert repaired_manifest() == ""
+
+    # What the repair would do without that check.
+    newer = manifest.read_text()
+    manifest.write_text(older)
+    runtime = installer.coherent_configuration(store)
+    assert runtime.active_configuration_id == root.version_id
+    later = stage(root, actor, name="A later save")
+    for _ in range(2):
+        assert next_configuration_request() == receipt.request_id
+        with pytest.raises(IntegrityError, match="installer transition"):
+            install(store, receipt)
+    assert (state(receipt), state(later)) == ("yaml_activated", "staged")
+
+    # Only the newer file frees the queue, and it costs the later save.
+    manifest.write_text(newer)
+    assert install(store, receipt).state == "applied"
+    assert next_configuration_request() == later.request_id
+    assert install(store, later).state == "failed"

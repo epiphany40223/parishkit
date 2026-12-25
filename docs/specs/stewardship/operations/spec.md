@@ -904,8 +904,14 @@ Any other difference, such as a password or setting the login gave itself,
 keeps the generic refusal, which points to recreating the login. Both steps
 are in the
 [deployment runbook](../../../guides/stewardship-deployment-runbook.md#clean-up-when-the-inspection-login-owns-objects).
-The operations scripts (`tools/stewardship-ops/lib.sh` `ops_psql`) still use
-the operator.
+
+The operations scripts that only read, `predeploy-check.sh` and
+`send-monitor.sh`, sign in as this login over ssh (`ops_psql` in
+`tools/stewardship-ops/lib.sh`,
+[#3805](https://github.com/epiphany40223/parishkit/issues/3805)).
+`send-report.sh` keeps the operator: its report begins with a temporary
+view, and the login holds no `TEMP`. A PostgreSQL test runs both scripts'
+queries as the login.
 
 ## Startup and upgrades
 
@@ -2314,7 +2320,12 @@ they still differ (initial setup, an interrupted save, damage) is backed up
 as it is. After the archive the run compares both IDs with those it started
 from, and a difference starts it again like a changed file. What stays open
 is an interrupted save that outlasts the wait and the whole pass: its set
-holds the same disagreement as the site.
+holds the same disagreement as the site. A restore of such a set, or of one
+made before this rule, is repaired by hand: the operator makes `active.yaml`
+name the restored database's active version, never the reverse. A set whose
+save already stands at `yaml_activated` is not repaired, because the installer
+could then finish neither that save nor a later one; another set is restored
+([runbook](../../../guides/stewardship-backup-runbook.md#when-the-settings-file-and-the-database-disagree)).
 
 The archive is sealed into the set only once it is whole. Each restart is
 an INFO `task_failed` line in the process log naming the tree, never the

@@ -4,7 +4,9 @@ tools/stewardship-ops/predeploy.sql and send-monitor.sql are run here as
 psql would run them: the psql variables substituted, the psql-only lines
 (\\pset) and the read-only transaction brackets left out (the test runs in
 its own rolled-back transaction). This catches a renamed table, column or
-state literal that the scripts' stand-in tests cannot see.
+state literal that the scripts' stand-in tests cannot see. They run as the
+SELECT-only inspection login, as the scripts do (#3805), so a query that
+reads what the login may not is caught too.
 """
 
 import re
@@ -13,9 +15,31 @@ from pathlib import Path
 import pytest
 from django.db import connection
 
+from parishkit.stewardship import inspect_login
+
 pytestmark = pytest.mark.django_db
 
 OPS = Path(__file__).resolve().parents[3] / "tools" / "stewardship-ops"
+
+
+@pytest.fixture(autouse=True)
+def as_the_inspection_login(db):
+    """Run each test's queries as the login the scripts sign in as.
+
+    The role is made, granted and assumed inside the test's own transaction,
+    so its rollback removes it. SET LOCAL ROLE to a login without SUPERUSER
+    checks privileges as a session of its own would.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("RESET SESSION AUTHORIZATION")
+        inspect_login.ensure_inspect_login(
+            cursor, "test inspection login", connection.settings_dict["NAME"]
+        )
+        inspect_login.grant_inspect(cursor)
+        cursor.execute(f"SET LOCAL ROLE {inspect_login.INSPECT_LOGIN}")
+        cursor.execute("SELECT current_user")
+        assert cursor.fetchone() == (inspect_login.INSPECT_LOGIN,)
+    yield
 
 
 def run_sql(name, **values):

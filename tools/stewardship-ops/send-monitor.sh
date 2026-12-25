@@ -7,7 +7,7 @@
 # has settled (a poll saw pending work, and now no message is pending,
 # submitting or waiting to retry) or at the watch limit, so start it before
 # or during the send. Read-only: the query (send-monitor.sql, beside this
-# script) runs as the operator (superuser) login inside a BEGIN READ ONLY
+# script) runs as the SELECT-only inspection login inside a BEGIN READ ONLY
 # transaction that it rolls back. The Admin portal's Family email progress
 # page is the Administrator's view of the same send. See
 # docs/guides/stewardship-operator-scripts.md.
@@ -101,8 +101,8 @@ while :; do
     # is recorded) is shown and retried at the next poll rather than ending
     # the watch; the watch limit still applies. Captured in this shell, not
     # in $(...), so a signal stops the call at once (lib.sh's ops_capture).
-    if ! OPS_TIMEOUT_RETURNS=1 ops_capture line ops_psql -qAt -F ' | ' -v purpose="$purpose" \
-        -v mode="$mode" -v since="$since" -v tz="$tz" <"$here/send-monitor.sql"; then
+    if ! OPS_TIMEOUT_RETURNS=1 ops_capture line ops_psql pk_stewardship_inspect \
+        -qAt -F ' | ' -v purpose="$purpose" -v mode="$mode" -v since="$since" -v tz="$tz" <"$here/send-monitor.sql"; then
         line="query failed"
     fi
     if ! OPS_TIMEOUT_RETURNS=1 ops_capture logs ops_ssh sh -c "$counts" sh "$project" \

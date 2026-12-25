@@ -9,6 +9,18 @@ from parishkit.stewardship.accounts.configuration_schema import validate_section
 # which Debian's PostgreSQL tzdata no longer ships, to prove SQL normalizes it.
 PARISH_TIMEZONE = "America/New_York"
 
+# The query of the backup runbook's repair of a restored set whose settings
+# file and database disagree (#3805): it prints the active.yaml that names the
+# database's active version, or nothing when a save stands at yaml_activated,
+# which the repair would leave blocking the queue. test_activation_postgresql.py
+# runs it, and test_authority.py holds the runbook to it.
+REPAIRED_MANIFEST_SQL = r"""SELECT format(
+     E'digest: %L\nschema_version: 1\nversion_id: %L', v.digest, v.id)
+     FROM stewardship_system_configuration c
+     JOIN stewardship_configuration_version v ON v.id = c.active_configuration_id
+     WHERE 'yaml_activated' NOT IN (SELECT DISTINCT ON (request_id) state
+     FROM stewardship_config_checkpoint ORDER BY request_id, sequence DESC)"""
+
 
 def configuration_document():
     """Create fresh IDs and public synthetic metadata without shared mutation."""

@@ -27,11 +27,19 @@ export STEWARDSHIP_TIMEZONE=ZONE      # optional: times in the parish's zone
 `predeploy-check.sh`, `send-monitor.sh` and `send-report.sh` run psql in
 the deployment's database container over ssh, as the backup runbook's
 queries do:
-`ssh "$STEWARDSHIP_HOST" docker exec -i PROJECT-postgres-1 psql -U pk_stewardship_operator -d DATABASE`.
-`pk_stewardship_operator` is the operator (superuser) login. The scripts
-stay read-only only because each of their queries runs in a
-`BEGIN READ ONLY` transaction, or, for the send report, in a transaction
-that is rolled back and read-only after its temporary view. Every query
+`ssh "$STEWARDSHIP_HOST" docker exec -i PROJECT-postgres-1 psql -U LOGIN -d DATABASE`.
+For `predeploy-check.sh` and `send-monitor.sh`, `LOGIN` is
+`pk_stewardship_inspect`, the SELECT-only
+[inspection login](#database-inspection), so PostgreSQL itself refuses a
+write. Their queries fail with `role "pk_stewardship_inspect" does not exist`
+on a deployment older than that login, and with `permission denied` after a
+restore of a set from before it, until `database-grants` runs.
+`predeploy-check.sh` then stops; `send-monitor.sh` prints `query failed` at
+every poll until its time limit, so stop it and mend the cause.
+`send-report.sh` uses `pk_stewardship_operator`, the operator (superuser)
+login, because its report needs a temporary view, which the inspection login
+may not create. It changes nothing only because it runs in a transaction
+that is rolled back, and read-only after that view. Every query
 also runs under a `statement_timeout`. The shared settings, such as the
 Compose project and database names, are listed in
 [`lib.sh`](../../tools/stewardship-ops/lib.sh). Their ssh, like every
@@ -309,8 +317,8 @@ by itself.
   [deployment runbook](stewardship-deployment-runbook.md#database-inspection-login-2148)
   and the
   [operations spec](../specs/stewardship/operations/spec.md#database-inspection-login).
-  The scripts above keep the operator login until the release with the
-  inspection login is deployed.
+  It admits three connections at once, and `predeploy-check.sh` and
+  `send-monitor.sh` each take one while they query.
 
 ## Deferred
 

@@ -549,17 +549,20 @@ ops_ssh() {
         -- "$STEWARDSHIP_HOST" "$remote"
 }
 
-# Run psql in the deployment's database container, feeding it this
-# function's stdin as the script (-f -). Extra arguments (such as -v
-# name=value or -At) go to psql. pk_stewardship_operator is the operator
-# (superuser) login, so these scripts stay read-only only because each of
-# their scripts runs in a BEGIN READ ONLY or rolled-back transaction. -X
-# skips any psqlrc on the host, ON_ERROR_STOP makes the first failing
-# statement fail the run, and statement_timeout bounds every query.
+# ops_psql LOGIN [PSQL OPTIONS...]: run psql as LOGIN in the deployment's
+# database container, feeding it this function's stdin as the script (-f -).
+# The options (such as -v name=value or -At) go to psql. A script that only
+# reads names pk_stewardship_inspect, the SELECT-only inspection login, so
+# PostgreSQL itself refuses a mistaken write (#3805). Only one that needs
+# more names pk_stewardship_operator, the operator (superuser) login, which
+# is kept from writing by nothing but its script's own transaction. -X skips
+# any psqlrc on the host, ON_ERROR_STOP makes the first failing statement
+# fail the run, and statement_timeout bounds every query.
 ops_psql() {
-    local project=${STEWARDSHIP_PROJECT:-stewardship}
+    local login=$1 project=${STEWARDSHIP_PROJECT:-stewardship}
+    shift
     ops_ssh docker exec -i "${project}-postgres-1" psql -X \
-        -U pk_stewardship_operator -d "${STEWARDSHIP_DATABASE:-stewardship}" \
+        -U "$login" -d "${STEWARDSHIP_DATABASE:-stewardship}" \
         -v ON_ERROR_STOP=1 "$@" \
         -c "SET statement_timeout = '${STEWARDSHIP_STATEMENT_TIMEOUT:-5min}'" -f -
 }

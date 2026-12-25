@@ -461,7 +461,9 @@ files still change after that, the run exits `2` with
 `filesystem_unavailable`: run it again once the change is finished. A backup
 also waits up to 30 seconds for a setting that is just being saved. On a
 site where a save was interrupted, or whose initial setup is not finished,
-it waits that long and then backs the site up as it is.
+it waits that long and then backs the site up as it is. Restoring a set made
+while a save was interrupted can need
+[a repair](#when-the-settings-file-and-the-database-disagree).
 
 Also schedule **request mode** every five minutes, so an Administrator's
 **Take a backup now** on the System health page runs soon after it is asked
@@ -2438,6 +2440,77 @@ background services start, compares the restored deliveries with the
 provider's sent log, and resumes delivery deliberately. Families can sign in
 during that review, and mail the provider accepted after the backup can be
 sent again.
+
+### When the settings file and the database disagree
+
+**Only for a restored set, before its Restore review is released.** Never on
+a running site: there `config-installer` settles an interrupted save itself.
+
+A set made while settings were being saved can hold the new settings beside
+a database that still has the old ones active. `web` then refuses to start,
+and its log doesn't say why; `pk-restore` stops in step 8 because `web` does
+not become healthy. Since v1.56.0 a backup starts again instead
+([#3805](https://github.com/epiphany40223/parishkit/issues/3805)), so mostly
+older sets need this. The repair makes `active.yaml`, which names the version
+of the settings in use, name the one the restored database has active. Never
+change the database to match the file: the database may not hold the newer
+version.
+
+**Use another set** where a step below says so, or when this one was made
+before the site's initial setup was finished. One made some hours earlier or
+later is as good a way out when little happened in between.
+
+Work as root, after steps 4 and 6. `ROOT` is the runtime root, and `STAGING`
+step 4's private staging directory or, after `pk-restore`, a new directory of
+mode `0700`; step 10 deletes it. The settings are in
+`ROOT/config/stewardship` unless the deployment YAML sets `paths.authority`.
+
+1. Stop `web` and `caddy` (`docker compose ... stop caddy web`), and leave
+   every other online service stopped.
+2. Write the `active.yaml` that matches the database. This only reads:
+
+   ```sh
+   docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+     --dbname DATABASE_NAME -At -v ON_ERROR_STOP=1 -c "SELECT format(
+     E'digest: %L\nschema_version: 1\nversion_id: %L', v.digest, v.id)
+     FROM stewardship_system_configuration c
+     JOIN stewardship_configuration_version v ON v.id = c.active_configuration_id
+     WHERE 'yaml_activated' NOT IN (SELECT DISTINCT ON (request_id) state
+     FROM stewardship_config_checkpoint ORDER BY request_id, sequence DESC)" \
+     </dev/null > STAGING/active.yaml
+   ```
+
+   If it prints an error, nothing has changed: fix the cause and run it
+   again. If it prints none and the file is empty, use another set: a save
+   was too far along, and would block every later one after this repair.
+3. Compare the two: `cat STAGING/active.yaml
+   ROOT/config/stewardship/active.yaml`. Neither holds a secret. If both
+   name the same `version_id`, this is not the cause: stop here and change
+   nothing.
+4. Keep what the save was changing (`OLD_ID` is the `version_id` in
+   `STAGING/active.yaml`, `NEW_ID` the other):
+
+   ```sh
+   (cd ROOT/config/stewardship && diff OLD_ID.yaml NEW_ID.yaml) > STAGING/settings.diff
+   ```
+
+   Use another set if this prints an error (a version is missing) or
+   `settings.diff` has a `credential_fingerprint` line (a key was changing).
+5. Keep a copy of the old file, then put the new one in its place:
+
+   ```sh
+   cp ROOT/config/stewardship/active.yaml STAGING/active.yaml.before
+   install -o 10001 -g 10001 -m 0600 STAGING/active.yaml ROOT/config/stewardship/active.yaml
+   ```
+
+6. Go on with the restore: by hand, from step 8; with `pk-restore`, run the
+   same command again with `--from 7`. If `web` still refuses to start, use
+   another set.
+7. Right after the release, compare the portal with `settings.diff`, whose
+   `>` lines are the new settings. Anyone the save removed, or gave a lower
+   role, has [their old access again](#restore-for-real): change that first.
+   `config-installer` tries the save again by itself if the database knew of
+   it; check that it was applied. Make every other change again.
 
 ## Known v1 limitations
 
