@@ -4,7 +4,8 @@ It comes just before Finish setup. While Copy each backup to Google Drive is
 unticked the primary reads Continue without off-site backups for now and
 saves the step as skipped; ticked, the folder link and the private-key
 checkbox appear, both required, and the primary reads Save and continue,
-unavailable with the reason until both are filled in. The switch moves
+unavailable with the reason until both are filled in; saved on and
+unchanged, it reads Continue to Finish setup (#3806). The switch moves
 neither the box nor the button, and the hint below the row keeps its line.
 """
 
@@ -22,13 +23,14 @@ pytestmark = pytest.mark.parametrize(
 
 SKIP = "Continue without off-site backups for now"
 SAVE = "Save and continue"
+KEEP = "Continue to Finish setup"
 PRIMARY = '.setup-actions [data-nav-slot="next"]'
 HINT = "#setup-complete-hint"
 
 
 def label(page):
-    """The primary button's visible label (the shown one of its two)."""
-    return page.locator(f"{PRIMARY} .setup-label-switch > :not([hidden])").inner_text()
+    """The primary button's visible label (the shown one of its three)."""
+    return page.locator(PRIMARY).inner_text().strip()
 
 
 def box(page, selector):
@@ -113,14 +115,29 @@ def test_continue_without_saves_and_opens_finish_setup(page, component_origin):
     has_text(page.locator("h1"), "Finish setup")
 
 
-def test_a_step_saved_on_shows_its_folder_and_save_and_continue(page, component_origin):
-    """A revisited step shows what was saved, with Save and continue ready."""
+def test_a_step_saved_on_shows_its_folder_and_continues(page, component_origin):
+    """A revisited step shows what was saved, with Continue ready; a change
+    makes it Save and continue, and unticking the box offers the skip."""
     page.goto(component_origin + SAVED)
     assert page.get_by_label("Copy each backup to Google Drive").is_checked()
     assert page.get_by_label("Google Drive folder link").input_value() == LINK
-    assert label(page) == SAVE
+    assert label(page) == KEEP
     available(page.locator(PRIMARY))
-    page.get_by_role("button", name=SAVE).click()
+    size = box(page, PRIMARY)[2:]
+    folder = page.get_by_label("Google Drive folder link")
+    folder.fill(LINK + "x")
+    has_text(page.locator(f"{PRIMARY} [data-label-save]:not([hidden])"), SAVE)
+    assert label(page) == SAVE
+    switch = page.get_by_label("Copy each backup to Google Drive")
+    switch.uncheck()
+    hidden(folder)
+    assert label(page) == SKIP
+    switch.check()
+    folder.fill(LINK)
+    has_text(page.locator(f"{PRIMARY} [data-label-keep]:not([hidden])"), KEEP)
+    assert label(page) == KEEP
+    assert same_place(box(page, PRIMARY)[2:], size)
+    page.get_by_role("button", name=KEEP).click()
     page.wait_for_url(component_origin + FINISH)
 
 

@@ -2,8 +2,8 @@
 
 ui-conventions "Wizards" rule 6, as in the campaign wizard
 (test_campaign_back_confirm.py) and with the same dialog: while the form a
-step saves holds a change, Back, the step links, Setup overview and
-cancellation and a blocked step's Go to that step first ask. Setup pages
+step saves holds a change, Back, the step links, Leave setup and a
+blocked step's Go to that step first ask. Setup pages
 have no change gate, so a change is what differs from the page as drawn, a
 chosen logo, or a form that a refused save drew again. Each page is drawn
 from the real templates.
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.parametrize(
 )
 
 BACK = ".setup-actions a.setup-back"
-OVERVIEW = ".setup-overview-link a"
+LEAVE = "a[data-setup-leave]"
 # The step bar on a phone; the open list on a wide screen.
 BAR = ".setup-track a[href]:not([aria-current])"
 LIST = ".setup-stepper-wide a[href]:not([aria-current])"
@@ -50,7 +50,7 @@ def test_an_unchanged_step_goes_back_at_once(page, component_origin, path):
 
 @pytest.mark.parametrize(
     "width,selector",
-    [(320, BACK), (320, BAR), (320, OVERVIEW), (1280, BACK), (1280, LIST)],
+    [(320, BACK), (320, BAR), (320, LEAVE), (1280, BACK), (1280, LIST)],
 )
 def test_typing_asks_before_every_way_out(
     page, component_origin, axe_source, width, selector

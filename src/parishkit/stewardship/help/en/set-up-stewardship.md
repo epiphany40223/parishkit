@@ -68,6 +68,11 @@ relay service. Google Workspace connection, below, describes both.
 of steps opens any step that is done. A step that can't open yet says what
 to save first.
 
+At the top, each step says which one comes next. Its button says "Continue
+to" and that step's name until you change something, and then "Save and
+continue". "Leave setup" opens the setup overview, where you can continue or
+cancel setup. The steps you saved stay as long as this sign-in does.
+
 ## How keys are kept {#keys}
 
 The ParishSoft API key, the Google Workspace key and the Slack bot token are
@@ -134,8 +139,8 @@ Testing recipient or the Google Workspace key.
 
 Google accepting it doesn't prove it arrived: check that inbox. A test with
 no result is never sent again by itself. The page updates itself while a
-test is on its way. Once Google accepts one, **Continue** opens the next
-step.
+test is on its way. Once Google accepts one, the step's button continues to
+the next step.
 
 If a test fails because Google hasn't applied a change yet, this setup may
 end before it does. That is fine: if it has ended, start a new setup
@@ -148,8 +153,8 @@ Slack can carry alerts about problems that need an Administrator. Tick
 name) and your Slack app's bot token, which starts with `xoxb-`. The app
 needs the `chat:write` permission and must be invited to the channel.
 
-Without Slack, leave the box unticked and save the step: setup can finish
-only once you have chosen.
+Without Slack, leave the box unticked and choose **Continue without Slack
+for now**: setup can finish only once you have chosen.
 
 A token is saved with its channel, so a new channel ID needs the token
 again. This step checks only that the token looks like a bot token, and
@@ -160,7 +165,8 @@ sends nothing. Turning Slack off discards the token.
 Only while Slack is on. **Send an explicit test** posts one fixed test
 message to the channel, with no parishioner data. Setup can finish only once
 a test of the current settings succeeds. A test with no result is never sent
-again by itself. Once one succeeds, **Continue** opens the next step.
+again by itself. Once one succeeds, the step's button continues to the next
+step.
 
 ## Parish logos {#branding}
 

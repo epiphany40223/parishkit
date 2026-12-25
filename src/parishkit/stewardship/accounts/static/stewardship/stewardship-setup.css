@@ -95,15 +95,22 @@
 .setup-actions + .help { margin: var(--s1) 0 0; }
 /* The Slack step's saved-token statements share one grid cell and the
    hidden one keeps its space (invisible), so editing the channel swaps the
-   words in place and moves nothing below (UI-R-011). The Off-site backups
-   step's primary (#2200) draws its two labels the same way, so ticking the
-   box swaps the words and the button keeps the wider one's width. The
+   words in place and moves nothing below (UI-R-011). A step's primary
+   draws its two labels the same way (Continue to the next step, Save and
+   continue; #3806), as Off-site backups (#2200) and Slack notifications do
+   their skip and those two,
+   so a change swaps the words and the button keeps the widest one's width. The
    family hides [hidden] with !important, so this keeps it laid out with
    !important too. */
 .setup-saved-state, .setup-label-switch { display: grid; }
 .setup-label-switch { justify-items: center; }
 .setup-saved-state > *, .setup-label-switch > * { grid-area: 1 / 1; }
 .setup-saved-state > [hidden], .setup-label-switch > [hidden] { display: block !important; visibility: hidden; }
+/* Until Continue comes, an invisible copy of its label holds its place in
+   the primary's slot, since that label can wrap on a phone and make the row
+   taller (UI-R-011). It is a .btn, so its box is the button's own. */
+.setup-actions > .setup-continue-ghost { grid-area: next; justify-self: end; visibility: hidden; }
+.setup-continue-ghost::before { content: attr(data-label); }
 /* A notice's form (Turn off Slack notifications, Try again) sits under its
    words. */
 .setup-page .notice-body form { margin: var(--s2) 0 0; }

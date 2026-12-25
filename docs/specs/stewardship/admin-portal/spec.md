@@ -329,7 +329,11 @@ segment whose tooltip gives the reason
 ([#1402](https://github.com/epiphany40223/parishkit/issues/1402)), with the
 full ordered list (each
 applicable step named as completed, current, not done, optional or not yet
-available with the reason), open on a wide screen and a collapsed disclosure on a narrow one ([step bars](../ui-conventions/spec.md#step-bars)). Navigation is
+available with the reason), open on a wide screen and a collapsed disclosure on a narrow one ([step bars](../ui-conventions/spec.md#step-bars)). On a
+step's page it also names the next step that is not done yet ("Next: Test
+email") and offers **Leave setup**, which opens the setup overview
+([wizard rules 1 and 11](../ui-conventions/spec.md#wizards),
+[#3806](https://github.com/epiphany40223/parishkit/issues/3806)). Navigation is
 conventional: completed steps and the first unfinished required step are
 links; later unfinished steps wait for every earlier required step. Only
 Off-site backups never holds later steps back. Slack notifications is
@@ -342,7 +346,9 @@ A step counts as completed only after its own explicit save, credential, current
 test; defaults seeded by another page never complete a step. The stepper
 is presentation only;
 each page still enforces its own prerequisites. Each page has one identical
-row of Back (secondary) and Save-and-continue (primary) controls (Save and
+row of Back (secondary) and Save-and-continue (primary) controls (the primary reads
+Continue to *next step* until the form holds a change,
+[wizard rule 3](../ui-conventions/spec.md#wizards); Save and
 continue validates, saves and opens the next applicable page not done yet,
 or the next page when every later one is done
 ([wizard rule 8](../ui-conventions/spec.md#wizards)), or redisplays
@@ -1056,8 +1062,8 @@ a double submission cannot start two.
 
 **The page.** Its action row has Back (to ParishSoft connection) and the
 step's primary action: **Check parish data** (the button the page presses
-on arrival), **Continue**
-(to the next step not done yet: Off-site backups (optional) until it is
+on arrival), **Continue to** *next step*
+(the next one not done yet: Off-site backups (optional) until it is
 saved, then Finish setup) once a check of the current connection succeeded, with **Check
 again** as a secondary button, and **Check again** after a failed check.
 While a check waits, the primary action is an unavailable Continue with the
@@ -1337,7 +1343,11 @@ Slack channel ID and the Slack bot token. The token field is the shared
 token is saved the step says so, and the token is kept by leaving the field
 empty, unless the channel ID is changed: the token is sealed with its
 channel, so a new channel needs the token entered again, and the field is
-required while the channel differs from the saved one. One Save and continue
+required while the channel differs from the saved one. While Enable Slack
+notifications is unticked, the primary control reads **Continue without Slack
+for now** ([wizard rule 9](../ui-conventions/spec.md#wizards),
+[#3806](https://github.com/epiphany40223/parishkit/issues/3806)) and saves
+the step with Slack off. One Save and continue
 saves the step and stages the token in the same transaction, under the exact
 draft version; a token that does not look like a Slack bot token is a field
 error and nothing is saved. The step only checks the token's format and
@@ -1352,7 +1362,8 @@ not sent says first "use a real Slack bot token, or turn Slack notifications
 off" with the same button beside it. The button is no separate action: it
 saves the Slack notifications step with Enable Slack notifications unticked
 and no channel, through that step's own save (exact draft version, CSRF,
-audit), exactly like unticking the box there and choosing Save and continue,
+audit), exactly like unticking the box there and choosing Continue without Slack for
+now,
 and then opens the next step not done yet
 ([wizard rule 8](../ui-conventions/spec.md#wizards)). Turning Slack off
 changes nothing the email test proved, so an accepted email test stays
@@ -1476,8 +1487,8 @@ hint after the row keeps its line while empty (`data-complete-hint="reserve"`,
 missing items and the way on: "Add the folder link and confirm that the
 backup private key is kept safe, or untick Copy each backup to Google Drive
 to go on without it." Like the other setup steps, a revisited step saved on
-shows Save and continue (the setup wizard's rule 3 gap, in the
-[wizard Status](../ui-conventions/spec.md#wizards)). Either
+reads **Continue to Finish setup**, or whichever step is next, until
+something on it changes (rule 3). Each
 saves directly, with no review dialog (rule 5), under the draft's exact
 version and the page's CSRF token, like every step save; Back never
 saves (rule 6). Revisiting the step shows its saved values. Unticking the box

@@ -681,8 +681,8 @@ never on the step's labels, so every step of the flow looks the same.
   (Continue without schedules for now beside the suggested schedules, Stop
   go-live on Go live's Prepare and Confirm Production) and is empty
   otherwise; no Leave or Save and exit button is added, since the stepper's
-  Leave campaign setup and the Admin menu already lead away and Back and
-  Continue never save or discard. Their labels are longer than the Family
+  Leave campaign setup (or Leave setup) and the Admin menu already lead away
+  and Back never saves. Their labels are longer than the Family
   form's (Add these schedules and continue), so a side slot is never
   narrower than its own label: on the one step whose labels need it, the
   middle sits a little off center rather than the primary wrapping. They
@@ -3981,8 +3981,8 @@ match.
    window is never asked about, since it discards nothing. The wizard never
    uses the browser's own leave-page prompt: its wording cannot be the
    dialog's, and it would also fire on the wizard's own saves. Leave
-   *wizard* and the Admin menu leave as always; the setup wizard's Setup
-   overview and cancellation, and a blocked step's Go to that step, ask.
+   campaign setup and the Admin menu leave as always; the setup wizard's
+   Leave setup, and a blocked step's Go to that step, ask.
 7. **Completed means saved or reviewed.** A step is completed once its own
    save has been applied or its Continue has been pressed (reviewed and kept
    as is), or, on a step whose purpose is a check, once that check passes (a
@@ -4021,7 +4021,11 @@ match.
 11. **Leaving is explicit.** The stepper's summary offers **Leave campaign
     setup** (or **Leave setup**), which opens Home; Home then offers
     **Continue campaign setup:** and the next step not done yet while the
-    wizard applies. A wizard finishes at its last step (Finish setup, or
+    wizard applies. Home is closed until setup finishes, so **Leave setup**
+    opens the setup overview instead, which offers **Continue setup:** and
+    that step, beside Cancel setup and Sign out. It saves nothing and ends
+    nothing: the steps saved so far stay. The overview itself offers no
+    Leave setup. A wizard finishes at its last step (Finish setup, or
     Go live). The Admin menu works as always, and a menu page that
     is neither a step nor a sub-page draws no stepper.
 12. **Outside the wizard nothing changes.** The same page outside its wizard
@@ -4056,20 +4060,27 @@ Status: how the wizards meet these rules (#1404).
   values, an image is chosen on Campaign images, or a directly saved form
   differs from what it was drawn with
   ([#1942](https://github.com/epiphany40223/parishkit/issues/1942)).
-- **The setup wizard** meets rules 2, 4 to 8 and 12, and has no
-  sub-pages (rule 10). A saved step stays completed, while its tests are
+- **The setup wizard** meets rules 1 to 9, 11 and 12, and has no
+  sub-pages (rule 10). Its step's one submit button carries both labels of
+  rule 3, by the same test of a change as rule 6, and posts the step's form
+  either way, so Continue on an unchanged step records it as Save and
+  continue does
+  ([#3806](https://github.com/epiphany40223/parishkit/issues/3806)). Two
+  buttons keep words of their own: a credential step that waits for an
+  earlier step keeps an unavailable Save and continue, since it can't go on,
+  and ParishSoft connection's organization choice names its answer. A saved step stays completed, while its tests are
   asked for again when a setting or key they used changes, and Check parish
   data when the ParishSoft key or organization does. Its Off-site backups
   (optional) step meets rule 9 with **Continue without off-site backups for
-  now** ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)).
+  now** ([#2200](https://github.com/epiphany40223/parishkit/issues/2200)),
+  and Slack notifications (optional) with **Continue without Slack for now**,
+  each shown while its box is unticked.
   For rule 6, a page holds a change while the form its step saves differs
   from what it was drawn with, a logo file is chosen, or a refused save drew
   the form again with what was typed. The boxes ticked before a test or
   Finish setup save nothing, so they don't count
   ([#3782](https://github.com/epiphany40223/parishkit/issues/3782)).
-- **What falls short.** The setup wizard has no "Next:" line (rule 1),
-  keeps the one label Save and continue on an unchanged page (rule 3), and
-  has no Leave setup (rule 11). In the campaign wizard, the Campaign calendar's
+- **What falls short.** In the campaign wizard, the Campaign calendar's
   Move… and the date-change review of Dates and mail schedules still open
   the review dialog on a draft (rule 5), and New and Edit scheduled email
   store no item mark, so they offer Return to *step* and no Keep as is and

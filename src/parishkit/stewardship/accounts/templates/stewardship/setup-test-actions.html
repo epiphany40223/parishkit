@@ -2,7 +2,9 @@
 The shared Back / primary action row of a setup test page (the layout of
 setup-navigation.html). Until a test of the current settings is accepted
 (the step is done), the primary action sends the test; afterwards it is
-Continue, and "Send another test" stays in the form above. When a test is
+Continue to <next step>, and "Send another test" stays in the form above. An
+invisible copy of that label (.setup-continue-ghost) keeps its height until
+then, since it can wrap on a phone. When a test is
 accepted while the page is open, the live status region re-reads the page's
 panel in place (setup-test-status.html), which brings this row back with
 Continue. The next page still enforces its own prerequisites.
@@ -14,7 +16,8 @@ region's checking-problem line while that shows (data-live-problem-named,
 #1332). The settled panel, re-read in place, drops both.
 {% endcomment %}<div class="setup-actions">
 {% if wizard.previous.url %}<a class="setup-back btn" data-nav-slot="back" href="{{ wizard.previous.url }}">{% translate "Back" %}<span class="setup-sr-only">: {{ wizard.previous.label }}</span></a>{% endif %}
-{% if tested %}{% if wizard.next.url %}<a class="setup-continue btn btn-primary" data-nav-slot="next" href="{{ wizard.next.url }}">{% translate "Continue" %}<span class="setup-sr-only">: {{ wizard.next.label }}</span></a>{% endif %}
-{% else %}{% button data-mail-send data-nav-slot="next" type="submit" form="setup-test" disabled=pending aria-describedby=pending|yesno:"setup-test-pending," data-live-problem-named=pending %}{{ send }}{% endbutton %}{% endif %}
+{% blocktranslate trimmed asvar continue_label with label=wizard.upcoming.label %}Continue to {{ label }}{% endblocktranslate %}{% if tested %}<a class="setup-continue btn btn-primary" data-nav-slot="next" href="{{ wizard.upcoming.href }}">{{ continue_label }}</a>
+{% else %}<span class="btn setup-continue-ghost" aria-hidden="true" data-label="{{ continue_label }}"></span>
+{% button data-mail-send data-nav-slot="next" type="submit" form="setup-test" disabled=pending aria-describedby=pending|yesno:"setup-test-pending," data-live-problem-named=pending %}{{ send }}{% endbutton %}{% endif %}
 </div>{% if pending %}
 <p class="help" id="setup-test-pending">{% translate "A test is on its way. Another test can be sent once its result is known." %}</p>{% endif %}

@@ -57,7 +57,6 @@ def components(context, admin, setup_draft):
                     "form": form,
                     "step": "backup",
                     "step_label": BY_KEY["backup"].label,
-                    "backup_on": bool((values or {}).get("enabled")),
                     "backup_mailbox": MAILBOX,
                     "backup_missing": BACKUP_MISSING,
                 },

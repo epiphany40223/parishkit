@@ -12,7 +12,7 @@
 {% elif draft %}
 {% if wizard %}
 <p>{% blocktranslate trimmed with done=wizard.completed total=wizard.total %}You have completed {{ done }} of {{ total }} setup steps.{% endblocktranslate %}</p>
-{% if wizard.resume %}<div class="setup-actions"><a class="setup-continue btn btn-primary" data-nav-slot="next" href="{{ wizard.resume.href }}">{% translate "Continue setup" %}<span class="setup-sr-only">: {{ wizard.resume.label }}</span></a></div>{% endif %}
+{% if wizard.resume %}<div class="setup-actions"><a class="setup-continue btn btn-primary" data-nav-slot="next" href="{{ wizard.resume.href }}">{% translate "Continue setup" %}: {{ wizard.resume.label }}</a></div>{% endif %}
 {% endif %}
 {% if draft.status.state == 'frozen' %}
 <p><a href="{% url 'admin:setup_finishing' %}">{% translate "Check progress or cancel initial setup" %}</a></p>

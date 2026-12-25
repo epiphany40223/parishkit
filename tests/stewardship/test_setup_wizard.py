@@ -352,6 +352,157 @@ def test_stepper_marks_current_step_with_text_not_color_alone():
     assert save in buttons
 
 
+def upcoming(sections, current, **options):
+    """The key of the step ``current``'s page names after "Next:"."""
+    found = build(draft(sections, **options.pop("draft", {})), current, **options)
+    return found.upcoming and found.upcoming.key
+
+
+def test_upcoming_is_the_step_after_this_one_is_done():
+    """Wizard rules 1 and 3 (#3806): "Next:" and "Continue to …" name where
+    the page leads once its own step is done, never the step itself."""
+    assert upcoming({}, "parish") == "mail"
+    public = {key: VALUES[key] for key in ("parish", "mail")}
+    # Saving this step is what opens the next one.
+    assert upcoming(public, "testing") == "google_workspace"
+    keyed = {"credentials": {"google_workspace": True}}
+    public |= {"testing": VALUES["testing"]}
+    assert upcoming(public, "google_workspace") == "mail_test"
+    assert upcoming(public, "mail_test", **keyed) == "slack"
+    # Slack left off leads past Test Slack, which then doesn't apply.
+    tested = keyed | {"tests": frozenset({"mail_test"})}
+    assert upcoming(public, "slack", **tested) == "branding"
+    assert upcoming(public | {"slack": SLACK_ON}, "slack", **tested) == "slack_test"
+    # A finished step names the next one not done, not a finished one.
+    assert final("parish").upcoming.key == "mail_test"
+    assert final("source", tests=frozenset({"mail_test"})).upcoming.key == "finish"
+
+
+def test_upcoming_is_the_step_needing_work_while_this_one_cannot_open():
+    """A step that cannot open leads to the first one that needs work, and
+    the last step and the overview lead nowhere."""
+    assert upcoming({}, "google_workspace") == "parish"
+    assert final("finish").upcoming.key == "mail_test"
+    assert final("finish", tests=frozenset({"mail_test"})).upcoming is None
+    assert build(draft({})).upcoming is None
+
+
+@pytest.mark.parametrize(
+    "current", [page.key for page in PAGES if page.key != "finish"]
+)
+def test_upcoming_is_what_a_save_opens(current):
+    """What the page promises on a first visit, every earlier step done, is
+    where ``continue_after`` goes: ``onward`` once this step is done too."""
+    at = [page.key for page in PAGES].index(current)
+    slack = SLACK_ON if current == "slack_test" else VALUES["slack"]
+    every = VALUES | {"slack": slack, "branding": {}, "backup": {}}
+
+    def stepper(count):
+        """The page's stepper with the first ``count`` steps done."""
+        done = {page.key for page in PAGES[:count]}
+        return build(
+            draft(
+                {key: value for key, value in every.items() if key in done},
+                checked="source" in done,
+            ),
+            current,
+            credentials=dict.fromkeys(done, True),
+            tests=frozenset(done),
+        )
+
+    before, after = stepper(at), stepper(at + 1)
+    assert (before.current.state, after.current.state) == ("todo", "done")
+    assert before.upcoming == after.onward
+
+
+def test_the_summary_says_whats_next_and_offers_leave_setup():
+    """In the Campaign setup stepper's places (rules 1 and 11). Home is
+    closed until setup finishes, so Leave setup opens the overview, which
+    draws neither itself."""
+    from django.template.loader import render_to_string
+
+    def summary(current):
+        """The summary line as ``current``'s page draws it."""
+        wizard = build(draft({"mail": VALUES["mail"]}), current)
+        html = render_to_string("stewardship/setup-wizard.html", {"wizard": wizard})
+        return html.split('class="setup-stepper-summary"')[1].split("</div>")[0]
+
+    step = summary("testing")
+    assert "<span data-setup-step-next>Next: Google Workspace connection</span>" in step
+    assert '<a href="/admin/setup" data-setup-leave>Leave setup</a>' in step
+    overview = summary(None)
+    assert "Next:" not in overview and "Leave setup" not in overview
+
+
+def saving_button(form, step="testing", **context):
+    """The step page's submit button for ``form``, its words in order as
+    ``(label, shown)``."""
+    import re
+
+    from django.template.loader import render_to_string
+
+    html = render_to_string(
+        "stewardship/setup-step.html",
+        {"form": form, "step": step, "wizard": final(step)} | context,
+    )
+    (button,) = re.findall(r'<button [^>]*data-nav-slot="next".*?</button>', html, re.S)
+    return [
+        (text, " hidden" not in tag)
+        for tag, text in re.findall(r"<span([^>]*)>([^<]+)</span>", button)
+    ]
+
+
+def test_a_steps_primary_starts_on_the_label_its_form_needs():
+    """Rule 3 (#3806): Continue to the next step as drawn, Save and continue
+    when a refused save drew the typed values again."""
+    from parishkit.stewardship.accounts.setup_forms import FORMS
+
+    fresh = FORMS["testing"](initial=VALUES["testing"])
+    keep, save = "Continue to Test email", "Save and continue"
+    assert saving_button(fresh) == [(keep, True), (save, False)]
+    refused = FORMS["testing"]({"testing_recipient": "nobody"})
+    assert saving_button(refused) == [(keep, False), (save, True)]
+
+
+@pytest.mark.parametrize("ticked", [False, True])
+@pytest.mark.parametrize(
+    "step,skip",
+    [
+        ("backup", "Continue without off-site backups for now"),
+        ("slack", "Continue without Slack for now"),
+    ],
+)
+def test_an_optional_step_offers_its_skip_while_its_box_is_unticked(step, skip, ticked):
+    """Rule 9: the box chooses between the skip and the pair of rule 3's
+    labels, whose own switch stays inside it."""
+    from parishkit.stewardship.accounts.setup_forms import STEP_FORMS
+
+    form = STEP_FORMS[step](initial={"enabled": ticked})
+    assert saving_button(form, step) == [
+        ("Continue to Test email", True),
+        ("Save and continue", False),
+        (skip, not ticked),
+    ]
+
+
+def test_a_blocked_page_continues_where_its_summary_says():
+    """Check parish data opened by address once the ParishSoft key needs
+    entering again: its Continue agrees with "Next:", though the step after
+    it is done (#3806)."""
+    from django.template.loader import render_to_string
+
+    wizard = build(
+        draft(VALUES | {"branding": {}, "backup": {}}),
+        "source",
+        credentials={"google_workspace": True},
+        tests=frozenset({"mail_test"}),
+    )
+    assert wizard.current.state == "blocked" and wizard.next.state == "done"
+    row = render_to_string("stewardship/setup-navigation.html", {"wizard": wizard})
+    assert 'href="/admin/setup/credentials/parishsoft">' in row
+    assert "Continue to ParishSoft connection</a>" in row
+
+
 def track_segments(html):
     """The step bar's ``<a ...>`` opening tags, in order."""
     import re
@@ -586,7 +737,7 @@ def test_back_passes_over_the_optional_step_while_it_cannot_open():
 
 
 def test_a_steps_page_draws_the_campaign_wizards_discard_question():
-    """Back, the step links and the overview link ask in the dialog the
+    """Back, the step links and Leave setup ask in the dialog the
     campaign wizard uses (Wizards rule 6, #3782). The overview, which is no
     step and saves no typing, draws none."""
     from django.template.loader import render_to_string

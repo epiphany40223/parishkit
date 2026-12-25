@@ -3783,6 +3783,7 @@
     // A page without a change-gated form (Campaign images) still gates its
     // Continue, and a redraw that empties its file inputs releases it.
     gateStepContinue();
+    document.querySelectorAll("form[data-setup-save]").forEach(labelSetupSave);
   };
   // Campaign setup's Back never saves (ui-conventions Wizards rule 6,
   // #1942): while the page holds a change, Back (or a sub-page's Return to
@@ -3799,7 +3800,7 @@
   // to the browser. Leave campaign setup and the Admin menu leave as always.
   //
   // The setup wizard asks the same (setup-wizard.html, #3782), before its
-  // Back, its step links, its overview link and a blocked credential step's
+  // Back, its step links, its Leave setup and a blocked credential step's
   // Go to that step (#credential-prerequisite). Its pages have no change
   // gate, so the form a step saves is marked data-setup-save: it holds a
   // change while it differs from what it was drawn with, or a file is
@@ -3808,6 +3809,18 @@
   const setupHoldsChange = (form) => form.dataset.setupSave === "refused"
     || [...form.elements].some((node) => node.type === "file" && node.files?.length > 0)
     || changedNames(form, formState(form, true)).size > 0;
+  // The setup step's one submit button says Continue to <next step> while
+  // its form holds no change and Save and continue once it does (rule 3,
+  // #3806; setup-navigation.html), by the same test as the question above.
+  // It posts the form either way. The label not offered stays laid out,
+  // invisible, so the button keeps its width.
+  const labelSetupSave = (form) => {
+    const label = form.querySelector("[data-setup-label]");
+    if (!label) return;
+    const changed = setupHoldsChange(form);
+    label.querySelector("[data-label-keep]").hidden = changed;
+    label.querySelector("[data-label-save]").hidden = !changed;
+  };
   const stepHoldsChange = () => chosenUploads().length > 0
     || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")]
       .some((form) => (form.hasAttribute("data-require-change")
@@ -3859,7 +3872,7 @@
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
     const link = event.target.closest("a[href][data-campaign-step-back], a[href].setup-back, "
-      + ".setup-stepper .setup-track a[href], .setup-stepper .setup-steps a[href], .setup-overview-link a[href], "
+      + ".setup-stepper .setup-track a[href], .setup-stepper .setup-steps a[href], a[href][data-setup-leave], "
       + "#credential-prerequisite a[href]");
     const dialog = document.getElementById("campaign-step-discard");
     if (!link || !(dialog instanceof HTMLDialogElement) || !stepHoldsChange()) return;
@@ -3885,7 +3898,11 @@
   // bookkeeping, so the order does not decide what is enabled.
   // A removed new schedule row (schedules-changed) changes the form too.
   ["input", "change", "schedules-changed"].forEach((type) => document.addEventListener(type, (event) => {
-    if (event.target instanceof Element) gateChange(event.target.closest("form"));
+    if (event.target instanceof Element) {
+      const form = event.target.closest("form");
+      gateChange(form);
+      if (form?.matches("[data-setup-save]")) labelSetupSave(form);
+    }
     if (event.target instanceof HTMLInputElement && event.target.type === "file") gateStepContinue();
   }));
   // The Pages and emails visual editor's toolbar and paste write the HTML

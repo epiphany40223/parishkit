@@ -213,7 +213,7 @@ def test_only_pythons_whitespace_is_still_empty(page, component_origin, value):
     page.goto(component_origin + "/setup-testing")
     address = page.get_by_label("Testing recipient").first
     address.evaluate(ENTER, value)
-    assert page.get_by_role("button", name="Save and continue").is_disabled()
+    assert page.locator('.setup-actions [data-nav-slot="next"]').is_disabled()
     assert not failures
 
 

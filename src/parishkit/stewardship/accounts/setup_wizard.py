@@ -6,7 +6,7 @@ stepper is presentation only: each page's own view still performs every
 ownership, state and prerequisite check, and a stepper link grants nothing.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.http import HttpResponseRedirect
 from django.urls import reverse
@@ -111,13 +111,19 @@ class Step:
 
 @dataclass(frozen=True)
 class Wizard:
-    """Stepper entries plus the current page's Back and Continue neighbors."""
+    """Stepper entries plus the current page's Back and Continue neighbors.
+
+    ``upcoming`` is the step the stepper's "Next:" line and the primary's
+    "Continue to …" name (wizard rules 1 and 3): where this page leads once
+    its own step is done, or None on the last step and off the list.
+    """
 
     steps: tuple
     previous: Step | None
     next: Step | None
     completed: int
     total: int
+    upcoming: Step | None = None
 
     def step(self, key):
         """Return the entry for ``key``, or None when it does not apply."""
@@ -268,6 +274,28 @@ def build(draft, current=None, *, credentials=None, tests=frozenset()):
     credentials = credentials or {}
     pages = [page for page in PAGES if applicable(page.key, draft.sections)]
     done = {page.key: _done(page.key, draft, credentials, tests) for page in pages}
+    wizard = _wizard(draft, pages, done, current)
+    return replace(wizard, upcoming=_upcoming(draft, pages, done, wizard))
+
+
+def _upcoming(draft, pages, done, wizard):
+    """The step the page leads to once its own is done, or None.
+
+    It is what ``continue_after`` opens after a save that changes nothing
+    else: ``onward`` with the current step counted as done, so an unfinished
+    step names the one after it and not itself. A step that cannot open yet
+    leads to the one needing work instead.
+    """
+    here = wizard.current
+    if here is None:
+        return None
+    if here.state == "blocked":
+        return wizard.resume
+    return _wizard(draft, pages, done | {here.key: True}, here.key).onward
+
+
+def _wizard(draft, pages, done, current):
+    """The stepper of ``pages``, given which of them are done."""
     # The first unfinished required step; everything unfinished after it waits.
     frontier = next(
         (page.key for page in pages if page.required and not done[page.key]), None
