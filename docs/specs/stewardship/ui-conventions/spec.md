@@ -628,8 +628,10 @@ action still centered, and no button moves from one step to the next
 ([no layout shift](#no-layout-shift)). A one-word Back never wraps. The side slots
 share the free space equally, so the action is centered. The document order
 is the visual order (Back, action, Next), so Tab and screen readers meet
-them as they are drawn. Which line a slot uses depends only on the screen width,
-never on the step's labels, so every step of the flow looks the same.
+them as they are drawn, except in an Admin wizard's narrow row, which draws
+the middle action last. Which line a slot uses depends only on the screen width
+and the text size, never on the step's labels, so every step of the flow looks
+the same.
 
 - **Family forms.** The action is Cancel and sign out. On the final review
   Submit, the page's one primary button, takes Next's slot at the right
@@ -690,7 +692,12 @@ never on the step's labels, so every step of the flow looks the same.
   they do: up to 48rem wide (a phone, a narrow window) Back and Next share
   the first line, a longer label (Next, or a sub-page's Return to *step*)
   wraps inside its own button, and the middle action, on the steps that have
-  one, takes its own centered line below them.
+  one, takes its own centered line below them. With larger text, where the
+  row has no room for two buttons (narrower than 12rem, as at 320 px and
+  200% text), Next takes a line of its own too, under Back and still at the
+  right, above the middle action
+  ([UI-A-001](../../ui-conventions/spec.md#accessibility),
+  [#3913](https://github.com/epiphany40223/parishkit/issues/3913)).
 - **The review wizard.** Previous, Finish and Next, short labels in the
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).

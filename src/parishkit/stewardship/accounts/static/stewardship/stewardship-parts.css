@@ -47,7 +47,11 @@
 .facts { grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
 /* The words in these rows may break inside a word longer than the row, as
    the page's running text does; a row they fit is unchanged. */
-.label-row > label, :is(.panel-header, .panel-footer) > * { min-width: 0; }
+.label-row > label, :is(.panel-header, .panel-footer) > *, .content-send-form > .status-line > span { min-width: 0; }
+/* Where one long word is wider than what an indented list, a notice or a
+   panel's fold leaves it ("Re-save recommended", Home's Acknowledge), the
+   word breaks. Only these: elsewhere a button in a row keeps its words. */
+:is(.resave-list, .content-items) .badge, .home-events .btn, .setup-page .notice-body .btn, .panel.disclosure > summary { overflow-wrap: anywhere; }
 
 /* ---- A multi-step flow's step indicator (admin-flow-steps.html) ---------- */
 
@@ -171,7 +175,7 @@ body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-col
    longest message (.field-error-size, filter_line, #1332), so the message
    never moves what follows (UI-R-011). */
 .field-error-line:has(> .field-error-size) { display: grid; }
-.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; }
+.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; min-width: 0; }
 .field-error-size { visibility: hidden; font-weight: 600; }
 /* The reserved status line a review dialog's Apply ends on
    (review-outcome.html): one line, cut short, so it never moves a control

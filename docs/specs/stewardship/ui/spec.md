@@ -599,8 +599,15 @@ audiences under [help](#help).
     wizard's heading, whose lines have a fixed height, keeps its badge on
     one line. A facts list's columns, the selection bar and the Basic and
     Advanced switch are no wider than their box. The help centre's audience
-    filter wraps too. The aim is that no page scrolls sideways at 320 px
-    and 200% text
+    filter wraps too, and so do the daily report chart's tip and the backup
+    key's choice of computer. Where an indented list, a notice or a panel's
+    fold is narrower than one long word of its badge, button or heading
+    (Re-save recommended, Acknowledge), that word breaks. The Admin wizards'
+    buttons take a line each
+    ([stepper button row](../ui-conventions/spec.md#stepper-button-row)).
+    The aim is that no page scrolls sideways at 320 px and 200% text; one
+    long phone number on a Ministry request, which stays whole, still
+    widens its page a little
     ([UI-A-001](../../ui-conventions/spec.md#accessibility),
     [#3899](https://github.com/epiphany40223/parishkit/issues/3899),
     [#3913](https://github.com/epiphany40223/parishkit/issues/3913)).
