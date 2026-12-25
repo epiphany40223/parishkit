@@ -92,6 +92,7 @@ from .models import (
 )
 from .open_answers import answers_open
 from .publication import MEMBER_FIELDS, encode_member_value
+from .reviewed import staff_single_spaced
 
 # A review may start only while the change is open: never while it is queued
 # for publication (the publish worker owns it then) or once it is final.
@@ -277,7 +278,7 @@ def edited_address(raw):
     return value
 
 
-def edited_value(field, raw, *, today, handling="api", entity="member"):
+def edited_value(field, raw, *, today, handling="api", entity="member", drawn=None):
     """The census form of a reviewer's edited value for ``field``.
 
     The value is read as the Family form reads its own answer
@@ -285,17 +286,19 @@ def edited_value(field, raw, *, today, handling="api", entity="member"):
     later than ``today``; a Family address by ``census.validate_address``),
     so it is stored in the same shape as the Family's answer: a phone keeps
     its display and comparison number, email addresses are joined as the
-    form joins them. For an Automatic change (``handling`` api) it must
-    then encode for ParishSoft exactly as publication will send it and fit
-    the recorded request schema, checked as the smoke tool checks a value
-    (``contact_schema.sendable``), so an edit publication would refuse is
-    never stored; a By hand change's value is typed in by a person, so the
-    census field's own limits are enough. A blank value is refused: Ignore
-    leaves ParishSoft as it is. Raises ``InvalidEdit`` with a static
-    message.
+    form joins them. Plain text and a home address get single spaces, unless
+    the value is ``drawn``, the stored one that the dialog started with
+    (``reviewed.staff_single_spaced``, #3717). For an Automatic change
+    (``handling`` api) it must then encode for ParishSoft exactly as
+    publication will send it and fit the recorded request schema, checked as
+    the smoke tool checks a value (``contact_schema.sendable``), so an edit
+    publication would refuse is never stored; a By hand change's value is
+    typed in by a person, so the census field's own limits are enough. A
+    blank value is refused: Ignore leaves ParishSoft as it is. Raises
+    ``InvalidEdit`` with a static message.
     """
     if entity == "family" and field in ADDRESS_FIELDS:
-        return edited_address(raw)
+        return staff_single_spaced(field, edited_address(raw), drawn)
     definition = FIELDS.get(field)
     automatic = handling == "api"
     if (
@@ -315,6 +318,7 @@ def edited_value(field, raw, *, today, handling="api", entity="member"):
         raise InvalidEdit(EDIT_WORDING.get(str(error), str(error))) from None
     if value in (None, ""):
         raise InvalidEdit(BLANK_EDIT)
+    value = staff_single_spaced(field, value, drawn)
     if automatic and definition.kind is not ValueKind.ENUM:
         (provider,) = capability("member", field).provider_fields
         encoded = encode_member_value(field, value)
@@ -570,14 +574,16 @@ def _authorize(store, actor_id):
         raise PermissionError("Census change review is unavailable.")
 
 
-def _edit_for(proposal, value, campaign):
+def _edit_for(proposal, value, campaign, held):
     """The edit fields an edited ``value`` gives the locked proposal.
 
     ``value`` is the editor's raw text (an address: its parts), read by
     ``edited_value`` for the change's field and handling, with dates checked
     against the campaign's own today, as the Family form checks a birth
     date (responses/submission.py). A value equal to the Family's answer
-    clears the edit: Reviewer's value never shows a no-op.
+    clears the edit: Reviewer's value never shows a no-op. ``held`` has the
+    edit fields the dialog was drawn from: the proposal's, or for a repeated
+    post those its first post left, so both posts read the value alike.
     """
     edited = edited_value(
         proposal.field,
@@ -585,6 +591,7 @@ def _edit_for(proposal, value, campaign):
         today=campaign_today(campaign),
         handling=proposal.handling,
         entity=proposal.entity_kind,
+        drawn=held.admin_value if held.admin_value_set else proposal.submitted_value,
     )
     if _same_as_family(proposal, edited):
         return (False, None)
@@ -675,7 +682,9 @@ def _decide(proposal, action, actor_id, version, key, note, parish, value, membe
         ).first()
         edit = None
         if action == EDIT:
-            edit = _edit_for(proposal, value, proposal.submission.campaign)
+            edit = _edit_for(
+                proposal, value, proposal.submission.campaign, previous or proposal
+            )
             # A repeated Edit is checked against its first post's own value
             # (``_record`` returns that review, or refuses a rebound key),
             # never against the change as it is now: since then it may hold

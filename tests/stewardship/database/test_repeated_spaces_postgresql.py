@@ -1,4 +1,4 @@
-"""Repeated spaces in a Family's answer, all the way to the refresh (#3717).
+"""Repeated spaces that a Family or Staff type, up to the refresh (#3717).
 
 A second space can't be seen on the lists that Staff type from, so they type one.
 Every step is a real one, with the database's guards: submits and decisions on the
@@ -6,11 +6,13 @@ web login, refreshes on the worker login.
 """
 
 from datetime import date
+from uuid import uuid4
 
 import pytest
 
 from parishkit.stewardship.pipeline import Stage
-from parishkit.stewardship.responses import submission
+from parishkit.stewardship.responses import census_review, submission
+from parishkit.stewardship.responses.census_review import KeyRebound
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
 from ..census_factory import address
@@ -62,12 +64,15 @@ def nicknamed(answers):
 
 @pytest.fixture
 def earlier(monkeypatch):
-    """Submits inside store the spaces as typed, as the earlier release did."""
+    """What is stored inside keeps its spaces, as in the earlier releases."""
 
     def submit(act):
         with monkeypatch.context() as before:
             before.setattr(
                 submission, "typed_single_spaced", lambda answers, _: answers
+            )
+            before.setattr(
+                census_review, "staff_single_spaced", lambda name, value, _: value
             )
             return act()
 
@@ -210,27 +215,149 @@ def test_an_entry_set_back_with_two_spaces_is_taken_back(response_service):
     assert checks(proposal=back) == ["confirmed"]
 
 
-def test_a_value_staff_edited_or_added_stays(response_service):
+def added(case, value, key=None):
+    """Staff add a suffix for Member 3."""
+    family = ProposedChange.objects.first().submission.family
+    fields = {
+        "value_field": ["suffix"],
+        "value_member": ["3"],
+        "value_family": [str(family.family_duid)],
+        "value_in_place_of": [""],
+        "value_suffix": [value],
+    }
+    campaign = case.harness.campaign.pk
+    return add(case.harness, case.staff, campaign, fields, key=key)[0]
+
+
+def test_an_earlier_value_staff_edited_or_added_stays(response_service, earlier):
     """Two spaces that Staff typed are drawn, and left so they make no change."""
     case = Case(response_service, *PREFIX)
     begin(response_service, case)
     change = case.answer("Dr.")
-    decide(case.harness, case.staff, [change], "edit", value="Rev.  Dr.")
+    earlier(
+        lambda: decide(case.harness, case.staff, [change], "edit", value="Rev.  Dr.")
+    )
     assert case.leave()["value"] == "Rev.  Dr."
     again(case.harness, nicknamed)
     assert case.changes() == [change]
     assert fresh(change).admin_value == "Rev.  Dr."
-    fields = {
-        "value_field": ["suffix"],
-        "value_member": ["3"],
-        "value_family": [str(change.submission.family.family_duid)],
-        "value_in_place_of": [""],
-        "value_suffix": ["Jr.  II"],
-    }
-    add(case.harness, case.staff, case.harness.campaign.pk, fields)
+    earlier(lambda: added(case, "Jr.  II"))
     case.leave()
     assert latest()["members"]["3"]["suffix"] == "Jr.  II"
     assert not ProposedChange.objects.filter(field="suffix").exists()
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["live", "testing"])
+@pytest.mark.parametrize("name", [PREFIX, ADDRESS], ids=["prefix", "address"])
+def test_a_right_entry_of_an_edit_is_confirmed(response_service, name, live):
+    """Staff edit the value with two spaces, type what the row shows, and the
+    refresh finds it."""
+    case = Case(response_service, *name)
+    begin(response_service, case, live=live)
+    change = case.answer(case.third)
+    typed = with_spaces(case.new, f" {NO_BREAK}")
+    decide(case.harness, case.staff, [change], "edit", value=typed)
+    now = fresh(change)
+    assert (now.admin_value, now.decision) == (case.new, "approved")
+    assert now.submitted_value == case.third
+    case.enter(now)
+    case.refresh(case.new)
+    assert checks(proposal=change) == ["confirmed"]
+    assert case.row(change)["stage"] == Stage.CONFIRMED
+
+
+def test_an_earlier_add_sent_again_is_the_first_one(response_service, earlier):
+    """Stored with two spaces before the upgrade, and sent again after it."""
+    case = begin(response_service, Case(response_service, *PREFIX))
+    case.answer("Dr.")
+    key = uuid4()
+    addition = earlier(lambda: added(case, "Jr.  II", key))
+    assert addition.value == "Jr.  II"
+    assert added(case, "Jr.  II", key) == addition
+    with pytest.raises(KeyRebound):
+        added(case, "Jr. II", key)
+
+
+def test_an_added_value_has_single_spaces(response_service):
+    """The database takes it, and the same Add sent again is the first one."""
+    case = begin(response_service, Case(response_service, *PREFIX))
+    case.answer("Dr.")
+    key = uuid4()
+    addition = added(case, "Jr.  II", key)
+    assert addition.value == "Jr. II"
+    assert added(case, "Jr.  II", key) == addition
+    case.leave()
+    assert latest()["members"]["3"]["suffix"] == "Jr. II"
+    assert not ProposedChange.objects.filter(field="suffix").exists()
+
+
+@pytest.mark.parametrize("name", [PREFIX, ADDRESS], ids=["prefix", "address"])
+def test_an_edit_that_is_a_known_value_once_tidied(response_service, name):
+    """The Family's answer: no Reviewer's value, a plain Accept. The Reviewer's own:
+    it stays. ParishSoft's: stored, and the row says there is nothing to type."""
+    case = Case(response_service, name[0], name[2], name[1], name[3])
+    begin(response_service, case)
+    change = case.answer(name[3])
+
+    def edit(value):
+        decide(case.harness, case.staff, [fresh(change)], "edit", value=value)
+        now = fresh(change)
+        decide(case.harness, case.staff, [now], "back_to_review")
+        return now.decision, now.admin_value_set, now.admin_value
+
+    family = with_spaces(name[3]) if name is ADDRESS else f" {name[3]} "
+    assert edit(family) == ("approved", False, None)
+    assert not case.row(change)["already_held"]
+    held = with_spaces(name[2])
+    assert edit(held) == ("approved", True, name[2])
+    assert edit(held) == ("approved", True, name[2])
+    assert case.row(change)["already_held"]
+
+
+@pytest.mark.parametrize("name", [PREFIX, ADDRESS], ids=["prefix", "address"])
+def test_an_edit_of_an_earlier_answer_with_two_spaces(response_service, earlier, name):
+    """Saved as the dialog drew it, it is a plain Accept. Typed with one space it
+    is a Reviewer's value, which cures a right entry called wrong."""
+    case = Case(response_service, *name)
+    begin(response_service, case)
+    typed = with_spaces(case.new)
+    change = earlier(lambda: case.answer(typed))
+    decide(case.harness, case.staff, [change], "edit", value=typed)
+    now = fresh(change)
+    assert (now.decision, now.admin_value_set) == ("approved", False)
+    assert now.submitted_value == typed
+    decide(case.harness, case.staff, [now], "back_to_review")
+    decide(case.harness, case.staff, [fresh(change)], "edit", value=case.new)
+    now = fresh(change)
+    assert (now.admin_value_set, now.admin_value) == (True, case.new)
+    case.enter(now)
+    case.refresh(case.new)
+    assert checks(proposal=change) == ["confirmed"]
+
+
+def test_an_edit_sent_again_is_the_first_one(response_service, earlier):
+    """A lost answer, sent again after another edit, still gets its own review,
+    whether the value was left as drawn or tidied."""
+    case = begin(response_service, Case(response_service, *PREFIX))
+    change = earlier(lambda: case.answer("Rev.  Dr."))
+
+    def edit(change, value, key):
+        (review,) = decide(
+            case.harness, case.staff, [change], "edit", value=value, key=key
+        )
+        return review
+
+    posts = [("Rev.  Dr.", uuid4()), ("Mr.  Dr.", uuid4()), ("Prof.", uuid4())]
+    first = []
+    for value, key in posts:
+        change = fresh(change)
+        first.append((change, edit(change, value, key)))
+        decide(case.harness, case.staff, [fresh(change)], "back_to_review")
+    assert [review.admin_value for _, review in first] == [None, "Mr. Dr.", "Prof."]
+    for (value, key), (change, review) in zip(posts, first, strict=True):
+        assert edit(change, value, key) == review
+        with pytest.raises(KeyRebound):
+            edit(change, "Sr.", key)
 
 
 def test_a_new_member(response_service, earlier):

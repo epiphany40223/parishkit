@@ -94,11 +94,13 @@ Unspecified.
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again. If the two values look the same, one may have an extra space: type the
   whole value again in ParishSoft, with single spaces. If that doesn't help,
+  the change itself may hold the space:
   [undo](help:review-lists#undo) the mark and the decision, **Edit** the value
   to single spaces, and mark it again.
 - **Not seen in ParishSoft**: check that it was typed for the right Family or
   Member. A home address also stays here where a mailing address was typed as
-  the Home address in ParishSoft.
+  the Home address in ParishSoft. If ParishSoft already shows the same name, it
+  may have an extra space: type the whole name again, with single spaces.
 
 ## When a Family takes back an entered change {#taken-back}
 
