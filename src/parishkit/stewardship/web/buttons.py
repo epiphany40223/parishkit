@@ -19,7 +19,7 @@ import re
 from html import escape, unescape
 from urllib.parse import urlsplit
 
-from .design_tokens import BUTTON, COLORS, EMAIL_SANS, RADII, hex6, px
+from .design_tokens import BUTTON, EMAIL_SANS, RADII, current_palette, hex6, px
 
 # Each variant's portal class. A primary <button> needs no class: the
 # stylesheet styles every button as primary unless a class says otherwise.
@@ -87,12 +87,13 @@ def portal_classes(variant, extra="", *, link=False):
     return " ".join(name for name in names if name)
 
 
-def _email_colors(variant):
+def _email_colors(variant, palette):
     """(background, text) for an email button variant."""
+    accent, paper = (hex6(palette.light[name]) for name in ("accent", "paper"))
     if variant == "primary":
-        return hex6(COLORS["accent"]), hex6(COLORS["paper"])
+        return accent, paper
     if variant == "secondary":
-        return hex6(COLORS["paper"]), hex6(COLORS["accent"])
+        return paper, accent
     raise ValueError(f"unknown email button variant: {variant!r}")
 
 
@@ -101,14 +102,17 @@ def _email_colors(variant):
 EMAIL_TABLE_STYLE = "border-collapse:separate;margin:24px 0;"
 
 
-def email_button_styles(variant="primary"):
+def email_button_styles(variant="primary", palette=None):
     """(bgcolor, cell style, link style) of one email button variant.
 
     The report validators (``report_markup``) admit exactly these values, so
-    they are built here once rather than copied.
+    they are built here once rather than copied; they name each ``palette``,
+    which is otherwise the current one.
     """
-    background, text = _email_colors(variant)
-    border = f"{BUTTON['button-border-width']} solid {hex6(COLORS['accent'])}"
+    palette = palette or current_palette()
+    background, text = _email_colors(variant, palette)
+    accent = hex6(palette.light["accent"])
+    border = f"{BUTTON['button-border-width']} solid {accent}"
     radius = f"{px(RADII['radius-small'])}px"
     block, inline = (f"{px(part)}px" for part in BUTTON["button-padding"].split())
     # The 44px minimum height: two borders, two paddings and the line.

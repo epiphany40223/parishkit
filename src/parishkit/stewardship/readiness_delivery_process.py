@@ -15,6 +15,7 @@ from .accounts.key_files import MAX_FILE_BYTES
 from .accounts.provider_context import validated_context
 from .deployment import recorded_ehlo_name, recorded_mail_redirect, recorded_profile
 from .mail_catcher import redirect_field
+from .mail_layout import palette_field
 from .provider_checks import (
     ProviderCheckDrainFailure,
     _check_owner,
@@ -72,7 +73,9 @@ def submit_sample(value, settings, mail, *, seconds, check):
             "ehlo_name": ehlo_name,
         }
         # A LOCAL deployment's mail redirect (#1399), only when it is set.
-        | redirect_field(redirect),
+        | redirect_field(redirect)
+        # The palette the helper draws the sample in, unless it is teal (#3012).
+        | palette_field(),
         ensure_ascii=False,
     ).encode("utf-8")
     if len(payload) > MAX_INPUT:

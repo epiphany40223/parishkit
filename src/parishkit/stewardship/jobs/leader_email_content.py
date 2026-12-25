@@ -29,7 +29,8 @@ from parishkit.stewardship.reports.links import report_url
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.web.content import text_html
 from parishkit.stewardship.web.dates import format_date, normalized
-from parishkit.stewardship.web.report_markup import STYLES, button
+from parishkit.stewardship.web.design_tokens import current_palette
+from parishkit.stewardship.web.report_markup import STYLES, button, styles
 
 # The Admin portal pages the email links: its sign-in page and the Ministry
 # requests page (admin-portal specification, "Address map").
@@ -164,7 +165,7 @@ def portal_urls(public_origin):
 def _link(url, label):
     """One link in the report emails' closed markup."""
     return (
-        f'<a href="{text_html(url)}" style="{STYLES["link"]}" '
+        f'<a href="{text_html(url)}" style="{styles(current_palette())["link"]}" '
         f'rel="noopener noreferrer">{text_html(label)}</a>'
     )
 

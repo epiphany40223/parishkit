@@ -8,9 +8,9 @@ the summary and exact-values table that stand in for the picture.
 - **Day by day:** cumulative Families responded, percent of active Families
   and (with Financial stewardship) cumulative annual pledges, by campaign
   day. The current campaign is the accent color, thick and solid; last year
-  the second (gold) color, dashed; every other imported year thin and grey,
-  its year labelled at the line's end; the prior-years average dark and
-  dash-dotted. A vertical rule marks the comparison day.
+  a second color (the gold, in most palettes), dashed; every other imported
+  year thin and grey, its year labelled at the line's end; the prior-years
+  average dark and dash-dotted. A vertical rule marks the comparison day.
 - **Final results by year:** Families responded and annual pledges, one
   horizontal bar per year, the current campaign lighter and labelled
   "so far".
@@ -75,7 +75,7 @@ AVERAGE_NAME = "Prior-years average"
 CURRENT, LAST, AVERAGE, OTHER = "current", "last", "average", "other"
 STYLES = {
     CURRENT: (COLORS["accent"], 3, [1, 0]),
-    LAST: (COLORS["gold"], 2, [6, 3]),
+    LAST: (CHART_COLORS["chart-last-year"], 2, [6, 3]),
     AVERAGE: (COLORS["ink"], 2, [8, 3, 2, 3]),
     OTHER: (COLORS["control-border"], 1, [1, 0]),
 }

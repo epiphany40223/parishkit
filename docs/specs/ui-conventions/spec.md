@@ -838,7 +838,8 @@ A product stylesheet imports the family layer and adds its own layer.
   contrast in [UI-A-001](#accessibility) against the family surfaces. They
   are separate tokens rather than one value with derived shades, because a
   shade worked out by formula does not reliably pass contrast in both
-  schemes.
+  schemes. A product may have several such sets for its customer to choose
+  from; each meets the same contrast, and a page uses one.
 - **Its name and mark**, and how a customer's own logo is shown.
 - **What its shell holds:** its navigation entries and their counts, its
   page-wide notices, and where global controls such as the appearance

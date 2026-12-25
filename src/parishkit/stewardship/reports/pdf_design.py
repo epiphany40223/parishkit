@@ -14,8 +14,9 @@ Text is set in the DejaVu fonts matplotlib bundles, so no font is installed
 or downloaded. Wrapping measures each glyph's advance in those fonts and is
 lossless: every character of every value is drawn, nothing is elided, and
 characters the fonts cannot show become visible escapes (``visible_text``).
-The palette is the Admin portal's (``design_tokens``): dark ink on white or
-very light tints, so pages print cleanly in grayscale.
+The colors are the Admin portal's (``design_tokens``): dark ink on white or
+very light tints, so pages print cleanly in grayscale. Each page's ``Canvas``
+draws them in the current palette (#3012).
 """
 
 import re
@@ -26,19 +27,21 @@ from pathlib import Path
 from typing import NamedTuple
 
 from parishkit.stewardship.web import dates
-from parishkit.stewardship.web.design_tokens import COLORS
+from parishkit.stewardship.web.design_tokens import current_palette
 
-# Admin portal colors (design_tokens). Text colors meet WCAG AA
-# on white and on the light fills; the fills print light in grayscale.
-INK = COLORS["ink"]
-MUTED = COLORS["muted"]
-ACCENT = COLORS["accent"]
-ACCENT_STRONG = COLORS["accent-strong"]
-ACCENT_SOFT = COLORS["accent-soft"]
-PAPER_SOFT = COLORS["paper-soft"]
-BORDER = COLORS["border"]
-GOLD = COLORS["gold"]
-WARNING_INK = COLORS["warning-ink"]
+# The design tokens a page draws in, by name: ``Canvas.color`` gives each its
+# value in the page's palette, so hand these to the canvas, never to
+# matplotlib. Text colors meet WCAG AA on white and on the light fills; the
+# fills print light in grayscale.
+INK = "ink"
+MUTED = "muted"
+ACCENT = "accent"
+ACCENT_STRONG = "accent-strong"
+ACCENT_SOFT = "accent-soft"
+PAPER_SOFT = "paper-soft"
+BORDER = "border"
+GOLD = "gold"
+WARNING_INK = "warning-ink"
 
 # Landscape US Letter, in points.
 PAGE_WIDTH, PAGE_HEIGHT = 792.0, 612.0
@@ -398,8 +401,13 @@ class Canvas:
     """Draw on a matplotlib figure in points from the page's top-left corner."""
 
     def __init__(self, figure):
-        """Wrap one page figure."""
+        """Wrap one page figure, drawn in the current palette."""
         self.figure = figure
+        self.palette = current_palette()
+
+    def color(self, name):
+        """A token's value in the page's palette; "white" and None as they are."""
+        return self.palette.light.get(name, name)
 
     def text(self, x, y, text, size, face="regular", color=INK, *, ha="left"):
         """Draw one line of text with its baseline at ``y``."""
@@ -409,7 +417,7 @@ class Canvas:
                 1 - y / PAGE_HEIGHT,
                 text,
                 fontproperties=_properties(face, size),
-                color=color,
+                color=self.color(color),
                 ha=ha,
                 va="baseline",
             )
@@ -424,8 +432,8 @@ class Canvas:
                 width / PAGE_WIDTH,
                 height / PAGE_HEIGHT,
                 transform=self.figure.transFigure,
-                facecolor=color,
-                edgecolor=edge or "none",
+                facecolor=self.color(color),
+                edgecolor=self.color(edge) or "none",
                 linewidth=0.75 if edge else 0,
             )
         )
@@ -445,8 +453,8 @@ class Canvas:
                 transform=self.figure.transFigure,
                 marker=shape,
                 markersize=size,
-                markerfacecolor=fill or color,
-                markeredgecolor=color,
+                markerfacecolor=self.color(fill or color),
+                markeredgecolor=self.color(color),
                 markeredgewidth=1.0,
                 linestyle="none",
             )
@@ -461,7 +469,7 @@ class Canvas:
                 (x0 / PAGE_WIDTH, x1 / PAGE_WIDTH),
                 (1 - y / PAGE_HEIGHT,) * 2,
                 transform=self.figure.transFigure,
-                color=color,
+                color=self.color(color),
                 linewidth=width,
                 solid_capstyle="butt",
             )

@@ -1493,7 +1493,9 @@ linked to #1018 (slice 7 completed part (b)).
    day; each chart's summary names the years averaged on day N, as the
    tiles do. A day of the current campaign whose population is unavailable
    breaks its line and shows "—" in the table. The chart engine's colors are the portal's design
-   tokens (accent, gold, ink and the control border for the grey years);
+   tokens (accent, last year's own token, gold in most
+   [palettes](../ui/spec.md#accent-and-identity), ink and the control border
+   for the grey years);
    the portal has one light theme, so a browser in dark mode gets the same
    colors on white. Lessons of the published infographic at phone width:
    the grey years' end labels are spaced in pixels so none overlap, the

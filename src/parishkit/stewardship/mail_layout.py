@@ -20,11 +20,21 @@ button by default.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape, unescape
 
 from .web.buttons import draw_buttons, email_button
-from .web.design_tokens import COLORS, EMAIL_SANS, RADII, hex6, px
+from .web.design_tokens import (
+    COLORS,
+    EMAIL_SANS,
+    PALETTES,
+    RADII,
+    TEAL,
+    current_palette,
+    hex6,
+    px,
+    use_palette,
+)
 
 FONT = EMAIL_SANS
 
@@ -74,7 +84,7 @@ def _token(name):
     return hex6(COLORS[name])
 
 
-# Every email: the portal's ink, page, panel border and corner radius,
+# Every email in teal: the portal's ink, page, panel border and corner radius,
 # link colour and warning notice (the portal's .notice, with its thicker
 # leading edge), all from web/design_tokens.py.
 SHARED = Look(
@@ -95,6 +105,35 @@ SHARED = Look(
         f"color:{_token('warning-ink')};"
     ),
 )
+
+
+def current_look():
+    """The shared look in the current palette (#3012), which sets only the links."""
+    return replace(SHARED, link=hex6(current_palette().light["link"]))
+
+
+def palette_field():
+    """The mail helper request's field for the current palette (#3012).
+
+    ``email_document`` runs in the mail helper, a process of its own, which
+    a palette lent to this task doesn't reach. Teal, the default, adds no
+    field, so its requests are exactly as before.
+    """
+    palette = current_palette()
+    return {} if palette is TEAL else {"palette": palette.code}
+
+
+def take_palette(request):
+    """Draw a mail helper's next message in the palette its request names.
+
+    Never reset: a helper process only draws the messages it is sent, one at
+    a time, and each request sets it again.
+    """
+    code = request.get("palette", TEAL.code)
+    if type(code) is not str or code not in PALETTES:
+        raise ValueError("Invalid private delivery palette.")
+    use_palette(lambda: code)
+
 
 # The shared look's styles under their established names.
 TAG_STYLES = SHARED.tag_styles()
@@ -130,17 +169,17 @@ def _buttons(html):
     return draw_buttons(html, button)
 
 
-def _style_block():
+def _style_block(look):
     """The <style> block for mail programs that keep one, matching the inline styles."""
     return (
-        f"body{{margin:0;padding:0;background-color:{SHARED.page};}}"
-        f".pk-body{{font-family:{FONT};font-size:16px;line-height:1.5;color:{SHARED.text};}}"
+        f"body{{margin:0;padding:0;background-color:{look.page};}}"
+        f".pk-body{{font-family:{FONT};font-size:16px;line-height:1.5;color:{look.text};}}"
         ".pk-body p{margin:0 0 16px;}"
         ".pk-body h2{margin:24px 0 12px;font-size:20px;line-height:1.3;}"
         ".pk-body h3{margin:20px 0 8px;font-size:17px;line-height:1.35;}"
         ".pk-body ul,.pk-body ol{margin:0 0 16px;padding:0 0 0 24px;}"
         ".pk-body li{margin:0 0 6px;}"
-        f".pk-body a{{color:{SHARED.link};text-decoration:underline;}}"
+        f".pk-body a{{color:{look.link};text-decoration:underline;}}"
         ".pk-body img{max-width:100%;height:auto;border:0;}"
         "@media only screen and (max-width:620px){"
         ".pk-card{padding:20px 16px !important;}"
@@ -157,12 +196,12 @@ def _style_block():
     )
 
 
-def _styled(html):
+def _styled(html, look):
     """Add the inline style of each bare sanitized tag, unstyled link and image."""
-    styles = SHARED.tag_styles()
+    styles = look.tag_styles()
     html = _BARE_TAG.sub(lambda match: f'<{match[1]} style="{styles[match[1]]}">', html)
     html = _UNSTYLED_IMAGE.sub(f'<img style="{IMAGE_STYLE}" ', html)
-    return _UNSTYLED_LINK.sub(f'<a style="{SHARED.link_style()}" ', html)
+    return _UNSTYLED_LINK.sub(f'<a style="{look.link_style()}" ', html)
 
 
 def notice_html(text):
@@ -197,6 +236,7 @@ def email_document(html, *, family, notice=None, width=600):
     as compiled. The plain-text alternative is built separately by each
     sender and is not affected.
     """
+    look = current_look()
     if family:
         html = _buttons(html)
     banner = _TEST_BANNER.match(html)
@@ -209,21 +249,21 @@ def email_document(html, *, family, notice=None, width=600):
         '<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta name="x-apple-disable-message-reformatting">'
-        f"<style>{_style_block()}</style></head>"
-        f'<body style="margin:0;padding:0;background-color:{SHARED.page};">'
+        f"<style>{_style_block(look)}</style></head>"
+        f'<body style="margin:0;padding:0;background-color:{look.page};">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'border="0" style="background-color:{SHARED.page};"><tr>'
+        f'border="0" style="background-color:{look.page};"><tr>'
         '<td align="center" style="padding:24px 12px;">'
         # Outlook for Windows ignores max-width; fix its width instead.
         f'<!--[if mso]><table role="presentation" width="{width}" cellpadding="0" '
         'cellspacing="0" border="0"><tr><td><![endif]-->'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
         f'border="0" style="max-width:{width}px;background-color:#ffffff;'
-        f"border:1px solid {SHARED.card_border};border-radius:{SHARED.card_radius};"
+        f"border:1px solid {look.card_border};border-radius:{look.card_radius};"
         '"><tr>'
         '<td class="pk-body pk-card" style="padding:28px 32px;text-align:left;'
-        f"font-family:{FONT};font-size:16px;line-height:1.5;color:{SHARED.text};"
-        '">' + top + _styled(html) + "</td></tr></table>"
+        f"font-family:{FONT};font-size:16px;line-height:1.5;color:{look.text};"
+        '">' + top + _styled(html, look) + "</td></tr></table>"
         "<!--[if mso]></td></tr></table><![endif]-->"
         "</td></tr></table></body></html>"
     )

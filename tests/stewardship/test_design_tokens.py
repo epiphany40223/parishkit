@@ -184,14 +184,13 @@ def test_report_emails_take_every_colour_and_heading_size_from_the_tokens():
     them to the tokens. The frozen styles kept only for retained reports are
     not compiled and are not checked.
     """
-    palette = {
-        tokens.hex6(value)
-        for value in (*tokens.COLORS.values(), *tokens.CHART_COLORS.values())
-    }
+    palette = {tokens.hex6(value) for value in tokens.TEAL.light.values()}
     styles = " ".join(report_markup.STYLES.values())
     assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", styles)) <= palette
     assert not re.findall(r"rgba?\(|hsla?\(", styles)
-    assert palette >= report_markup.CELL_COLOURS
+    buttons = {p.light["accent"] for p in tokens.PALETTES.values()}
+    assert report_markup.BAR_COLOURS | buttons == report_markup.CELL_COLOURS
+    assert palette >= report_markup.BAR_COLOURS
     assert "border-bottom:2px solid #c9d1cf;" in report_markup.STYLES["th"]
     # A report heading is the portal's subsection heading size, in pixels.
     assert "font-size:18px;" in report_markup.STYLES["heading"]
@@ -217,7 +216,12 @@ def test_only_the_shared_component_builds_email_buttons():
     ]
 
 
-SCHEMES = {"light": tokens.COLORS, "dark": tokens.DARK_COLORS}
+# Every palette's colours, chart colours included, in each scheme (#3012).
+SCHEMES = {
+    f"{code}-{scheme}": getattr(palette, scheme)
+    for code, palette in tokens.PALETTES.items()
+    for scheme in ("light", "dark")
+}
 
 
 def contrast(first, second, colors=tokens.COLORS):
@@ -274,7 +278,8 @@ MARKS_ON = {
 
 @pytest.mark.parametrize("scheme", sorted(SCHEMES))
 def test_text_and_marks_meet_the_contrast_minimums(scheme):
-    """Every text pair meets 4.5:1 and every mark 3:1 in both schemes (#1264)."""
+    """Every text pair meets 4.5:1 and every mark 3:1 in both schemes (#1264)
+    of every palette (#3012)."""
     colors = SCHEMES[scheme]
     low = [
         (text, surface)
@@ -408,10 +413,6 @@ CHART_CSS = COMMENT.sub("", (STATIC / "chart-v1.css").read_text())
 CHART_LIGHT = re.compile(r":root, \.light-card\s*{(.*?)}", re.S)
 # Every Admin page's dark scheme, classic or converted (#2759).
 CHART_DARK = re.compile(r'@media screen {\s*html\[data-theme="dark"\]\s*{(.*?)}', re.S)
-CHART_SCHEMES = {
-    "light": tokens.COLORS | tokens.CHART_COLORS,
-    "dark": tokens.DARK_COLORS | tokens.DARK_CHART_COLORS,
-}
 
 
 def test_chart_stylesheet_declares_exactly_the_chart_palette():
@@ -429,23 +430,51 @@ def test_chart_stylesheet_declares_exactly_the_chart_palette():
     assert set(re.findall(r"var\(--([a-z0-9-]+)\)", rest)) <= set(root_properties())
 
 
-def test_one_light_value_has_one_dark_value():
+# What chart-v1.js can find by its value: the page's colours, not the two that
+# only the pages' own sheets hold.
+CHART_NAMES = (*tokens.COLORS, *tokens.CHART_COLORS)
+DRAWN = (*tokens.CHART_COLORS, *tokens.CHART_PORTAL_TOKENS)
+EVERY_PALETTE = pytest.mark.parametrize(
+    "palette", tokens.PALETTES.values(), ids=tokens.PALETTES
+)
+
+
+@EVERY_PALETTE
+def test_one_light_value_has_one_dark_value(palette):
     """chart-v1.js finds a colour's token by its light value, so two tokens
     that share a light value must share their dark value too."""
     dark_of = {}
-    for name, value in CHART_SCHEMES["light"].items():
-        dark = tokens.hex6(CHART_SCHEMES["dark"][name])
-        assert dark_of.setdefault(tokens.hex6(value), dark) == dark, name
+    for name in CHART_NAMES:
+        light, dark = (tokens.hex6(s[name]) for s in (palette.light, palette.dark))
+        assert dark_of.setdefault(light, dark) == dark, name
 
 
-def test_one_dark_chart_value_has_one_light_value():
+@EVERY_PALETTE
+def test_a_teal_value_names_one_colour_in_every_palette(palette):
+    """A chart specification names its colours by teal's light values in any
+    palette (``repaint``), so two tokens a chart draws in that share one
+    share their light and dark value here too. And no other token a chart
+    draws in has, as its teal value, a value this palette's sheet declares:
+    chart-v1.js reads names from both sheets."""
+    values = {}
+    for name in DRAWN:
+        teal = tokens.hex6(tokens.TEAL.light[name])
+        pair = [tokens.hex6(s[name]) for s in (palette.light, palette.dark)]
+        assert values.setdefault(teal, pair) == pair, name
+    for name in tokens.CHART_COLORS:
+        light = tokens.hex6(palette.light[name])
+        pair = [light, tokens.hex6(palette.dark[name])]
+        assert values.get(light, pair) == pair, name
+
+
+@EVERY_PALETTE
+def test_one_dark_chart_value_has_one_light_value(palette):
     """A printed page is light, so chart-v1.js turns each dark colour a
     chart drew back into its light one: among the tokens a chart can draw
     in, two that share a dark value must share their light value too."""
     light_of = {}
-    for name in (*tokens.CHART_COLORS, *tokens.CHART_PORTAL_TOKENS):
-        light = tokens.hex6(CHART_SCHEMES["light"][name])
-        dark = tokens.hex6(CHART_SCHEMES["dark"][name])
+    for name in DRAWN:
+        light, dark = (tokens.hex6(s[name]) for s in (palette.light, palette.dark))
         assert light_of.setdefault(dark, light) == light, name
 
 
@@ -456,6 +485,7 @@ CHART_MARKS_ON = {
     "chart-orange": ("paper",),
     "chart-navy": ("paper",),
     "chart-marker": ("paper",),
+    "chart-last-year": ("paper",),
 }
 CHART_TEXT_ON = {
     "chart-marker": ("paper",),
@@ -464,10 +494,11 @@ CHART_TEXT_ON = {
 }
 
 
-@pytest.mark.parametrize("scheme", sorted(CHART_SCHEMES))
+@pytest.mark.parametrize("scheme", sorted(SCHEMES))
 def test_chart_marks_and_labels_meet_the_contrast_minimums(scheme):
-    """Marks 3:1 and text 4.5:1 in both schemes (#1264 slice 2)."""
-    colors = CHART_SCHEMES[scheme]
+    """Marks 3:1 and text 4.5:1 in both schemes (#1264 slice 2) of every
+    palette (#3012)."""
+    colors = SCHEMES[scheme]
     low = [
         (mark, surface)
         for mark, surfaces in CHART_MARKS_ON.items()

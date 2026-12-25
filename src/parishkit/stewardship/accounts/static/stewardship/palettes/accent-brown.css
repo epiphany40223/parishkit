@@ -1,0 +1,26 @@
+/* Bronze brown (#3012): see PALETTES in web/design_tokens.py. */
+
+:root {
+  --accent: light-dark(#573e27, #c9b195);
+  --accent-hover: light-dark(#422d1b, #decab3);
+  --accent-text: light-dark(#573e27, #decab3);
+  --accent-soft: light-dark(#f3ece6, #3d3328);
+  --accent-on: light-dark(#ffffff, #1d1813);
+
+  --focus: light-dark(#573e27, #decab3);
+  --selection: light-dark(#ebddd1, #5b4d3c);
+}
+
+/* For browsers without light-dark(): the same tokens' light values. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --accent: #573e27;
+    --accent-hover: #422d1b;
+    --accent-text: #573e27;
+    --accent-soft: #f3ece6;
+    --accent-on: #ffffff;
+
+    --focus: #573e27;
+    --selection: #ebddd1;
+  }
+}

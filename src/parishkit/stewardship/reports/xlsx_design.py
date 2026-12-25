@@ -5,7 +5,7 @@ keeps text literal, dates native and money numeric); these helpers only
 style what is there:
 
 - ``style_table`` turns a header row and the rows below it into a readable
-  table: a bold white-on-teal header, Arial body text, a frozen header (and
+  table: a bold white-on-accent header, Arial body text, a frozen header (and
   optionally first column), autofilter, light zebra banding, widths fitted to
   the content within limits, and a landscape print setup that repeats the
   header and numbers the pages.
@@ -13,40 +13,39 @@ style what is there:
   a Ministry's details above its table) one label style.
 - ``describe`` names the report in the workbook's document properties.
 
-Colors are the Admin portal's (``design_tokens``); banding is a conditional
-format, so no cell gains a formula or a changed value.
+Colors are the Admin portal's (``design_tokens``), in the current palette
+(#3012); banding is a conditional format, so no cell gains a formula or a
+changed value.
 """
 
 import io
 from datetime import UTC
+from functools import cache
+from typing import NamedTuple
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from parishkit.stewardship.web.design_tokens import COLORS, hex6
+from parishkit.stewardship.web.design_tokens import TEAL, current_palette, hex6
 
 from .information_rendering import visible_text, xlsx_cell
 
 
-def _color(token):
+def _color(token, palette=TEAL):
     """A design-token color as the six hex digits a workbook stores."""
-    return hex6(COLORS[token]).lstrip("#").upper()
+    return hex6(palette.light[token]).lstrip("#").upper()
 
 
 FONT_NAME = "Arial"
 HEADER_FONT = Font(name=FONT_NAME, size=10, bold=True, color="FFFFFF")
-HEADER_FILL = PatternFill("solid", fgColor=_color("accent"))
-HEADER_BORDER = Border(bottom=Side("medium", color=_color("accent-strong")))
 HEADER_ALIGNMENT = Alignment(horizontal="center", vertical="center", wrap_text=True)
 BODY_FONT = Font(name=FONT_NAME, size=10, color=_color("ink"))
 BODY_ALIGNMENT = Alignment(vertical="top")
 WRAP_ALIGNMENT = Alignment(vertical="top", wrap_text=True)
 BAND = _color("paper-soft")
 BAND_FILL = PatternFill("solid", fgColor=BAND, bgColor=BAND)
-LABEL_FONT = Font(name=FONT_NAME, size=10, bold=True, color=_color("accent-strong"))
-LABEL_FILL = PatternFill("solid", fgColor=_color("accent-soft"))
 RULE_BORDER = Border(bottom=Side("thin", color=_color("border")))
 
 # Fitted column widths (in characters) stay within these limits; longer
@@ -63,6 +62,27 @@ MAX_ROW_HEIGHT = 409.0
 # not the parish or a person: the same in every deployment, and true of a
 # file whose request may have come from any Admin user.
 CREATOR = "ParishKit Stewardship"
+
+
+class AccentStyles(NamedTuple):
+    """The styles a palette colours: a table's header and a detail's label."""
+
+    header_fill: PatternFill
+    header_border: Border
+    label_font: Font
+    label_fill: PatternFill
+
+
+@cache
+def accent_styles(palette):
+    """``palette``'s styles, made once: every cell of a kind shares them."""
+    strong = _color("accent-strong", palette)
+    return AccentStyles(
+        header_fill=PatternFill("solid", fgColor=_color("accent", palette)),
+        header_border=Border(bottom=Side("medium", color=strong)),
+        label_font=Font(name=FONT_NAME, size=10, bold=True, color=strong),
+        label_fill=PatternFill("solid", fgColor=_color("accent-soft", palette)),
+    )
 
 
 def _length(value):
@@ -90,14 +110,15 @@ def style_table(
     ``title`` (the report name) goes in the printed page header.
     """
     widths = widths or {}
+    accent = accent_styles(current_palette())
     last_row = max(sheet.max_row, header_row)
     last_column = sheet.max_column
     fitted = {}
     for column in range(1, last_column + 1):
         heading = sheet.cell(header_row, column)
         heading.font = HEADER_FONT
-        heading.fill = HEADER_FILL
-        heading.border = HEADER_BORDER
+        heading.fill = accent.header_fill
+        heading.border = accent.header_border
         heading.alignment = HEADER_ALIGNMENT
         width = widths.get(heading.value)
         if width is None:
@@ -149,10 +170,11 @@ def style_details(sheet, rows, *, widths=True, span=None):
     it wraps at the table's width, not column B's. Excel does not fit a
     merged cell's height, so each such row's height is set from its text.
     """
+    accent = accent_styles(current_palette())
     for row in rows:
         label, value = sheet.cell(row, 1), sheet.cell(row, 2)
-        label.font = LABEL_FONT
-        label.fill = LABEL_FILL
+        label.font = accent.label_font
+        label.fill = accent.label_fill
         label.alignment = WRAP_ALIGNMENT
         label.border = RULE_BORDER
         value.font = BODY_FONT

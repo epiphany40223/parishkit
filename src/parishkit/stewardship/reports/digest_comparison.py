@@ -32,13 +32,14 @@ which starts the renderer's helper process.
 from html import escape
 
 from parishkit.stewardship.web.dates import format_date
+from parishkit.stewardship.web.design_tokens import current_palette, repaint
 from parishkit.stewardship.web.digest_content import (
     COMPARISON_CHART_IDS,
     EMAIL_CHART_WIDTH,
     MAX_ALT_CHARACTERS,
 )
 from parishkit.stewardship.web.presentation import number
-from parishkit.stewardship.web.report_markup import STYLES
+from parishkit.stewardship.web.report_markup import styles
 
 HEADING = "Compared with past campaigns"
 # The chart engine server renderer's reviewed timeout name for this work
@@ -148,6 +149,9 @@ def alt_text(chart):
 def render_images(document):
     """Each section chart as (content id, PNG bytes), in the email's order.
 
+    Drawn in the current palette; the section keeps each specification as it
+    is (``design_tokens.repaint``).
+
     Starts the chart engine's server renderer once per chart; a kill at its
     time limit is logged under ``DIGEST_CHART``. A failure raises
     ``ChartRenderError`` naming the chart (``CHART_FAILURE``), which fails
@@ -160,7 +164,9 @@ def render_images(document):
         (
             content_id(chart),
             render_digest_chart(
-                email_spec(chart), what=DIGEST_CHART, chart=CHART_FAILURE
+                repaint(email_spec(chart), current_palette()),
+                what=DIGEST_CHART,
+                chart=CHART_FAILURE,
             ),
         )
         for chart in document["charts"]
@@ -198,7 +204,7 @@ def attribute(value):
 
 def _style(name):
     """One compiler-owned inline style attribute from the validator's closed set."""
-    return f' style="{STYLES[name]}"'
+    return f' style="{styles(current_palette())[name]}"'
 
 
 def section_html(document, url):

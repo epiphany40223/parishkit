@@ -1,9 +1,11 @@
 """Stewardship's accent and Admin sheets on the family layer (#2615).
 
 ``stewardship-accent.css`` sets the product layer contract's seven accent
-tokens and nothing else. This file ties their values to ``design_tokens.py``,
-which emails, files and charts keep reading, and checks WCAG AA against every
-family surface. ``stewardship-admin.css`` reads only tokens that exist.
+tokens and nothing else; ``palettes/accent-CODE.css`` sets them in each other
+palette (#3012). This file ties their values to ``design_tokens.py``, which
+emails, files and charts keep reading, and checks WCAG AA against every
+family surface. ``palettes/charts-editor-CODE.css`` holds the rest of a
+palette's colours. ``stewardship-admin.css`` reads only tokens that exist.
 """
 
 import re
@@ -49,60 +51,114 @@ def schemes(css):
     return [{name: pair[half] for name, pair in pairs.items()} for half in (1, 2)]
 
 
-ACCENT = read(STATIC / "stewardship-accent.css")
 FAMILY = read(FAMILY_SHEET)
-LIGHT, DARK = schemes(ACCENT)
-COLORS = {
-    scheme: family | accent
-    for scheme, family, accent in zip(
-        ("light", "dark"), schemes(FAMILY), (LIGHT, DARK), strict=True
-    )
+CODES = tuple(tokens.PALETTES)
+OTHERS = tuple(code for code in CODES if code != "teal")
+# Each palette's accent sheet, and the family's colours with it in each scheme.
+ACCENTS = {"teal": read(STATIC / "stewardship-accent.css")} | {
+    code: read(STATIC / f"palettes/accent-{code}.css") for code in OTHERS
 }
+PALETTE_COLORS = {
+    code: {
+        scheme: family | accent
+        for scheme, family, accent in zip(
+            ("light", "dark"), schemes(FAMILY), schemes(css), strict=True
+        )
+    }
+    for code, css in ACCENTS.items()
+}
+COLORS = PALETTE_COLORS["teal"]
 
 
-def test_the_sheet_sets_the_seven_accent_tokens_and_nothing_else():
+def test_every_palette_but_teal_has_its_two_sheets():
+    """Teal's values are in the sheets every page loads."""
+    assert {path.name for path in (STATIC / "palettes").iterdir()} == {
+        f"{part}-{code}.css" for part in ("accent", "charts-editor") for code in OTHERS
+    }
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_the_sheet_sets_the_seven_accent_tokens_and_nothing_else(code):
     """One :root rule with exactly the contract's tokens, then the light
     values a browser without light-dark() needs, equal to the light halves."""
+    light, dark = schemes(ACCENTS[code])
     rule = re.fullmatch(
         r"\s*:root\s*{([^{}]*)}\s*@supports not \(color: light-dark\(#000, #fff\)\)"
         r"\s*{\s*:root\s*{([^{}]*)}\s*}\s*",
-        ACCENT,
+        ACCENTS[code],
     )
     declared = DECLARED.findall(rule[1])
     assert tuple(name for name, _ in declared) == NAMES
-    assert set(LIGHT) == set(DARK) == set(NAMES)
-    assert DECLARED.findall(rule[2]) == list(LIGHT.items())
+    assert set(light) == set(dark) == set(NAMES)
+    assert DECLARED.findall(rule[2]) == list(light.items())
     for body in (rule[1], rule[2]):
         assert DECLARED.sub("", body).split() == []
 
 
-# Each accent token's value in design_tokens.py, by scheme. accent-on's dark
-# value is the approved mockups' own (#2420): no token holds it.
+# Each accent token's value in design_tokens.py, by scheme.
 TIED = {
     "accent": ("accent", "accent"),
     "accent-hover": ("accent-strong", "accent-strong"),
     "accent-text": ("accent", "accent-strong"),
     "accent-soft": ("accent-soft", "accent-soft"),
-    "accent-on": ("paper", None),
+    "accent-on": ("accent-on", "accent-on"),
     "focus": ("accent", "accent-strong"),
     "selection": ("selection", "selection"),
 }
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_each_accent_value_is_a_design_token(name):
-    """A colour changes in design_tokens.py and here together, or fails."""
-    light, dark = TIED[name]
-    assert LIGHT[name] == tokens.hex6(tokens.COLORS[light])
-    wanted = tokens.hex6(tokens.DARK_COLORS[dark]) if dark else "#0b1f1c"
-    assert DARK[name] == wanted
+@pytest.mark.parametrize("code", CODES)
+def test_each_accent_value_is_a_design_token(code):
+    """A colour changes in design_tokens.py and in its sheet together, or fails."""
+    palette = tokens.PALETTES[code]
+    light, dark = schemes(ACCENTS[code])
+    assert light == {name: palette.light[tied] for name, (tied, _) in TIED.items()}
+    assert dark == {name: palette.dark[tied] for name, (_, tied) in TIED.items()}
+
+
+@pytest.mark.parametrize("code", OTHERS)
+def test_a_palettes_other_sheet_sets_the_chart_and_editor_colours(code):
+    """Every chart token whose value is not teal's, in the light rule that
+    chart-v1.js reads and in the dark one, then the content editor's, and
+    nothing else: a palette's values change in design_tokens.py and here
+    together. The selectors are chart-v1.css's own, which it comes after."""
+    palette, teal = tokens.PALETTES[code], tokens.TEAL
+    own = [n for n in tokens.CHART_COLORS if palette.light[n] != teal.light[n]]
+    assert own == [n for n in tokens.CHART_COLORS if palette.dark[n] != teal.dark[n]]
+
+    def block(values, indent):
+        """The declarations a rule should hold."""
+        return "".join(f"{indent}--{name}: {values[name]};\n" for name in own)
+
+    editor = {
+        "mail-link": palette.light["link"],
+        "mail-accent": palette.light["accent"],
+        "page-link": palette.light["accent"],
+        "placeholder-bg": palette.light["placeholder-bg"],
+    }
+    assert (
+        read(STATIC / f"palettes/charts-editor-{code}.css").split()
+        == (
+            f":root, .light-card {{\n{block(palette.light, '  ')}}}\n"
+            f'@media screen {{\n  html[data-theme="dark"] {{\n'
+            f"{block(palette.dark, '    ')}  }}\n}}\n"
+            ":root {\n"
+            + "".join(f"  --{name}: {value};\n" for name, value in editor.items())
+            + "}\n"
+        ).split()
+    )
+    classic = read(STATIC / "chart-v1.css")
+    assert ":root, .light-card {" in classic and 'html[data-theme="dark"] {' in classic
+    text = palette.light | {"placeholder": editor["placeholder-bg"]}
+    assert contrast("ink", "placeholder", text) >= 4.5
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_the_accent_meets_aa_on_every_family_surface(scheme):
+@pytest.mark.parametrize("code", CODES)
+def test_the_accent_meets_aa_on_every_family_surface(code, scheme):
     """UI-A-001: text 4.5:1; the focus ring and the accent's own marks (a
     button's fill, a tab's underline, a progress bar) 3:1."""
-    colors = COLORS[scheme]
+    colors = PALETTE_COLORS[code][scheme]
     surfaces = (*SURFACES, "accent-soft")
     assert set(surfaces) <= set(colors)
     text = [("accent-text", surface) for surface in surfaces]
@@ -134,11 +190,12 @@ STATUS_LOOKS = {
 @pytest.mark.parametrize("state", sorted(STATUS_LOOKS))
 def test_each_status_look_meets_the_contrast_minimums(state, scheme):
     """Text meets 4.5:1 and the line 3:1 on the state's background, in the
-    light and the dark scheme (UI-A-001), in the tokens the sheets draw it
-    with."""
+    light and the dark scheme (UI-A-001) of every palette, in the tokens the
+    sheets draw it with."""
     text, line, background = STATUS_LOOKS[state]
-    assert contrast(text, background, COLORS[scheme]) >= 4.5
-    assert contrast(line, background, COLORS[scheme]) >= 3
+    for code, colors in PALETTE_COLORS.items():
+        assert contrast(text, background, colors[scheme]) >= 4.5, code
+        assert contrast(line, background, colors[scheme]) >= 3, code
     health = read(STATIC / "stewardship-health.css")
     box = re.search(rf"\.health-box\.status-{state} {{([^}}]*)}}", health)[1]
     assert f"background: var(--{background});" in box

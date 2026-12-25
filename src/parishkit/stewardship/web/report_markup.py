@@ -10,15 +10,13 @@ a tag list. Parish-authored content never gains these attributes.
 import re
 
 from .buttons import EMAIL_TABLE_STYLE, email_button, email_button_styles
-from .design_tokens import CHART_COLORS, COLORS, HEADINGS, hex6, px
+from .design_tokens import CHART_COLORS, COLORS, HEADINGS, PALETTES, TEAL, hex6, px
 
 # The Admin portal's colours from the shared design tokens (#732), so the
 # report emails look like the portal. Email cannot read the portal's CSS
 # custom properties, so the values are inlined.
 INK = hex6(COLORS["ink"])
 MUTED = hex6(COLORS["muted"])
-ACCENT = hex6(COLORS["accent"])  # the primary button's background
-LINK = hex6(COLORS["link"])
 # The rule under a table's column headings, as in the portal's tables.
 RULE = hex6(COLORS["rule-strong"])
 # A report heading is a subsection heading in the portal's type scale.
@@ -29,8 +27,9 @@ HEADING_PX = px(HEADINGS["heading-3"])
 BLUE = hex6(CHART_COLORS["chart-blue"])
 TRACK = hex6(CHART_COLORS["chart-track"])
 BAR_COLOURS = {BLUE, TRACK}
-# Cell background colours: the bars, and the primary button's cell.
-CELL_COLOURS = BAR_COLOURS | {ACCENT}
+# Cell background colours: the bars, and the primary button's cell in each
+# palette (#3012).
+CELL_COLOURS = BAR_COLOURS | {hex6(p.light["accent"]) for p in PALETTES.values()}
 # The daily digest's as-of paragraph before it became the opening line
 # (#1532). A retained report compiled before then still carries it; like
 # the values below it is frozen history, so it stays literal.
@@ -67,7 +66,15 @@ _RETAINED_TABLE = {
     "padding:7px 12px 7px 0;font-size:15px;color:#1b2a31;"
     "border-bottom:1px solid #e4e7ec;",
 }
-# The only inline styles a compiled report may carry.
+
+
+def _link_style(palette):
+    """A text link's style: the one style here a palette colours."""
+    return f"color:{hex6(palette.light['link'])};text-decoration:underline;"
+
+
+# The only inline styles a compiled report may carry, its link in teal;
+# ``styles`` gives them in another palette.
 STYLES = {
     "caption": f"margin:0 0 20px;font-size:14px;color:{MUTED};",
     # The daily digest's opening line, body text rather than a muted caption
@@ -103,7 +110,7 @@ STYLES = {
     "day-row": "display:none;mso-hide:all;",
     "day-narrow": _DAY + "mso-hide:all;",
     "td": _TD.format(gap=8),
-    "link": f"color:{LINK};text-decoration:underline;",
+    "link": _link_style(TEAL),
     # The weekly digests' numbered request rows.
     "who": (
         f"padding:12px 24px 12px 0;font-size:15px;color:{INK};"
@@ -118,9 +125,21 @@ STYLES = {
         f"vertical-align:top;text-align:right;border-bottom:1px solid {TRACK};"
     ),
 }
+
+
+def styles(palette):
+    """``STYLES`` in ``palette``."""
+    return STYLES | {"link": _link_style(palette)}
+
+
 # The report button is the shared email button (web/buttons.py); its
-# table, cell and link styles are admitted as they are built there.
-_BUTTON_STYLES = {EMAIL_TABLE_STYLE, *email_button_styles("primary")[1:]}
+# table, cell and link styles are admitted as they are built there. Each
+# palette's button and link are admitted (#3012), whichever the parish has
+# now: a report compiled before it changed is still sent or retried.
+_BUTTON_STYLES = {EMAIL_TABLE_STYLE}.union(
+    *(email_button_styles("primary", palette)[1:] for palette in PALETTES.values())
+)
+_LINK_STYLES = {_link_style(palette) for palette in PALETTES.values()}
 # The button's styles before it became the shared email button (#720). A
 # report compiled before then and retained for delivery or a retry still
 # carries them, so they stay admitted; nothing compiles them any more.
@@ -149,8 +168,8 @@ _RETAINED_TWO_ROWS = {
     "padding:2px 0 8px 0px;font-size:14px;color:#1b2a31;"
     "border-bottom:1px solid #e4e7ec;",
 }
-_STYLE_VALUES = (
-    frozenset(STYLES.values()) | _BUTTON_STYLES | _RETAINED_STYLES | _RETAINED_TWO_ROWS
+_STYLE_VALUES = frozenset(STYLES.values()).union(
+    _LINK_STYLES, _BUTTON_STYLES, _RETAINED_STYLES, _RETAINED_TWO_ROWS
 )
 # The report classes (#1844): mail programs that keep the email's <style>
 # block restack these cells on a phone (see mail_layout._style_block).

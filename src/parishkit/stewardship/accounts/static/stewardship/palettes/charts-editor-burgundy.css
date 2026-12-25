@@ -1,0 +1,32 @@
+/* Burgundy (#3012): see PALETTES in web/design_tokens.py. */
+
+:root, .light-card {
+  --chart-band-1: #f5cbd5;
+  --chart-band-2: #edb3c2;
+  --chart-band-3: #e297ab;
+  --chart-band-4: #d07791;
+  --chart-band-5: #a5516b;
+  --chart-band-6: #94435d;
+  --chart-band-7: #701c3c;
+  --chart-band-8: #4b1127;
+}
+@media screen {
+  html[data-theme="dark"] {
+    --chart-band-1: #422d3c;
+    --chart-band-2: #4f3a45;
+    --chart-band-3: #604654;
+    --chart-band-4: #715363;
+    --chart-band-5: #ad8098;
+    --chart-band-6: #bd8ea7;
+    --chart-band-7: #dcacc5;
+    --chart-band-8: #efc7dc;
+  }
+}
+
+/* The writing area: white in both schemes, so light values only. */
+:root {
+  --mail-link: #701c3c;
+  --mail-accent: #701c3c;
+  --page-link: #701c3c;
+  --placeholder-bg: #ede1ea;
+}

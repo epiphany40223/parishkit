@@ -4829,7 +4829,11 @@ the [design tokens](#shared-visual-style) (paper, ink, muted text, border and co
 its marks in the chart palette, a token set with a light and a dark value
 for each colour. A chart's specification names its colours by their light
 values, which an emailed or downloaded chart keeps; the page draws each in
-the matching token's value for its scheme. In dark, the chart's lines, bars
+the matching token's value for its scheme. In another
+[palette](../ui/spec.md#accent-and-identity) the specification still names
+them by teal's light values, so a saved one is drawn in the palette of the
+day: the page's sheets give the values, and an emailed chart's are put in
+as it is drawn (`repaint` in `web/design_tokens.py`). In dark, the chart's lines, bars
 and markers keep 3:1 against the paper and its text 4.5:1, and the pledge
 bands' ramp turns round (dark bands under light labels for small pledges,
 bright bands under dark labels for large ones), so each band's label keeps
