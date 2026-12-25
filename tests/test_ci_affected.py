@@ -8,6 +8,7 @@ workflow steps that read the outputs.
 """
 
 import ast
+import copy
 import functools
 import importlib.util
 import itertools
@@ -17,6 +18,7 @@ import re
 import shlex
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -67,74 +69,53 @@ def stewardship_part(decision):
     return {group: decision[group] for group in paths.GROUPS}
 
 
-@pytest.fixture
-def cached_closure(monkeypatch):
-    """Reuse the browser closure test_quality_paths computes (several
-    seconds, once). The database tests' closure is cached for every test
-    (cached_database_closure)."""
-    monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.reachable())
+def once_for_the_checkout(compute, checkout=None):
+    """``compute(root)``, run once per process for ROOT.
 
-
-# The unpatched closure function, kept before the fixture below replaces it.
-REAL_SYNC_MODULES = affected.sync_modules
-
-
-@functools.cache
-def checkout_sync_modules():
-    """The checkout's Sync import closure, computed once per session (#2785)."""
-    return REAL_SYNC_MODULES(ROOT)
-
-
-@pytest.fixture(autouse=True)
-def cached_sync_closure(monkeypatch):
-    """Compute the checkout's Sync closure once rather than in every case.
-
-    Every decide_paths(..., ROOT) call with shared Python walks and parses
-    Sync's whole import closure, a second or more each (#2785). Nothing here
-    edits the checkout, so one computation stands for them all. Any other
-    root, such as a test's synthetic tmp_path tree that it edits between
-    calls, still gets a fresh computation every time.
+    ``checkout``, when given, returns ROOT's result from a cache of its own.
+    Any other root, such as a test's synthetic tmp_path tree that it edits
+    between calls, still gets a fresh computation every time.
     """
-
-    def sync_modules(root):
-        return checkout_sync_modules() if root == ROOT else REAL_SYNC_MODULES(root)
-
-    monkeypatch.setattr(affected, "sync_modules", sync_modules)
+    checkout = checkout or functools.cache(lambda: compute(ROOT))
+    return lambda root: checkout() if root == ROOT else compute(root)
 
 
-REAL_SYNC_BROWSER_MODULES = affected.sync_browser_modules
-
-
-@functools.cache
-def checkout_sync_browser_modules():
-    """The checkout's Sync browser closure (#2665), computed once per session."""
-    return REAL_SYNC_BROWSER_MODULES(ROOT)
+# What a decision reads from the whole checkout: each takes from a third of a
+# second to several seconds, which nearly every case paid again (#2785,
+# #3864). Built here from the unpatched functions, before any fixture
+# replaces them. Each result is a frozenset, so no case can change what
+# another gets. test_quality_paths computes the browser and database closures
+# once for its own tests, so a process that runs both files shares them.
+CHECKOUT_SCANS = (
+    (affected, "sync_modules", once_for_the_checkout(affected.sync_modules)),
+    (
+        affected,
+        "sync_browser_modules",
+        once_for_the_checkout(affected.sync_browser_modules),
+    ),
+    (
+        paths,
+        "browser_modules",
+        once_for_the_checkout(pinned.REAL_BROWSER_MODULES, pinned.reachable),
+    ),
+    (
+        paths,
+        "database_modules",
+        once_for_the_checkout(pinned.REAL_DATABASE_MODULES, pinned.database),
+    ),
+    (paths, "compose_inputs", once_for_the_checkout(paths.compose_inputs)),
+)
 
 
 @pytest.fixture(autouse=True)
-def cached_sync_browser_closure(monkeypatch):
-    """As cached_sync_closure, for the browser jobs' closure (#2665)."""
+def checkout_scanned_once(monkeypatch):
+    """Scan the checkout once for every case rather than in each.
 
-    def sync_browser_modules(root):
-        if root == ROOT:
-            return checkout_sync_browser_modules()
-        return REAL_SYNC_BROWSER_MODULES(root)
-
-    monkeypatch.setattr(affected, "sync_browser_modules", sync_browser_modules)
-
-
-@pytest.fixture(autouse=True)
-def cached_database_closure(monkeypatch):
-    """As cached_sync_closure, for the database tests' closure, which both
-    the shared UI check (#2975) and top-level test modules (#2981) consult:
-    test_quality_paths computes the checkout's once."""
-
-    def database_modules(root):
-        if root == ROOT:
-            return pinned.database()
-        return pinned.REAL_DATABASE_MODULES(root)
-
-    monkeypatch.setattr(paths, "database_modules", database_modules)
+    Nothing here edits the checkout, so one computation by the real function
+    stands for them all, whatever the order of the cases.
+    """
+    for module, name, scan in CHECKOUT_SCANS:
+        monkeypatch.setattr(module, name, scan)
 
 
 @pytest.mark.parametrize("changed,expected", PINNED)
@@ -154,7 +135,7 @@ def test_sync_paths_never_change_a_stewardship_decision(changed, expected):
 
 
 @pytest.mark.parametrize("changed,expected", PINNED)
-def test_the_real_wrapper_matches_quality_paths(changed, expected, cached_closure):
+def test_the_real_wrapper_matches_quality_paths(changed, expected):
     """With the real classifier and checkout, the wrapper adds nothing."""
     decision = affected.decide_paths(changed, ROOT)
     assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
@@ -246,7 +227,7 @@ def test_product_of(path, kind):
         assert affected.affects(product, path) is (kind in own)
 
 
-def test_statements_paths_run_no_job_of_either_other_product(cached_closure):
+def test_statements_paths_run_no_job_of_either_other_product():
     """Statements' own workflow tests and builds it (#3413), so a change to
     its paths alone selects nothing here but validate's shared tests of its
     files: ci.yml runs only those and the jobs every pull request runs
@@ -280,7 +261,7 @@ def test_statements_paths_run_no_job_of_either_other_product(cached_closure):
         ["docs/specs/intro/spec.md"],
     ],
 )
-def test_only_statements_paths_run_its_shared_tests(changed, cached_closure):
+def test_only_statements_paths_run_its_shared_tests(changed):
     """Other paths that need them run the Stewardship steps, whose suite
     holds them (ci.yml's "Shared tests that read Statements' files")."""
     assert affected.decide_paths(changed, ROOT)["statements"] is False
@@ -289,7 +270,7 @@ def test_only_statements_paths_run_its_shared_tests(changed, cached_closure):
 def test_validate_runs_the_shared_tests_of_statements_files_when_needed():
     """Exactly when no Stewardship step runs them, and every test that reads
     Statements' files among them."""
-    validate = yaml.safe_load(WORKFLOW.read_text())["jobs"]["validate"]
+    validate = workflow_jobs()["validate"]
     (step,) = [
         step
         for step in validate["steps"]
@@ -525,12 +506,8 @@ def test_only_test_prototypes_reads_syncs_documentation_outside_sync():
         "docs/plans/sync/*",
         "docs/guides/sync-*",
     )
-    readers = sorted(
-        relative
-        for relative, path in non_sync_python()
-        if SYNC_DOCS_NAME.search(joined_strings(path))
-    )
-    assert readers == [
+    readers, _ = docs_namers()
+    assert sorted(readers) == [
         "tests/test_ci_affected.py",
         "tests/test_prototypes.py",
         "tools/ci/affected.py",
@@ -575,13 +552,38 @@ def test_every_file_naming_a_docs_root_is_reviewed():
     could walk into Sync's documentation, which runs no Stewardship step
     (#2860), so each is reviewed in DOCS_ROOT_NAMERS. Only a new file is
     caught; a listed one is trusted."""
-    found = {
-        relative
-        for relative, path in non_sync_python()
-        if relative != "tests/test_ci_affected.py"
-        and any(text.strip("/") in DOCS_ROOTS for text in strings(path))
-    }
-    assert found == set(DOCS_ROOT_NAMERS)
+    _, namers = docs_namers()
+    assert namers - {"tests/test_ci_affected.py"} == set(DOCS_ROOT_NAMERS)
+
+
+@functools.cache
+def docs_namers():
+    """One scan of non_sync_python, for the two tests above: the files that
+    name a path under Sync's documentation (SYNC_DOCS_NAME), and those that
+    name a docs/ root (DOCS_ROOTS)."""
+    readers, namers = set(), set()
+    for relative, path in non_sync_python():
+        text = path.read_text(encoding="utf-8")
+        if not may_name_docs(text):
+            continue
+        values = strings(text)
+        if SYNC_DOCS_NAME.search(joined(values)):
+            readers.add(relative)
+        if any(value.strip("/") in DOCS_ROOTS for value in values):
+            namers.add(relative)
+    return frozenset(readers), frozenset(namers)
+
+
+def may_name_docs(text):
+    """Whether a file's text holds the words either check above looks for.
+
+    Parsing every file took most of the scan's time (#3864), and one without
+    these words has no string either check would match. Only a word itself
+    written in pieces ("do" "cs") or with escapes would be missed.
+    """
+    return "docs" in text or (
+        "sync" in text and any(word in text for word in ("specs", "plans", "guides"))
+    )
 
 
 def non_sync_python():
@@ -602,9 +604,10 @@ def non_sync_python():
 SYNC_DOCS_NAME = re.compile(r"\b(?:specs/sync|plans/sync)\b|\bguides/sync-")
 
 
-def strings(path):
-    """A Python file's string constants but its docstrings, in source order."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def strings(text):
+    """The string constants of a Python file's text but its docstrings, in
+    source order."""
+    tree = ast.parse(text)
     docstrings = {
         id(node.body[0].value)
         for node in ast.walk(tree)
@@ -625,14 +628,14 @@ def strings(path):
     return [value for *_, value in constants]
 
 
-def joined_strings(path):
+def joined(values):
     """A file's ``strings`` joined by "/", repeated slashes collapsed, so a
     path built from pieces (ROOT / "docs/specs/" / "sync") reads as one
     ("docs/specs/sync")."""
-    return re.sub("/+", "/", "/".join(strings(path)))
+    return re.sub("/+", "/", "/".join(values))
 
 
-def test_a_stewardship_only_change_skips_sync(cached_closure):
+def test_a_stewardship_only_change_skips_sync():
     """Stewardship's own paths keep today's groups and skip Sync's tests."""
     changed = [
         pinned.WORKER,
@@ -671,9 +674,7 @@ src/parishkit/stewardship/**
 """
 
 
-def test_the_image_job_also_follows_what_the_image_ships(
-    cached_closure, tmp_path, monkeypatch
-):
+def test_the_image_job_also_follows_what_the_image_ships(tmp_path, monkeypatch):
     """sync_image (#2209) is sync_browser's decision plus anything Sync's
     image ships: shared Python outside Sync's import closure changes the
     image without changing Sync's tests, so it runs the image job alone, and
@@ -731,7 +732,7 @@ def test_documentation_runs_only_stewardships_validate_steps():
     }
 
 
-def test_the_commit_message_check_runs_only_validate(cached_closure):
+def test_the_commit_message_check_runs_only_validate():
     """A change to the commit message check's files (#3241) runs only
     Stewardship's validate steps, whose non-database suite has
     tests/test_commitlint.py, and the commits job, which runs on every pull
@@ -754,7 +755,7 @@ def test_the_commit_message_check_runs_only_validate(cached_closure):
     assert {affected.product_of(path) for path in changed} == {"infrastructure"}
 
 
-def test_the_whole_install_test_runs_no_heavy_group_but_compose(cached_closure):
+def test_the_whole_install_test_runs_no_heavy_group_but_compose():
     """A change to Stewardship's whole-install test (#3688) runs validate,
     which has its unit test. Its workflow file also runs compose, whose test
     service mounts the workflows. An installer module still runs its own."""
@@ -778,9 +779,7 @@ def test_the_whole_install_test_runs_no_heavy_group_but_compose(cached_closure):
 
 
 @pytest.mark.parametrize("product", affected.PRODUCTS)
-def test_a_release_pull_request_runs_only_the_tests_that_read_its_files(
-    cached_closure, product
-):
+def test_a_release_pull_request_runs_only_the_tests_that_read_its_files(product):
     """A Release Please pull request (#3241) changes a version file, the
     manifest and a changelog. It runs no heavy group, compose-core included
     (#3334), and validate runs the tests that read those files instead of
@@ -844,7 +843,7 @@ def test_statements_release_beside_another_release_runs_the_stewardship_steps(
     ],
 )
 def test_release_files_beside_another_change_run_what_they_did_before(
-    cached_closure, monkeypatch, product, other
+    monkeypatch, product, other
 ):
     """A release pull request's files beside any other path are no release
     pull request: the decision is the one made before #3334, compose-core
@@ -886,6 +885,38 @@ def collected(relative):
     return name.startswith("test_") or name.endswith("_test.py")
 
 
+# Every file release_readers can look for.
+RELEASE_NAMES = (*affected.RELEASE_FILES, *affected.RELEASE_CHANGELOGS)
+
+
+def release_facts(root):
+    """What release_readers reads of each test file of ``root``, by path: the
+    names it imports, and the release files and changelogs its text names."""
+    facts = {}
+    for path in (root / "tests").rglob("*.py"):
+        relative = path.relative_to(root).as_posix()
+        if "node_modules" in path.parts or relative.startswith(
+            (
+                "tests/sync/",
+                "tests/statements/",
+                "tests/stewardship/database/",
+                "tests/stewardship/browser/",
+            )
+        ):
+            continue
+        text = path.read_text(encoding="utf-8")
+        facts[relative] = (
+            frozenset(affected.imported_names(path, root)),
+            frozenset(name for name in RELEASE_NAMES if name in text),
+        )
+    return types.MappingProxyType(facts)
+
+
+# Three tests ask for the checkout's readers: they share one read-only scan
+# (#3864).
+scanned_release_facts = once_for_the_checkout(release_facts)
+
+
 def release_readers(root=ROOT, versions=None, named=None):
     """Test files of Stewardship's non-database run that read a release file.
 
@@ -911,25 +942,15 @@ def release_readers(root=ROOT, versions=None, named=None):
     """
     if versions is None:
         versions = {f"parishkit.{product}.version" for product in affected.PRODUCTS}
-    if named is None:
-        named = (*affected.RELEASE_FILES, *affected.RELEASE_CHANGELOGS)
-    imports, found = {}, set()
-    for path in (root / "tests").rglob("*.py"):
-        relative = path.relative_to(root).as_posix()
-        if "node_modules" in path.parts or relative.startswith(
-            (
-                "tests/sync/",
-                "tests/statements/",
-                "tests/stewardship/database/",
-                "tests/stewardship/browser/",
-            )
-        ):
-            continue
-        imports[relative] = set(affected.imported_names(path, root))
-        if imports[relative] & versions or any(
-            name in path.read_text() for name in named
-        ):
-            found.add(relative)
+    named = set(RELEASE_NAMES if named is None else named)
+    assert named <= set(RELEASE_NAMES), "release_facts looks for no other name"
+    facts = scanned_release_facts(root)
+    imports = {relative: names for relative, (names, _) in facts.items()}
+    found = {
+        relative
+        for relative, (names, files) in facts.items()
+        if names & versions or files & named
+    }
     pending, resolved = [path for path in found if not collected(path)], set()
     while pending:
         helper = pending.pop()
@@ -1284,12 +1305,12 @@ def test_the_browser_closure_lies_inside_syncs():
     needs no check: a host module it imports runs the browsers, #2665
     review S1. tests/sync/test_ci_scope.py holds the trip-wires a Sync-only
     change must run.)"""
-    browser = checkout_sync_browser_modules()
+    browser = affected.sync_browser_modules(ROOT)
     assert browser
-    assert browser <= checkout_sync_modules()
+    assert browser <= affected.sync_modules(ROOT)
     assert "tests/sync/wizard_client.py" in browser
     assert "tests/sync/test_identity.py" not in browser
-    assert "src/parishkit/sync/host/paths.py" in checkout_sync_modules()
+    assert "src/parishkit/sync/host/paths.py" in affected.sync_modules(ROOT)
 
 
 def test_the_browser_closure_follows_imports_but_starts_nowhere_in_host(tmp_path):
@@ -1366,9 +1387,7 @@ def test_the_browser_closure_follows_imports_but_starts_nowhere_in_host(tmp_path
         (["src/parishkit/gone.py"], True),
     ],
 )
-def test_shared_changes_run_sync_only_within_its_import_closure(
-    changed, sync, cached_closure
-):
+def test_shared_changes_run_sync_only_within_its_import_closure(changed, sync):
     """Shared code keeps Stewardship's groups and runs Sync when it can reach it."""
     decision = affected.decide_paths(changed, ROOT)
     assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
@@ -1376,7 +1395,7 @@ def test_shared_changes_run_sync_only_within_its_import_closure(
     assert decision["sync"] is sync
 
 
-def test_top_level_tests_database_tests_import_run_postgresql(cached_closure):
+def test_top_level_tests_database_tests_import_run_postgresql():
     """The wrapper keeps quality_paths' answer for a top-level test module
     database tests import by its bare name (#2981): the PostgreSQL group
     runs for it, and not for one nothing imports."""
@@ -1386,7 +1405,7 @@ def test_top_level_tests_database_tests_import_run_postgresql(cached_closure):
     assert plain["postgresql"] is False and plain["operational"] is True
 
 
-def test_a_family_layer_change_runs_both_products(cached_closure):
+def test_a_family_layer_change_runs_both_products():
     """The UI family layer (#2600) is shared code both images ship, so any
     change under src/parishkit/ui runs both products (and Sync's image job),
     and a static file runs Stewardship's browser and compose groups."""
@@ -1408,7 +1427,7 @@ def test_a_family_layer_change_runs_both_products(cached_closure):
 
 
 @pytest.mark.parametrize("name", ["toggletip.js", "toggletip.css"])
-def test_the_shared_toggletip_runs_stewardships_browser_group(name, cached_closure):
+def test_the_shared_toggletip_runs_stewardships_browser_group(name):
     """Stewardship's pages run the shared toggletip and keep no copy of their
     own (#2728), so Stewardship Production depends on it: a change to its
     script or sheet runs Stewardship's browser group, not only Sync's."""
@@ -1419,7 +1438,7 @@ def test_the_shared_toggletip_runs_stewardships_browser_group(name, cached_closu
     assert decision["browser"] is True
 
 
-def test_a_shared_component_check_change_runs_both_products(cached_closure):
+def test_a_shared_component_check_change_runs_both_products():
     """tests/shared_ui (#2610) holds component checks both products' browser
     jobs run, so a change to any of its files, its page included, runs both.
     The shared shell's own files (shell*, and contract.py, its markup checker,
@@ -1612,9 +1631,20 @@ def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):
     ]
 
 
+@functools.cache
+def parsed_ci_workflow():
+    """ci.yml parsed once per process; ci_workflow gives out its copies."""
+    return yaml.safe_load(WORKFLOW.read_text())
+
+
+def ci_workflow():
+    """The CI workflow, a copy of the caller's own to change."""
+    return copy.deepcopy(parsed_ci_workflow())
+
+
 def workflow_jobs():
-    """The CI workflow's jobs."""
-    return yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    """The CI workflow's jobs, a copy as ci_workflow's."""
+    return ci_workflow()["jobs"]
 
 
 def needed_by(jobs, name):
@@ -1776,7 +1806,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     on a recorded release (#3526), under a gate of its own that nothing
     else sets, with the cosign the hosts pin installed by its sha256.
     """
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = ci_workflow()
     jobs = workflow["jobs"]
     job = jobs["sync-process"]
     assert job["needs"] == "decide"
@@ -1865,7 +1895,7 @@ def test_sync_process_installs_the_cosign_the_hosts_pin():
     and does so before the tests run."""
     from test_host_cosign_pins import pinned
 
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = ci_workflow()
     steps = workflow["jobs"]["sync-process"]["steps"]
     names = [step["name"] for step in steps]
     install = steps[names.index("Install the pinned cosign")]
@@ -1956,7 +1986,7 @@ def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
     (as on the hosts), with no skip allowed, then checks it was
     collected. No other job needs it.
     """
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = ci_workflow()
     jobs = workflow["jobs"]
     job = jobs["sync-podman"]
     assert job["needs"] == "decide"
@@ -2345,7 +2375,7 @@ def test_sync_image_builds_and_smoke_tests_without_publishing():
     smoke = steps["Smoke test behind the paired Caddy"]
     assert smoke["run"] == 'deploy/sync/smoke.sh "$IMAGE" "$VERSION"'
     assert smoke["env"]["SYNC_IMAGE_RUNTIME"] == "podman"
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = ci_workflow()
     del workflow["jobs"]["sync-image"]
     assert "PARISHKIT_RUN_SYNC_IMAGE_TESTS" not in yaml.safe_dump(workflow)
 
@@ -2356,7 +2386,7 @@ def test_sync_tests_never_collect_the_browser_tests():
     Under --require-no-skips a collected-but-skipped browser test would fail
     sync-tests; the gate keeps tests/sync/browser out of that run instead.
     """
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = ci_workflow()
     # Only sync-browser-engine sets the gate: not another job, nor a
     # workflow-level env that every job (sync-tests among them) would inherit.
     del workflow["jobs"]["sync-browser-engine"]
