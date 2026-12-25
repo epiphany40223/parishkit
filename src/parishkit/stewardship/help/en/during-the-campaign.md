@@ -33,8 +33,8 @@ While the invitation goes out:
 - Follow it on [Mail queue](page:mail_queue), which updates by itself and
   estimates when it finishes. A thousand emails can take half an hour or more.
   Reload [Sent mail](page:deliveries) to see its newest emails.
-- Don't change settings, pages or emails. Each change can refuse Families for
-  a moment.
+- Don't change settings, users, pages or emails. Each change can refuse
+  Families for a moment.
 - Don't refresh from ParishSoft unless a change can't wait. It slows the emails
   and the form.
 - Ask your IT person not to restart or update anything until the emails are
@@ -116,8 +116,15 @@ Decide what Families sent, daily or weekly. Start with
 
 Ministry leaders decide the requests for their own Ministries. Staff can
 decide any of them. Leaders can read
-[For Ministry leaders](help:for-ministry-leaders). An Administrator can email
-them again from [Users](page:users).
+[For Ministry leaders](help:for-ministry-leaders).
+
+The portal emails nobody when a request arrives. About a week after the
+campaign opens, an Administrator can email the leaders again from
+[Users](page:users), with how many requests wait for each.
+
+Each week, open **By Ministry** on [Ministry requests](page:ministry_report).
+Its [Leaders column](help:ministry-requests#leaders) shows which Ministries have
+no leader signing in. Staff or an Administrator decides their requests.
 
 ## Send report emails to Staff {#reports}
 

@@ -35,6 +35,25 @@ If ParishSoft names no leaders, give each leader their role in ParishSoft and
 refresh. Then [choose that role in Campaign
 settings](help:campaign-settings#leader-roles).
 
+## A leader is missing {#missing}
+
+The two leader tabs here, and Leaders to add on [Users](page:users), show a
+leader when all of this was true at the last full refresh:
+
+- Their role on the Ministry is one of the campaign's
+  [Ministry leader roles](help:campaign-settings#leader-roles).
+- The role has started and hasn't ended. A role with neither a start date nor
+  an end date doesn't count.
+- The Member and their Family are active.
+- The Ministry is in this campaign.
+
+Correct what is wrong, then [refresh](page:source_refresh) if you changed
+ParishSoft. Dates are judged on the day of the refresh, so a role that starts
+tomorrow appears after a refresh tomorrow.
+
+Leaders to add also leaves out leaders who are users already, and those with
+[no usable email](help:ministries#email).
+
 ## Ministries with no leader {#none}
 
 Once the campaign is scheduled, its panel on Home counts the Ministries marked

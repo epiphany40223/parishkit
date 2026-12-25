@@ -34,7 +34,8 @@ Finish the review work, read the results and keep a copy of the campaign.
 ## Who uses the portal {#people}
 
 Add Administrators, Staff and Ministry leaders on [Users](page:users), and
-email the leaders how to sign in.
+email the leaders how to sign in. Other new users get no email, so
+tell them yourself where to sign in: the help on Users has the words.
 [Signed-in sessions](page:signed_in_sessions) shows who is signed in now.
 
 > **Ask IT:** Your IT person can explain the roles and how sign-in works, as

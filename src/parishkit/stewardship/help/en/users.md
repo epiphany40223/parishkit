@@ -16,7 +16,9 @@ ParishSoft Member.
 Roles are levels, each including everything below it:
 
 - Ministry leader: sees only the Ministries they lead in ParishSoft.
-- Staff: also sees every Ministry.
+- Staff: also sees every Ministry. This is not the Ministry role called Staff
+  in ParishSoft, which can make someone a
+  [Ministry leader](help:campaign-settings#leader-roles).
 - Administrator: can see and change everything, including users.
 
 A Staff user may also be given Family pledges: they then see each Family's
@@ -42,6 +44,16 @@ Making someone an Administrator tells every other Administrator. Your own
 user, and the only Administrator, must stay an Administrator. To change an
 address, delete the user and add the new address.
 
+## Tell a new user {#tell}
+
+Adding a user sends them no email. Tell them yourself:
+
+- which address you added;
+- where to sign in: this portal's address, as your browser shows it, up to and
+  including `/admin/`;
+- that the address needs a Google Account, in the words under
+  [Import Ministry leaders](help:users#import).
+
 ## Delete a user {#delete}
 
 A user's Delete icon asks first. The person can no longer sign in, and their
@@ -54,8 +66,8 @@ Ministries in ParishSoft but can't sign in yet.
 
 Tick some and choose **Import selected**, or choose **Import all**. The review
 shows them as new Ministry leader users. Anyone who became a user meanwhile is
-skipped, and no existing user changes. A leader with no email address in
-ParishSoft isn't listed; [Ministries](page:ministries) names them.
+skipped, and no existing user changes. If a leader isn't listed, see
+[A leader is missing](help:ministries#missing).
 
 Importing tells the leaders nothing. Once it is applied, the dialog usually
 offers to email them how to sign in, or says why it can't now. **Not now**
@@ -70,6 +82,21 @@ needs a Google Account."
 If they still can't sign in, the email tells them to ask whoever manages
 access to this portal, so tell them who that is.
 
+## A leader's email address {#address}
+
+The portal matches a leader by email address: the one they sign in with must
+be on their own Member record in ParishSoft. A Ministry leader user whose
+address isn't there can sign in but finds nothing to review.
+[Ministries](page:ministries) shows them as “None in ParishSoft”.
+
+If a leader signs in to Google with another address, add it to their Member
+record after the first one, with a semicolon between them, not a comma. Then
+refresh. If the new address isn't a user yet, import it.
+
+A leader with two addresses has a row for each. Tick only the one they sign in
+with: **Import all** makes a user of both, and offers to email both. The other
+row stays listed, which does no harm.
+
 ## Email Ministry leaders {#email}
 
 The Email leaders tab sends each chosen Ministry leader user one email: that
@@ -78,8 +105,8 @@ Ministry they lead. It names no parishioner. Tick leaders, choose **Email
 selected** and apply the review. Nothing is ever sent automatically, on
 import or on a schedule.
 
-Before the campaign opens, the email gives the opening date instead of counts,
-and says that there is nothing to review yet.
+Before the campaign opens, a leader with nothing to review gets the opening
+date instead of counts.
 
 In [Testing mode](help:glossary#testing-mode) the counts are of the requests
 in the current Testing rehearsal, and every email goes only to the
