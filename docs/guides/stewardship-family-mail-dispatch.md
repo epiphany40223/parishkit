@@ -199,10 +199,11 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   The pause is process-local; the stop is container-wide, shared through a
   marker file (see [two mail consumers](#two-mail-consumers)). The durable
   record of both is BG-10's `mail_provider_failed` incident, which the same
-  stored outcomes open and
-  the first healthy outcome after the pause resolves (after a halt for refused
-  emails, below, only an accepted Family or report email does). Already-submitted
-  outcomes can always drain.
+  stored outcomes open (a halt that an address follow-up met is raised by the
+  operational collector instead) and the first healthy outcome after the pause
+  resolves (after a halt, whatever began it, only an accepted Family or report
+  email does, once no mail sender is halted). Already-submitted outcomes can
+  always drain.
 - The mail service refusing the emails themselves, for three different
   Families in a row with nothing accepted in between, is stored as SYSTEMIC
   too, so it halts and alerts in the same way. The rule, with what counts and

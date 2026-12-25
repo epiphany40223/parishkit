@@ -25,19 +25,26 @@ from parishkit.stewardship.campaigns.schedule_models import (
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.family_delivery import FamilyDeliveryResult
+from parishkit.stewardship.family_delivery import (
+    FamilyDeliveryResult,
+    ProviderHealth,
+)
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import address_retry, family_mail_delivery_tasks
 from parishkit.stewardship.jobs.address_retry_models import AddressRetry
 from parishkit.stewardship.jobs.dispatch import claim_hint, recover_hint
 from parishkit.stewardship.jobs.lifetime import maintain_execution
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.operational_models import (
+    OperationalIncident,
+    OperationalNotice,
+)
 from parishkit.stewardship.jobs.outbox_models import OutboxEvent, OutboxMessage
 from parishkit.stewardship.jobs.ownership import lock_task_claim
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import deliver, family_owner
 from .response_builders import activate_response_service, response_source
@@ -45,6 +52,7 @@ from .task_logins import task_login
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
+from .test_mail_health_postgresql import collect, observe  # noqa: F401
 from .test_recipient_suppressions_postgresql import refresh
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -249,6 +257,72 @@ def test_still_refused_waits_and_never_resends_the_accepted_address(
         retry = run_follow_up(owner, retry)
     assert sent == [(ADDRESSES[1],), (ADDRESSES[1],)]
     assert retry.attempt == 2 and retry.state == "waiting"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        FamilyDeliveryResult(Status.SYSTEMIC, 1),
+        FamilyDeliveryResult(Status.UNKNOWN, 1, health=ProviderHealth.SYSTEMIC),
+    ],
+    ids=["before the data", "at the data"],
+)
+def test_a_halt_by_a_follow_up_raises_the_alert_once(
+    dispatch_worker,  # noqa: F811
+    collect,  # noqa: F811
+    monkeypatch,
+    result,
+):
+    """A lasting fault that a follow-up meets halts all Family mail, so it
+    raises the alert of any such halt: one incident with one notice, however
+    often the collector runs, open until a Family email is accepted (#3866)."""
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        harness, path, message, _ = partly_accepted(dispatch_worker, monkeypatch)
+        monkeypatch.setattr(address_retry, "submit_family", lambda *a, **k: result)
+        run_follow_up(follow_up_owner(harness, path), AddressRetry.objects.get())
+        assert family_mail_delivery_tasks.FAMILY_CIRCUIT.stopped
+        for _ in range(3):
+            collect()
+        incident = OperationalIncident.objects.get(kind="mail_provider_unavailable")
+        assert (incident.level, incident.occurrences) == ("CRITICAL", 1)
+        assert incident.resolved_at is None
+        # A Family email accepted since: the invitation's own acceptance, moved.
+        with unguarded(), connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE stewardship_outbox_event SET submitted_at=clock_timestamp(), "
+                "created_at=clock_timestamp() WHERE message_id=%s "
+                "AND reason='smtp_accepted'",
+                [message.pk],
+            )
+        observe()
+        # It ended, and the same halt never opens it again.
+        for _ in range(2):
+            collect()
+    incident = OperationalIncident.objects.get(kind="mail_provider_unavailable")
+    assert incident.resolved_at is not None and incident.occurrences == 1
+    phases = OperationalNotice.objects.filter(incident=incident)
+    assert sorted(phases.values_list("phase", flat=True)) == ["opened", "resolved"]
+
+
+def test_an_outage_met_by_a_follow_up_raises_nothing(
+    dispatch_worker,  # noqa: F811
+    collect,  # noqa: F811
+    monkeypatch,
+):
+    """A lost connection leaves the follow-up unknown and halts nothing."""
+    result = FamilyDeliveryResult(Status.UNKNOWN, 1)
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        harness, path, _, _ = partly_accepted(dispatch_worker, monkeypatch)
+        monkeypatch.setattr(address_retry, "submit_family", lambda *a, **k: result)
+        retry = run_follow_up(
+            follow_up_owner(harness, path), AddressRetry.objects.get()
+        )
+        assert retry.state == "unknown"
+        assert not family_mail_delivery_tasks.FAMILY_CIRCUIT.stopped
+        collect()
+    assert not OperationalIncident.objects.filter(
+        kind="mail_provider_unavailable"
+    ).exists()
 
 
 def test_a_changed_address_ends_the_follow_up_unsent(

@@ -609,6 +609,26 @@ def test_mail_dispatch_reads_only_which_sender_is_halted():
     }
 
 
+def test_the_worker_reads_only_whether_family_mail_is_halted():
+    """The alert about Family mail (#3866) reads which mail sender reports
+    itself halted, and when a follow-up halted it: no sealed code or link and
+    no address. The scheduler reads neither."""
+    retry = "stewardship_outbox_address_retry"
+    tables, columns = runtime_grants(ServiceRole.WORKER)
+    assert retry not in tables
+    assert columns[retry] == {"SELECT": {"reason", "finished_at"}}
+    assert columns["stewardship_service_status"]["SELECT"] == {
+        "id",
+        "service",
+        "sender_state",
+        "reported_at",
+    }
+    tables, columns = runtime_grants(ServiceRole.SCHEDULER)
+    assert retry not in tables and retry not in columns
+    assert "SELECT" not in tables["stewardship_service_status"]
+    assert "sender_state" not in columns["stewardship_service_status"]["SELECT"]
+
+
 def test_mail_dispatch_records_update_notices_and_the_worker_reads_when():
     """(#3590) No login may delete one or change more than its state, only the
     worker's check on updates reads them beside, and no other login holds any

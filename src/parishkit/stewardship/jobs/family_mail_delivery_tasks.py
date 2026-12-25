@@ -122,10 +122,10 @@ class DeliveryCircuit:
     fix) stopped until restart, or until an Administrator clears the halt
     (``lift``, ADM-13 PR 4a), even then. The durable record of both is the
     provider evidence: the stored outcomes that halt the circuit also raise
-    the CRITICAL ``mail_provider_failed`` incident (schema/mail_health.sql), and
-    the first healthy outcome after the cooldown resolves it
-    (jobs/mail_health.py; after a row of refused emails, only an accepted
-    Family or report email does).
+    the CRITICAL ``mail_provider_failed`` incident (schema/mail_health.sql; a
+    follow-up's, jobs/mail_health.py), and the first healthy outcome after
+    the cooldown resolves it (after a halt, only an accepted Family or
+    report email does).
 
     Each mail consumer process has its own circuit, and the mail-dispatch
     container runs two (so do the Administrator alert and security mail

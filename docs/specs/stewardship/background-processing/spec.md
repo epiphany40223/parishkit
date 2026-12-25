@@ -2058,14 +2058,40 @@ System health reads it. The provider's words are never stored or logged. The
 email that completes the row is stored as Failed (`smtp_systemic`), which
 raises the alert.
 
-**When the alert ends.** The alert about the halt, a leader email or a
-security notice has another text and a sender of its own, so the provider may
-well accept it while Family mail stays halted. After such a halt, only a Family
-or report email that was handed over after it and accepted resolves the
-`mail_provider_unavailable` incident; no other email does, accepted or
-refused, also after a change of the sender's settings. Every other mail
-incident resolves on
-[any healthy result](../../../guides/stewardship-mail-health.md), as before.
+**When the alert ends.** This holds for every halt of Family mail, whatever
+fault began it ([#3866](https://github.com/epiphany40223/parishkit/issues/3866)).
+The alert about the halt, a leader email or a security notice has a sender of
+its own, so the provider may well accept it while Family mail stays halted. The
+`mail_provider_unavailable` incident therefore stays open:
+
+- while a mail sender [reports itself halted](../admin-portal/spec.md#service-status-records),
+  or one that runs has not reported since the halt;
+- until a Family or report email that was handed over after the halt is
+  accepted. No other email ends it, accepted or refused, also after a change
+  of the sender's settings.
+
+| Case | What happens |
+| --- | --- |
+| The mail worker restarts | The halt is lifted, but not the alert: it ends at the next accepted Family or report email. The old process's last report counts for three minutes at most. |
+| The halt is cleared and no email waits | The alert stays open until the next Family or report email is accepted: a confirmation, a scheduled report email, or a test that somebody sends. It sends nothing more meanwhile. A test is refused while mail is paused and for an archived campaign, so after the last email of a campaign the alert can stay open until the next campaign's first test. |
+| Sending halts again while the alert is open | The halt counts in the same incident, and the alert goes out again: at once if the [repeat gap](#critical-errors-and-notification) since its last notice is over, or else within about a minute of its end, if sending is still halted then |
+| A leader email, an alert or a security notice failed, with no halt of Family mail | Resolves on [any healthy result](../../../guides/stewardship-mail-health.md) |
+| An outage | The same: it is a pause, not a halt |
+
+An accepted address follow-up doesn't end the alert, as it doesn't end a row.
+
+**A further halt.** Most conditions are observed again and again, and repeat
+then. A halt isn't: halted senders send nothing, so a halt within the repeat
+gap would never be told of. While the incident is open the operational
+collector therefore looks every minute for a halt later than the incident's
+last notice, and once the gap is over observes it again
+(`mail_health.repeat_for_a_further_halt`), which sends the notice and adds one
+to the incident's count. That notice is later than the halt, so one halt sends
+at most one, and none is sent once a sender has reported that the halt is
+over. If the other sender's email, on its way at the halt, meets the fault only
+after the notice, that counts as a later halt. The gap itself is unchanged, 15
+minutes at first and growing with each notice, up to a day, so a fault that
+comes back after each clear sends no more alerts than any other.
 
 **After the cause is changed** and an Administrator clears the halt, nothing
 goes out twice, since a refused email was never accepted:
@@ -2155,6 +2181,19 @@ address stays one of the Family's recipients until a later email is refused
 there or an Administrator reports it as bounced. An uncertain outcome, or a worker lost
 after "submitting" whose provider deadline has passed, ends it `unknown`
 and it is never retried.
+
+A lasting fault that a follow-up meets
+[halts all Family mail](#when-the-provider-keeps-refusing-the-emails), as any
+Family email's does, but a follow-up stores no outbox event, from which the
+alert is raised for those. It ends with the reason `family_mail_halted`
+instead, and the operational collector, within about a minute, opens the same
+`mail_provider_unavailable` incident from it, or counts it in the open one
+(`mail_health.observe_follow_up_halt`, #3866). An incident last seen since
+the halt has taken it in, so one halt never counts twice and never reopens an
+incident that ended. The alert goes out by email and Slack and shows on System
+health. This halt has no `mail_provider_failed` entry, so it isn't in System
+logs or the critical-problems banner
+([#3868](https://github.com/epiphany40223/parishkit/issues/3868)).
 
 The accepted attempt counts as these addresses' first, so the follow-up
 continues the message's own per-address throttle schedule: its first try
@@ -2622,10 +2661,12 @@ refusal after verification, and continues. A Family whose every otherwise
 eligible address is suppressed is included in the
 [Campaign Family directory's mailing columns](../reports/spec.md#mailing-columns).
 A systemic provider, configuration or credential failure stops new sending in
-every mail consumer of the `mail-dispatch` container until it restarts, and
-three consecutive shared outages pause a consumer (ten minutes for Family
+every mail consumer of the `mail-dispatch` container until it restarts or an
+Administrator [clears the halt](../admin-portal/spec.md#clear-a-halted-mail-sender),
+and three consecutive shared outages pause a consumer (ten minutes for Family
 mail, five for Administrator alert and security mail) and then
 admit one probe; both raise the CRITICAL `mail_provider_failed` incident
+([a follow-up's fault](#addresses-refused-for-now) through the collector)
 rather than a flood of identical failures (see the
 [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#two-mail-consumers)).
 
@@ -3851,10 +3892,12 @@ has none.
 sending failed", then "Email to Families may have stopped. Open System health:
 its Mail tile says what happened and what to do." It says "may" because the
 fault of a leader email or a security notice raises it too, and stops no email
-to Families. Its resolved notice never says "recovered", since any email the
-mail service answers can end the alert while Family email is still halted: "The
-mail service answers, but email to Families may still be stopped. Open System
-health: its Mail tile says whether it is, and what to do." An alert that waited
+to Families. Its resolved notice never says "recovered". After a halt the alert
+ends only when
+[Family email flows again](#when-the-provider-keeps-refusing-the-emails), but
+emails can still wait for another reason, such as a pause: "The mail service
+answers, but email to Families may still be stopped. Open System health: its
+Mail tile says whether it is, and what to do." An alert that waited
 for its sending during an upgrade goes out with the new words.
 
 Times in operational alerts (first and latest observation, in email and

@@ -263,8 +263,9 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "kept copy of the private key opens a new backup, as the backup "
             "runbook describes."
         ),
-        # Any email the service answers can end it, while a halt of Family
-        # email stands until it is cleared (#3791).
+        # It ends after a halt only once Family email is accepted again
+        # (#3866), but emails may still wait for another reason, such as a
+        # pause.
         IncidentKind.MAIL_PROVIDER_UNAVAILABLE: gettext_noop(
             "The mail service answers, but email to Families may still be "
             "stopped. Open System health: its Mail tile says whether it is, "

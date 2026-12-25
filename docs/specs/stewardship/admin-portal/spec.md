@@ -13929,7 +13929,8 @@ in registry order, so the page and Home cannot disagree.
     the server operator if they still wait after an hour, and that it ends by
     itself after emails go through again, so it can stay a while when none is
     due. While a mail sender is halted, or none is running, nothing is tried
-    by itself, so it says only when it ends; while mail is paused it says too
+    by itself, so it says only when it ends (after a halt: once it is cleared
+    and a Family or report email is accepted); while mail is paused it says too
     that Family emails wait until it is resumed. While sending is halted
     because the emails were refused, it says that the mail service works, and
     that it ends after the service accepts a Family or report email.
@@ -15706,8 +15707,11 @@ sending decision does. The
 [server's own notice](../../host-tooling/spec.md#stewardship) of a failed
 update (`notify`, #3590) is not sent while mail dispatch last reported its
 sender halted or paused. [`/status`](../operations/spec.md#status-for-an-outside-monitor)
-reads them too, by the page's own rules for "not running" and for a halt.
-Otherwise a lost write can only make the page out of date. The one action
+reads them too, by the page's own rules for "not running" and for a halt, and
+so does the check that
+[keeps the mail alert open](../background-processing/spec.md#when-the-provider-keeps-refusing-the-emails)
+during a halt, which reads the stored outcomes too. Otherwise a lost write can
+only make the page out of date. The one action
 check that reads it, "a consumer reports Halted" for **Clear the halt**, is
 safe even when the record is out of date, because a consumer acts only on a
 clear signal that names its current halt.

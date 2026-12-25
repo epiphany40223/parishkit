@@ -112,7 +112,7 @@ def test_after_a_clear_a_refusal_beside_an_open_email_is_no_row():
 
 def test_only_family_and_report_mail_belongs_to_a_row():
     """What has a sender and a circuit of its own neither ends a row nor
-    closes its incident (mail_health.family_mail_still_refused)."""
+    closes its incident (mail_health.family_mail_stopped)."""
     assert set(DELIVERY_PURPOSES) - set(PURPOSES) == {
         "operational",
         "security_event",

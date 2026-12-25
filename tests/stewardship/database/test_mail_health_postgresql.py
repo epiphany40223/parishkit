@@ -11,6 +11,7 @@ from django.db import IntegrityError, ProgrammingError, connection, transaction
 from psycopg import sql
 
 from parishkit.stewardship.audit.models import OperationalLog
+from parishkit.stewardship.audit.services import operational
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
@@ -27,6 +28,7 @@ from parishkit.stewardship.jobs.operational_models import (
 from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.observability import Event
 
+from ..log_samples import sample as log_sample
 from .campaign_builders import campaign_clock, change
 from .family_mail_builders import deliver
 from .task_logins import task_login
@@ -320,6 +322,58 @@ def test_result_and_critical_intent_rollback_together(mail_run, monkeypatch):
         message=message, reason="smtp_systemic"
     ).exists()
     assert not OperationalLog.objects.filter(event=Event.MAIL_PROVIDER_FAILED).exists()
+
+
+def broken():
+    """A check whose statement PostgreSQL refuses, which spoils its savepoint."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1/0")
+
+
+def failed_checks():
+    """The checks named by the entries that failed ones left."""
+    entries = OperationalLog.objects.filter(level="ERROR", event="task_failed")
+    return [entry.context["failure"] for entry in entries]
+
+
+def test_a_failing_follow_up_check_stops_no_recovery(mail_run, collect, monkeypatch):
+    """The check for a follow-up's halt fails alone (#3866): an outage's
+    incident still opens, and ends once an email is accepted."""
+    _, _, send = mail_run
+    monkeypatch.setattr(operational_collection, "observe_follow_up_halt", broken)
+    for _ in range(3):
+        send(FamilyDeliveryResult(Status.UNAVAILABLE, 1))
+    collect()
+    incident = OperationalIncident.objects.get(kind="mail_provider_unavailable")
+    assert incident.resolved_at is None
+    send(FamilyDeliveryResult(Status.ACCEPTED, 1))
+    collect()
+    incident.refresh_from_db()
+    assert incident.resolved_at is not None
+    assert failed_checks() == ["mail_health_check"] * 2
+
+
+def test_a_failing_mail_check_leaves_the_others_alone(collect, monkeypatch):
+    """The mail check fails: the waiting CRITICAL entry is still taken in, the
+    checks before and after it still run, and one entry names it."""
+    ran = []
+    others = {
+        "source": "observe_source_health",
+        "due work": "observe_due_work_health",
+        "updates": "observe_update_checks",
+    }
+    for name, check in others.items():
+        monkeypatch.setattr(
+            operational_collection, check, lambda name=name: ran.append(name)
+        )
+    monkeypatch.setattr(operational_collection, "observe_mail_health", broken)
+    operational(
+        Event.WEB_UNHEALTHY, level="CRITICAL", **log_sample(Event.WEB_UNHEALTHY)
+    )
+    collect()
+    assert OperationalIncident.objects.get().kind == "web_unhealthy"
+    assert ran == list(others)
+    assert failed_checks() == ["mail_health_check"]
 
 
 def test_scheduler_stops_mail_only_sampling_after_recovery(

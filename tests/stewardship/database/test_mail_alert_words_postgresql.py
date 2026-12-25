@@ -94,7 +94,7 @@ def newest():
 
 
 def test_sql_and_python_say_the_same_when_it_opens_and_ends(routing):  # noqa: F811
-    """The end never says "recovered": Family email may still be halted."""
+    """The end never says "recovered": Family email may still be stopped."""
     store = routing[0]
     with work_transaction():
         record_observation(KIND, level=IncidentLevel.CRITICAL, policy=IncidentPolicy())

@@ -21,7 +21,11 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .backup_health import needs_backup_observation, observe_backup_health
 from .dispatch import Handler, RecoveryPlan
 from .due_work_health import needs_due_work_observation, observe_due_work_health
-from .mail_health import needs_mail_observation, observe_mail_health
+from .mail_health import (
+    needs_mail_observation,
+    observe_follow_up_halt,
+    observe_mail_health,
+)
 from .models import TaskRun
 from .operational_models import OperationalLogReceipt
 from .operational_sources import critical_log
@@ -202,6 +206,7 @@ def _execute(execution):
         # failure's category (#633), never the exception's values.
         for check, observe in (
             ("source_health_check", observe_source_health),
+            ("mail_health_check", observe_follow_up_halt),
             ("mail_health_check", observe_mail_health),
             ("due_work_health_check", observe_due_work_health),
             ("backup_health_check", observe_backup_health),

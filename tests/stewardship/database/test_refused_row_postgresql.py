@@ -16,7 +16,10 @@ from django.db import connection
 from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.family_delivery import FamilyDeliveryResult
+from parishkit.stewardship.family_delivery import (
+    FamilyDeliveryResult,
+    ProviderHealth,
+)
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import (
     family_mail_delivery_tasks,
@@ -466,6 +469,67 @@ def test_only_family_mail_ends_the_incident(
         observe()
     incident.refresh_from_db()
     assert incident.resolved_at is not None
+
+
+def lasting_fault(count):
+    """A fault that waiting won't fix, met before the data was sent."""
+    return FamilyDeliveryResult(Status.SYSTEMIC, count)
+
+
+def lasting_fault_at_data(count):
+    """The same once the data was sent: the email may have arrived."""
+    return FamilyDeliveryResult(Status.UNKNOWN, count, health=ProviderHealth.SYSTEMIC)
+
+
+def mail_incident():
+    """The one incident about mail there has been."""
+    return OperationalIncident.objects.get(kind="mail_provider_unavailable")
+
+
+@pytest.mark.parametrize("fault", [lasting_fault, lasting_fault_at_data])
+def test_a_lasting_fault_keeps_the_alert_open_while_mail_is_halted(
+    families,  # noqa: F811
+    collect,  # noqa: F811
+    monkeypatch,
+    fault,
+):
+    """One email meets the fault and halts sending. The alert's own email is
+    accepted, but resolves nothing; a Family email accepted since does, once
+    no mail sender says that it is halted (#3866)."""
+    harness, path = families
+    monkeypatch.setattr(
+        family_mail_delivery_tasks, "submit_family", Script(fault, accept)
+    )
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        first, second, *_ = OutboxMessage.objects.filter(purpose="initial")
+        single(harness, path, first.task_id)
+        assert family_mail_delivery_tasks.FAMILY_CIRCUIT.stopped
+        collect()
+        alert_email(harness, "mail_provider_unavailable", accept(1))
+        observe()
+        assert mail_incident().resolved_at is None
+        # A new owner starts with a circuit that isn't halted, as a restart.
+        single(harness, path, second.task_id)
+        second.refresh_from_db()
+        assert second.state == "delivered"
+        # One sender runs again; the other said so only before the halt, then
+        # says that it is halted.
+        sender_status("running")
+        sender_status("running", age=timedelta(minutes=2))
+        observe()
+        assert mail_incident().resolved_at is None
+        sender_status("halted")
+        observe()
+        assert mail_incident().resolved_at is None
+        with unguarded(), connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE stewardship_service_status SET sender_state='running', "
+                "reported_at=clock_timestamp()"
+            )
+        observe()
+    assert mail_incident().resolved_at is not None
 
 
 @pytest.mark.parametrize("cleared", [False, True], ids=["row", "after a clear"])
