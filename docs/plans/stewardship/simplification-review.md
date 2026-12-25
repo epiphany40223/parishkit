@@ -2,8 +2,8 @@
 
 The written review that
 [#143](https://github.com/epiphany40223/parishkit/issues/143) asks for: it
-measures the code on `main` at `4544d9c704` (December 25, 2026) and asks the
-Administrator for decisions. It changes nothing.
+measures the code on `main` at `4544d9c704` (December 25, 2026) and records what
+the Administrator decided. It changes nothing itself.
 
 ## Summary
 
@@ -18,36 +18,35 @@ Administrator for decisions. It changes nothing.
 
 ## Decisions
 
-"Yes" accepts the recommendation. The application changes only after the
-campaign has ended.
+The Administrator said yes to every recommendation on December 25, 2026. The
+application changes only after the campaign has ended.
 
-- **D1. Yes: stop starting nine idle programs, and leave the rest of their
-  setup alone.** Twelve small programs, the credential installers, each put one
-  kind of password or key in place. Nothing can send work to nine of them. Not
-  starting those frees 0.8 GiB of memory: little on a server with 16 GB, a
-  fifth of the smallest one planned (4 GB). It is one small change; removing
-  them completely is a large one, and not worth it.
-- **D2. Yes: keep the rules that both the database and the program check, and
-  only split two very large ones into parts.** They protect records,
-  permissions, answers and mail. No check becomes weaker.
-- **D3. Yes: remove the "exact" participation export,** a second kind of
-  download that lost its button and its command. Ordinary downloads stay; the
-  records of old exact exports go.
-- **D4. Yes: keep the safeguards of background work as they are.** They stop an
-  email from being lost, or sent twice, when the server restarts.
-- **D5. Yes: make one report function out of each of five pairs** (one for real
-  and one for Testing answers) that are 90 to 98% alike. Reports look the same.
-- **D6. Yes: start the database's change history afresh between campaigns, but
-  only when no installation is left that must be upgraded.** This removes up to
-  122,600 lines of SQL. It needs a change to the schema policy, and older
+- **D1. Stop starting nine idle programs**
+  ([#3901](https://github.com/epiphany40223/parishkit/issues/3901)): credential
+  installers that nothing can send work to. This frees 0.8 GiB of memory. The
+  rest of their setup stays.
+- **D2. Keep the rules that both the database and the program check, and split
+  two very large ones into parts**
+  ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)). No check
+  becomes weaker.
+- **D3. Remove the "exact" participation export**
+  ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)). Ordinary
+  downloads stay; the records of old exact exports go.
+- **D4. Keep the safeguards of background work as they are.** Nothing to do.
+- **D5. Make one report function out of each of five pairs**
+  ([#3903](https://github.com/epiphany40223/parishkit/issues/3903)), one for real
+  and one for Testing answers. Reports look the same.
+- **D6. Start the database's change history afresh between campaigns, but only
+  when no installation is left that must be upgraded**
+  ([#3905](https://github.com/epiphany40223/parishkit/issues/3905)). This removes
+  up to 122,600 lines of SQL. It needs a change to the schema policy, and older
   backups would need the old release.
-- **D7. Yes: close
-  [#144](https://github.com/epiphany40223/parishkit/issues/144), and keep
-  storing passwords and keys as now.** On one server, a separate secret store
-  would replace little and add a service to run, back up and unlock.
-- **D8. Decided on December 25, 2026:** Stewardship and Sync share one
-  encryption helper
-  ([#2470](https://github.com/epiphany40223/parishkit/issues/2470)), its tests
+- **D7. Keep storing passwords and keys as now**
+  ([#144](https://github.com/epiphany40223/parishkit/issues/144), closed). On one
+  server, a separate secret store would replace little and add a service to run,
+  back up and unlock.
+- **D8. Share one encryption helper between Stewardship and Sync**
+  ([#2470](https://github.com/epiphany40223/parishkit/issues/2470)): its tests
   first, the merge after the campaign.
 
 Without D6, about 8,300 of 1.3 million lines go: D3 2,500, D5 and the dead
