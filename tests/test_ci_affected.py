@@ -1006,6 +1006,7 @@ NAMES_ONLY = {
     "tests/stewardship/test_release_evidence.py": "judges the paths as evidence",
     "tests/stewardship/test_build.py": "reads release.yml, which names one",
     "tests/stewardship/test_ops_scripts.py": "writes its own in temporary trees",
+    "tests/test_older_release.py": "writes its own in temporary trees",
     "tests/stewardship/test_release_fingerprint_container.py": "compose-core's, "
     "needs Docker; the release makes the same comparison itself",
 }
@@ -1968,6 +1969,7 @@ def test_the_whole_update_test_has_a_container_of_its_own():
     assert re.findall(r"--(?:cap-add|mount|security-opt)[ =](\S+)", command) == [
         *("CHOWN", "DAC_OVERRIDE", "FOWNER", "no-new-privileges"),
         '"type=bind,source=$PWD,target=/checkout,readonly"',
+        '"type=bind,source=$older,target=/older-release,readonly"',
     ]
     for part in ("docker.sock", "--privileged", "--pid ", "--pid=", "--volume"):
         assert part not in script
@@ -1979,6 +1981,9 @@ def test_the_whole_update_test_has_a_container_of_its_own():
     # The image's marker, without which the test touches nothing.
     marker = re.search(r'^MARKER = Path\("(.+)"\)$', (ROOT / test).read_text(), re.M)
     assert f"touch {marker[1]}\nDOCKERFILE\n" in script
+    # The one test that is left out without an older release, by its name.
+    older = re.search(r"^older_test=(\w+)$", script, re.M)
+    assert f"\ndef {older[1]}(" in (ROOT / test).read_text()
 
 
 def test_a_change_to_what_the_whole_update_test_runs_runs_it():
@@ -1986,7 +1991,9 @@ def test_a_change_to_what_the_whole_update_test_runs_runs_it():
     scripts and the modules it borrows from by their files' names, so that a
     rename could drop them from the path rules with nothing said."""
     runs = {
+        "tools/ci/older_release.py",
         "tools/ci/whole-update-test.sh",
+        "tools/release_tags.py",
         "tools/stewardship-prune-images.sh",
         "tools/stewardship-upgrade-host.sh",
         "tools/stewardship-ops/predeploy.sql",
@@ -1997,6 +2004,8 @@ def test_a_change_to_what_the_whole_update_test_runs_runs_it():
     for path in runs:
         assert (ROOT / path).exists(), path
         assert paths.classify([path], inputs=pinned.inputs())["compose"], path
+        # A change since the last release has it update from that (#3842).
+        assert f'"{path}"' in (ROOT / "tools/ci/older_release.py").read_text(), path
 
 
 def test_sync_podman_runs_only_the_podman_fact_on_the_runner():

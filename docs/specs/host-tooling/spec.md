@@ -575,13 +575,27 @@ for every change.
   fails its self-test, and the next run, with a whole one in the image, makes
   the update. It runs as root, by an
   [exception to PS-R-019](../process-safety/spec.md#tests).
+  - **Two releases' code** *(Proposed,
+    [#3842](https://github.com/epiphany40223/parishkit/issues/3842))*: one more
+    run starts from the newest release before the checkout, whose updater starts
+    the update and whose clean-up both updaters run; the checkout's updater
+    takes over and runs the checkout's host half. It holds them to the locks,
+    the exit status and the order, not to the older release's words.
+    `tools/ci/older_release.py` takes that release's source out of its tag: the
+    newest in the checkout's history or, in CI's shallow checkout, the newest
+    that is no newer than the checkout's `.release-please-manifest.json`, so
+    never one published later. A release's own tag is passed over: a checkout
+    of it updates from the release before. Without such a tag CI fails, and a
+    run elsewhere leaves this one out. It is also left out, to save every pull
+    request its time, while everything the test runs, and the test itself, is
+    as that release has it.
   - **Not proved there:** verification, which
     `tests/hosttools/process/test_recorded_release.py` (the real cosign on a
     recorded release), `test_release.py` and `test_update.py` in
     `tests/stewardship/host/`, and `tests/test_host_cosign_pins.py` prove;
-    one release's updater and clean-up beside a newer release's updater and
-    host half, since all are the checkout's, the two updaters differing in
-    their version alone; any failure once the new file is in place, so after its
+    an update from a release older than the newest one, or from a published
+    image, since the older release's files are its tag's and its updater is
+    built from them; any failure once the new file is in place, so after its
     self-test (HT-R-049), with the first updater put back, which
     `test_selfupdate.py`, `test_engine.py` and `test_handoff_recovery.py` in
     `tests/hosttools/` prove on a simulated host; a timer's run, since every run

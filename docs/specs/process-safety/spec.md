@@ -414,7 +414,8 @@ rule exactly, where a clause here relaxes it, is written in Python.
     own (its `userns-remap` is the whole daemon's), and making one inside
     needs a looser seccomp profile or `SYS_ADMIN`, which is worse. In
     return the container is made for one run and thrown away after it, has
-    no network and no Docker socket, sees only the checkout, read-only,
+    no network and no Docker socket, sees only the checkout and the
+    published source of an older release, both read-only,
     keeps three capabilities (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`), can gain
     no privileges, and has a time limit. The rest of this rule holds for it.
     No other container may rely on this exception.
