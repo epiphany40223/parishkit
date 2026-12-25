@@ -30,21 +30,25 @@ code, every shipped module byte for byte, and one module more (``E2E``), which
 puts the stand-in's sha256 where the pin is and calls the shipped ``main``.
 
 A server's updater is the running release's, so an update first replaces it
-with the target's and hands its three locks over (HT-R-048 to HT-R-051). Two
-runs here do that (#3842), with two such builds of this checkout that differ
-in their version alone; in the others the updater is newer than the target,
-so it has nothing to replace.
+with the target's and hands its three locks over (HT-R-048 to HT-R-051). Three
+tests here start that way (#3842), with two such builds of this checkout that
+differ in their version (and one, made to fail, lacks a module). In one the
+hand-over is made. In the two others
+it is refused before anything is replaced, since the target's updater is not
+the one its record names, or is, but fails its self-test; after the latter the
+next run, with a whole one, makes the update. In the other tests the updater is
+newer than the target, so it has nothing to replace.
 
 Not covered, though a server's update has it or may come to it:
 
 - **Two releases' code.** On a server the first updater and the clean-up are
   the running release's, the second updater and the host half the target's;
   here all are this checkout's.
-- **A new updater that fails its self-test**, though it is the one its record
-  names, **and any failure after the new file is in place**, with the first
-  updater put back. The refused run here stops before the self-test. On a
-  simulated host, ``tests/hosttools/test_selfupdate.py``, ``test_engine.py``
-  and ``test_handoff_recovery.py`` beside it have those.
+- **Any failure after the new file is in place**, with the first updater put
+  back. The self-test comes before that (HT-R-049), so both refused runs here
+  have nothing to put back. On a simulated host,
+  ``tests/hosttools/test_selfupdate.py``, ``test_engine.py`` and
+  ``test_handoff_recovery.py`` beside it have those.
 - **The timer's run**: every run here is ``--now``. ``test_engine.py`` has the
   old unit's limits after a hand-over (HT-R-048), on that simulated host; that
   the new updater reads ``--timer`` back from the hand-off record has no test.
@@ -133,6 +137,9 @@ TEST_BUILD = dataclasses.replace(
     entry=E2E_NAME,
     published=False,
 )
+# What a broken release's updater lacks: a module that others import, left out
+# of the tool's list. Such a zipapp builds, but cannot start.
+LEFT_OUT = "parishkit.hosttools.hooks"
 RUNNING, TARGET = "1.60.0", "1.61.0"
 # Newer than the release it installs, so it does not update itself first; the
 # fixture ``older_updater`` has the two that do.
@@ -862,6 +869,38 @@ def test_an_update_replaces_the_updater_first_and_keeps_its_locks(older_updater)
     assert (state_json()["updater"], status_json()["updater"]) == (named, named)
 
 
+def the_hand_over_was_refused(ours, recorded, why):
+    """Fail unless the run was refused where the hand-over starts, behind the
+    clean-up and the pull, for ``why``, and reported; and the server is as it
+    was: the updater, whose bytes are ``ours``, ``state.json``, whose are
+    ``recorded``, and the site."""
+    assert images_left() == PULLED, said()
+    # Reported to the terminal, in the update log and in the status file, each
+    # by itself.
+    old, new = (f"{release.TAG}{version}" for version in (RUNNING, TARGET))
+    events = map(json.loads, Path(paths.UPDATE_LOG).read_text().splitlines())
+    ends = [event for event in events if event["event"] == "end"]
+    assert ends, said()
+    last = ends[-1]
+    assert (last["step"], last["outcome"]) == ("self-update", "refused"), said()
+    status = status_json()
+    assert why in last["message"] and why in status["waiting"]["why"], said()
+    assert why in (SITE / "terminal.log").read_text(), said()
+    assert (status["running"], status["waiting"]["release"]) == (old, new)
+    assert status["updater"] == identity(RUNNING, ours)
+    assert status["notified"] == {"cause": "self-update", "release": new}
+    # Nothing beside the updater either: no previous copy, no new file.
+    beside = list(INSTALLED.parent.glob(f"*{INSTALLED.name}*"))
+    assert beside == [INSTALLED] and INSTALLED.read_bytes() == ours, said()
+    assert (STATE_DIR / "state.json").read_bytes() == recorded
+    assert not list(SITE.glob("taken-over-*.log")), said()
+    # Nothing was stopped, and the host half never ran.
+    assert not (STATE / "stopped").exists(), said()
+    assert (SITE / "docker.log").read_text() == "", said()
+    assert (SITE / "scheduler-image").read_text() == OWN
+    assert left_behind() == [], said()
+
+
 def test_an_updater_other_than_the_one_recorded_is_never_put_in(older_updater):
     """The target's image has another updater than its record names: refused
     before the updater or the site changes, once the old images are gone and
@@ -872,27 +911,44 @@ def test_an_updater_other_than_the_one_recorded_is_never_put_in(older_updater):
     before = (STATE_DIR / "state.json").read_bytes()
     with update() as process:
         assert ended(process) == 1, said()
-    # Refused where the hand-over starts, behind the clean-up and the pull.
-    assert images_left() == PULLED, said()
-    # Reported in the update log and the status file, each by itself.
+    the_hand_over_was_refused(ours, before, "is not the one its release names")
+
+
+def test_an_updater_that_fails_its_self_test_is_never_put_in(older_updater, tmp_path):
+    """The target's updater is the one its record names, but cannot start:
+    tried beside the installed one, which stays, and refused before the site
+    changes (HT-R-049, step 3; HT-R-052). The next run is in no way hindered:
+    with a whole updater in the target's image, it makes the update."""
+    ours, theirs = older_updater
+    listed = tuple(name for name in TEST_BUILD.modules if name != LEFT_OUT)
+    lacking = dataclasses.replace(TEST_BUILD, modules=listed)
+    # From the tree that ``older_updater`` built the whole ones from.
+    broken = build.zipapp(lacking, TARGET, tmp_path / "source", build.ZIP_EPOCH)
+    in_image = SITE / "image" / paths.IMAGE_UPDATER.name
+    in_image.write_bytes(broken)
+    publish({RUNNING: sha256_of(ours), TARGET: sha256_of(broken)})
+    before = (STATE_DIR / "state.json").read_bytes()
+    with update() as process:
+        assert ended(process) == 1, said()
     old, new = (f"{release.TAG}{version}" for version in (RUNNING, TARGET))
-    why = "is not the one its release names"
-    events = map(json.loads, Path(paths.UPDATE_LOG).read_text().splitlines())
-    last = [event for event in events if event["event"] == "end"][-1]
-    assert (last["step"], last["outcome"]) == ("self-update", "refused"), said()
+    why = (
+        f"The updater could not update itself to {new} at prove: The new updater "
+        "failed its self-test: it exited with status 1: ModuleNotFoundError: No "
+        f"module named '{LEFT_OUT}'. Nothing was replaced. The site runs {old}, "
+        "unchanged by this run."
+    )
+    the_hand_over_was_refused(ours, before, why)
+    # The next run, by the same installed updater. A real repair is a newer
+    # release; the stand-ins know only these two, so the same one is mended.
+    in_image.write_bytes(theirs)
+    publish({RUNNING: sha256_of(ours), TARGET: sha256_of(theirs)})
+    with update() as process:
+        assert ended(process) == 0, said()
+    the_target_runs()
+    assert INSTALLED.read_bytes() == theirs and PREVIOUS.read_bytes() == ours
+    # And the refusal is no longer reported.
     status = status_json()
-    assert why in last["message"] and why in status["waiting"]["why"], said()
-    assert (status["running"], status["waiting"]["release"]) == (old, new)
-    assert status["updater"] == identity(RUNNING, ours)
-    assert status["notified"] == {"cause": "self-update", "release": new}
-    assert INSTALLED.read_bytes() == ours and not PREVIOUS.exists()
-    assert (STATE_DIR / "state.json").read_bytes() == before
-    assert not list(SITE.glob("taken-over-*.log")), said()
-    # Nothing was stopped, and the host half never ran.
-    assert not (STATE / "stopped").exists(), said()
-    assert (SITE / "docker.log").read_text() == "", said()
-    assert (SITE / "scheduler-image").read_text() == OWN
-    assert left_behind() == [], said()
+    assert status["waiting"] is None and "notified" not in status, said()
 
 
 def open_files(pid):
