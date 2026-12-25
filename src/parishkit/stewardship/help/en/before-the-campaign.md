@@ -101,7 +101,8 @@ because most of them lock.
 [Go live](page:go_live) takes four steps: Check, Prepare, Confirm Production
 and Activation. Starting deletes the Testing data for good. Nothing reaches
 Families until you confirm Production. Follow the rest on
-[Production activation](page:production_progress).
+[Production activation](page:production_progress), then read
+[On the opening day](help:during-the-campaign#opening-day).
 
 ## Common problems {#problems}
 

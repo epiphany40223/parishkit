@@ -257,11 +257,20 @@ have gone out so far and the rate. While the send runs, any daytime full
 refresh waits
 ([why](../specs/stewardship/background-processing/spec.md#daytime-refreshes-wait-for-a-bulk-family-send)),
 so a ParishSoft change can take up to about 2 hours to arrive; if a change
-is urgent (say, a Family's address fix), use **Refresh now** on the home
-page after making it. Every ParishSoft change arrives with the next full
+can't wait (say, a Family's address fix), **Refresh now** on the home page
+after making it still runs, but it slows the send and the Family form. Every ParishSoft change arrives with the next full
 refresh, scheduled at the ParishSoft integration's listed times (02:00
 alone by default) or started with **Refresh now**; quick updates were
 removed in [#1147](https://github.com/epiphany40223/parishkit/issues/1147).
+
+Don't restart or upgrade anything until the send has finished: a
+[restart](#restarting-the-host) can leave emails in `delivery_unknown`, and an
+upgrade takes the Family form down for a while. Automatic updates wait while a
+task runs or an email is being handed over
+([HT-R-022](../specs/host-tooling/spec.md#maintenance-barrier)). They don't
+wait for a send that is paused or held by a sending limit: its emails stay
+queued, but the Family form goes down for the update. The Administrators' side of the day is the help topic During the campaign, "On the
+opening day".
 
 **Afterwards.** **Mail and Family portal › Family email history**
 ([Family email history](../specs/stewardship/admin-portal/spec.md#family-email-sends))
