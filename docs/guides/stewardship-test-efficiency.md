@@ -1296,6 +1296,23 @@ than blaming the left-out jobs. Release evidence is unchanged: it needs a dispat
 decisions, the map-commit ones and the module-aware one stay shadow-only
 until their measurements support applying them.
 
+##### Help topics and documents alone
+
+A pull request that changes only the text of help topics and documents
+(`docs/**/*.md`, `CLAUDE.md`, the scripts' READMEs) runs only the
+database tests that can see it
+([#3854](https://github.com/epiphany40223/parishkit/issues/3854),
+`quality_select.documents_only`): the files in
+`quality_select.DOCUMENT_READERS`, and every test the map records opening a
+help page. The other rules judge the diff as before when it holds any other
+file, when a file is added, deleted or renamed, when a topic changes its
+`pages` or `roles` (other pages' Help controls depend on those), or when test
+code outside the list names a changed file.
+`test_selection_documents.py` fails when a database test, or a helper it
+loads, names the help or a document and isn't listed. Tests newer than the
+map run too. A name built from pieces, or a test changed since the map to open
+a help page without naming it, is missed until the next full run.
+
 ##### Other workflow files
 
 The database jobs run from `ci.yml` alone. So for the template-aware and

@@ -179,6 +179,8 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
+import yaml
+
 from . import quality_process
 from .quality_paths import (
     ALWAYS_RUN,
@@ -427,6 +429,47 @@ WHOLE_GROUP_BRANCHES = (
 # them, and database tests check every one) and templates have no
 # coverage at all (``_template_file`` covers templates).
 APPLY_BLOCKERS = ("src/*.py", "src/parishkit/stewardship/help/*")
+# A pull request that only changes the text of help topics and documents
+# runs the database tests that can see it (``documents_only``, #3854): the
+# files below, and every test the map records opening a help page
+# (``HELP_VIEWS``), which each run of the view credits.
+TOPICS = ("src/parishkit/stewardship/help/en/*.md",)
+DOCUMENTS = ("docs/*.md", "scripts/*/README.md", "CLAUDE.md")
+HELP_VIEWS = "src/parishkit/stewardship/accounts/help_views.py"
+# The database test files whose code names the help or a document
+# (test_selection_documents.py fails when one is missing), and two that open
+# every page they find, the help's too: ended_pages and generic_guard.
+DOCUMENT_READERS = frozenset(
+    f"{DATABASE_TESTS}test_{name}_postgresql.py"
+    for name in (
+        "address_retry",
+        "admin_ended_pages",
+        "admin_generic_guard",
+        "admin_generic_mail",
+        "admin_help",
+        "admin_reachability",
+        "family_mail_test",
+        "generic_command_page",
+        "mail_halt_clear_page",
+        "mail_send_report",
+        "ministry_count_links",
+        "ministry_leader_coverage",
+        "open_form",
+        "report_email_copy",
+        "restore_review_page",
+        "review_left_families",
+        "review_wizard",
+        "review_work",
+        "roster_entries",
+        "schedule_calendar",
+        "send_history",
+        "send_progress",
+        "setup_backup_step",
+        "setup_wizard",
+        "source_refresh_views",
+        "user_views",
+    )
+)
 # The browser tests' tree, which only the browser job runs: no module the
 # database tests load imports it or reads a path in it, so carriers_only
 # lets a change there through, even a helper's, unless one names it
@@ -3793,8 +3836,9 @@ def own_base(root, tool):
     return merge_parent(root, lambda where, *args: tool(where, "git", *args))
 
 
-def diff_paths(root, tool, base):
+def diff_paths(root, tool, base, *options):
     """List the paths HEAD changes from ``base``, unquoted, or None on failure.
+    ``options`` are more of git's, such as ``--diff-filter=M``.
 
     ``DIFF_PATHS`` asks git for raw paths separated by NUL. ``tool``
     returns its output split at line ends (``run_tool``), so the lines are
@@ -3803,7 +3847,7 @@ def diff_paths(root, tool, base):
     newline (``\\r``, ``\\f`` and the like), which then reads as a newline,
     still unprintable, so ``carriers_only`` refuses it.
     """
-    lines = tool(root, *DIFF_PATHS, base, "HEAD")
+    lines = tool(root, *DIFF_PATHS, base, "HEAD", *options)
     if lines is None:
         return None
     return [path for path in "\n".join(lines).split("\0") if path]
@@ -4141,6 +4185,13 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
                 root, test_map, reach, mentions, test_sources, map_text, cache, deadline
             )
             decision["template"] = templated(mine, on_base, prefix, rules)
+            decision["documents"] = documents_only(
+                decision["paths"],
+                lambda: diff_paths(root, tool, base, "--diff-filter=M"),
+                refused,
+                on_base.versions,
+                test_map,
+            )
     except Exception as error:
         # As for the own diff: the decisions before keep their outputs.
         # A spent template budget says so, with its limit and the time
@@ -4968,6 +5019,48 @@ def unseen_paths(own):
     return None if outside is None else f"the own diff changes {outside}"
 
 
+def page_help(text):
+    """What a topic decides on other pages, whose Help control opens it: its
+    pages and its roles. (A lost anchor fails the topics' ordinary tests.)"""
+    front = yaml.safe_load(text.split("\n---\n", 1)[0])
+    return front["pages"], front["roles"]
+
+
+def documents_only(paths, modified, refused, versions, test_map):
+    """The ``(selection, reason)`` of a diff of ``TOPICS`` and ``DOCUMENTS``
+    alone, or None, which leaves it to the other rules (#3854).
+
+    Only text may change: every path is modified in place (``modified()``
+    lists those; not added, deleted or renamed), and a topic keeps its pages
+    and roles (``page_help`` of its two ``versions``), so no other page's Help
+    control changes. ``refused`` (``path_refusals``) may
+    hold only files that one of ``DOCUMENT_READERS`` names, which run here:
+    any other namer, or a symlink, is a use this rule does not know.
+    """
+    views = test_map["files"].get(HELP_VIEWS)
+    if not (paths and views) or refused is None:
+        return None
+    if not all(p.isprintable() and _matches(p, TOPICS + DOCUMENTS) for p in paths):
+        return None
+    namers = {item.rpartition(", which ")[2].removesuffix(" names") for item in refused}
+    if not namers <= DOCUMENT_READERS or set(paths) != set(modified() or ()):
+        return None
+    for path in paths:
+        if _matches(path, TOPICS):
+            old, new = versions(path)
+            if None in (old, new) or page_help(old) != page_help(new):
+                return None
+    tests = test_map["tests"]
+    selection = {
+        "schema": MAP_SCHEMA,
+        "tests": sorted(tests[number] for number in views),
+        "known": tests,
+        "files": sorted(DOCUMENT_READERS),
+        "sql_rules": False,
+    }
+    return selection, "only the text of help topics and documents changes"
+
+
 def unknown_seconds(root, selection):
     """Estimated seconds of the selected test files the map knows no test of.
 
@@ -5003,8 +5096,10 @@ def apply_decision(own, event, count, head_ref=None, all_database=False, root=No
     runs it, and also for any event but ``APPLY_EVENT`` (a push, every
     dispatch, so main, the nightly run and release evidence), a head branch
     in ``WHOLE_GROUP_BRANCHES``, or a pull request carrying
-    ``ALL_DATABASE_LABEL``. So does an own diff with a path no selection
-    can speak for (``unseen_paths``), empty selection or not. A selection
+    ``ALL_DATABASE_LABEL``. A diff of help topics and documents alone has a
+    selection of its own (``documents_only``), which comes first. The whole
+    group also runs for an own diff with a path no selection can speak for
+    (``unseen_paths``), empty selection or not. A selection
     runs in as few shard jobs as it needs: an empty one ``carriers_only``
     accepts in the carrier jobs alone, as before; any other at the
     partition count ``selected_count`` gives for its known tests' estimated
@@ -5037,10 +5132,12 @@ def apply_decision(own, event, count, head_ref=None, all_database=False, root=No
         return whole(f"the pull request carries the {ALL_DATABASE_LABEL!r} label")
     if own is None or own.get("template") is None:
         return whole("no own-diff template-aware decision was made")
-    selection, reason = own["template"]
+    documents = own.get("documents")
+    selection, reason = documents or own["template"]
     if selection is None:
         return whole(reason)
-    if doubt := unseen_paths(own):
+    # documents_only has judged each refused path itself.
+    if not documents and (doubt := unseen_paths(own)):
         return whole(doubt)
     if empty_selection(selection) and carriers_only(own, event, count)[0]:
         used, running = count, carriers(count)
