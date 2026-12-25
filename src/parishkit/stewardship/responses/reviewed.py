@@ -740,6 +740,23 @@ def typed_single_spaced(answers, validated):
     return tidy
 
 
+def staff_single_spaced(field, value, drawn):
+    """Staff's validated ``value`` of a census ``field``, with single spaces.
+
+    ``typed_single_spaced`` for the worklist's Edit and Add, of the same fields.
+    ``drawn`` is the stored value the dialog started with, or None for an Add,
+    which starts blank. Left as drawn, the value is returned as it is: an Edit
+    that changes nothing stays a plain Accept. A stored value passes validation
+    unchanged, so the two are compared exactly. An address is one value, tidied
+    whole; not a mailing address, which no form asks for and no refresh reads.
+    """
+    if value == drawn:
+        return value
+    if field == "home_address":
+        return _tidied(value, value)
+    return one_spaced(value) if field in TEXT_FIELDS else value
+
+
 def carried_mailing(validated, home):
     """The mailing answer a census response stores, which no form asks for (#3274).
 

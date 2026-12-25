@@ -160,10 +160,12 @@ def test_edit_entered_by_hand_and_bulk_post_their_own_forms(
     assert edit["hidden"]["decide"] == "edit"
     assert edit["hidden"]["item"] == str(name.pk)
     code, _, summary = posted(
-        run, secret, document, edit["id"], "value=Edited", "note=Spelling"
+        run, secret, document, edit["id"], "value=Mary  Ann", "note=Two  words"
     )
     assert code == 0, summary
-    assert state(name) == ("approved", "pending", True, "Edited")
+    # Typed spaces become single in the value (#3717), not in the note.
+    assert state(name) == ("approved", "pending", True, "Mary Ann")
+    assert ProposalReview.objects.get().note == "Two  words"
 
     # Bulk: Accept the two By hand changes at the versions their rows show.
     document = page(run, secret)

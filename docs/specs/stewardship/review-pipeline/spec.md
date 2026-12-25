@@ -287,10 +287,10 @@ define it exactly. It is shown:
   Stage filter;
 - with ParishSoft now and the carried-forward value side by side, so the
   difference is visible without opening anything. But a repeated space can't
-  be seen there. It can still be the difference where ParishSoft had it in a
-  name that the Family edited and Staff corrected in place, where Staff typed
-  it in Edit, or in a change stored before
-  [Submit made spaces single](../parishioner-portal/spec.md#common-validation).
+  be seen there. It can still be the difference where ParishSoft has it in a
+  name that the Family or an Edit gave with one space, or in a change or an
+  Edit stored before
+  [typed spaces became single](../parishioner-portal/spec.md#common-validation).
 
 It is fixed by Staff or an Administrator in one of two ways: correct the
 value in ParishSoft and mark **Entered by hand** again (the next refresh
@@ -299,7 +299,9 @@ confirms it once corrected), or, if ParishSoft's value is right after all,
 **Back to review** twice (to To enter by hand, then To review;
 [undoing a terminal stage](#undoing-a-terminal-stage)) and Edit to that
 value; the row then says ParishSoft already holds it, and Entered by hand
-(nothing to type) is confirmed by the next refresh (rule 1). Ministry
+(nothing to type) is confirmed by the next refresh (rule 1). A name that
+ParishSoft holds with a repeated space is the exception: the Edit has one
+space, so the name must be typed again in ParishSoft. Ministry
 leaders never see this stage. An item that ParishSoft's API wrote cannot
 reach it: a written item is read back in the run, and a later difference is
 a [Conflict](#baseline-refresh-re-evaluation).

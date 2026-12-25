@@ -705,7 +705,9 @@ because the difference can't be seen on the lists that Staff type from
 ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). A field left
 as the form drew it is stored as it was drawn, so it makes no change, whatever
 spaces ParishSoft or an earlier answer has there; the home address, and a New
-Member, count as one field. Stored answers are never rewritten, and notes and
+Member, count as one field. The same holds for what Staff type in the Census
+changes list's **Edit** and **Add**: a value left as Edit drew it is stored as
+it was. Stored answers are never rewritten, and notes and
 additional information keep their spaces. Emails
 use syntax validation and case-insensitive normalized comparison. Phone input
 accepts international formats and stores a normalized value plus display form.

@@ -15,6 +15,8 @@ from parishkit.stewardship.responses.census_review import (
     edited_value,
 )
 
+from .census_factory import address
+
 TODAY = date(2054, 10, 6)
 
 
@@ -86,10 +88,50 @@ def test_an_edited_address_past_the_guards_size_is_refused():
         edited_address,
     )
 
-    from .census_factory import address
-
     parts = {"line1": "1" + "é" * 199, "city": "é" * 100, "country": "GB"}
     assert edited_address(address(**parts))["city"] == "é" * 100
     longer = address(**parts, line2="é" * 200, region="é" * 100)
     with pytest.raises(InvalidEdit, match=LONG_ADDRESS):
         edited_address(longer)
+
+
+HAND = {"today": TODAY, "handling": "manual"}
+HOME = HAND | {"entity": "family"}
+NO_BREAK = "\N{NO-BREAK SPACE}"
+
+
+@pytest.mark.parametrize("run", ["  ", NO_BREAK, f" {NO_BREAK} "], ids=ascii)
+def test_what_staff_type_has_single_spaces(run):
+    """In plain text and a home address, over a value or in a blank dialog (#3717)."""
+    typed = f"Mary{run}Ann"
+    for drawn in (None, "Mary", "Mary Ann", "Mary   Ann"):
+        assert edited_value("first_name", typed, today=TODAY, drawn=drawn) == "Mary Ann"
+        assert edited_value("suffix", typed, drawn=drawn, **HAND) == "Mary Ann"
+    home = address(line1=f"2{run}Elm St", city=f"New{run}Town")
+    tidy = address(line1="2 Elm St", city="New Town")
+    assert edited_value("home_address", home, **HOME) == tidy
+    # One value: an edited part tidies the others with it.
+    drawn = home | {"city": "Old Town"}
+    assert edited_value("home_address", home, drawn=drawn, **HOME) == tidy
+
+
+def test_what_the_edit_dialog_drew_stays():
+    """Two spaces that staff did not type are not a change of theirs."""
+    typed = {"today": TODAY, "drawn": "Mary  Ann"}
+    assert edited_value("first_name", " Mary  Ann ", **typed) == "Mary  Ann"
+    assert edited_value("first_name", "mary  Ann", **typed) == "mary Ann"
+    home = address(line1="2  Elm St")
+    assert edited_value("home_address", home, drawn=home, **HOME) == home
+
+
+def test_other_values_keep_their_own_rules():
+    """A phone's display and a mailing address, which no form asks for."""
+    phone = edited_value("work_phone", "(317)  555-0199", today=TODAY)
+    assert phone["display"] == "(317)  555-0199"
+    mailing = address(line1="2  Elm St")
+    assert edited_value("mailing_address", mailing, **HOME) == mailing
+
+
+def test_the_length_is_the_tidied_values():
+    """ParishSoft takes 30 characters of a first name."""
+    assert len(edited_value("first_name", f"{'x' * 15}  {'y' * 14}", today=TODAY)) == 30

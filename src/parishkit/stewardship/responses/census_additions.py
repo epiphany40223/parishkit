@@ -165,13 +165,14 @@ def parse_add(fields):
     return found
 
 
-def _value(add, campaign):
+def _value(add, campaign, drawn=None):
     """The added value in the census form, checked as Edit checks a value.
 
     By the handling registry's own handling for the field, so a value
     publication could not send is never stored, and dates against the
-    campaign's today. A refusal names the dialog's field (an address: each
-    part with a reason).
+    campaign's today. ``drawn`` is as in ``edited_value``: None for a new Add,
+    whose dialog starts blank. A refusal names the dialog's field (an address:
+    each part with a reason).
     """
     field, entity = add["field"], add["entity_kind"]
     try:
@@ -181,6 +182,7 @@ def _value(add, campaign):
             today=campaign_today(campaign),
             handling=capability(entity, field).handling.value,
             entity=entity,
+            drawn=drawn,
         )
     except InvalidEdit as error:
         # A blank address has no part of its own to blame: its street line.
@@ -373,7 +375,9 @@ def add_census_change(store, actor_id, campaign_id, add, *, note, request_key):
             ):
                 raise KeyRebound("This request key is already bound.")
             try:
-                same = _value(add, campaign) == previous.value
+                # An Add stored before spaces became single (#3717) is still
+                # the same one when it is sent again.
+                same = _value(add, campaign, previous.value) == previous.value
             except AddRefusal:
                 same = False
             if not same:
