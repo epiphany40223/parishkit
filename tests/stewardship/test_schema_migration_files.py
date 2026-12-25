@@ -827,6 +827,9 @@ FROZEN = {
     "0264_mail_alert_words.sql": (
         "e8217f96de246030c0c49cb686490c38569aaace8bf6c82e1e1799529da9c319"
     ),
+    "0265_disk_alert.sql": (
+        "1800895082f98bc7e3d923415fb2d81ae85a94183688b43e7f15084c61ef0951"
+    ),
 }
 
 

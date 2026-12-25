@@ -3990,16 +3990,46 @@ after that second no page waits for a disk that hangs. While a new reading is
 slow, the last one still serves until it is a minute old, so a slow disk does
 not take a warning away. A figure that could not be read is said to be so, and
 is neither a warning nor an error of the page. Near a limit the warning can
-come and go.
+come and go; the alert below does not.
 
 Each web process logs one `request_completed` WARNING with the `failure_kind`
 `disk_space_unread` when its pages can no longer say the figures, and one INFO,
 `disk_space_read_again`, when they can. The first names the error's type, or
 none when the reading took too long, and never a path. A low disk logs nothing.
 
-**Later parts of #3768:** `/status` does not judge the disk yet, and no email or
-Slack alert is sent for it. Until then the server operator watches the disk
-with the server's own monitoring.
+**The alert.** Administrators get one [alert](../background-processing/spec.md#critical-errors-and-notification),
+by email and, where set up, in Slack, when the disk is low, and one when that
+is over (`jobs/disk_health.py`, the incident kind `disk_low`). The general
+worker mounts the same two folders, so operational intake reads the disk there
+once a minute, whether or not anybody looks at a page, and judges it by the
+limits above.
+
+- **Low** alerts once it has lasted an hour, since an update or a backup needs
+  room for a while. Until then it is a silent WARNING episode, and ends as
+  silently. **Nearly full** alerts at once.
+- **While it lasts** the alert is repeated once a day, whatever the operational
+  policy's minutes, and says the same for both states. A disk that goes from
+  low to nearly full after the alert therefore sends no other before the next
+  day's; System health shows it at once.
+- **It ends** once the disk has 2 GB more than the limit, or has stayed above
+  the limit for a day. Between the two it is neither repeated nor ended, so
+  space that moves about the limit sends no string of alerts.
+- **A disk that could not be read** opens, repeats and ends nothing. The worker
+  logs that as web does.
+- **It holds up nothing else.** Intake reads before it takes the work order,
+  and waits a second at most, so no email and no Submit waits for a disk that
+  hangs.
+- **It says** "The server disk is filling up", what may fail, to ask the server
+  operator, and where System health shows the figure. The words are fixed, as
+  every alert's are, so they give no figure.
+
+The alert sees no more than System health does (above), and a disk so full that
+the database stops sends none. While no source scope is admitted, as before
+setup or during a restore review, a disk that becomes low may wait until that
+ends, since nothing else need wake intake. So the server operator still watches
+the disk with the server's own monitoring.
+
+**A later part of #3768:** `/status` does not judge the disk yet.
 
 ### Status for an outside monitor
 

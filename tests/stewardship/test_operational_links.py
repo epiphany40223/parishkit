@@ -98,7 +98,7 @@ def test_each_path_is_its_pages_real_address(kind):
 def test_a_problem_of_system_health_links_its_own_tile():
     """The tile that lists it, by the registry the page itself uses."""
     listed = {kind for kind in PAGES if kind.value in REGISTRY}
-    assert IncidentKind.MAIL_PROVIDER_UNAVAILABLE in listed and len(listed) == 7
+    assert IncidentKind.MAIL_PROVIDER_UNAVAILABLE in listed and len(listed) == 8
     tiles = {kind: REGISTRY[kind.value][0] for kind in listed} | {
         # The page lists these under another name.
         IncidentKind.SOURCE_REFRESH_FAILED: REGISTRY["source_failed"][0],

@@ -1,5 +1,6 @@
 """Bounded, fenced intake of critical logs from Python and SQL domain producers."""
 
+from functools import partial
 from uuid import UUID, uuid5
 
 from django.db import connection, transaction
@@ -11,6 +12,7 @@ from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
     work_transaction,
 )
+from parishkit.stewardship.disk_space import DiskReader
 from parishkit.stewardship.observability import Event, correlation, failure_kind_of
 from parishkit.stewardship.source.health import (
     admitted_source_scope,
@@ -19,6 +21,7 @@ from parishkit.stewardship.source.health import (
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .backup_health import needs_backup_observation, observe_backup_health
+from .disk_health import needs_disk_observation, observe_disk
 from .dispatch import Handler, RecoveryPlan
 from .due_work_health import needs_due_work_observation, observe_due_work_health
 from .mail_health import (
@@ -57,6 +60,7 @@ HEALTH_CHECKS = {
     "web_health_check": (Event.TASK_FAILED, "ERROR"),
     "submit_health_check": (Event.TASK_FAILED, "ERROR"),
     "update_health_check": (Event.TASK_FAILED, "ERROR"),
+    "disk_health_check": (Event.TASK_FAILED, "ERROR"),
 }
 
 
@@ -102,6 +106,7 @@ def produce_collection(guard):
             and not needs_web_observation()
             and not needs_submit_observation()
             and not needs_update_observation()
+            and not needs_disk_observation()
         ):
             return ()
         key = _minute_key(database_now())
@@ -174,10 +179,16 @@ def admit_collection(action, status):
     return action in {"hint", "claim", "effect", "progress"}
 
 
-def _execute(execution):
-    """Persist one safe page and its acknowledgements under the live execution fence."""
+def _execute(execution, read_disk):
+    """Persist one safe page and its acknowledgements under the live execution fence.
+
+    ``read_disk`` gives the server's ``(total, free)`` bytes, or two Nones. It
+    is asked before the work order is taken: a disk that hangs then costs this
+    task a second, and nothing else waits for it (#3768).
+    """
     if connection.in_atomic_block or not execution.control.active:
         raise StorageInvariantError("Operational intake requires maintained ownership.")
+    disk = read_disk()
     with execution.effect():
         # Work-order serialization excludes another collector while reading the
         # absent receipts. The producer's log remains immutable and independently
@@ -214,6 +225,7 @@ def _execute(execution):
             ("submit_health_check", observe_submit_health),
             ("update_health_check", observe_update_failure),
             ("update_health_check", observe_update_checks),
+            ("disk_health_check", partial(observe_disk, *disk)),
         ):
             event, level = HEALTH_CHECKS[check]
             try:
@@ -236,10 +248,20 @@ def _execute(execution):
         execution.transition("complete")
 
 
-def collection_handler(*, scheduler=False):
-    """Schedulers only allocate/recover opaque work; workers consume safe metadata."""
+def collection_handler(*, scheduler=False, paths=None):
+    """Schedulers only allocate/recover opaque work; workers consume safe metadata.
+
+    ``paths`` are the deployment's, whose disk the worker measures; without
+    them the disk is never judged.
+    """
     if type(scheduler) is not bool:
         raise TypeError("Operational intake requires a compiled role.")
+
+    reader = DiskReader()
+
+    def read_disk():
+        """The disk now: bounded, never an error (``DiskReader.read``)."""
+        return (None, None) if paths is None else reader.read(paths)
 
     def unavailable(execution):
         """A metadata-only scheduler cannot impersonate an incident consumer."""
@@ -248,7 +270,7 @@ def collection_handler(*, scheduler=False):
     return Handler(
         WorkQueue.GENERAL,
         admit_collection,
-        unavailable if scheduler else _execute,
+        unavailable if scheduler else partial(_execute, read_disk=read_disk),
         recover=recovery_collection,
         scope=work_transaction,
     )

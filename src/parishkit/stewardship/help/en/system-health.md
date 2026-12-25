@@ -301,15 +301,25 @@ Ask the server operator to free some space or enlarge the disk. When it is
 nearly full, ask at once. The problem ends by itself, within about a minute of
 enough space being free.
 
-No email or Slack alert goes out for the disk yet, and an outside monitor isn't
-told. The page can't warn you of:
+An alert, “The server disk is filling up”, also comes by email, and in Slack if
+you use it:
+
+- at once when the disk is nearly full.
+- otherwise once the disk has been low for an hour, since an update or a backup
+  needs room for a while.
+- again once a day while the disk is low.
+
+Another alert tells you when there is enough space again: 2 GB more than the
+limit, or a day above it. This page may show no problem before then.
+
+An outside monitor isn't told. Neither the page nor the alert can warn you of:
 
 - a separate disk that holds only the database or the backups. If the settings
   put the database or the backups on another path, the tile says so.
 - a separate disk that holds the server's program images.
 - a disk that fills within minutes, or one that is failing.
 - a site that a full disk has already stopped, since this page then doesn't
-  open.
+  open and no alert goes out.
 
 So the server operator should still watch the disk on the server itself.
 

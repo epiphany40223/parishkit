@@ -1028,13 +1028,14 @@ a single task that hangs, a failed ParishSoft refresh or a disk that is
 filling up
 ([#3768](https://github.com/epiphany40223/parishkit/issues/3768)). Those are
 on System health, in the alerts, or for the server's own monitoring. System
-health and Home warn when the disk is low, but only to somebody who looks: no
-alert is sent yet. Keep the server's own monitoring of the disk, above all if
-the database, the backups or Docker's images have
+health and Home warn when the disk is low, and Administrators get an alert, at
+once when it is nearly full and otherwise after an hour. A disk so full that
+the site stops sends none. Keep the server's own monitoring of the disk, above
+all if the database, the backups or Docker's images have
 [a disk of their own](../specs/stewardship/operations/spec.md#free-disk-space),
-which System health does not measure. On the day
-of a send, also watch the campaign's send progress: `ok` means that the
-services run, not that emails arrive.
+which neither System health nor the alert measures. On the day of a send, also
+watch the campaign's send progress: `ok` means that the services run, not that
+emails arrive.
 
 **During an update.** The site stops its background work, and then its pages,
 while it updates. An ordinary update is usually over before the monitor has
