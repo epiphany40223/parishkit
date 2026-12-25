@@ -28,27 +28,28 @@ duplicating full local and CI acceptance runs during ordinary development.
 
 ## Parallel CI and live progress
 
-Pull-request CI runs thirty-five deterministic PostgreSQL partitions on
-thirteen runners (#1529, #2065, #2707, #3365), up to three at once per runner,
-each with its own PostgreSQL/Valkey cluster. Packing leaves runner slots
-free for other PRs' runs (#158, #625); the
+Pull-request CI runs thirty-three deterministic PostgreSQL partitions on
+thirteen runners (#1529, #2065, #2707, #3365, #3856), up to three at once per
+runner, each with its own PostgreSQL/Valkey cluster. Packing leaves runner
+slots free for other PRs' runs (#158, #625); the
 [test-efficiency guide](stewardship-test-efficiency.md#postgresql-partition-packing)
-explains the choice and how to retune it. Only the two carrier partitions,
-one and two, also run the credential-free baseline, beside their database
-tests rather than before them (#1200), each alone on its runner with half a
-database share (#2065, #2707). The baseline is split by test file into
-`BASELINE_PARTS` parts that run at the same time, dealt out to the carriers
-in turn (#1205, #2707); each carrier collects it once to split it (#3334),
-and each part collects only its own files (#2789). Each part writes a receipt that records
-the count and digest of the whole suite, of its share and of the tests it
-completed. Every part's coverage is merged into its carrier's raw
-coverage database before the partition's receipt is written. The required
+explains the choice and how to retune it. Only the three carrier partitions,
+one to three, also run the credential-free baseline, beside their database
+tests rather than before them (#1200), each alone on its runner with three
+quarters of a database share (#2065, #2707, #3856). The baseline is split by
+test file into `BASELINE_PARTS` parts that run at the same time, dealt out to
+the carriers in turn (#1205, #2707); each carrier collects it once, in three
+processes, to split it (#3334, #3856), and each part collects only its own
+files (#2789). Each part writes a receipt that records the count and digest of
+the whole suite, of its share and of the tests it completed. Every part's
+coverage is merged into its carrier's raw coverage database before the
+partition's receipt is written. The required
 `stewardship-postgresql` check independently collects the full database test
 universe, and takes the unsplit baseline from `validate`'s collection, made
 apart from the carriers'
 ([why](stewardship-test-efficiency.md#what-the-coverage-gate-does)). It
 requires successful receipts for all
-thirty-five exact partitions from the same source tree. It also requires each
+thirty-three exact partitions from the same source tree. It also requires each
 baseline part's receipt to match its share of that baseline, and the shares to
 be disjoint and to cover all of it. It then combines raw line/branch data before
 enforcing both 80% floors. Missing, failed, skipped, cancelled or stale
@@ -154,9 +155,9 @@ PARISHKIT_TEST_POSTGRES_PORT=55440 PARISHKIT_TEST_VALKEY_PORT=56381 \
 ```
 
 Use indexes 1–4, the same count, and distinct new `shard-N` output directories
-under one new external parent. Shards one and two each run three of the
+under one new external parent. Shards one to three each run three of the
 baseline's parts, after first collecting the baseline once to split it by
-file (or pass `--baseline-split FILE` to both, with a file that
+file (or pass `--baseline-split FILE` to all three, with a file that
 `quality_ci baseline-split --output FILE` wrote beforehand); all four run
 their exact PostgreSQL partitions. Do not edit source, tests,
 configuration or documentation while collecting this same-tree evidence.

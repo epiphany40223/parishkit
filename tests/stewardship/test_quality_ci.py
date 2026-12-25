@@ -67,8 +67,10 @@ REAL_BASELINE_COLLECTION = ci.baseline_collection
 @pytest.fixture(autouse=True)
 def fake_baseline_collection(monkeypatch):
     """A carrier given no split collects the baseline itself; here it finds
-    BASELINE instead of running pytest on the stand-in checkout."""
+    BASELINE instead of running pytest on the stand-in checkout.
+    (test_carrier_collection.py tests a carrier's own collection.)"""
     monkeypatch.setattr(ci, "baseline_collection", lambda root: list(BASELINE))
+    monkeypatch.setattr(ci, "carrier_collection", lambda root: list(BASELINE))
 
 
 def write_baseline(directory, nodes=BASELINE, parts=None):
@@ -128,7 +130,7 @@ def test_workflow_partition_count_matches_required_combiner():
     # concurrent job slots (#2065, #2707, #3365).
     assert jobs_needed <= 13, "the PostgreSQL group would crowd out other jobs"
     # Each carrier job runs its baseline parts beside its one partition
-    # (#1205). That half-share partition needs one cluster rather than three,
+    # (#1205). That lighter partition needs one cluster rather than three,
     # so its runner may hold one pytest process more than the others, never
     # two: four parts beside partition one saturated job one's 4 vCPUs
     # (#2508, #2707). Every part runs on exactly one carrier.
@@ -198,7 +200,7 @@ def test_the_carriers_do_not_wait_for_validates_baseline_split():
     assert not any("baseline-split" in step.get("run", "") for step in steps)
 
 
-@pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 29, 35])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 29, 33, 35])
 @pytest.mark.parametrize("per_job", [1, 2, 3, 4])
 def test_packed_jobs_cover_every_partition_once(count, per_job):
     """Packing never drops or repeats a partition, and each carrier, which
@@ -330,18 +332,18 @@ def test_cost_balancing_keeps_slow_cases_separate(monkeypatch):
 
 
 @pytest.mark.parametrize("size", [8000, 2000, 150])
-def test_carriers_take_half_a_share(monkeypatch, size):
+def test_carriers_take_three_quarters_of_a_share(monkeypatch, size):
     """The carriers' runners also run the CPU-heavy baseline parts (#2065,
-    #2707), so each carrier gets about half the database work of any other
-    shard."""
+    #2707, #3856), so each carrier gets about three quarters of the
+    database work of any other shard."""
     monkeypatch.setattr(sharding, "SLOW_TEST_SECONDS", {})
     monkeypatch.setattr(sharding, "MODULE_SECONDS", {})
     nodes = [f"test_a.py::case[{n}]" for n in range(size)]
     groups = [partition(nodes, index, 8) for index in range(1, 9)]
-    assert sharding.carriers(8) == 2
-    share = size / 7
-    assert all(abs(len(group) - share / 2) <= 1 for group in groups[:2])
-    assert all(abs(len(group) - share) <= 1 for group in groups[2:])
+    assert sharding.carriers(8) == 3
+    share = size / 7.25
+    assert all(abs(len(group) - share * 0.75) <= 1 for group in groups[:3])
+    assert all(abs(len(group) - share) <= 1 for group in groups[3:])
     assert sorted(node for group in groups for node in group) == sorted(nodes)
 
 
@@ -462,10 +464,11 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=
     return directory
 
 
-@pytest.mark.parametrize("count", [2, 3])
+@pytest.mark.parametrize("count", [2, 3, 4])
 def test_real_coverage_union(repository, tmp_path, monkeypatch, capsys, count):
     """Opposite partial branches combine to 100%, rather than being averaged,
-    with the baseline on one carrier or split between two (#2707)."""
+    with the baseline on one carrier or split between two (#2707) or three
+    (#3856)."""
     directory = artifacts(repository, tmp_path, monkeypatch, count=count)
     assert ci.combine(repository, directory, tmp_path / "combined.json", count) == 0
     printed = capsys.readouterr().out
@@ -572,7 +575,7 @@ def test_the_baseline_parts_must_cover_the_split_exactly_once(problem):
     """Every part once, no file in two parts, and as many tests as the
     suite: anything else is not the whole baseline."""
     split = split_baseline(BASELINE, ci.BASELINE_PARTS)
-    parts = [1, 3, 5, 2, 4, 6]
+    parts = [*ci.alone_parts(1), *ci.alone_parts(2)]
     if problem == "part":
         parts.remove(4)
     elif problem == "repeated":
@@ -649,39 +652,43 @@ def test_the_combined_report_is_coverages_own(repository, tmp_path, monkeypatch)
     assert len(ours["files"]) == 4
 
 
+@pytest.mark.parametrize("count", [3, 4])
 @pytest.mark.parametrize("problem", ["missing", "moved", "short"])
-def test_two_carriers_must_together_run_every_part(
-    repository, tmp_path, monkeypatch, problem
+def test_the_carriers_must_together_run_every_part(
+    repository, tmp_path, monkeypatch, problem, count
 ):
-    """With two carriers, each must bring exactly its own parts' evidence:
-    a carrier without them, a part moved to the other carrier, or a
-    self-consistent part that ran less than its share all fail (#2707)."""
-    directory = artifacts(repository, tmp_path, monkeypatch, count=3)
-    path = directory / "2/receipt.json"
+    """With two carriers or three, each must bring exactly its own parts'
+    evidence: a last carrier without them, one of its parts moved to the
+    first, or a self-consistent part that ran less than its share all fail
+    (#2707, #3856)."""
+    directory = artifacts(repository, tmp_path, monkeypatch, count=count)
+    carrier = ci.carriers(count)
+    assert carrier == count - 1
+    path = directory / f"{carrier}/receipt.json"
     receipt = json.loads(path.read_text())
     if problem == "missing":
         receipt["baseline_sha256"] = []
     elif problem == "moved":
-        # Partition one also claims partition two's first part.
-        moved = ci.baseline_parts(2, 3)[0]
+        # Partition one also claims the last carrier's first part.
+        moved = ci.baseline_parts(carrier, count)[0]
         write_baseline(directory / "1", parts=[moved])
         path = directory / "1/receipt.json"
         receipt = json.loads(path.read_text())
         receipt["baseline_sha256"] = baseline_digests(
-            directory / "1", ci.baseline_parts(1, 3) + [moved]
+            directory / "1", ci.baseline_parts(1, count) + [moved]
         )
     else:
-        last = ci.baseline_parts(2, 3)[-1]
+        last = ci.baseline_parts(carrier, count)[-1]
         share = baseline_partition(BASELINE, last, ci.BASELINE_PARTS)[1:]
-        ci.baseline_evidence(directory / "2", last).write_text(
+        ci.baseline_evidence(directory / str(carrier), last).write_text(
             json.dumps(baseline_receipt(last, ci.BASELINE_PARTS, WHOLE, share, share))
         )
         receipt["baseline_sha256"] = baseline_digests(
-            directory / "2", ci.baseline_parts(2, 3)
+            directory / str(carrier), ci.baseline_parts(carrier, count)
         )
     path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError):
-        ci.combine(repository, directory, tmp_path / "combined.json", 3)
+        ci.combine(repository, directory, tmp_path / "combined.json", count)
 
 
 def test_partition_two_cannot_claim_baseline_evidence(
@@ -753,31 +760,36 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
 @pytest.mark.parametrize("grown", [-60, 0, 60, 120])
 def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     """Files of many slow cases count at their own rate (#3133), so by the
-    seconds measured in #3334's runs of 2026-12-17 and 18 (each file's
-    median over its cases, the other files' average) no part takes much
-    more than its share, also after the heaviest file grows or shrinks by
-    dozens of cases; every test still runs in exactly one part."""
+    seconds measured in #3856's runs of 2026-12-24 (each file's median
+    over its cases, the other files' average) no part takes much more than
+    its share or the heaviest file, also after a heavy file grows or shrinks
+    by dozens of cases; every test still runs in exactly one part."""
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (463 + grown, 1.1),
-        f"{stewardship}ops_scripts.py": (175, 1.61),
-        "tests/test_ci_affected.py": (419, 1.06),
-        f"{stewardship}quality_paths.py": (302, 0.87),
-        f"{stewardship}pk_restore.py": (234, 0.73),
-        f"{stewardship}backup.py": (70, 2.28),
+        f"{stewardship}upgrade_script.py": (496 + grown, 0.93),
+        f"{stewardship}ops_scripts.py": (189, 1.41),
+        "tests/test_ci_affected.py": (490, 1.37),
+        f"{stewardship}quality_paths.py": (310, 0.88),
+        f"{stewardship}pk_restore.py": (241, 0.6),
+        f"{stewardship}backup.py": (97, 2.6),
     }
     nodes = [
         f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
     ]
     nodes += [f"tests/test_{n % 1200}.py::test_{n}" for n in range(48000)]
-    shares = [baseline_partition(nodes, part, 3) for part in range(1, 4)]
-    assert sorted(node for share in shares for node in share) == sorted(nodes)
-    loads = [
-        sum(measured.get(file_of(node), (0, 0.023))[1] for node in share)
-        for share in shares
-    ]
-    assert max(loads) <= 1.1 * sum(loads) / len(loads)
+    heaviest = max(size * seconds for size, seconds in measured.values())
+    for parts in (3, ci.BASELINE_PARTS):
+        shares = [
+            baseline_partition(nodes, part, parts) for part in range(1, parts + 1)
+        ]
+        assert sorted(node for share in shares for node in share) == sorted(nodes)
+        loads = [
+            sum(measured.get(file_of(node), (0, 0.022))[1] for node in share)
+            for share in shares
+        ]
+        # No part can take less than the file it holds.
+        assert max(loads) <= 1.1 * max(heaviest, sum(loads) / parts)
 
 
 def test_a_baseline_file_rate_yields_to_a_case_hint(monkeypatch):
@@ -1283,7 +1295,7 @@ def test_incomplete_evidence_fails(repository, tmp_path, monkeypatch, problem):
 
 
 # Shard one of eight's baseline parts and their run_child phases, such as
-# "baseline 1/6"; the other carrier, shard two, runs the rest.
+# "baseline 1/9"; the other carriers, shards two and three, run the rest.
 ONE_OF_EIGHT = ci.baseline_parts(1, 8)
 PARTS = [ci.baseline_label(part) for part in ONE_OF_EIGHT]
 
@@ -1947,7 +1959,14 @@ def fake_clusters(monkeypatch):
     return clusters
 
 
-@pytest.mark.parametrize("failing", [None, 3, 4, 5])
+# The first job after the carriers', which holds three ordinary partitions,
+# and a partition count that fills it whatever the number of carriers.
+PACKED_COUNT = sharding.BASELINE_CARRIERS + 2 * ci.PARTITIONS_PER_JOB
+PACKED_JOB = ci.carriers(PACKED_COUNT) + 1
+PACKED = ci.job_partitions(PACKED_JOB, PACKED_COUNT)
+
+
+@pytest.mark.parametrize("failing", [None, *PACKED])
 def test_packed_job_runs_isolated_partitions_and_fails_on_any(
     repository, tmp_path, monkeypatch, capsys, failing, fake_clusters
 ):
@@ -1959,13 +1978,14 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
         ci.subprocess, "Popen", partial(Child, launched=launched, failing=failing)
     )
     output = tmp_path / "job"
-    assert ci.run_job(repository, output, 3, 14) == (1 if failing else 0)
+    status = ci.run_job(repository, output, PACKED_JOB, PACKED_COUNT)
+    assert status == (1 if failing else 0)
     assert output.is_dir()
-    assert [child.index for child in launched] == ci.job_partitions(3, 14)
+    assert [child.index for child in launched] == PACKED
     for slot, child in enumerate(launched):
         command, index = child.command, child.index
         assert command[3] == "shard"
-        assert command[command.index("--count") + 1] == "14"
+        assert command[command.index("--count") + 1] == str(PACKED_COUNT)
         assert command[command.index("--output") + 1] == str(
             output / f"partition-{index}"
         )
@@ -1982,14 +2002,16 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
     printed = capsys.readouterr().out
     for child in launched:
         assert f"[partition {child.index}] progress {child.index}" in printed
-        assert (f"CI partition {child.index}/14 failed (status 2)" in printed) is (
-            child.index == failing
-        )
-    assert ("partitions [3, 4, 5] passed" in printed) is (failing is None)
+        failure = f"CI partition {child.index}/{PACKED_COUNT} failed (status 2)"
+        assert (failure in printed) is (child.index == failing)
+    assert (f"partitions {PACKED} passed" in printed) is (failing is None)
     # Each partition has its own cluster on its slot's port; only a failed
     # partition's cluster log is printed (#2534).
     slots = [
-        (f"pk-ci-postgres-run-3-{slot + 1}", int(ports["PARISHKIT_TEST_POSTGRES_PORT"]))
+        (
+            f"pk-ci-postgres-run-{PACKED_JOB}-{slot + 1}",
+            int(ports["PARISHKIT_TEST_POSTGRES_PORT"]),
+        )
         for slot, ports in enumerate(map(ci.slot_ports, range(3)))
     ]
     assert fake_clusters.provided == (slots, 26379, "d" * 64)
@@ -2012,7 +2034,8 @@ def test_packed_job_starts_children_before_its_clusters(
     launched = []
     monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
     clusters = Clusters(launched=launched)
-    assert ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters) == 0
+    job = (repository, tmp_path / "job", PACKED_JOB, PACKED_COUNT)
+    assert ci.run_job(*job, clusters=clusters) == 0
     assert len(launched) == 3 and clusters.provided
 
 
@@ -2025,7 +2048,8 @@ def test_packed_job_stops_its_partitions_when_no_cluster_starts(
     launched = []
     monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
     clusters = Clusters(fail=True)
-    assert ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters) == 1
+    job = (repository, tmp_path / "job", PACKED_JOB, PACKED_COUNT)
+    assert ci.run_job(*job, clusters=clusters) == 1
     for child in launched:
         assert child.signals == [
             (GROUP, ci.signal.SIGTERM),
@@ -2053,8 +2077,9 @@ def test_packed_job_stops_started_children_when_a_launch_fails(
 
     monkeypatch.setattr(ci.subprocess, "Popen", launch)
     clusters = Clusters()
+    job = (repository, tmp_path / "job", PACKED_JOB, PACKED_COUNT)
     with pytest.raises(OSError):
-        ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters)
+        ci.run_job(*job, clusters=clusters)
     assert [child.terminated for child in launched] == [True]
     # No cluster was started, but any leftover is still cleaned up.
     assert clusters.provided is None and clusters.finished
@@ -2199,9 +2224,10 @@ def test_ordinary_shard_records_its_database_timing(repository, tmp_path, monkey
         return subprocess.CompletedProcess(command, 1)
 
     monkeypatch.setattr(ci, "run_child", run)
-    assert ci.run_shard(repository, tmp_path / "shard", 3, 8) == 1
+    ordinary = ci.carriers(8) + 1
+    assert ci.run_shard(repository, tmp_path / "shard", ordinary, 8) == 1
     assert json.loads((tmp_path / "shard" / ci.TIMINGS_FILE).read_text()) == [
-        timing("partition 3", 1234.0)
+        timing(f"partition {ordinary}", 1234.0)
     ]
 
 
@@ -2212,10 +2238,11 @@ def test_packed_job_reports_margins_and_never_fails_for_them(
     output, where GitHub reads workflow commands, adds a margin table to
     its summary, and still passes; an unreadable record changes nothing."""
     launched = []
-    elapsed = {3: 700, 4: 1600, 5: None}
+    first, second, third = PACKED
+    elapsed = {first: 700, second: 1600, third: None}
 
     def launch(command, **kwargs):
-        """A passing partition that wrote its timings (5's are unreadable)."""
+        """A passing partition that wrote its timings (the third's are unreadable)."""
         child = Child(command, launched, **kwargs)
         directory = Path(command[command.index("--output") + 1])
         directory.mkdir(parents=True)
@@ -2231,26 +2258,27 @@ def test_packed_job_reports_margins_and_never_fails_for_them(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setenv("RUNNER_NAME", "GitHub Actions 12")
     monkeypatch.setattr(ci.subprocess, "Popen", launch)
-    assert ci.run_job(repository, tmp_path / "job", 3, 14) == 0
+    assert ci.run_job(repository, tmp_path / "job", PACKED_JOB, PACKED_COUNT) == 0
     printed = capsys.readouterr().out
     assert (
-        "WARNING: CI job 3: deadline margins not reported (JSONDecodeError" in printed
+        f"WARNING: CI job {PACKED_JOB}: deadline margins not reported (JSONDecodeError"
+        in printed
     )
     assert not summary.exists()
 
-    elapsed[5] = 1450
+    elapsed[third] = 1450
     launched.clear()
-    assert ci.run_job(repository, tmp_path / "job2", 3, 14) == 0
+    assert ci.run_job(repository, tmp_path / "job2", PACKED_JOB, PACKED_COUNT) == 0
     lines = capsys.readouterr().out.splitlines()
     warnings = [line for line in lines if line.startswith("::warning ")]
     assert len(warnings) == 2
-    assert "partition 4 took 1,600s" in warnings[0]
-    assert "partition 5 took 1,450s" in warnings[1]
+    assert f"partition {second} took 1,600s" in warnings[0]
+    assert f"partition {third} took 1,450s" in warnings[1]
     assert "on runner GitHub Actions 12." in warnings[0]
     table = summary.read_text()
     assert "Runner: GitHub Actions 12." in table
-    assert "| partition 3 | 700 s | 1,800 s | 39% |" in table
-    assert "| partition 4 | 1,600 s | 1,800 s | **89%** |" in table
+    assert f"| partition {first} | 700 s | 1,800 s | 39% |" in table
+    assert f"| partition {second} | 1,600 s | 1,800 s | **89%** |" in table
 
 
 def test_workflow_shard_step_surfaces_the_margin_report():
@@ -2338,9 +2366,8 @@ def test_carrier_uses_a_given_split_and_refuses_a_stale_one(
     before any child starts (#2789)."""
     split = tmp_path / "split.json"
     assert ci.write_baseline_split(repository, split) == len(BASELINE)
-    monkeypatch.setattr(
-        ci, "baseline_collection", Mock(side_effect=AssertionError("collected"))
-    )
+    for collect in ("baseline_collection", "carrier_collection"):
+        monkeypatch.setattr(ci, collect, Mock(side_effect=AssertionError("collected")))
     run = Mock(return_value=subprocess.CompletedProcess([], 1))
     monkeypatch.setattr(ci, "run_child", run)
     assert ci.run_shard(repository, tmp_path / "shard", 1, 8, split=split) == 1
@@ -2379,7 +2406,7 @@ def test_baseline_split_command(repository, tmp_path, monkeypatch, capsys):
         "tree": tree_digest(repository),
         **split_baseline(BASELINE, ci.BASELINE_PARTS),
     }
-    assert "Split 30 baseline tests into 6 parts" in capsys.readouterr().out
+    assert "Split 30 baseline tests into 9 parts" in capsys.readouterr().out
     # Never overwritten, and never written into the checkout.
     assert ci.main(command) == 2
     inside = ["--output", str(repository / "split.json")]
@@ -2411,7 +2438,7 @@ ALL_PARTS = [ci.baseline_label(part) for part in range(1, ci.BASELINE_PARTS + 1)
 
 
 def test_every_baseline_part_runs_at_once(repository, tmp_path, monkeypatch):
-    """Given no index, ``baseline`` runs all six parts at once (#2860), from
+    """Given no index, ``baseline`` runs all the parts at once (#2860), from
     its split, without coverage, each with its own deadline,
     temporary root and relayed prefix, and passes only when their receipts
     are the whole baseline."""
@@ -2472,13 +2499,13 @@ def test_every_baseline_part_runs_at_once(repository, tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("index", "job"), [(1, "stewardship-baseline"), (2, "validate")]
 )
-def test_an_index_runs_that_carriers_baseline_parts(
+def test_an_index_runs_that_jobs_baseline_parts(
     repository, tmp_path, monkeypatch, index, job
 ):
-    """validate and stewardship-baseline each run one carrier's parts and no
+    """validate and stewardship-baseline each run their own parts and no
     other, and name their own job in the margins (#3573). A missing receipt
     fails, and so does another part's receipt in its place."""
-    parts = ci.baseline_parts(index, sharding.DATABASE_PARTITIONS)
+    parts = ci.alone_parts(index)
     written, stand_in = parts, False
     started = []
 
@@ -2509,7 +2536,7 @@ def test_an_index_runs_that_carriers_baseline_parts(
         ci.run_baseline(repository, output, index=index)
     started.clear()
     for other in (0, 3, sharding.DATABASE_PARTITIONS):
-        with pytest.raises(ValueError, match="No carrier"):
+        with pytest.raises(ValueError, match="No job"):
             ci.run_baseline(repository, tmp_path / "none", index=other)
     assert started == []
 
@@ -2553,7 +2580,7 @@ def test_validates_baseline_needs_every_part_complete(
     # long that took against its limit, as baseline-split does (#3334).
     assert (output / ci.BASELINE_SPLIT).exists()
     assert re.search(
-        r"^Split 30 baseline tests into 6 parts in \d+s \(limit 300s\)$",
+        r"^Split 30 baseline tests into 9 parts in \d+s \(limit 300s\)$",
         capsys.readouterr().out,
         re.MULTILINE,
     )
@@ -2692,7 +2719,7 @@ def test_packed_job_gives_the_split_to_carriers_only(repository, tmp_path, monke
     launched = []
     monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
     split = tmp_path / "split.json"
-    for job, carrier in ((1, True), (2, True), (3, False)):
+    for job, carrier in ((1, True), (2, True), (3, True), (4, False)):
         launched.clear()
         assert ci.run_job(repository, tmp_path / f"job{job}", job, 14, split=split) == 0
         for child in launched:
@@ -3285,7 +3312,8 @@ def test_actual_plugin_baseline_parts(tmp_path, monkeypatch, body):
     monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
     root = baseline_probe(tmp_path, body)
     split = tmp_path / "split.json"
-    assert ci.write_baseline_split(root, split) == 39
+    tests = 27 + 2 * ci.BASELINE_PARTS
+    assert ci.write_baseline_split(root, split) == tests
     expected = json.loads(split.read_text())["split"]
     # The helper holds no tests, so it is in no part's files.
     assert "tests/pkg/test_uses.py" in {f for e in expected for f in e["files"]}
@@ -3307,7 +3335,7 @@ def test_actual_plugin_baseline_parts(tmp_path, monkeypatch, body):
     if body != "pass":
         return
     independent = ci.collect_baseline_split(root)
-    assert independent["universe"]["count"] == 39
+    assert independent["universe"]["count"] == tests
     parts = list(range(1, ci.BASELINE_PARTS + 1))
     digests = baseline_digests(directory)
     ci.verify_baseline(directory, parts, digests, independent)
@@ -3524,8 +3552,9 @@ def test_unselected_shard_cannot_claim_an_empty_or_subset_partition(
 ):
     """Only a selection may run fewer tests than its partition of the suite."""
     nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
-    with pytest.raises(ValueError, match="Incomplete"):
-        selected_shard(repository, tmp_path, monkeypatch, 3, nodes, nodes[:1])
+    ordinary = ci.carriers(14) + 1
+    with pytest.raises(ValueError, match="Incomplete CI partition"):
+        selected_shard(repository, tmp_path, monkeypatch, ordinary, nodes, nodes[:1])
 
 
 def test_measured_shards_record_per_test_contexts(repository):

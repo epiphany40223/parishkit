@@ -140,8 +140,8 @@ jobs:
       # (quality_select.apply_decision, #2844); empty runs every job.
       database_skip_jobs: ${{ steps.select.outputs.database_skip_jobs }}
       # The partitions a ready pull request's applied selection runs in
-      # (quality_select.apply_decision, #2844): fewer than 35 for a small
-      # selection, packed into fewer shard jobs; empty runs 35.
+      # (quality_select.apply_decision, #2844): fewer than 33 for a small
+      # selection, packed into fewer shard jobs; empty runs 33.
       database_count: ${{ steps.select.outputs.database_count }}
       # What the refined selection would run, reported but never applied
       # (shadow mode, #2844): "subset", "all", or empty when not computed.
@@ -316,7 +316,7 @@ jobs:
           if test "$SHADOW" = true; then
             set -- --shadow --apply --all-database "$ALL_DATABASE"
           fi
-          python -m parishkit.stewardship.quality_select --count 35 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
+          python -m parishkit.stewardship.quality_select --count 33 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
 
       # A "re-run all jobs" attempt runs this job again and may decide
       # again (a newer map); overwrite replaces an earlier attempt's
@@ -363,7 +363,7 @@ jobs:
     needs: decide
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
-    # When the shards skip, three of the non-database suite's parts start
+    # When the shards skip, four of the non-database suite's parts start
     # about 4 minutes in, beside the fast contracts (quality_ci.ALONE_TIMEOUT
     # bounds them, and its comment has the measurements).
     timeout-minutes: 35
@@ -414,19 +414,18 @@ jobs:
       #   file, so each part collects only its own files (#2789). The
       #   carriers do not wait for it but make their own, and the coverage
       #   gate checks what they ran against this one (#3334).
-      # - When it is not, half of the complete non-database suite, as the
-      #   second carrier would have run it: it makes the same split, then
-      #   runs three of the six parts at once, each with its own logged
-      #   deadline (quality_ci.ALONE_TIMEOUT, #2860). stewardship-baseline
-      #   runs the other three: all six here, beside these tests, were seven
-      #   processes on four CPUs, and reached 97% of it (#3573). validate
-      #   takes parts 2, 4 and 6 because they were the lighter half in
-      #   every measured run, and it also runs these tests. It runs at a
-      #   lower priority (nice), so that these tests fail soon. When they
-      #   fail, it is stopped: their failure fails validate, and a pull
-      #   request's run stops anyway (stop-heavy-jobs).
+      # - When it is not, half of the complete non-database suite: it makes
+      #   the same split, then runs four of the nine parts at once, each
+      #   with its own logged deadline (quality_ci.ALONE_TIMEOUT, #2860).
+      #   stewardship-baseline runs the other five: the whole suite here,
+      #   beside these tests, was seven processes on four CPUs, and reached
+      #   97% of it (#3573). validate takes the smaller share, parts 2, 4, 6
+      #   and 8 (quality_ci.alone_parts), as it also runs these tests. It
+      #   runs at a lower priority (nice), so that these tests fail soon.
+      #   When they fail, it is stopped: their failure fails validate, and a
+      #   pull request's run stops anyway (stop-heavy-jobs).
       # Either failing fails the step, after both have finished. The tests'
-      # lines carry "[contracts] ", as the suite's carry "[baseline N/6] ",
+      # lines carry "[contracts] ", as the suite's carry "[baseline N/9] ",
       # so that the two outputs can be told apart. A release pull request
       # alone skips the step (baseline, #3334): none of it reads a version
       # number or a changelog.
@@ -545,10 +544,10 @@ jobs:
           python -m django check --fail-level WARNING
           python -m django makemigrations --check --dry-run
 
-  # The first carrier's half of the complete non-database suite (parts 1, 3
-  # and 5), in exactly the runs where no shard runs it and validate runs the
-  # other (#3573), as two carriers share it otherwise. Each half is three
-  # parts on four CPUs, so that a part stays well inside its limit
+  # The other half of the complete non-database suite (parts 1, 3, 5, 7 and
+  # 9), in exactly the runs where no shard runs it and validate runs the
+  # rest (#3573); three carriers share it otherwise. Without coverage or a
+  # database run beside them, a part stays well inside its limit
   # (quality_ci.ALONE_TIMEOUT). It starts with validate and makes its own
   # split, as they do (#3334). The stewardship-postgresql gate requires it
   # whenever it should run, and that the two jobs ran every part once; a
@@ -1882,21 +1881,18 @@ jobs:
           fi
           test "$ENGINES" = 'chromium firefox webkit'
 
-  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the 35 coverage
+  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the 33 coverage
   # partitions concurrently, each against its own Valkey service (valkey-N)
   # and its own PostgreSQL cluster, which quality_ci job starts itself from
   # one migrated template (quality_template, #2534). Slot N-1 uses the ports
   # quality_ci.slot_ports assigns, kept below the ephemeral port range
   # (#2085), because SQL roles are cluster-wide fixtures. Packing leaves
-  # runner slots for other runs (#625). Jobs 1 and 2 each run only one
-  # carrier partition, with half a share, beside three of the non-database
-  # baseline's six parts (#1200, #1205, #2065, #2707). Sixteen partitions
-  # left the slowest only 2-10% under SHARD_TIMEOUT, so the count became 22
-  # (#1529); slow runners took 22 to 29 minutes, so it was 28 (#2065); the
-  # baseline saturated job 1's runner, so a second carrier made it 29
-  # (#2707); the suite grew, so it is 35 (#3365). To retune, change those
-  # constants (the count is DATABASE_PARTITIONS); the contract tests then
-  # name the counts, matrix and Valkey services to update here.
+  # runner slots for other runs (#625). Jobs 1 to 3 each run only one
+  # carrier partition, with three quarters of a share, beside three of the
+  # non-database baseline's nine parts (#1200, #1205, #2065, #2707, #3856).
+  # To retune, change those constants (the count is DATABASE_PARTITIONS; when
+  # to is at SHARD_TIMEOUT); the contract tests then name the counts, matrix
+  # and Valkey services to update here.
   stewardship-postgresql-shard:
     needs: decide
     if: ${{ needs.decide.outputs.postgresql != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
@@ -1965,10 +1961,10 @@ jobs:
           path: ${{ runner.temp }}/database-selection
       # Coverage gates only full runs and release evidence, so an "affected"
       # dispatch skips measurement (#858); a selection also implies it. The
-      # two carriers collect the non-database baseline themselves before
-      # they start, 75 to 110 s each (#3334): waiting for validate's split
-      # (#2789) would hold them back for longer, and making it in decide
-      # would hold back every job.
+      # three carriers collect the non-database baseline themselves before
+      # they start (#3334), in three processes at once (#3856): waiting for
+      # validate's split (#2789) would hold them back for longer, and making
+      # it in decide would hold back every job.
       - name: Measure isolated database partitions
         env:
           JOBS: ${{ inputs.jobs }}
@@ -1976,7 +1972,7 @@ jobs:
           # A pull request's applied selection runs in fewer partitions
           # (#2844); the selection file names the same count, and the
           # partitions refuse any other.
-          COUNT: ${{ needs.decide.outputs.database_count || '35' }}
+          COUNT: ${{ needs.decide.outputs.database_count || '33' }}
         run: |
           set --
           if test "$JOBS" = affected; then set -- --no-coverage; fi
@@ -1984,12 +1980,12 @@ jobs:
             set -- "$@" --select "$RUNNER_TEMP/database-selection/database-selection.json"
           fi
           python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count "$COUNT" --output "$RUNNER_TEMP/stewardship-partitions" "$@"
-      # Each carrier (jobs 1 and 2, partitions 1 and 2) keeps the baseline
+      # Each carrier (jobs and partitions 1 to 3) keeps the baseline
       # split its parts ran from, in every run, for the gate to compare
       # (#3334). "Re-run failed jobs" leaves a green carrier's here for the
       # new gate; overwrite lets a carrier that runs again replace its own.
       - name: Retain this carrier's baseline split
-        if: ${{ matrix.job <= 2 }}
+        if: ${{ matrix.job <= 3 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-baseline-split-${{ matrix.job }}
@@ -2094,8 +2090,8 @@ jobs:
             # The selector leaves out every job after those its partition
             # count (COUNT, decide's database_count) needs: that count's
             # quality_sharding.job_count, packing 3 partitions a job after
-            # carrier jobs 1 and 2, which hold the non-database baseline
-            # and always run; or, for 35 partitions, the full run's count,
+            # carrier jobs 1 to 3, which hold the non-database baseline
+            # and always run; or, for 33 partitions, the full run's count,
             # every job after the carriers (an empty selection,
             # quality_select.carriers_only). Each is {"job": N} with N a
             # JSON integer, up to job 13. Parse it, keeping each object's
@@ -2109,17 +2105,17 @@ jobs:
 
           jobs = json.loads(sys.argv[1], object_pairs_hook=list)
           count = sys.argv[2]
-          if not (count.isascii() and count.isdigit() and 3 <= int(count) <= 35):
+          if not (count.isascii() and count.isdigit() and 4 <= int(count) <= 33):
               sys.exit(1)
-          count, light, per_job = int(count), 2, 3
-          running = light if count == 35 else light + -(-(count - light) // per_job)
+          count, light, per_job = int(count), 3, 3
+          running = light if count == 33 else light + -(-(count - light) // per_job)
           expected = [[("job", job)] for job in range(running + 1, 14)]
           exact = jobs == expected and all(type(job[0][1]) is int for job in jobs)
           print(running)
           sys.exit(0 if exact else 1)
           EOF
             ); then
-              echo "Shard jobs were left out ($SKIP_JOBS), but not exactly those the selection's $COUNT partitions do not need, as JSON integers: a selector fault. Carrier jobs 1 and 2 hold the non-database baseline and must run."
+              echo "Shard jobs were left out ($SKIP_JOBS), but not exactly those the selection's $COUNT partitions do not need, as JSON integers: a selector fault. Carrier jobs 1 to 3 hold the non-database baseline and must run."
               exit 1
             fi
             echo "Only shard jobs 1 to $running ran: the pull request's applied database test selection needs no more (#2844). Their success is complete pull-request evidence, never release evidence."
@@ -2173,9 +2169,8 @@ jobs:
           path: ${{ runner.temp }}/baseline-parts
       # What combine proves for the carriers: both jobs made the same split,
       # and each part completed exactly its share, in one of them, once.
-      # Each job's artifact is named by its --index; a third carrier
-      # (quality_sharding.BASELINE_CARRIERS) needs a third job and an entry
-      # here.
+      # Each job's artifact is named by its --index; a third job
+      # (quality_ci.ALONE_JOBS) needs an entry here.
       - name: Require every part of the non-database suite once
         if: ${{ steps.suite.outputs.ran == 'true' }}
         run: |
@@ -2212,7 +2207,7 @@ jobs:
           print(f"validate and stewardship-baseline ran all {split['universe']['count']:,} non-database tests, in {len(ran)} parts, each once.")
           EOF
       # Each carrier split the non-database baseline itself (#3334) and ran
-      # its own half of the parts. Two splits that differ could leave a test
+      # its own third of the parts. Two splits that differ could leave a test
       # file in no part, with every shard green. combine would notice, but a
       # narrowed run skips it, so require equal splits whenever the shards
       # ran. An artifact that is not there is this script's to report.
@@ -2227,7 +2222,7 @@ jobs:
         if: ${{ steps.gate.outputs.intentional != 'true' }}
         run: |
           cd "$RUNNER_TEMP"
-          for job in 1 2 validate; do
+          for job in 1 2 3 validate; do
             name="Shard job $job"
             if [ "$job" = validate ]; then name=validate; fi
             # One line per test file, so that diff can name a file.
@@ -2236,11 +2231,13 @@ jobs:
               exit 1
             fi
           done
-          if ! diff -U0 split-1.txt split-2.txt > split.diff; then
-            head -n 60 split.diff
-            echo "::error::Shard jobs 1 and 2 split the non-database tests differently (above), so a test file may have run in neither. Look for a test whose name changes from one collection to the next; \"Re-run all jobs\" splits again."
-            exit 1
-          fi
+          for job in 2 3; do
+            if ! diff -U0 split-1.txt "split-$job.txt" > split.diff; then
+              head -n 60 split.diff
+              echo "::error::Shard jobs 1 and $job split the non-database tests differently (above), so a test file may have run in neither. Look for a test whose name changes from one collection to the next; \"Re-run all jobs\" splits again."
+              exit 1
+            fi
+          done
           # The coverage step checks the parts against this one, and could
           # only say that its evidence is invalid.
           if ! diff -U0 split-1.txt split-validate.txt > split.diff; then
@@ -2248,7 +2245,7 @@ jobs:
             echo "::error::validate and the shard jobs split the non-database tests differently (above), so nothing shows that every test ran. Look for a test whose name changes from one collection to the next. Use \"Re-run all jobs\": \"Re-run failed jobs\" keeps validate's split, and fails again."
             exit 1
           fi
-          echo 'Both carriers ran their parts of one split of the non-database tests, and validate made the same one.'
+          echo 'All three carriers ran their parts of one split of the non-database tests, and validate made the same one.'
       # Coverage, its combined report and the test map come only from runs
       # that measured every test; an "affected" dispatch, or any run that
       # applied a database test selection, stops at the shards.
@@ -2275,7 +2272,7 @@ jobs:
           merge-multiple: true
       - name: Scoped line and branch coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        run: python -m parishkit.stewardship.quality_ci combine --count 35 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
+        run: python -m parishkit.stewardship.quality_ci combine --count 33 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
