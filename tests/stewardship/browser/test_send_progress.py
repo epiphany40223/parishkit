@@ -441,7 +441,7 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     # A poll that would make the panel taller (a Held line comes) is held
     # while the preview is open, even with the pointer elsewhere, so the
     # preview's buttons stay where they are.
-    held = page.locator("#mail-queue dt", has_text="Held: invitation not sent")
+    held = page.locator("#mail-queue dt", has_text="Held: earlier email not sent")
     buttons = preview.locator("button")
 
     def places():

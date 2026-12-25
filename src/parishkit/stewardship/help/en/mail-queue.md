@@ -49,12 +49,15 @@ refreshed, the total shows once it is known.
   open those emails on Sent mail. **Review emails that failed before they
   were prepared** opens them on [Background work](page:background).
 
-Families held behind their invitation, Families that couldn't be emailed,
+Families held behind an earlier email, Families that couldn't be emailed,
 stopped or not-needed emails, and Families in the No-reminders WorkGroup
-aren't in the total. A reminder waits for a Family whose invitation hasn't
-reached it yet, and is skipped if its time passes first.
-[How campaign mail works](help:how-campaign-mail-works#none) says what each
-of these means.
+aren't in the total. [How campaign mail
+works](help:how-campaign-mail-works#none) says what each of these means.
+
+A reminder waits for a Family whose invitation hasn't reached it yet, and is
+skipped if its time passes first. It also waits while the Family's earlier
+reminder failed before it was sent, or may not have arrived, until that one is
+tried again, settled or stopped.
 
 While no new emails are being prepared, for example while a campaign change
 is applied, the panel says the send is held instead of sending.
