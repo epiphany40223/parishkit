@@ -3687,7 +3687,8 @@ def test_an_unavailable_provider_says_what_happens_and_when_it_ends():
     ends = "This ends by itself after emails go through again"
     for state in ("running", "outage_paused"):
         item, _ = provider_words(state)
-        assert "Waiting emails are tried again by themselves." in item
+        assert "Waiting emails are tried again by themselves; an email" in item
+        assert "marked Failed on Sent mail is not." in item
         assert "If they still wait after an hour, ask the server operator (" in item
         assert f"{ends}, so it can stay a while when none is due." in item
     stopped = {"state": "running", "age": 600}
@@ -3702,21 +3703,21 @@ def test_an_unavailable_provider_says_what_happens_and_when_it_ends():
 
 
 def test_a_mail_service_that_refuses_the_emails_is_not_called_unavailable():
-    """#3744, #3765: while such a halt stands, the tile's other problem and
-    its panel do not say that the provider is unavailable: only its alert is
-    called so, and only a Family or report email ends it."""
+    """#3744, #3765, #3791: the tile's other problem and its panel name the
+    open alert by its title, whatever the cause. While such a halt stands, the
+    problem says that only a Family or report email ends it."""
     halt = SimpleNamespace(
         halt_id=uuid4(), refusal=SimpleNamespace(families=3, code="550 5.7.1")
     )
     state = SimpleNamespace(halt=halt, phase="recorded", check=None, reason="ready")
-    alert = "The alert “Email provider unavailable” has been open since"
+    alert = "The alert “Email sending failed” has been open since"
     item, panel = provider_words("halted", clear_halt=state)
     assert alert in item and alert in panel
     assert "The mail service works, but refuses the emails." in item
     assert "after it accepts a Family or report email." in item
-    assert "has been unavailable" not in item + panel
-    _, panel = provider_words("halted")
-    assert "The email provider has been unavailable since" in panel
+    item, panel = provider_words("halted")
+    assert alert in item and alert in panel
+    assert "The mail service works" not in item
 
 
 def test_one_function_counts_the_problems_for_both_pages(monkeypatch):

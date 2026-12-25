@@ -292,10 +292,9 @@ the critical-events banner; Family or staff mail stops arriving; the
 **Sent mail** page (`/admin/mail/sent/`) shows messages in
 `retry_wait`.
 
-**Start at System health.** The alert always says "Email provider
-unavailable", also when the provider works but Family mail has halted. System
-health's Mail tile says which it is. If it says that the mail service keeps
-refusing the emails themselves, follow
+**Start at System health.** The alert says "Email sending failed", whatever the
+cause, and links System health, whose Mail tile says what happened. If the mail
+service refused the emails themselves, follow
 [when the emails themselves are refused](#when-the-emails-themselves-are-refused)
 instead of the steps below. That alert's email does usually arrive, since its
 text is another one.
