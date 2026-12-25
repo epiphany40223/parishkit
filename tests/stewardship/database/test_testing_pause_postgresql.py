@@ -20,6 +20,7 @@ replaces.
 
 import dataclasses
 import re
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -37,7 +38,10 @@ from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
-from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
+from parishkit.stewardship.campaigns.schedule_models import (
+    ScheduleDefinition,
+    ScheduleOccurrence,
+)
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
@@ -61,6 +65,7 @@ from .campaign_builders import campaign_clock
 from .credential_builders import sealed_for
 from .family_mail_builders import claim as dispatch_claim
 from .outbox_builders import permit
+from .report_builders import add_digest, edit_report, prepare_due
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import task_login, web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
@@ -415,6 +420,29 @@ def test_a_testing_report_email_reads_the_pause(family_mail):
     assert message.mode == "testing" and message.pause_hold_id is not None
     with campaign_clock(FIRST_SEND), work_transaction():
         assert report_disposition(message) == "delivery_paused"
+
+
+def test_a_testing_resume_leaves_a_paused_report_to_its_own_resume(ready_cleanup):
+    """Testing's Resume has no recovery plan, so it counts and creates nothing
+    of a report, paused or not; a paused report's owed send still waits for its
+    own Resume, and is then made once (#3783)."""
+    request, service, campaign = ready_cleanup
+    now = campaign.active_configuration.starts_at + timedelta(days=2, hours=12)
+    began = {"start": (now - timedelta(hours=1)).isoformat(), "end": None}
+    with campaign_clock(now):
+        identifier = add_digest(service.store, campaign)
+        edit_report(service.store, identifier, paused_ranges=[began])
+        control(request, service, campaign, "pause", "Check the rehearsal")
+        with web_login():
+            assert commands.digest_recovery_impact(campaign.pk)["selected"] == 0
+        binding = control(request, service, campaign, "resume", "Rehearsal checked")
+        assert binding["selection"] == {"plan": "testing"}
+        made = ScheduleOccurrence.objects.filter(definition_id=identifier)
+        assert prepare_due() == [] and not made.exists()
+        ended = began | {"end": now.isoformat()}
+        edit_report(service.store, identifier, paused_ranges=[ended])
+        assert len(prepare_due()) == 1 and prepare_due() == []
+        assert set(made.values_list("mode", flat=True)) == {"testing"}
 
 
 def statement(text, name):
