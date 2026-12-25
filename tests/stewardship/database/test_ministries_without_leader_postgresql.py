@@ -22,6 +22,7 @@ from parishkit.stewardship.accounts.campaign_preview import leader_effect
 from parishkit.stewardship.accounts.ministries_without_leader import (
     leader_role_effect,
     ministries_without_leader,
+    roles_nobody_holds,
 )
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditEvent, OperationalLog
@@ -474,3 +475,20 @@ def test_before_any_parishsoft_data_there_is_nothing_to_count(auth_service, goog
     values = {"modules": ["ministry"], "ministry_duids": [9]}
     with web():
         assert leader_role_effect(values, values) is None
+
+
+def test_the_leader_roles_nobody_holds(auth_service, google):
+    """Leaders to add's question (#3891): the default roles come from SQL, one
+    leader of one Ministry is enough, and the campaign's own roles decide."""
+    signed(auth_service.store, [leader("ann@example.org", 9, role="Member")])
+    with web():
+        # Choir has its Chairperson.
+        assert roles_nobody_holds(opened()) is None
+        assert roles_nobody_holds(opened(ministry_duids=[9])) == [
+            "Chairperson",
+            "Staff",
+        ]
+        assert roles_nobody_holds(
+            opened(ministry_leader_roles=["Coordinator"], ministry_duids=[4, 9])
+        ) == ["Coordinator"]
+        assert roles_nobody_holds(opened(ministry_leader_roles=["Member"])) is None

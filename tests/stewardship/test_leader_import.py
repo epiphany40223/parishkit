@@ -26,6 +26,7 @@ from parishkit.stewardship.accounts.leader_import import (
 from parishkit.stewardship.accounts.user_changes import ENTRY_LIMIT
 from parishkit.stewardship.jobs.leader_email_models import REQUEST_LIMIT
 from parishkit.stewardship.web.refusals import UserFacingError
+from parishkit.stewardship.web.tables import whole_table
 
 
 def record(email, role="administrator", name="Someone"):
@@ -276,3 +277,74 @@ def test_the_import_form_names_a_scope_and_addresses():
     ):
         with pytest.raises(UserFacingError, match="did not expect"):
             choice(refused)
+
+
+@pytest.mark.parametrize("unheld", [None, "Chairperson or Staff"])
+def test_an_empty_leaders_table_says_whether_anybody_leads(unheld):
+    """Every leader is a user, or ParishSoft lists no leader at all (#3891)."""
+    text = render_to_string(
+        "stewardship/users-leaders.html",
+        {
+            "leaders": whole_table(
+                [], sorting=leader_import.LEADER_SORTING, sort="name"
+            ),
+            "leaders_unheld": unheld,
+            "import_url": "/import",
+        },
+    )
+    hint = re.search(r'data-empty-hint="([^"]+)"', text)[1]
+    if unheld is None:
+        assert "every ParishSoft Ministry leader with an email address is" in hint
+        assert "No ParishSoft Ministry leader is waiting for a user" in text
+        assert "Nobody in ParishSoft leads" not in text
+        return
+    assert hint.startswith("Nothing to import: ParishSoft lists no leader for this")
+    assert "is already a user" not in text and "already has one" not in text
+    row = re.sub(r"<[^>]+>", "", text[text.index("<tbody>") : text.index("</tbody>")])
+    assert " ".join(row.split()) == (
+        "Nobody in ParishSoft leads one of this campaign's Ministries. A leader is a "
+        "Member whose role in the Ministry is Chairperson or Staff. Give each leader "
+        "one of these roles in ParishSoft, with a start date of today or earlier. "
+        "Then choose Refresh from ParishSoft and check Leaders by Ministry."
+    )
+    assert "?tab=by-ministry" in text
+
+
+@pytest.mark.parametrize(
+    ("rows", "unreachable", "asked"),
+    [(LEADERS.rows, 0, False), ([], 2, False), ([], 0, True)],
+    ids=["leaders to add", "only unreachable leaders", "nobody"],
+)
+def test_the_page_asks_who_leads_only_with_nobody_to_list(
+    monkeypatch, rows, unreachable, asked
+):
+    """One more read, only when the leaders' own read leaves it open."""
+    from types import SimpleNamespace
+
+    calls = []
+    views = leader_import_views
+    monkeypatch.setattr(
+        views, "read_leaders", lambda key: Leaders(rows=rows, unreachable=unreachable)
+    )
+    monkeypatch.setattr(views, "table_rows", lambda leaders: leaders.rows)
+    monkeypatch.setattr(views, "reverse", lambda name: f"/{name}/")
+    monkeypatch.setattr(
+        views,
+        "SystemConfiguration",
+        SimpleNamespace(
+            objects=SimpleNamespace(
+                select_related=lambda name: SimpleNamespace(
+                    first=lambda: SimpleNamespace(current_campaign="campaign")
+                )
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        views,
+        "roles_nobody_holds",
+        lambda campaign: calls.append(campaign) or ["Chairperson", "Staff"],
+    )
+    request = SimpleNamespace(session=SimpleNamespace(session_key="key"))
+    context = views.leaders_context(request, {}, [])
+    assert calls == (["campaign"] if asked else [])
+    assert context["leaders_unheld"] == ("Chairperson or Staff" if asked else None)

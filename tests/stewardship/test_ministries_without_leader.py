@@ -13,6 +13,7 @@ import pytest
 from parishkit.stewardship.accounts import ministries_without_leader as counting
 from parishkit.stewardship.accounts.ministries_without_leader import (
     ministries_without_leader,
+    roles_nobody_holds,
 )
 
 
@@ -21,6 +22,7 @@ class Database:
     answers 3."""
 
     def __init__(self):
+        self.answer = (3,)
         self.asked = []
         self.statements = []
 
@@ -46,8 +48,8 @@ class Database:
             self.asked.append(parameters)
 
     def fetchone(self):
-        """The count."""
-        return (3,)
+        """The count, or a test's own row."""
+        return self.answer
 
 
 @pytest.fixture
@@ -102,4 +104,23 @@ def test_the_campaigns_own_leader_roles_are_sent_alone(database):
 def test_nothing_is_read_when_nobody_is_missing(database, current):
     """No fact and no query between campaigns, or without Ministries."""
     assert ministries_without_leader(current) == 0
+    assert database.statements == []
+
+
+@pytest.mark.parametrize("state", ["draft", "scheduled", "active", "closed"])
+def test_the_leader_roles_nobody_holds_are_named(database, state):
+    """Leaders to add asks this in any state (#3891), in one query."""
+    database.answer = ('["Chairperson", "Staff"]', False)
+    assert roles_nobody_holds(campaign(state)) == ["Chairperson", "Staff"]
+    assert database.statements == ["SET LOCAL jit = off", counting.HELD_SQL]
+    database.answer = ('["Chairperson", "Staff"]', True)
+    assert roles_nobody_holds(campaign(state)) is None
+
+
+@pytest.mark.parametrize("current", [None, campaign(modules=["census"])])
+def test_no_role_is_named_without_a_campaign_that_asks_about_ministries(
+    database, current
+):
+    """Setting a role in ParishSoft would not help there, and nothing is read."""
+    assert roles_nobody_holds(current) is None
     assert database.statements == []

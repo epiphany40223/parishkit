@@ -64,7 +64,9 @@ ParishSoft.
 
 Ministry leaders decide the requests for their own Ministries, and you can
 decide any of them. Point them to
-[For Ministry leaders](help:for-ministry-leaders).
+[For Ministry leaders](help:for-ministry-leaders). When requests arrive, nobody
+is emailed: [During the campaign](help:during-the-campaign#leaders) says what to
+look at.
 
 ## Through the campaign year {#year}
 

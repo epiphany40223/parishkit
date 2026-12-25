@@ -2,7 +2,9 @@
 
 Home counts the Ministries with no leader (``ministries_without_leader``),
 and the review of changed Ministry leader roles counts whom the change
-touches (``leader_role_effect``). Both ask the one ``LED`` below.
+touches (``leader_role_effect``). With nobody to import, Users' Leaders to add
+asks whether anybody leads at all (``roles_nobody_holds``, #3891). All ask the
+one ``LED`` below.
 
 A Ministry counts exactly when the Ministries page's Leaders by Ministry tab
 says "No leader in ParishSoft" (``ministry_leaders.ministry_rows``): it is in
@@ -103,6 +105,14 @@ WITH pointer AS MATERIALIZED (
 )
 """
 COUNT_SQL = LED + "SELECT count(*) FROM unled"
+# The leader roles, and whether anybody holds one of them. ``ask`` has one row.
+HELD_SQL = (
+    LED
+    + """SELECT public.stewardship_ministry_leader_roles_v1(ask.roles)::text,
+    EXISTS (SELECT 1 FROM led)
+FROM ask
+"""
+)
 # No row before the first ParishSoft data. ``either`` counts a person's
 # Ministries under the two asks together: more than ``after`` is a loss, more
 # than ``before`` a gain, and somebody who exchanges Ministries has both.
@@ -146,6 +156,21 @@ def ministries_without_leader(campaign):
     if "ministry" not in values["modules"] or not ministries:
         return 0
     return _read(COUNT_SQL, values)[0]
+
+
+def roles_nobody_holds(campaign):
+    """``campaign``'s leader roles when no Member leads one of its Ministries.
+
+    The role names, or None when somebody leads one or the campaign doesn't ask
+    about Ministries. One query. Before the first ParishSoft data nobody leads.
+    """
+    if campaign is None:
+        return None
+    values = campaign.active_configuration.values
+    if "ministry" not in values["modules"]:
+        return None
+    roles, held = _read(HELD_SQL, values)
+    return None if held else json.loads(roles)
 
 
 @dataclass(frozen=True)

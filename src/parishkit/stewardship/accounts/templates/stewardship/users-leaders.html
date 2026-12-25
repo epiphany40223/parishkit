@@ -22,7 +22,9 @@ Import selected is a data-bulk-action, and while nothing is ticked the shared
 reason line under the buttons says why as visible text, so ticking a row
 moves nothing. With no rows at all, both buttons are unavailable and the same
 line gives the empty-table reason (empty_hint), which Import all names
-(hint_id). If the leaders cannot be read, the section says so instead, the
+(hint_id). While nobody holds a leader role in ParishSoft (leaders_unheld, the
+roles' names), both say that instead, and the row what to do (#3891). If the
+leaders cannot be read, the section says so instead, the
 tab has no count and the other tabs stay usable, and the notice brings the
 leaders in by itself (#1863, components/part-status.html). Leaders with no
 usable email are only counted, in a muted line. Ministries led lists every
@@ -43,7 +45,7 @@ is no Role column: the line under the heading says which role an import gives
   <div class="bulk-bar">
     {% button type="submit" variant="secondary" name="scope" value="selected" data-bulk-action %}{% translate "Import selected" %}{% endbutton %}
     {% if leaders.count %}{% button type="submit" variant="secondary" name="scope" value="all" %}{% translate "Import all" %}{% endbutton %}{% else %}{% button type="submit" variant="secondary" name="scope" value="all" disabled=True aria-describedby="leaders-import-reason" %}{% translate "Import all" %}{% endbutton %}{% endif %}
-    {% translate "Nothing to import: every ParishSoft Ministry leader with an email address is already a user." as leaders_empty_hint %}{% include "stewardship/table-selection.html" with hint_id="leaders-import-reason" empty_hint=leaders_empty_hint %}
+    {% if leaders_unheld %}{% translate "Nothing to import: ParishSoft lists no leader for this campaign's Ministries." as leaders_empty_hint %}{% else %}{% translate "Nothing to import: every ParishSoft Ministry leader with an email address is already a user." as leaders_empty_hint %}{% endif %}{% include "stewardship/table-selection.html" with hint_id="leaders-import-reason" empty_hint=leaders_empty_hint %}
   </div>
   <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leaders-table-caption">
   <table class="data-table leaders-table">
@@ -62,7 +64,7 @@ is no Role column: the line under the heading says which role an import gives
       <td class="numeric">{{ row.member_duid|default_if_none:"" }}</td>
       <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
       <td><span class="name-list">{% for name in row.ministry_names %}<span class="nowrap">{{ name }}{% if not forloop.last %},{% endif %}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span></td>
-    </tr>{% empty %}<tr><td colspan="5">{% translate "No ParishSoft Ministry leader is waiting for a user, so there is nothing to import. Every leader of this campaign's Ministries already has one, or has no usable email." %}</td></tr>{% endfor %}
+    </tr>{% empty %}<tr><td colspan="5">{% if leaders_unheld %}{% blocktranslate trimmed with roles=leaders_unheld %}Nobody in ParishSoft leads one of this campaign's Ministries. A leader is a Member whose role in the Ministry is {{ roles }}.{% endblocktranslate %} {% translate "Give each leader one of these roles in ParishSoft, with a start date of today or earlier. Then choose" %} {% menu_link "source_refresh" _("Refresh from ParishSoft") control_id="leaders-unheld-refresh-link" %} {% translate "and check" %} {% menu_link "ministries" _("Leaders by Ministry") "?tab=by-ministry" control_id="leaders-unheld-ministries-link" %}.{% else %}{% translate "No ParishSoft Ministry leader is waiting for a user, so there is nothing to import. Every leader of this campaign's Ministries already has one, or has no usable email." %}{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>

@@ -33,6 +33,8 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.accounts.user_changes import plan_changes
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
+from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.campaigns.runtime_models import CampaignTransition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import (
@@ -61,6 +63,7 @@ from parishkit.stewardship.jobs.outbox_dispatch import delivery_handler
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.scheduler import scheduler_session
+from parishkit.stewardship.web.dates import format_date
 from parishkit.stewardship.weekly_delivery import WeeklyDeliveryMail
 
 from .auth_builders import signed_in, unguarded
@@ -1172,7 +1175,8 @@ def test_testing_emails_go_only_to_the_testing_recipient(testing):
             f"TEST — sent to {runtime.testing_recipient} instead of Ministry "
             f"leader {address}."
         )
-        assert "None to review" in row.text
+        # The campaign is a draft, so it hasn't opened (#3891).
+        assert "There is nothing to review yet" in row.text
     message = rows["ann@example.org"].outbox
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
         execution = claim(message, store)
@@ -1283,6 +1287,74 @@ def test_the_users_page_reviews_and_applies_the_emails(testing):
     with web():
         refused = post(browser, EMAILS, {"action": "confirm", "preview": "x" + preview})
     assert refused.status_code == 400
+
+
+def open_campaign():
+    """The campaign opens, as its transition records it (guards skipped; the
+    Testing fixture's mode stays, so only the opening differs)."""
+    campaign = Campaign.objects.get()
+    runtime = SystemConfiguration.objects.get()
+    with unguarded():
+        CampaignTransition.objects.create(
+            campaign=campaign,
+            request_id=uuid4(),
+            action="start",
+            expected_version=campaign.version,
+            expected_runtime_version=runtime.version,
+            before_state=campaign.state,
+            after_state="active",
+            before_mode=runtime.mode,
+            after_mode=runtime.mode,
+            configuration_id=runtime.active_configuration_id,
+        )
+    seed("UPDATE stewardship_campaign SET state='active'")
+
+
+def test_before_the_opening_the_review_and_the_email_say_when_it_opens(testing):
+    """The review, its sample and the sent email give the date (#3891)."""
+    store, browser = testing
+    opens = format_date(Campaign.objects.get().active_configuration.start_date)
+    with web():
+        body = post(browser, EMAILS, EVERYONE).content.decode()
+    assert f"The campaign opens on {opens}. Leaders with nothing" in body
+    assert f"<p>The campaign opens on {opens}. There is nothing to review yet" in body
+    text = prepared(store, ["ann@example.org"])["ann@example.org"].text
+    assert f"The campaign opens on {opens}. There is nothing to review yet" in text
+    assert "None to review" not in text
+
+
+def test_an_opening_after_the_review_refuses_the_send(testing):
+    """The review said when the campaign opens; it has opened since."""
+    _store, browser = testing
+    with web():
+        body = post(browser, EMAILS, EVERYONE).content.decode()
+    preview = re.search(r'name="preview" value="([^"]+)"', body)[1]
+    open_campaign()
+    with web():
+        refused = post(browser, EMAILS, {"action": "confirm", "preview": preview})
+    assert refused.status_code == 409
+    assert "Something changed since this review" in refused.content.decode()
+    assert not LeaderEmailRequest.objects.exists()
+
+
+def test_an_opening_after_apply_sends_what_was_reviewed(testing):
+    """The email keeps the reviewed words; one asked for later has the counts."""
+    store, _browser = testing
+    recorded(["ann@example.org"])
+    open_campaign()
+    rows = prepared_all(store, ["both@example.org"])
+    assert "There is nothing to review yet" in rows["ann@example.org"].text
+    later = rows["both@example.org"].text
+    assert "None to review" in later and "The campaign opens on" not in later
+
+
+def prepared_all(store, addresses):
+    """Record one more request, then prepare every waiting one."""
+    recorded(addresses)
+    for identifier in schedule():
+        assert consume(identifier, store)
+        assert TaskRun.objects.get(pk=identifier).state == "succeeded"
+    return {row.address: row for row in LeaderEmailRecipient.objects.all()}
 
 
 def token_payload(token):

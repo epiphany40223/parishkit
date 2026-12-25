@@ -40,7 +40,8 @@ on [Parish settings](page:parish_settings), its
 
 On [Users](page:users), choose **New user** to add Administrators and Staff.
 On its Leaders to add tab, tick the Ministry leaders ParishSoft lists and
-choose **Import selected**. You can then email them how to sign in.
+choose **Import selected**. You can then email them how to sign in. If one
+isn't listed, see [A leader is missing](help:ministries#missing).
 
 Each person signs in with a Google Account for their own address.
 [Signed-in sessions](page:signed_in_sessions) shows who is signed in now.

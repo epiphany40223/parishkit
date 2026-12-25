@@ -11537,7 +11537,13 @@ at the Administrator's request (2026-10-12, pk-local batch 12,
 it helps staff find a leader in ParishSoft.
 
 **Import selected** and **Import all** are available only while there is
-something to import (and Import selected only while a row is selected). The
+something to import (and Import selected only while a row is selected). With
+nothing to import, the line under the buttons and the table's one row say that
+every leader with an email address is a user already. While nobody in
+ParishSoft holds one of the campaign's leader roles in its Ministries, they
+say that instead, and the row names the roles and what to do: give them in
+ParishSoft, refresh, and look at Leaders by Ministry
+([#3891](https://github.com/epiphany40223/parishkit/issues/3891)). The
 **Import Ministry leaders** review, shown in the
 [review dialog](../ui-conventions/spec.md#review-dialog), lists each chosen person as a new user
 with the role Ministry leader and their default Name, and lists separately
@@ -11785,8 +11791,10 @@ review, because it shows what the page does not: for each leader who will
 be emailed, their Ministries in the current campaign with each one's open
 requests to join and to leave, read now and counted as the email will state
 them: when the counts worked out again at Apply differ (a ParishSoft
-refresh or a new request since the review), Apply is refused as a changed
-page and nothing is queued. It then lists anyone chosen but skipped, and why: no longer a
+refresh or a new request since the review), or the campaign has opened since
+the review, Apply is refused as a changed page and nothing is queued. Before
+the campaign opens the review says that the emails give the opening date. It
+then lists anyone chosen but skipped, and why: no longer a
 Ministry leader user, or leading none of the campaign's Ministries in
 ParishSoft (their email would have nothing to show). In Testing mode the
 review says that every email goes to the Testing recipient instead, naming
@@ -11840,10 +11848,21 @@ then, [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), and
 names that stage rather than calling them open
 ([#2331](https://github.com/epiphany40223/parishkit/issues/2331)), then links
 [Ministry requests](../reports/spec.md#ministry-change-summary), and it
-ends with the guidance's line on whom to ask when sign-in still fails. It
-names no parishioner and carries no contact or request detail: email is not
-an audited channel (rejected on #1592). How the emails are prepared,
-routed in Testing and retried is
+ends with the guidance's line on whom to ask when sign-in still fails.
+
+Before the campaign opens (it is a draft or scheduled), the email says
+instead, in place of the counts, that the campaign opens on its start date, in
+the parish's date form, that there is nothing to review yet, and that no email
+follows when requests arrive, so the leader should look now and then; and it
+names the Ministries they lead
+([#3891](https://github.com/epiphany40223/parishkit/issues/3891)). A leader
+with practice requests of a Testing rehearsal still gets their counts. The
+state is the one at Apply, also when the campaign opens before the email is
+prepared, so what is sent is what was reviewed.
+
+The email names no parishioner and carries no contact or request detail:
+email is not an audited channel (rejected on #1592). How the emails are
+prepared, routed in Testing and retried is
 [background processing's](../background-processing/spec.md#ministry-leader-emails).
 
 Every route is Administrator-only (`Capability.MANAGE_USERS`) and checks
