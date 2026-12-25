@@ -87,9 +87,9 @@ Implementation tracking: [plans](../../plans/stewardship/README.md) and
 - [Report emails](report-emails/spec.md): Administrator-designed report
   emails made of report blocks, sent once or repeating to chosen
   recipients, which replaced the daily and weekly Admin digests.
-- [Family page designer](family-page-designer/spec.md): a draft that nothing
-  implements yet, for a parish's own page order, pages and questions on the
-  Family form.
+- [Family page designer](family-page-designer/spec.md): a decided design that
+  nothing implements yet, for a parish's own page order, pages and questions on
+  the Family form.
 
 ## Terminology
 
