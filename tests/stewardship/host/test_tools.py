@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from parishkit.hosttools import build
-from parishkit.stewardship.host import installer, paths, tools
+from parishkit.stewardship.host import docker, installer, paths, tools
 
 from .test_release import load
 
@@ -183,3 +183,14 @@ def test_the_releases_check_runs_the_build_the_dockerfile_runs(monkeypatch):
     assert Path(command[-1]).name == tool
     assert env["SOURCE_DATE_EPOCH"] == epoch
     assert env["PYTHONPATH"] == str(SOURCE)
+
+
+def test_all_that_the_updater_ships_counts_as_the_whole_update_run():
+    """``tools/ci/older_release.py`` leaves the whole update from an older
+    release out while nothing it names has changed (#3842); a module it does
+    not name would change with nothing run."""
+    counted = load("ci_older_release", "tools/ci/older_release.py").RUN_OF
+    shipped = [f"src/{name}" for name, _ in build.entries(UPDATER, "1.0.0", SOURCE)]
+    shipped.remove("src/__main__.py")  # made by the build
+    assert [name for name in shipped if not name.startswith(counted)] == []
+    assert {*docker.HOST_FILES} <= {Path(path).name for path in counted}

@@ -11,17 +11,24 @@
 # an image with the development requirements installed for its `python3`, by
 # default the one that stewardship-compose-core builds; what a server has
 # besides is added to it. That needs the network; the test itself has none,
-# and no credential, and sees the checkout read-only.
+# and no credential, and sees the checkout read-only, and the source of the
+# newest release before it, which one test updates from (#3842;
+# tools/ci/older_release.py finds it, or says that nothing of the run is newer
+# than that release: then that test is left out). With no such release to be
+# had, CI fails, and any other run leaves that test out and says so.
 set -euo pipefail
 
 test_file=${1:?usage: $0 TEST_FILE [BASE]}
 base=${2:-parishkit-stewardship:development-tests}
-# Seconds. A run that hangs fails by the test's own limits, with its logs: about
-# 100 seconds after the start for the last hand-over, on a developer's machine,
-# so `limit` leaves a slower runner room for that. It is for what those miss:
-# the test is interrupted, which prints where it was, and killed a grace later.
-# All of it (340 with the build's own grace) fits in the CI step's limit.
-build_limit=120 limit=180 grace=30
+# Seconds. In CI the tests took 110, and the update from an older release should
+# add about 25. A run that hangs fails by the test's own limits, with its logs,
+# at most some 80 seconds later than it would have ended: `limit` leaves one of
+# them room for that. It is for what those miss: the test is interrupted, which
+# prints where it was, and killed a grace later. All of it (400 with the
+# build's own grace, and at most 80 for the older release) fits in the CI
+# step's limit.
+build_limit=120 limit=240 grace=30
+older_test=test_an_update_from_an_older_release_ends_with_this_one
 name=parishkit-whole-update-$(date -u +%Y%m%dT%H%M%SZ)-$$
 
 timed_out() {
@@ -37,7 +44,23 @@ cd "$(dirname "$0")/../.."
 # This build's own image runs, by its ID: another run may move the tag, which
 # only makes old images easy to find.
 built=$(mktemp)
-trap 'rm -f "$built"' EXIT
+older=$(mktemp -d)
+trap 'rm -rf "$built" "$older"' EXIT
+# Before the build, since it is quick to fail.
+why='' left_out=()
+if ! python3 tools/ci/older_release.py "$older"; then
+    if [ "${CI-}" = true ]; then
+        echo "::error::The whole-update test has no older release to update from (above)."
+        exit 1
+    fi
+    why="there is no older release to update from"
+elif [ ! -d "$older/src" ]; then
+    why="nothing it runs is newer than that release"
+fi
+if [ -n "$why" ]; then
+    echo "LEFT OUT: $older_test: $why (above)."
+    left_out=(--deselect "$test_file::$older_test")
+fi
 began=$SECONDS status=0
 timeout --foreground --kill-after=10 "$build_limit" \
     docker build --build-arg BASE="$base" --tag parishkit-whole-update:test \
@@ -72,11 +95,12 @@ docker run --rm --init --name "$name" --network none --pids-limit 512 \
     --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
     --security-opt no-new-privileges \
     --mount "type=bind,source=$PWD,target=/checkout,readonly" --workdir /checkout \
+    --mount "type=bind,source=$older,target=/older-release,readonly" \
     --env PYTHONPATH=/checkout/src --env PYTHONDONTWRITEBYTECODE=1 \
     --env PARISHKIT_CONTAINER_TESTS=1 --env PARISHKIT_RUN_WHOLE_UPDATE_TEST=1 \
     --entrypoint timeout "$image" --signal=INT --kill-after="$grace" \
     "$limit" python3 -m pytest "$test_file" -p no:cacheprovider --require-no-skips \
-    -v --durations=5 </dev/null &
+    -v --durations=5 ${left_out[@]+"${left_out[@]}"} </dev/null &
 client=$!
 # In the background, so that a trap runs at once; a second wait, after one,
 # is for the container's end.

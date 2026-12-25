@@ -30,20 +30,34 @@ code, every shipped module byte for byte, and one module more (``E2E``), which
 puts the stand-in's sha256 where the pin is and calls the shipped ``main``.
 
 A server's updater is the running release's, so an update first replaces it
-with the target's and hands its three locks over (HT-R-048 to HT-R-051). Three
-tests here start that way (#3842), with two such builds of this checkout that
-differ in their version (and one, made to fail, lacks a module). In one the
-hand-over is made. In the two others
+with the target's and hands its three locks over (HT-R-048 to HT-R-051). Four
+tests here start that way (#3842), three of them with two such builds of this
+checkout that differ in their version (and one, made to fail, lacks a module).
+In one of the three the hand-over is made. In the two others
 it is refused before anything is replaced, since the target's updater is not
 the one its record names, or is, but fails its self-test; after the latter the
 next run, with a whole one, makes the update. In the other tests the updater is
 newer than the target, so it has nothing to replace.
 
+The fourth has two releases' code, as a server's update has: the first updater
+and the clean-up, which both updaters run, are those of the newest release
+before this checkout, the second updater and the host half this checkout's.
+Its files come from ``tools/ci/older_release.py``. It tests what the two owe
+each other (locks, exit status, order), never the older one's own words. The
+stand-ins must know that release's calls too: a change here to a call that it
+makes adds the new form beside the old one, until a release has the new one.
+That does not do for cosign's calls or its pin's form (``cosign_calls``,
+``E2E``), which are this checkout's alone: a change to one needs more here.
+The test is left out while all that it runs is as that release has it, since
+the third test's run is then the same one.
+
 Not covered, though a server's update has it or may come to it:
 
-- **Two releases' code.** On a server the first updater and the clean-up are
-  the running release's, the second updater and the host half the target's;
-  here all are this checkout's.
+- **A running release older than the newest one**, which a server that passed
+  releases over has, and a real older image: its files here are its tag's.
+- **What an older release leaves on a server**: its record, ``state.json`` and
+  the policy are written here in this checkout's form. Of its clean-up only
+  status 0 is seen, not what the new updater makes of another.
 - **Any failure after the new file is in place**, with the first updater put
   back. The self-test comes before that (HT-R-049), so both refused runs here
   have nothing to put back. On a simulated host,
@@ -111,6 +125,8 @@ GATE = "PARISHKIT_RUN_WHOLE_UPDATE_TEST"
 MARKER = Path("/etc/parishkit-whole-update-test")
 SOURCE = Path(build.__file__).resolve().parents[2]
 CHECKOUT = Path(__file__).resolve().parents[2]
+# The source of the newest release before this checkout, by the same script.
+OLDER = Path("/older-release")
 # The files the updater takes out of a release's image.
 HOST_FILES = [
     CHECKOUT / "tools/stewardship-upgrade-host.sh",
@@ -161,6 +177,8 @@ OWN, NEXT = (each["digests"][0] for each in (IMAGES[0], NEW_IMAGE))
 SITE = Path("/srv/parishkit-whole-update")
 ROOT = SITE / "root"
 STATE = SITE / "state"
+# The host files in each release's image, which the updater copies out.
+IN_IMAGE = {OWN: SITE / "running-image", NEXT: SITE / "image"}
 INSTALLED = Path("/usr/local/sbin") / SHIPPED.name
 PREVIOUS = Path(selfupdate.previous_of(INSTALLED))
 STATE_DIR, LIB_DIR, WORK_DIR, COSIGN = (
@@ -234,6 +252,7 @@ stopped = here / "state" / "stopped"
 compose = here / "root" / "config" / "services" / "compose.json"
 scheduler = here / "scheduler-image"
 images = here / "images.json"
+in_image = { {image: str(path) for image, path in IN_IMAGE.items()} }
 CHECK = "SELECT 'the running release';"
 args = sys.argv[1:]
 
@@ -292,17 +311,20 @@ match args:
         assert given[-1] == "scheduler"
         scheduler.write_text(web_image)
         stopped.write_text("".join(f"{{n}}\\n" for n in down if n != "scheduler"))
-    case ["rm", "--force", _] | ["create", *_]:
+    case ["rm", "--force", _]:
         pass
+    case ["create", *_, image]:  # whose files a copy then takes
+        (here / "created").write_text(image)
     case ["cp", source, to]:
-        shutil.copyfile(here / "image" / Path(source).name, to)
+        image = Path(in_image[(here / "created").read_text()])
+        shutil.copyfile(image / Path(source).name, to)
     case ["run", *given] if "upgrade-check" in given:
         print(CHECK)
     case ["exec", "--interactive", *_]:
         asked = sys.stdin.read()
         if asked == CHECK + "\\n":
             print("t")
-        elif asked == (here / "image" / "predeploy.sql").read_text():
+        elif asked == Path(in_image["{OWN}"], "predeploy.sql").read_text():
             print("predeploy: blocking=0")
         else:
             refuse("unexpected query")
@@ -392,6 +414,49 @@ def built_updater(tree, sha256, version=UPDATER_VERSION):
         (tree / name).parent.mkdir(parents=True, exist_ok=True)
         (tree / name).write_bytes(data)
     return build.zipapp(TEST_BUILD, version, tree, build.ZIP_EPOCH)
+
+
+# Run on an older release's source: its own list of modules and its own build
+# code make its updater, with ``E2E`` in it as ``built_updater`` has it.
+BUILD_OLDER = """
+import dataclasses, sys
+from pathlib import Path
+
+from parishkit.hosttools import build
+from parishkit.stewardship.host import tools
+
+source, name, extra, version, out = sys.argv[1:]
+shipped = tools.TOOLS[name]
+modules = (*shipped.modules, extra)
+made = dataclasses.replace(shipped, modules=modules, entry=extra, published=False)
+Path(out).write_bytes(build.zipapp(made, version, Path(source), build.ZIP_EPOCH))
+"""
+
+
+def older_updater_built(tree, sha256, version):
+    """The zipapp of ``version`` of the older release's updater, whose pin is
+    ``sha256``, built in ``tree``."""
+    package = OLDER / "src/parishkit"
+    host, shared = "stewardship/host", "hosttools"
+    for part in (host, shared):
+        shutil.copytree(package / part, tree / "parishkit" / part)
+    for name in ("__init__.py", "stewardship/__init__.py"):
+        shutil.copyfile(package / name, tree / "parishkit" / name)
+    pinned = E2E.replace("@SHA256@", sha256)
+    (tree / f"{E2E_NAME.replace('.', '/')}.py").write_text(pinned)
+    out = tree / "updater"
+    named = [str(tree), SHIPPED.name, E2E_NAME, version, str(out)]
+    built = subprocess.run(
+        [sys.executable, "-c", BUILD_OLDER, *named],
+        env=os.environ | {"PYTHONPATH": str(tree)},
+        cwd=tree,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=STEP_LIMIT,
+    )
+    assert built.returncode == 0, built.stderr
+    return out.read_bytes()
 
 
 def contents(zipapp):
@@ -489,6 +554,14 @@ def stand_ins():
     )
 
 
+def put_host_file(file, image):
+    """Copy a host file into ``image``, with a last line that names the image,
+    since the two images' files may otherwise be the same."""
+    comment = "--" if file.suffix == ".sql" else "#"
+    named = f"{file.read_text()}\n{comment} Out of {image}\n"
+    (IN_IMAGE[image] / file.name).write_text(named)
+
+
 def refusal():
     """Why this machine is not the test's to write over, or None."""
     if not MARKER.is_file() or not Path("/.dockerenv").exists():
@@ -515,7 +588,13 @@ def server(tmp_path):
         log.unlink()
     for file in INSTALLED.parent.glob(f"*{INSTALLED.name}*"):
         file.unlink()
-    for made in (SITE, CONFIG_DIR / "policy", LIB_DIR, SITE / "image", SITE / "docker"):
+    for made in (
+        SITE,
+        CONFIG_DIR / "policy",
+        LIB_DIR,
+        SITE / "docker",
+        *IN_IMAGE.values(),
+    ):
         made.mkdir(parents=True)
     for there in ("/etc/cron.d", "/etc/systemd/system", str(INSTALLED.parent)):
         Path(there).mkdir(parents=True, exist_ok=True)
@@ -528,7 +607,8 @@ def server(tmp_path):
         (backup / name).write_text("{}\n")
     assert tuple(file.name for file in HOST_FILES) == docker.HOST_FILES
     for file in HOST_FILES:
-        shutil.copyfile(file, SITE / "image" / file.name)
+        for image in IN_IMAGE:
+            put_host_file(file, image)
     (SITE / "scheduler-image").write_text(OWN)
     holds = {
         "root": str(SITE / "docker"),
@@ -565,17 +645,40 @@ def older_updater(server, tmp_path):
     the running release's, named in ``state.json``, the target's is in the
     target's image, and each release's record names its own. Both files' bytes,
     the installed one's first."""
-    sha256 = hashlib.sha256(COSIGN.read_bytes()).hexdigest()
+    sha256 = sha256_of(COSIGN.read_bytes())
     ours, theirs = (
         built_updater(tmp_path / "source", sha256, version)
         for version in (RUNNING, TARGET)
     )
+    put_updaters(ours, theirs)
+    return ours, theirs
+
+
+@pytest.fixture
+def older_release(older_updater, tmp_path):
+    """The same server, but what it runs is the older release's: the installed
+    updater and the host files in its image. That release goes by 1.60.0
+    here, whatever its version. Both updaters' bytes, as ``older_updater``."""
+    _, theirs = older_updater
+    for file in HOST_FILES:
+        # By its name, which an updater asks for, wherever that release has it.
+        its = list((OLDER / "tools").rglob(file.name))
+        assert its, f"no {file.name} in the older release: no update from it can work"
+        put_host_file(*its, OWN)
+    sha256 = sha256_of(COSIGN.read_bytes())
+    ours = older_updater_built(tmp_path / "older", sha256, RUNNING)
+    put_updaters(ours, theirs)
+    return ours, theirs
+
+
+def put_updaters(ours, theirs):
+    """Install ``ours`` as the running release's updater and put ``theirs`` in
+    the target's image, with all that names them."""
     INSTALLED.write_bytes(ours)
     (SITE / "image" / paths.IMAGE_UPDATER.name).write_bytes(theirs)
     publish({RUNNING: sha256_of(ours), TARGET: sha256_of(theirs)})
     state = state_json() | {"updater": identity(RUNNING, ours)}
     (STATE_DIR / "state.json").write_text(json.dumps(state) + "\n")
-    return ours, theirs
 
 
 @contextlib.contextmanager
@@ -709,9 +812,9 @@ CHANGE = (
 )
 
 
-def the_target_runs():
+def the_target_runs(images=PULLED):
     """Fail unless the update was made whole, by the host half's own calls
-    and phases, and nothing of the run is left."""
+    and phases, with ``images`` left, and nothing of the run is left."""
     unknown = SITE / "unknown.log"
     assert not unknown.exists(), f"calls no stand-in knows:\n{unknown.read_text()}"
     state = state_json()
@@ -734,7 +837,7 @@ def the_target_runs():
     progress = STATE_DIR / "change-progress"
     in_order(progress, *(f"phase={phase}" for phase in phases), "outcome=done")
     assert progress.read_text().endswith("\noutcome=done\n"), said()
-    assert images_left() == PULLED, said()
+    assert images_left() == images, said()
     # Everything runs again, the scheduler in a container of the new release.
     assert (STATE / "stopped").read_text().split() == [], said()
     assert (SITE / "scheduler-image").read_text() == NEXT, said()
@@ -825,12 +928,12 @@ def all_got_theirs(waiting):
         )
 
 
-def test_an_update_replaces_the_updater_first_and_keeps_its_locks(older_updater):
-    """The installed updater puts the target's in its own place and hands the
-    run over; the new one makes the update, in the same process and under the
-    same three locks, which nobody else gets from the clean-up to the end
-    (HT-R-048 to HT-R-051)."""
-    ours, theirs = older_updater
+def an_update_handed_over(ours, theirs):
+    """Run one update whose installed updater, ``ours``, puts the target's,
+    ``theirs``, in its own place and hands the run over; the new one makes the
+    update, in the same process and under the same three locks, which nobody
+    else gets from the clean-up to the end (HT-R-048 to HT-R-051). Return
+    the logs of the calls that each made."""
     (SITE / "hold").touch()
     with update() as process:
         reach_the_clean_up(process)
@@ -839,18 +942,28 @@ def test_an_update_replaces_the_updater_first_and_keeps_its_locks(older_updater)
         assert ended(process) == 0, said()
         all_got_theirs(waiting)
     # Nobody else got a lock before the update was over, recorded and reported.
-    old, new = (f"{release.TAG}{version}" for version in (RUNNING, TARGET))
+    new = f"{release.TAG}{TARGET}"
     assert found == dict.fromkeys(LOCKS, (new, False, new)), f"{found}\n{said()}"
+    # The files on the server, and what is recorded of them.
+    assert INSTALLED.read_bytes() == theirs and PREVIOUS.read_bytes() == ours
+    assert selfupdate.stamped(INSTALLED.read_bytes()) == TARGET
+    named = identity(TARGET, theirs)
+    assert (state_json()["updater"], status_json()["updater"]) == (named, named)
+    return SITE / "updater.log", SITE / f"taken-over-{process.pid}.log"
+
+
+def test_an_update_replaces_the_updater_first_and_keeps_its_locks(older_updater):
+    """``an_update_handed_over``, and which of the two did what."""
+    first, second = an_update_handed_over(*older_updater)
     the_target_runs()
+    old, new = (f"{release.TAG}{version}" for version in (RUNNING, TARGET))
     # The first updater chose, cleaned up and pulled, and took out the new
     # one; what it leaves to that one it did not do (HT-R-048, "The order").
-    first = SITE / "updater.log"
     copied = f"cp {docker.ONE_OFF}:{paths.IMAGE_UPDATER}"
     in_order(first, CHECKS[0], CHECKS[-1], f"pull --quiet {NEXT}", copied)
     calls = first.read_text()
     assert not [each for each in (*CHECKS[1:3], " stop ", " up ") if each in calls]
     # The new one, in the same process, did all of it but the pull.
-    second = SITE / f"taken-over-{process.pid}.log"
     in_order(second, *CHECKS, *CHANGE)
     assert "pull --quiet " not in second.read_text(), said()
     handed, took = "Handing the run over to updater", "Took over the run from updater"
@@ -862,11 +975,33 @@ def test_an_update_replaces_the_updater_first_and_keeps_its_locks(older_updater)
     whole = [str(n) for n in range(len(cosign_calls()))]
     asked = (SITE / "cosign.log").read_text().split()
     assert asked == [*whole, str(len(whole)), *whole], said()
-    # The files on the server, and what is recorded of them.
-    assert INSTALLED.read_bytes() == theirs and PREVIOUS.read_bytes() == ours
-    assert selfupdate.stamped(INSTALLED.read_bytes()) == TARGET
-    named = identity(TARGET, theirs)
-    assert (state_json()["updater"], status_json()["updater"]) == (named, named)
+
+
+def test_an_update_from_an_older_release_ends_with_this_one(older_release):
+    """The same with two releases' code: the older one's updater starts the
+    update and runs its own clean-up; this checkout's takes over, runs that
+    clean-up again under the locks it was handed, then its own host half."""
+    first, second = an_update_handed_over(*older_release)
+    # The older clean-up removed something, and nothing that is needed; how
+    # many more it keeps is its own affair.
+    left = images_left()
+    assert {IMAGES[0]["id"], NEW_IMAGE["id"]} <= set(left), said()
+    assert len(left) < len(IMAGES) + 1, said()
+    the_target_runs(left)
+    # Each updater took its host files out of the right image: a container is
+    # made from that one, then they are copied.
+    own = [f"{docker.ONE_OFF} {OWN}", *(f"/running-{n}" for n in docker.HOST_FILES)]
+    new = [f"{docker.ONE_OFF} {NEXT}", *(f"/target-{n}" for n in docker.HOST_FILES)]
+    in_order(first, *own)
+    in_order(second, *own, *new)
+    # It ran twice, and its calls were in two process groups in all, one a run:
+    # none had a group of its own (#3828).
+    groups = (SITE / "clean-up.log.groups").read_text().split()
+    assert len(set(groups)) == 2, f"{groups}\n{said()}"
+    # The older updater stopped and started nothing; this one did.
+    calls = first.read_text()
+    assert not [each for each in (" stop ", " up ") if each in calls], said()
+    in_order(second, *CHANGE)
 
 
 def the_hand_over_was_refused(ours, recorded, why):
