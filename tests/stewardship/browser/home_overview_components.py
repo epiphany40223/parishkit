@@ -32,6 +32,9 @@ UPDATES_MISSING_PATH = "/home-updates-missing"
 UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
 # The same Home with two campaign Ministries nobody leads (#3801).
 LEADERLESS_PATH = "/home-leaderless"
+# The same again with campaign Ministries gone from ParishSoft (#3885): a
+# fourth line of Needs attention, its number at its widest, and the panel.
+MISSING_PATH = "/home-missing-ministries"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1673),
     state="active",
@@ -75,6 +78,7 @@ def updates_states(now):
     return {
         PATH: Updates("known", None, checked, updated, True),
         LEADERLESS_PATH: Updates("known", None, checked, updated, True),
+        MISSING_PATH: Updates("known", None, checked, updated, True),
         UPDATE_FAILED_PATH: Updates("known", None, checked, checked, False, failed),
         UPDATE_HELD_PATH: Updates("known", None, checked, checked, False, held),
         UPDATE_STALE_PATH: Updates("known", None, old, updated, True, stale),
@@ -82,6 +86,25 @@ def updates_states(now):
         UPDATES_OFF_PATH: Updates("known", None, checked, updated, True, allowed=None),
         UPDATES_MISSING_PATH: Updates("missing"),
         UPDATES_UNREADABLE_PATH: Updates("unreadable", trouble=Trouble("unreadable")),
+    }
+
+
+def missing_ministries(now):
+    """``ministry_catalog.catalog_notice`` with twelve Ministries gone."""
+    return {
+        "missing": [
+            {"duid": duid, "name": f"Hospitality team {duid}"} for duid in range(1, 13)
+        ],
+        "refreshes": [
+            {
+                "promoted_at": now - timedelta(days=1),
+                "added": [{"duid": 40, "name": "Lectors", "in_campaign": False}],
+                "removed": [{"duid": 41, "name": "Ushers", "in_campaign": False}],
+                "renamed": [],
+                "more": {"added": 0, "removed": 2, "renamed": 0},
+            }
+        ],
+        "campaign_id": CAMPAIGN.pk,
     }
 
 
@@ -154,7 +177,12 @@ def components(context, admin):
                     "dashboard": dashboard
                     | {
                         "updates": updates,
-                        "leaderless": 2 if path == LEADERLESS_PATH else 0,
+                        "leaderless": 2
+                        if path in {LEADERLESS_PATH, MISSING_PATH}
+                        else 0,
+                        "ministry_catalog": missing_ministries(now)
+                        if path == MISSING_PATH
+                        else None,
                     },
                 },
             ),

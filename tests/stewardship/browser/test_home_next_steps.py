@@ -104,7 +104,7 @@ def test_closed_campaign_lists_the_campaign_end_work_with_counts(
     expect(panel.locator("[data-link-card]")).to_have_text(
         [
             "Census changes To review and Conflict 4",
-            "Ministry requests to enter by hand 5 to enter by hand",
+            "Ministry requests to enter by hand 5",
             "Additional information To review 3",
             "Ministry requests To review 2",
             "Report emails",

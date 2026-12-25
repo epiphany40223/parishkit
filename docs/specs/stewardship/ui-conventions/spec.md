@@ -5153,7 +5153,10 @@ without scrolling.
 
 - **Problems are a count.** Problems another page lists are one short line
   each on the overview: the count in plain words ("2 system problems") and
-  one link to the page that lists them, never the problems themselves. A
+  one link to the page that lists them, never the problems themselves (or
+  to the overview's own panel lower down, when that is what lists them:
+  Home's campaign Ministries gone from ParishSoft,
+  [#3885](https://github.com/epiphany40223/parishkit/issues/3885)). A
   line that reports a problem is a [status indicator](#status-indicators)
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for
@@ -5185,7 +5188,8 @@ without scrolling.
 - **Links to work are link cards.** A list of places to go next is a grid
   of **link cards**: each card is one link whose text reads the page's
   name, then its count in large tabular figures and what the count means
-  ("12", "not yet entered"), in that DOM order. A card is two short
+  ("12", "not yet entered"), in that DOM order; a name that already says
+  what the count means has the count alone. A card is two short
   lines, so a row of them stays compact in wide fonts: the page's name
   above what the count means, with the count large at the card's end,
   spanning both lines. The card's start bar reinforces the count and is

@@ -72,15 +72,20 @@ campaign. **Open the getting-started guide** opens the help centre.
 
 ## Clear what needs attention {#attention roles=administrator}
 
-- Read the lines at the top. Most link to the page that lists the problem or
-  the waiting work.
+- Read the lines at the top. Most link to the list of the problems or the
+  waiting work.
 - Read each event under **Security events awaiting acknowledgement**. Choose
   **Acknowledge** only once you know the change was planned.
-- Read **ParishSoft Ministry changes**, when it shows. The campaign never
-  changes its Ministries by itself. To stop showing a Ministry to Families,
-  remove it in [Campaign settings](page:campaign_settings) before the campaign
-  closes. When a campaign Ministry is no longer in ParishSoft, its leaders no
-  longer see its requests, so Staff or an Administrator decides them.
+- When a line says that a campaign Ministry is no longer in ParishSoft, choose
+  **See which**. If the parish ended the Ministry, remove it in
+  [Campaign settings](page:campaign_settings) before the campaign closes. You
+  can't add it back unless ParishSoft lists it again. If it should still be
+  there, check it in ParishSoft first.
+- Read **ParishSoft Ministry changes**, when it shows. It names those
+  Ministries, also after the campaign closes, and the other changes of the past
+  7 days. Families can't see a Ministry that is no longer in ParishSoft, and its
+  leaders no longer see its requests, so Staff or an Administrator decides them.
+  The campaign never changes its Ministries by itself.
 - Read a line about updates, when one shows. The site keeps working on the
   version the last line of Home names. The line says whether to wait or to
   ask your IT person.
@@ -94,9 +99,10 @@ campaign. **Open the getting-started guide** opens the help centre.
 ## Check the campaign {#campaign roles=administrator}
 
 The campaign's panel shows its dates, the next Family mailing and how many
-Families responded. In [Testing mode](help:glossary#testing-mode), with a
-Testing rehearsal, the response counts are the rehearsal's, as each count
-says.
+Families responded. Until you go live, the mailing is marked “once live”,
+since nothing goes to Families before then. In
+[Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
+response counts are the rehearsal's, as each count says.
 
 **ParishSoft data as of** says when the newest data was read. With no
 campaign yet, [create the campaign](help:before-the-campaign#create) here, once

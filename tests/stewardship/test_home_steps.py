@@ -198,10 +198,14 @@ def test_active_and_paused_steps_carry_the_open_counts():
         "To review and Conflict",
         None,
     )
-    assert (active[1].url, active[1].count, str(active[1].note)) == (
+    # Its name says what it counts, so it has no words of its own (#3885).
+    assert active[1][1:] == (
         "/ministry_report/?stage=to_enter_by_hand",
+        None,
         6,
-        "to enter by hand",
+        None,
+        None,
+        None,
     )
     assert (active[2].count, active[2].stage, active[2].note) == (3, "To review", None)
     assert (active[3].count, active[3].stage, active[3].note) == (0, "To review", None)
@@ -269,9 +273,9 @@ def test_closed_and_activating_steps():
     )
     closed = home_steps.next_steps("closed", entries)
     assert labels(closed) == [*WORK, "Report emails"]
-    assert [(step.count, str(step.stage or step.note)) for step in closed[0:4]] == [
+    assert [(step.count, step.stage or step.note) for step in closed[0:4]] == [
         (2, "To review and Conflict"),
-        (0, "to enter by hand"),
+        (0, None),
         (1, "To review"),
         (5, "To review"),
     ]

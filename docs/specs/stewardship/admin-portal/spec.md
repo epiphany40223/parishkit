@@ -2065,15 +2065,21 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    "N system problems" links [System health](#system-health) (the danger
    notice when any problem is an error, else the warning notice); "N
    background tasks failed in the past 24 hours" links Background work
-   filtered to failed tasks; "N automation notices to acknowledge" links the
+   filtered to failed tasks; "N campaign Ministries are no longer in
+   ParishSoft" links, with "See which", the panel of
+   [Ministry catalog changes](#catalog-change-notice) lower on Home, only
+   while the campaign's Ministries can still change
+   ([#3885](https://github.com/epiphany40223/parishkit/issues/3885)); "N
+   automation notices to acknowledge" links the
    notices on [Automation access](../admin-automation/spec.md) (each
    Administrator's own); and undecided held emails link
    [Held emails](#restore-release). An integration
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
-   problem (system problems, failed tasks, an unfinished
-   key switch) shows its state word and icon; the notices and held-email
-   lines are information notices, with no state word or icon (#2757).
+   problem (system problems, failed tasks, missing campaign Ministries, an
+   unfinished key switch) shows its state word and icon; the notices and
+   held-email lines are information notices, with no state word or icon
+   (#2757).
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
@@ -2086,7 +2092,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [Response dashboard](../reports/spec.md#response-dashboard) on the
    heading's row (each as the viewer's menu offers it); one key/value
    strip: status, dates, days left (or days until it opens), the next
-   planned Family mailing, "ParishSoft data as of" and, when there are any,
+   planned Family mailing (in a draft labelled "Next Family mailing, once
+   live", since nothing goes to Families before then,
+   [#3885](https://github.com/epiphany40223/parishkit/issues/3885)),
+   "ParishSoft data as of" and, when there are any,
    Ministries with no leader (below); and, for viewers who may read campaign
    reports, the **Responses** stat tiles for one population, the campaign
    Families (below). With no current campaign the
@@ -2122,8 +2131,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
 7. The **Review work** panel: My review work's stream panels, with Ready
    to update
    ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
-8. The **Ministry catalog changes** notice, when there is one: detail, so
-   it comes after the overview.
+8. The **Ministry catalog changes** panel, when there is one: detail, so
+   it comes after the overview. It is the page's tallest panel, and higher up
+   it would push Next steps out of a laptop window; the Needs attention
+   line leads to it instead (#3885).
 9. The **updates line**
    ([#3553](https://github.com/epiphany40223/parishkit/issues/3553)): the
    installed version, the updater's last check
@@ -2231,10 +2242,10 @@ instead, so it is not repeated here):
 | No current campaign | Create the campaign when the deployment has never had one; otherwise says so, with no next steps |
 
 At 1366 × 768 with the menu open, an Administrator's Home on an active
-campaign with problems, failed tasks and automation notices shows the
-attention row, the campaign panel with its response tiles, Getting started
-and every Next steps card without scrolling; at 390 px nothing scrolls
-sideways.
+campaign with problems, failed tasks, a campaign Ministry gone from
+ParishSoft and automation notices shows the attention row, the campaign
+panel with its response tiles, Getting started and every Next steps card
+without scrolling; at 390 px nothing scrolls sideways.
 
 On a deployment that has never had a campaign (just after setup), Home's next
 step for an Administrator is [Create the campaign](#create-the-campaign).
@@ -2339,7 +2350,9 @@ changes as "To review and
 Conflict N" (its link opens on the page's To review and Conflict Stage,
 which lists exactly those rows), and for the others "To review N", the
 rows its link opens by default; Ministry requests to enter by hand as
-"N to enter by hand" (Ministry requests at its Stage To enter by hand,
+N alone, since the card's name says what it counts
+([#3885](https://github.com/epiphany40223/parishkit/issues/3885);
+Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
 past go-live, or in Testing mode for the rehearsal's requests: no other
 draft has an accepted request to enter); Additional
@@ -2371,7 +2384,9 @@ Problems that need action (failed background tasks and the
 mail sender or out-of-date ParishSoft data as
 [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection)
 defines it) are counted in the Needs attention row above everything else and
-link the page that resolves them. Unacknowledged security events come right
+link the page that resolves them. So are the campaign's Ministries that are
+[gone from ParishSoft](#catalog-change-notice), whose line leads to their panel
+lower on Home. Unacknowledged security events come right
 below it, in a panel of their own.
 
 #### A Ministry leader's My review work
@@ -4646,16 +4661,17 @@ change counts' failure carries `shaping: source_changes`), so the two can be
 told apart without a new event name.
 
 The Admin home page shows Administrators with configuration access a
-"ParishSoft Ministry changes" panel listing the changes recorded by promoted
+"ParishSoft Ministry changes" panel: first the campaign's missing Ministries
+(below), then "Other changes in the past 7 days" ("Changes in the past 7
+days" when none is missing), the changes recorded by promoted
 snapshots from the last seven days (at most five refreshes, newest first). A
 rename shows the old and the new full names and reads nothing into either
 (#971). Every entry names its Ministry and never shows its DUID
 ([table column order](../ui-conventions/spec.md#table-column-order)), except a
 Ministry with no name in any data still kept, which is "Ministry" and its DUID. The
-panel links to Ministries and, while the current campaign is in draft,
-scheduled or open, to its Ministry selections, saying that an Administrator
-can remove a retired Ministry there; a closed campaign's selections never
-change, so the panel then offers neither.
+changes link to Ministries and, while the current campaign is in draft,
+scheduled or open, to its Ministry selections, unless the missing Ministries'
+advice above them already does.
 
 While the current campaign is in draft, scheduled, open or closed, entries for
 Ministries in its selections are marked "in the current campaign", and the
@@ -4668,10 +4684,32 @@ says that Families cannot see them and that
 their leaders no longer see their requests, since the
 [leaders definition](../data/spec.md#ministry-leaders) leaves out a Ministry
 that is not in the catalog
-([#3801](https://github.com/epiphany40223/parishkit/issues/3801)). A closed
+([#3801](https://github.com/epiphany40223/parishkit/issues/3801)).
+
+Below the names, while the campaign's selections can change, the panel says
+what to do: remove the Ministry in Campaign settings if the parish ended it,
+knowing that it can't be added back unless ParishSoft lists it again, and
+check ParishSoft first if it should still be there. A closed
 campaign is included because the requests Families already sent are still
-being decided after the close; since nobody can clear its notice, that one
-is a warning, not an error. An archived campaign is not included.
+being decided after the close: its panel says that Staff or an Administrator
+decides them, and offers no change, since its selections never change. An
+archived campaign is not included.
+
+Each missing Ministry is said once: the changes below leave it out, also
+where it was renamed or came back for a while, and leave out a refresh that
+then has nothing to show; "and N more" still counts what a refresh's record
+does not name. The panel stands low on Home,
+so while the selections can change
+[Needs attention](#home-page) counts the missing Ministries and leads to it.
+After the close nobody can clear such a line, so there is none; an added,
+renamed or other Ministry never gets one.
+
+Both the line and the notice are warnings
+([#3885](https://github.com/epiphany40223/parishkit/issues/3885), the
+Administrator, 2026-12-25). Red in Needs attention means that something
+failed, while here somebody probably ended a Ministry on purpose. The
+notice is a standing state, not an event, so it has no alert role.
+
 The whole panel costs the home page one query, and one more, for
 all of them, while a missing Ministry's removal is older than the changes above.
 

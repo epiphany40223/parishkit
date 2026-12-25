@@ -33,9 +33,11 @@
 .home .panel-header :is(p, a) { text-wrap: pretty; }
 
 /* Needs attention: compact notices side by side, each a line of text led
-   by its state word and icon, wrapping under each other when narrow. */
+   by its state word and icon, wrapping under each other when narrow. Four
+   share a row in a laptop window: a second row there would push Next steps'
+   last cards past its fold (#3885). */
 .home-alerts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
-.home-alerts > .notice { display: block; flex: 1 1 18rem; margin: 0; padding: var(--s2) var(--s3); }
+.home-alerts > .notice { display: block; flex: 1 1 15rem; margin: 0; padding: var(--s2) var(--s3); }
 .home-alerts .btn { margin-inline-start: var(--s2); }
 
 /* The campaign panel: its links on the heading's row, the key facts on
@@ -57,6 +59,7 @@
 .home-events > li + li { margin-top: var(--s4); }
 .home-events p { margin-bottom: var(--s2); }
 .home-catalog .panel-body > * + * { margin-top: var(--s3); }
+.home-catalog h3 { font-size: var(--text-base); }
 .home-catalog ul { margin-bottom: 0; }
 
 /* The installed version and updates (#3553): one quiet row of facts at

@@ -80,6 +80,66 @@ def test_each_attention_count_agrees_with_its_words(key, marker, one, many):
     assert marker not in home({key: 0})
 
 
+def gone(count, campaign_id="c"):
+    """A Ministry catalog notice with ``count`` campaign Ministries missing."""
+    names = ("Choir", "Greeters")[:count]
+    return {
+        "missing": [{"duid": 8, "name": name} for name in names],
+        "refreshes": [],
+        "campaign_id": campaign_id,
+    }
+
+
+@pytest.mark.parametrize(
+    ("count", "words"),
+    [
+        (1, "1 campaign Ministry is no longer in ParishSoft."),
+        (2, "2 campaign Ministries are no longer in ParishSoft."),
+    ],
+)
+def test_gone_campaign_ministries_are_a_warning_that_leads_to_their_panel(count, words):
+    """Counted in Needs attention (#3885), after what failed and before what
+    waits for a decision, linking the panel on the same page."""
+    html = home(
+        {
+            "ministry_catalog": gone(count),
+            "failed_tasks": 1,
+            "automation_pending": 1,
+        }
+    )
+    marker = "data-home-missing-ministries"
+    assert text(html, marker) == (
+        f"Warning {words} See which campaign Ministries are no longer in ParishSoft"
+    )
+    assert f'<li class="notice notice-warning" {marker}>' in html
+    assert (
+        '<a href="#ministry-catalog">See which<span class="visually-hidden"> '
+        "campaign Ministries are no longer in ParishSoft</span></a>"
+    ) in html
+    assert html.count('id="ministry-catalog"') == 1
+    places = [
+        html.index(name)
+        for name in ("data-home-failed-tasks", marker, "data-home-automation")
+    ]
+    assert places == sorted(places)
+    # The line alone is enough to draw the row.
+    assert 'class="home-alerts"' in home({"ministry_catalog": gone(count)})
+
+
+@pytest.mark.parametrize(
+    ("notice", "panel"),
+    [(None, False), (gone(0), True), (gone(1, campaign_id=None), True)],
+    ids=["no-notice", "other-changes-only", "closed"],
+)
+def test_no_line_for_what_nobody_can_or_need_clear(notice, panel):
+    """Other Ministry changes get no line, nor does a closed campaign, whose
+    Ministries can no longer change: the panel alone says it (#3885)."""
+    html = home({"ministry_catalog": notice})
+    assert "data-home-missing-ministries" not in html
+    assert "home-alerts" not in html
+    assert ('id="ministry-catalog"' in html) is panel
+
+
 @pytest.mark.parametrize("count", [1, 2])
 def test_ministries_with_no_leader_are_the_strips_last_fact(count):
     """A Ministry may have no leader on purpose (#3801): the count is a fact of
@@ -122,6 +182,21 @@ def test_the_countdown_agrees_with_its_words(facts, words):
     """The campaign panel's countdown: a day, days, or the last day."""
     html = home({"campaign": campaign(), "campaign_facts": facts})
     assert text(html, "data-days-left") == words
+
+
+@pytest.mark.parametrize(
+    ("state", "label"),
+    [
+        ("draft", "Next Family mailing, once live"),
+        ("scheduled", "Next Family mailing"),
+        ("active", "Next Family mailing"),
+    ],
+)
+def test_a_drafts_next_mailing_waits_for_the_campaign(state, label):
+    """Nothing goes to Families before the campaign is live (#3885)."""
+    html = home({"campaign": campaign(state), "next_mail": {"due_at": NOW}})
+    assert f"<dt>{label}</dt><dd><time " in html
+    assert html.count("Next Family mailing") == 1
 
 
 @pytest.mark.parametrize(
@@ -292,15 +367,15 @@ def test_the_card_can_be_hidden_per_browser(dashboard, controls):
 
 @pytest.mark.parametrize("count", [0, 1, 2])
 def test_a_link_cards_count_reads_with_its_words(count):
-    """A Next steps card: its stages, the count and its note, at 0, 1 and 2,
-    and the other mode's small link with its count (#1576)."""
+    """A Next steps card: its stages, the count and its note, at 0, 1 and 2;
+    the count alone where the name says what it counts (#3885); and the other
+    mode's small link with its count (#1576)."""
     cards = [
         home_steps.Step("Census changes", "/c/", count=count, stage="To review"),
         home_steps.Step(
             "Ministry requests to enter by hand",
             "/m/",
             count=count,
-            note="to enter by hand",
         ),
         home_steps.Step(
             "Sent mail",
@@ -320,7 +395,7 @@ def test_a_link_cards_count_reads_with_its_words(count):
     ]
     assert names == [
         f"Census changes To review {count}",
-        f"Ministry requests to enter by hand {count} to enter by hand",
+        f"Ministry requests to enter by hand {count}",
         f"Sent mail {count} may not have arrived",
         f"{count} in Testing may not have arrived",
     ]

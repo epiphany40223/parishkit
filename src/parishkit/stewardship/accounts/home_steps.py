@@ -49,13 +49,6 @@ _WORK = (
     "ministry_report",
 )
 _ACTIVE = (*_WORK, "mail_queue", "mail_problems")
-# What Ministry requests' To enter by hand count means, after the number.
-# A queue's own count names its stages before the number instead, as its
-# menu badge does ("To review", then 10; ``admin_context.count_words``,
-# #2331; the card shows no colon, #3418).
-_NOTES = {
-    "ministry_entry": _("to enter by hand"),
-}
 STEPS = {
     "testing": (
         "campaign_settings",
@@ -105,8 +98,8 @@ class Step(NamedTuple):
     ``reason`` is the menu's reason while the step is greyed out; ``count``
     an open count shown after the name, ``stage`` the stages it adds up,
     shown before it with no colon ("To review" then 10, #2331, #3418), and
-    ``note`` what the count means, after it. ``other`` is a second count
-    with its own link (``Other``), or None.
+    ``note`` what the count means, after it, unless the name says so.
+    ``other`` is a second count with its own link (``Other``), or None.
     """
 
     label: str
@@ -217,17 +210,16 @@ def _ministry_entry(entry):
     that entry is. Only the Administrator's and Staff's lists hold it (a
     Ministry leader never sees the update phase, #1160); when its count
     could not be read (``entry_count`` None), the card shows no number.
+    The card's name says what the number counts, so it has no note (#3885).
     """
     if entry is None:
         return None
     url = entry["url"] and f"{entry['url']}?stage={Stage.TO_ENTER_BY_HAND.value}"
-    count = entry.get("entry_count")
     return Step(
         str(_("Ministry requests to enter by hand")),
         url,
         entry["reason"],
-        count,
-        _NOTES["ministry_entry"] if url and count is not None else None,
+        entry.get("entry_count"),
     )
 
 
