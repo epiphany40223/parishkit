@@ -6,7 +6,9 @@ consumer is doing; that state otherwise lives only inside each container
 (heartbeat files and the mail circuit). The rows are for display: no refresh
 or backup decision reads them, and of the sending only the server's own notice
 of a failed update does (``update_notice``, #3590), which stays unsent while
-mail dispatch last reported its sender halted or paused. /status
+mail dispatch last reported its sender halted or paused. The alert about
+Family mail stays open while a sender reports itself halted
+(``mail_health.family_mail_stopped``, #3866). /status
 (``outside_status``, #3764) tells an outside monitor whether they are current.
 Otherwise a lost write can only make the page out of date.
 

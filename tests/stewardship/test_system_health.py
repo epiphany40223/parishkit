@@ -3683,7 +3683,8 @@ def provider_words(state=None, *, age=0, paused=False, **context):
 def test_an_unavailable_provider_says_what_happens_and_when_it_ends():
     """#3765: waiting emails are tried again by themselves, what to do if it
     lasts, and that it ends after emails go through. With no sender at work,
-    or mail paused, nothing is tried by itself, so it does not say so."""
+    or mail paused, nothing is tried by itself, so it does not say so. After a
+    halt only a Family or report email ends it (#3866)."""
     ends = "This ends by itself after emails go through again"
     for state in ("running", "outage_paused"):
         item, _ = provider_words(state)
@@ -3692,10 +3693,18 @@ def test_an_unavailable_provider_says_what_happens_and_when_it_ends():
         assert "If they still wait after an hour, ask the server operator (" in item
         assert f"{ends}, so it can stay a while when none is due." in item
     stopped = {"state": "running", "age": 600}
-    for values in ({"state": "halted"}, stopped, {"state": None}):
+    halted = (
+        "This ends by itself once the halt is cleared and the mail service "
+        "accepts a Family or report email."
+    )
+    for values, end in (
+        ({"state": "halted"}, halted),
+        (stopped, f"{ends}."),
+        ({"state": None}, f"{ends}."),
+    ):
         for paused in (False, True):
             item, _ = provider_words(**values, paused=paused)
-            assert f"{ends}." in item
+            assert end in item
             assert "tried again" not in item and "paused" not in item
     item, _ = provider_words("running", paused=True)
     assert "Mail is paused, so Family emails wait until it is resumed." in item

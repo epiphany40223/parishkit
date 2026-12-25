@@ -69,7 +69,7 @@ by themselves, unless a sender is halted, none is running, or mail is
 server operator.
 
 The error ends by itself after emails go through again, so it can stay a while
-when none is due.
+when none is due. After a halt, only a Family or report email counts.
 
 The server sends at most 9,750 emails in any 24 hours, under the 10,000 that
 Google's relay allows, and keeps 200 for receipts, reports and alerts. So
@@ -88,6 +88,13 @@ Once it is fixed, **Clear the halt** starts sending again, after a mailbox
 check passes and every email that may have arrived is settled. Restarting the
 mail sender on the server clears it too. Not running means a sender has not
 reported for more than three minutes, or keeps restarting.
+
+The alert about a halt stays open until the halt is over and the mail service
+accepts a Family or report email. If none is due, send yourself a test of a
+report email, which can't be sent while mail is paused.
+
+If sending halts again while the alert is open, the alert comes again, 15
+minutes or more after the last one.
 
 ## The mail service refuses the emails {#emails-refused}
 

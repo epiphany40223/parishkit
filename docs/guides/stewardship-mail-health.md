@@ -18,9 +18,11 @@ delivery circuits remain admission controls, not durable notification evidence.
 Recovery requires an actual healthy SMTP observation against the current
 provider configuration, begun after newer failed observations. Recipient refusal
 can still establish healthy transport; unknown or unobserved outcomes cannot.
-The one exception is a halt because the
-[emails themselves were refused](../specs/stewardship/background-processing/spec.md#when-the-provider-keeps-refusing-the-emails):
-only a Family or report email accepted after it proves recovery.
+The one exception is a
+[halt of Family mail](../specs/stewardship/background-processing/spec.md#when-the-provider-keeps-refusing-the-emails),
+whatever began it: only a Family or report email accepted after it, with no
+mail sender still halted, proves recovery. A further halt while the incident is
+open is told of once its repeat gap is over, though nothing is sent meanwhile.
 Consume pending critical receipts before resolving, preserving one recovery
 notice and immutable history. Operational-email failure must not recursively
 generate email-failure notifications. No new provider probe or external write

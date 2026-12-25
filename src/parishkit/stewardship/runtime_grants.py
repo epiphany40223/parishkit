@@ -782,6 +782,7 @@ MAIL_HALT_TABLES = (
 MAILBOX_CHECK_COLUMNS = frozenset({"state", "claimed_at", "finished_at"})
 # What mail dispatch reads of the service status records to see a halted
 # consumer (ADM-13 PR 4a): no version, process start, target or log level.
+# The worker reads the same to keep the alert open meanwhile (#3866).
 MAIL_HALT_STATUS_COLUMNS = frozenset({"service", "sender_state", "reported_at"})
 # The server's own notices of a failed update (0261, #3590). The one-off that
 # sends one (update_notice) runs on mail dispatch's login and also reads since
@@ -1443,6 +1444,16 @@ def runtime_grants(role, *, target=None):
             # way; the definer selection gives their state.
             tables["stewardship_pledge_open_check"] = {"SELECT", "INSERT"}
             add_service_status_housekeeping_grants(tables, columns)
+            # The alert about Family mail (#3866): whether a sender is halted,
+            # and whether and when an address follow-up halted it. Never the
+            # follow-up's sealed code and link. Applied by the upgrade's
+            # database-grants step; no migration.
+            columns["stewardship_service_status"]["SELECT"].update(
+                MAIL_HALT_STATUS_COLUMNS
+            )
+            columns["stewardship_outbox_address_retry"] = {
+                "SELECT": {"reason", "finished_at"}
+            }
             # Which failed updates the server told Administrators about
             # itself (#3590), so that update_health tells none again.
             columns[UPDATE_NOTICE_TABLE] = {"SELECT": set(UPDATE_NOTICE_READ_COLUMNS)}

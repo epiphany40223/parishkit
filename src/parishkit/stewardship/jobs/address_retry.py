@@ -88,7 +88,7 @@ from parishkit.stewardship.runtime_background import mail_authority
 from parishkit.stewardship.sender_name import configured_sender_name
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
-from .address_retry_models import AddressRetry
+from .address_retry_models import HALTED, AddressRetry
 from .admission import _scope
 from .connection_reuse import drop_unusable
 from .dispatch import Handler, RecoveryPlan
@@ -520,7 +520,10 @@ def settled(row, result, now):
     positions leave ``remaining``; refused-permanently ones move to
     ``refused``; refused-for-now ones stay. An uncertain outcome ends the
     follow-up as "unknown"; a whole-message permanent or systemic refusal,
-    the attempt budget or the expiry ends it as "failed".
+    the attempt budget or the expiry ends it as "failed". A fault that halts
+    Family mail (SYSTEMIC health) changes neither state, "failed" before the
+    data was sent and "unknown" after, only the reason, to ``HALTED``: the
+    alert is raised from that (mail_health.observe_follow_up_halt).
     """
     envelope = list(row.remaining)
     if result.recipient_count != len(envelope):
@@ -557,6 +560,8 @@ def settled(row, result, now):
         values.update(state="failed", reason="expired")
     else:
         values.update(state="waiting", not_before=now + wait)
+    if result.health is ProviderHealth.SYSTEMIC:
+        values["reason"] = HALTED
     return values, wait
 
 

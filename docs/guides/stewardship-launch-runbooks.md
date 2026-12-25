@@ -290,7 +290,9 @@ Then take the backup that step 7 of the activation asks for.
 Slack if configured (its email may not arrive, for the reason above) and as
 the critical-events banner; Family or staff mail stops arriving; the
 **Sent mail** page (`/admin/mail/sent/`) shows messages in
-`retry_wait`.
+`retry_wait`. A halt that a follow-up to one refused address met shows in
+System health and the alert, but not in the banner or System logs
+([#3868](https://github.com/epiphany40223/parishkit/issues/3868)).
 
 **Start at System health.** The alert says "Email sending failed", whatever the
 cause, and links System health, whose Mail tile says what happened. If the mail
@@ -302,9 +304,11 @@ text is another one.
 **The system does:** it opens the incident on a systemic failure or on three
 consecutive unavailable results for the same provider configuration, and
 resolves the incident by itself only after a real healthy SMTP observation
-newer than the last failure (after a halt because the emails themselves were
-refused, only once a Family or report email is accepted), as the
-[mail health guide](stewardship-mail-health.md) explains. The same failure
+newer than the last failure (after a systemic failure that halted campaign
+sending, only once the halt is over and a Family or report email is accepted),
+as the [mail health guide](stewardship-mail-health.md) explains. If sending
+halts again while the incident is open, the alert comes again once the gap
+between repeats is over, 15 minutes at first. The same failure
 also pauses campaign sending in the running `mail-dispatch` process:
 invitations, reminders, receipts and reports stay queued (`pending` or
 `retry_wait`). After three unavailable results the pause lasts 10 minutes,
@@ -313,7 +317,8 @@ resolves the incident, and another failure pauses again at once. Unavailable
 results do not use up a message's five provider attempts, so a long outage
 fails no message (unless it lasts 7 days). A systemic failure (a
 configuration or credential fault that waiting cannot fix) instead stops
-campaign sending until `mail-dispatch` restarts. A message that met a
+campaign sending until `mail-dispatch` restarts or the halt is cleared. A
+message that met a
 systemic failure before the `DATA` command was sent, or met a relay
 refusal of `DATA`, becomes a failed delivery, as does one that used up
 its five provider attempts on other temporary refusals; one whose
@@ -395,7 +400,10 @@ halts sending too; its
    records the last check of this step.
 
 **It is over when:** the incident has resolved, `mail-dispatch` has been
-restarted if the failure was systemic, and the **Still sending (queued)**
+restarted or the halt cleared if the failure was systemic (the incident then
+ends only after a Family or report email is accepted: if nothing is left to
+send, use **Send a test to me** on a report email, which is refused while mail
+is paused), and the **Still sending (queued)**
 and **Still sending (waiting to retry)** lists on the deliveries page are no
 longer growing and their messages move on as their due times pass. Do not resend by hand outside the
 portal, and do not resolve a `delivery_unknown` message without evidence. The

@@ -18,6 +18,7 @@ from parishkit.stewardship.family_delivery import (
     ProviderHealth,
 )
 from parishkit.stewardship.jobs import address_retry
+from parishkit.stewardship.jobs.address_retry_models import HALTED
 from parishkit.stewardship.jobs.family_mail_dispatch import (
     LIMIT_RETRY_SECONDS,
     RECIPIENT_RETRY_SECONDS,
@@ -119,11 +120,22 @@ def test_expiry_ends_rather_than_waiting_past_it():
     assert values["state"] == "failed" and values["reason"] == "expired"
 
 
-@pytest.mark.parametrize("status", [Status.PERMANENT, Status.SYSTEMIC])
-def test_a_whole_message_refusal_ends_the_follow_up(status):
-    health = ProviderHealth.SYSTEMIC if status is Status.SYSTEMIC else None
-    values, _ = address_retry.settled(row(), result(status, health=health), NOW)
+def test_a_whole_message_refusal_ends_the_follow_up():
+    values, _ = address_retry.settled(row(), result(Status.PERMANENT), NOW)
     assert values["state"] == "failed" and values["reason"] == "provider_refused"
+    assert values["remaining"] == [1, 3]
+
+
+@pytest.mark.parametrize(
+    ("status", "state"), [(Status.SYSTEMIC, "failed"), (Status.UNKNOWN, "unknown")]
+)
+def test_a_fault_that_halts_family_mail_is_stored_as_one(status, state):
+    """Before or after the data was sent, the follow-up ends as it always did,
+    with the reason that the alert is raised from (#3866)."""
+    values, _ = address_retry.settled(
+        row(), result(status, health=ProviderHealth.SYSTEMIC), NOW
+    )
+    assert values["state"] == state and values["reason"] == HALTED
     assert values["remaining"] == [1, 3]
 
 
@@ -134,7 +146,7 @@ def test_an_uncertain_outcome_is_never_retried():
         result(Status.UNKNOWN, permanent=(0,), health=ProviderHealth.UNAVAILABLE),
         NOW,
     )
-    assert values["state"] == "unknown"
+    assert values["state"] == "unknown" and values["reason"] == "delivery_unknown"
     assert values["remaining"] == [3] and values["refused"] == [1]
 
 
