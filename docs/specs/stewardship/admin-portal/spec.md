@@ -9347,7 +9347,10 @@ out yet, where it would say that it is sending or waiting for the next
 emails; once the catch-up's task has failed for good, it says so instead, in
 place of any other state line, with a link to Production activation and its
 Retry
-([#3724](https://github.com/epiphany40223/parishkit/issues/3724)). Every
+([#3724](https://github.com/epiphany40223/parishkit/issues/3724)).
+Administrators get an
+[alert](../background-processing/spec.md#mail-that-waits-for-a-person) then.
+Every
 state line has room reserved for the tallest one, so a change of state moves
 nothing ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); with
 no send in progress that room is last in the panel.
@@ -10157,7 +10160,9 @@ task run failed counts as **Failed** wherever an email is shown, listed or
 counted, with the exceptions below. `jobs/stuck_mail.py` holds the rule. An
 email that a task still tries by itself (queued, running, waiting to retry,
 or whose worker was lost) stays Still sending. The stored states, the
-retries and what is sent are not affected, and the rule raises no alert.
+retries and what is sent are not affected. Administrators get an
+[alert](../background-processing/spec.md#mail-that-waits-for-a-person) while an
+invitation, reminder or report email waits this way.
 
 What each place shows for such an email:
 
@@ -14055,7 +14060,7 @@ Working with a summary that says so ("No current campaign").
 
 | Tile | Error when | Warning when | Working summary (examples) | Show details reveals | Action regions, in their fixed order after the problems |
 | --- | --- | --- | --- | --- | --- |
-| **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **[Clear the halt](#clear-a-halted-mail-sender)**, drawn while a mail sender is halted. The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
+| **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); go-live's mail preparation failed (`mail_preparation_failed`, [#3724](https://github.com/epiphany40223/parishkit/issues/3724)); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`); email of a send failed before it was sent (`send_emails_failed`, [#3734](https://github.com/epiphany40223/parishkit/issues/3734)) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **[Clear the halt](#clear-a-halted-mail-sender)**, drawn while a mail sender is halted. The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
 | **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached, or refused the API key (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (Refresh from ParishSoft, Replace the ParishSoft key while ParishSoft refuses it, Check the No-reminders WorkGroup setting) and name the ParishSoft outage runbook, which the panel links, and Refresh from ParishSoft ends the panel content. |
 | **Backups** | a backup is overdue (`backup_rpo_breach`); a backup was refused because no usable backup encryption key is installed (`backup_key_unusable`, new with [#2548](https://github.com/epiphany40223/parishkit/issues/2548): its CRITICAL operational entry, which the operations specification's [sealed backup files](../operations/spec.md#sealed-backup-files) defines, is newer than the newest completed backup, "Backup refused: no usable backup encryption key") | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
@@ -14167,6 +14172,15 @@ in registry order, so the page and Home cannot disagree.
     that Family emails wait until it is resumed. While sending is halted
     because the emails were refused, it says that the mail service works, and
     that it ends after the service accepts a Family or report email.
+- **Mail that waits for a person.** `mail_preparation_failed` and
+  `send_emails_failed` are listed while their
+  [alert](../background-processing/spec.md#mail-that-waits-for-a-person) is
+  open, so they start and end with it. The first is an error, since no
+  scheduled mail goes out, and links Production activation. The second is a
+  warning, since it holds back no other Family's email. It links Sent mail's
+  Needs attention, and Background work's failed tasks for an email that could
+  not be prepared. Both say "if nobody has yet", because they stay listed while
+  a second try runs. They have no banner event.
 - **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
   `slack_alert_failed` is a warning, since alerts are also sent by email.
   Email has problems of its own, so the sentence promises nothing of it. It

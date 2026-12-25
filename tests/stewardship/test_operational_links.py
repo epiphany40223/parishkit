@@ -12,6 +12,7 @@ from django.urls import resolve, reverse
 from parishkit.stewardship import operational_slack_worker
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.jobs import operational_sources
+from parishkit.stewardship.jobs.delivery_metadata import STATE_GROUPS
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TASK_STATES
 from parishkit.stewardship.jobs.operational_content import (
     NO_PAGE,
@@ -32,6 +33,11 @@ from parishkit.stewardship.web.namespaces import admin_return_path
 from .test_operational_delivery import mail, slack, slack_request
 
 ORIGIN = "https://stewardship.parish.example"
+# Alerts of problems on System health that link the page to act on instead.
+ACTED_ON = {
+    IncidentKind.MAIL_PREPARATION_FAILED: ("production_progress", ""),
+    IncidentKind.SEND_EMAILS_FAILED: ("deliveries", "state=needs_attention"),
+}
 UNUSABLE = [
     None,
     "",
@@ -97,7 +103,7 @@ def test_each_path_is_its_pages_real_address(kind):
 
 def test_a_problem_of_system_health_links_its_own_tile():
     """The tile that lists it, by the registry the page itself uses."""
-    listed = {kind for kind in PAGES if kind.value in REGISTRY}
+    listed = {kind for kind in PAGES if kind.value in REGISTRY} - set(ACTED_ON)
     assert IncidentKind.MAIL_PROVIDER_UNAVAILABLE in listed and len(listed) == 8
     tiles = {kind: REGISTRY[kind.value][0] for kind in listed} | {
         # The page lists these under another name.
@@ -107,6 +113,16 @@ def test_a_problem_of_system_health_links_its_own_tile():
     }
     for kind, tile in tiles.items():
         assert PAGES[kind][1] == f"/admin/system/health/#health-{tile}", kind
+
+
+def test_mail_that_waits_for_a_person_links_where_a_person_acts():
+    """Retry, and the emails with Try again now; System health lists both on its
+    Mail tile (#3724, #3734)."""
+    for kind, (page, query) in ACTED_ON.items():
+        path, _, found = PAGES[kind][1].partition("?")
+        assert (path, found) == (reverse(f"admin:{page}"), query)
+        assert REGISTRY[kind.value][0] == "mail"
+    assert query == "state=needs_attention" and "needs_attention" in STATE_GROUPS
 
 
 def test_a_failed_cleanup_links_the_step_that_can_retry_it():
@@ -229,10 +245,13 @@ def test_the_address_crosses_the_pipe_and_a_retry_sends_the_same():
 
 
 def test_the_link_holds_only_the_address_and_a_fixed_page():
-    """No incident or recipient in any kind's address; one fixed filter."""
+    """No incident or recipient in any kind's address; two fixed filters."""
+    filters = {
+        IncidentKind.TASK_FAILED: "?state=failed",
+        IncidentKind.SEND_EMAILS_FAILED: "?state=needs_attention",
+    }
     for kind, (_, path) in PAGES.items():
-        if kind is IncidentKind.TASK_FAILED:
-            path = path.removesuffix("?state=failed")
+        path = path.removesuffix(filters.get(kind, ""))
         assert re.fullmatch(r"/admin/(?:[a-z-]+/)*(?:#[a-z-]+)?", path), kind
 
 

@@ -62,6 +62,11 @@ class IncidentKind(StrEnum):
     UPDATE_CHECKS_STOPPED = "update_checks_stopped"
     # The server's disk is low or nearly full (#3768; jobs.disk_health).
     DISK_LOW = "disk_low"
+    # Mail that waits for a person (jobs.failed_send_health): go-live's mail
+    # preparation failed (#3724), and emails of a send that nothing sends any
+    # more (#3734).
+    MAIL_PREPARATION_FAILED = "mail_preparation_failed"
+    SEND_EMAILS_FAILED = "send_emails_failed"
 
 
 class IncidentLevel(StrEnum):
@@ -166,6 +171,12 @@ TITLES = MappingProxyType(
             "The server may have stopped looking for updates"
         ),
         IncidentKind.DISK_LOW: gettext_noop("The server disk is filling up"),
+        IncidentKind.MAIL_PREPARATION_FAILED: gettext_noop(
+            "Preparing mail after going live failed"
+        ),
+        IncidentKind.SEND_EMAILS_FAILED: gettext_noop(
+            "Email of a send failed before it was sent"
+        ),
     }
 )
 
@@ -257,6 +268,23 @@ INSTRUCTIONS = MappingProxyType(
             "operator to free some space or enlarge the disk. Open System "
             "health: its Version and services tile says how much is free."
         ),
+        IncidentKind.MAIL_PREPARATION_FAILED: (
+            "The site could not prepare the mail that was already due when the "
+            "campaign went live. No invitation, reminder or report email goes out "
+            "until that is done. Open Production activation and choose Retry, if "
+            "nobody has yet. If it fails again, ask your server operator."
+        ),
+        IncidentKind.SEND_EMAILS_FAILED: (
+            "At least one email of a send (an invitation, a reminder or a report "
+            "email) failed before it was sent, and the site no longer tries to send "
+            "it. Open Sent mail: Needs attention lists each one that was prepared. "
+            "Open the email and choose Try again now; if that is greyed, the page says "
+            "why. One that could not be prepared is not listed there: open Background "
+            "work, show the failed tasks, open its task and retry it there. If mail is "
+            "paused, resume it first. If many failed, or one fails again, ask your "
+            "server operator. This alert comes again once a day while such an email is "
+            "left."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -293,6 +321,16 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
         IncidentKind.DISK_LOW: gettext_noop(
             "The server has enough free disk space again. Open System health: "
             "its Version and services tile says how much is free."
+        ),
+        IncidentKind.MAIL_PREPARATION_FAILED: gettext_noop(
+            "That mail is prepared now, or is no longer needed. Scheduled mail goes "
+            "out again, unless it is paused or stopped. The Mail queue shows what is "
+            "being sent."
+        ),
+        IncidentKind.SEND_EMAILS_FAILED: gettext_noop(
+            "No email that failed before it was sent waits for you any more. Each was "
+            "tried again or stopped, or is no longer needed or possible. Sent mail "
+            "shows what became of the emails that were made."
         ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_RESOLVED),
     }
@@ -351,6 +389,16 @@ PAGES = MappingProxyType(
         IncidentKind.PURGE_CLEANUP_FAILED: _HEALTH,
         IncidentKind.FAMILY_SUBMIT_FAILED: _VERSION_TILE,
         IncidentKind.DISK_LOW: _VERSION_TILE,
+        # Where a person can act: the page with Retry, and the emails that
+        # offer Try again now. System health lists both on its Mail tile.
+        IncidentKind.MAIL_PREPARATION_FAILED: (
+            "Production activation",
+            "/admin/campaign/production/",
+        ),
+        IncidentKind.SEND_EMAILS_FAILED: (
+            "Sent mail",
+            "/admin/mail/sent/?state=needs_attention",
+        ),
         IncidentKind.UPDATE_FAILED: _HOME,
         IncidentKind.UPDATE_CHECKS_STOPPED: _HOME,
         # The notices themselves, as Home links them (#1673).

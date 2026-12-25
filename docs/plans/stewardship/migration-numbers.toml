@@ -320,3 +320,9 @@ number = 265
 issue = 3768
 branch = "pr/disk-alert"
 status = "reserved"
+
+[[reservation]]
+number = 266
+issue = 3724
+branch = "pr/failed-send-alert"
+status = "reserved"

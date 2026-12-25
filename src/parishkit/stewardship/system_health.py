@@ -73,7 +73,11 @@ SERVICE_ORDER = (
 PROCESS_ORDER = ("main", "source", "mail")
 # Open incidents the page names, by the panel that shows them. Every one of
 # them is also a problem at the top of the page.
-MAIL_INCIDENTS = ("mail_provider_unavailable",)
+MAIL_INCIDENTS = (
+    "mail_provider_unavailable",
+    "mail_preparation_failed",
+    "send_emails_failed",
+)
 SOURCE_INCIDENTS = (
     "source_destructive_change",
     "source_tenant_mismatch",
@@ -127,6 +131,10 @@ REGISTRY = {
     "sender_halted": ("mail", "error"),
     "sender_outage": ("mail", "warning"),
     "mail_provider_unavailable": ("mail", "error"),
+    # No scheduled mail goes out until somebody retries it (#3724).
+    "mail_preparation_failed": ("mail", "error"),
+    # A warning: it holds back no other Family's email (#3734).
+    "send_emails_failed": ("mail", "warning"),
     # A CRITICAL entry: later emails still go to the refused address (#1201).
     "refusal_unrecorded": ("mail", "error"),
     # The server's disk (#3768), before the services that a full one stops.
@@ -463,6 +471,8 @@ class Problem:
             "sender_halted": _("%(name)s halted"),
             "sender_outage": _("%(name)s paused after an outage"),
             "mail_provider_unavailable": _("email sending failed"),
+            "mail_preparation_failed": _("preparing mail failed"),
+            "send_emails_failed": _("email failed before it was sent"),
             NEARLY_FULL: _("The server's disk is nearly full"),
             LOW: _("The server's disk is filling up"),
             "not_running": _("%(name)s not running"),
@@ -943,7 +953,11 @@ def find_problems(
     halted = any(problem.kind == "sender_halted" for problem in problems)
     untried = "halted" if halted else None if senders else "stopped"
     problems.extend(
-        Problem(kind, at=incidents[kind], detail=untried)
+        Problem(
+            kind,
+            at=incidents[kind],
+            detail=untried if kind == "mail_provider_unavailable" else None,
+        )
         for kind in MAIL_INCIDENTS
         if kind in incidents
     )

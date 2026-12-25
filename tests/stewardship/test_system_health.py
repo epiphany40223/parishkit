@@ -1331,6 +1331,55 @@ def test_the_speed_table_keeps_its_rows_in_every_state():
     )
 
 
+MAIL_WORDS = {
+    "mail_preparation_failed": (
+        "error",
+        "preparing mail failed",
+        "Preparing the mail that was due when the campaign went live failed (since T). "
+        "No invitation, reminder or report email goes out until it is done. Choose "
+        "Retry on Production activation, if nobody has yet.",
+        'href="/admin/campaign/production/"',
+    ),
+    "send_emails_failed": (
+        "warning",
+        "email failed before it was sent",
+        "Email of a send failed before it was sent (since T). Open each email listed "
+        "on Sent mail: needs attention and choose Try again now, if nobody has yet. "
+        "One that could not be prepared is not listed there: retry its failed task on "
+        "Background work. This ends by itself, 30 minutes after none is left.",
+        'href="/admin/mail/sent/?state=needs_attention"',
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(MAIL_WORDS))
+def test_mail_that_waits_for_a_person_is_a_problem_of_the_mail_tile(kind):
+    """#3724, #3734: the open incident's row, with the page to act on."""
+    severity, summary, sentence, link = MAIL_WORDS[kind]
+    (problem,) = find_problems(
+        mode="production",
+        processes=(),
+        missing=(),
+        schema_current=True,
+        incidents={kind: NOW},
+        refresh=None,
+        backup_at=None,
+    )
+    assert (problem.kind, problem.tiles, problem.severity, problem.detail) == (
+        kind,
+        ("mail",),
+        severity,
+        None,
+    )
+    assert problem.summary == summary
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert link in body
+    body = re.sub(r"<time.*?</time>", "T", body)
+    assert " ".join(re.sub(r"<[^>]+>", "", body).split()) == sentence
+
+
 DISK_WORDS = {
     "disk_low": (
         9,
