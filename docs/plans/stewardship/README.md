@@ -27,6 +27,9 @@ Cross-cutting design plans for post-launch work sit beside them, for example
 the [ParishSoft refresh schedule and data age](refresh-schedule.md) plan
 (#632, #510).
 
+The [simplification review](simplification-review.md) (#143) measures the size
+of the code, judges what makes it large and proposes what to remove, and when.
+
 The plans intentionally link to specifications instead of repeating field-level
 requirements. Completing a work package means implementing every applicable
 normative requirement in its linked specification section, its tests, and its
