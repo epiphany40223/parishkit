@@ -3,9 +3,10 @@
 # (docs/guides/stewardship-mail-send-report.md) against a deployment. The
 # SQL is read from that guide's "The report" section each time this runs,
 # never copied here, so the guide and this script cannot drift. It runs as
-# the operator (superuser) login and changes nothing only because the
-# report runs in one transaction that it rolls back, read-only after its
-# temporary view; statement_timeout (lib.sh) bounds every query. See
+# the operator (superuser) login, since the SELECT-only inspection login
+# may not create the report's temporary view, and changes nothing only
+# because the report runs in one transaction that it rolls back, read-only
+# after that view; statement_timeout (lib.sh) bounds every query. See
 # docs/guides/stewardship-operator-scripts.md.
 #
 # Usage: tools/stewardship-ops/send-report.sh [-h] --since TIME --until TIME
@@ -113,5 +114,5 @@ ops_require_host
 
 # ops_psql feeds the report to psql on stdin, after setting
 # statement_timeout, so a runaway query on a big outbox ends on its own.
-ops_psql -v since="$since" -v until="$until" -v purpose="$purpose" \
-    -v definition="$definition" <<<"$sql"
+ops_psql pk_stewardship_operator -v since="$since" -v until="$until" \
+    -v purpose="$purpose" -v definition="$definition" <<<"$sql"

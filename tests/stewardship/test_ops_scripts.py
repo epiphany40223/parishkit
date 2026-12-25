@@ -61,10 +61,14 @@ REPORT_GUIDE = ROOT / "docs" / "guides" / "stewardship-mail-send-report.md"
 OPS_GUIDE = ROOT / "docs" / "guides" / "stewardship-operator-scripts.md"
 RUNBOOK = ROOT / "docs" / "guides" / "stewardship-deployment-runbook.md"
 IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "e" * 64
-PSQL_PREFIX = (
-    "docker exec -i stewardship-postgres-1 psql -X -U pk_stewardship_operator "
+PSQL = (
+    "docker exec -i stewardship-postgres-1 psql -X -U {login} "
     "-d stewardship -v ON_ERROR_STOP=1"
 )
+# The scripts that only read use the SELECT-only login; the send report's
+# temporary view needs the operator (#3805).
+INSPECT_PSQL = PSQL.format(login="pk_stewardship_inspect")
+OPERATOR_PSQL = PSQL.format(login="pk_stewardship_operator")
 
 
 def executable_stub(bin_dir, name, body):
@@ -2050,7 +2054,7 @@ def test_predeploy_runs_its_sql_read_only_and_reads_the_count(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "Clear to upgrade" in result.stderr and "rows" in result.stdout
-    assert calls[0].startswith(PSQL_PREFIX + " -q -v tz=UTC -c ")
+    assert calls[0].startswith(INSPECT_PSQL + " -q -v tz=UTC -c ")
     psql_argv(calls[0])
     sql = (OPS / "predeploy.sql").read_text()
     assert stdin == sql
@@ -2151,6 +2155,7 @@ def test_send_monitor_settles_only_after_seeing_work(tmp_path):
     out = result.stdout.splitlines()
     assert len(out) == 4 and out[-1].startswith("settled")
     assert "deadlock=0 errors=1" in out[0]
+    assert calls[0].startswith(INSPECT_PSQL + " -qAt -F ")
     psql = psql_argv(calls[0])
     for value in ("purpose=reminder", "mode=testing", "since=2026-10-03 12:00Z"):
         assert value in psql, value
@@ -2280,7 +2285,7 @@ def test_send_report_passes_the_variables_to_psql(tmp_path):
         definition,
     )
     assert result.returncode == 0, result.stderr
-    assert calls[0].startswith(PSQL_PREFIX + " ")
+    assert calls[0].startswith(OPERATOR_PSQL + " ")
     psql = psql_argv(calls[0])
     for value in (
         "since=2026-10-03 12:00Z",

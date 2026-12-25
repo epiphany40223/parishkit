@@ -904,8 +904,14 @@ Any other difference, such as a password or setting the login gave itself,
 keeps the generic refusal, which points to recreating the login. Both steps
 are in the
 [deployment runbook](../../../guides/stewardship-deployment-runbook.md#clean-up-when-the-inspection-login-owns-objects).
-The operations scripts (`tools/stewardship-ops/lib.sh` `ops_psql`) still use
-the operator.
+
+The operations scripts that only read, `predeploy-check.sh` and
+`send-monitor.sh`, sign in as this login over ssh (`ops_psql` in
+`tools/stewardship-ops/lib.sh`,
+[#3805](https://github.com/epiphany40223/parishkit/issues/3805)).
+`send-report.sh` keeps the operator: its report begins with a temporary
+view, and the login holds no `TEMP`. A PostgreSQL test runs both scripts'
+queries as the login.
 
 ## Startup and upgrades
 

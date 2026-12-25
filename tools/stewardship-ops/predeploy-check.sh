@@ -2,7 +2,7 @@
 # Read-only checks to run just before a Production upgrade: background task
 # runs that have not finished, outbox messages still in flight, and Family
 # sessions active in the last 15 minutes. It changes nothing: the queries
-# (predeploy.sql, beside this script) run as the operator (superuser)
+# (predeploy.sql, beside this script) run as the SELECT-only inspection
 # login, inside a BEGIN READ ONLY transaction that they roll back. See
 # docs/guides/stewardship-operator-scripts.md.
 #
@@ -40,7 +40,7 @@ tz=$(ops_timezone)
 status=0 output=""
 # Captured in this shell, not in $(...), so a signal stops the query at once
 # (lib.sh's ops_capture); a timeout is recorded and exits 3.
-ops_capture output ops_psql -q -v tz="$tz" <"$here/predeploy.sql" || status=$?
+ops_capture output ops_psql pk_stewardship_inspect -q -v tz="$tz" <"$here/predeploy.sql" || status=$?
 if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
     exit "$OPS_TIMEOUT_STATUS"
 fi
