@@ -34,7 +34,8 @@ Select a count to see those emails on [Sent mail](page:deliveries).
 [How campaign mail works](help:how-campaign-mail-works) says what Sent,
 Failed, Not sure it arrived, Cancelled, Not needed, Couldn't be emailed and
 Held mean. An email that failed before it was prepared has no email to list:
-find it on [Background work](page:background).
+find it on [Background work](page:background). If there are many, see
+[Stop a send](help:mail-queue#stop).
 
 ## A stopped send {#stopped}
 

@@ -850,6 +850,30 @@ def test_launch_scale_counts_every_state_cheaply_through_indexes(
             "unreachable": list(send_progress.UNREACHABLE_REASONS),
         }
         launch = measure(values)
+        # Whether a failed older send is still worth showing (#3917) is asked
+        # only when there is one, and visits a few rows per Family too.
+        with read_transaction(), connection.cursor() as cursor:
+            cursor.execute(send_progress._SCOPE, values)
+            hidden = explain(
+                cursor,
+                send_progress.owed_statement(mode, "initial")
+                + send_progress._UNSENT_OF,
+                values
+                | {
+                    "epoch": cursor.fetchone()[3],
+                    "revision": None,
+                    "unsent_of": initial.current_revision_id,
+                },
+            )
+        assert "stewardship_schedule_occurrence" not in relations(
+            hidden["Plan"], "Seq Scan"
+        ), json.dumps(hidden)
+        assert rows_visited(hidden["Plan"]) < PANEL_ROWS, json.dumps(hidden)
+        with capsys.disabled():
+            print(
+                f"\n#3917 failed older send: {hidden['Execution Time']:.2f} ms,"
+                f" {rows_visited(hidden['Plan'])} rows"
+            )
         # With several years of other mail and its delivery tasks, the
         # send's own messages are found by primary key rather than by
         # reading the whole outbox (measure checks the task runs too).
@@ -1564,6 +1588,105 @@ def test_a_schedule_moved_earlier_shows_its_new_send(
         counts = read_current()
     assert counts.in_progress and counts.kind == "initial"
     assert (counts.remaining, counts.unplanned, counts.not_needed) == (3, 2, 0)
+
+
+def sweep_and_deliver(actor):
+    """Plan every Family now, and deliver every email that makes."""
+    sweep(actor)
+    for row in ScheduleOccurrence.objects.filter(state="pending"):
+        deliver(row, actor)
+
+
+@pytest.mark.parametrize("case", ["edited", "coalesced"])
+def test_a_healthy_page_keeps_the_send_that_fell_due_last(
+    family_service,  # noqa: F811
+    auth_service,
+    monkeypatch,
+    case,
+):
+    """With nothing failed, the panel sums up the send that fell due last, and
+    looks for no other one (#3917): no statement is added.
+
+    Edited: the invitation changes after the reminder went out, and a Family
+    that joins later gets it; the reminder stays. Coalesced: the reminder was
+    due before any invitation went out, so it is combined into each of them.
+    """
+    harness, actor = family_service, uuid4()
+    three_families(harness)
+    rows = add_reminders(auth_service.store, harness.campaign, actor)
+    reminder = ScheduleDefinition.objects.get(pk=UUID(rows[0]["id"]))
+    initial = ScheduleDefinition.objects.get(kind="initial")
+    if case == "edited":
+        with campaign_clock(initial.current_revision.due_at):
+            sweep_and_deliver(actor)
+    with campaign_clock(reminder.current_revision.due_at):
+        sweep_and_deliver(actor)
+        if case == "edited":
+            edit = {
+                "operation": "update",
+                "section": "schedules",
+                "id": str(initial.pk),
+                "values": {"subject": "Corrected"},
+            }
+            store = auth_service.store
+            assert change(store, store.active(), actor, [edit]).state == "applied"
+            populate(
+                harness.campaign,
+                harness.rings,
+                [FamilyStatus(n, True, True, True, True) for n in (1, 2, 3, 4)],
+                generation=3,
+            )
+            sweep_and_deliver(actor)
+
+        def refused(*args, **kwargs):
+            """The one statement that looks for a failed send."""
+            raise AssertionError("A healthy campaign looked for a failed send.")
+
+        monkeypatch.setattr(send_progress, "owed_afresh", refused)
+        counts = read_current()
+    assert counts.kind == "reminder" and not counts.stoppable
+    assert (counts.sent, counts.not_sent) == ((3, 1) if case == "edited" else (0, 3))
+
+
+@pytest.mark.parametrize("reached", [0, 2])
+def test_a_later_reminder_does_not_hide_an_invitation_that_failed(
+    family_service,  # noqa: F811
+    auth_service,
+    reached,
+):
+    """Preparing an invitation failed for every Family, or for one of three,
+    and a reminder then fell due (#3917). The panel shows the invitation,
+    which can still be stopped, until no Family it failed for would be
+    emailed: then the reminder, as without a failure."""
+    harness, actor = family_service, uuid4()
+    families = three_families(harness)
+    rows = add_reminders(auth_service.store, harness.campaign, actor)
+    reminder = ScheduleDefinition.objects.get(pk=UUID(rows[0]["id"]))
+    initial = ScheduleDefinition.objects.get(kind="initial")
+    with campaign_clock(initial.current_revision.due_at):
+        sweep(actor)
+        got = {f"family:{families[n]}" for n in (1, 2, 3)[:reached]}
+        for row in ScheduleOccurrence.objects.filter(state="pending"):
+            if row.target in got:
+                deliver(row, actor)
+            else:
+                fail_preparation(row.pk)
+    with campaign_clock(reminder.current_revision.due_at):
+        sweep(actor)
+        for row in ScheduleOccurrence.objects.filter(
+            definition=reminder, state="pending"
+        ):
+            deliver(row, actor)
+        states = ScheduleOccurrence.objects.filter(definition=reminder)
+        assert states.filter(state="succeeded").count() == reached
+        assert states.filter(state="coalesced").count() == 3 - reached
+        counts = read_current()
+        assert (counts.kind, counts.stoppable) == ("initial", True)
+        assert (counts.sent, counts.prepare_failed) == (reached, 3 - reached)
+        FamilyCampaign.objects.exclude(
+            pk__in=[families[n] for n in (1, 2, 3)[:reached]]
+        ).update(email_deliverable=False, version=F("version") + 1)
+        assert read_current().kind == "reminder"
 
 
 # One Family per planning rule (#431 review M2). Families 1, 2 and 7 are

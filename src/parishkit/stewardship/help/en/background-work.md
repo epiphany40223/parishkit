@@ -30,6 +30,10 @@ A task's page updates itself while the task runs, and lists its history. A
 failed export cleanup, Family mail preparation or report task may offer a
 retry there.
 
+If many Family mail preparations failed, don't retry each one: see [Stop a
+send](help:mail-queue#stop). The failed tasks of a stopped send stay in the
+list, and their retry is refused.
+
 A [refresh](help:refresh-from-parishsoft) places every ParishSoft record into
 a complete new copy, reusing unchanged records rather than storing them again.
 So its progress counts records checked, not records changed; once it

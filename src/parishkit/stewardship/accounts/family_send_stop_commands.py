@@ -169,7 +169,7 @@ def preview(caller, service):
 
     Who may stop a send is who may pause live delivery (``principal``'s
     ``configure``). Refused (``StaleRecordError``) when no send can be
-    stopped: none in progress, the one shown already stopped, or go-live's
+    stopped: nothing left to stop, the one shown already stopped, or go-live's
     catch-up still unfinished (``STILL_PREPARING``).
     """
     with work_transaction():

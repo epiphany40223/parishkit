@@ -13,10 +13,11 @@ good, and Send now and Pause are refused.
 
 from datetime import timedelta
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.db import DatabaseError, connection
+from django.db.models import F
 from django.http import QueryDict
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -36,7 +37,12 @@ from parishkit.stewardship.accounts.schedule_preview import (
 )
 from parishkit.stewardship.accounts.schedule_table import status
 from parishkit.stewardship.accounts.user_timelines import read_emails
-from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.family_schedule_planning import plan_family
+from parishkit.stewardship.campaigns.schedule_models import (
+    ScheduleDefinition,
+    ScheduleOccurrence,
+)
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
@@ -54,6 +60,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_dispatch import delivery_handler
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.jobs.stuck_mail import (
     SHOWN_STATE_SQL,
@@ -106,6 +113,7 @@ from .taskrun_builders import act
 from .test_delivery_resolution_postgresql import failed_delivery, resolve
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
+from .test_family_schedule_planning_postgresql import add_reminders
 from .test_leader_emails_postgresql import (  # noqa: F401
     ORIGIN,
     mail_ready,
@@ -435,6 +443,28 @@ def test_every_place_shows_a_stuck_invitation_as_failed(
         counts = read_current()
         assert (counts.remaining, counts.failed, counts.stuck) == (1, 0, 0)
         assert read_queue(mode).total == 1
+
+
+def test_a_later_reminder_does_not_hide_a_stuck_invitation(family_mail):  # noqa: F811
+    """A reminder falls due after the invitation's email failed before it was
+    sent, and is held behind it: the panel keeps the invitation, which can
+    still be stopped (#3917), until its Family can't be emailed any more."""
+    harness, actor = family_mail, uuid4()
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        message = prepare(harness)
+        end_run(message.pk)
+    rows = add_reminders(harness.service.store, harness.campaign, actor)
+    first = ScheduleDefinition.objects.get(pk=UUID(rows[0]["id"]))
+    with campaign_clock(first.current_revision.due_at):
+        with scheduler_session() as guard:
+            plan_family(guard, family_id=message.family_id, worker_id=actor)
+        assert ScheduleOccurrence.objects.filter(definition=first).exists()
+        counts = read_current()
+        assert (counts.kind, counts.stuck, counts.stoppable) == ("initial", 1, True)
+        FamilyCampaign.objects.filter(pk=message.family_id).update(
+            email_deliverable=False, version=F("version") + 1
+        )
+        assert read_current().kind == "reminder"
 
 
 def test_a_stuck_retry_is_not_waiting_to_retry(family_mail):  # noqa: F811

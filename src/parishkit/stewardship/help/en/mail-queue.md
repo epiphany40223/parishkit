@@ -32,9 +32,11 @@ it](help:sent-mail#waiting) before their tries run out.
 ## Follow a send to the Families {#send}
 
 The Family send panel follows the invitation or reminder being sent now. With
-none, it sums up the last one. A send is in progress while it has emails left
-to prepare or send. If its schedule is moved or edited, its emails from then
-on are a new send.
+none, it sums up the last one, or an earlier one that still has emails that
+failed before they were sent.
+
+A send is in progress while it has emails left to prepare or send. If its
+schedule is moved or edited, its emails from then on are a new send.
 
 The total counts every Family the send will email, once each, though emails
 are prepared a few Families at a time. While the Family list is being
@@ -73,6 +75,17 @@ for example one with the wrong content. It shows how many emails won't go out,
 then asks you to confirm. Emails already being handed to the mail service
 finish, and nothing is sent twice. If you then fix the email's text, the send
 stays stopped.
+
+You can also stop a send that is over but has emails that failed before they
+were prepared or sent. If many failed, that is quicker than trying each one
+again: fix the cause, stop the send, then choose **Send to the rest**.
+
+If the cause was the email's own text, don't stop the send: once you apply [the
+corrected text](help:pages-and-emails#edit), it goes to those Families by
+itself.
+
+Until you choose **Send to the rest**, a stopped invitation isn't sent to
+Families who join later either.
 
 If you go live after the campaign's start, you can't stop a send until the mail
 already due is prepared. None of it goes out before then; [pause

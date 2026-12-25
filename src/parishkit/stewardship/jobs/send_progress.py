@@ -16,7 +16,9 @@ emails (sent, failed or uncertain), Families not emailed and reminders held
 behind a failed, uncertain or stopped invitation are not work to do, so a send whose
 remaining emails were cancelled, or which finished, is not in progress. The
 panel shows the in-progress send that fell due most recently; with none, it
-summarises the send whose occurrences fell due most recently.
+summarises the send whose occurrences fell due most recently, or, when a
+stop would settle nothing of that one, an earlier send with emails that failed
+before they were sent (``read_send``, #3917).
 
 Each Family counts once, by its newest occurrence of the send (a
 deliverability recovery replaces a failed invitation with a new occurrence of
@@ -550,6 +552,11 @@ class SendCounts:
         return self.failed - self.prepare_failed
 
     @property
+    def unsent(self):
+        """Failed emails that failed before they were sent (#3917)."""
+        return self.prepare_failed + self.stuck
+
+    @property
     def in_progress(self):
         """Whether the send still has work to do (see the module docstring)."""
         return self.remaining > 0 or self.unplanned is None
@@ -562,13 +569,15 @@ class SendCounts:
 
     @property
     def unsettled(self):
-        """Whether a stop would still find email of the send to cancel.
+        """Whether a stop would still find something of the send to settle.
 
-        Work left to do, or an email stuck before it was sent (#3734): no
-        work goes on for it, but a stop cancels it, and Send to the rest
-        then emails its Family.
+        Work left to do, an email stuck before it was sent (#3734), or one
+        whose preparation failed for good, so that it was never made
+        (#3917). No work goes on for the last two, but a stop cancels the
+        email or skips its occurrence, and Send to the rest then emails the
+        Family.
         """
-        return self.in_progress or self.stuck > 0
+        return self.in_progress or self.unsent > 0
 
     @property
     def stoppable(self):
@@ -594,6 +603,15 @@ def read_send(campaign_id, mode, cycle, now):
     (#2553) is not such a send: the most recent send, which holds what was
     sent and its own stop, is returned.
 
+    When a stop would settle nothing of that send, one that failed may be
+    hidden behind it: an invitation whose emails could not be made, once a
+    reminder falls due, or a Send to the rest, which is due a minute before
+    the send it replaces. So another due send that can still be stopped is
+    returned in its place (#3917), if Send to the rest would still email a
+    Family whose email failed (``_UNSENT_OF``); of several, the one that
+    fell due most recently. Every due send was counted above, so this costs
+    a query only when such a send exists.
+
     ``cycle`` is the campaign's Production cycle in Production and 0 in
     Testing, so a campaign returned to Testing and confirmed again shows only
     its current cycle's sends. The caller owns the (read-only) transaction.
@@ -611,10 +629,11 @@ def read_send(campaign_id, mode, cycle, now):
         cursor.execute(_LATEST_SEND, values)
         latest = cursor.fetchone()
         cursor.execute(_DUE_SENDS, values)
+        due = cursor.fetchall()
         # The latest send is usually also a due current revision: count it once.
         sends = [
             send
-            for send in cursor.fetchall()
+            for send in due
             if latest is None or (send[0], send[2]) != (latest[0], latest[2])
         ]
         if latest is not None:
@@ -623,6 +642,8 @@ def read_send(campaign_id, mode, cycle, now):
         # recently goes first.
         sends.sort(key=lambda send: (send[3], send is latest), reverse=True)
         last = stopped = None
+        current = {(send[0], send[2]) for send in due}
+        unsettled = []
         for definition, kind, revision, due_at in sends:
             counts = _count(
                 cursor,
@@ -632,6 +653,8 @@ def read_send(campaign_id, mode, cycle, now):
             )
             if counts.in_progress:
                 return counts
+            if counts.stoppable and (definition, revision) in current:
+                unsettled.append(counts)
             if latest is not None and (definition, revision) == (latest[0], latest[2]):
                 last = counts
             elif (
@@ -646,7 +669,20 @@ def read_send(campaign_id, mode, cycle, now):
                 # the latest send is that send's stop: the panel keeps
                 # showing the latest send, with what it sent.
                 stopped = counts
-    return stopped or last
+    shown = stopped or last
+    if shown is None or shown.stoppable:
+        return shown
+    for counts in unsettled:
+        if owed_afresh(
+            campaign_id,
+            counts.definition_id,
+            counts.kind,
+            mode,
+            cycle,
+            unsent_of=counts.revision_id,
+        ):
+            return counts
+    return shown
 
 
 def count_send(campaign_id, definition_id, revision_id, kind, mode, cycle, now):
@@ -776,9 +812,24 @@ _FAILED_OF = (
     "AND o.target=" + _TARGET + " "
     "AND (o.state='failed' OR m.state='permanent_failure'))"
 )
+# Of the Families a new revision is owed, those whose email of the revision
+# %(unsent_of)s failed before it was sent: it could not be prepared
+# (``PREPARATION_FAILED_SQL``), or its delivery task failed (``stuck_mail``).
+# A Family that has answered, or can't be emailed any more, is owed nothing,
+# so its failed email does not keep an old send on the panel (#3917).
+_UNSENT_OF = (
+    " AND EXISTS (SELECT 1 FROM stewardship_schedule_occurrence l "
+    "LEFT JOIN LATERAL (" + _EMAIL.format("l") + ") m ON true "
+    "LEFT JOIN LATERAL (" + _PREPARATION_FAILED + ") p ON true "
+    "WHERE l.definition_id=%(definition)s AND l.revision_id=%(unsent_of)s "
+    "AND l.mode=%(mode)s AND l.production_cycle=%(cycle)s "
+    "AND l.target=" + _TARGET + " AND (p.failed OR m.state='stuck'))"
+)
 
 
-def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
+def owed_afresh(
+    campaign_id, definition_id, kind, mode, cycle, failed_of=None, unsent_of=None
+):
     """The Families a new revision of one schedule would be owed now (#2546).
 
     Send to the rest's count: the panel's own count of Families not reached
@@ -791,7 +842,8 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
     whose stopped send it resends, only Families whose invitation was
     delivered before the stopped reminder's time count (``_LATE``). With
     ``failed_of`` (a revision), only those whose email of that revision
-    failed are counted.
+    failed are counted; with ``unsent_of``, only those whose email of that
+    revision failed before it was sent.
     """
     values = {
         "campaign": campaign_id,
@@ -801,6 +853,7 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
         "mode": mode,
         "cycle": cycle,
         "failed_of": failed_of,
+        "unsent_of": unsent_of,
     }
     with connection.cursor() as cursor:
         cursor.execute(_AFRESH_SCOPE, values)
@@ -813,6 +866,8 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
         if dirty:
             return None
         also = "" if failed_of is None else _FAILED_OF
+        if unsent_of is not None:
+            also += _UNSENT_OF
         return _owed_count(cursor, values, kind, epoch, also)
 
 

@@ -9239,6 +9239,19 @@ later, the panel summarises the stopped send instead, so its Stopped line
 and [Send to the rest](#send-to-the-rest) show
 ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
 
+When a stop would settle nothing of that send, the panel summarises instead
+the most recently due other send that [can still be stopped](#stop-this-send),
+if there is one: its schedule's current revision, not stopped, with an
+[email that failed before it was sent](#emails-that-failed-before-they-were-sent)
+to a Family that Send to the rest would still email. So a later reminder, or
+the older send that a Send to the rest replaced, never hides failed emails and
+the button for them. One such email of an invitation keeps the invitation on
+the panel, even after a finished reminder, until it is tried again or the send
+is stopped ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)).
+The panel names it without "Last send:", as a later one may have finished. A
+send still in progress is always shown first, even one that only such an email
+keeps from ending.
+
 **Counts while a send is in progress.** Each Family's email is counted by
 its outbox message state, or, before preparation, by its occurrence:
 
@@ -9415,8 +9428,10 @@ button.
 the send it shows has work left and is not stopped: while it is in
 progress, held or paused, or has an
 [email that failed before it was sent](#emails-that-failed-before-they-were-sent),
-which a stop cancels. It appears and goes with the send as the panel
-updates. It is not offered for a finished send or to anyone else. The panel
+which a stop cancels, or one that could not be prepared, whose Family a stop
+skips ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)). It
+appears and goes with the send as the panel updates. It is not offered for
+any other finished send or to anyone else. The panel
 of a stopped send says **Stopped**, with the time and the Administrator who
 stopped it, and shows its Stopped count. While go-live's
 [catch-up](../background-processing/spec.md#activation-catch-up) is
@@ -10195,6 +10210,16 @@ failed for good is usually not made, and so not on Sent mail; the Family send
 panel, Family email history, Dates and mail schedules and its review, the page
 of a chosen-Family test and a Ministry leader's Last emailed count or show it as
 Failed too ([#3741](https://github.com/epiphany40223/parishkit/issues/3741)).
+[Stop this send](#stop-this-send) stays offered while the send has one, and
+[Send to the rest](#send-to-the-rest) then emails those Families, so a fault
+that failed a whole send needs two steps, not one Retry for each Family
+([#3917](https://github.com/epiphany40223/parishkit/issues/3917)). While a send
+that is over has such emails and is not stopped, the panel says how many, what
+to do in that order, and that an email whose own text was the cause needs no
+stop, since applying the corrected text sends it. It links the failed emails on
+Sent mail and the failed preparations on Background work, and says that Sent
+mail lists the emails that were prepared, not every one, when a preparation
+failed.
 
 Still counted as an email to send: a resume's recovery plan on Pause and resume
 mail, whose page says so.

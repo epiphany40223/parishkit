@@ -25,8 +25,11 @@ from parishkit.stewardship.accounts import family_send_rest_commands as rests
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
 from parishkit.stewardship.accounts.content_forms import revision_patch
+from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
@@ -35,16 +38,21 @@ from parishkit.stewardship.campaigns.schedule_models import (
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import family_mail_delivery_tasks, send_rest_offer
+from parishkit.stewardship.jobs.family_mail_models import FamilyMailPreparation
 from parishkit.stewardship.jobs.family_mail_tasks import TASK_TYPE as PREPARE
+from parishkit.stewardship.jobs.family_mail_tasks import retry_preparation
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
+from parishkit.stewardship.jobs.storage import _status
 
 from . import response_builders
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
+from .role_grants import web_login
 from .task_logins import task_login
+from .taskrun_builders import act
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -56,7 +64,10 @@ from .test_family_mail_bulk_postgresql import (
     send_all,
     single,
 )
-from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
+from .test_family_mail_preparation_postgresql import (
+    claim,
+    family_mail,  # noqa: F401
+)
 from .test_family_mail_prepare_ahead_postgresql import add_reminder
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
 from .test_family_send_stop_postgresql import (
@@ -66,6 +77,8 @@ from .test_family_send_stop_postgresql import (
     stop_as_admin,
 )
 from .test_outbox_boundaries_postgresql import control
+from .test_response_submission_postgresql import form_and_answers
+from .test_response_submission_postgresql import submit as submit_response
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -387,6 +400,177 @@ def test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place(
     assert reached not in {message.family_id for message in again}
     assert len(provider.calls) == 1 + EXTRA
     assert set(provider.calls) == {("test@example.org",)}
+
+
+def fail_preparations(tickets):
+    """Fail each preparation for good, so its email is never made."""
+    for ticket in tickets:
+        queued = _status(TaskRun.objects.get(pk=ticket.task_id))
+        failed = act(act(queued, "claim"), "permanent_failure")
+        assert failed.state == "failed"
+
+
+def retry_as_admin(harness, ticket):
+    """An Administrator's Retry of a failed preparation in Background work."""
+    admin = PortalUser.objects.get(email="admin@example.org")
+    with web_login():
+        return retry_preparation(
+            harness.service.store, admin.pk, ticket.pk, command_id=uuid4()
+        )
+
+
+def stop_on_page(admin):
+    """Stop the panel's send as the page does; the counts it recorded."""
+    preview = post(admin, action="stop_preview")
+    assert preview.status_code == 200, preview.content.decode()
+    done = post(admin, action="stop_confirm", token=token_of(preview))
+    assert done.status_code == 200 and "data-stop-done" in done.content.decode()
+    return FamilySendStop.objects.latest("created_at").impact
+
+
+def rest_on_page(harness, admin):
+    """Send to the rest as the page does, applied; its count of Families."""
+    preview = post(admin, action="rest_preview")
+    assert preview.status_code == 200, preview.content.decode()
+    token = token_of(preview)
+    assert post(admin, action="rest_confirm", token=token).status_code == 200
+    assert install(harness, requested().latest("created_at").pk).state == "applied"
+    return rests.binding(token)["families"]
+
+
+@pytest.mark.parametrize("mode", ["testing", "production"])
+def test_a_send_that_could_not_be_prepared_is_stopped_and_sent_to_the_rest(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+    mode,
+):
+    """Every preparation failed, so no email exists (#3917): the send is
+    over, but the page still stops it, and Send to the rest then emails
+    every Family once. After the stop a Retry is refused. The new send's
+    preparations fail too: it is due a minute before the stopped one, yet
+    the page shows it and stops it as well, and the next one goes out."""
+    harness, path = families
+    if mode == "production":
+        harness = production(harness)
+    admin, _ = signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    start = invitation().current_revision.due_at
+    with campaign_clock(start):
+        plan()
+        tickets = list(FamilyMailPreparation.objects.all())
+        assert len(tickets) == EXTRA + 1
+        fail_preparations(tickets)
+        page = admin.get(PAGE).content.decode()
+        assert "No Family email send is in progress right now" in page
+        assert f"0 sent, {EXTRA + 1} failed" in page
+        assert f"{EXTRA + 1} emails failed before they were sent." in page
+        assert 'value="stop_preview"' in page and offer_state(page) is None
+        assert stop_on_page(admin) == {
+            "skipped": EXTRA + 1,
+            "cancelled": 0,
+            "sending": 0,
+            "unknown": 0,
+            "busy": 0,
+            "unreached": 0,
+        }
+        assert set(ScheduleOccurrence.objects.values_list("state", "reason")) == {
+            ("skipped", "send_stopped")
+        }
+        with pytest.raises(PermissionError):
+            retry_as_admin(harness, tickets[0])
+        page = admin.get(PAGE).content.decode()
+        assert 'value="stop_preview"' not in page and offer_state(page) == "ready"
+        assert f"{EXTRA + 1} Families not reached." in page
+        assert rest_on_page(harness, admin) == EXTRA + 1
+    with campaign_clock(start + timedelta(minutes=1)):
+        plan()
+        second = invitation().current_revision_id
+        fail_preparations(
+            FamilyMailPreparation.objects.filter(
+                occurrence_id__in=ScheduleOccurrence.objects.filter(
+                    revision_id=second
+                ).values("pk")
+            )
+        )
+        cycle = harness.campaign.production_cycle if mode == "production" else 0
+        counts = read_send(harness.campaign.pk, mode, cycle, _now())
+        assert (counts.revision_id, counts.prepare_failed) == (second, EXTRA + 1)
+        page = admin.get(PAGE).content.decode()
+        assert 'value="stop_preview"' in page and offer_state(page) is None
+        assert stop_on_page(admin)["skipped"] == EXTRA + 1
+        assert rest_on_page(harness, admin) == EXTRA + 1
+    with campaign_clock(start + timedelta(minutes=2)):
+        send_everything(harness, path)
+        send_everything(harness, path)
+    sent = emails_of(invitation())
+    assert {message.state for message in sent} == {"delivered"}
+    assert len({message.family_id for message in sent}) == EXTRA + 1
+    # No email but these was ever made, and each went out once.
+    assert OutboxMessage.objects.count() == sent.count() == EXTRA + 1
+    assert len(provider.calls) == EXTRA + 1
+    assert (set(provider.calls) == {("test@example.org",)}) is (mode == "testing")
+
+
+def test_only_families_without_the_email_or_an_answer_are_sent_the_rest(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """One Family got the email, one answered, and the other preparations
+    failed (#3917). Of two retried when the stop is confirmed, the stop
+    cancels the queued one and the running one makes no email. The rest goes
+    once to each Family that has neither the email nor an answer."""
+    harness, path = families
+    harness = production(harness)
+    admin, _ = signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    start = invitation().current_revision.due_at
+    owner = prepare_owner(harness, None)
+    with campaign_clock(start):
+        plan()
+        # The fixture's signed-in Family, which answers below.
+        answered = FamilyCampaign.objects.get(
+            campaign=harness.campaign, family_duid=1
+        ).pk
+        others = FamilyMailPreparation.objects.exclude(
+            occurrence_id=ScheduleOccurrence.objects.get(target=f"family:{answered}").pk
+        )
+        first, queued, running, *_ = others.order_by("pk")
+        with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+            owner.execute(claim(first, owner))
+        connections.close_all()
+        send_all(harness, path)
+        got = OutboxMessage.objects.get(state="delivered").family_id
+        fail_preparations(FamilyMailPreparation.objects.exclude(pk=first.pk))
+        form, answers = form_and_answers(harness)
+        assert submit_response(harness, form, answers).submission is not None
+        retried = retry_as_admin(harness, queued)
+        again = SimpleNamespace(task_id=retry_as_admin(harness, running).run_id)
+        with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+            execution = claim(again, owner)
+        connections.close_all()
+        assert stop_on_page(admin)["skipped"] == EXTRA
+        with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+            owner.execute(execution)
+        connections.close_all()
+        for run in (retried.run_id, again.task_id):
+            assert TaskRun.objects.get(pk=run).state == "cancelled"
+        assert emails_of(invitation()).count() == 1
+        assert rest_on_page(harness, admin) == EXTRA - 1
+    with campaign_clock(start + timedelta(minutes=1)):
+        send_everything(harness, path)
+        send_everything(harness, path)
+    sent = emails_of(invitation())
+    assert {message.state for message in sent} == {"delivered"}
+    reached = [message.family_id for message in sent]
+    assert len(reached) == len(set(reached)) == EXTRA - 1
+    assert not {got, answered} & set(reached)
+    assert OutboxMessage.objects.filter(purpose="initial").count() == EXTRA
 
 
 def test_the_offer_waits_while_the_stopped_send_is_still_going_out(
