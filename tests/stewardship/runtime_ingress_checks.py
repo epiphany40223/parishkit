@@ -84,8 +84,15 @@ def check_ingress(file, project, configuration, run, *, background):
             break
         time.sleep(5)
     assert (answer == healthy) is background
-    response = json.loads(request("/admin/login?private-query-canary").stdout)
-    assert response["status"] in {200, 302}
+    # Valkey was stopped just before. Each web process opens sign-in by its own
+    # health check, every 5 seconds, so one may lag the readiness seen above.
+    deadline = time.monotonic() + 30
+    while True:
+        response = json.loads(request("/admin/login?private-query-canary").stdout)
+        if response["status"] != 503 or time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    assert response["status"] in {200, 302}, response
     assert json.loads(request("/private-path-canary").stdout)["status"] == 404
     assert json.loads(request("/static/synthetic.txt").stdout) == {
         "status": 200,
