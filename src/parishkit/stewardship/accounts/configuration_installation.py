@@ -972,7 +972,14 @@ def coherent_configuration(store):
         if snapshot.pk != runtime.active_configuration_id or version != selected:
             raise ConfigError("Configuration is incomplete or requires recovery.")
     if store.manifest_reference() != key:
-        raise ConfigError("Configuration is incomplete or requires recovery.")
+        # The selection moved during this read: usually a change that has just
+        # begun, judged as the first check above judges it (#3753).
+        raise authority_mismatch(
+            store.active(),
+            snapshot.digest,
+            "Configuration is incomplete or requires recovery.",
+            active_schema=snapshot.validation_schema,
+        )
     if remembered is not None:
         remembered[key] = snapshot
     # Reuse the exact projection instance just verified, including its prefetch

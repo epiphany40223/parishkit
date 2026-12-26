@@ -3715,7 +3715,14 @@ A [service status record](../admin-portal/spec.md#service-status-records)
 write stopped by its own statement or lock limit is a WARNING
 `task_timed_out` that names no task, even when the write ran on a task's
 thread, because no task was stopped. Each one is recorded; a process tries
-the write at most once a minute, which spaces them. There are six
+the write at most once a minute, which spaces them. A Family's request that
+stops waiting for the work-order lock
+([#3753](https://github.com/epiphany40223/parishkit/issues/3753)) is a WARNING
+too, which opens no incident. Each has its process-log line
+(`family_form_lock` or `family_submit_lock`, the limit and the wait), and each
+web process writes at most one durable `lock_timeout` entry a minute, with the
+count since its last one. Waits ended after an entry are counted in the next,
+if there is one; the process log has each. Neither names a Family. There are six
 exceptions to the durable entry, which go to the process log only:
 
 - an online service's `startup_database_wait` timeout, because the database

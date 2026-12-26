@@ -14,7 +14,8 @@ The memory lives in a context variable bound for one web request by
 outside a request (workers, installers, commands) nothing is remembered.
 
 The middleware also finishes a response that a view built for a
-configuration activation in progress (#429), marked ACTIVATION_HOLD: it adds
+configuration activation in progress (#429), or for a Family's wait that ran
+out (#3753, ``family_waits``), marked ACTIVATION_HOLD: it adds
 a short Retry-After and keeps Django from logging that expected 503 as a
 server ERROR. Every other 503 is logged as before.
 """
@@ -23,7 +24,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 _VERIFIED = ContextVar("stewardship_verified_configuration", default=None)
-# The response attribute a view sets on the 503 it answers for an activation.
+# The response attribute a view sets on the 503 it answers for an activation
+# or for a Family's wait that ran out.
 ACTIVATION_HOLD = "stewardship_activation_hold"
 # Seconds a client should wait before retrying during an activation.
 ACTIVATION_RETRY_SECONDS = 2
@@ -45,7 +47,8 @@ def verified_configurations():
 
 
 def mark_activation_response(response):
-    """Finish a 503 a view answered for an activation as an expected wait.
+    """Finish a 503 a view answered for an activation, or a Family's wait that
+    ran out, as an expected wait.
 
     The page's poller already retries a 503; Retry-After says how soon. Only
     a response the view marked ACTIVATION_HOLD is marked as already logged

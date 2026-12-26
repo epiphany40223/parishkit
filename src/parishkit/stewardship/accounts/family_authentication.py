@@ -41,6 +41,7 @@ from parishkit.stewardship.campaigns.lifecycle import (
 )
 from parishkit.stewardship.campaigns.runtime import _now, campaign_facts
 from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.family_waits import FamilyWaits
 from parishkit.stewardship.web.security import login_denial
 
 from . import family_maintenance
@@ -681,6 +682,21 @@ def authenticated_family(
         return request.principal
 
 
+def _signed_in(request, service, **credential):
+    """Whether this code or link signs the Family in, waiting out a settings
+    change (#3753). The attempt is counted by the caller, once, however many
+    tries the wait takes; a try that meets the change signs nobody in."""
+
+    def once():
+        """One lookup and its sign-in transaction."""
+        identity = lookup(service, **credential)
+        return identity is not None and issue_family(
+            request, service, identity, **credential
+        )
+
+    return FamilyWaits().through_change(once)
+
+
 def _ip_counter(service, source):
     """Shared-network allowance tightens temporarily only during detected abuse."""
     base = service.limiter.limits.family_ip
@@ -696,7 +712,7 @@ def entry(request):
     try:
         service = runtime()
         if request.method != "POST":
-            page = unavailable_page(service)
+            page = FamilyWaits().through_change(lambda: unavailable_page(service))
             if page:
                 return _availability(request, page)
             return render(
@@ -729,12 +745,9 @@ def entry(request):
                 service.limiter.limits.family_pair,
                 900,
             )
-            identity = lookup(service, code=code)
             # Pair failures do not lock a now-valid/reactivated code. Only the
             # independent source-IP budget can deny a successful Family login.
-            if identity is not None and issue_family(
-                request, service, identity, code=code
-            ):
+            if _signed_in(request, service, code=code):
                 service.limiter.clear(pair)
                 return HttpResponseRedirect("/family/")
         delay = service.limiter.counters([ip, pair] if pair else [ip], failure=True)
@@ -753,10 +766,7 @@ def access(request, token):
     """Coarse middleware has already admitted this path without hashing its token."""
     try:
         service = runtime()
-        identity = lookup(service, token=token)
-        if identity is not None and issue_family(
-            request, service, identity, token=token
-        ):
+        if _signed_in(request, service, token=token):
             return HttpResponseRedirect("/family/")
         # Valid opaque links remain usable during a limiter outage. Failed links
         # still contribute when the store is available, without permanent IDs.
@@ -778,7 +788,10 @@ def portal(request):
     from .branding_context import display_parish
 
     try:
-        principal = authenticated_family(request, service=runtime(), activity=True)
+        service = runtime()
+        principal = FamilyWaits().through_change(
+            lambda: authenticated_family(request, service=service, activity=True)
+        )
         if principal is None:
             return HttpResponseRedirect("/")
         expires = request.family_session.expires_at

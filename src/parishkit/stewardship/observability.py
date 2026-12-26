@@ -444,6 +444,11 @@ TIMEOUT_LIMITS = frozenset(
         # A failed Family submit's durable entry stopped by its own statement
         # or lock limit (#3317, responses.submit_failures); process log only.
         "submit_log_write",
+        # A Family's request to open the form, or a Submit, that stopped
+        # waiting for the work lock (#3753, family_waits); process log only.
+        # Its durable entry is a ``lock_timeout``, at most one a minute.
+        "family_form_lock",
+        "family_submit_lock",
         # The backup stopped pg_dump at its time limit (#2671 H6,
         # backup.DUMP_SECONDS): a durable timeout kind
         # (audit.schemas.TIMEOUT_KINDS, frozen migration 0221, #2889).

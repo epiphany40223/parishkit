@@ -140,9 +140,9 @@ def counted_work_locks(monkeypatch):
 
     calls, real = [], work_locks.lock_work_order
 
-    def counting():
+    def counting(**options):
         calls.append(1)
-        return real()
+        return real(**options)
 
     monkeypatch.setattr(work_locks, "lock_work_order", counting)
     return calls

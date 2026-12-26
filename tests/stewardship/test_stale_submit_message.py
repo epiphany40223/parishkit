@@ -232,7 +232,7 @@ def test_the_page_is_told_reload_required(monkeypatch, baseline):
 
     monkeypatch.setattr(views, "submit_family", submit_family)
     monkeypatch.setattr(views, "runtime", lambda: None)
-    monkeypatch.setattr(views, "work_transaction", nullcontext)
+    monkeypatch.setattr(views.FamilyWaits, "transaction", nullcontext)
     monkeypatch.setattr(
         views, "record_submit_failure", lambda *args, **kwargs: recorded.append(args)
     )

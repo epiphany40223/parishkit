@@ -261,10 +261,10 @@ def test_an_idle_loop_still_requests_a_pending_catch_up(tmp_path, monkeypatch):
     assert not SourceRefreshCommand.objects.filter(cause="catch_up").exists()
     taken, real = [], work_locks.lock_work_order
 
-    def counting():
+    def counting(**options):
         """Count the lock, then take the real one."""
         taken.append(True)
-        return real()
+        return real(**options)
 
     monkeypatch.setattr(work_locks, "lock_work_order", counting)
     receipts = produce(monkeypatch, now)

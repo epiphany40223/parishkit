@@ -472,6 +472,27 @@ says so, the controls work again, and an answer that comes later changes
 nothing on the page. The page never tries again by itself, so that the Family
 sees that the first try is in doubt; trying again cannot save twice.
 
+Once a web thread has the request, the server answers before that
+([#3753](https://github.com/epiphany40223/parishkit/issues/3753)). Opening the
+form and Submit work one at a time with the rest of the site's work, under the
+[work-order lock](../architecture/spec.md#work-order-lock-scope), and each
+request waits at most 25 seconds for it. A longer wait ends in the definite
+"please try again" answer (status `503`): nothing was saved, the form stays
+open, and the same answers can be sent again. The limit ends when the lock is
+granted, before the request reads or writes anything, so a Submit that has
+begun saving is never ended by it. No other work has this limit. It gives each
+web thread back after 25 seconds but doesn't keep threads free: one long holder
+of the lock can still fill them all, and a request then waits for a thread
+first.
+
+A request that meets a
+[settings change being applied](../data/spec.md#parish-and-integrations) waits
+up to 5 seconds for it and then goes on: the sign-in page, a code, a link, the
+form's page, opening the form and Submit. At most 4 requests in each web
+process, and at most half its threads, wait so at a time; one more is told at
+once to try again, as is one whose wait runs out. The form's checks of its session don't
+wait, since they come again by themselves.
+
 While the session lasts, a Submit that gets no answer leaves the form open
 with a message: "We could not confirm submission. Keep this tab open and try
 again, or sign in again to check the last submission time." In a session Open

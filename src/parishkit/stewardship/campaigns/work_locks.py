@@ -10,21 +10,65 @@ short atomic SQL activation. No worker holds this transaction during provider I/
 """
 
 from contextlib import contextmanager
+from time import monotonic
 from uuid import UUID
 
-from django.db import connection, transaction
+from django.db import OperationalError, connection, transaction
 
 from parishkit.stewardship.storage import StorageInvariantError
 
 WORK_ORDER_LOCK = (736220, 1)
+LOCK_NOT_AVAILABLE = "55P03"
 
 
-def lock_work_order():
-    """Join lifecycle serialization before taking any task/domain write locks."""
+class WorkOrderBusy(Exception):
+    """The work-order lock was not granted within the caller's own limit.
+
+    ``limit`` and ``elapsed`` are seconds. The transaction that asked is
+    aborted and must be left: it can only roll back.
+    """
+
+    def __init__(self, limit, elapsed):
+        super().__init__("The work order stayed busy for the whole limit.")
+        self.limit = limit
+        self.elapsed = elapsed
+
+
+def lock_work_order(*, wait_seconds=None):
+    """Join lifecycle serialization before taking any task/domain write locks.
+
+    It waits as long as it takes, for every caller but a Family's own request,
+    which passes ``wait_seconds`` (``family_waits``, #3753).
+    """
     if connection.vendor != "postgresql" or not connection.in_atomic_block:
         raise StorageInvariantError("Work admission requires a PostgreSQL transaction.")
     with connection.cursor() as cursor:
+        if wait_seconds is None:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s,%s)", WORK_ORDER_LOCK)
+        else:
+            _lock_within(cursor, wait_seconds)
+
+
+def _lock_within(cursor, seconds):
+    """Take the lock within ``seconds`` or raise ``WorkOrderBusy``.
+
+    The limit is this one statement's. It is set for this transaction only,
+    and the earlier value is back before the caller's next statement, so it
+    can end neither later work here nor the connection's next transaction.
+    """
+    cursor.execute("SELECT current_setting('lock_timeout')")
+    (earlier,) = cursor.fetchone()
+    # At least 1 ms: PostgreSQL reads 0 as no limit.
+    limit = f"{max(1, round(seconds * 1000))}ms"
+    cursor.execute("SELECT set_config('lock_timeout',%s,true)", [limit])
+    started = monotonic()
+    try:
         cursor.execute("SELECT pg_advisory_xact_lock(%s,%s)", WORK_ORDER_LOCK)
+    except OperationalError as error:
+        if getattr(error.__cause__, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+            raise
+        raise WorkOrderBusy(seconds, monotonic() - started) from error
+    cursor.execute("SELECT set_config('lock_timeout',%s,true)", [earlier])
 
 
 def require_work_order():
@@ -106,10 +150,13 @@ def export_transaction(campaign_id):
 
 
 @contextmanager
-def work_transaction():
-    """Compose one ordered short transaction, including inside an existing owner."""
+def work_transaction(*, wait_seconds=None):
+    """Compose one ordered short transaction, including inside an existing owner.
+
+    ``wait_seconds`` is ``lock_work_order``'s.
+    """
     with transaction.atomic():
-        lock_work_order()
+        lock_work_order(wait_seconds=wait_seconds)
         yield
 
 
