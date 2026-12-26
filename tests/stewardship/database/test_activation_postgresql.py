@@ -12,7 +12,11 @@ from django.db.models import F
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts import configuration_installation as installer
 from parishkit.stewardship.accounts import configuration_requests as requests
-from parishkit.stewardship.accounts.authority import AuthorityStore, parse_version
+from parishkit.stewardship.accounts.authority import (
+    AuthorityChanging,
+    AuthorityStore,
+    parse_version,
+)
 from parishkit.stewardship.accounts.configuration_models import (
     AppliedConfigurationVersion,
 )
@@ -379,25 +383,35 @@ def test_state_only_receipt_is_lazy_and_does_not_verify_projections(
 def test_coherence_reads_document_once_and_detects_manifest_change(
     initialized, monkeypatch, changed
 ):
-    """The second atomic reference read detects changes without parsing YAML again."""
+    """The second atomic reference read detects changes without parsing YAML again.
+
+    Only a selection that moved is read once more, to tell a change in progress
+    from damage (#3753). Here the new one cannot be read: that is damage.
+    """
     store, root, _ = initialized
     read = Mock(wraps=store.read_version)
     reference = (root.version_id, root.digest)
     monkeypatch.setattr(store, "read_version", read)
+    moved = (uuid4(), "a" * 64)
     monkeypatch.setattr(
         store,
         "manifest_reference",
-        Mock(side_effect=[reference, (uuid4(), "a" * 64) if changed else reference]),
+        Mock(side_effect=[reference, moved, moved] if changed else [reference] * 2),
     )
     if changed:
-        with pytest.raises(ConfigError, match="recovery"):
+        with pytest.raises(ConfigError) as refused:
             installer.coherent_configuration(store)
+        assert not isinstance(refused.value, AuthorityChanging)
+        assert [call.args for call in read.call_args_list] == [
+            (root.version_id,),
+            (moved[0],),
+        ]
     else:
         assert (
             installer.coherent_configuration(store).active_configuration_id
             == root.version_id
         )
-    read.assert_called_once_with(root.version_id)
+        read.assert_called_once_with(root.version_id)
 
 
 def test_failed_corruption_probe_rolls_back_guard_ddl(initialized):
@@ -821,7 +835,6 @@ def test_unlocked_materializer_and_unconfigured_coherence_fail_closed(tmp_path):
 @pytest.mark.parametrize("ahead", [1, 2])
 def test_authority_checks_name_only_a_one_step_activation(initialized, ahead):
     """coherent_configuration and mail_authority map the window (#429)."""
-    from parishkit.stewardship.accounts.authority import AuthorityChanging
     from parishkit.stewardship.runtime_background import mail_authority
 
     store, root, _ = initialized

@@ -66,12 +66,13 @@ def test_request_scope_never_masks_a_changed_selection(
         reads = []
 
         def moved_after_first_read():
-            """store.active() sees the real selection; the final re-read moved."""
+            """store.active() sees the real selection; later reads moved."""
             reads.append(None)
             return reference if len(reads) == 1 else (reference[0], "0" * 64)
 
         # A concurrent activation between the two manifest reads of a call that
-        # finds its corpus remembered: only the final re-read disagrees.
+        # finds its corpus remembered: the re-read disagrees, and one more read
+        # judges the selection that it moved to (#3753).
         monkeypatch.setattr(store, "manifest_reference", moved_after_first_read)
         with (
             CaptureQueriesContext(connection) as queries,
@@ -79,7 +80,7 @@ def test_request_scope_never_masks_a_changed_selection(
             transaction.atomic(),
         ):
             coherent_configuration(store)
-        assert len(reads) == 2
+        assert len(reads) == 3
         # The remembered path was taken: no corpus (intake) query ran.
         assert not any(
             "stewardship_configuration_version" in query["sql"]
