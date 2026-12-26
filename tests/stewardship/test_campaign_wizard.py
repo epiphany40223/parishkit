@@ -591,6 +591,7 @@ def test_load_notice_offers_the_load_until_families_exist():
         ("content_catalog", "content", False),
         ("content_edit", "content", True),
         ("content_revision", "content", True),
+        ("content_page_add", "content", True),
         ("content_history", "settings", True),
         ("content_history_revision", "settings", True),
         ("schedule_new", "schedules", True),
@@ -606,7 +607,8 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
     Campaign settings' own page (and Share options') saves directly (#1404
     PR 4), and so do the sub-pages that save: Pages and emails' editor and
     New and Edit scheduled email (PR 4b), each with its own form. Content
-    history and the Campaign calendar, which save nothing, do not. Campaign
+    history and the Campaign calendar, which save nothing, do not, nor does
+    Add a page, whose change is reviewed there too (#1063). Campaign
     images' refused upload, drawing Campaign images again, saves directly
     with that page's own save form (PR 4c).
     """

@@ -58,13 +58,15 @@ from .admin_editing import (
 )
 from .artwork_views import artwork_patch
 from .authentication import runtime
-from .campaign_views import _scope, _state, _target
+from .campaign_views import _scope, _state
 from .campaign_wizard_models import CampaignSetupReview, item_key
 from .content_defaults import default_initial, drawn_values
 from .content_forms import (
     OFFERED_EMAIL_LABELS,
+    OWN_TEXT_STAYS,
     ContentForm,
     counts_now,
+    is_own_page,
     matches_default,
     page_slots,
     revision_patch,
@@ -76,7 +78,7 @@ from .content_forms import (
 from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
-from .page_order import page_list
+from .page_order import page_list, pages_changeable
 from .past_sends import FAMILY_MAIL, past_sends, time_passed
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
@@ -230,10 +232,12 @@ def removal_reason(configuration, campaign, previous, note):
     is nothing to remove, and an email a mail schedule still sends can't be
     deleted until that schedule sends another (revision_patch). The editor
     shows the button unavailable with this reason instead of refusing
-    afterwards.
+    afterwards. An own page's text (#1063) goes only with its page.
     A retired receipt closing note (``note``) is saved text the removal
     takes away, so it counts as something to remove.
     """
+    if previous and is_own_page(previous["values"]["kind"], previous["values"]["slot"]):
+        return OWN_TEXT_STAYS
     if previous is None:
         if note is None:
             return _("Nothing is saved here yet, so there is nothing to remove.")
@@ -453,7 +457,7 @@ def _kept_items(campaign):
     )
 
 
-def _catalog(request, configuration, campaign, *, movable):
+def _catalog(request, configuration, campaign):
     """List named page slots and independent email revisions for per-mail selection.
 
     The email tables are action tables (#879): their Delete dialogs post the
@@ -462,7 +466,7 @@ def _catalog(request, configuration, campaign, *, movable):
     Each row says whether it was kept as is in the campaign wizard
     (``kept``), which the list shows in place of Default text (#1404 PR 6b).
     The pages a Family opens after signing in are listed in the form's order,
-    which can change while ``movable`` (``page_order.page_list``, #1063); the
+    which can change until the campaign has ended (``page_order``, #1063); the
     texts shown outside the form are listed apart.
     """
     pages, emails = catalog_entries(configuration, campaign)
@@ -478,15 +482,27 @@ def _catalog(request, configuration, campaign, *, movable):
         {
             "campaign": campaign,
             "page_list": page_list(
-                campaign.active_configuration.values, pages, movable=movable
+                campaign.active_configuration.values,
+                pages,
+                movable=pages_changeable(campaign),
             ),
             "order_url": reverse("admin:content_page_order"),
+            "add_url": reverse("admin:content_page_add"),
             "emails": emails,
             "base_digest": configuration.active_configuration.digest,
             "delete_url": reverse("admin:content_delete"),
             "refresh_url": request.path,
         },
     )
+
+
+def writing_area(form):
+    """The form's HTML as the editor's writing area draws it: always sanitized, so
+    a refused text never reaches the visual editor as it was typed."""
+    try:
+        return visual_html(sanitize_html(form["html"].value() or ""))
+    except ValueError:
+        return ""
 
 
 def _page(
@@ -507,7 +523,7 @@ def _page(
     save_focus="",
     remove_unavailable=None,
 ):
-    """Never insert rejected user HTML into the visual editor without sanitizing it.
+    """The editor's page for one form.
 
     ``default_url`` offers to start an empty slot (or, when ``saved``, reset a
     configured one) from its default text; ``started`` says the form now
@@ -532,10 +548,6 @@ def _page(
     this page's text can't be used now (removal_reason), or None.
     """
     change_gate = not (form.is_bound or started or folded or stale is not None)
-    try:
-        visual = visual_html(sanitize_html(form["html"].value() or ""))
-    except ValueError:
-        visual = ""
     # The editor is the first step of edit, review, apply (#196).
     admin_navigation.place(request, flow="change", step="edit")
     response = render(
@@ -547,7 +559,7 @@ def _page(
             "label": label,
             # Names the page or email in the Admin breadcrumb trail.
             "breadcrumb_label": label,
-            "visual": visual,
+            "visual": writing_area(form),
             "default_url": default_url,
             "saved": saved,
             "started_from_default": started,
@@ -1145,14 +1157,15 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             state = _state(service)
             configuration, campaign = state[0], _content_campaign(state, campaign_id)
             if kind is None:
-                # The order locks as the campaign's other structure does.
-                campaigns, held = state[1], state[3]
-                movable = _target(configuration, campaigns, held, campaign_id)[1]
-                response = _catalog(request, configuration, campaign, movable=movable)
+                response = _catalog(request, configuration, campaign)
             else:
                 label, previous, note, shown = editor_content(
                     configuration, campaign, kind, slot, revision_id
                 )
+                # An own page (#1063) has no default text.
+                own = is_own_page(kind, slot)
+                if start and own:
+                    raise LookupError("This page has no default text.")
                 # "?start=default" only pre-fills the form: it starts an empty
                 # slot or resets a configured one, and nothing changes until
                 # the Admin previews and applies it like any other edit.
@@ -1193,7 +1206,9 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                         form,
                         campaign,
                         label,
-                        default_url=None if start else request.path + "?start=default",
+                        default_url=None
+                        if start or own
+                        else request.path + "?start=default",
                         # A folded closing note is saved text too, so the
                         # default link offers a reset, not a start.
                         saved=shown is not None,

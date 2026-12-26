@@ -121,8 +121,13 @@ def test_an_added_person_follows_the_people_and_is_sent(page, component_origin):
 
 
 @one_engine
-def test_a_refused_submit_lists_its_errors_in_the_order(page, component_origin):
-    """The first page with an error opens, and each link opens its own."""
+@pytest.mark.parametrize("own", [(), ("own_1", "own_2")], ids=["built-in", "own"])
+def test_a_refused_submit_lists_its_errors_in_the_order(page, component_origin, own):
+    """The first page with an error opens, and each link opens its own, also with
+    the parish's own pages before and among them, which have none."""
+    form = ordered_form([*own[:1], *ORDER[:2], *own[1:], *ORDER[2:]])
+    form["own_pages"] = [{"key": key, "title": f"Page {key[-1]}"} for key in own]
+    form["content"] |= {key: "<p>Words.</p>" for key in own}
     refusal = {
         "error": "validation",
         "fields": {
@@ -134,7 +139,7 @@ def test_a_refused_submit_lists_its_errors_in_the_order(page, component_origin):
     opened(
         page,
         component_origin,
-        ordered_form(),
+        form,
         lambda route: route.fulfill(status=422, json=refusal),
     )
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")

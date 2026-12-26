@@ -797,8 +797,13 @@ pk-admin get content_history
   each chosen `revision_id`) is the table's Delete, a destructive
   confirmation, so it needs `--yes`. It offers only unused emails; a
   schedule's email and the confirmation email are not offered.
-- **The order of the Family pages** can't be changed with `pk-admin`; use the
-  page.
+- **Family pages.** Add a page is `content_page_add`, whose form
+  `own-page-add-form` takes `title` and `html`. On `content_catalog`,
+  `own-page-rename-own_N` takes a new `title`, and `own-page-delete-own_N` is
+  posted as drawn. Each answers with its review,
+  whose Apply form is `own-page-add-review-apply` for Add a page and
+  `page-order-review-apply` for the others; a deletion's needs `--yes`. The order
+  can't be changed with `pk-admin`; use the page.
 - **Content history** lists the campaign's retained pages and emails as
   links to their fictional samples.
 

@@ -10,7 +10,11 @@ from django import forms
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from parishkit.stewardship.campaigns.family_pages import PARTS
+from parishkit.stewardship.campaigns.family_pages import (
+    PARTS,
+    has_seen_text,
+    own_pages,
+)
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
     FAMILY_CREDENTIAL_PLACEHOLDERS,
@@ -105,7 +109,8 @@ LEGACY_PAGE_REFERENCES = frozenset(
 def page_slots(campaign):
     """Expose enabled module introductions; retained disabled text stays inert.
 
-    The retired receipt closing note is never offered (see receipt_note).
+    The retired receipt closing note is never offered (see receipt_note). The
+    parish's own pages (#1063) come last, each by its title.
     """
     excluded = {
         slot
@@ -120,7 +125,16 @@ def page_slots(campaign):
     if not campaign["additional_information"]:
         excluded.add("additional")
     excluded.add("submission_confirmation")
-    return {slot: label for slot, label in PAGE_LABELS.items() if slot not in excluded}
+    labels = {slot: name for slot, name in PAGE_LABELS.items() if slot not in excluded}
+    return labels | own_pages(campaign)
+
+
+def is_own_page(kind, slot):
+    """Whether this is the text of one of the parish's own pages (#1063).
+
+    Such a text has no default, and is there for as long as its page is.
+    """
+    return kind == "page" and slot is not None and slot not in PAGE_LABELS
 
 
 # Field-level messages for a part whose placeholders are refused (#563) where
@@ -156,6 +170,12 @@ ACCESS_LABELS = {
     "family_url": _("the Family's link"),
     "family_code": _("the Family's code"),
 }
+# An own page's text (#1063): the configuration is refused without one.
+OWN_TEXT = _("Add a text. Every Family has to open this page.")
+OWN_TEXT_STAYS = _(
+    "Every page of your own needs its text. To take the page away, delete it "
+    "under Family pages on Pages and emails."
+)
 # The box beside the plain text, named by the refusals that send a reader
 # to it. One label wherever the form is drawn.
 GENERATE_LABEL = _("Make the plain text from the email text")
@@ -326,6 +346,11 @@ class ContentForm(AdminForm):
         values = super().clean()
         if "subject" in self.fields:
             self._name_subject_problems()
+        own = is_own_page(self.kind, self.slot)
+        if own and values.get("clear"):
+            self.add_error(
+                None, forms.ValidationError(OWN_TEXT_STAYS, code="own_page_text")
+            )
         if self.errors or values.get("clear"):
             return values
         # Slots without plain-text controls always generate it from the HTML.
@@ -360,6 +385,8 @@ class ContentForm(AdminForm):
             self.add_error("html", forms.ValidationError(message, code="form_part"))
         if self.kind == "page" and not self.errors:
             html, text = without_parts(html, text, allowed)
+        if own and not self.errors and not has_seen_text(html):
+            self.add_error("html", forms.ValidationError(OWN_TEXT, code="no_text"))
         parts = [("html", html), ("text", text)]
         if self.kind == "email":
             parts.append(("subject", values["subject"]))
@@ -522,7 +549,8 @@ class _DefaultForm(ContentForm):
 
 
 def applicable_slots(campaign):
-    """Every (kind, slot) a campaign's enabled modules can show or send."""
+    """Every (kind, slot) a campaign's enabled modules can show or send, less the
+    parish's own pages, which have no default."""
     return [
         (kind, slot)
         for kind, labels in (
@@ -530,6 +558,7 @@ def applicable_slots(campaign):
             ("email", OFFERED_EMAIL_LABELS),
         )
         for slot in labels
+        if not is_own_page(kind, slot)
     ]
 
 
@@ -559,10 +588,11 @@ def matches_default(values):
     the default's canonical revision (same campaign owner) is exact; any
     edit, however small, counts as customized. Content saved from an earlier
     default of the slot (``retired_data``) still counts as the default, so
-    improving a default does not make untouched content look customized.
+    improving a default does not make untouched content look customized. An own
+    page's text has no default.
     """
     kind, slot = values["kind"], values["slot"]
-    return any(
+    return not is_own_page(kind, slot) and any(
         values == _canonical(data, kind, slot, values["campaign_id"])
         for data in (default_data(kind, slot), *retired_data(kind, slot))
     )

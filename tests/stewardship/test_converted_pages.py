@@ -213,6 +213,7 @@ CONVERTED_GROUPS = {
         # Part 3, Pages and emails (#2773).
         "content-catalog.html",
         "content-settings.html",
+        "own-page-add.html",
         "content-history.html",
         "campaign-mail.html",
         "campaign-mail-families.html",
@@ -406,6 +407,8 @@ CONVERTED_PARTS_GROUPS = {
         # The Family pages in the form's order, and one text's line (#1063).
         "page-order-list.html",
         "page-text.html",
+        "own-page-rename.html",
+        "own-page-refused.html",
     },
     # A7: Automation access's notices region (part 2); the leader reviews
     # are answers the dialog draws, not includes (#3073). The Users page's
@@ -454,6 +457,8 @@ FRAGMENTS = {
     "refresh-schedule-check.html": "integration-settings.html",
     # Data to fix in ParishSoft's counts region (#3072).
     "data-to-fix-status.html": "data-to-fix.html",
+    # Rename's form, refused (#1063).
+    "own-page-refused.html": "content-catalog.html",
 }
 # The parts Python names, so no template does: an action's answer, and a
 # System health tile's panel (system_health.Tile.panel, by the tile's key),

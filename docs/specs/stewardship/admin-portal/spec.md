@@ -2551,7 +2551,8 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `content_edit` | _page or email name_ | Pages and emails | Administrator | Edit page or email | `/admin/campaign/content/<kind>/<slot>/` | (same) | Object-named (exception). |
 | `content_revision` | _email name_ | Pages and emails | Administrator | _email template name_; Content revision | `/admin/campaign/content/email/<slot>/<revision>/` | (same) | Object-named (exception); links its own test page. |
 | `content_delete` | Delete email templates | Pages and emails | Administrator | (new, #879) | `/admin/campaign/content/deletion/` (POST only) | (same) | The email tables' confirmation dialog posts here. |
-| `content_page_order` | Order of the Family pages | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/order/` (POST only) | (same) | The Family pages list's Save and its review post here. |
+| `content_page_order` | Change the Family pages | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/order/` (POST only) | (same) | The Family pages list's Save, Rename and Delete, and their reviews, post here. |
+| `content_page_add` | Add a page | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/addition/` | (same) | The content editor of a new Family page, with its title; its review and Apply post here. |
 | `campaign_mail` | Preview and test email | _email name_ | Administrator | Campaign email test | `/admin/campaign/content/test/<revision>/` | (same) | Returns to the page it was opened from (Go live, Pause and resume mail). |
 | `campaign_mail_families` | Try this email as real Families | Preview and test email | Administrator | Send this email to chosen Families; Send to chosen Families | `/admin/campaign/content/test/<revision>/families/` | (same) | Renamed by [#3227](https://github.com/epiphany40223/parishkit/issues/3227); Preview and test email links it as Choose Families to try. |
 | `artwork_settings` | Campaign images | Menu: Campaign images | Administrator | (same) | `/admin/campaign/images/` | (same) |  |
@@ -6743,9 +6744,32 @@ while the form isn't open are listed apart, as **Pages outside the form**.
 - The server takes every movable page once. A missing, repeated or
   unknown one, an unchanged order and a list drawn before another change are
   refused.
-- Once the campaign's structure is [locked](../spec.md#campaign-lifecycle), the list
-  has no controls and a notice says why. A list opened before then is refused at
-  Save, and at Apply.
+- **[Own pages](../family-page-designer/spec.md#own-pages).** **Add a page**, under
+  the list, opens a page of its own: a title above
+  [the content editor](#the-content-editor), with every tool of a Family page but
+  Form part (Administrator, December 26, 2026). Images come from Hosted files, so
+  they work before the page exists. Its review says that every Family has to open
+  the page, and shows the pages now and after, and the text. Nothing is stored
+  before its Apply, which then opens Pages and emails at the new page's row. Inside the campaign wizard it is
+  reviewed the same way. The page goes last, before Review; its text is edited
+  later as the others are, with no default text to start from and nothing to remove.
+  A reload would lose the text, so no refusal or unknown outcome here asks for one:
+  the words say to look on Pages and emails in another tab, and that the text stays.
+  The line beside the button counts the pages, and at five says why no more
+  can be added.
+- The row of an own page has **Rename** and **Delete**
+  ([UI-R-032](../../ui-conventions/spec.md#tables)). Rename asks in a dialog;
+  Delete goes to its review, which shows the text that goes and says that it can't
+  be restored.
+- A title or a text that can't be used is refused where it was typed, and stays
+  there: Rename's in its dialog, in a line whose room is kept. The page and its text
+  are one change, and the server alone gives a new page its ID. It checks the limit
+  of five and the version of the pages at the review, and the version at Apply.
+- Rename and Delete wait while a move isn't saved, with the reason: their
+  Apply draws the list anew. Their reviews show the pages now and after, too.
+- The pages can change until the campaign has ended, also while it is live. Then the
+  list has no controls and a notice says why. A list opened before is refused at
+  its review, and at Apply.
 
 Each mail type's emails are a short Admin table shown whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
 subject (with its copy number when an earlier email

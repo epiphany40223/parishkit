@@ -133,6 +133,8 @@ DIALOG_PAGES = {
     # Send to the Testing recipient's dialog, which the directory and the
     # Timeline include (#3235; test_family_link_email.py checks both do).
     "family-link-email.html": "components/family-link-email-dialog.html",
+    # Rename, in a dialog of the Family pages list (#1063).
+    "own-page-rename.html": "page-order-list.html",
 }
 
 

@@ -984,6 +984,7 @@ PAGE_TEMPLATES = TEMPLATES | {
     "content_edit": "content-settings.html",
     "content_revision": "content-settings.html",
     "content_delete": "content-catalog.html",
+    "content_page_add": "own-page-add.html",
     "content_page_order": "content-catalog.html",
     "schedule_delete": "schedule-settings.html",
 }

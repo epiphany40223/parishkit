@@ -1,13 +1,18 @@
-"""Save the order of the Family form's pages, from Pages and emails (#1063).
+"""Change the Family form's pages, from Pages and emails (#1063).
 
-The Family pages list posts here. A Review (``preview``) is answered with the
-shared review dialog's fragment, the order now and after; its Apply (``confirm``)
-with the change's status, which the dialog follows before it redraws the list in
-place. The order becomes the campaign's ``family_pages`` value, or no value for
-the usual order. The parish's own pages and their highest ID stay as they are.
-It can change on an unlocked Testing draft only: this list refuses it from
-go-live on, though ``campaigns.admission`` and SQL's campaign pointer guard let
-a live campaign change its pages (#1063).
+The Family pages list posts three changes to ``content_page_order``: its order
+(Save), and a page of the parish's own renamed or deleted. Add a page has a page of
+its own, ``content_page_add``: the content editor with a title, where nothing is
+stored before Apply. A Review (``preview``) is answered with the shared review dialog's
+fragment, the pages now and after; its Apply (``confirm``) with the change's status,
+which the dialog follows. A title or a text that can't be used is answered with its
+form again (status 400), so what was typed stays where it was typed.
+
+The pages become the campaign's ``family_pages`` value, or no value for the usual
+order where no page was ever added. An own page and its text are one change: the
+configuration is refused with either alone. The server alone gives a new page its
+ID (``family_pages.with_page``). The pages can change until the campaign has
+ended, also while it is live (``page_order.pages_changeable``).
 """
 
 from uuid import uuid4
@@ -23,12 +28,20 @@ from django.views.decorators.http import require_http_methods
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.family_pages import (
     KEY,
+    OWN_LIMIT,
     own_pages,
     page_order,
     usual_order,
     with_order,
+    with_page,
+    with_title,
+    without_page,
 )
-from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.campaigns.work_locks import (
+    read_transaction,
+    work_transaction,
+)
+from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
@@ -36,21 +49,35 @@ from parishkit.stewardship.web.refusals import (
     UserFacingStale,
     stale_page,
     unexpected_fields,
+    with_default_code,
 )
 
-from . import admin_navigation
+from . import admin_navigation, setup_help
 from .admin_editing import (
     confirm_intent,
     error_response,
     form_action,
     principal,
     sign_preview,
+    summary_errors,
 )
 from .authentication import runtime
-from .campaign_views import _scope, _state, _target
-from .content_views import _content_campaign, catalog_entries
+from .campaign_views import _scope, _state
+from .content_forms import sample_render
+from .content_views import (
+    _content_campaign,
+    _records,
+    catalog_entries,
+    writing_area,
+)
 from .limiting import LimiterUnavailable
-from .page_order import order_review, shown_parts
+from .page_order import (
+    NewPageForm,
+    RenameForm,
+    order_review,
+    pages_changeable,
+    shown_parts,
+)
 from .policy import Capability, allows
 from .request_patch import build_candidate
 from .sessions import authenticated_admin
@@ -59,11 +86,61 @@ SALT = "stewardship-page-order-preview-v1"
 UNCHANGED = _("The pages are already in this order.")
 
 
-def locked():
-    """The refusal of a list drawn before the campaign's structure was locked."""
+# What each change of the list posts, besides the page's version and the action. A
+# change that names none is the order's Save.
+FIELDS = {
+    "order": {"page"},
+    "rename": {"page", "title"},
+    "delete": {"page"},
+}
+
+
+class Refused(Exception):
+    """A title or a text that can't be used; ``form`` says why."""
+
+    def __init__(self, form):
+        """Keep the form, which the answer draws."""
+        super().__init__("The page is refused.")
+        self.form = form
+
+
+ENDED = _("The Family pages can no longer change.")
+
+
+def ended():
+    """The refusal of a list drawn before the campaign ended."""
     return UserFacingStale(
-        _("The order of the Family pages can no longer change."),
-        fix=_("It locks when the campaign is scheduled or goes live. Reload the page."),
+        ENDED, fix=_("The campaign has ended. Reload the page."), reason="stale_page"
+    )
+
+
+def ended_new(*, typed):
+    """The same of Add a page: a reload would lose what was ``typed``, and with
+    nothing typed it would only be refused again."""
+    if typed:
+        fix = _(
+            "The campaign has ended, so no page can be added. Your title and text "
+            "stay here. Pages and emails, in another tab, shows the pages there are."
+        )
+        return UserFacingStale(ENDED, fix=fix, reason="stale_page")
+    return UserFacingStale(
+        ENDED,
+        fix=_("The campaign has ended, so no page can be added."),
+        link=reverse("admin:content_catalog"),
+        link_label=_("Pages and emails"),
+        reason="stale_page",
+    )
+
+
+def stale_new():
+    """The refusal of a new page written against an older version. A reload would lose
+    it, and the version may have moved because the page was added after all."""
+    return UserFacingStale(
+        _("Something was changed while you wrote this page."),
+        fix=_(
+            "Your title and text stay here. In another tab, look on Pages and emails "
+            "whether the page is there. If not, open Add a page there and copy them."
+        ),
         reason="stale_page",
     )
 
@@ -78,85 +155,240 @@ def posted_order(names, usual):
     return tuple(names)
 
 
-def _review(request, service, actor, state, campaign_id, salt):
+def _unchanged(message):
+    """The refusal of a Review that changes nothing. The list's own gates keep it
+    out of reach, so only a request that bypasses the page script meets it."""
+    return UserFacingError(message, fix=_("Nothing was changed."))
+
+
+def _page_named(posted, values):
+    """The own page a Rename or Delete names, and its title."""
+    name = posted.get("page", "")
+    title = own_pages(values).get(name)
+    if title is None:
+        raise UserFacingError(
+            _("This page is no longer there."),
+            fix=_("Nothing was changed. Reload the page."),
+        )
+    return name, title
+
+
+def _new_page(posted, values, digest):
+    """The form of a new page: ``posted``, or empty (None) at version ``digest``.
+
+    The server alone gives its name, from the applied value; a request can't."""
+    try:
+        slot, _value = with_page(values, "")
+    except ValueError:
+        raise UserFacingError(
+            _("No more pages can be added: %(limit)s is the most.")
+            % {"limit": OWN_LIMIT},
+            fix=_("Nothing was changed. Delete a page of your own first."),
+        ) from None
+    form = NewPageForm(
+        posted,
+        slot=slot,
+        taken=own_pages(values).values(),
+        initial={"base_digest": digest},
+    )
+    setup_help.apply(form, setup_help.CONTENT)
+    return form
+
+
+def _changed(change, posted, campaign, records):
+    """One change: the new ``family_pages`` value, the text records that go or
+    come with it, and what its review says."""
+    values = campaign.active_configuration.values
+    if change == "order":
+        usual = usual_order(values)
+        order = posted_order(posted.getlist("page"), usual)
+        if order == (page_order(values) or usual):
+            raise _unchanged(UNCHANGED)
+        return with_order(values, order), [], {}
+    if change == "add":
+        form = _new_page(posted, values, posted["base_digest"])
+        if not form.is_valid():
+            raise Refused(form)
+        title = form.cleaned_data["title"]
+        text = form.values(campaign_id=campaign.pk, slot=form.slot)
+        record = {"section": "content", "id": str(uuid4()), "values": text}
+        return (
+            with_page(values, title)[1],
+            [{"operation": "add", **record}],
+            # Pages and emails opens again at the new page's row.
+            {"title": title, "text": text, "row": f"content-page-{form.slot}"},
+        )
+    page, title = _page_named(posted, values)
+    if change == "rename":
+        taken = [name for slot, name in own_pages(values).items() if slot != page]
+        form = RenameForm(posted, taken=taken)
+        form.page = page
+        if not form.is_valid():
+            raise Refused(form)
+        new = form.cleaned_data["title"]
+        if new == title:
+            raise _unchanged(_("The page already has this title."))
+        return with_title(values, page, new), [], {"title": title, "new": new}
+    record = next(
+        row
+        for row in records
+        if (row["values"]["kind"], row["values"]["slot"]) == ("page", page)
+    )
+    return (
+        without_page(values, page),
+        [{"operation": "remove", "section": "content", "id": record["id"]}],
+        {"title": title, "text": record["values"]},
+    )
+
+
+def _review(posted, change, service, actor, state, campaign_id, salt):
     """Check a Review and sign it; what its fragment draws."""
-    configuration, campaigns, held, fingerprint = state[0], state[1], state[3], state[4]
+    configuration, fingerprint = state[0], state[-1]
     campaign = _content_campaign(state, campaign_id)
-    if not _target(configuration, campaigns, held, campaign_id)[1]:
-        raise locked()
+    if not pages_changeable(campaign):
+        raise ended_new(typed=True) if change == "add" else ended()
     base = service.store.active()
     digest = configuration.active_configuration.digest
-    if base is None or not request.POST.get("base_digest") == base.digest == digest:
-        raise stale_page()
+    if base is None or not posted.get("base_digest") == base.digest == digest:
+        raise stale_new() if change == "add" else stale_page()
     values = campaign.active_configuration.values
-    usual = usual_order(values)
-    order = posted_order(request.POST.getlist("page"), usual)
-    before = page_order(values) or usual
-    if order == before:
-        # Save waits for a change (data-require-change), so only a request
-        # that bypasses the page script meets this.
-        raise UserFacingError(UNCHANGED, fix=_("Nothing was changed."))
+    value, texts, said = _changed(
+        change, posted, campaign, _records(configuration, campaign.pk)
+    )
     patch = [
+        *texts,
         {
             "operation": "update",
             "section": "campaigns",
             "id": str(campaign.pk),
-            "values": {KEY: with_order(values, order)},
-        }
+            "values": {KEY: value},
+        },
     ]
     build_candidate(base, patch, candidate_id=uuid4())
+    after = values | {KEY: value}
     pages, _emails = catalog_entries(configuration, campaign)
-    shown = shown_parts(values, pages)
-    return order_review(before, order, shown, own_pages(values)) | {
-        "preview": sign_preview(
-            actor=actor,
-            configuration=configuration,
-            patch=patch,
-            salt=salt,
-            snapshot=fingerprint,
+    sample = "text" in said and sample_render(
+        said["text"],
+        parish=document_parish(base.document()),
+        campaign=values,
+        mark=True,
+    )
+    return (
+        order_review(
+            page_order(values) or usual_order(values),
+            page_order(after) or usual_order(after),
+            shown_parts(values, pages),
+            own_pages(values),
+            own_pages(after),
         )
+        | said
+        | {
+            "change": change,
+            "sample": sample,
+            "live": campaign.state == "active",
+            "preview": sign_preview(
+                actor=actor,
+                configuration=configuration,
+                patch=patch,
+                salt=salt,
+                snapshot=fingerprint,
+            ),
+        }
+    )
+
+
+def _refused(response):
+    """Mark the answer to a title or a text that can't be used (status 400)."""
+    response.stewardship_safe_error = True
+    return with_default_code(response)
+
+
+def _refused_title(request, form):
+    """Rename's form again, which the page script reads for its errors only."""
+    context = {
+        "errors": summary_errors(form),
+        "key": form.page,
+        "title": form["title"].value() or "",
+        "title_error": True,
     }
+    return _refused(
+        render(request, "stewardship/own-page-refused.html", context, status=400)
+    )
 
 
-@require_http_methods(["POST"])
-def content_page_order(request, campaign_id):
-    """Review or apply a new order of the Family pages (see the module)."""
+def _add_page(request, form, campaign, *, status=200):
+    """Add a page, drawn for its GET, and again to refuse its Review: the page
+    script then reads the errors into the page that is open."""
+    return render(
+        request,
+        "stewardship/own-page-add.html",
+        {
+            "form": form,
+            "campaign": campaign,
+            "visual": writing_area(form),
+            "post_url": request.path,
+            "catalog_url": reverse("admin:content_catalog"),
+            "errors": summary_errors(form) if status == 400 else [],
+        },
+        status=status,
+    )
+
+
+def _new(state, campaign_id):
+    """What Add a page draws: its empty form and the campaign."""
+    configuration = state[0]
+    campaign = _content_campaign(state, campaign_id)
+    if not pages_changeable(campaign):
+        raise ended_new(typed=False)
+    values = campaign.active_configuration.values
+    return _new_page(None, values, configuration.active_configuration.digest), campaign
+
+
+def _confirmed(request, service, actor, salt, *, link=None):
+    """Apply: the signed change recorded, and its status page. ``link`` is where an
+    expired review is asked for again; Add a page has none, since its text stays."""
+    # Change status leads back to the list, which these addresses are not.
+    listing = reverse("admin:content_catalog")
+    receipt = confirm_intent(
+        request,
+        service,
+        actor,
+        token=request.POST["preview"],
+        salt=salt,
+        link=link,
+        current_scope=_scope,
+    )
+    admin_navigation.remember_origin(request, receipt.request_id, path=listing)
+    return HttpResponseRedirect(
+        reverse("admin:configuration_request", args=[receipt.request_id])
+    )
+
+
+def _reviewed(request, service, actor, campaign_id, change, salt):
+    """Preview: the review's fragment, or the form again with what is wrong."""
+    try:
+        with work_transaction():
+            state = _state(service)
+            review = _review(
+                request.POST, change, service, actor, state, campaign_id, salt
+            )
+        return render(request, "stewardship/page-order-review.html", {"review": review})
+    except Refused as refused:
+        if change == "rename":
+            return _refused_title(request, refused.form)
+        campaign = _content_campaign(state, campaign_id)
+        return _refused(_add_page(request, refused.form, campaign, status=400))
+
+
+def _answer(request, campaign_id, answer):
+    """``answer(service, actor)``'s response, within the checks of every request."""
     try:
         service = runtime()
         actor = principal(request, service)
         filters(request.GET, allowed=set())
         if request.FILES:
             raise unexpected_fields(request.FILES, allowed=())
-        action = form_action(
-            request.POST,
-            preview_fields={"base_digest", "page"},
-            multiple_fields={"page"},
-        )
-        salt = f"{SALT}:{campaign_id}"
-        if action == "confirm":
-            # Change status leads back to the list, which this address is not.
-            listing = reverse("admin:content_catalog")
-            receipt = confirm_intent(
-                request,
-                service,
-                actor,
-                token=request.POST["preview"],
-                salt=salt,
-                link=listing,
-                current_scope=_scope,
-            )
-            admin_navigation.remember_origin(request, receipt.request_id, path=listing)
-            response = HttpResponseRedirect(
-                reverse("admin:configuration_request", args=[receipt.request_id])
-            )
-        else:
-            with work_transaction():
-                review = _review(
-                    request, service, actor, _state(service), campaign_id, salt
-                )
-            response = render(
-                request, "stewardship/page-order-review.html", {"review": review}
-            )
+        response = answer(service, actor)
         if not allows(
             authenticated_admin(request, store=service.store, read_only=True),
             Capability.CONFIGURE,
@@ -175,3 +407,48 @@ def content_page_order(request, campaign_id):
         signing.BadSignature,
     ) as error:
         return error_response(error)
+
+
+@require_http_methods(["POST"])
+def content_page_order(request, campaign_id):
+    """Review or apply a change of the Family pages list (see the module)."""
+
+    def answer(service, actor):
+        """The list's own three changes."""
+        change = request.POST.get("change", "order")
+        if change not in FIELDS:
+            # No sources: an unknown change value, not an unexpected field.
+            raise unexpected_fields()
+        action = form_action(
+            request.POST,
+            preview_fields={"base_digest", "change"} | FIELDS[change],
+            multiple_fields={"page"} if change == "order" else (),
+        )
+        salt = f"{SALT}:{campaign_id}"
+        if action == "confirm":
+            listing = reverse("admin:content_catalog")
+            return _confirmed(request, service, actor, salt, link=listing)
+        return _reviewed(request, service, actor, campaign_id, change, salt)
+
+    return _answer(request, campaign_id, answer)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def content_page_add(request, campaign_id):
+    """Add a page: its editor, and the review and Apply of what it holds."""
+
+    def answer(service, actor):
+        """The page, or its one change."""
+        if request.method != "POST":
+            with read_transaction():
+                form, campaign = _new(_state(service), campaign_id)
+                return _add_page(request, form, campaign)
+        action = form_action(
+            request.POST, preview_fields={"base_digest", "title", "html"}
+        )
+        salt = f"{SALT}:add:{campaign_id}"
+        if action == "confirm":
+            return _confirmed(request, service, actor, salt)
+        return _reviewed(request, service, actor, campaign_id, "add", salt)
+
+    return _answer(request, campaign_id, answer)

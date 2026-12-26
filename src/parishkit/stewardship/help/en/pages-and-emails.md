@@ -3,7 +3,7 @@ title: Pages and emails
 audience: staff
 group: page
 summary: Write the Family pages and the emails, and send yourself a test.
-pages: [content_catalog, content_edit, content_revision, content_delete, content_page_order, campaign_mail#test, campaign_mail_families#chosen]
+pages: [content_catalog, content_edit, content_revision, content_delete, content_page_add#own, content_page_order, campaign_mail#test, campaign_mail_families#chosen]
 roles: [administrator]
 phase: before
 ---
@@ -47,8 +47,8 @@ and deletes nothing if any chosen email is now sent by a schedule.
 
 ## Change the order of the pages {#order}
 
-**Family pages** lists the pages a Family opens after signing in, in order. While
-the campaign is a draft in Testing, you can move them:
+**Family pages** lists the pages a Family opens after signing in, in order. You can
+move them until the campaign has ended, also while it is live:
 
 1. Choose a page's new place in its **Position** menu, or drag its handle. Welcome
    is always first, and Review and submit and Thank you are always last. Family
@@ -66,8 +66,29 @@ Review and submit shows a Family's answers in the same order. A Family with the
 form open keeps the order it has, and can still submit; the new order shows the
 next time it opens the form.
 
-The order locks when the campaign is scheduled or goes live. You can still edit
-each page's text.
+## Add a page of your own {#own}
+
+You can add up to five pages, such as one about a building project. Every Family
+has to open each of them, every time it fills in the form: that is one more press
+of Next for each page. So add one only for what every Family should read.
+
+1. Under Family pages, choose **Add a page**.
+2. Type its title, then its text. You have all the tools of
+   [the other pages](help:pages-and-emails#write): headings, lists, images, links
+   and buttons.
+3. Choose **Review the page**, check it, then choose Add the page. Nothing is saved
+   before that.
+4. The new page is the last one before Review and submit. Move it if it belongs
+   elsewhere. Choose its text in the list to change it later.
+
+A title is plain words, up to 100 characters, and can't be another page's title.
+
+In the Actions column, the pencil renames one of your pages and the trash can
+deletes it with its text. A deleted page can't be restored. The other pages can't
+be renamed or deleted, and your own page always needs a text.
+
+Rename and Delete wait while a move isn't saved. Choose Save, or put the page back. All this works while the campaign is live; a Family with the form open
+keeps the pages it has.
 
 ## Write the text {#write}
 

@@ -759,6 +759,8 @@ ROUTES = {page.route: page.key for page in PAGES}
 SUBPAGES = {
     "content_edit": "content",
     "content_revision": "content",
+    # Its page is reviewed there too, as the list's changes are (#1063).
+    "content_page_add": "content",
     # Content history is opened from Campaign settings, its trail's parent.
     "content_history": "settings",
     "content_history_revision": "settings",
