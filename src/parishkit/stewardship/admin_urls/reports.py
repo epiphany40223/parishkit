@@ -37,6 +37,7 @@ from ..reports import (
     ministry_followup_exports,
     ministry_followup_views,
     pledge_review_views,
+    question_views,
     renewal_views,
     review_wizard_views,
     timeline_views,
@@ -188,6 +189,14 @@ patterns = [
         "reports/ministries/follow-up/<uuid:request_id>/roster/",
         ministry_followup_views.roster,
         "ministry_followup_roster",
+    ),
+    # Answers to your questions (#1063): what Families answered to the parish's
+    # own questions, and its download.
+    _page("reports/question-answers/", question_views.report, "question_answers"),
+    _page(
+        "reports/question-answers/exports/",
+        question_views.export,
+        "question_answers_export",
     ),
     # Memberships to renew (#3361): the Ministry memberships Families kept,
     # for Staff to renew in ParishSoft, and its download.

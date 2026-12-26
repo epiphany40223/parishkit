@@ -9,7 +9,9 @@ phase: during
 ---
 
 This page shows counts, never names. To list the Families behind a count, use
-**Response** on [Campaign Family directory](page:family_directory).
+**Response** on [Campaign Family directory](page:family_directory). What they
+answered to the parish's own questions is on
+[Answers to your questions](page:question_answers).
 
 ## Choose which Families count {#counted}
 

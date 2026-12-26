@@ -162,6 +162,9 @@ CONVERTED_GROUPS = {
         # Memberships to renew, new on the new look (#3361).
         "memberships-to-renew.html",
         "memberships-to-renew-error.html",
+        # Answers to your questions, new on the new look (#1063).
+        "question-answers.html",
+        "question-answers-error.html",
     ),
     # A9: the initial setup wizard; slice 1, Finishing setup, the one page
     # with no step bar (#3075).

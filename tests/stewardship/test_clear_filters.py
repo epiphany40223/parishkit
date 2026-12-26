@@ -31,6 +31,7 @@ FILTER_FORMS = {
     "logs.html",
     "memberships-to-renew.html",
     "ministries-catalog.html",
+    "question-answers.html",
     "timeline-panel.html",
     "user-timeline.html",
 }

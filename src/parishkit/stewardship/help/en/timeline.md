@@ -91,7 +91,9 @@ ParishSoft holds no share method, so the Baseline of both reads (not read).
 
 The Additional tab shows the answers that need the office: each Yes, and the
 Family's current Additional information where the campaign asks for it, with
-its stage. The No answers are under Show unchanged.
+its stage. The No answers are under Show unchanged. If the parish asks questions
+of its own, the Family's answers to them come last, as on
+[Answers to your questions](page:question_answers).
 
 Where you may decide an answer, its tab offers the same actions and
 dialogs as its list's page, and the tab redraws in place.

@@ -1768,6 +1768,7 @@ these groups, each listing the entries the viewer's role may open:
 | Reports and queries | Response dashboard | `/admin/reports/responses/` | Administrator, Staff | No current campaign |
 | Reports and queries | Campaign comparison | `/admin/reports/comparison/` | Administrator, Staff | No current campaign |
 | Reports and queries | Financial stewardship | `/admin/reports/financial/` | Administrator, Staff | The campaign has no financial module |
+| Reports and queries | Answers to your questions | `/admin/reports/question-answers/` | Administrator, Staff | No current campaign. Left out while the campaign has no questions of the parish's own |
 | Reports and queries | Campaign Family directory | `/admin/reports/families/` | Administrator, Staff | No current campaign, or ParishSoft data has not been downloaded yet |
 | Reports and queries | Memberships to renew | `/admin/reports/memberships-to-renew/` | Administrator, Staff | The campaign has no Ministry module |
 | Parish data | Parish settings | `/admin/parish/settings/` | Administrator | Never |
@@ -2028,7 +2029,10 @@ larger.
 #### Stable menu shape
 
 For a given role, the menu has the same groups and entries in the same order
-in every mode and campaign state. Only the role hides an entry. An entry the
+in every mode and campaign state. Only the role hides an entry, except Answers to your
+questions, left out while the campaign has no questions of the parish's own
+([#1063](https://github.com/epiphany40223/parishkit/issues/1063)): most parishes never
+ask one, and a greyed entry would tell them each day about something they don't use. An entry the
 role may open but that is unavailable right now is greyed out: an `<a>`
 without `href`, with `role="link"`, `aria-disabled="true"` and
 `tabindex="0"`, so keyboard users reach it in tab order and activating it
@@ -2610,6 +2614,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `ministry_followup` | (retired) | (retired) | Administrator, Staff, Ministry leader | Ministry follow-up; Follow-up | `/admin/reports/ministries/follow-up/` | (retired; 404) | Retired with no redirect ([#1133](https://github.com/epiphany40223/parishkit/issues/1133)): the queue is now Ministry requests, at `/admin/reports/ministries/`. |
 | `ministry_followup_item` | Follow-up request | Ministry requests | Administrator, Staff, Ministry leader | Ministry follow-up (one request) | `/admin/reports/ministries/follow-up/<request>/` | (same) | Return to the queue keeps its filters and page. Status, notes and outcome only; no Assign to (#552). Shows the Member's contact details (#1157). A resolved join or leave's Entered in ParishSoft tick posts to `follow-up/<request>/roster/` (#528). |
 | `ministry_roster` | (retired) | (retired) | Administrator, Staff | Roster changes to enter (#528, #1660) | `/admin/reports/ministries/follow-up/roster/` | (retired; 404) | Folded into Ministry requests with no redirect (R39 finding 2): its rows are Ministry requests' Stages To enter by hand and Entered by hand ([roster entry](#roster-entry-on-ministry-requests)). |
+| `question_answers` | Answers to your questions | Menu: Answers to your questions | Administrator, Staff | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/reports/question-answers/` | (same) | What Families answered to the parish's own questions ([Answers to your questions](../reports/spec.md#answers-to-your-questions)); its CSV/XLSX/PDF download (`question-answers/exports/`) is a non-page action. |
 | `family_directory` | Campaign Family directory | Menu: Campaign Family directory | Administrator, Staff | (same) | `/admin/reports/families/` | (same) |  |
 | `memberships_to_renew` | Memberships to renew | Menu: Memberships to renew | Administrator, Staff | (new, [#3361](https://github.com/epiphany40223/parishkit/issues/3361)) | `/admin/reports/memberships-to-renew/` | (same) | The Ministry memberships Families kept ([Memberships to renew](../reports/spec.md#memberships-to-renew)); its CSV/XLSX/PDF download (`memberships-to-renew/exports/`) is a non-page action. |
 | `timeline` | Timeline | Campaign Family directory | Administrator, Staff | (new, #477; renamed from Family timeline, #1570) | `/admin/reports/families/<family>/` | (same) | One Family's [Timeline](../reports/spec.md#timeline); opened from every Family name the shared `family_link` helper draws (directory rows, Find a Family, NAV-19, and every other Admin table that names a Family; see the [Timeline](../reports/spec.md#timeline) for the list); `<family>` is the opaque campaign record id. Staff see the full timeline too (#1774) and export it (#1799). It is the Family's [information hub](#family-information-hub): a header strip above tabs (`?tab=`), on this one address. |
@@ -13879,6 +13884,13 @@ list for the Family:
   the stage its row on the Additional information page has. A superseded or withdrawn item is kept only
   for history and is not shown. A Family with no current item lists
   Additional information as "None given" under Show unchanged.
+- In a campaign with [questions of the parish's
+  own](../family-page-designer/spec.md#own-questions), the Family's answer to each, in
+  the parish's order and in the words of
+  [Answers to your questions](../reports/spec.md#answers-to-your-questions)
+  ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). They are a table of
+  their own (**Question**, **Answer**) under the others, with no stage and no action,
+  since nobody reviews them, and Review one at a time doesn't show them.
 
 The changed rows are one table (**Field**, **Baseline**, **Family's
 answer**, **Stage**), with the unchanged ones in a closed **Show unchanged**
@@ -13889,7 +13901,8 @@ campaign without Additional information never mentions it on this tab. A
 Family with no response yet says so.
 
 **Reads.** Only this tab reads them: one statement for the current
-response's answers, the earlier ones that still count and the Family's current
+response's answers, those to the parish's questions among them, the earlier ones that
+still count and the Family's current
 Additional information item, then the [row actions' reads](#hub-row-actions). Member names come from the census read the page already
 makes, or from the Limitations row whose actions the answer has. The page's
 one audited view covers them; nothing new is audited.

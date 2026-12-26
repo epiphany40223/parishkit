@@ -88,6 +88,7 @@ from ..timeline_samples import (
     TIMELINE,
 )
 from .automation_components import canonical
+from .question_answers_components import QUESTIONS, families
 
 ADMIN = timeline_url(FAMILY)
 # The addresses the When heading leads to, as the shared table builds them:
@@ -291,10 +292,12 @@ STREAMS = {
                 disposition="current_actionable",
                 follow_up_needed=True,
                 followed_up=False,
+                questions=families()[2]["answers"],
             ),
             CENSUS.members,
             ministry=True,
             information=True,
+            questions=QUESTIONS,
         )
     },
 }
