@@ -6,7 +6,7 @@
   change to that behavior updates this page in the same pull request. Planned
   work is not described until it ships. The page follows this deployment's
   configuration (public_pages.campaign_facts): a paragraph about a form
-  step, a ParishSoft read or write-back, or Ministry leaders shows only when the current campaign or
+  step or one of its "cannot" boxes, a ParishSoft read or write-back, or Ministry leaders shows only when the current campaign or
   the publication setting turns that on; with no current campaign
   (facts.general) every paragraph shows, with a note saying so. The first
   "ParishSoft" on the page is linked; it is in "Information from the
@@ -42,10 +42,11 @@
   <p>{% if facts.general %}{% translate "When a Family signs in, it can, depending on what the parish asks this year:" %}{% else %}{% translate "When a Family signs in, it can:" %}{% endif %}</p>
   <ul>
     {% if facts.census %}<li>{% translate "correct its household's information, add a household member, or say that someone has moved away or died." %}</li>{% endif %}
-    {% if facts.ministry %}<li>{% translate "choose ministries to join or leave." %}</li>
-    <li>{% translate "say that the household cannot attend Mass or prayer services, or that a Member cannot take part in ministries because of physical limitations (Parish staff review both answers, and Ministry leaders see the second)." %}</li>
-    {% else %}<li>{% translate "say that the household cannot attend Mass or prayer services because of physical limitations (Parish staff review this answer)." %}</li>{% endif %}
+    {% if facts.ministry %}<li>{% translate "choose ministries to join or leave." %}</li>{% endif %}
+    {% if facts.cannot_attend %}<li>{% translate "say that the household cannot attend Mass or prayer services because of physical limitations (Parish staff review this answer)." %}</li>{% endif %}
+    {% if facts.cannot_serve %}<li>{% translate "say that a Member cannot take part in ministries because of physical limitations (Parish staff review this answer, and Ministry leaders see it)." %}</li>{% endif %}
     {% if facts.financial %}<li>{% translate "make a yearly pledge, with how often and how it plans to give." %}</li>{% endif %}
+    {% if facts.cannot_give %}<li>{% translate "say that the household cannot contribute financially because of financial limitations (Parish staff review this answer)." %}</li>{% endif %}
     {% if facts.additional %}<li>{% translate "write a note to the parish." %}</li>{% endif %}
   </ul>
   {% if facts.financial %}<p>{% translate "A pledge records an intention only. The site never takes a payment and never asks for bank or card details." %}</p>{% endif %}
@@ -64,7 +65,7 @@
   <ul>
     <li>{% translate "A Family sees only its own information, after signing in with its code or link." %}</li>
     <li>{% translate "Parish staff and Administrators can see every Family's information and responses." %}</li>
-    {% if facts.ministry %}<li>{% translate "Ministry leaders see, for the ministries they lead only, the people who asked to join or leave them and the names of the Ministry's Chairpersons. For each request they see the person's name and ParishSoft ID number, and their email address and phone numbers (for a request to leave, or for someone who cannot take part in ministries, only what the parish may publish; a standing request to join counts as permission). For a request to join, they also see the home address, gender and age. For a request to leave, they see the person's current role and whether the Family said the person cannot take part in any ministries because of physical limitations. They also see how each request was followed up. They never see pledges, gifts or Family codes." %}</li>{% endif %}
+    {% if facts.ministry %}<li>{% if facts.cannot_serve %}{% translate "Ministry leaders see, for the ministries they lead only, the people who asked to join or leave them and the names of the Ministry's Chairpersons. For each request they see the person's name and ParishSoft ID number, and their email address and phone numbers (for a request to leave, or for someone who cannot take part in ministries, only what the parish may publish; a standing request to join counts as permission). For a request to join, they also see the home address, gender and age. For a request to leave, they see the person's current role and whether the Family said the person cannot take part in any ministries because of physical limitations. They also see how each request was followed up. They never see pledges, gifts or Family codes." %}{% else %}{% translate "Ministry leaders see, for the ministries they lead only, the people who asked to join or leave them and the names of the Ministry's Chairpersons. For each request they see the person's name and ParishSoft ID number, and their email address and phone numbers (for a request to leave, only what the parish may publish; a standing request to join counts as permission). For a request to join, they also see the home address, gender and age. For a request to leave, they see the person's current role. They also see how each request was followed up. They never see pledges, gifts or Family codes." %}{% endif %}</li>{% endif %}
     <li>{% translate "The people who run the site's server for the parish can reach the stored information in order to keep the site working." %}</li>
   </ul>
 

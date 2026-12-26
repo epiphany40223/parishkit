@@ -190,13 +190,22 @@ class ImageLibrary:
 
 
 def editor_html(
-    html, *, kind="email", slot="initial", data=None, library=None, **context
+    html,
+    *,
+    kind="email",
+    slot="initial",
+    data=None,
+    library=None,
+    values=None,
+    **context,
 ):
-    """The editor as the server draws it for ``html``, or bound to ``data``."""
+    """The editor as the server draws it for ``html``, or bound to ``data``. A page's
+    form parts are those of a campaign with these ``values``."""
     form = ContentForm(
         data,
         kind=kind,
         slot=slot,
+        campaign=values,
         initial={
             "base_digest": "a" * 64,
             "subject": "Please answer",

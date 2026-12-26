@@ -169,6 +169,7 @@ def part_problems(html, allowed):
                 )
             else:
                 continue
+        # Every campaign has the same parts, though not on the same pages.
         elif any(name in parts for parts in PARTS.values()):
             message = _("%(shown)s can't be used in this text. Remove it.")
         else:

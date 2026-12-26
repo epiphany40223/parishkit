@@ -126,6 +126,33 @@ def test_a_page_of_the_parishs_own_is_added_and_deleted_through_post(
     assert saved("page", "own_1") == []
 
 
+def test_the_cannot_boxes_are_set_through_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """The page of "cannot attend Mass", then the box off, each by the tab's review."""
+    emails(auth_service.store)
+    run, secret, _ = generic(auth_service, monkeypatch, tmp_path)
+
+    def change(*fields):
+        """Post the tab's form, then its review's Apply; the stored boxes."""
+        code, page, _ = run("get", "content_catalog", secret=secret)
+        assert code == 0, page
+        known = requests()
+        review = reviewed(
+            run, secret, page, "page-order-form", *fields, "--submit", "save=boxes"
+        )
+        apply(run, secret, review, "page-order-review-apply")
+        [request_id] = set(requests()) - set(known)
+        applied(auth_service, request_id)
+        values = Campaign.objects.get().active_configuration.values
+        return values.get("family_boxes")
+
+    assert change("attend_page=census") == {"off": [], "attend_page": "census"}
+    off = {"off": ["cannot_attend"], "attend_page": "census"}
+    assert change("box=") == off
+    assert change("box=cannot_attend") == {"off": [], "attend_page": "census"}
+
+
 def test_a_live_campaigns_page_is_reviewed_and_applied_through_post(
     auth_service, google, monkeypatch, tmp_path
 ):

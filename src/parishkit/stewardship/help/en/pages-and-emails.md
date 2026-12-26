@@ -12,6 +12,7 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/content-outside.html
   - src/parishkit/stewardship/accounts/templates/stewardship/own-page-add.html
   - src/parishkit/stewardship/accounts/templates/stewardship/own-page-rename.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-order-boxes.html
   - src/parishkit/stewardship/accounts/templates/stewardship/page-order-list.html
   - src/parishkit/stewardship/accounts/templates/stewardship/page-text.html
   - src/parishkit/stewardship/accounts/templates/stewardship/text-state.html
@@ -76,7 +77,7 @@ move them until the campaign has ended, also while it is live:
 2. Choose **Save**, check the order now and after, then choose Apply.
 
 **Use the usual order** puts the pages back as they were at first; choose Save to
-keep it. If you choose a link or another tab before you save, the page asks first, so a move isn't
+keep it. If you choose a link or another tab before you save, the page asks first, so no change is
 lost.
 
 The list has only the pages that Families see. A page marked Required is in every
@@ -117,8 +118,49 @@ trash can deletes it with its text. A deleted page can't be restored. The other 
 be renamed, and only the Closing page can be deleted. Your own page always needs a
 text.
 
-Rename and Delete wait while a move isn't saved. Choose Save, or put the page back. All this works while the campaign is live; a Family with the form open
-keeps the pages it has.
+The page that holds [“Cannot attend Mass”](help:pages-and-emails#boxes) can't be
+deleted. Its row says Required; choose another page for that box first, or switch it
+off.
+
+Rename and Delete wait while a change on the tab isn't saved. Choose Save, or put it
+back. All this works while the campaign is live; a Family with the form open keeps the
+pages it has.
+
+## Choose the “cannot” boxes {#boxes}
+
+With these boxes a Family says on its form that something isn't possible, such as
+coming to Mass. Under the pages, the Family form tab has a panel for the three:
+
+- “Cannot attend Mass”: for the whole household, on the Welcome page at first.
+- “Cannot participate in Ministries”: for one person, above their Ministries. It is
+  there only if the campaign asks about Ministries.
+- “Cannot contribute financially”: with the pledge, if the campaign asks for one.
+
+To take a box off the form, untick it, choose **Save**, check the review, then choose
+Save. While the second box is off, nobody can skip the question about Ministries. While the third is off, each Family has to fill in a pledge; 0 is allowed.
+
+If one of your texts mentions a box that is now off, edit that text after you save.
+
+To put “Cannot attend Mass” on another page, choose it in the **Page** menu, then
+Save. The menu has the pages that every Family sees.
+
+The box stands at the end of its new page. To place it within the text, use
+[Form part](help:pages-and-emails#parts) in that page's editor. If the old page's text
+had a place for it, the box is also taken out there. The words stay: if they mention
+the box, edit them after you save.
+
+While “Cannot attend Mass” is on a page, that page stays in the form: it can't be
+deleted, and Campaign settings doesn't let you switch off what asks for it.
+
+The boxes lock when the campaign is scheduled or goes live. The next campaign starts
+with all three on. While it is locked, you can still move the page that holds “Cannot
+attend Mass” and edit its text.
+
+If a Family ticked a box in Testing that is now off, that answer stays in the reports
+until the Family submits again. Going live deletes all Testing answers.
+
+The site's public Privacy policy names only the boxes that are on, so it changes too
+when you switch one.
 
 ## Write the text {#write}
 
@@ -156,15 +198,22 @@ campaign work is running.
 
 ## Place the form's own part {#parts}
 
-Four texts share their page with a part that the form draws itself: Welcome has
-"cannot attend Mass", Family information the household's details, Financial
-stewardship the pledge, and Additional information its box to write in. That part
-stands after your text, and the editor shows a picture of it under the sheet.
+Some texts share their page with a part that the form draws itself: Family information
+has the household's details, Financial stewardship the pledge, and Additional
+information its box to write in. “Cannot attend Mass” is a part of Welcome, or of
+[the page you chose](help:pages-and-emails#boxes).
+
+A part stands after your text, and the editor shows a picture of it under the sheet.
 
 To write above and below it, select a place in the text and choose **Form part**.
 The part goes there, on a line of its own. Choose Form part again elsewhere to move
 it. To send it back to the end, choose the picture and press Delete. A Family always
 has the part, wherever it stands.
+
+A page with two parts has a button for each, with its name.
+
+While “Cannot attend Mass” is switched off, no Family sees it. Its place in a text
+stays, so it is back there when you switch it on.
 
 The picture is only a sample. Each Family sees its own details there.
 

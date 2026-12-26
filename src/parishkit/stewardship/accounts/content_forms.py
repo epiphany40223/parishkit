@@ -11,9 +11,9 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.family_pages import (
-    PARTS,
     has_seen_text,
     own_pages,
+    parts,
 )
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
@@ -258,13 +258,16 @@ class ContentForm(AdminForm):
         """What the page's own editor says above its text, if anything."""
         return PAGE_NOTES.get(self.slot) if self.kind == "page" else None
 
-    def __init__(self, *args, kind, slot=None, banner=None, **kwargs):
+    def __init__(self, *args, kind, slot=None, banner=None, campaign=None, **kwargs):
         """Page content cannot carry a subject or masquerade as an email template.
 
         ``banner`` is whether this campaign email currently shows the campaign
         banner (#248); it is None where the choice does not apply (pages, Admin
         emails, and the setup wizard, which has no campaign artwork yet).
+        ``campaign`` are the campaign's values, which say what form parts a page's
+        text may place (#1063); without them it is as in a new campaign.
         """
+        self.campaign = campaign or {}
         self.kind = kind
         self.slot = slot
         super().__init__(*args, label_suffix=self.label_end, **kwargs)
@@ -303,7 +306,9 @@ class ContentForm(AdminForm):
     @property
     def tools(self):
         """What the HTML content editor offers for this page or email (#3268)."""
-        return editor_tools(self.kind, self.slot)
+        return editor_tools(
+            self.kind, self.slot, self.campaign, self["html"].value() or ""
+        )
 
     def summary_field(self, name):
         """How an error summary names a field and where its link leads.
@@ -397,16 +402,17 @@ class ContentForm(AdminForm):
         # A page's form parts (#1063) are checked first, then left out: they are
         # no placeholders.
         html, text = prepared.html, prepared.text
-        allowed = PARTS.get(self.slot, frozenset()) if self.kind == "page" else ()
+        placed = parts(self.campaign) if self.kind == "page" else {}
+        allowed = placed.get(self.slot, frozenset())
         for message in part_problems(html, allowed):
             self.add_error("html", forms.ValidationError(message, code="form_part"))
         if self.kind == "page" and not self.errors:
             html, text = without_parts(html, text, allowed)
         if needed and not self.errors and not has_seen_text(html):
             self.add_error("html", forms.ValidationError(OWN_TEXT, code="no_text"))
-        parts = [("html", html), ("text", text)]
+        versions = [("html", html), ("text", text)]
         if self.kind == "email":
-            parts.append(("subject", values["subject"]))
+            versions.append(("subject", values["subject"]))
         # Only an invitation or reminder has a send's facts (#3261). An email
         # with no slot is New scheduled email before its mail type is chosen,
         # which that page refuses itself.
@@ -421,7 +427,7 @@ class ContentForm(AdminForm):
             if (self.kind, self.slot) == ("email", "confirmation")
             else frozenset()
         )
-        for part, value in parts:
+        for part, value in versions:
             try:
                 names = validate_template(value, subject=part == "subject")
                 if names & refused:
@@ -1035,7 +1041,7 @@ def _sample_render(
 
     if value.get("kind") == "page":
         _html, text = without_parts(html, text)
-        html = sample_with_parts(value["slot"], html, finished)
+        html = sample_with_parts(value["slot"], html, finished, campaign)
     else:
         html = finished(html)
     return {

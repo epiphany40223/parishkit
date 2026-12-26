@@ -89,6 +89,22 @@ def questions(values):
     return (values.get(QUESTIONS) or {"questions": ()})["questions"]
 
 
+def with_boxes(off, page):
+    """The value with the boxes ``off`` and "cannot attend Mass" on ``page``.
+
+    None (no value) for the three boxes on, where they always were.
+    """
+    if not off and page == "welcome":
+        return None
+    return {"off": [name for name in SWITCHES if name in off], "attend_page": page}
+
+
+def holds_attend(values, slot):
+    """Whether "cannot attend Mass" keeps the page with this text in the form: a box
+    that is off holds none."""
+    return slot == attend_page(values) and "cannot_attend" not in boxes_off(values)
+
+
 def parts(values):
     """The form parts that each page's text may place, by the text's slot: what the
     system adds to that page, "cannot attend Mass" on the page that holds it, and the

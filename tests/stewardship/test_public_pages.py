@@ -73,7 +73,7 @@ def test_before_setup_the_pages_name_the_parish_generically(client, name, url, h
     assert (
         "Questions about this site or your information go to the parish office." in html
     )
-    assert "Last updated: December 16, 2026" in html
+    assert "Last updated: December 26, 2026" in html
 
 
 def test_no_page_says_which_year_a_pledge_is_for(client):
@@ -154,7 +154,10 @@ PLEDGE = "make a yearly pledge"
 INTENTION = "A pledge records an intention only."
 ADDITIONAL = "write a note to the parish."
 GENERAL = "this page describes everything the site can collect"
-ATTEND_ONLY = "cannot attend Mass or prayer services because of physical limitations"
+ATTEND = "cannot attend Mass or prayer services because of physical limitations"
+SERVE = "cannot take part in ministries because of physical limitations"
+SERVE_SEEN = "whether the Family said the person cannot take part"
+GIVE = "cannot contribute financially because of financial limitations"
 WRITES_CONFIRMED = "The site copies approved changes into ParishSoft only after"
 WRITES_NEVER = "The site does not change ParishSoft"
 WRITES_MAYBE = "Copying approved changes into ParishSoft is off unless"
@@ -182,26 +185,28 @@ def _privacy(client, monkeypatch, values, *, publication=False, url="/privacy/")
         (
             ["census", "ministry", "financial"],
             True,
-            [CENSUS, MINISTRY, LEADERS, FINANCIAL, PLEDGE, INTENTION, ADDITIONAL],
-            [GENERAL, ATTEND_ONLY],
+            [CENSUS, MINISTRY, LEADERS, FINANCIAL, PLEDGE, INTENTION, ADDITIONAL]
+            + [ATTEND, SERVE, SERVE_SEEN, GIVE],
+            [GENERAL],
         ),
         (
             ["census"],
             False,
-            [CENSUS, ATTEND_ONLY],
-            [MINISTRY, LEADERS, FINANCIAL, PLEDGE, INTENTION, ADDITIONAL, GENERAL],
+            [CENSUS, ATTEND],
+            [MINISTRY, LEADERS, FINANCIAL, PLEDGE, INTENTION, ADDITIONAL, GENERAL]
+            + [SERVE, GIVE],
         ),
         (
             ["ministry"],
             False,
-            [MINISTRY, LEADERS],
-            [CENSUS, FINANCIAL, PLEDGE, INTENTION, ADDITIONAL, ATTEND_ONLY],
+            [MINISTRY, LEADERS, ATTEND, SERVE, SERVE_SEEN],
+            [CENSUS, FINANCIAL, PLEDGE, INTENTION, ADDITIONAL, GIVE],
         ),
         (
             ["financial"],
             True,
-            [FINANCIAL, PLEDGE, INTENTION, ADDITIONAL, ATTEND_ONLY],
-            [CENSUS, MINISTRY, LEADERS],
+            [FINANCIAL, PLEDGE, INTENTION, ADDITIONAL, ATTEND, GIVE],
+            [CENSUS, MINISTRY, LEADERS, SERVE],
         ),
     ],
 )
@@ -220,6 +225,31 @@ def test_the_privacy_policy_follows_the_campaigns_modules(
     assert "family group, registration date, registration and" in html
     assert "No other ParishSoft family or member data is used." in html
     assert "It does not copy Social Security numbers" not in html
+
+
+@pytest.mark.parametrize(
+    ("box", "gone"),
+    [
+        ("cannot_attend", [ATTEND]),
+        # Nor is it said of what Ministry leaders see.
+        ("cannot_serve", [SERVE, SERVE_SEEN, "someone who cannot take part"]),
+        ("cannot_give", [GIVE]),
+    ],
+)
+def test_the_privacy_policy_leaves_out_a_box_that_is_off(
+    client, monkeypatch, box, gone
+):
+    """#1063: the others stay, and so do the choices that the box switched off."""
+    values = {
+        "modules": ["census", "ministry", "financial"],
+        "additional_information": False,
+        "family_boxes": {"off": [box], "attend_page": "welcome"},
+    }
+    html = _privacy(client, monkeypatch, values)
+    for text in gone:
+        assert text not in html, text
+    for text in {ATTEND, SERVE, SERVE_SEEN, GIVE, MINISTRY, LEADERS, PLEDGE} - {*gone}:
+        assert text in html, text
 
 
 @pytest.mark.parametrize(

@@ -808,6 +808,12 @@ own tab only.
   whose Apply form is `own-page-add-review-apply` for Add a page and
   `page-order-review-apply` for the others; a deletion's needs `--yes`. The order
   can't be changed with `pk-admin`; use the page.
+- **"Cannot" boxes.** They are fields of `page-order-form`, on the same tab. Give
+  `box` once for each box to keep on (`cannot_attend`, `cannot_serve`,
+  `cannot_give`), or `box=` for none, and `attend_page` for the page of "cannot
+  attend Mass". The form has two Saves, so add `--submit save=boxes`. It answers with
+  its review, as above. Once the campaign is scheduled or live, the form doesn't have
+  these fields.
 - **Content history** lists the campaign's retained pages and emails as
   links to their fictional samples.
 

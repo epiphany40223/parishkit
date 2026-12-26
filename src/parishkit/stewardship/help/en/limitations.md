@@ -23,6 +23,9 @@ still need a decision. So it can
 
 If the campaign doesn't ask about Ministries, the list holds Families only.
 
+Before the campaign, an Administrator can take any of these boxes
+[off the form](help:pages-and-emails#boxes). Then no new answers of that kind come.
+
 ## Decide an answer {#decide}
 
 1. Leave **Stage** on **To review**.

@@ -406,6 +406,7 @@ CONVERTED_PARTS_GROUPS = {
         "components/mail-test-badge.html",
         # Pages and emails' three tabs, one text's line and one state (#1063).
         "page-order-list.html",
+        "page-order-boxes.html",
         "content-outside.html",
         "content-emails.html",
         "text-state.html",

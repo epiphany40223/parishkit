@@ -1,19 +1,23 @@
 """Change the Family form's pages, from Pages and emails (#1063).
 
-The Family pages list posts three changes to ``content_page_order``: its order
-(Save), and a page of the parish's own renamed or deleted. Delete also takes Closing
-out of the form for good, by removing its text. Add a page has a page of its own,
-``content_page_add``: the content editor with a title, where nothing is stored
-before Apply. A Review (``preview``) is answered with the shared review dialog's
-fragment, the pages now and after; its Apply (``confirm``) with the change's status,
-which the dialog follows. A title or a text that can't be used is answered with its
-form again (status 400), so what was typed stays where it was typed.
+The Family pages list posts three changes to ``content_page_order``: its order and the
+three "cannot" boxes under it (Save), and a page of the parish's own renamed or
+deleted. Delete also takes Closing out of the form for good, by removing its text. Add a
+page has a page of its own, ``content_page_add``: the content editor with a title, where
+nothing is stored before Apply. A Review (``preview``) is answered with the shared
+review dialog's fragment, the pages now and after; its Apply (``confirm``) with the
+change's status, which the dialog follows. A title or a text that can't be used is
+answered with its form again (status 400), so what was typed stays where it was typed.
 
 The pages become the campaign's ``family_pages`` value, or no value for the usual
 order where no page was ever added. An own page and its text are one change: the
 configuration is refused with either alone. The server alone gives a new page its
 ID (``family_pages.with_page``). The pages can change until the campaign has
 ended, also while it is live (``page_order.pages_changeable``).
+
+The boxes become its ``family_boxes`` value (``page_boxes``), which is locked at
+go-live. When "cannot attend Mass" goes to another page, its place goes out of the
+text of the page that it leaves, in the same change.
 """
 
 from uuid import uuid4
@@ -28,11 +32,16 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.family_pages import (
+    BOXES,
     KEY,
     OWN_LIMIT,
+    attend_page,
+    boxes_off,
+    holds_attend,
     own_pages,
     page_order,
     usual_order,
+    with_boxes,
     with_page,
     with_shown_order,
     with_title,
@@ -44,6 +53,11 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.content import (
+    cut_at_parts,
+    prepare_content,
+    without_part,
+)
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
@@ -73,6 +87,7 @@ from .content_views import (
     writing_area,
 )
 from .limiting import LimiterUnavailable
+from .page_boxes import HELD, HELD_LOCKED, attend_pages, box_changes, posted_boxes
 from .page_order import (
     NAMES,
     NewPageForm,
@@ -87,13 +102,14 @@ from .request_patch import build_candidate
 from .sessions import authenticated_admin
 
 SALT = "stewardship-page-order-preview-v1"
-UNCHANGED = _("The pages are already in this order.")
+UNCHANGED = _("The pages are already in this order, and the boxes are as saved.")
 
 
 # What each change of the list posts, besides the page's version and the action. A
-# change that names none is the order's Save.
+# change that names none is the Save of the order and the boxes; ``save`` is the
+# second button's name, and says nothing.
 FIELDS = {
-    "order": {"page"},
+    "order": {"page", "box", "box_offered", "attend_page", "save"},
     "rename": {"page", "title"},
     "delete": {"page"},
 }
@@ -183,11 +199,14 @@ def _gone():
 
 
 def _page_text(records, slot):
-    """The saved text of one page."""
+    """The saved text of one page, or None."""
     return next(
-        row
-        for row in records
-        if (row["values"]["kind"], row["values"]["slot"]) == ("page", slot)
+        (
+            row
+            for row in records
+            if (row["values"]["kind"], row["values"]["slot"]) == ("page", slot)
+        ),
+        None,
     )
 
 
@@ -221,7 +240,77 @@ def _without_closing(document, campaign, shown, records):
     record = _page_text(records, "closing")
     said = {"title": NAMES["closing"], "text": record["values"], "closing": True}
     patch, _schedules = revision_patch(document, campaign, record, None)
-    return campaign.active_configuration.values.get(KEY), patch, said
+    return {}, patch, said
+
+
+def _box_left(document, campaign, records):
+    """The patch that takes the place of "cannot attend Mass" out of the text of the
+    page that it leaves; none when that text doesn't place it.
+
+    A page whose module or setting was switched off since keeps its text, but the
+    campaign no longer refers to it (``CampaignForm.values``) and may not, so then the
+    text changes alone."""
+    before = campaign.active_configuration.values
+    page = attend_page(before)
+    record = _page_text(records, page)
+    if record is None or "mass" not in cut_at_parts(record["values"]["html"])[1::2]:
+        return []
+    text = prepare_content(without_part(record["values"]["html"], "mass"))
+    values = record["values"] | {"html": text.html, "text": text.text}
+    patch = revision_patch(document, campaign, record, values)[0]
+    if page in before["content_versions"]:
+        return patch
+    return [item for item in patch if item["section"] != "campaigns"]
+
+
+def _saved(posted, document, campaign, records, shown, pages):
+    """Save: the order of the ``shown`` pages and the "cannot" boxes, either or both."""
+    values = campaign.active_configuration.values
+    order = posted_order(posted.getlist("page"), shown)
+    slots = attend_pages(values, pages, shown)
+    boxes = posted_boxes(posted, values, slots, locked=campaign.structural_locked)
+    fields, said, patch = {}, {"moved_too": [], "reordered": order != shown}, []
+    if order != shown:
+        fields[KEY] = with_shown_order(values, order)
+        said["moved_too"] = _moved_too(values, fields[KEY], shown)
+    if boxes != values.get(BOXES):
+        fields[BOXES] = boxes
+        after = values | fields
+        if attend_page(after) != attend_page(values):
+            patch = _box_left(document, campaign, records)
+        names = NAMES | own_pages(values)
+        said["boxes"] = box_changes(
+            values,
+            after,
+            names,
+            left_text=bool(patch),
+            left_shown=attend_page(values) in slots,
+        )
+    if not fields:
+        raise _unchanged(UNCHANGED)
+    return fields, patch, said
+
+
+def _refuse_held(campaign, page):
+    """Refuse to delete Closing or an own page while "cannot attend Mass" is on it. The
+    list offers no Delete there, so only one drawn before the box came meets this."""
+    values = campaign.active_configuration.values
+    can_go = page == "closing" or page in own_pages(values)
+    if can_go and holds_attend(values, page):
+        raise UserFacingError(
+            _("This page can't be deleted."),
+            fix=HELD_LOCKED if campaign.structural_locked else HELD,
+        )
+
+
+def _box_home(campaign, page):
+    """The ``family_boxes`` change that goes with deleting ``page``: a box that is off
+    goes back to Welcome, unless go-live locked it. Then its value stays, and is read
+    by nobody."""
+    values = campaign.active_configuration.values
+    if attend_page(values) != page or campaign.structural_locked:
+        return {}
+    return {BOXES: with_boxes(boxes_off(values), "welcome")}
 
 
 def _moved_too(values, value, shown):
@@ -238,19 +327,18 @@ def _moved_too(values, value, shown):
     ]
 
 
-def _changed(change, posted, document, campaign, records, shown):
-    """One change: the new ``family_pages`` value, the patch of the text that goes
+def _changed(change, posted, document, campaign, records, shown, pages):
+    """One change: the campaign's new values, the patch of the text that goes
     or comes with it, and what its review says. ``shown`` are the movable pages in
-    the form, in order: Save orders these alone."""
+    the form, in order: Save orders these alone. ``pages`` are the texts' rows."""
     values = campaign.active_configuration.values
     if change == "order":
-        order = posted_order(posted.getlist("page"), shown)
-        if order == shown:
-            raise _unchanged(UNCHANGED)
-        value = with_shown_order(values, order)
-        return value, [], {"moved_too": _moved_too(values, value, shown)}
+        return _saved(posted, document, campaign, records, shown, pages)
+    if change == "delete":
+        _refuse_held(campaign, posted.get("page"))
     if change == "delete" and posted.get("page") == "closing":
-        return _without_closing(document, campaign, shown, records)
+        fields, patch, said = _without_closing(document, campaign, shown, records)
+        return fields | _box_home(campaign, "closing"), patch, said
     if change == "add":
         form = _new_page(posted, values, shown, posted["base_digest"])
         if not form.is_valid():
@@ -259,7 +347,7 @@ def _changed(change, posted, document, campaign, records, shown):
         text = form.values(campaign_id=campaign.pk, slot=form.slot)
         record = {"section": "content", "id": str(uuid4()), "values": text}
         return (
-            with_page(values, title)[1],
+            {KEY: with_page(values, title)[1]},
             [{"operation": "add", **record}],
             # Pages and emails opens again at the new page's row.
             {"title": title, "text": text, "row": f"content-page-{form.slot}"},
@@ -273,13 +361,28 @@ def _changed(change, posted, document, campaign, records, shown):
         new = form.cleaned_data["title"]
         if new == title:
             raise _unchanged(_("The page already has this title."))
-        return with_title(values, page, new), [], {"title": title, "new": new}
+        return {KEY: with_title(values, page, new)}, [], {"title": title, "new": new}
     record = _page_text(records, page)
     return (
-        without_page(values, page),
+        {KEY: without_page(values, page)} | _box_home(campaign, page),
         [{"operation": "remove", "section": "content", "id": record["id"]}],
         {"title": title, "text": record["values"]},
     )
+
+
+def _one_update(campaign, patch, fields):
+    """``patch`` with the campaign's new ``fields`` in its one update of the campaign,
+    which a text's own patch may have too."""
+    rest = []
+    for item in patch:
+        if item["section"] == "campaigns":
+            fields = item["values"] | fields
+        else:
+            rest.append(item)
+    if fields:
+        update = {"operation": "update", "section": "campaigns", "id": str(campaign.pk)}
+        rest.append(update | {"values": fields})
+    return rest
 
 
 def _review(posted, change, service, actor, state, campaign_id, salt):
@@ -297,19 +400,12 @@ def _review(posted, change, service, actor, state, campaign_id, salt):
     shown = shown_order(values, pages)
     records = _records(configuration, campaign.pk)
     document = base.document()
-    value, patch, said = _changed(change, posted, document, campaign, records, shown)
-    if value != values.get(KEY):
-        patch = [
-            *patch,
-            {
-                "operation": "update",
-                "section": "campaigns",
-                "id": str(campaign.pk),
-                "values": {KEY: value},
-            },
-        ]
+    fields, patch, said = _changed(
+        change, posted, document, campaign, records, shown, pages
+    )
+    patch = _one_update(campaign, patch, fields)
     build_candidate(base, patch, candidate_id=uuid4())
-    after = values | {KEY: value}
+    after = values | fields
     left = [
         page
         for page in pages
@@ -472,7 +568,7 @@ def content_page_order(request, campaign_id):
         action = form_action(
             request.POST,
             preview_fields={"base_digest", "change"} | FIELDS[change],
-            multiple_fields={"page"} if change == "order" else (),
+            multiple_fields={"page", "box", "box_offered"} if change == "order" else (),
         )
         salt = f"{SALT}:{campaign_id}"
         if action == "confirm":

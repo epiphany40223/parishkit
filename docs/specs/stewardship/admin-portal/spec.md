@@ -6734,7 +6734,7 @@ jobs that have little to do with each other (Administrator, December 26, 2026):
 
 They are tabs and not a
 [section navigation](../../ui-conventions/spec.md#family-components): nothing is
-edited on them that has a Save of its own but the order of the pages, the page is one
+edited on them that has a Save of its own but the Family form's design, the page is one
 step of the campaign wizard with one Continue, and one address keeps one menu entry
 and one place in the breadcrumb. What a tab holds is `content_tabs`, which also builds
 the address of a tab for every link: an editor, its breadcrumb and its review's Apply,
@@ -6807,8 +6807,25 @@ state.
   closing the window leave as they do on every page. Once Save's review was closed
   [without an answer](../ui-conventions/spec.md#review-dialog), no question is asked:
   the order may have been saved, and the page says so.
-- Rename and Delete wait while a move isn't saved, with the reason: their
-  Apply draws the list anew. Their reviews show the pages now and after, too.
+- Rename and Delete wait while a move or a change of the boxes isn't saved, with the
+  reason: their Apply draws the list anew. Their reviews show the pages now and after,
+  too.
+- **["Cannot" boxes](../family-page-designer/spec.md#switches-for-the-three-boxes)** are
+  a panel of their own under the list, so that somebody who only orders pages meets
+  nothing new above Save. A row has the switch (a checkbox), the page, which only
+  "Cannot attend Mass" can change, and what switching it off means. That menu is
+  unavailable while its box is off, and nothing moves.
+- **The two panels are one form.** Each has a Save, and either reviews every change of
+  the tab in the one dialog, so no Save loses the other panel's change. The review
+  compares the pages only for a new order, and says a change of the boxes in
+  sentences: what it means for Families, that a move takes the box out of the text of
+  the page it leaves, that a text which mentions a box needs an edit, what becomes of
+  Testing answers, and that the public Privacy policy changes too.
+- **The page that "Cannot attend Mass" is on** says Required, with what to do, in
+  place of Delete. The server refuses its deletion too.
+- **Once the campaign is scheduled or live** the boxes are greyed with the reason, and
+  their panel has no Save. What each box means stays. The pages still move, and the
+  reason at the page that holds "Cannot attend Mass" says so.
 - The pages can change until the campaign has ended, also while it is live. Then the
   list has no controls and a notice says why. A list opened before is refused at
   its review, and at Apply.

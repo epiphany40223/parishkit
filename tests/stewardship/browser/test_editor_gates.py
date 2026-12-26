@@ -338,6 +338,10 @@ NOT_SETTINGS = {
         "which of the Family pages list's changes the form posts, the same every"
         " time (Rename's setting is its visible title, #1063)"
     ),
+    r"box_offered": (
+        'which "cannot" boxes the page drew, the same every time (the setting is'
+        " the visible checkbox, #1063)"
+    ),
     r"resolve": (
         "which row action the post asks for, the same every time (Census"
         " changes' Edit value dialog posts resolve=edit, #879)"

@@ -25,11 +25,13 @@ from parishkit.stewardship.accounts.content_views import (
     editor_content,
     removal_reason,
 )
+from parishkit.stewardship.accounts.page_boxes import attend_pages
 from parishkit.stewardship.accounts.page_order import (
     NewPageForm,
     RenameForm,
     page_list,
     pages_changeable,
+    shown_order,
     taken_titles,
 )
 from parishkit.stewardship.campaigns.family_pages import (
@@ -147,16 +149,16 @@ def test_the_editor_wants_words_where_the_page_goes_without_them(slot):
 
 
 @pytest.mark.parametrize(
-    ("html", "there"),
+    ("html", "there", "seen"),
     [
-        (None, False),
-        ("<p>&nbsp;</p>", False),
+        (None, False, False),
+        ("<p>&nbsp;</p>", False, False),
         # From an older release: no Family sees it, but it can still be deleted.
-        ('<p><img src="{{ file.roof }}" alt="Roof"></p>', True),
-        ("<p>Bye</p>", True),
+        ('<p><img src="{{ file.roof }}" alt="Roof"></p>', True, False),
+        ("<p>Bye</p>", True, True),
     ],
 )
-def test_nothing_offers_an_empty_closing_page(monkeypatch, html, there):
+def test_nothing_offers_an_empty_closing_page(monkeypatch, html, there, seen):
     """However it lost its text: no row, no editor, no default text to start from, and
     its name is free for an own page."""
     monkeypatch.setattr(content_views, "creation_order", lambda *args: args[-1])
@@ -171,6 +173,11 @@ def test_nothing_offers_an_empty_closing_page(monkeypatch, html, there):
     )
     pages, _emails = catalog_entries(configuration, campaign)
     assert ("closing" in [page["slot"] for page in pages]) is there
+    # One with only a picture is listed, but can't hold "cannot attend Mass".
+    unseen = [page["slot"] for page in pages if page["unseen"]]
+    assert unseen == (["closing"] if there and not seen else [])
+    order = shown_order(OWN_VALUES, pages)
+    assert ("closing" in attend_pages(OWN_VALUES, pages, order)) is seen
     listed = page_list(OWN_VALUES, pages, movable=True)
     assert ("closing" in [row["key"] for row in listed["rows"]]) is there
     assert "closing" not in [page["key"] for page in listed["hidden"]]
