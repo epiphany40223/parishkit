@@ -395,6 +395,7 @@ FAST_TESTS = {
         "tests/test_ui_irreversible_caution.py",
         "tests/test_ui_duid_wording.py",
         "tests/test_host_cosign_pins.py",
+        "tests/test_aead.py",
         "-p",
         "no:cacheprovider",
         "--require-no-skips",

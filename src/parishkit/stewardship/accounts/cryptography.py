@@ -15,10 +15,10 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from uuid import UUID
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey, PublicKey, SealedBox
+
+from parishkit.aead import NONCE_BYTES, Unavailable, pack, seal, unseal
 
 MAX_PAYLOAD = 2 * 1024 * 1024
 KEY_ID = re.compile(r"[a-zA-Z0-9_-]{1,48}\Z")
@@ -59,11 +59,6 @@ def _bound(value, *, maximum=MAX_PAYLOAD):
 def _context(context):
     """Owners bind ciphertext to a purpose and opaque object identity, not a path."""
     return _bound(context, maximum=512)
-
-
-def _pack(*values):
-    """Length delimiters prevent concatenation ambiguity across purpose boundaries."""
-    return b"".join(len(value).to_bytes(4, "big") + value for value in values)
 
 
 @dataclass(frozen=True)
@@ -167,9 +162,8 @@ class GeneralKeyring(_Ring):
     def encrypt(self, value, *, context):
         """Randomized envelopes never reveal equality of retained manual codes."""
         _bound(value)
-        aad = _pack(self.algorithm.encode(), self.active.id.encode(), _context(context))
-        nonce = secrets.token_bytes(12)
-        payload = AESGCM(self.active.material).encrypt(nonce, value, aad)
+        aad = pack(self.algorithm.encode(), self.active.id.encode(), _context(context))
+        nonce, payload = seal(self.active.material, value, aad)
         return _envelope(self.algorithm, self.active.id, nonce + payload)
 
     def decrypt(self, value, *, context):
@@ -177,9 +171,10 @@ class GeneralKeyring(_Ring):
         key_id, body = envelope_header(value, self.algorithm)
         try:
             key = self.keys[key_id]
-            aad = _pack(self.algorithm.encode(), key_id.encode(), _context(context))
-            return AESGCM(key.material).decrypt(body[:12], body[12:], aad)
-        except (KeyError, ValueError, InvalidTag):
+            aad = pack(self.algorithm.encode(), key_id.encode(), _context(context))
+            nonce, payload = body[:NONCE_BYTES], body[NONCE_BYTES:]
+            return unseal(key.material, nonce, payload, aad)
+        except (KeyError, ValueError, Unavailable):
             raise CryptographicError("Encrypted value is unavailable.") from None
 
 
@@ -192,7 +187,7 @@ class TokenPublicKeyring(_Ring):
 
     def encrypt(self, value, *, context):
         """Bind the encrypted plaintext to its opaque context as well as key ID."""
-        payload = _pack(self.active.id.encode(), _context(context), _bound(value))
+        payload = pack(self.active.id.encode(), _context(context), _bound(value))
         encrypted = SealedBox(PublicKey(self.active.material)).encrypt(payload)
         return _envelope(self.algorithm, self.active.id, encrypted)
 
@@ -219,7 +214,7 @@ class TokenPrivateKeyring(_Ring):
         key_id, body = envelope_header(value, self.algorithm)
         try:
             payload = SealedBox(PrivateKey(self.keys[key_id].material)).decrypt(body)
-            prefix = _pack(key_id.encode(), _context(context))
+            prefix = pack(key_id.encode(), _context(context))
             if not payload.startswith(prefix) or len(payload) < len(prefix) + 4:
                 raise ValueError
             size = int.from_bytes(payload[len(prefix) : len(prefix) + 4], "big")
@@ -250,7 +245,7 @@ class CodeMacKeyring(_Ring):
             raise CryptographicError("Collision-only keys cannot authenticate.")
         return hmac.new(
             key.material,
-            _pack(b"family-code-v1", campaign_id.bytes, code.encode("ascii")),
+            pack(b"family-code-v1", campaign_id.bytes, code.encode("ascii")),
             hashlib.sha256,
         ).hexdigest()
 
@@ -324,7 +319,7 @@ def token_digest(value, campaign_id):
     if len(payload) != 32:
         raise CryptographicError("Invalid link credential.")
     return hashlib.sha256(
-        _pack(
+        pack(
             b"family-link-v1",
             campaign_id.bytes,
             b"production",

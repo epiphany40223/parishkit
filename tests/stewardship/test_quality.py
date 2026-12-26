@@ -65,6 +65,7 @@ def test_real_manifest_requires_package_and_extended_shared_modules():
     scope = quality.load_scope(Path(__file__).resolve().parents[2])
     assert scope.modules == (
         "parishkit.stewardship",
+        "parishkit.aead",
         "parishkit.cli",
         "parishkit.cli_arguments",
         "parishkit.config",

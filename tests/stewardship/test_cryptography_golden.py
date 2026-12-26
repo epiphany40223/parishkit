@@ -141,7 +141,7 @@ def test_values_that_do_not_open():
         (ORIGINAL, body(NONCE[:7]), CONTEXT),
     ):
         texts.add(refused(ring.decrypt, value, context=context))
-    assert len(texts) == 1
+    assert texts == {"Encrypted value is unavailable."}
 
 
 def test_envelopes_in_any_other_form():
@@ -159,7 +159,8 @@ def test_envelopes_in_any_other_form():
         STORED_1.encode(),
         STORED_TOKEN,
     ):
-        refused(ORIGINAL.decrypt, value, context=CONTEXT)
+        text = refused(ORIGINAL.decrypt, value, context=CONTEXT)
+        assert text == "Invalid cryptographic envelope."
 
 
 def test_the_largest_accepted_values_still_work():
@@ -171,10 +172,17 @@ def test_the_largest_accepted_values_still_work():
 
 def test_inputs_that_are_never_encrypted():
     """Empty, not bytes, or one byte over a limit."""
+    message = "Invalid cryptographic input."
     for value in (b"", "text", b"x" * (2 * 1024 * 1024 + 1)):
-        refused(ORIGINAL.encrypt, value, context=CONTEXT)
+        assert refused(ORIGINAL.encrypt, value, context=CONTEXT) == message
     for context in (b"", "text", b"x" * 513):
-        refused(ORIGINAL.encrypt, CODE, context=context)
+        assert refused(ORIGINAL.encrypt, CODE, context=context) == message
+
+
+def test_a_key_is_exactly_256_bits():
+    """The only check of it: AES-GCM would also take 128 or 192 bits."""
+    for material in (*map(bytes, (0, 16, 24, 31, 33)), "x" * 32, bytearray(32)):
+        assert refused(Key, "g1", "active", material) == "A 256-bit key is required."
 
 
 def substitutions(template):

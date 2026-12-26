@@ -1,9 +1,9 @@
 """AES-256-GCM for stored credentials: keys, the keyring and sealing.
 
-Modelled on Stewardship's ``GeneralKeyring`` (which Sync may not import;
-#2470 tracks extracting one shared helper). Every encryption uses a fresh
-random 96-bit nonce from the operating system. The associated data packs a
-version tag, the key ID and the credential's immutable internal name with
+The encryption step is the shared ``parishkit.aead`` (#2470); the keyring, the
+stored form, the rules and the errors are Sync's own. Every encryption uses a
+fresh random 96-bit nonce from the operating system. The associated data packs
+a version tag, the key ID and the credential's immutable internal name with
 length prefixes, so a ciphertext copied to another credential, or relabelled
 with another key ID, fails to decrypt instead of yielding the wrong secret.
 
@@ -14,16 +14,13 @@ one generic ``CredentialUnavailable``.
 
 import hashlib
 import re
-import secrets
 from dataclasses import dataclass, field
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from parishkit.aead import NONCE_BYTES, Unavailable, pack, seal, unseal
 
 # Bumping this tag makes every existing record undecryptable, so it changes
 # only with a migration that re-encrypts.
 VERSION = b"parishkit-sync-credential-v1"
-NONCE_BYTES = 12
 KEY_BYTES = 32
 # "sync-" and a UTC timestamp, so the newest key sorts last (see keyring.py).
 KEY_ID = re.compile(r"sync-[0-9]{8}T[0-9]{6}Z\Z")
@@ -83,14 +80,9 @@ class Sealed:
     ciphertext: bytes = field(repr=False)
 
 
-def _pack(*parts: bytes) -> bytes:
-    """Join parts with 4-byte length prefixes, so no two packs collide."""
-    return b"".join(len(part).to_bytes(4, "big") + part for part in parts)
-
-
 def associated_data(key_id: str, name: str) -> bytes:
     """The associated data that binds a ciphertext to its key and credential."""
-    return _pack(VERSION, key_id.encode("ascii"), name.encode("ascii"))
+    return pack(VERSION, key_id.encode("ascii"), name.encode("ascii"))
 
 
 def check_name(name: str) -> str:
@@ -131,11 +123,8 @@ class Keyring:
         if not isinstance(plaintext, bytes) or not 0 < len(plaintext) <= MAX_PLAINTEXT:
             raise ValueError("A credential value must be 1 byte to 64 KiB.")
         key = self.newest
-        nonce = secrets.token_bytes(NONCE_BYTES)
-        ciphertext = AESGCM(key.material).encrypt(
-            nonce, plaintext, associated_data(key.id, name)
-        )
-        return Sealed(key.id, nonce, ciphertext)
+        associated = associated_data(key.id, name)
+        return Sealed(key.id, *seal(key.material, plaintext, associated))
 
     def decrypt(self, name: str, sealed: Sealed) -> bytes:
         """Decrypt ``sealed`` for the credential ``name``, or raise the generic error.
@@ -148,10 +137,11 @@ class Keyring:
         if key is None or len(sealed.nonce) != NONCE_BYTES:
             raise CredentialUnavailable()
         try:
-            return AESGCM(key.material).decrypt(
+            return unseal(
+                key.material,
                 bytes(sealed.nonce),
                 bytes(sealed.ciphertext),
                 associated_data(key.id, check_name(name)),
             )
-        except (InvalidTag, ValueError):
+        except (Unavailable, ValueError):
             raise CredentialUnavailable() from None

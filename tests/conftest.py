@@ -52,6 +52,8 @@ SYNC_SHARED_TESTS = (
     # to the same rule: it reads Sync's pin beside Stewardship's (#3526), and
     # Sync's rule beside the shared one (#3655).
     TESTS / "test_host_cosign_pins.py",
+    # Sync's credential store seals with this shared code (#2470).
+    TESTS / "test_aead.py",
 )
 
 

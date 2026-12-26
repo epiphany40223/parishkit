@@ -269,12 +269,10 @@ loudly.
 
 ## Shared code
 
-One encryption helper, shared with Stewardship if it fits without changing
-Stewardship's behavior (Stewardship's general-encryption key handling is the
-prior art). Sync's helper is modelled on it but separate for now, because
-Sync cannot import Stewardship code;
-[#2470](https://github.com/epiphany40223/parishkit/issues/2470) tracks
-extracting one shared helper.
+The encryption step is ParishKit's shared `parishkit.aead`
+([secrets and filesystem helpers](../../intro/spec.md#secrets-and-filesystem-helpers)).
+The keyring, the stored form, the rules for names and sizes, and the errors
+are Sync's own, in `parishkit.sync.secrets.crypto`.
 
 ## Rejected approaches
 
