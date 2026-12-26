@@ -148,6 +148,9 @@ YEARS = 50000
 PANEL_ROWS = 20000
 # The Families of a launch-size reminder.
 LAUNCH = 1100
+# Rows that counting its held reminders may visit for each of them. Going
+# through the Families again for each Family would take over a thousand.
+HELD_ROWS = 100
 
 
 def prepared(harness):
@@ -668,6 +671,27 @@ def add_noise(
             cursor.execute(sql.SQL("ANALYZE pg_temp.{}").format(sql.Identifier(table)))
 
 
+def copy_reminder(definition, label):
+    """Copy a schedule as a reminder named by ``label``; returns its id."""
+    columns = [field.column for field in ScheduleDefinition._meta.concrete_fields]
+    overrides = {"id": sql.SQL("md5(%s::text)::uuid"), "kind": sql.SQL("'reminder'")}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "INSERT INTO pg_temp.stewardship_schedule_definition ({}) "
+                "SELECT {} FROM pg_temp.stewardship_schedule_definition r "
+                "WHERE r.id=%s RETURNING id"
+            ).format(
+                sql.SQL(",").join(map(sql.Identifier, columns)),
+                sql.SQL(",").join(
+                    overrides.get(name, sql.Identifier("r", name)) for name in columns
+                ),
+            ),
+            [label, definition],
+        )
+        return cursor.fetchone()[0]
+
+
 def explain(cursor, statement, values):
     """Execution plan with actual timings for one panel statement."""
     cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement, values)
@@ -909,26 +933,7 @@ def test_launch_scale_counts_every_state_cheaply_through_indexes(
         # reminder shares the invitation's revision, and so its due time;
         # on that tie the send whose occurrences fell due last (the
         # reminder's, two minutes ago) goes first.
-        columns = [field.column for field in ScheduleDefinition._meta.concrete_fields]
-        overrides = {"id": "md5('pk413-reminder')::uuid", "kind": "'reminder'"}
-        with connection.cursor() as cursor:
-            cursor.execute(
-                sql.SQL(
-                    "INSERT INTO pg_temp.stewardship_schedule_definition ({}) "
-                    "SELECT {} FROM pg_temp.stewardship_schedule_definition r "
-                    "WHERE r.id=%s RETURNING id"
-                ).format(
-                    sql.SQL(",").join(map(sql.Identifier, columns)),
-                    sql.SQL(",").join(
-                        sql.SQL(overrides[name])
-                        if name in overrides
-                        else sql.Identifier("r", name)
-                        for name in columns
-                    ),
-                ),
-                [initial.pk],
-            )
-            reminder_id = cursor.fetchone()[0]
+        reminder_id = copy_reminder(initial.pk, "pk413-reminder")
         clone_rows(
             [
                 (1, "succeeded", "delivered", 1, 0, ""),
@@ -949,46 +954,56 @@ def test_launch_scale_counts_every_state_cheaply_through_indexes(
         assert (later.sent, later.remaining, later.recent) == (2, 1, 2)
         assert later.unplanned == 0
 
-        # A whole reminder just planned, after another one went out to the
-        # same Families: finding those held behind it (#3920) stays cheap.
-        # Both copies share one revision, so their generations tell them apart.
-        everyone = range(1, LAUNCH + 1)
-        for label, definition, row in (
-            ("pk3920-a", reminder_id, ("succeeded", "delivered", 1, 1, "")),
-            ("pk3920-b", initial.pk, ("pending", None, None, 0, "")),
+        # A whole second reminder just planned, after the invitation and the
+        # first reminder went out to the same Families, a few without success:
+        # counting those held visits a few rows per Family (#3930). The three
+        # copies share one revision, so their generations tell them apart.
+        second = copy_reminder(initial.pk, "pk3930-reminder")
+        sent = ("succeeded", "delivered", 1)
+        failed = ("failed", "permanent_failure", 1)
+        uncertain_ = ("delivery_unknown", "delivery_unknown", 1)
+        for generation, (label, definition, row, unsettled) in enumerate(
+            (
+                ("pk3930-a", initial.pk, sent, {1: failed, 2: uncertain_}),
+                ("pk3930-b", reminder_id, sent, {3: uncertain_}),
+                ("pk3930-c", second, ("pending", None, None), {}),
+            )
         ):
             clone_rows(
-                [(family, *row) for family in everyone],
+                [
+                    (family, *unsettled.get(family, row), generation, "")
+                    for family in range(1, LAUNCH + 1)
+                ],
                 source=real,
                 cycle=cycle,
                 definition=definition,
                 due_minutes=1,
                 label=label,
             )
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE pg_temp.stewardship_schedule_occurrence o "
+                    "SET target='family:'||md5('pk3930-f'||n)::uuid "
+                    "FROM generate_series(1,%s) n "
+                    "WHERE o.id=md5(%s::text||'o'||n)::uuid",
+                    [LAUNCH, label],
+                )
+                assert cursor.rowcount == LAUNCH
         with connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE pg_temp.stewardship_schedule_occurrence o "
-                "SET target='family:'||md5('pk3920-af'||n)::uuid "
-                "FROM generate_series(1,%s) n "
-                "WHERE o.id=md5('pk3920-bo'||n)::uuid",
-                [LAUNCH],
-            )
-            assert cursor.rowcount == LAUNCH
-            cursor.execute("ANALYZE pg_temp.stewardship_schedule_occurrence")
+            for table in SHADOWED:
+                cursor.execute(
+                    sql.SQL("ANALYZE pg_temp.{}").format(sql.Identifier(table))
+                )
         with read_transaction(), connection.cursor() as cursor:
-            unprepared = send_progress._WAITING.split("), invitation AS")[0]
             held = explain(
-                cursor, unprepared + ") " + send_progress._REMINDER_UNRESOLVED, values
+                cursor, send_progress._WAITING, values | {"definition": second}
             )
-        assert "stewardship_schedule_occurrence" not in relations(
-            held["Plan"], "Seq Scan"
-        ), json.dumps(held)
         with capsys.disabled():
             print(
-                f"\n#3920 held reminders: {held['Execution Time']:.2f} ms,"
-                f" {rows_visited(held['Plan'])} rows"
+                f"\n#3930 held reminders: {held['Execution Time']:.2f} ms,"
+                f" {rows_visited(held['Plan'])} rows for {LAUNCH} Families"
             )
-        assert rows_visited(held["Plan"]) < 2 * PANEL_ROWS, json.dumps(held)
+        assert rows_visited(held["Plan"]) < HELD_ROWS * LAUNCH, json.dumps(held)
 
 
 def test_a_campaign_without_family_occurrences_has_no_send(family_mail):  # noqa: F811

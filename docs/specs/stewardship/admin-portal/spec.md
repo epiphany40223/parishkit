@@ -9311,16 +9311,19 @@ its outbox message state, or, before preparation, by its occurrence:
   this the later reminder's send would never end, and would hide the failed
   email and its Stop this send. Once that email is tried again, settled or
   stopped, the held reminder counts as remaining again and goes out (after
-  Try again now, in place of the earlier one). A reminder waiting
+  Try again now, in place of the earlier one), unless a later one replaces
+  it. A reminder waiting
   for one that is still being sent is remaining, not held.
   A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
   skipped or coalesced without delivery, or an unreviewed restore hold)
   still counts as remaining, and one sent because a restore assumed its
-  failed invitation delivered counts as held until it is prepared. These need
-  a restore or a deliverability edge case, never the launch invitation, and
-  are an accepted v1 limit.
+  failed invitation delivered counts as held until it is prepared. So does
+  one whose Family has a failed or uncertain email of a stopped reminder's
+  resend that it is no longer owed. These need a restore, a resend or a
+  deliverability edge case, never the launch invitation, and are an accepted
+  v1 limit.
 - **Couldn't be emailed**: skipped or cancelled because the Family has no
   deliverable address (`no_deliverable_recipient`) or has left the campaign
   (`family_ineligible`).

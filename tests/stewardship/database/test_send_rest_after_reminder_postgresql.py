@@ -1330,10 +1330,17 @@ def test_a_reminder_held_behind_an_unsettled_one_lets_its_send_finish(
         )
         return counts.sent, counts.waiting, counts.remaining
 
+    def statements():
+        """How many statements finding the panel's send takes."""
+        with CaptureQueriesContext(connection) as queries:
+            shown()
+        return len(queries)
+
     with campaign_clock(invitation().current_revision.due_at):
         send_everything(harness, path)
     with campaign_clock(first_due):
         plan()
+        healthy = statements()
         prepare_each(harness)
         if settled == "uncertain":
             last = len(provider.calls) + everyone
@@ -1352,6 +1359,8 @@ def test_a_reminder_held_behind_an_unsettled_one_lets_its_send_finish(
         assert shown().definition_id == second.pk
         # The rest of reminder 2 is under way as before; one Family is held.
         assert later_reminder() == (0, 1, everyone - 1)
+        # Finding the held one takes no statement of its own.
+        assert statements() == healthy
         prepare_each(harness)
         send_all(harness, path)
         plan()
@@ -1376,11 +1385,8 @@ def test_a_reminder_held_behind_an_unsettled_one_lets_its_send_finish(
             else:
                 resolve(harness, administrator(), unsettled, "retry_unsent")
         # Not held any more, though reminder 1 may first have to go out.
-        with CaptureQueriesContext(connection) as queries:
-            assert shown().definition_id == second.pk
+        assert shown().definition_id == second.pk
         assert later_reminder() == (everyone - 1, 0, 1)
-        # Finding the held ones takes no statement of its own.
-        assert len(queries) == 9
         if settled == "tried again":
             # Both reminders are due, so the later one replaces reminder 1; a
             # batch leaves that to the per-task path.

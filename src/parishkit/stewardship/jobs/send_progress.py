@@ -286,7 +286,32 @@ _INVITATION_OWED = (
     "AND h.slot='once' AND h.state IN ('unreviewed','assumed_delivered'))) "
     "AND NOT " + _INVITATION_DELIVERED + ")"
 )
-# The Families among ``unprepared`` (see ``_WAITING``) for which planning
+# The Families whose reminder of the send is not prepared yet and can still
+# be: the start of ``_WAITING``, whose other parts read ``unprepared``.
+_UNPREPARED = (
+    "WITH latest AS (" + _LATEST + "), unprepared AS ("
+    "SELECT l.target FROM latest l "
+    "LEFT JOIN LATERAL (" + _PREPARATION_FAILED + ") f ON true "
+    "WHERE l.outbox_id IS NULL AND l.state IN ('pending','running') "
+    "AND f.failed IS NOT TRUE)"
+)
+# The Families among ``unprepared`` whose newest invitation failed or is
+# uncertain.
+_INVITATION_UNDELIVERED = (
+    "SELECT v.target FROM ("
+    "SELECT DISTINCT ON (o.target) o.target, "
+    "(o.state IN ('failed','delivery_unknown') "
+    "OR m.state IN ('permanent_failure','delivery_unknown')) AS undelivered "
+    "FROM stewardship_schedule_definition d "
+    "JOIN stewardship_schedule_occurrence o ON o.definition_id=d.id "
+    "LEFT JOIN LATERAL (" + _EMAIL.format("o") + ") m ON true "
+    "WHERE d.campaign_id=%(campaign)s AND d.kind='initial' "
+    "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
+    "AND o.target IN (SELECT target FROM unprepared) "
+    "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
+    ") v WHERE v.undelivered"
+)
+# The Families among ``unprepared`` for which planning
 # holds every reminder until a person settles another one (#3920): its email
 # failed before it was sent (``stuck``) or is uncertain. These are the rows
 # ``plan_recovery`` blocks a Family's reminders on (``delivery_unresolved``),
@@ -338,30 +363,21 @@ _REMINDER_UNRESOLVED = (
 # the passed reminder rather than the new invitation send). Only the
 # unprepared reminders' Families' invitations are read. A reminder whose
 # own preparation failed is already counted as failed, not remaining, so
-# it is not counted here as well.
+# it is not counted here as well. The two lists of Families are each made
+# once (MATERIALIZED) and looked up, never joined: the planner can't tell how
+# long they are, and a join then went through every Family's row again for
+# each Family (#3930).
 _WAITING = (
-    "WITH latest AS (" + _LATEST + "), unprepared AS ("
-    "SELECT l.target FROM latest l "
-    "LEFT JOIN LATERAL (" + _PREPARATION_FAILED + ") f ON true "
-    "WHERE l.outbox_id IS NULL AND l.state IN ('pending','running') "
-    "AND f.failed IS NOT TRUE"
-    "), invitation AS ("
-    "SELECT DISTINCT ON (o.target) o.target, "
-    "(o.state IN ('failed','delivery_unknown') "
-    "OR m.state IN ('permanent_failure','delivery_unknown')) AS undelivered "
-    "FROM stewardship_schedule_definition d "
-    "JOIN stewardship_schedule_occurrence o ON o.definition_id=d.id "
-    "LEFT JOIN LATERAL (" + _EMAIL.format("o") + ") m ON true "
-    "WHERE d.campaign_id=%(campaign)s AND d.kind='initial' "
-    "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
-    "AND o.target IN (SELECT target FROM unprepared) "
-    "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
-    "), unresolved AS MATERIALIZED (" + _REMINDER_UNRESOLVED + ") "
-    "SELECT count(*) FROM unprepared u "
-    "LEFT JOIN invitation v ON v.target=u.target "
-    "WHERE v.undelivered OR " + _INVITATION_STOPPED.format(target="u.target") + " "
-    "OR " + _INVITATION_OWED.format(target="u.target") + " "
-    "OR u.target IN (SELECT target FROM unresolved)"
+    _UNPREPARED
+    + ", undelivered AS MATERIALIZED ("
+    + _INVITATION_UNDELIVERED
+    + "), unresolved AS MATERIALIZED ("
+    + _REMINDER_UNRESOLVED
+    + ") SELECT count(*) FROM unprepared u "
+    "WHERE u.target IN (SELECT target FROM undelivered) "
+    "OR u.target IN (SELECT target FROM unresolved) "
+    "OR " + _INVITATION_STOPPED.format(target="u.target") + " "
+    "OR " + _INVITATION_OWED.format(target="u.target")
 )
 # What decides whether planning still owes Families this send, read on the
 # campaign clock as planning reads it (``_planning_scope``):
@@ -997,7 +1013,7 @@ class SendProgress:
     """A send's counts with its progress, rate and timing, ready to show.
 
     ``total`` is the emails this send is sending: sent, failed, uncertain
-    and remaining. Reminders waiting for their invitation, Families that
+    and remaining. Reminders held behind an earlier email, Families that
     could not be emailed and emails no longer needed are shown beside it,
     not in it, so the send can finish. ``done`` counts those settled (sent,
     failed or uncertain). ``rate`` is emails settled per minute, to one
