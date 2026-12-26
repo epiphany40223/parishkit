@@ -6,6 +6,7 @@ which asks in the shared dialog and redraws the tables in place. The pages
 and their POST answers are content_catalog_components'.
 """
 
+import re
 from urllib.parse import parse_qs
 
 import pytest
@@ -15,6 +16,7 @@ from .content_catalog_components import (
     BULK,
     CATALOG,
     COPIES,
+    EMAILS,
     FAILED,
     GONE,
     OTHER,
@@ -67,10 +69,13 @@ def test_email_tables_name_their_senders_and_offer_actions(
 ):
     """A sent email has Edit only; an unused one also has Delete and a box."""
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + CATALOG)
+    page.goto(component_origin + CATALOG + EMAILS)
     failures = watch(page)
     used, spare, other = reminders(page).all()
-    assert "Reminder 1, Reminder 2" in used.inner_text()
+    # One line for each schedule, with its date.
+    sends = used.locator(".content-send").all_inner_texts()
+    assert [send.split(",")[0] for send in sends] == ["Reminder 1", "Reminder 2"]
+    assert all(re.search(r"\b(Oct|10/)", send) for send in sends), sends
     # The first of two with one subject keeps it alone; the later one reads
     # "(copy 2)", never the start of its ID (#3421).
     assert "(copy" not in used.inner_text()
@@ -89,9 +94,9 @@ def test_email_tables_name_their_senders_and_offer_actions(
     # The Actions column comes last.
     header = page.get_by_role("table", name="Reminder").locator("thead th")
     assert header.last.inner_text().strip() == "Actions"
-    # The confirmation email has no schedules: no Sent by, no Delete, no box.
+    # The confirmation email has no schedules: no Delete, no box.
     confirmation = page.get_by_role("table", name="Confirmation email")
-    assert "Sent by" not in confirmation.inner_text()
+    assert "Each Submit, right away" in confirmation.inner_text()
     visible(confirmation.get_by_role("link", name="Edit Thank you"))
     assert confirmation.get_by_role("button").count() == 0
     assert confirmation.locator("input[type=checkbox]").count() == 0
@@ -105,7 +110,7 @@ def test_email_tables_name_their_senders_and_offer_actions(
 def test_row_action_icons_are_the_same_size(page, component_origin, width):
     """Edit and Delete draw as equal squares side by side (#879 pattern)."""
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + CATALOG)
+    page.goto(component_origin + CATALOG + EMAILS)
     row = reminders(page).nth(2)
     edit = row.get_by_role("link", name="Edit Last call").bounding_box()
     delete = row.get_by_role("button", name="Delete Last call").bounding_box()
@@ -120,7 +125,7 @@ def test_delete_asks_in_a_dialog_then_redraws_the_tables_in_place(
 ):
     """Cancel changes nothing; Delete posts one ID and the tables redraw."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + CATALOG)
+    page.goto(component_origin + CATALOG + EMAILS)
     failures = watch(page)
     name = "Delete Please respond (copy 2)"
     delete = page.get_by_role("button", name=name)
@@ -164,7 +169,7 @@ def test_deleting_a_copy_says_the_later_ones_moved_down(page, component_origin):
     """The third of one subject takes the deleted second's name, so the
     message says so: "(copy 2)" still listed is no failed Delete (#3421)."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + COPIES)
+    page.goto(component_origin + COPIES + EMAILS)
     failures = watch(page)
     page.get_by_role("button", name="Delete Please respond (copy 2)").click()
     dialog(page).get_by_role("button", name="Delete", exact=True).click()
@@ -183,7 +188,7 @@ def test_delete_selected_stays_unavailable_until_a_box_is_ticked(
 ):
     """Only unused emails can be ticked; the dialog names how many go."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + BULK)
+    page.goto(component_origin + BULK + EMAILS)
     failures = watch(page)
     bulk = page.get_by_role("button", name="Delete selected")
     assert bulk.is_disabled()
@@ -215,7 +220,7 @@ def test_delete_selected_stays_unavailable_until_a_box_is_ticked(
 def test_a_refused_delete_explains_why_inside_the_dialog(page, component_origin):
     """The server's reason shows below the buttons; nothing is redrawn."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + REFUSED)
+    page.goto(component_origin + REFUSED + EMAILS)
     failures = watch(page)
     page.get_by_role("button", name="Delete Last call").click()
     accept = dialog(page).get_by_role("button", name="Delete", exact=True)
@@ -236,7 +241,7 @@ def test_a_refused_delete_explains_why_inside_the_dialog(page, component_origin)
 def test_a_change_that_did_not_apply_is_reported(page, component_origin):
     """A recorded change that failed says so and links its status."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + FAILED)
+    page.goto(component_origin + FAILED + EMAILS)
     failures = watch(page)
     page.get_by_role("button", name="Delete Last call").click()
     dialog(page).get_by_role("button", name="Delete", exact=True).click()
@@ -253,7 +258,7 @@ def test_a_bare_400_says_to_reload_not_to_wait(page, component_origin):
     should not have sent) asks for a reload, never "try again in a moment"
     as if the server were down (#1401)."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + BARE)
+    page.goto(component_origin + BARE + EMAILS)
     failures = watch(page)
     page.get_by_role("button", name="Delete Last call").click()
     dialog(page).get_by_role("button", name="Delete", exact=True).click()
@@ -272,7 +277,7 @@ def test_a_bare_404_or_410_says_it_no_longer_exists(page, component_origin, stat
     """A gone item with no explanation of its own says so and to reload,
     never "try again in a moment" (#1400)."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + GONE.format(status))
+    page.goto(component_origin + GONE.format(status) + EMAILS)
     failures = watch(page)
     page.get_by_role("button", name="Delete Last call").click()
     dialog(page).get_by_role("button", name="Delete", exact=True).click()

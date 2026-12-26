@@ -28,12 +28,18 @@ pages-and-emails topic (#3196: no About panel).
 """
 
 import json
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import page_slots
+from parishkit.stewardship.accounts.content_tabs import (
+    OUTSIDE,
+    content_tabs,
+    outcome_id,
+)
 from parishkit.stewardship.accounts.page_order import (
     NewPageForm,
     order_review,
@@ -97,6 +103,14 @@ ORDER_VALUES = {
     "modules": ["census", "ministry", "financial"],
     "additional_information": False,
 }
+# The tab of an address above that lists the emails, or the texts outside the form.
+EMAILS = "?tab=emails"
+OUTSIDE_TAB = "?tab=outside"
+# The schedules that send the first reminder.
+SENDS = [
+    ("Reminder 1", datetime(2026, 10, 12, 13, tzinfo=UTC)),
+    ("Reminder 2", datetime(2026, 10, 19, 13, tzinfo=UTC)),
+]
 POSTS = {}
 # The rows' revision IDs, which the Delete controls post.
 USED, SPARE, OTHER, THIRD = (str(uuid4()) for _ in range(4))
@@ -111,8 +125,7 @@ def _reminder(identifier, subject, number, *, used_by=(), state="edited"):
         # A later email with the same subject reads "(copy N)" (#3421).
         "copy": copy_suffix(number) if number else None,
         "name": copy_name(subject, number),
-        "excerpt": "Welcome to {{ parish_name }}.",
-        "used_by": list(used_by),
+        "sends": [{"name": name, "due": due} for name, due in used_by],
         "deletable": not used_by,
         "state": state,
         "resave": None,
@@ -125,6 +138,7 @@ def _email(label, slot, revisions, *, scheduled=True, singleton=False):
     """One mail type's table, shaped as ``catalog_entries`` builds it."""
     return {
         "label": label,
+        "slot": slot,
         "form_id": f"email-{slot}-actions",
         "dialog_id": f"email-{slot}-delete",
         "heading_id": f"email-{slot}-title",
@@ -210,7 +224,36 @@ def family_pages(
     return page_list(campaign, pages, movable=movable, locked=locked)
 
 
-def _page(
+def outside(resave=None):
+    """The Outside the form tab's texts, as ``content_views`` builds them."""
+    labels = page_slots(ORDER_VALUES)
+    return [
+        {
+            "label": labels[slot],
+            "url": "/content-edit",
+            "state": "default",
+            "row_id": f"content-page-{slot}",
+            "resave": resave,
+            "when": when,
+        }
+        for slot, when in OUTSIDE.items()
+    ]
+
+
+def _page(path, *arguments, **options):
+    """The page at ``path``: its three tabs, by address; bare, it is the first."""
+    tabs = {
+        tab: _tab(path, tab, *arguments, **options)
+        for tab in ("form", "outside", "emails")
+    }
+    return {path: tabs["form"]} | {
+        f"{path}?tab={tab}": drawn for tab, drawn in tabs.items()
+    }
+
+
+def _tab(
+    path,
+    tab,
     values,
     reminders,
     *,
@@ -220,14 +263,13 @@ def _page(
     pages=None,
     digest="a" * 64,
 ):
-    """Pages and emails listing ``reminders`` and the confirmation email;
-    ``resave`` is the welcome page's mark."""
+    """Pages and emails at ``path``, open at ``tab``, listing ``reminders`` and the
+    confirmation email; ``resave`` is the welcome page's mark."""
     confirmation = {
         "subject": "Thank you",
         "copy": None,
         "name": "Thank you",
-        "excerpt": "Thank you for responding.",
-        "used_by": [],
+        "sends": [],
         "deletable": False,
         "state": "default",
         "resave": None,
@@ -239,6 +281,9 @@ def _page(
             "pk": uuid4(),
             "active_configuration": {"name": "Sample campaign"},
         },
+        "tabs": content_tabs(path, {"tab": tab}),
+        "outcome_id": outcome_id(tab),
+        "outside": outside(),
         "page_list": pages or family_pages(resave=resave),
         "order_url": ORDER_POST,
         "add_url": OWN_NEW,
@@ -254,7 +299,7 @@ def _page(
         ],
         "base_digest": digest,
         "delete_url": delete_url,
-        "refresh_url": refresh_url,
+        "refresh_url": f"{refresh_url}?tab={tab}",
     }
     return (
         "text/html",
@@ -303,7 +348,7 @@ def _status(values, state, **receipt):
 def components(context, admin):
     """Every page above, and the POST answers (see the module docstring)."""
     values = context | {"admin_chrome": admin}
-    used = _reminder(USED, "Please respond", None, used_by=["Reminder 1", "Reminder 2"])
+    used = _reminder(USED, "Please respond", None, used_by=SENDS)
     spare = _reminder(SPARE, "Please respond", 2, state="default")
     other = _reminder(OTHER, "Last call", None)
 
@@ -351,56 +396,75 @@ def components(context, admin):
         "admin_chrome": admin | {"page_help": rendering.topic_url("pages-and-emails")}
     }
     return {
-        CATALOG: _page(values, rows, refresh_url=f"{CATALOG}-one-deleted"),
-        HELP_PAGE: _page(helped, rows, refresh_url=CATALOG),
-        f"{CATALOG}-one-deleted": _page(
-            values, [used, other], refresh_url=f"{CATALOG}-one-deleted"
+        **_page(CATALOG, values, rows, refresh_url=f"{CATALOG}-one-deleted"),
+        **_page(HELP_PAGE, helped, rows, refresh_url=CATALOG),
+        **_page(
+            f"{CATALOG}-one-deleted",
+            values,
+            [used, other],
+            refresh_url=f"{CATALOG}-one-deleted",
         ),
         # Three emails of one subject: deleting the second renames the third.
-        COPIES: _page(
+        **_page(
+            COPIES,
             values,
             [used, spare, third(3)],
             refresh_url=f"{COPIES}-deleted",
             delete_url=DELETE,
         ),
-        f"{COPIES}-deleted": _page(
-            values, [used, third(2)], refresh_url=f"{COPIES}-deleted"
+        **_page(
+            f"{COPIES}-deleted",
+            values,
+            [used, third(2)],
+            refresh_url=f"{COPIES}-deleted",
         ),
-        BULK: _page(
-            values, rows, refresh_url=f"{BULK}-deleted", delete_url=f"{BULK}/deletion"
+        **_page(
+            BULK,
+            values,
+            rows,
+            refresh_url=f"{BULK}-deleted",
+            delete_url=f"{BULK}/deletion",
         ),
-        f"{BULK}-deleted": _page(values, [used], refresh_url=f"{BULK}-deleted"),
-        REFUSED: _page(
-            values, rows, refresh_url=REFUSED, delete_url=f"{REFUSED}/deletion"
+        **_page(f"{BULK}-deleted", values, [used], refresh_url=f"{BULK}-deleted"),
+        **_page(
+            REFUSED, values, rows, refresh_url=REFUSED, delete_url=f"{REFUSED}/deletion"
         ),
-        FAILED: _page(
-            values, rows, refresh_url=FAILED, delete_url=f"{FAILED}/deletion"
+        **_page(
+            FAILED, values, rows, refresh_url=FAILED, delete_url=f"{FAILED}/deletion"
         ),
-        BARE: _page(values, rows, refresh_url=BARE, delete_url=f"{BARE}/deletion"),
-        RESAVE: _page(
+        **_page(BARE, values, rows, refresh_url=BARE, delete_url=f"{BARE}/deletion"),
+        **_page(
+            RESAVE,
             values,
             [used, spare | {"resave": {"blocked": True}}],
             refresh_url=RESAVE,
             resave={"blocked": False},
         ),
-        **{
-            GONE.format(status): _page(
-                values,
-                rows,
-                refresh_url=GONE.format(status),
-                delete_url=f"{GONE.format(status)}/deletion",
-            )
-            for status in (404, 410)
-        },
-        ORDER: _page(values, rows, refresh_url=ORDER_OWN),
-        ORDER_OWN: _page(
+        **_page(
+            GONE.format(404),
+            values,
+            rows,
+            refresh_url=GONE.format(404),
+            delete_url=f"{GONE.format(404)}/deletion",
+        ),
+        **_page(
+            GONE.format(410),
+            values,
+            rows,
+            refresh_url=GONE.format(410),
+            delete_url=f"{GONE.format(410)}/deletion",
+        ),
+        **_page(ORDER, values, rows, refresh_url=ORDER_OWN),
+        **_page(
+            ORDER_OWN,
             values,
             rows,
             refresh_url=ORDER_OWN,
             pages=family_pages(OWN),
             digest="b" * 64,
         ),
-        ORDER_LOCKED: _page(
+        **_page(
+            ORDER_LOCKED,
             values,
             rows,
             refresh_url=ORDER_LOCKED,
@@ -416,33 +480,38 @@ def components(context, admin):
                 },
             ),
         ),
-        OWN_TWO: _page(
+        **_page(
+            OWN_TWO,
             values,
             rows,
             refresh_url=OWN_FULL,
             pages=family_pages(campaign=own_values(2)),
         ),
-        OWN_FULL: _page(
+        **_page(
+            OWN_FULL,
             values,
             rows,
             refresh_url=OWN_FULL,
             pages=family_pages(campaign=own_values(5)),
             digest="b" * 64,
         ),
-        OWN_CLOSED: _page(
+        **_page(
+            OWN_CLOSED,
             values,
             rows,
             refresh_url=OWN_CLOSED,
             pages=family_pages(campaign=own_values(2), closing=False),
         ),
         # The same once the settings are locked, and with every page switched on.
-        OWN_LOCKED: _page(
+        **_page(
+            OWN_LOCKED,
             values,
             rows,
             refresh_url=OWN_LOCKED,
             pages=family_pages(campaign=own_values(2), locked=True),
         ),
-        OWN_EVERY: _page(
+        **_page(
+            OWN_EVERY,
             values,
             rows,
             refresh_url=OWN_EVERY,

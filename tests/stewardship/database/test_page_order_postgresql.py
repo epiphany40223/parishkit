@@ -12,6 +12,7 @@ import pytest
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.content_forms import default_values
+from parishkit.stewardship.accounts.content_tabs import catalog_url
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.share_forms import default_share_options
 from parishkit.stewardship.campaigns.family_pages import (
@@ -150,7 +151,7 @@ def test_an_order_is_saved_and_followed_until_the_campaign_ends(auth_service, go
     response = confirm(browser, preview)
     apply(store, response)
     status = browser.get(response["Location"]).content.decode()
-    assert f'<a href="{reverse("admin:content_catalog")}">' in status
+    assert f'<a href="{catalog_url(tab="form")}">' in status
     assert values_of(row) == before | {KEY: {"order": OWN}}
     assert page_order(values_of(row)) == tuple(OWN)
     assert definition_digest(values_of(row)) != digest

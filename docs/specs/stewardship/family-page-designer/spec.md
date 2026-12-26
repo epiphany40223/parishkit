@@ -106,10 +106,11 @@ projection version stays the same.
 
 ### The page list
 
-The **Family pages** list on Pages and emails becomes the form's order. Each
+The **Family form** tab of Pages and emails lists the pages in the form's order. Each
 row is a page, moved with the shared
 [reordering control](../../ui-conventions/spec.md#controls-and-saving)
-(UI-R-019). Pages shown before sign-in are listed apart, without an order.
+(UI-R-019). The texts shown outside the form
+have a [tab of their own](../admin-portal/spec.md#default-content), without an order.
 
 - **Welcome is always first, Review next to last and Thank you last.** Each says
   so in place of its position menu.

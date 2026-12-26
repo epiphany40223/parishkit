@@ -44,11 +44,10 @@
 
 /* ---- Pages and emails ------------------------------------------------------ */
 
-/* Each mail type's heading, table and Create template, a step apart. */
-.content-page #email-templates .panel-body > h3 { margin: var(--s6) 0 var(--s2); font-size: var(--text-base); }
-.content-page #email-templates .panel-body > h3:first-child { margin-top: 0; }
-.content-page .content-create { margin: var(--s2) 0 0; }
-.content-page #email-templates .panel-body > .help { margin-top: var(--s5); }
+/* What a tab lists, in a line before its list. */
+.content-page .content-lead { margin-bottom: var(--s4); font-size: var(--text-md); }
+/* Each schedule that sends an email, one to a line. */
+.content-send { display: block; }
 
 /* The Family pages in the form's order (page-order-list.html, #1063): each
    row's position with its drag handle (reorder.css), its name and its texts,

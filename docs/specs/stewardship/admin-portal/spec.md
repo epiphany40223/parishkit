@@ -6723,14 +6723,35 @@ list marks every slot as default, edited or empty, and
 Each default passes the normal content validation described under
 [content and email templates](../data/spec.md#content-and-email-templates).
 
-On Pages and emails, **Family pages** lists the pages a Family opens after
+Pages and emails has three [tabs](../ui-conventions/spec.md#tabs), since it does three
+jobs that have little to do with each other (Administrator, December 26, 2026):
+
+| Tab | `?tab=` | What it holds |
+| --- | --- | --- |
+| **Family form** (first) | `form` | The pages of the form, in order |
+| **Outside the form** | `outside` | The texts Families see at sign-in, or while the form isn't open to them, each with when it shows |
+| **Emails** | `emails` | A panel for each mail type |
+
+They are tabs and not a
+[section navigation](../../ui-conventions/spec.md#family-components): nothing is
+edited on them that has a Save of its own but the order of the pages, the page is one
+step of the campaign wizard with one Continue, and one address keeps one menu entry
+and one place in the breadcrumb. What a tab holds is `content_tabs`, which also builds
+the address of a tab for every link: an editor, its breadcrumb and its review's Apply,
+a change's status page, the wizard, Go live and the schedule pages all lead back to
+the tab that lists the page or email. An editor's Apply also puts the focus on its row.
+Each tab has one status
+line for applied changes; Family form has another beside its list, for moves that
+aren't saved yet.
+
+**Family form** lists the pages a Family opens after
 signing in, in the form's order
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063); which pages move,
 and what the form does, are the
 [Family page designer](../family-page-designer/spec.md#the-page-list)'s). Each row
 has its position, its name, and its texts with their states, each a link to its
-editor. The texts Families see at sign-in or while the form isn't open are listed
-apart, as **Pages outside the form**.
+editor. **Outside the form** is a table: each text, when Families see it, and its
+state.
 
 - **Only pages that are in the form are in the list.** One that a setting asks for
   stands under it while that is off, as **Switched off in Campaign settings**, one
@@ -6780,7 +6801,8 @@ apart, as **Pages outside the form**.
   are one change, and the server alone gives a new page its ID. It checks the limit
   of five and the version of the pages at the review, and the version at Apply.
 - **An unsaved move is never lost without a question.** Every link of the page, to a
-  text, an email or Campaign settings, asks first in the shared confirmation dialog
+  text or to Campaign settings, and every other tab, Back and Forward among them, asks
+  first in the shared confirmation dialog
   while the list holds one: Stay, or Leave without saving. The Admin menu and
   closing the window leave as they do on every page. Once Save's review was closed
   [without an answer](../ui-conventions/spec.md#review-dialog), no question is asked:
@@ -6791,14 +6813,16 @@ apart, as **Pages outside the form**.
   list has no controls and a notice says why. A list opened before is refused at
   its review, and at Apply.
 
-Each mail type's emails are a short Admin table shown whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
+On **Emails**, each mail type's emails are a panel with a short Admin table shown whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
 subject (with its copy number when an earlier email
 of that type has the same subject, the name a schedule's **Email to send**
 list uses, [#3421](https://github.com/epiphany40223/parishkit/issues/3421)),
-the start of its plain text, the saved schedules that
-send it, named as on Dates and mail schedules ("No schedule" when none
-does), default or edited text, and its test page (Preview and send
-test, a link). Each table is an action table
+the saved schedules that
+send it, named as on Dates and mail schedules, each with its date and time
+("No schedule" when none
+does; the confirmation email says "Each Submit, right away"), default or edited text, and its test page (Preview and send
+test, a link). The panel's header has **Add an invitation** or **Add a reminder**. Each
+table is an action table
 ([row actions](../ui-conventions/spec.md#row-actions-and-confirmation),
 [#879](https://github.com/epiphany40223/parishkit/issues/879)): Edit opens
 the email's editor, and an email no schedule sends also has Delete and a
@@ -7467,8 +7491,8 @@ live.
   it discards a file ([wizard rule 5](../ui-conventions/spec.md#wizards));
   once it is applied the slots are redrawn in place and the page stays on
   its step, as outside the wizard.
-- **Pages and emails** (#1404 PR 6b). The list keeps its order (pages, then
-  emails) and gives each item one state, as text: **Default text**,
+- **Pages and emails** (#1404 PR 6b). Its three tabs are one step with one
+  Continue. The page gives each item one state, as text: **Default text**,
   **Edited**, **Kept as is** (reviewed in the wizard without a change) or
   **Empty** (a slot of a module turned on later). Kept as is is shown only
   while the wizard applies, and only in place of Default text: an Edited or
@@ -7480,8 +7504,8 @@ live.
   the longer label, so the switch moves nothing). Where the editor offers
   saving what is shown as it is (a started default text, a re-save notice,
   a folded closing note) it offers Save and go back only, and a new email
-  (Create template) has nothing to keep, so it offers Save and go back
-  only. Either returns to the list with focus on the item's row (a saved
+  (Add an invitation, Add a reminder) has nothing to keep, so it offers Save and go back
+  only. Either returns to the tab that lists the item, with focus on the item's row (a saved
   email is a new revision, so focus goes to its mail type's heading) and a
   status line ("Family welcome kept as is.", "Family welcome saved.
   Applied at 3:04 PM."). The mark is stored

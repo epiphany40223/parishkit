@@ -155,7 +155,7 @@ def test_unused_emails_are_deleted_and_history_read_through_post(
     store = auth_service.store
     _, sent, spare = emails(store)
     run, secret, _ = generic(auth_service, monkeypatch, tmp_path)
-    code, page, _ = run("get", "content_catalog", secret=secret)
+    code, page, _ = run("get", "content_catalog", "tab=emails", secret=secret)
     assert code == 0, page
     delete = form(page, "email-initial-actions")
     assert delete["confirm"] == "destructive"

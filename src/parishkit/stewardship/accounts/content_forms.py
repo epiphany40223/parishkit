@@ -186,7 +186,7 @@ ACCESS_LABELS = {
 OWN_TEXT = _("Add a text. Every Family has to open this page.")
 OWN_TEXT_STAYS = _(
     "This page needs its text. To take the page away, delete it "
-    "under Family pages on Pages and emails."
+    "under Family form on Pages and emails."
 )
 # The box beside the plain text, named by the refusals that send a reader
 # to it. One label wherever the form is drawn.

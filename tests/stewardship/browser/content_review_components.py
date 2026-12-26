@@ -25,11 +25,12 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.accounts.content_tabs import outcome_id
 from parishkit.stewardship.accounts.content_views import StoppedRow
 from parishkit.stewardship.accounts.schedule_table import ScheduleRow
 from parishkit.stewardship.web.content import sanitize_html
 
-from .content_catalog_components import APPLIED, CATALOG
+from .content_catalog_components import APPLIED, CATALOG, EMAILS
 
 EDITOR = "/content-review-editor"
 REVIEW = "/content-review-answer"
@@ -84,7 +85,9 @@ def components(context, admin):
                     "form": form,
                     "change_gate": not data,
                     "post_url": EDITOR,
-                    "catalog_url": CATALOG,
+                    "catalog_url": CATALOG + EMAILS,
+                    "outcome_id": outcome_id("emails"),
+                    "save_focus": "email-reminder-title",
                     "errors": summary_errors(form) if status_errors else [],
                 },
             ),

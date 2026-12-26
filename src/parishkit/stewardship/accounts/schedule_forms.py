@@ -294,23 +294,6 @@ def email_usage(rows):
     return usage
 
 
-def excerpt(text, limit=120):
-    """The start of an email's plain text on one line, cut at a word.
-
-    A cut never leaves half a placeholder: when the kept text ends inside an
-    unclosed "{{", the cut moves back to before it.
-    """
-    flat = " ".join((text or "").split())
-    if len(flat) <= limit:
-        return flat
-    kept = flat[:limit].rsplit(" ", 1)[0]
-    opened = kept.rfind("{{")
-    if opened > kept.rfind("}}"):
-        kept = kept[:opened].rstrip()
-    # A placeholder at the very start leaves nothing to keep before it.
-    return f"{kept} …" if kept else "…"
-
-
 def copy_numbers(emails):
     """Each saved email's copy number among those sharing its subject (#3421).
 

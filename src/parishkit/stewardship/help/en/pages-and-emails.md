@@ -6,6 +6,15 @@ summary: Write the Family pages and the emails, and send yourself a test.
 pages: [content_catalog, content_edit, content_revision, content_delete, content_page_add#own, content_page_order, campaign_mail#test, campaign_mail_families#chosen]
 roles: [administrator]
 phase: before
+covers:
+  - src/parishkit/stewardship/accounts/content_tabs.py
+  - src/parishkit/stewardship/accounts/templates/stewardship/content-emails.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/content-outside.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/own-page-add.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/own-page-rename.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-order-list.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-text.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/text-state.html
 ---
 
 Every Family page and email starts with default text. You can change any of
@@ -14,9 +23,16 @@ page, and the confirmation email, has one current text.
 
 ## Edit a page or email {#edit}
 
-Choose one of a Family page's texts, or Edit in an email's Actions column. The
-texts for sign-in, and for before and after the campaign, are under **Pages
-outside the form**. Choose
+Pages and emails has three tabs:
+
+- **Family form**: the pages a Family opens after signing in. Choose a page's text.
+- **Outside the form**: the texts for sign-in, and for before and after the
+  campaign, with when Families see each one. Choose a text.
+- **Emails**: the invitations, the reminders and the confirmation email, with when
+  each is sent. Choose Edit in the Actions column. **Add an invitation** and **Add a
+  reminder** start a new one.
+
+Choose
 **Preview changes** to see a fictional sample, with sample links that open
 nothing, then choose Apply.
 
@@ -42,15 +58,15 @@ changes. An email that a mail schedule sends can't be deleted until the
 schedule sends another.
 
 The Closing page and your own pages always need a text. To take one of them away,
-delete the page under Family pages.
+delete the page on the Family form tab.
 
-On Pages and emails, an email no schedule sends has Delete in its Actions
+On the Emails tab, an email no schedule sends has Delete in its Actions
 column too, or tick several and choose **Delete selected**. Either asks first,
 and deletes nothing if any chosen email is now sent by a schedule.
 
 ## Change the order of the pages {#order}
 
-**Family pages** lists the pages a Family opens after signing in, in order. You can
+**Family form** lists the pages a Family opens after signing in, in order. You can
 move them until the campaign has ended, also while it is live:
 
 1. Choose a page's new place in its **Position** menu, or drag its handle. Welcome
@@ -60,7 +76,7 @@ move them until the campaign has ended, also while it is live:
 2. Choose **Save**, check the order now and after, then choose Apply.
 
 **Use the usual order** puts the pages back as they were at first; choose Save to
-keep it. If you choose a link before you save, the page asks first, so a move isn't
+keep it. If you choose a link or another tab before you save, the page asks first, so a move isn't
 lost.
 
 The list has only the pages that Families see. A page marked Required is in every
@@ -85,7 +101,7 @@ You can add up to five pages, such as one about a building project. Every Family
 has to open each of them, every time it fills in the form: that is one more press
 of Next for each page. So add one only for what every Family should read.
 
-1. At the top right of Family pages, choose **Add a page**.
+1. At the top right of the Family form tab, choose **Add a page**.
 2. Type its title, then its text. You have all the tools of
    [the other pages](help:pages-and-emails#write): headings, lists, images, links
    and buttons.
@@ -235,7 +251,9 @@ its words and its address. Report emails can't hold buttons.
 
 ## Invitations and reminders {#emails}
 
-Each can have several emails, and each mail schedule chooses one. An email no
+Each can have several emails, and each mail schedule chooses one. **Emails** shows
+which schedules send an email, and when; set the dates on
+[Dates and mail schedules](page:schedule_settings). An email no
 schedule sends can be deleted.
 
 Two emails of one type can share a subject. The first one written keeps its

@@ -983,9 +983,9 @@ PAGE_TEMPLATES = TEMPLATES | {
     # deletion answers its list's dialog, so its controls are the list's.
     "content_edit": "content-settings.html",
     "content_revision": "content-settings.html",
-    "content_delete": "content-catalog.html",
+    "content_delete": "content-emails.html",
     "content_page_add": "own-page-add.html",
-    "content_page_order": "content-catalog.html",
+    "content_page_order": "page-order-list.html",
     "schedule_delete": "schedule-settings.html",
 }
 # The POST-only deletions, imports and email reviews of Hosted files and Users,
@@ -1027,6 +1027,12 @@ MODULE_TEMPLATES |= {
         "users-emails.html",
         "user-leader-step.html",
         "user-leader-emails.html",
+    ),
+    # Its three tabs (#1063).
+    "content_catalog": (
+        "page-order-list.html",
+        "content-outside.html",
+        "content-emails.html",
     ),
 }
 # What a page that shares its template with others is known to be, so that

@@ -28,11 +28,12 @@ from parishkit.stewardship.web.content import (
 )
 from parishkit.stewardship.web.hosted_file_types import MAX_FILE_BYTES
 
+from .content_tabs import OUTSIDE
 from .form_parts import page_parts
 
 # The pages shown before anyone signs in, drawn on the sign-in card: no
 # Family is known there (responses.availability).
-SIGNED_OUT_PAGES = frozenset({"login_help", "access_denied", "pre_start", "post_end"})
+SIGNED_OUT_PAGES = frozenset(OUTSIDE)
 
 # An image's sizes (#3268), as widths in pixels. Full width is the text's own:
 # an email's column (the 600-pixel sheet less its sides; mail_layout), and a

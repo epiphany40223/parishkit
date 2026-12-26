@@ -66,6 +66,7 @@ from .admin_editing import (
 from .authentication import runtime
 from .campaign_create_views import created_campaign_refresh
 from .configuration_request_reads import change_receipt, readable_status
+from .content_tabs import origin_tab
 from .limiting import LimiterUnavailable
 from .ministry_leaders import (
     LEADER_SORTING,
@@ -475,11 +476,13 @@ def configuration_request(request, request_id):
 
                 extra, labels = integration_origin(*origin)
                 arguments |= extra
+            query = origin and admin_navigation.change_query(request, request_id)
             admin_navigation.place(
                 request,
                 parent=origin[0] if origin else None,
                 arguments=arguments,
                 labels=labels,
+                queries={origin[0]: query} if query else {},
                 flow="change",
                 step="apply",
             )
@@ -498,7 +501,9 @@ def configuration_request(request, request_id):
                     "cancel_limit_text": f"{live_end_date.REASON_LIMIT:,}",
                     "refresh_key": created_campaign_refresh(receipt),
                     # The Campaign setup stepper's next page (#142).
-                    "continue_step": campaign_wizard.continue_for(receipt),
+                    "continue_step": campaign_wizard.continue_for(
+                        receipt, tab=origin_tab(origin, query)
+                    ),
                 },
             )
             response["Cache-Control"] = "no-store"

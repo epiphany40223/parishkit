@@ -36,6 +36,7 @@ from .admin_editing import confirm_intent, error_response, principal, sign_previ
 from .authentication import runtime
 from .campaign_views import _scope, _state
 from .content_forms import revision_patch
+from .content_tabs import catalog_url
 from .content_views import _content_campaign, _records
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
@@ -178,7 +179,7 @@ def content_delete(request, campaign_id):
         if request.FILES:
             raise unexpected_fields(request.FILES, allowed=())
         identifiers = _chosen(request.POST)
-        listing = reverse("admin:content_catalog")
+        listing = catalog_url(tab="emails")
         with work_transaction():
             state = _state(service)
             configuration = state[0]

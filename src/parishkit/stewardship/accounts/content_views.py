@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import uuid4
 
 from django.core import signing
@@ -18,6 +19,7 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import BANNER_EMAILS
 from parishkit.stewardship.campaigns.family_pages import has_text
 from parishkit.stewardship.campaigns.family_send_stop import stopped_definitions
+from parishkit.stewardship.campaigns.intervals import resolve_local
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
@@ -76,6 +78,7 @@ from .content_forms import (
     stale_markup,
     text_is_generated,
 )
+from .content_tabs import OUTSIDE, catalog_url, content_tabs, outcome_id, tab_of
 from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
@@ -90,7 +93,7 @@ from .schedule_forms import (
     copy_numbers,
     copy_suffix,
     email_usage,
-    excerpt,
+    schedule_labels,
     schedule_order,
 )
 from .schedule_preview import shown_summary, work_summary
@@ -228,28 +231,48 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
     return labels[slot], previous, note, shown
 
 
+def _mail_schedules(configuration, campaign_id):
+    """The campaign's saved mail schedules, in sending order."""
+    # The same records schedule_reads.campaign_schedules reads; that module
+    # imports this one, so it is not imported here. A report email (#1786)
+    # sends no email template, so it uses none and is left out.
+    return sorted(
+        (
+            row
+            for row in configuration.active_configuration.canonical_document[
+                "sections"
+            ].get("schedules", [])
+            if row["values"]["campaign_id"] == str(campaign_id)
+            and row["values"].get("kind") != "report"
+        ),
+        key=schedule_order,
+    )
+
+
 def campaign_email_usage(configuration, campaign_id):
     """The names of the saved schedules that send each email, by email ID.
 
     Names come from schedule_forms.email_usage, the helper the schedules'
     email lists use, so both pages name a sender the same way (#446).
     """
-    # The same records schedule_reads.campaign_schedules reads; that module
-    # imports this one, so it is not imported here. A report email (#1786)
-    # sends no email template, so it uses none and is left out.
-    return email_usage(
-        sorted(
-            (
-                row
-                for row in configuration.active_configuration.canonical_document[
-                    "sections"
-                ].get("schedules", [])
-                if row["values"]["campaign_id"] == str(campaign_id)
-                and row["values"].get("kind") != "report"
-            ),
-            key=schedule_order,
+    return email_usage(_mail_schedules(configuration, campaign_id))
+
+
+def _email_sends(configuration, campaign):
+    """When each email is sent, by email ID: every schedule's name and instant, in
+    sending order. The instant is None for a schedule without a date."""
+    zone = campaign.active_configuration.values["timezone"]
+    schedules = _mail_schedules(configuration, campaign.pk)
+    sends = {}
+    for row, name in zip(schedules, schedule_labels(schedules), strict=True):
+        values = row["values"]
+        due = values.get("date") and resolve_local(
+            datetime.fromisoformat(f"{values['date']}T{values['time']}"), zone
         )
-    )
+        sends.setdefault(values["template_version"], []).append(
+            {"name": name, "due": due or None}
+        )
+    return sends
 
 
 def removal_reason(configuration, campaign, previous, note):
@@ -335,7 +358,7 @@ def catalog_entries(configuration, campaign):
     # Which saved schedules send each email, named as on Dates and mail
     # schedules (#446), so look-alike emails can be told apart and an unused
     # one can be removed.
-    usage = campaign_email_usage(configuration, campaign.pk)
+    sends = _email_sends(configuration, campaign)
     # Two emails of one type with one subject are told apart by copy
     # number, as the schedule pages name them (``email_names``).
     numbers = copy_numbers([row for row in records if row["values"]["kind"] == "email"])
@@ -355,11 +378,10 @@ def catalog_entries(configuration, campaign):
                 "copy": copy_suffix(number) if number else None,
                 # How the row's actions and the Delete dialog name it.
                 "name": copy_name(row["values"]["subject"], number),
-                "excerpt": excerpt(values.get("text")),
-                "used_by": usage.get(row["id"], []),
+                "sends": sends.get(row["id"], []),
                 # Only an email no schedule sends can be deleted (#879), and
                 # the confirmation email is a single entry, never deleted.
-                "deletable": slot in KINDS and not usage.get(row["id"]),
+                "deletable": slot in KINDS and not sends.get(row["id"]),
                 "state": _content_state({"values": values}),
                 "item": item_key("email", slot, row["id"]),
                 "row_id": f"content-email-{row['id']}",
@@ -496,7 +518,8 @@ def _catalog(request, configuration, campaign):
     (``kept``), which the list shows in place of Default text (#1404 PR 6b).
     The pages a Family opens after signing in are listed in the form's order,
     which can change until the campaign has ended (``page_order``, #1063); the
-    texts shown outside the form are listed apart.
+    texts shown outside the form have a tab of their own, with when each shows, and
+    so have the emails (``content_tabs``).
     """
     pages, emails = catalog_entries(configuration, campaign)
     kept = _kept_items(campaign)
@@ -505,23 +528,29 @@ def _catalog(request, configuration, campaign):
         *(revision for email in emails for revision in email["revisions"]),
     ]:
         row["kept"] = row["item"] in kept
+    tabs = content_tabs(request.path, request.GET)
+    by_slot = {page["slot"]: page for page in pages}
     return render(
         request,
         "stewardship/content-catalog.html",
         {
             "campaign": campaign,
+            "tabs": tabs,
+            "outcome_id": outcome_id(tabs.selected),
             "page_list": page_list(
                 campaign.active_configuration.values,
                 pages,
                 movable=pages_changeable(campaign),
                 locked=campaign.structural_locked,
             ),
+            "outside": [by_slot[slot] | {"when": OUTSIDE[slot]} for slot in OUTSIDE],
             "order_url": reverse("admin:content_page_order"),
             "add_url": reverse("admin:content_page_add"),
             "emails": emails,
             "base_digest": configuration.active_configuration.digest,
             "delete_url": reverse("admin:content_delete"),
-            "refresh_url": request.path,
+            # A redraw reads the tab that the change was made on.
+            "refresh_url": tabs.chosen.href,
         },
     )
 
@@ -574,10 +603,12 @@ def _page(
     shown as it is has something to save. ``save_focus`` is the element
     Pages and emails focuses after Save and go back (the page's row, or the
     email's mail type heading, since a saved email is a new revision with a
-    row of its own). ``remove_unavailable`` is why Delete this email or Remove
+    row of its own); the review dialogs' return outside the wizard focuses it too.
+    ``remove_unavailable`` is why Delete this email or Remove
     this page's text can't be used now (removal_reason), or None.
     """
     change_gate = not (form.is_bound or started or folded or stale is not None)
+    tab = tab_of(form.kind, form.slot)
     # The editor is the first step of edit, review, apply (#196).
     admin_navigation.place(request, flow="change", step="edit")
     response = render(
@@ -609,7 +640,8 @@ def _page(
             # query into the POST, which accepts no query parameters.
             "post_url": request.path,
             # Where the review dialog returns once the change is applied (#750).
-            "catalog_url": reverse("admin:content_catalog"),
+            "catalog_url": catalog_url(tab=tab),
+            "outcome_id": outcome_id(tab),
             "errors": summary_errors(form) if summary else [],
         },
         status=status,
@@ -1155,7 +1187,12 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             and kind is not None
             and filters(request.GET, allowed={"start"}) == {"start": "default"}
         )
-        if (request.GET and not start) or request.FILES:
+        # The list's own address names its tab; one that it hasn't shows the first.
+        if request.method != "POST" and kind is None:
+            filters(request.GET, allowed={"tab"})
+        elif request.GET and not start:
+            raise ValueError("Invalid content parameters.")
+        if request.FILES:
             raise ValueError("Invalid content parameters.")
         action = None
         if request.method == "POST":

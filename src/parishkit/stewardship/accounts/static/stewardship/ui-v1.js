@@ -3105,6 +3105,24 @@
       if (popped) window.history.pushState(null, "", settledAddress);
       return;
     }
+    // A form in the shown panel that waits for its own Save and holds a change
+    // (data-discard-form, below; the order of the Family pages, #1063) would go
+    // out of sight with it, so the shared dialog asks first. Leaving empties the
+    // panel, which is then read again, as saved, when its tab is next chosen.
+    const by = row.closest("[data-discard-form]");
+    const unsaved = by && document.getElementById(by.dataset.discardForm);
+    const asks = by && document.getElementById(by.dataset.discardDialog);
+    const left = shown && tabPanel(shown);
+    if (unsaved && left?.contains(unsaved) && asks instanceof HTMLDialogElement && holdsChange(unsaved)) {
+      if (popped) window.history.pushState(null, "", settledAddress);
+      askBeforeDiscard(asks, tab, () => {
+        left.replaceChildren();
+        left.removeAttribute("data-tab-loaded");
+        gateChanges();
+        chooseTab(tab);
+      });
+      return;
+    }
     // Not on Back or Forward: the address is already the entry popped to.
     if (!popped && shown && tabPanel(shown)) panelAddresses.set(tabPanel(shown), window.location.href);
     const address = new URL(panelAddresses.get(panel) || tab.href);
@@ -3843,7 +3861,8 @@
   const stepHoldsChange = () => chosenUploads().length > 0
     || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")].some(holdsChange)
     || [...document.querySelectorAll("form[data-setup-save]")].some(setupHoldsChange);
-  const askBeforeDiscard = (dialog, link) => {
+  // `go` replaces following the link (a tab, chooseTab).
+  const askBeforeDiscard = (dialog, link, go = null) => {
     wireDialog(dialog);
     if (!dialog.parishDiscard) {
       dialog.parishDiscard = {link, leaving: false};
@@ -3851,7 +3870,8 @@
         const state = dialog.parishDiscard;
         state.leaving = true;
         dialog.close();
-        window.location.assign(state.link.href);
+        if (state.go) state.go();
+        else window.location.assign(state.link.href);
       });
       dialog.addEventListener("close", () => {
         const state = dialog.parishDiscard;
@@ -3864,6 +3884,7 @@
       });
     }
     dialog.parishDiscard.link = link;
+    dialog.parishDiscard.go = go;
     dialog.parishDiscard.leaving = false;
     dialog.parishDiscard.before = document.activeElement;
     dialog.showModal();
@@ -7808,9 +7829,10 @@
     };
   };
   // A kept line may also name the element focus moves to (focus: an id):
-  // a campaign wizard sub-page's return focuses its item's row on Pages and
-  // emails (#1404 PR 6b; UX conventions, "Wizards", rule 10), after the
-  // line is written, so the line is still read as a status.
+  // the return from Pages and emails' editor, in the campaign wizard or not
+  // (data-review-return-focus), focuses its item's row (#1404 PR 6b; UX
+  // conventions, "Wizards", rule 10), after the line is written, so the line
+  // is still read as a status.
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(REVIEW_OUTCOME) || "null");
     window.sessionStorage.removeItem(REVIEW_OUTCOME);
@@ -8399,7 +8421,8 @@
       const target = new URL(back, document.baseURI);
       try {
         window.sessionStorage.setItem(REVIEW_OUTCOME, JSON.stringify(
-          {path: target.pathname, id: outcome, text, focus: review.backFocus, at: Date.now()}));
+          {path: target.pathname, id: outcome, text,
+            focus: review.backFocus || (own ? "" : dialog.dataset.reviewReturnFocus), at: Date.now()}));
       } catch { /* No storage: Users shows no status line. */ }
       state.done = true;
       dialog.close();
