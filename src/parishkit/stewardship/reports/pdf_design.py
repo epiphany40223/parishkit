@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from functools import cache, cached_property
 from itertools import chain, zip_longest
 from pathlib import Path
+from threading import Lock
 from typing import NamedTuple
 
 from parishkit.stewardship.web import dates, pdf_deadline
@@ -80,9 +81,18 @@ def font_path(face):
     return str(Path(get_data_path()) / "fonts/ttf" / FONT_FILES[face])
 
 
+# An FT2Font isn't safe to use from two threads, and every thread shares these (#3979).
+# It is held for one use only: the drawing lock (``charts.rendering_style``) would make
+# a list wait for another PDF's whole drawing before it is even laid out.
+_FONT_LOCK = Lock()
+
+
 @cache
 def _font(face):
-    """A FreeType face at 1 pt per em, for glyph advances and coverage."""
+    """A FreeType face at 1 pt per em, for glyph advances and coverage.
+
+    Get and use it only while holding ``_FONT_LOCK``.
+    """
     from matplotlib.ft2font import FT2Font
 
     font = FT2Font(font_path(face))
@@ -95,7 +105,8 @@ def _font(face):
 @cache
 def charmap(face):
     """The code points one face can draw."""
-    return frozenset(_font(face).get_charmap())
+    with _FONT_LOCK:
+        return frozenset(_font(face).get_charmap())
 
 
 @cache
@@ -115,15 +126,17 @@ def text_width(text, size, face="regular"):
     """The drawn width of ``text`` in points, from the font's glyph advances.
 
     Kerning is ignored; it only ever narrows DejaVu text, so a measured line
-    never overflows its column.
+    never overflows its column. Each character's advance is loaded once; a
+    known one is read without the lock.
     """
     advances = _ADVANCES[face]
     total = 0.0
     for character in text:
         advance = advances.get(character)
         if advance is None:
-            font = _font(face)
-            advance = font.load_char(ord(character)).linearHoriAdvance / 65536 / 100
+            with _FONT_LOCK:
+                glyph = _font(face).load_char(ord(character))
+                advance = glyph.linearHoriAdvance / 65536 / 100
             advances[character] = advance
         total += advance
     return total * size
