@@ -6,6 +6,60 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.57.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.56.0...stewardship-v1.57.0) (2026-12-26)
+
+
+### Features
+
+* **help:** draw short diagrams in help topics ([83b3087](https://github.com/epiphany40223/parishkit/commit/83b30872e260057751d599e59737b924d5adde20))
+* **stewardship:** add help for the opening day of a campaign ([c3f83bd](https://github.com/epiphany40223/parishkit/commit/c3f83bd21778b7c8651045fe200765690db039db))
+* **stewardship:** add the Finish the campaign page ([fa8b0bd](https://github.com/epiphany40223/parishkit/commit/fa8b0bd49bc25ec56270054e414b4246ace26348)), refs [#527](https://github.com/epiphany40223/parishkit/issues/527)
+* **stewardship:** alert to mail that waits for a person ([a198454](https://github.com/epiphany40223/parishkit/commit/a198454ff47491f038f72f4682e471a3d8c7df19))
+* **stewardship:** alert when the server's disk is low ([38cc97f](https://github.com/epiphany40223/parishkit/commit/38cc97fc885510f4c9bc13f9df3578ed41b77a27)), refs [#3768](https://github.com/epiphany40223/parishkit/issues/3768)
+* **stewardship:** let a parish order the Family form's pages ([f7d7606](https://github.com/epiphany40223/parishkit/commit/f7d760659b8a8e8bd646d376d85aed6d9cd9b2fe)), refs [#1063](https://github.com/epiphany40223/parishkit/issues/1063)
+* **stewardship:** let an Administrator choose the parish's colors ([6b9334d](https://github.com/epiphany40223/parishkit/commit/6b9334d86a36d4e10c393f94f7ffa0e865f80848))
+* **stewardship:** let the Family form follow a page order ([fcd02cb](https://github.com/epiphany40223/parishkit/commit/fcd02cb7ac3c4ac85e11476dcd45893832cb3d5f))
+* **stewardship:** say who loses Ministries when leader roles change ([65a4d9e](https://github.com/epiphany40223/parishkit/commit/65a4d9eac0b8003fde4d3ab80699d5dfdabb2837)), refs [#3801](https://github.com/epiphany40223/parishkit/issues/3801)
+* **stewardship:** send a Family's invitation to the Testing recipient ([fa3a99a](https://github.com/epiphany40223/parishkit/commit/fa3a99a3a96e43d9c3e24c0a42d583138e8d6d58))
+* **stewardship:** show how many people have each leader role ([da14284](https://github.com/epiphany40223/parishkit/commit/da142845e4a606e2622142c2d07a9b7f5b74658a))
+* **stewardship:** show on Home what is left after a campaign ([f32f747](https://github.com/epiphany40223/parishkit/commit/f32f74722b294f8b91d905e7de1bb04211d08f3b)), refs [#527](https://github.com/epiphany40223/parishkit/issues/527)
+* **stewardship:** try many failed emails again at once ([63dd5c4](https://github.com/epiphany40223/parishkit/commit/63dd5c484decb74ec5feb8c6574ce242f273eefe)), refs [#3916](https://github.com/epiphany40223/parishkit/issues/3916)
+* **stewardship:** warn on Home when a campaign Ministry is gone ([74861d4](https://github.com/epiphany40223/parishkit/commit/74861d40766df78a975e206d915e896c0245d9e0)), refs [#3885](https://github.com/epiphany40223/parishkit/issues/3885)
+
+
+### Bug Fixes
+
+* **stewardship:** compare a gender as a word everywhere ([9cf1ba7](https://github.com/epiphany40223/parishkit/commit/9cf1ba79d0eb22d7c002985223be27441624b978)), refs [#3717](https://github.com/epiphany40223/parishkit/issues/3717)
+* **stewardship:** compare a repeated decision with its first post ([c10ae0a](https://github.com/epiphany40223/parishkit/commit/c10ae0abee1b859d58b597d63ec707226ec22ce2)), refs [#3841](https://github.com/epiphany40223/parishkit/issues/3841)
+* **stewardship:** correct the leader texts and help before a campaign ([9252680](https://github.com/epiphany40223/parishkit/commit/925268099a2aaf9d6af7fc046b1107ff49a05af8))
+* **stewardship:** end a reminder send held behind a failed reminder ([ca9e281](https://github.com/epiphany40223/parishkit/commit/ca9e281ea8568bb6fe928d5a1228fca048013912)), refs [#3920](https://github.com/epiphany40223/parishkit/issues/3920)
+* **stewardship:** find the invitation when its schedule was replaced ([501711d](https://github.com/epiphany40223/parishkit/commit/501711d6b5f010d08bd124faeb1f8c2b7cafd8c5))
+* **stewardship:** fit most Admin pages at 200% text on a phone ([08ff8e6](https://github.com/epiphany40223/parishkit/commit/08ff8e6cd6f96282328b585c140a83f05d9cc22e)), refs [#3913](https://github.com/epiphany40223/parishkit/issues/3913)
+* **stewardship:** fit the last Admin pages at 200% text on a phone ([a1faad5](https://github.com/epiphany40223/parishkit/commit/a1faad577342fffe8b5abe25ebd1c562aae68786)), refs [#3913](https://github.com/epiphany40223/parishkit/issues/3913)
+* **stewardship:** inspection login in ops scripts, and a restore repair ([489b8c1](https://github.com/epiphany40223/parishkit/commit/489b8c1cfaefface816004fa55d1a4c1d4288f9f))
+* **stewardship:** keep help pages in a phone's width at 200% text ([c6ebfaf](https://github.com/epiphany40223/parishkit/commit/c6ebfafa197796c38ef1991e47effa895dc7fb1b)), refs [#3899](https://github.com/epiphany40223/parishkit/issues/3899)
+* **stewardship:** keep the mail alert open while mail is halted ([ebc0ba8](https://github.com/epiphany40223/parishkit/commit/ebc0ba80c29b93335a0da39225b1ec17cb63e5f6))
+* **stewardship:** lead the mail alert to System health ([fa289a6](https://github.com/epiphany40223/parishkit/commit/fa289a6c5e8b7915a3a8a774860bd280841d36e3))
+* **stewardship:** leave paused reports out of a mail resume ([6b82f5e](https://github.com/epiphany40223/parishkit/commit/6b82f5e166f064c9b73ab8b749ff2537b2d4041f)), refs [#3783](https://github.com/epiphany40223/parishkit/issues/3783)
+* **stewardship:** offer Limitations in every campaign ([fdaafb6](https://github.com/epiphany40223/parishkit/commit/fdaafb62256f1209c78f2afdefad3632babf4634)), refs [#3895](https://github.com/epiphany40223/parishkit/issues/3895)
+* **stewardship:** offer Stop this send when no email could be made ([f5acf2d](https://github.com/epiphany40223/parishkit/commit/f5acf2ddeb8b3f74d9f0915fc8ca71af4c1d2696))
+* **stewardship:** read with the inspection login in two ops scripts ([82f43d3](https://github.com/epiphany40223/parishkit/commit/82f43d3b31e59fbeeb9c829e13eb04d0c3f811e4))
+* **stewardship:** say what a waiting Family email waits for ([417bbe1](https://github.com/epiphany40223/parishkit/commit/417bbe12c4f07fdd133e7b8b49bf1f61946670cb))
+* **stewardship:** say what is known when a request gets no answer ([6dcd636](https://github.com/epiphany40223/parishkit/commit/6dcd6363e246a157632429d14755bd435824c290))
+* **stewardship:** say what's next in the setup wizard ([2e98614](https://github.com/epiphany40223/parishkit/commit/2e98614ef1652ff7d73a4cb23bba41977057abb4)), refs [#3806](https://github.com/epiphany40223/parishkit/issues/3806)
+* **stewardship:** say when no leader is set or the campaign isn't open ([cf22d81](https://github.com/epiphany40223/parishkit/commit/cf22d81818f0e8052027fc744ee53470fee70db8)), refs [#3891](https://github.com/epiphany40223/parishkit/issues/3891)
+* **stewardship:** say why removed Ministries weren't saved ([8bf4179](https://github.com/epiphany40223/parishkit/commit/8bf4179fba078e8ca68430f94fa844484d1908df)), refs [#3806](https://github.com/epiphany40223/parishkit/issues/3806)
+* **stewardship:** send a report with charts and a very long list ([09b093e](https://github.com/epiphany40223/parishkit/commit/09b093e24f5807431ba0066788b0bafc7c0789f6))
+* **stewardship:** show a failed send that a later one hides ([b6d78fa](https://github.com/epiphany40223/parishkit/commit/b6d78fa742b72f3151337d6f159037d963898718))
+* **stewardship:** store single spaces in census values staff type ([5a32d92](https://github.com/epiphany40223/parishkit/commit/5a32d9230c60f3d5cfe48483f57069c4746eaa4a))
+* **stewardship:** store single spaces in what a Family types ([43409dc](https://github.com/epiphany40223/parishkit/commit/43409dc47a6d13b116ddcfa0d6946cb2ad8fdbb1)), refs [#3717](https://github.com/epiphany40223/parishkit/issues/3717)
+* **stewardship:** tidy two labels on the Admin Home page ([76c57a2](https://github.com/epiphany40223/parishkit/commit/76c57a2489157ae1c0f1d07b44cdd974a2fcfc62)), refs [#3885](https://github.com/epiphany40223/parishkit/issues/3885)
+
+
+### Performance Improvements
+
+* **stewardship:** count held reminders without joining all Families ([7e95467](https://github.com/epiphany40223/parishkit/commit/7e95467b5473e5ff8ff8b473662885e817727517)), refs [#3930](https://github.com/epiphany40223/parishkit/issues/3930)
+
 ## [1.56.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.55.0...stewardship-v1.56.0) (2026-12-25)
 
 
