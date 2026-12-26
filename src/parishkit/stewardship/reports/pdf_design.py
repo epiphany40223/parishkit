@@ -26,7 +26,7 @@ from itertools import chain, zip_longest
 from pathlib import Path
 from typing import NamedTuple
 
-from parishkit.stewardship.web import dates
+from parishkit.stewardship.web import dates, pdf_deadline
 from parishkit.stewardship.web.design_tokens import current_palette
 
 # The design tokens a page draws in, by name: ``Canvas.color`` gives each its
@@ -365,7 +365,8 @@ class PdfFrame:
         """Draw each already paginated page inside this frame; return the count.
 
         ``pages`` may be a generator: only one page is held at a time, and
-        each figure is released after it is saved.
+        each figure is released after it is saved. A PDF drawn on request
+        ends in ``PdfTooLong`` when its time isn't enough (``pdf_deadline``).
         """
         from matplotlib.backends.backend_pdf import PdfPages
         from matplotlib.figure import Figure
@@ -383,7 +384,7 @@ class PdfFrame:
                 },
             ) as pdf,
         ):
-            for number, page in enumerate(pages, 1):
+            for number, page in enumerate(pdf_deadline.in_time(pages, page_count), 1):
                 figure = Figure(
                     figsize=(PAGE_WIDTH / 72, PAGE_HEIGHT / 72), facecolor="white"
                 )

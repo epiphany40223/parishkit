@@ -52,12 +52,6 @@ HEADINGS = ("Family", "Family DUID", "Question", "Answer", "Submitted")
 PDF_WEIGHTS = (11, 6, 15, 15, 11)
 TITLE = "Answers to your questions"
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
-# The most rows one PDF holds. It is drawn on request inside the read guard's 60
-# seconds, and drawing can't be stopped. With ten answers of 200 characters a Family,
-# 500 rows took 15 s, and with every answer the longest allowed (500 characters) 25 s
-# (December 26, 2026, on a developer's computer), so a server half as fast still has
-# time. CSV and XLSX have no limit: 10,000 rows take about a second.
-PDF_ROW_LIMIT = 500
 # A menu's choice is one line; the table shows a question whole.
 MENU_WORDS = 80
 _QUESTION = re.compile(r"[1-9][0-9]{0,8}")
@@ -66,18 +60,8 @@ _ANSWER = re.compile(
 )
 
 
-class PdfTooLong(ValueError):
-    """A PDF was asked for more rows than one holds (``PDF_ROW_LIMIT``)."""
-
-
 class QuestionsChanged(Exception):
     """A download's question or choice went while its page was open."""
-
-
-def refuse_long_pdf(fmt, count):
-    """Raise ``PdfTooLong``, before anything is drawn, for a PDF above the limit."""
-    if fmt == "pdf" and count > PDF_ROW_LIMIT:
-        raise PdfTooLong("Too many rows for one PDF.")
 
 
 def default_order(row):
@@ -305,7 +289,6 @@ def page_context(questions, rows, query):
         "answer_menus": menus,
         "answers": answers,
         "total": len(rows),
-        "pdf_limit": PDF_ROW_LIMIT,
         "question_name": chosen["words"] if chosen else str(EVERY_QUESTION),
         "answer_name": next(
             str(label) for value, label, _count in answers if value == query.answer

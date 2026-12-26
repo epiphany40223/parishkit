@@ -17,7 +17,6 @@ from .question_answers_components import (
     NOT_ASKED,
     PATH,
     TESTING,
-    TOO_LONG,
 )
 from .test_admin_notices import open_page
 from .test_components import axe_violations
@@ -35,7 +34,6 @@ PAGES = {
     PATH: PAGE,
     BUS: PAGE,
     TESTING: PAGE,
-    TOO_LONG: PAGE,
     NO_MATCH: PAGE,
     NOBODY: PAGE,
     NOT_ASKED: PAGE,
@@ -214,38 +212,6 @@ def test_the_counts_are_of_now_after_clear(page, component_origin):
     assert (question.input_value(), answer.input_value()) == ("", "")
     question.select_option("2")
     assert choices.all_text_contents() == WAYS
-
-
-def test_the_pdf_of_a_long_list_is_unavailable_with_its_reason(page, component_origin):
-    """The line stands under the buttons, which stay where they are, and goes when the
-    filters list few enough rows."""
-    page.route(
-        lambda url: url.split("?")[0] == component_origin + PATH,
-        lambda route: route.fulfill(
-            response=route.fetch(
-                url=component_origin
-                + (BUS if "=2-4" in route.request.url else TOO_LONG),
-                method="GET",
-            )
-        ),
-    )
-    page.goto(component_origin + PATH)
-    pdf = page.get_by_role("button", name="Export PDF")
-    reason = page.locator("#question-answers-pdf-limit")
-    has_text(
-        reason,
-        "The PDF is limited to 500 rows: choose one question, or XLSX or CSV.",
-    )
-    assert pdf.is_disabled()
-    assert pdf.get_attribute("aria-describedby") == "question-answers-pdf-limit"
-    assert page.get_by_role("button", name="Export CSV").is_enabled()
-    top, bottom = pdf.bounding_box(), reason.bounding_box()
-    assert bottom["y"] >= top["y"] + top["height"]
-    page.locator("#question-filter").select_option("2")
-    page.locator("#answer-filter").select_option("2-4")
-    page.get_by_role("button", name="Apply filters").click()
-    has_count(page.locator("#table tbody tr"), 3)
-    assert pdf.is_enabled() and reason.is_hidden()
 
 
 def test_an_answer_keeps_its_lines_and_the_systems_words_are_muted(

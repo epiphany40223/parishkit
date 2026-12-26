@@ -12804,6 +12804,8 @@ shown unavailable and a line below the buttons says "The PDF is limited to 1,000
 requests: choose CSV or XLSX, or narrow the filters."; the buttons are
 redrawn with each applied view, in place. A PDF asked for anyway (a stale page) is refused with that
 reason and a link back to the queue, before any contact detail is read.
+A PDF that takes too long to draw is refused
+[as every report's is](../reports/spec.md#shared-report-behavior).
 Each download is audited as `ministry_followup_exported` with its count, the
 sorted Ministry DUIDs in the file (`ministry_duids`, which the log's Ministry
 filter finds) and whether its contacts were operational or

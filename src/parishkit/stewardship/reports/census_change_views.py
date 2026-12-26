@@ -47,7 +47,7 @@ from parishkit.stewardship.responses.census_review import (
 )
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, drawn_answers, review_live
+from parishkit.stewardship.web import dates, drawn_answers, pdf_deadline, review_live
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -404,7 +404,7 @@ def _respond(request, campaign_id, *, export, render):
             return _error(campaign_id, status=400)
         finalized, count = False, 0
 
-        def finish(completed):
+        def finish(completed, unfinished=Outcome.FAILED):
             """Audit completion once, after releasing the read transaction."""
             nonlocal finalized
             if finalized:
@@ -419,7 +419,7 @@ def _respond(request, campaign_id, *, export, render):
                     action,
                     principal,
                     campaign_id,
-                    Outcome.SUCCEEDED if completed else Outcome.FAILED,
+                    Outcome.SUCCEEDED if completed else unfinished,
                     count,
                     automatic=live is not None,
                     **testing_files.audit_mode(extra.get("scope") if export else None),
@@ -483,6 +483,9 @@ def _respond(request, campaign_id, *, export, render):
         return response
     except drawn_answers.AnswersChanged:
         return drawn_answers.refusal(export=export)
+    except pdf_deadline.PdfTooLong:
+        finish(False, Outcome.DENIED)
+        return pdf_deadline.refusal("census_changes")
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

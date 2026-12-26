@@ -53,7 +53,7 @@ from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import snapshot_family_names
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, drawn_answers
+from parishkit.stewardship.web import dates, drawn_answers, pdf_deadline
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -173,22 +173,25 @@ class PdfTooLarge(ValueError):
     """A PDF was asked for more requests than one may hold (EXPORT_PDF_LIMIT)."""
 
 
-def pdf_refusal(principal=None, *, landing=False):
+def pdf_refusal(principal=None, *, landing=False, message=None):
     """The answer to a PDF above the limit: a typed refusal with a way back.
 
     The queue page, and a Ministry leader's My review work, offer no PDF
-    while the file would hold more than the limit, so this answers only a
+    while the file would hold more than the limit, so the limit answers only a
     stale page or a hand-made form. Its way back names the queue as
     ``principal`` knows it (#2393). ``landing`` is a post from My review
     work's Step 1 (``LANDING_FIELDS``, #2405): its fix names only XLSX and
-    its way back is that page.
+    its way back is that page. ``message`` replaces the limit's words when
+    it was the time that ran out (``pdf_deadline``), which can also answer
+    an ordinary click.
     """
     from parishkit.stewardship.accounts.review_work import home_label
 
     return validation_response(
         [FieldError(ErrorCode.INVALID, "format")],
         refusal=Refusal(
-            format_lazy(
+            message
+            or format_lazy(
                 _("The PDF is limited to {limit} requests."),
                 limit=f"{EXPORT_PDF_LIMIT:,}",
             ),
@@ -609,7 +612,7 @@ def export(request, campaign_id):
         admit_report_read(campaign_id)
         finalized, progress, scope = False, {}, None
 
-        def finish(completed):
+        def finish(completed, unfinished=Outcome.FAILED):
             """Audit completion once, after releasing the read transaction."""
             nonlocal finalized
             if finalized:
@@ -619,7 +622,7 @@ def export(request, campaign_id):
                 _audit(
                     principal,
                     campaign_id,
-                    Outcome.SUCCEEDED if completed else Outcome.FAILED,
+                    Outcome.SUCCEEDED if completed else unfinished,
                     progress.get("count", 0),
                     progress.get("ministries", ()),
                     **testing_files.audit_mode(scope),
@@ -681,6 +684,13 @@ def export(request, campaign_id):
         return _error(request, campaign_id, status=503)
     except PdfTooLarge:
         return pdf_refusal(principal, landing=set(request.POST) <= LANDING_FIELDS)
+    except pdf_deadline.PdfTooLong:
+        finish(False, Outcome.DENIED)
+        return pdf_refusal(
+            principal,
+            landing=set(request.POST) <= LANDING_FIELDS,
+            message=pdf_deadline.TOO_LONG,
+        )
     except drawn_answers.AnswersChanged:
         return drawn_answers.refusal(export=True)
     except ValueError:

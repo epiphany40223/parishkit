@@ -58,8 +58,8 @@ Below the table, choose XLSX, CSV or PDF. The file holds every row the filters
 list, in the table's order. If a question or choice you filtered by
 was changed meanwhile, reload the page first.
 
-A PDF holds at most 500 rows. For a longer list use XLSX or CSV, or choose one
-question if that makes it short enough.
+If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
+the filters.
 
 ## Keep the answers private {#private}
 

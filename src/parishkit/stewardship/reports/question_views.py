@@ -18,9 +18,6 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, transaction
 from django.http import HttpResponse
 from django.template.loader import render_to_string
-from django.urls import reverse
-from django.utils.text import format_lazy
-from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST, require_safe
 
 from parishkit.stewardship.accounts.authentication import denial, runtime
@@ -39,19 +36,14 @@ from parishkit.stewardship.observability import Event, debug_swallowed, emit_fai
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import current_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, drawn_answers
-from parishkit.stewardship.web.contracts import (
-    ErrorCode,
-    FieldError,
-    filters,
-    validation_response,
-)
+from parishkit.stewardship.web import dates, drawn_answers, pdf_deadline
+from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import (
     DEFAULT_EXPORT_FORMAT,
     download_headers,
     page_download,
 )
-from parishkit.stewardship.web.refusals import Refusal, with_status_code
+from parishkit.stewardship.web.refusals import with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.security import private_response
 from parishkit.stewardship.web.tables import paginate, table_parameters
@@ -60,10 +52,8 @@ from . import testing_files
 from .export_views import SAFE_FAILURES
 from .family_links import link_families
 from .questions import (
-    PDF_ROW_LIMIT,
     SORTING,
     AnswersQuery,
-    PdfTooLong,
     QuestionsChanged,
     answers_csv,
     answers_pdf,
@@ -71,7 +61,6 @@ from .questions import (
     filter_words,
     page_context,
     read_answers,
-    refuse_long_pdf,
     shown_by,
 )
 from .read_admission import admit_report_read
@@ -116,28 +105,6 @@ def _error(status):
     if status == 503:
         response["Retry-After"] = "5"
     return with_status_code(response)
-
-
-def _too_long(query):
-    """The answer to a PDF above the limit: what to do instead, and a way back.
-
-    With a question already chosen in ``query``, choosing one is no way out.
-    The page offers no PDF for such a list, so this answers a page drawn before the
-    list grew, or a hand-made form.
-    """
-    return validation_response(
-        [FieldError(ErrorCode.INVALID, "format")],
-        refusal=Refusal(
-            format_lazy(
-                _("The PDF is limited to {limit} rows."), limit=f"{PDF_ROW_LIMIT:,}"
-            ),
-            fix=_("Choose XLSX or CSV.")
-            if query.question
-            else _("Choose one question, or XLSX or CSV."),
-            link=reverse("admin:question_answers"),
-            link_label=_("Return to Answers to your questions"),
-        ),
-    )
 
 
 def _audit(action, principal, campaign_id, outcome, context):
@@ -204,7 +171,7 @@ def _respond(request, campaign_id, *, export, render):
             return _error(400)
         finalized, count, context = False, 0, {}
 
-        def finish(completed):
+        def finish(completed, unfinished=Outcome.FAILED):
             """Audit completion once, after releasing the read transaction."""
             nonlocal finalized
             if finalized:
@@ -215,7 +182,7 @@ def _respond(request, campaign_id, *, export, render):
                     action,
                     principal,
                     campaign_id,
-                    Outcome.SUCCEEDED if completed else Outcome.FAILED,
+                    Outcome.SUCCEEDED if completed else unfinished,
                     {"count": count} | context,
                 )
             except (DatabaseError, StorageInvariantError) as error:
@@ -244,8 +211,6 @@ def _respond(request, campaign_id, *, export, render):
                 # A file of other rows than the page lists would mislead.
                 raise QuestionsChanged
             count = sum(shown_by(row, query) for row in rows)
-            if export:
-                refuse_long_pdf(extra["format"], count)
             # The names come from the current ParishSoft data: the entry names it only
             # when a refresh didn't replace it while the report ran.
             if before is not None and current_snapshot() == before:
@@ -279,13 +244,14 @@ def _respond(request, campaign_id, *, export, render):
         return response
     except drawn_answers.AnswersChanged:
         return drawn_answers.refusal(export=export)
+    except pdf_deadline.PdfTooLong:
+        finish(False, Outcome.DENIED)
+        return pdf_deadline.refusal("question_answers")
     except QuestionsChanged:
         return private_response(
             "A question or choice changed, so nothing was exported. Reload the page.\n",
             status=409,
         )
-    except PdfTooLong:
-        return _too_long(asked_for)
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

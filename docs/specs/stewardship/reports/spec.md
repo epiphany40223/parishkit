@@ -77,6 +77,18 @@ gate, which nothing holds
 ([One campaign per installation](../spec.md#one-campaign-per-installation)),
 until [#145](https://github.com/epiphany40223/parishkit/issues/145) is done.
 
+A PDF drawn on request has no row limit of its own; it has a deadline
+([#3977](https://github.com/epiphany40223/parishkit/issues/3977)), 15 seconds before its
+read guard's and counted from the guard's start, so reading counts too
+(`web/pdf_deadline.py`). Drawing checks it before each page. It also ends at once when,
+after ten pages and five seconds of drawing, the pages left plainly can't be drawn in the
+time left. The download is then refused: "This list is too long for a PDF. Choose XLSX or
+CSV, or narrow the filters.", with the way back to the report, and its audit entry's
+outcome is `denied`. A web process draws one PDF at a time: a PDF that lost its time
+waiting for another gets the usual "please retry" page (503) instead. A PDF drawn by the
+background worker has no such deadline. Ministry requests' PDF keeps its own
+[row limit](#ministry-change-summary) as well.
+
 Downloads of stored export files also use the deployment-wide bounded
 admission and dedicated pool defined by
 [campaign read guards](../data/spec.md#campaign-read-guards), which also
@@ -5185,13 +5197,7 @@ Limitations. A spreadsheet reads an answer as
 text, never as a formula. The XLSX's Report information sheet and the PDF name the filters
 in words.
 
-A PDF holds at most 500 rows (`questions.PDF_ROW_LIMIT`). It is drawn on request inside the
-read guard's 60 seconds, and a full parish's 10,000 rows would take minutes. Ten answers of
-200 characters a Family took 15 seconds for 500 rows, and the longest answers 25, on a
-developer's computer; a parish's server may be slower. While the filters list more, Export
-PDF is unavailable and a line below the buttons says "The PDF is limited to 500 rows: choose
-one question, or XLSX or CSV.", or only "choose XLSX or CSV" once a question is chosen. A post from an older page is refused before anything is drawn.
-CSV and XLSX have no limit.
+A list can be too long for a PDF ([Shared report behavior](#shared-report-behavior)).
 
 **Audit.** Viewing (`question_answers_viewed`) and downloading
 (`question_answers_exported`) are audited with the row count, the answers' mode and the

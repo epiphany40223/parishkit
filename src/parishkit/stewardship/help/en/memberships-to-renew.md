@@ -46,6 +46,9 @@ memberships have no end date, nearly every row says **No end date**.
 A Family's rows are together, so you can do a Family at a time. To keep a
 copy to work from, download the list as CSV, XLSX or PDF.
 
+If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
+the filters.
+
 ## What Status means {#status}
 
 Each row compares the end date ParishSoft has now with the one it had when
