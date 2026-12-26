@@ -154,9 +154,6 @@ jobs:
       # rule, #2844 step 2), from each diff: reported, never applied.
       database_shadow_template: ${{ steps.select.outputs.database_shadow_template }}
       database_shadow_own_template: ${{ steps.select.outputs.database_shadow_own_template }}
-      # The own diff's module-aware decision (the template-aware rules plus
-      # the module rule, #2844 proposal 4): reported, never applied.
-      database_shadow_own_module: ${{ steps.select.outputs.database_shadow_own_module }}
       browser: ${{ steps.paths.outputs.browser }}
       # The JSON list of stewardship-browser-engine's jobs and the engines
       # they test (#2788): Chromium alone for a pull request, every engine
@@ -276,9 +273,7 @@ jobs:
       # own diff alone (the test merge commit against its base parent, which
       # the two-commit checkout holds), leaving out what main changed since
       # the map. It reports both again with the template rule added
-      # (CI_DATABASE_SHADOW_TEMPLATE, CI_DATABASE_SHADOW_OWN_TEMPLATE), and
-      # the own diff with the module rule added too
-      # (CI_DATABASE_SHADOW_OWN_MODULE), which no setting below applies.
+      # (CI_DATABASE_SHADOW_TEMPLATE, CI_DATABASE_SHADOW_OWN_TEMPLATE).
       # Each of those degrades to "all" on its own error or spent cap, so
       # this step never fails for them. A pull request applies one decision
       # (--apply, quality_select.apply_decision): its own diff's
@@ -2000,22 +1995,20 @@ jobs:
       # pull request's shadow selections would have run it. A failure outside
       # one is a would-be miss (CI_DATABASE_SHADOW_MISS, or
       # CI_DATABASE_SHADOW_OWN_MISS for the own-diff selection, and the
-      # _TEMPLATE and _MODULE tokens for the template-aware and module-aware
-      # ones, in the log)
-      # to explain before pull requests apply a selection. Never fails the
-      # job.
+      # _TEMPLATE tokens for the template-aware ones, in the log) to explain
+      # before pull requests apply a selection. Never fails the job.
       - name: Download the shadow database selection
-        if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset' || needs.decide.outputs.database_shadow_own_module == 'subset') }}
+        if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset') }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow
       - name: Compare failures with the shadow selection
-        if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset' || needs.decide.outputs.database_shadow_own_module == 'subset') }}
+        if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset') }}
         continue-on-error: true
         timeout-minutes: 2
-        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --template-selection "$RUNNER_TEMP/database-shadow/database-shadow-template-selection.json" --own-template-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-template-selection.json" --own-module-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-module-selection.json" --summary "$GITHUB_STEP_SUMMARY"
+        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --template-selection "$RUNNER_TEMP/database-shadow/database-shadow-template-selection.json" --own-template-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-template-selection.json" --summary "$GITHUB_STEP_SUMMARY"
       # One artifact holds this job's partition-N directories; the gate
       # merges every job's artifact into one directory before combining.
       # Selected partitions carry no coverage, so they are not kept.

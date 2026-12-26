@@ -687,8 +687,8 @@ example `admin_cli.py`'s `COMMANDS = COMMANDS + _read_specs() + ...`), or
 to a method of a class that code builds or otherwise runs, and to a
 function such a method calls
 ([#3023](https://github.com/epiphany40223/parishkit/issues/3023)). That
-last check reuses the module rule's import-time analysis
-(`module_summary`, see the module-aware decision below): a class built at
+last check uses an import-time analysis
+(`quality_select.module_summary`): a class built at
 import (`THROTTLE = Throttle()`, `read_guards.py`'s `DEFAULT_LIMITS =
 ReadLimits()`, whose `__post_init__` runs), formatted (`format(Money(),
 "")`) or named by other import-time code reaches every method it has and
@@ -697,8 +697,8 @@ they call, runs the whole group. It errs toward more tests: a class named
 only as a base or an annotation counts as run. Other files' import-time
 code counts too
 ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)): the
-check scans the checkout, as the module rule's reader analysis does (see
-the module-aware decision below), for a `src` or test-tree file whose
+check scans the checkout (`CheckoutScan.run_at_import`) for a `src` or
+test-tree file whose
 module-level code, class bodies, function default values, what
 annotations run (`def f(a: G[int])` runs `G.__class_getitem__`) or simple
 values' calls (a `sorted` key) can run a class of the changed file
@@ -977,18 +977,13 @@ subset, the shard compares its failures with each selection and logs a
 `CI_DATABASE_SHADOW_MISS nodeid` line (`CI_DATABASE_SHADOW_OWN_MISS` for
 the own-diff selection, `CI_DATABASE_SHADOW_TEMPLATE_MISS` and
 `CI_DATABASE_SHADOW_OWN_TEMPLATE_MISS` for the
-[template-aware ones](#template-aware-shadow-decisions), and
-`CI_DATABASE_SHADOW_OWN_MODULE_MISS` for the
-[module-aware one](#module-aware-shadow-decision)) for each failure the
-selection would have skipped,
-plus a count per selection in the job summary; a selection whose decision
-was `all` has no file, and its line says `misses: decision was all`. A
+[template-aware ones](#template-aware-shadow-decisions)) for each failure the
+selection would have skipped, plus a count per selection in the job summary;
+a selection whose decision was `all` has no file, and its line says
+`misses: decision was all`. A
 template-aware selection's miss line ends in `template` when its template
 rule judged changed templates, so a miss the render record may have caused
-is told apart from a coverage miss; a module-aware selection's ends in
-`module` when its module rule judged changed files (with `template` first
-when its template rule judged templates too). Every
-such would-be miss
+is told apart from a coverage miss. Every such would-be miss
 needs an explanation (a flaky test, or a selector gap to fix with a rule
 and a regression test in `test_quality_select.py`) before pull requests
 apply a selection. A test the map did not know counts as selected.
@@ -1293,8 +1288,8 @@ run is pull-request evidence, never release evidence. A
 than blaming the left-out jobs. Release evidence is unchanged: it needs a dispatched
 `CI (jobs: all)` (or `CI (stewardship: all)`) run, which never selects, and
 `quality_ci combine` refuses selected evidence. The other own-diff
-decisions, the map-commit ones and the module-aware one stay shadow-only
-until their measurements support applying them.
+decisions and the map-commit ones stay shadow-only until their
+measurements support applying them.
 
 ##### Help topics and documents alone
 
@@ -1315,8 +1310,8 @@ a help page without naming it, is missed until the next full run.
 
 ##### Other workflow files
 
-The database jobs run from `ci.yml` alone. So for the template-aware and
-module-aware decisions below, one of which a pull request applies, a
+The database jobs run from `ci.yml` alone. So for the template-aware
+decisions below, one of which a pull request applies, a
 change to another file in `.github/workflows/` selects only the database
 test files whose code names it or `.github`
 ([#3854](https://github.com/epiphany40223/parishkit/issues/3854),
@@ -1408,108 +1403,6 @@ helper that renders it) is the own-diff decision's general gap above, and
 a variable include whose name only a database row holds is reached only
 through tests that rendered it before. Full runs, which never select, still
 catch any such miss.
-
-##### Module-aware shadow decision
-
-A mapped Python file changed outside its function bodies runs the whole
-group (`global_change`: code that runs once, at import, is credited to no
-test). In the second shadow report that forced 69 paths in 15 pull
-requests, and 49 of them changed only undecorated top-level functions,
-imports or simple constants and tables (proposal 4 of
-[#2844](https://github.com/epiphany40223/parishkit/issues/2844)). A shadow
-run therefore makes one more decision, from the own diff only, after every
-other: the own-diff template-aware rules plus a module rule
-(`CI_DATABASE_SHADOW_OWN_MODULE`). It is logged after the template-aware
-lines, in the job summary too, and printed by `pr-ready`; the report holds
-it as `own.module` (with each judged file's entry and the tests only the
-module rule added), and a narrowed one is kept as
-`database-shadow-own-module-selection.json`. Its subset line compares with
-the own template-aware decision. An unexpected error in it, or in
-describing, logging or writing it, becomes `all: module rule error:
-<type>`, and its judgements stop after a minute of its own
-(`MODULE_BUDGET_SECONDS`) with `all: module rule over budget: ...`, naming
-the cap and the time spent; either way every other decision keeps its line
-and artifact. Nothing applies it.
-
-The module rule (`quality_select.ModuleRules`) judges only a mapped file
-whose change `global_change` calls a change outside function bodies (any
-other reason, such as a changed cached function or one that runs at
-import, still runs the whole group). It splits the file's top-level
-statements, in the base parent's version and the checkout's, into
-undecorated functions, imports (not star imports; `import a.b` binds `a`)
-and simple assignments (`NAME = value` or `NAME: type = value`, whose
-value calls nothing but a short list of value builders such as
-`frozenset`, `re.compile`, `timedelta`, `gettext_lazy`, and the file's own
-plain data classes: a `@dataclass` with no bases or a `NamedTuple`, without
-its own `__init__`, `__new__` or `__post_init__`), and everything else.
-Code can run at import without a direct call, so every function or class
-a simple value's evaluation names (a `sorted` key, an instance whose
-`__format__`, `__str__` or `__init__` runs) counts as run at import, and
-so does every method of a class that runs and of its local bases; a table
-that only stores functions (`{"a": handler}`) runs nothing until module
-code passes it on. The whole group runs when:
-
-- anything else changed: a class body, a decorator or a decorated
-  function's signature (such as a `@register` template tag), a module-level
-  call, an assignment with any other value, `if`, `try` or a main guard;
-- a name is bound by more than one of those statements;
-- an import starts or stops loading a module other than the standard
-  library's (a parishkit, relative or third-party module, or a name taken
-  from a module that is a parishkit file), since importing it can register
-  models, signal receivers, system checks or template tags;
-- a changed name is read by code that runs at import outside a simple
-  assignment: the other statements, or the body of a function or class
-  they, a default value or a simple value reach; or a default value or a
-  simple value hands it to code (`def page(size=register(LIMIT))`,
-  `sorted([LIMIT], key=register)`), which may keep it in a registry,
-  while one only copying it (`def f(y=LIMIT)`, `Y = LIMIT + 1`,
-  `timedelta(seconds=LIMIT)`) leaves the copy to the file's own tests;
-- a function or method that runs at import was added, removed, re-signed
-  or changed: one module code calls, a method of a class that runs or of
-  its local bases, or a function such a method calls; or any of
-  `global_change`'s per-function reasons holds;
-- a changed function or method is one another file's import-time code can
-  run, as `global_change` judges it
-  ([#3031](https://github.com/epiphany40223/parishkit/issues/3031)).
-
-Otherwise it selects the file's mapped tests. For each changed import or
-simple assignment, with every simple assignment reading one, and each
-added or removed function, it also finds every file that refers to that
-name: `from module import name [as alias]`, a star import of the module,
-an attribute read from the module object or through its parent packages
-(`nav.MENU`, `parishkit.stewardship.accounts.nav.MENU`), the name as a
-string in a file that imports the module (`monkeypatch.setattr`), or
-`"module.name"` as a string (`mock.patch`):
-
-- a database test file is selected, and any other test-tree module selects
-  the database test files importing it (a conftest or shared database
-  builder among them runs the whole group);
-- a `src` file whose code run at import reads it, other than through a
-  simple assignment, runs the whole group; so does one the map lacks,
-  unless its text is the same at the map's commit (then no database test
-  ran its code, and it adds none); a mapped one adds its mapped tests, and
-  a grants or provisioning file the `sql_rules` tests. The names it rebinds
-  it under (an alias, a re-export, a star import, a simple assignment
-  reading it) are followed the same way.
-
-A function or class whose body reads a changed name (in the changed file
-or in a file using it), a re-signed function, and a simple assignment
-holding one of them are followed as readers. Calling a reader runs the
-changed file's lines, so coverage credits every test that does so to that
-file's map, except a call while another module is imported (the first
-test to import it gets nothing): a `src` file whose import-time code calls
-or names a reader runs the whole group, and a test-tree module whose
-import-time code does is selected like a user. A reader stored as a URL
-pattern's view (`path(route, view)`) is not called at import. Readers add
-no other tests.
-
-The rule is shadow-measured because a name used in a way the scan cannot
-see is its gap: a computed `getattr`, `importlib` with a computed name,
-`globals()`, a mutable table changed at run time, or a third-party module
-named in a `from` import (taken as a name, not a module). Moved
-statements are not judged, since an order that breaks the import fails
-the file's own tests. Its would-be misses, marked `module`, are checked
-like the others.
 
 ### Release evidence
 
@@ -1987,9 +1880,8 @@ job's failure is the reason. It reports the browser engines and the
 and the
 [shadow database selection](#shadow-selection-on-pull-requests) lines (from
 the map's commit and from the pull request's own diff, each also with the
-template rule, and the own diff with the module rule), which never change
-the verdict. It also prints `decide`'s `CI_DATABASE_APPLY` line as
-`database shard jobs: ...`: `subset: N of M tests, J jobs` or `all: reason`
+template rule), which never change the verdict. It also prints `decide`'s
+`CI_DATABASE_APPLY` line as `database shard jobs: ...`: `subset: N of M tests, J jobs` or `all: reason`
 ([Applied own-diff selection](#applied-own-diff-selection)). For a subset
 it leaves out the own-diff template-aware shadow line, which applied, says
 that only the selection ran by design, and requires the shard jobs that ran

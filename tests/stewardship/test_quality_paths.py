@@ -621,10 +621,6 @@ def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
         "database_shadow_own_template": (
             "${{ steps.select.outputs.database_shadow_own_template }}"
         ),
-        # ... and the own diff with the module rule too (#2844 proposal 4).
-        "database_shadow_own_module": (
-            "${{ steps.select.outputs.database_shadow_own_module }}"
-        ),
         # Whether Stewardship changed, for the help-check job (#3017).
         "stewardship": "${{ steps.paths.outputs.stewardship }}",
         # ... and whether validate runs its fast contracts and, with

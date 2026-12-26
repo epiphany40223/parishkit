@@ -922,7 +922,6 @@ BASELINE_CASE_SECONDS = {
     "test_real_test_parishsoft_source_change_selects_its_database_tests": 25,
     "test_real_suite_import_graph_traces_shared_test_helpers": 47,
     "test_real_tree_template_rule_with_a_synthetic_map": 9,
-    "test_real_tree_module_rule_with_a_synthetic_map": 16,
     "test_nothing_outside_the_package_and_its_tests_imports_it": 40,
     "test_nothing_but_the_host_packages_and_their_tests_imports_the_shared": 37,
     "test_checks_turned_off_and_on_again_alert_nobody[daily]": 23,
