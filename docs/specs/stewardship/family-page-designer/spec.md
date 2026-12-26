@@ -4,9 +4,9 @@
 wait for the running campaign to end (Administrator, December 25, 2026). Slices 1
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
 system's [form parts](#form-parts-in-the-text) in the text. So is slice 3, the
-[switches](#switches-for-the-three-boxes). Of slice 4, the server knows the
-[questions](#own-questions) and their answers, and the archive file holds them;
-nothing can set one yet, and the form doesn't draw them yet. [Today](#today) describes
+[switches](#switches-for-the-three-boxes). Of slice 4, the server and the Family
+form know the [questions](#own-questions) and their answers, and the archive file
+holds them; nothing can set one yet. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -267,8 +267,21 @@ is placed as a [form part](#form-parts-in-the-text).
 - **An unticked box can't tell No from "didn't answer",** and the editor says so:
   "Use Choose one with Yes and No." Review and the
   [list of answers](#reports-and-downloads) say "Not ticked".
-- Review shows each answer in its page's section, or "No answer", and a repeat
-  visit starts with the last one.
+- **On the page,** questions that follow each other share one panel. Under a short
+  answer the form says how much is left ("Characters left: 500"), in the room where
+  its message shows. An optional Choose one gets **Clear my answer** once it has an
+  answer, in room kept for it.
+- **Review shows each question** with its answer, or "No answer", in its page's
+  section, after what else that section holds, under "Questions from the parish" and
+  with an Edit of their own. Welcome, Closing and own pages get a section, named as
+  the page, only for their questions. They are in the parish's order; Edit goes to
+  the one that stands first on the page, where the text may place them otherwise.
+  The box is headed "Your answers". Each question stands over its answer at every
+  width, since it is a sentence, also when two in a row have the same words.
+- **Control characters,** which a paste can bring unseen, are left out of a short
+  answer. The server would refuse them. A word processor's own line break becomes
+  a real one.
+- A repeat visit starts with the last answers.
 - **At most ten questions,** of 300 characters each, and 100 for a choice. From the
   fifth on, the list and the question's editor warn: "You have 5 questions; 10 is
   the most. Each one makes the form longer for every Family. Ask only what the

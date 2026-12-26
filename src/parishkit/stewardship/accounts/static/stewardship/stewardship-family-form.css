@@ -201,7 +201,7 @@
    larger text on a phone, the row wraps and the words have its whole width,
    so a word breaks only where it is wider than the card (#3097). It needs
    break-word: the page's own "anywhere" makes the longest word one letter. */
-.review-header > h2, :is(.more-names, .review-details) > summary > span { flex: 1 1 auto; width: min-content; min-width: 0; overflow-wrap: break-word; }
+.review-header > :is(h2, h3), :is(.more-names, .review-details) > summary > span { flex: 1 1 auto; width: min-content; min-width: 0; overflow-wrap: break-word; }
 @media (prefers-reduced-motion: reduce) { :is(.more-names, .review-details) > summary .icon { transition: none; } }
 
 /* The summary cards (#2668; the Ministry card, #2998, is the same one): the
@@ -279,6 +279,17 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    takes its place. */
 .fam-form .limitation + :is(dl, .ministry-choices) { margin-inline: calc(-1 * var(--s4)); padding: var(--s2) var(--s4) 0; border-top: 1px solid var(--border); }
 .limitation + .stopping { margin: var(--s2) 0; }
+
+/* The parish's own questions (#1063): those that follow each other share one
+   panel, set apart by space alone. A question and an answer may be long: they
+   wrap, and each answer has a line of its own, as wide as a field, in
+   the plain weight of the pledge's ways to give, so the question leads them. */
+.question + .question { margin-top: var(--s5); }
+.fam-form .question > :is(.label, .limitation, fieldset) { margin-block: 0; }
+.fam-form .question .label { margin-bottom: var(--s2); }
+.question .card-options { flex-direction: column; max-width: 36rem; }
+.fam-form .question .card-option { white-space: normal; font-weight: 400; }
+.fam-form .question .question-clear { margin: 0 0 calc(-1 * var(--s2)) calc(-1 * var(--s3)); padding-inline: var(--s3); }
 
 /* A choice group (checkboxes or radios) is a bordered box, so an unanswered
    required choice only colours its border: nothing moves (UI-R-011). */
@@ -430,6 +441,13 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 .fam-form .review-box > dl, .fam-form .review-box dd:last-child, .fam-form .review-panel > p:last-child { margin-bottom: 0; }
 .fam-form .review-box + p { margin-top: var(--s3); }
 .review-note { display: block; font-size: var(--text-sm); color: var(--text-muted); }
+/* The parish's own questions (#1063) are sentences, so each stands over its
+   answer at every width. In a section that holds more, their heading row has an
+   Edit of its own. */
+.fam-form .review-questions > dl { display: block; }
+.fam-form .review-questions dd { margin-bottom: var(--s3); }
+.fam-form .review-panel > * + .review-header { margin-block: var(--s4) var(--s2); }
+.review-header > h3 { margin: 0; font-size: var(--text-md); }
 /* The unchanged details' row, close under what it belongs to. */
 .fam-form .review-details { margin-top: var(--s2); border-top: 0; }
 .fam-form .review-panel > .review-details:not([open]) { margin-bottom: calc(-1 * var(--s2)); }

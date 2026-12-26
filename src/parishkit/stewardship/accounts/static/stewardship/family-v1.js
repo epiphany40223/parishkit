@@ -139,8 +139,8 @@
     // Put ``list`` in the parish's own page order (#1063) and return it; with
     // ``parent``, its elements go to the end of that, in the order. The server
     // sends an order, naming every part (campaigns/family_pages.py), only when
-    // it isn't the built-in one, or when "cannot attend" isn't on Welcome;
-    // without one, all stays as it was drawn.
+    // it isn't the built-in one, or when "cannot attend" isn't on Welcome or the
+    // parish asks questions; without one, all stays as it was drawn.
     //
     // An item's ``key`` is a page's key, a field's id or an error's path, and
     // its start names its part. Welcome's come first, and all that name no part
@@ -149,10 +149,13 @@
     // out would stand after the people: every page is still there, once. A page
     // of the parish's own is found by its whole name: own_10 is not own_1.
     if (!form.page_order) return list;
-    // "Cannot attend" goes with its page, which has a text's slot for a name.
-    const order = ["intro", "cannot", ...form.page_order, "people"], home = form.attend_page;
+    // "Cannot attend" and the parish's own questions go with their page, which has
+    // a text's slot for a name: "welcome" is only ever a question's.
+    const order = ["intro", "cannot", "welcome", ...form.page_order, "people"], home = form.attend_page;
     const place = ({key}) => {
       if (home && key.startsWith("cannot")) key = home;
+      const asked = /^questions?\W(\d+)$/.exec(key);
+      key = asked && form.questions?.find(({id}) => id === Number(asked[1]))?.page || key;
       return order.indexOf(order.find((part) =>
         part.startsWith("own_") ? key === part : key.startsWith(part)) || "people");
     };
@@ -320,8 +323,9 @@
     // ``parts`` are the page's form parts (#1063), a function each, by name. The
     // server cuts a text that places one there (page_content.render_pages): HTML,
     // the part's name, HTML. The parts the text doesn't place come after it.
-    // The page's own part comes before "cannot attend Mass".
-    parts = {...parts, ...attendParts(slot, parent)};
+    // The page's own part comes first, then "cannot attend Mass", then the
+    // parish's own questions in their order.
+    parts = {...parts, ...attendParts(slot, parent), ...questionParts(slot, parent)};
     [].concat(form.content[slot] || "").forEach((piece, index) => {
       if (index % 2 === 0) return piece && parishText(piece, parent);
       parts[piece]?.();
@@ -483,6 +487,7 @@
       canonical(answers.ministries, "ministries") !== canonical(initial.ministries, "ministries") ||
       canonical(answers.financial, "financial") !== canonical(initial.financial, "financial") ||
       answers.cannot_attend !== initial.cannot_attend ||
+      canonical(answers.questions, "questions") !== canonical(initial.questions, "questions") ||
       canonical(answers.service, "service") !== canonical(initial.service, "service") ||
       canonical(answers.proposed_members, "proposed_members") !== canonical(initial.proposed_members, "proposed_members") ||
       Object.entries(answers.members).some(([id, fields]) =>
@@ -606,6 +611,10 @@
       cannot_attend: Boolean(next.cannot_attend), service: next.service ? {members: {}, proposed_members: {}} : {}};
     setAside.clear();
     if (next.financial) answers.financial = structuredClone(next.financial.answers);
+    // The parish's own questions (#1063): only those that have an answer, by their
+    // ID. Without questions the response has no such key, as before.
+    if (next.questions) answers.questions = Object.fromEntries(next.questions.filter(
+      (question) => "answer" in question).map(({id, answer}) => [id, answer]));
     if (next.ministries) ["members", "proposed_members"].forEach((group) => {
       Object.entries(next.ministries[group]).forEach(([id, entry]) => {
         answers.ministries[group][id] = {join: [...entry.join], ...(group === "members" ? {leave: [...entry.leave]} : {})};
@@ -724,7 +733,8 @@
       const match = /^(?:members|proposed_members)\.([0-9a-f-]+)\.([a-z_]+)$/.exec(path);
       const household = /^family\.([a-z_]+)(?:\.([a-z0-9_]+))?$/.exec(path);
       const financial = /^financial\.(annual_pledge|frequency|shares\.([0-9a-f-]+))$/.exec(path);
-      const id = match ? "member-" + match[1] + "-" + match[2] :
+      const asked = /^questions\.(\d+)$/.exec(path);
+      const id = match ? "member-" + match[1] + "-" + match[2] : asked ? "question-" + asked[1] :
         household ? "family-" + household[1] + (household[2] ? "-" + household[2] : "") :
         financial ? "financial-" + (financial[2] ? "shares-" + financial[2] : financial[1]) :
         path === "additional_information" ? "additional-information" : null;
@@ -768,7 +778,8 @@
         // The server's words take the field's own error line, in place of
         // the browser's, or a new line under a field that has none. The line
         // keeps their room once they go, so typing moves nothing (#2598).
-        let line = errorLineOf(input);
+        // A group's line is the one its answers name (a question of the parish's own).
+        let line = errorLineOf(input) || (group && errorLineOf(input.querySelector("input")));
         if (!line) input.after(line = node("div", null, null, {class: "field-error-line family-error-line"}));
         reserveError(line, [text]);
         const error = node("p", text, null, {id: errorId, class: "error family-error family-server-error"});
@@ -1339,9 +1350,20 @@
     return radios;
   }
   function chooseAnswer(radios, value) {
-    // Choose one of answerBoxes' answers; its box takes the chosen look.
-    radios[value].checked = true;
-    Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+    // Choose one of answerBoxes' answers, or none; its box takes the chosen look.
+    Object.entries(radios).forEach(([key, radio]) => {
+      radio.checked = key === String(value);
+      radio.parentElement.classList.toggle("is-chosen", radio.checked);
+    });
+  }
+  function markMissing(radios, error, text) {
+    // Show, or with an empty ``text`` clear, answerBoxes' "choose one" message in
+    // ``error``, and mark every answer with it.
+    showError(error, text);
+    Object.values(radios).forEach((radio) => {
+      radio.setAttribute("aria-invalid", String(Boolean(text)));
+      radio.parentElement.classList.toggle("is-missing", Boolean(text));
+    });
   }
   function summaryCard(key, group, {title = "What the parish has", question = "Are these details right?",
     answers: words = ["All correct", "Change details"], status = CARD_STATUS, paint, chosen = null, gate = null}) {
@@ -1414,11 +1436,7 @@
     }
     function mark(refused) {
       // Show or clear the "choose one" message, and mark the two answers.
-      showError(missing, refused ? unanswered : "");
-      Object.values(radios).forEach((radio) => {
-        radio.setAttribute("aria-invalid", String(refused));
-        radio.parentElement.classList.toggle("is-missing", refused);
-      });
+      markMissing(radios, missing, refused ? unanswered : "");
     }
     function draw() {
       // The facts as the form holds them now.
@@ -1917,9 +1935,87 @@
         answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
     }};
   }
+  function questionParts(slot, parent) {
+    // The parish's own questions on the page whose text has this slot (#1063), as
+    // form parts in the parish's order. Each belongs to one page.
+    return Object.fromEntries((form.questions || []).filter(({page}) => page === slot).map(
+      (question) => ["question_" + question.id, () => drawQuestion(question, parent)]));
+  }
+  function drawQuestion({id: number, kind, words, mandatory, choices, max_length: limit}, parent) {
+    // One question of the parish's own (#1063), of its three kinds: a tick box,
+    // Choose one, or a text. Questions that follow each other share one panel.
+    // The answer is kept by the question's ID, and only while there is one, so a
+    // question left alone, or cleared, is as it was.
+    const before = parent.lastElementChild;
+    const panel = before?.matches(".question-panel") ? before : node("div", null, parent, {class: "panel question-panel"});
+    const box = node("div", null, panel, {class: "question"}), id = "question-" + number;
+    const answer = () => answers.questions[number];
+    const keep = (value) => { if (value) answers.questions[number] = value; else delete answers.questions[number]; };
+    if (kind === "tick") return limitationBox(box, id, words, Boolean(answer()), keep);
+    // "(required)" is in the question's own words, so its name has it. Its message
+    // has room of its own from the start (UI-R-011) and describes the control that
+    // takes focus, so it is read once. Its ID is not the one that fieldErrors gives
+    // the server's words, so the two never answer to the same name.
+    const name = words + (mandatory ? " (required)" : ""), required = mandatory ? {required: ""} : {};
+    const missing = kind === "choice" ? "Choose an answer." : "Write an answer.";
+    const check = (validate) => { if (mandatory) pages.at(-1).validators.push(validate); };
+    if (kind === "choice") {
+      const group = node("fieldset", null, box, {id, tabindex: "-1"});
+      node("legend", name, group, {id: id + "-name"});
+      const radios = answerBoxes(group, id, choices.map((choice) => [choice.id, choice.words]),
+        {...required, "data-group-check": "", ...(mandatory ? {"aria-describedby": id + "-inline-error"} : {})}, choose);
+      const error = mandatory && errorLine(group, id + "-inline-error", [missing]);
+      // A radio button can't be unchosen, so an optional question has a button for
+      // it, which keeps its room while there is nothing to clear.
+      const clear = mandatory ? null : node("button", "Clear my answer", group,
+        {type: "button", class: "btn btn-quiet question-clear", "aria-describedby": id + "-name"});
+      function choose(value) {
+        keep(value);
+        chooseAnswer(radios, value);
+        if (error) markMissing(radios, error, "");
+        else clear.style.visibility = value ? "" : "hidden";
+      }
+      clear?.addEventListener("click", () => {
+        choose(null);
+        // The button goes, so focus goes to the question's first answer.
+        group.querySelector("input").focus();
+      });
+      choose(answer());
+      check(() => markMissing(radios, error, answer() ? "" : missing));
+      return;
+    }
+    node("label", name, box, {for: id});
+    const text = node("textarea", null, box, {id, rows: "3", maxlength: String(limit), autocomplete: "off",
+      "aria-describedby": id + "-inline-error " + id + "-left", ...required});
+    text.value = answer() || "";
+    // The line under it says how much is left, as a Member field's says its status:
+    // it gives way to the message, in the same room.
+    const error = errorLine(box, id + "-inline-error", mandatory ? [missing] : []), line = error.parentElement;
+    const left = node("p", "", line, {id: id + "-left", class: "muted family-status"});
+    const mark = (refused) => {
+      const message = refused ? missing : "";
+      text.setCustomValidity(message);
+      text.setAttribute("aria-invalid", String(refused));
+      showError(error, message);
+    };
+    const count = () => { left.textContent = "Characters left: " + (limit - text.value.length); };
+    count();
+    text.addEventListener("input", () => {
+      // The server refuses control characters, which a paste can bring from a word
+      // processor and nobody sees, so the answer leaves them out, except that its
+      // line break (vertical tab) becomes a real one. The box stays as it is while
+      // the Family types.
+      keep(text.value.replaceAll("\u000b", "\n").replace(/[\u0000-\u0008\u000c\u000e-\u001f\u007f]/g, ""));
+      count();
+      mark(false);
+    });
+    // Spaces alone are no answer.
+    check(() => mark(!answer()?.trim()));
+  }
   function limitationBox(parent, id, words, ticked, changed) {
-    // One "Because of … limitations, … cannot …" checkbox, whose words may
-    // change later (id + "-words"). ``changed(ticked)`` keeps the answer.
+    // One "Because of … limitations, … cannot …" checkbox, or a tick box of the
+    // parish's own, whose words may change later (id + "-words").
+    // ``changed(ticked)`` keeps the answer.
     const label = node("label", null, parent, {for: id, class: "limitation"});
     const box = node("input", null, label, {type: "checkbox", id});
     box.checked = ticked;
@@ -2830,7 +2926,8 @@
     const legend = group && (group.querySelector(":scope > legend") ||
       document.getElementById(group.getAttribute("aria-labelledby") || ""));
     const text = shownText(legend || input.labels?.[0]);
-    return text ? "“" + text.replace(/\s*\(.*\)$/, "") + "”" : "the highlighted question";
+    // Only the last brackets are the form's: a parish's question may have its own.
+    return text ? "“" + text.replace(/\s*\([^()]*\)$/, "") + "”" : "the highlighted question";
   }
   function alsoToFix(page) {
     // How many more answers on the page need the Family, after the one Next
@@ -2848,15 +2945,17 @@
     const button = document.getElementById(control.dataset.stopFocus || "");
     return button && !button.hidden ? button : control;
   }
+  const WHOLE_QUESTION = ".card-choice, .question";
   function focusStop(target) {
-    // Focus what Next or Review stopped on, and bring its message, a card's
-    // whole question (#3319) or a field's error line (#3097), above the sticky
-    // button row: the answer may be in view already, so focus alone scrolls
-    // nothing, while the row covers the message below it. Where a small
-    // window holds only one of the two, the answer is what shows.
+    // Focus what Next or Review stopped on, and bring its message, the whole
+    // question of a card (#3319) or of the parish's own (#1063), or a field's
+    // error line (#3097), above the sticky button row: the answer may be in view
+    // already, so focus alone scrolls nothing, while the row covers the message
+    // below it. Where a small window holds only one of the two, the answer is
+    // what shows.
     if (!target) return;
     target.focus();
-    (target.closest(".card-choice") || errorLineOf(target))?.scrollIntoView({block: "nearest"});
+    (target.closest(WHOLE_QUESTION) || errorLineOf(target))?.scrollIntoView({block: "nearest"});
     target.scrollIntoView({block: "nearest"});
   }
   function pageValid(page) {
@@ -2867,12 +2966,12 @@
       (input) => !input.disabled && !input.checkValidity());
     if (invalid) {
       const target = reveal(stopTarget(invalid));
-      // Next pressed (Enter) on the card answer it would focus: focus does not
+      // Next pressed (Enter) on the very answer it would focus: focus does not
       // move, so nothing would be read. The quiet note says it instead.
       // Otherwise the question's own error is read as it takes focus, and the
       // note adds only how many more are marked, which a screen reader would
       // not know (#3097).
-      const again = document.activeElement === target && Boolean(target.closest(".card-choice"));
+      const again = document.activeElement === target && Boolean(target.closest(WHOLE_QUESTION));
       const own = inlineError(target);
       navNote(((own && !again ? "" : "Please check " + questionName(invalid) + ".") +
         alsoToFix(page.element)).trim(), target, own);
@@ -3192,15 +3291,16 @@
     return panel;
   }
   // The words Review shows for an empty value, drawn quieter than a value.
-  const EMPTY_VALUES = new Set([MISSING, NOT_AVAILABLE]);
+  const NO_ANSWER = "No answer", NOT_TICKED = "Not ticked";
+  const EMPTY_VALUES = new Set([MISSING, NOT_AVAILABLE, NO_ANSWER, NOT_TICKED]);
   const YOUR_CHANGES = "Your changes", YOUR_ANSWER = "Your answer", NO_CHANGES = "No changes";
   function reviewRows(list, parent) {
     // Review's one layout for every fact (#3088): a term, its value and,
     // quieter, a note such as the value before. A term is said once for the
-    // rows that share it.
+    // rows that share it, except for rows that stand ``apart``.
     const rows = node("dl", null, parent);
-    list.forEach(({term, text, note}, index) => {
-      if (list[index - 1]?.term !== term) node("dt", term, rows);
+    list.forEach(({term, text, note, apart}, index) => {
+      if (apart || list[index - 1]?.term !== term) node("dt", term, rows);
       const value = node("dd", null, rows, EMPTY_VALUES.has(text) ? {class: "review-empty"} : {});
       breakable(text, node("span", null, value));
       if (!note) return;
@@ -3468,6 +3568,35 @@
       .querySelector(".notice-body");
     lines.slice(1).forEach((text) => node("p", text, body));
   }
+  function questionWords({kind, choices}, value) {
+    // An answer to a question of the parish's own, in words. An unticked box can't
+    // tell No from no answer, so it says neither.
+    if (kind === "tick") return value ? "Ticked" : NOT_TICKED;
+    if (kind === "choice") return choices.find(({id}) => id === value)?.words || NO_ANSWER;
+    return value?.trim() || NO_ANSWER;
+  }
+  function questionReview(given) {
+    // The parish's own questions (#1063), each page's in its section: under what
+    // the section holds, or in one of its own for a page that has none. They are in
+    // the parish's order, each with its own words, also when two have the same.
+    // Edit goes to the first one on the page, whose text may place them otherwise.
+    const sections = {census: "household-section", financial: "financial-section",
+      additional: "additional-information"};
+    new Set((form.questions || []).map(({page}) => page)).forEach((slot) => {
+      const asked = form.questions.filter(({page}) => page === slot);
+      let panel = reviewed.find(({key}) => key === sections[slot])?.element;
+      const {title, element} = pages.find(({key}) => key === ({welcome: "intro", census: HOUSEHOLD}[slot] || slot));
+      const first = element.querySelector(".question [id]").id;
+      if (panel) {
+        const header = node("div", null, panel, {class: "review-header"});
+        node("h3", "Questions from the parish", header);
+        editControl(header, "questions on " + title, first);
+      } else panel = reviewPanel(title, first);
+      reviewBox("Your answers", asked.map((question) => (
+        {apart: true, term: question.words, text: questionWords(question, given[question.id])})), panel);
+      panel.lastElementChild.classList.add("review-questions");
+    });
+  }
   function review() {
     reviewed = [];
     frame("review");
@@ -3531,6 +3660,7 @@
       reviewPanel("Additional information", "additional-information"), "No note");
     }
     attending(home && home !== "census");
+    questionReview(payload.questions);
     // Nothing follows the panels yet, so they can go to the end again.
     inOrder(reviewed, root);
     // "Submit" shows alone on a phone; the rest joins it on wider screens.
