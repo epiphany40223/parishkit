@@ -139,7 +139,8 @@
     // Put ``list`` in the parish's own page order (#1063) and return it; with
     // ``parent``, its elements go to the end of that, in the order. The server
     // sends an order, naming every part (campaigns/family_pages.py), only when
-    // it isn't the built-in one; without one, all stays as it was drawn.
+    // it isn't the built-in one, or when "cannot attend" isn't on Welcome;
+    // without one, all stays as it was drawn.
     //
     // An item's ``key`` is a page's key, a field's id or an error's path, and
     // its start names its part. Welcome's come first, and all that name no part
@@ -148,9 +149,13 @@
     // out would stand after the people: every page is still there, once. A page
     // of the parish's own is found by its whole name: own_10 is not own_1.
     if (!form.page_order) return list;
-    const order = ["intro", "cannot", ...form.page_order, "people"];
-    const place = ({key}) => order.indexOf(order.find((part) =>
-      part.startsWith("own_") ? key === part : key.startsWith(part)) || "people");
+    // "Cannot attend" goes with its page, which has a text's slot for a name.
+    const order = ["intro", "cannot", ...form.page_order, "people"], home = form.attend_page;
+    const place = ({key}) => {
+      if (home && key.startsWith("cannot")) key = home;
+      return order.indexOf(order.find((part) =>
+        part.startsWith("own_") ? key === part : key.startsWith(part)) || "people");
+    };
     list.sort((a, b) => place(a) - place(b));
     if (parent) list.forEach(({element}) => parent.append(element));
     return list;
@@ -311,19 +316,18 @@
     });
   }
   function block(slot, parent, parts = {}) {
-    // Draw the parish's text for one slot; returns it, or null without any.
+    // Draw the parish's text for one slot, if it has any.
     // ``parts`` are the page's form parts (#1063), a function each, by name. The
     // server cuts a text that places one there (page_content.render_pages): HTML,
-    // the part's name, HTML. The parts the text doesn't place come after it. Of
-    // such a text, the HTML above its first part is returned.
-    const drawn = [].concat(form.content[slot] || "").map((piece, index) => {
-      if (index % 2 === 0) return piece ? parishText(piece, parent) : null;
+    // the part's name, HTML. The parts the text doesn't place come after it.
+    // The page's own part comes before "cannot attend Mass".
+    parts = {...parts, ...attendParts(slot, parent)};
+    [].concat(form.content[slot] || "").forEach((piece, index) => {
+      if (index % 2 === 0) return piece && parishText(piece, parent);
       parts[piece]?.();
       delete parts[piece];
-      return null;
     });
     Object.values(parts).forEach((draw) => draw());
-    return drawn[0];
   }
   function parishText(html, parent) {
     // Draw one piece of the parish's text, and return it.
@@ -348,15 +352,18 @@
     });
     return element;
   }
-  function opensWithHeading(element) {
-    // Whether parish text (block) starts with a heading of its own. A
-    // picture or an empty line above the heading doesn't count as words.
+  function oneTitle({element}) {
+    // Where the parish's text opens the page with a heading of its own, the
+    // page's title is only for screen readers and focus, so none shows twice. A
+    // picture or an empty line above that heading doesn't count as words; a
+    // form part above it does, and then the title shows.
+    const title = element.querySelector("h1");
     const heading = [...element.querySelectorAll("h2, h3, h4, h5, h6")].find((found) => found.textContent.trim());
-    if (!heading) return false;
+    if (!heading?.closest(".content-block")) return;
     const before = document.createRange();
-    before.setStart(element, 0);
+    before.setStartAfter(title);
     before.setEndBefore(heading);
-    return !before.toString().trim();
+    if (!before.toString().trim()) title.classList.add("visually-hidden");
   }
   function demoteHeadings(element) {
     // Parish-written content is drawn under the page's own h1 (#2648), so
@@ -1892,6 +1899,24 @@
     setAside.set("financial", {annual_pledge: "", frequency: "", shares: {}});
     Object.assign(answers.financial, {annual_pledge: "", frequency: "", shares: {}});
   }
+  function boxOff(name) {
+    // Whether the parish switched this "cannot" box off (#1063). The server then
+    // sends its answer as No.
+    return Boolean(form.boxes_off?.includes(name));
+  }
+  function attendParts(slot, parent) {
+    // The form part "cannot attend Mass" for the page whose text has this slot,
+    // or none: one page has it, Welcome unless the parish chose another (#1063).
+    if (boxOff("cannot_attend") || slot !== (form.attend_page || "welcome")) return {};
+    return {mass: () => {
+      // The answer is in a family panel like Financial's pledge, so it reads
+      // as the thing to do here after however long a text.
+      const worship = node("div", null, parent, {class: "panel welcome-panel"});
+      node("h2", "Attending Mass and prayer services", worship);
+      limitationBox(worship, "cannot-attend", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.",
+        answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
+    }};
+  }
   function limitationBox(parent, id, words, ticked, changed) {
     // One "Because of … limitations, … cannot …" checkbox, whose words may
     // change later (id + "-words"). ``changed(ticked)`` keeps the answer.
@@ -1907,7 +1932,7 @@
     // or, for a proposed Member, of the Ministry panel (#3459). Returns
     // whether it is ticked: everything below it is then hidden, and one line
     // names the Ministries that stop, if any.
-    if (!form.service) return false;
+    if (!form.service || boxOff("cannot_serve")) return false;
     const id = "service-" + member.id + "-cannot-serve", unable = cannotServe(member);
     // Its words follow the first name as it is typed (memberField).
     const box = limitationBox(panel, id, cannotParticipate(member), unable, (ticked) => {
@@ -2142,7 +2167,7 @@
     // The box comes straight after the heading: all it hides, the giving
     // history too, is below it, so it never moves (#3276, UI-R-011).
     const words = "Because of financial limitations, I/we cannot contribute financially at this time.";
-    limitationBox(group, "financial-cannot-give", words, answers.financial.cannot_give, (ticked) => {
+    if (!boxOff("cannot_give")) limitationBox(group, "financial-cannot-give", words, answers.financial.cannot_give, (ticked) => {
       // Hide the pledge fields, keeping the Family's entries aside so that
       // unchecking the box brings them back.
       if (ticked) {
@@ -2930,15 +2955,8 @@
     // on Financial (Administrator, #3091). Text that opens with its own
     // heading ("Welcome to ...") shows that one; "Welcome" is then only for
     // screen readers and focus, so the page never shows two in a row.
-    const welcome = block("welcome", intro.element, {mass: () => {
-      // The page's one answer, in a family panel like Financial's pledge, so
-      // it reads as the thing to do here after however long a text.
-      const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
-      node("h2", "Attending Mass and prayer services", worship);
-      limitationBox(worship, "cannot-attend", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.",
-        answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
-    }});
-    if (welcome && opensWithHeading(welcome)) intro.element.querySelector("h1").classList.add("visually-hidden");
+    block("welcome", intro.element);
+    oneTitle(intro);
     // Closing the browser signs a Family out only where the browser doesn't
     // bring its cookies back with its tabs (#3737). Not for Staff: signing
     // out here leaves their own Admin sign-in as it is. It names no button:
@@ -2985,10 +3003,7 @@
     if (form.content.closing) {
       const closing = addPage(editor, "closing", "Closing", "closing", "closing");
       block("closing", closing.element);
-      // When the closing text opens with its own heading, keep "Closing"
-      // for screen readers and focus only, so no title shows twice.
-      const lead = closing.element.querySelector(".content-block")?.firstElementChild;
-      if (lead && /^H[1-6]$/.test(lead.tagName)) closing.element.querySelector("h1").classList.add("visually-hidden");
+      oneTitle(closing);
     }
     if (form.additional_enabled) {
       const additional = addPage(editor, "additional", "Additional information", "additional");
@@ -3467,10 +3482,15 @@
     // One pattern for every section (#3088): what the Family told us is
     // always shown, first; what they left alone is behind Show unchanged
     // details. Both are drawn from ``payload``, what Submit sends.
+    // "Cannot attend" is drawn after its page's own section, which inOrder keeps.
     const attend = payload.cannot_attend ? "Limitations" : initial.cannot_attend ? TAKEN_BACK : null;
-    if (attend) {
-      reviewBox(YOUR_ANSWER, [{term: attend, text: CANNOT_ATTEND}], reviewPanel("Attending Mass", "cannot-attend"));
-    }
+    const attending = (here) => {
+      if (attend && here) {
+        reviewBox(YOUR_ANSWER, [{term: attend, text: CANNOT_ATTEND}], reviewPanel("Attending Mass", "cannot-attend"));
+      }
+    };
+    const home = form.attend_page;
+    attending(!home);
     if (form.household) {
       const title = HOUSEHOLD_TITLE, panel = reviewPanel(title, "household-section");
       const changes = householdChanges(payload), listed = changes.map((change) => change.name);
@@ -3484,6 +3504,7 @@
         });
         reviewRows(rows, details);
       });
+      attending(home === "census");
     }
     (form.household || form.ministries ? allMembers() : []).forEach((member, index) => {
       const name = memberName(member, index), panel = reviewPanel(name, "member-section-" + member.id);
@@ -3509,6 +3530,7 @@
         [{term: TAKEN_BACK, text: "Your earlier note"}] : [],
       reviewPanel("Additional information", "additional-information"), "No note");
     }
+    attending(home && home !== "census");
     // Nothing follows the panels yet, so they can go to the end again.
     inOrder(reviewed, root);
     // "Submit" shows alone on a phone; the rest joins it on wider screens.

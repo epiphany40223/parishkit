@@ -25,6 +25,7 @@ from parishkit.stewardship.web.content import prepare_content
 from ..content_factory import content
 from ..family_pages_cases import BUILT_IN, CHANGES, MOVED, ONE, design
 from .campaign_builders import change
+from .earlier_guards import definition_before
 from .rebase_notes import rebase_notes
 from .response_builders import (
     activate_response_service,
@@ -64,7 +65,8 @@ def test_sql_allows_exactly_the_changes_python_does():
 
 
 def test_the_migration_checks_what_it_installed():
-    """0274's closing check passes as installed and raises when a part is lost."""
+    """0274's closing check passes as it installed the parts, with the pointer guard
+    that 0278 replaced since, and raises when a part is lost."""
     text = import_module(
         "parishkit.stewardship.campaigns.migrations.0032_own_family_pages"
     ).FROZEN_SQL.read_text(encoding="utf-8")
@@ -79,10 +81,13 @@ def test_the_migration_checks_what_it_installed():
         return body.replace(part, "")
 
     table = "ALTER TABLE public.stewardship_family_session "
+    pointer = definition_before("0278", "stewardship_campaign_pointer_v1")
     with connection.cursor() as cursor:
         with transaction.atomic():
+            cursor.execute(pointer)
             cursor.execute(acl)
             cursor.execute(check)
+            transaction.set_rollback(True)
         for damage, message in (
             (
                 without("stewardship_campaign_pointer_v1", ",'family_pages'"),
@@ -116,6 +121,7 @@ def test_the_migration_checks_what_it_installed():
                 pytest.raises(DatabaseError, match=f"Migration 0274: .*{message}"),
                 transaction.atomic(),
             ):
+                cursor.execute(pointer)
                 cursor.execute(acl)
                 cursor.execute(damage)
                 cursor.execute(check)
@@ -276,14 +282,14 @@ def test_a_live_campaign_changes_its_pages_and_nothing_else(response_service):
             lambda harness: pages_patch(
                 harness, design(1, last=2), own_1="<p>x</p>", own_2=None
             ),
-            "Invalid Family pages",
+            "Invalid Family form design",
             id="an ID given again",
         ),
         pytest.param(
             lambda harness: pages_patch(
                 harness, design(2, last=2, order=["own_2", "people"])
             ),
-            "Invalid Family pages",
+            "Invalid Family form design",
             id="a built-in page left out",
         ),
         pytest.param(

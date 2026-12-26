@@ -10,9 +10,17 @@ import hashlib
 import json
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.campaigns.family_pages import PARTS, has_seen_text, own_pages
+from parishkit.stewardship.campaigns.family_pages import (
+    attend_page,
+    boxes_off,
+    has_seen_text,
+    has_text,
+    own_pages,
+    parts,
+)
 from parishkit.stewardship.schema_primitives import invalid, typed
 from parishkit.stewardship.web.content import (
+    cut_at_parts,
     prepare_content,
     validate_admin_digest_content,
     validate_family_email,
@@ -69,7 +77,9 @@ def validate_content_records(document):
     """Validate canonical sanitized text and campaign/slot/template relationships.
 
     A page's text may place that page's form parts, and each own page of a
-    campaign (#1063) has one text, with words of its own beside any part.
+    campaign (#1063) has one text, with words of its own beside any part. A Closing
+    page that holds "cannot attend Mass" has words too: without any, the form has no
+    such page.
     """
     sections = document["sections"]
     campaigns = {row["id"]: row["values"] for row in sections.get("campaigns", [])}
@@ -114,7 +124,9 @@ def validate_content_records(document):
                 invalid()
             html, text = value["html"], value["text"]
             if kind == "page":
-                html, text = without_parts(html, text, PARTS.get(slot, frozenset()))
+                html, text = without_parts(
+                    html, text, parts(campaigns[owner]).get(slot, frozenset())
+                )
             validate_template(html)
             validate_template(text)
             if kind == "email":
@@ -144,7 +156,23 @@ def validate_content_records(document):
         content[record["id"]] = value
     if any((owner, "page", slot) not in selected for owner, slot in own):
         invalid()
+    # A move of "cannot attend Mass" checks applied texts too: none keeps its place
+    # on the page it left.
+    for value in content.values():
+        if (
+            value["kind"] == "page"
+            and "part.mass" in value["html"]
+            and value["slot"] != attend_page(campaigns[value["campaign_id"]])
+            and "mass" in cut_at_parts(value["html"])[1::2]
+        ):
+            invalid()
     for owner, campaign in campaigns.items():
+        if attend_page(campaign) == "closing" and "cannot_attend" not in boxes_off(
+            campaign
+        ):
+            closing = content.get(campaign["content_versions"].get("closing"))
+            if closing is None or not has_text(without_parts(closing["html"])[0]):
+                invalid()
         for slot, reference in campaign["content_versions"].items():
             value = content.get(reference)
             if value is not None and (

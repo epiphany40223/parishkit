@@ -106,6 +106,12 @@
    ],
    "last_id": 4
   },
+  "family_boxes": {
+   "off": [
+    "cannot_give"
+   ],
+   "attend_page": "own_2"
+  },
   "artwork": {
    "images": {
     "banner": "artwork.banner",

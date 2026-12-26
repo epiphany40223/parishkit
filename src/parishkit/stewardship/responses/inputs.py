@@ -16,7 +16,7 @@ import phonenumbers
 from parishkit.parishsoft import household_order
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.campaigns.configuration import without_short_labels
-from parishkit.stewardship.campaigns.family_pages import own_pages, page_order
+from parishkit.stewardship.campaigns.family_pages import BOXES, own_pages, page_order
 from parishkit.stewardship.source.catalog_names import MAX_MINISTRY_LABEL
 
 from .census import (
@@ -273,10 +273,12 @@ def definition_digest(configuration):
             },
             "content_public_values": configuration.get("content_public_values", {}),
             # Only a parish's own page order and own pages, each with its title
-            # and its text's revision (#1063): without them, a campaign keeps the
-            # digest that its forms already open hold.
+            # and its text's revision, and its design of the three "cannot" boxes
+            # (#1063): without them, a campaign keeps the digest that its forms
+            # already open hold.
             **({"page_order": order} if order else {}),
             **({"own_pages": own} if own else {}),
+            **({"boxes": configuration[BOXES]} if BOXES in configuration else {}),
         }
     )
 

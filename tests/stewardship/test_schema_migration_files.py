@@ -866,6 +866,9 @@ FROZEN = {
     "0277_split_answer_guard.sql": (
         "416390dd1775e1be3f3a71203a75fd7d766dbc3a6c8787d9d1d91bf6133cf6da"
     ),
+    "0278_family_box_switches.sql": (
+        "5ee2e0049ae1e7f52e09195d65a54ab42f3c58d7398dddb839f9b184e1412dd6"
+    ),
 }
 
 

@@ -35,6 +35,7 @@ from parishkit.stewardship.campaigns.configuration import (
     REMINDER_WORKGROUP,
     SHORT_LABEL,
 )
+from parishkit.stewardship.campaigns.family_pages import BOXES as FAMILY_BOXES
 from parishkit.stewardship.campaigns.family_pages import KEY as FAMILY_PAGES
 from parishkit.stewardship.campaigns.family_pages import own_pages
 from parishkit.stewardship.web.content import (
@@ -234,6 +235,11 @@ def _family_pages(value, sources):
     return pages
 
 
+def _family_boxes(value, sources):
+    """The "cannot" boxes that are off, and the page of "cannot attend Mass"."""
+    return {"off": list(value["off"]), "attend_page": value["attend_page"]}
+
+
 def _artwork(value, sources):
     """Which picture each place has, by the picture's key in the file."""
     images = value.get("images", {})
@@ -277,6 +283,7 @@ CAMPAIGN = {
     "financial": ("financial", _financial),
     "share_options": ("share_options", _share_options),
     FAMILY_PAGES: (FAMILY_PAGES, _family_pages),
+    FAMILY_BOXES: (FAMILY_BOXES, _family_boxes),
     "artwork": ("artwork", _artwork),
 }
 # The texts' own IDs, which mean nothing on another site, and two retired ones.

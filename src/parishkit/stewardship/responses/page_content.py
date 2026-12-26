@@ -8,7 +8,7 @@ from parishkit.stewardship.accounts.configuration_models import AppliedIntegrati
 from parishkit.stewardship.accounts.content_defaults import drawn_page
 from parishkit.stewardship.accounts.content_forms import LEGACY_PAGE_REFERENCES
 from parishkit.stewardship.accounts.content_models import ContentVersion
-from parishkit.stewardship.campaigns.family_pages import PARTS, own_pages
+from parishkit.stewardship.campaigns.family_pages import own_pages, parts
 from parishkit.stewardship.jobs.campaign_mail_values import (
     document_parish,
     giving_url,
@@ -149,9 +149,9 @@ def render_pages(configuration_id, campaign, slots, substitutions):
             render_template(html, substitutions, html=True, files=files)
         )
 
-    result = {}
+    result, placed = {}, parts(campaign.values)
     for slot, html in drawn.items():
-        pieces = cut_at_parts(html) if slot in PARTS else [html]
+        pieces = cut_at_parts(html) if slot in placed else [html]
         if len(pieces) == 1:
             result[slot] = finished(html)
             continue

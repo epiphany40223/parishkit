@@ -249,7 +249,8 @@ A `Campaign` includes:
   fund DUIDs;
 - configurable share-option versions;
 - additional-information enabled flag;
-- the Family form's pages (`family_pages`), absent for the usual ones
+- the Family form's pages (`family_pages`) and its three "cannot" boxes
+  (`family_boxes`), each absent for the usual ones
   ([stored design](../family-page-designer/spec.md#stored-design));
 - [report email](../report-emails/spec.md) schedules (which replaced the
   daily/weekly Admin digest schedules); and
@@ -1946,7 +1947,9 @@ and the response's numbers. `stewardship_answer_sections_guard_v1`, which it
 calls, holds the closed list of answers and calls one function for each
 section: financial, household, Ministries and "cannot participate"
 ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)). A new kind
-of answer gets a function of its own and a call there.
+of answer gets a function of its own and a call there. After them,
+`stewardship_box_answers_guard_v1` refuses a Yes to a "cannot" box that the
+campaign [switched off](../family-page-designer/spec.md#switches-for-the-three-boxes).
 
 `stewardship_household_answers_guard_v1` checks a Member's answers, for
 existing and proposed Members alike. First name,

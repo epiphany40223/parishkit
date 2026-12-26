@@ -19,6 +19,7 @@ from django.db import connection, transaction
 from parishkit.stewardship.archive import check
 from parishkit.stewardship.archive.export import export_archive, read_source
 from parishkit.stewardship.archive.workbook import read_archive
+from parishkit.stewardship.campaigns import family_pages
 from parishkit.stewardship.reports.facts import FactUnavailable
 
 from ..test_financial_answers import CHECK
@@ -90,6 +91,30 @@ def test_the_export_reads_the_graphs_respondents_and_matches_its_facts(scenario)
     )
     assert written.unchecked == {"population": 0, "pledge": 0}
     assert written.name.endswith("-partial.xlsx")
+
+
+def test_a_form_without_the_cannot_contribute_box_leaves_its_column_blank(
+    scenario, monkeypatch
+):
+    """#1063: the statuses and the amounts stay. A live campaign can't change the
+    switch, so only the reading of its values is stubbed."""
+    _, ready, *_ = scenario
+
+    def rows():
+        """What the file says of each Family, but for the box, and the boxes."""
+        families = read_archive(export(ready).data).families
+        return (
+            [
+                (f["family_id"], f["pledge_status"], f["annual_pledge"])
+                for f in families
+            ],
+            {f["cannot_give"] for f in families},
+        )
+
+    asked, answers = rows()
+    assert answers == {False}
+    monkeypatch.setattr(family_pages, "boxes_off", lambda _: {"cannot_give"})
+    assert rows() == (asked, {None})
 
 
 def test_a_version_the_facts_have_not_absorbed_makes_the_export_wait(scenario):

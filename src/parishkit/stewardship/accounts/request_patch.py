@@ -388,9 +388,11 @@ def _build_records(
                 ):
                     existing["values"].pop("reminder_workgroup", None)
                 # The built-in order of the Family form's pages (#1063) is
-                # stored as no order.
-                if section == "campaigns" and values.get("family_pages", "") is None:
-                    existing["values"].pop("family_pages", None)
+                # stored as no order, and its three boxes as they always were
+                # as no value.
+                for key in ("family_pages", "family_boxes"):
+                    if section == "campaigns" and values.get(key, "") is None:
+                        existing["values"].pop(key, None)
                 # Taking away the Family pledges designation (#3018), or a
                 # user's move off Staff, removes the optional key: a user
                 # without it has no key at all.

@@ -4920,7 +4920,9 @@ the stream has no Ready to update stage.
 Every campaign offers it
 ([#3895](https://github.com/epiphany40223/parishkit/issues/3895)),
 because every Family form asks whether the Family cannot attend Mass, whatever
-else the campaign asks about. Where the campaign doesn't ask about Ministries,
+else the campaign asks about, unless the parish
+[switched that box off](../family-page-designer/spec.md#switches-for-the-three-boxes).
+The page then stays too: answers from before the switch are still on it. Where the campaign doesn't ask about Ministries,
 the page, its counts and its downloads leave the Members out: no Member's row or
 column, no "Cannot participate in Ministries" under Show, and only the Families
 table in each file. What this section says about Members is for a campaign that

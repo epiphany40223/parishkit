@@ -19,8 +19,9 @@ from parishkit.stewardship.schema_primitives import (
 from parishkit.stewardship.web.content import validate_share_label
 
 from .domain import EnabledModules
+from .family_pages import BOXES as FAMILY_BOXES
 from .family_pages import KEY as FAMILY_PAGES
-from .family_pages import keeps_ids
+from .family_pages import keeps_ids, validate_boxes
 from .family_pages import validate as validate_family_pages
 from .intervals import campaign_interval, financial_period_end, resolve_local
 
@@ -346,6 +347,7 @@ def optional_campaign_keys():
         MINISTRY_INACTIVE_ROLES,
         FAMILIES,
         FAMILY_PAGES,
+        FAMILY_BOXES,
     }
 
 
@@ -363,7 +365,9 @@ def campaign_values(values):
     So is ``campaign_families`` (#1393), the Families rule; absent means the
     legacy rule, which only campaigns created before the rule existed use.
     So is ``family_pages`` (#1063), the order of the Family form's pages and the
-    parish's own ones; absent means the built-in order and no own page.
+    parish's own ones; absent means the built-in order and no own page. So is
+    ``family_boxes`` (#1063); absent means the three "cannot" boxes where they
+    always were.
     """
     from .campaign_families import KEY as FAMILIES
     from .campaign_families import validate as validate_families
@@ -426,6 +430,8 @@ def campaign_values(values):
         _artwork(values["artwork"])
     if FAMILY_PAGES in values:
         validate_family_pages(values[FAMILY_PAGES])
+    if FAMILY_BOXES in values:
+        validate_boxes(values)
     if REMINDER_WORKGROUP in values:
         text(values[REMINDER_WORKGROUP], WORKGROUP_NAME_LIMIT)
     if MINISTRY_LEADER_ROLES in values:

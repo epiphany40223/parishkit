@@ -24,6 +24,16 @@ name is compared whole, never by its start (``own_10`` isn't ``own_1``).
 Welcome always comes before these pages, and Review and Thank you after them, so
 no order names those. A page whose module or setting is off keeps its place and
 isn't shown (``with_shown_order``).
+
+The campaign value ``family_boxes`` is the design of the three built-in "cannot"
+boxes: which are switched off, and the page that holds "cannot attend Mass", by its
+text's slot::
+
+    {"off": ["cannot_give"], "attend_page": "own_2"}
+
+It is absent while all three are on and "cannot attend" is on Welcome.
+``validate_boxes`` is its rule, and SQL's twin is ``stewardship_family_design_v1``
+(migration 0278).
 """
 
 import re
@@ -36,10 +46,11 @@ KEY = "family_pages"
 # Family information with every Member's page. family-v1.js knows the others by
 # the start of a page's key, a field's id and an error's path (inOrder).
 BUILT_IN = ("people", "financial", "closing", "additional")
-# The keys of a design with own pages, and of each own page. The campaign
+# The keys of a design with own pages, of each own page, and of the boxes. The campaign
 # setup file's test holds its writer to them.
 DESIGN_KEYS = frozenset({"order", "own", "last_id"})
 OWN_KEYS = frozenset({"id", "title"})
+BOXES_KEYS = frozenset({"off", "attend_page"})
 # At most five, for the Families' sake: each is one more press of Next.
 OWN_LIMIT = 5
 TITLE_LIMIT = 100
@@ -52,15 +63,36 @@ _SEEN = re.compile(
     r"\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0"
     r"\U000e0000-\U000e0fff]"
 )
-# The form parts that each page's text may place, by the text's slot: what the
-# system adds to that page, and "cannot attend Mass" on Welcome. The other pages
-# have none yet.
-PARTS = {
-    "welcome": frozenset({"mass"}),
-    "census": frozenset({"system"}),
-    "financial": frozenset({"system"}),
-    "additional": frozenset({"system"}),
-}
+BOXES = "family_boxes"
+# The three "cannot" boxes, each by its name in a response's answers, as sorted.
+SWITCHES = ("cannot_attend", "cannot_give", "cannot_serve")
+# What the system adds to a page, as a form part that its text may place.
+_SYSTEM = dict.fromkeys(("census", "financial", "additional"), frozenset({"system"}))
+
+
+def boxes_off(values):
+    """The names of the "cannot" boxes that a campaign has switched off."""
+    return frozenset((values.get(BOXES) or {"off": ()})["off"])
+
+
+def attend_page(values):
+    """The slot of the page that holds "cannot attend Mass", also while it is off."""
+    return (values.get(BOXES) or {"attend_page": "welcome"})["attend_page"]
+
+
+def parts(values):
+    """The form parts that each page's text may place, by the text's slot: what the
+    system adds to that page, and "cannot attend Mass" on the page that holds it.
+
+    A box that is off may still have its place in the text, where it draws nothing,
+    so switching it changes no text. A page that isn't named has no part.
+    """
+    page = attend_page(values)
+    return _SYSTEM | {page: _SYSTEM.get(page, frozenset()) | {"mass"}}
+
+
+# The parts of a campaign that keeps "cannot attend Mass" on Welcome.
+PARTS = parts({})
 
 
 def own_slot(identifier):
@@ -232,6 +264,32 @@ def validate(value):
         or sorted(order) != sorted((*BUILT_IN, *(own_slot(row["id"]) for row in own)))
         or (last is None and tuple(order) == BUILT_IN)
     ):
+        invalid()
+
+
+def validate_boxes(values):
+    """Refuse a campaign whose ``family_boxes`` isn't the one stored form of a design.
+
+    ``off`` is sorted. The page of "cannot attend Mass" is one that every Family has:
+    not a Member's, nor one that is off or deleted. A box that is itself off holds no
+    page: its own may be, also while the campaign is live, when this value can't
+    change. That a Closing page has words is for
+    ``content_schema.validate_content_records``, which has the texts.
+    """
+    value = values[BOXES]
+    if type(value) is not dict or set(value) != BOXES_KEYS:
+        invalid()
+    off, page = value["off"], value["attend_page"]
+    if type(off) is not list or off != [name for name in SWITCHES if name in off]:
+        invalid()
+    if type(page) is not str or (page == "welcome" and not off):
+        invalid()
+    shown = {"welcome", "closing", *own_pages(values)}
+    shown |= {"census", "financial"} & set(values["modules"])
+    if values["additional_information"]:
+        shown.add("additional")
+    known = page in _SYSTEM or re.fullmatch(r"own_[1-9][0-9]{0,5}", page)
+    if page not in shown and not (known and "cannot_attend" in off):
         invalid()
 
 

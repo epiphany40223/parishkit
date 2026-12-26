@@ -177,6 +177,7 @@ def document():
             "own": [{"id": 2, "title": "Our building"}],
             "last_id": 4,
         },
+        "family_boxes": {"off": ["cannot_give"], "attend_page": "own_2"},
     }
     texts = [
         _record(

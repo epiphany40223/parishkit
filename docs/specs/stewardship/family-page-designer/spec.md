@@ -3,7 +3,9 @@
 **Status: decided design, being built in [slices](#delivery-slices).** It doesn't
 wait for the running campaign to end (Administrator, December 25, 2026). Slices 1
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
-system's [form parts](#form-parts-in-the-text) in the text. [Today](#today) describes
+system's [form parts](#form-parts-in-the-text) in the text. Of slice 3, the server
+and the Family form know the [switches](#switches-for-the-three-boxes); nothing on
+the site can set one yet. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -214,8 +216,12 @@ page, or deleting a question, takes its token out of the old text in the same sa
   information and own pages. Not the Member pages, since a household may have none.
 - **A page that holds a question or "cannot attend Mass" must be shown.** Deleting
   it, or turning off its module or setting, is refused with the part's name: "Move
-  or delete it first." While live, such a page stays. Closing shows while it has a
-  text or a part. A box that is switched off doesn't count here.
+  or delete it first." While live, such a page stays. Closing needs words of its
+  own beside a part, as an own page does. If those are only placeholders that have
+  no value, the form has no Closing page, and the box is drawn on Welcome.
+- **A box that is switched off holds no page.** Its token stays in the text and draws
+  nothing, and its page can be deleted, also while live. Its setting, locked by then,
+  goes on naming that page, which no other page can become.
 
 **In the editor,** the insert tools get **Form part**, one button for each of this
 page's parts; in slice 2 no page has more than one. A part is a locked block with a sample
@@ -298,7 +304,9 @@ with the choices they switch off. Off means:
   refuse a Yes.
 - **An earlier Yes in a Testing answer** is passed over with all it caused, as if
   the Family had unticked the box: the Ministries continue, their card is
-  unanswered, and the pledge is empty, not $0.
+  unanswered, and the pledge is empty, not $0. A pledge that Staff entered since is a
+  real one, so the form opens with it. A stop that the parish added stays with
+  Staff, as after unticking.
 - **A form open in Testing** with that box ticked gets `review_required`.
 - **Reviews, reports and downloads** don't change. A Testing answer from before the
   switch, and its Ministry requests, stay until the Family submits again or go-live
@@ -342,7 +350,9 @@ Three optional campaign settings, and more page texts:
   and the highest ID ever given (`last_id`). An order names every page once. Without
   own pages, and with none ever made, the built-in order is stored as no value and
   the last two keys are absent. Once a page was made they stay, also with none left;
-- `family_boxes`: the three switches, and the page of "cannot attend Mass"; and
+- `family_boxes`: the boxes that are off (`off`, by their names in the answers,
+  sorted), and the page of "cannot attend Mass" (`attend_page`, by its text's
+  slot). With all three on and that box on Welcome, there is no value; and
 - `family_questions`: each question's ID, page, kind, words, choices with their
   IDs, and whether it is mandatory.
 
@@ -358,11 +368,22 @@ given is stored too. No history or answer can pass to another. Python and the
 database's `stewardship_family_pages_change_v1` hold the same rule for each change of
 `family_pages`, and one list of cases tests both.
 
+`stewardship_family_design_v1` compares a campaign's whole values, so it holds what
+ties these settings to each other, to the modules and to the Additional information
+setting: the boxes' shape, and that the page of "cannot attend Mass" is in the form.
+It checks them only when one of those changed, so nothing saved earlier refuses
+another change. Whether a page has words, only Python checks.
+
 A new setting is locked at go-live unless the database names it as editable. Only
 `family_pages` is. So a live question or box keeps its page, but may move within that
 page's text. No page with a system part can go, since an order names every built-in
-page. In slice 2 no own page holds a part, so any can be deleted; the slices that
-let one hold a part add [their refusal](#form-parts-in-the-text) to that function.
+page. An own page that holds "cannot attend Mass" can't go either:
+`stewardship_family_design_v1` [refuses it](#form-parts-in-the-text), and slice 4
+adds the questions to that function.
+
+**The form** gets the boxes that are off, and the page of "cannot attend Mass" when
+it isn't Welcome, with the order of the pages, also the built-in one. A new campaign
+starts with none of these settings.
 
 ### Stored answers
 
@@ -430,9 +451,9 @@ settings can't be saved until its last one is in.
 
 | Slice | What a parish gets | Migration | Risk | Size |
 | --- | --- | --- | --- | --- |
-| 1. Order | Re-order the pages. Locked at go-live | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
+| 1. Order | Re-order the pages. Locked at go-live until slice 2 | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
 | 2. Own pages and form parts | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
-| 3. The three boxes | The switches; "cannot attend Mass" on another page | One: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
+| 3. The three boxes | The switches; "cannot attend Mass" on another page | One, 0278: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
 | 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | One: the response guard again, no deletion of an own page that holds a question, and the download's audit entry | High: every Submit passes this guard | Large |
 
 **Then stop.** Questions about each person wait until a parish asks: they are large

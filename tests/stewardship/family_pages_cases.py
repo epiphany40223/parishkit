@@ -110,3 +110,75 @@ CHANGES = [
     (design(last=1), None, False),
     (ONE, ORDER, False),
 ]
+
+
+def boxes(*off, page="welcome"):
+    """A ``family_boxes`` value: the boxes that are off and "cannot attend"'s page."""
+    return {"off": list(off), "attend_page": page}
+
+
+ATTEND, GIVE, SERVE = "cannot_attend", "cannot_give", "cannot_serve"
+# Designs of the three boxes: (the value, the campaign's other values, allowed).
+# The campaign has the census and Additional information, unless they say.
+DESIGNS = [
+    (boxes(ATTEND), {}, True),
+    (boxes(GIVE), {}, True),
+    (boxes(SERVE), {}, True),
+    (boxes(ATTEND, GIVE, SERVE), {}, True),
+    # One stored form: sorted, once each, and no value for the usual design.
+    (boxes(), {}, False),
+    (boxes(GIVE, ATTEND), {}, False),
+    (boxes(GIVE, GIVE), {}, False),
+    (boxes("cannot_sing"), {}, False),
+    (boxes(GIVE, "cannot_sing"), {}, False),
+    (boxes(GIVE, 1), {}, False),
+    (boxes(GIVE, None), {}, False),
+    ({"off": GIVE, "attend_page": "welcome"}, {}, False),
+    ({"off": {GIVE: True}, "attend_page": "welcome"}, {}, False),
+    ({"off": None, "attend_page": "closing"}, {}, False),
+    ({"off": [GIVE]}, {}, False),
+    ({"attend_page": "closing"}, {}, False),
+    (boxes(GIVE) | {"more": 1}, {}, False),
+    ({}, {}, False),
+    ([], {}, False),
+    ("welcome", {}, False),
+    (None, {}, False),
+    # The page is one that every Family has.
+    (boxes(page="census"), {}, True),
+    (boxes(page="closing"), {}, True),
+    (boxes(page="additional"), {}, True),
+    (boxes(GIVE, page="additional"), {}, True),
+    (boxes(page="additional"), {"additional_information": False}, False),
+    (boxes(page="financial"), {}, False),
+    (boxes(page="financial"), {"modules": ["census", "financial"]}, True),
+    (boxes(page="census"), {"modules": ["financial"]}, False),
+    (boxes(page="member_census"), {}, False),
+    (boxes(page="ministry"), {}, False),
+    (boxes(page="review"), {}, False),
+    (boxes(page="people"), {}, False),
+    (boxes(page=""), {}, False),
+    (boxes(page=None), {}, False),
+    (boxes(page=1), {}, False),
+    (boxes(page=["closing"]), {}, False),
+    # An own page that there is, by its whole name.
+    (boxes(page="own_1"), {"family_pages": ONE}, True),
+    (boxes(ATTEND, page="own_1"), {"family_pages": ONE}, True),
+    (boxes(page="own_1"), {}, False),
+    (boxes(page="own_1"), {"family_pages": design(last=1)}, False),
+    (boxes(page="own_1"), {"family_pages": ORDER}, False),
+    (boxes(page="own_10"), {"family_pages": ONE}, False),
+    (boxes(page="own_01"), {"family_pages": ONE}, False),
+    (boxes(page="own_1\n"), {"family_pages": ONE}, False),
+    (boxes(page="own_1000000"), {"family_pages": ONE}, False),
+    # A box that is off keeps no module, no setting and no own page.
+    (boxes(ATTEND, page="own_1"), {}, True),
+    (boxes(ATTEND, page="own_1"), {"family_pages": design(last=1)}, True),
+    (boxes(GIVE, page="own_1"), {"family_pages": design(last=1)}, False),
+    (boxes(ATTEND, page="own_01"), {}, False),
+    (boxes(ATTEND, page="own_1\n"), {}, False),
+    (boxes(ATTEND, page="own_1000000"), {}, False),
+    (boxes(ATTEND, page="financial"), {}, True),
+    (boxes(ATTEND, page="additional"), {"additional_information": False}, True),
+    (boxes(GIVE, page="additional"), {"additional_information": False}, False),
+    (boxes(ATTEND, page="review"), {}, False),
+]
