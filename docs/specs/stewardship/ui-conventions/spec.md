@@ -2647,6 +2647,11 @@ directly, without the dialog (rule 5).
     status had no answer, the words say that the change is saved but that
     it is not known yet whether it has been applied.
 
+  - A form whose text is saved nowhere yet, so that a reload would lose it,
+    names in `data-check-words` where to look instead of reloading. Leaving it
+    in the campaign wizard still asks first. The first is
+    [Add a page](../admin-portal/spec.md#default-content).
+
   **Shared code.** `postChange` and `leaveUnanswered` in `ui-v1.js`.
   **Precedent.**
   [#3785](https://github.com/epiphany40223/parishkit/issues/3785).

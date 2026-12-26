@@ -154,10 +154,12 @@ PAGES = {
         "content_catalog",
         linkable=False,
     ),
-    # Answers only the Family pages list's Save and its review (#1063).
+    # A new page of the parish's own, in the content editor (#1063).
+    "content_page_add": Page("campaign", _("Add a page"), "content_catalog"),
+    # Answers only the Family pages list's changes and their reviews (#1063).
     "content_page_order": Page(
         "campaign",
-        _("Order of the Family pages"),
+        _("Change the Family pages"),
         "content_catalog",
         linkable=False,
     ),

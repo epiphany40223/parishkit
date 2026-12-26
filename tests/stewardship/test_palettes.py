@@ -739,7 +739,7 @@ def test_no_page_is_left_in_teal():
         "base.html"
     }
     assert (
-        sum(len(IN_TEAL.findall(COMMENT.sub("", text))) for text in texts.values()) == 3
+        sum(len(IN_TEAL.findall(COMMENT.sub("", text))) for text in texts.values()) == 4
     )
 
 

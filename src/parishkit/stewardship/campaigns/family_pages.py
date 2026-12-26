@@ -127,6 +127,50 @@ def with_order(values, order):
     return {"order": list(order)} | kept
 
 
+def with_page(values, title):
+    """``(name, value)``: a new own page's name, and the value that has it too.
+
+    Its ID is the highest one ever given, plus one, so it is always computed here
+    from the applied value: ``last_id`` never falls, and one wrong ID would end
+    Add a page for good. The page goes last. ValueError when no page can be added.
+    """
+    stored = values.get(KEY) or {}
+    identifier = stored.get("last_id", 0) + 1
+    if len(own_pages(values)) >= OWN_LIMIT or identifier > LAST_ID_LIMIT:
+        raise ValueError("No page can be added.")
+    name = own_slot(identifier)
+    return name, {
+        "order": [*(page_order(values) or usual_order(values)), name],
+        "own": [*stored.get("own", []), {"id": identifier, "title": title}],
+        "last_id": identifier,
+    }
+
+
+def with_title(values, name, title):
+    """The value in which the own page ``name`` has ``title``."""
+    stored = values[KEY]
+    return stored | {
+        "own": [
+            row | {"title": title} if own_slot(row["id"]) == name else row
+            for row in stored["own"]
+        ]
+    }
+
+
+def without_page(values, name):
+    """The value without the own page ``name``, whose ID stays taken."""
+    stored = values[KEY]
+    return stored | {
+        "order": [page for page in stored["order"] if page != name],
+        "own": [row for row in stored["own"] if own_slot(row["id"]) != name],
+    }
+
+
+def title_seen(title):
+    """Whether a title holds a character that is seen."""
+    return bool(_SEEN.search(title))
+
+
 def validate(value):
     """Refuse a present value that isn't the one stored form of a design.
 

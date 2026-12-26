@@ -605,10 +605,11 @@ The wide campaign banner is used in emails only, not on the Family pages. They a
 decorative (empty text alternatives), since the headings and text already carry
 their meaning, and scale down to fit a phone screen.
 
-Steps are assembled from enabled modules, in this built-in order. Until go-live, an
+Steps are assembled from enabled modules, in this built-in order. An
 Administrator can give steps 2 to 7 [another
 order](../family-page-designer/spec.md#the-page-list), with steps 2 to 4 as one
-block:
+block, and put [pages of the parish's own](../family-page-designer/spec.md#own-pages)
+among them:
 
 1. Welcome and prior-submission status.
 2. Family census, when enabled.

@@ -598,6 +598,7 @@ def components(context, admin):
                     movable=True,
                 ),
                 "order_url": CONTENT,
+                "add_url": CONTENT,
                 "emails": [],
                 "base_digest": "a" * 64,
                 "refresh_url": CONTENT,

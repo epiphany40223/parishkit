@@ -224,5 +224,9 @@ def test_only_converted_pages_load_the_editors_sheet():
         for name in ALL_TEMPLATES
         if "stewardship/content-editor-v1" in source(name)
     }
-    assert users == {"content-settings.html", "report-email-entry.html"}
+    assert users == {
+        "content-settings.html",
+        "own-page-add.html",
+        "report-email-entry.html",
+    }
     assert users <= set(CONVERTED)

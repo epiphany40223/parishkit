@@ -2127,7 +2127,8 @@
   // earlier press left there, and of the warning of another form in the
   // same row (Confirm beside Cancel).
   const BUTTON_ROWS = ".actions, .setup-actions, .campaign-step-actions, p, label, "
-    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action, .bulk-bar";
+    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action, .bulk-bar, "
+    + ".page-order-actions, [data-own-page-dialog] .dialog-actions";
   const afterButtons = (control) => {
     let place = control;
     for (let row = control.closest(BUTTON_ROWS); row;
@@ -6727,6 +6728,12 @@
   // the dialog may be closed; lost, when no answer came; left, once it was
   // closed without one, after which nothing may act on a late answer.
   let confirming = null;
+  // ``words`` of an unknown outcome (CONFIRM_UNREACHABLE to CONFIRM_HELD) for
+  // ``form``. Their first sentence says what happened, the rest to reload the
+  // page. That would lose the text of a form with nothing saved behind it (Add
+  // a page, #1063), so such a form says where to look (data-check-words).
+  const wordsFor = (form, words) => (form?.dataset.checkWords
+    ? `${words.slice(0, words.indexOf(".") + 1)} ${form.dataset.checkWords}` : words);
   // Draw ``words`` as a warning at ``control`` for a dialog left without its
   // outcome (``entry``, of leftDialogs): in a row of its own under a table
   // row, since the Actions column is too narrow, else after the control's
@@ -6735,7 +6742,7 @@
   const drawLeft = (entry, control, words) => {
     const note = document.createElement("div");
     const line = document.createElement("p");
-    line.textContent = words;
+    line.textContent = wordsFor(entry.state.form, words);
     drawRefusal(note, REFUSAL_WARNING, [line]);
     note.removeAttribute("role"); // said by announce, once
     note.setAttribute("data-in-place-error", "");
@@ -7151,7 +7158,10 @@
     const error = state.dialog.querySelector("[data-confirm-error]");
     const drawn = Array.isArray(text);
     const nodes = drawn ? [...text] : [document.createElement("p")];
-    if (!drawn) nodes[0].textContent = text;
+    if (!drawn) {
+      const unknown = still || text === CONFIRM_UNREACHABLE.text;
+      nodes[0].textContent = unknown ? wordsFor(state.form, text) : text;
+    }
     const words = squeeze(nodes.map((node) => node.textContent).join(" "));
     if (link && sameOrigin(link.href)) {
       const line = document.createElement("p");
@@ -7362,6 +7372,15 @@
   const leaveUnanswered = (state) => {
     state.left = true;
     window.clearTimeout(state.slowTimer);
+    // A review asked for in another dialog (Rename an own page, #1063): that
+    // one closes too, so the words stand on the page, at what opened it.
+    const outer = state.opener.closest("dialog[data-own-page-dialog]");
+    const by = outer && document.querySelector(`[data-own-page-open="${outer.id}"]`);
+    if (by) {
+      outer.close();
+      by.focus();
+      state.opener = by;
+    }
     const key = leftKey(state.form);
     clearLeft(key);
     const entry = {state, notes: new Map(), region: state.opener.closest(REGIONS)?.id || ""};
@@ -8146,7 +8165,9 @@
         // page's status line (Create the campaign opens the next Campaign
         // setup step, #1404), in place of the dialog's own.
         back: answer?.getAttribute("data-review-return") || "",
-        backOutcome: answer?.getAttribute("data-review-return-outcome") || ""}};
+        backOutcome: answer?.getAttribute("data-review-return-outcome") || "",
+        // And the element there that takes focus: Add a page's new row (#1063).
+        backFocus: answer?.getAttribute("data-review-return-focus") || ""}};
     gateReview(dialog);
     if (unavailable) {
       const status = dialog.querySelector("[data-confirm-status]");
@@ -8371,7 +8392,7 @@
       const target = new URL(back, document.baseURI);
       try {
         window.sessionStorage.setItem(REVIEW_OUTCOME, JSON.stringify(
-          {path: target.pathname, id: outcome, text, at: Date.now()}));
+          {path: target.pathname, id: outcome, text, focus: review.backFocus, at: Date.now()}));
       } catch { /* No storage: Users shows no status line. */ }
       state.done = true;
       dialog.close();

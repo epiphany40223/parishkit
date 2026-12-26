@@ -1,10 +1,10 @@
 # Family page designer
 
 **Status: decided design, being built in [slices](#delivery-slices).** It doesn't
-wait for the running campaign to end (Administrator, December 25, 2026). Slice 1,
-[the order](#the-page-list), is built, and so is what slice 2 needs beneath the
-screens: no screen makes an own page or places a form part yet. [Today](#today) describes
-what a parish has; everything after it is the design, on the Administrator's
+wait for the running campaign to end (Administrator, December 25, 2026). Slices 1
+and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
+system's [form parts](#form-parts-in-the-text) in the text. [Today](#today) describes
+what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
 new settings are working names.
@@ -21,8 +21,7 @@ stay built in. Nothing here is ever written to ParishSoft.
 
 ### Pages and their order
 
-An Administrator can [change the order](#the-page-list) until go-live. This is the
-built-in one, whose steps the
+This is the built-in order, whose steps the
 [parishioner portal](../parishioner-portal/spec.md#form-state-and-navigation)
 lists:
 
@@ -124,11 +123,11 @@ row is a page, moved with the shared
 - **Use the usual order** puts the rows back in the built-in order. Like a move, it
   waits for Save.
 
-Until slice 2's screens are in, the order locks at go-live, and the list then shows
-it without controls. The configuration's own rules already allow a live change. How the list saves is in the
+The pages can change until the campaign has ended, also while it is live; the list
+then shows them without controls. How the list saves is in the
 [admin portal spec](../admin-portal/spec.md#default-content). A form that is open
-in Testing while the order changes keeps the order it has, and its Submit is
-accepted without a word; the next time it opens, it has the new order.
+while the pages change keeps the ones it has, and its Submit is accepted without a
+word; the next time it opens, it has the new ones.
 
 One limit is accepted: the Timeline's furthest page is ranked by the built-in
 order, in SQL too.
@@ -155,9 +154,12 @@ sections and the list of errors after a refused Submit all follow the order.
 
 **Add a page** makes a page of the parish's own, up to five of them. Its title is
 required and is the page's one first-level heading. Its text has the same editor,
-rules and size limit as every page, and it can hold own questions. It can be
+rules and size limit as every page, from the first draft on: Add a page is that editor
+with a title above it, and stores nothing before its review is applied. It can hold
+own questions. It can be
 deleted; built-in pages can only be left out as today. A title or a text of nothing
-but spaces and characters that draw nothing is refused.
+but spaces and characters that draw nothing is refused, and so is a title that
+another page has, a built-in one's included: a Family couldn't tell them apart.
 
 - **Every own page is one more press of Next** for every Family, each time:
   Review opens only when every page was visited, on a repeat visit too. Add a
@@ -408,7 +410,7 @@ settings can't be saved until its last one is in.
 | Slice | What a parish gets | Migration | Risk | Size |
 | --- | --- | --- | --- | --- |
 | 1. Order | Re-order the pages. Locked at go-live | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
-| 2. Own pages and form parts (all beneath the screens is built) | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
+| 2. Own pages and form parts | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
 | 3. The three boxes | The switches; "cannot attend Mass" on another page | One: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
 | 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | One: the response guard again, no deletion of an own page that holds a question, and the download's audit entry | High: every Submit passes this guard | Large |
 

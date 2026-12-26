@@ -96,6 +96,30 @@ def test_the_editor_saves_a_page_and_an_email_through_post(
     assert "Spare, renamed" in subjects and "Spare" not in subjects
 
 
+def test_a_page_of_the_parishs_own_is_added_and_deleted_through_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """Add a page's form, then the list's Rename and Delete, each by its review."""
+    live(auth_service.store)
+    run, secret, _ = generic(auth_service, monkeypatch, tmp_path)
+
+    def change(route, name, *fields, yes=False):
+        """Post one form of a page, then its review's Apply."""
+        code, page, _ = run("get", route, secret=secret)
+        assert code == 0, page
+        known = requests()
+        review = reviewed(run, secret, page, name, *fields)
+        apply(run, secret, review, "page-order-review-apply", *["--yes"] * yes)
+        [request_id] = set(requests()) - set(known)
+        applied(auth_service, request_id)
+
+    change("content_page_add", "own-page-add-form", "title=Our hall", "html=<p>Hi</p>")
+    assert [row["html"] for row in saved("page", "own_1")] == ["<p>Hi</p>"]
+    change("content_catalog", "own-page-rename-own_1", "title=Our new hall")
+    change("content_catalog", "own-page-delete-own_1", yes=True)
+    assert saved("page", "own_1") == []
+
+
 def test_a_live_campaigns_page_is_reviewed_and_applied_through_post(
     auth_service, google, monkeypatch, tmp_path
 ):

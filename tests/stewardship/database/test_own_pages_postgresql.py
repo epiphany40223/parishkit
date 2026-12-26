@@ -1,6 +1,7 @@
 """A parish's own pages (#1063, migration 0274) in SQL and through the installer.
 
-No screen saves one yet, so the changes here are patches given to the installer.
+The changes here are patches given to the installer; Pages and emails' own requests
+are in ``test_page_order_postgresql.py``.
 """
 
 from importlib import import_module
