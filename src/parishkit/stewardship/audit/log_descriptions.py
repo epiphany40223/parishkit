@@ -1019,6 +1019,8 @@ DESCRIPTIONS = {
     ),
     "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
     "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),
+    "question_answers_viewed": _("Someone opened Answers to your questions."),
+    "question_answers_exported": _("Someone downloaded Answers to your questions."),
     "census_changes_viewed": _("Someone opened the Census changes worklist."),
     "census_changes_exported": _("Someone downloaded the Census changes worklist."),
     "ministry_roster_entered": _(

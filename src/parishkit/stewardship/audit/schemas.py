@@ -142,6 +142,10 @@ class Action(StrEnum):
     # Memberships to renew (#3361): its count is the memberships listed.
     MEMBERSHIPS_TO_RENEW_VIEWED = "memberships_to_renew_viewed"
     MEMBERSHIPS_TO_RENEW_EXPORTED = "memberships_to_renew_exported"
+    # Answers to your questions (#1063): the count is the rows listed. No entry
+    # says which question was chosen, or holds a question or an answer.
+    QUESTION_ANSWERS_VIEWED = "question_answers_viewed"
+    QUESTION_ANSWERS_EXPORTED = "question_answers_exported"
     CENSUS_CHANGES_VIEWED = "census_changes_viewed"
     CENSUS_CHANGES_EXPORTED = "census_changes_exported"
     CENSUS_CHANGE_UPDATED = "census_change_updated"

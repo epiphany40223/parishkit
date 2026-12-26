@@ -49,6 +49,7 @@ from .financial_documents import period_years
 from .hub_census import FieldRow, Subject, scope_values
 from .information_worklist import UNSTORED
 from .ministries import outcome_label
+from .questions import answer_to
 from .response_metrics import ResponseScope
 
 # --- Member tabs: Ministry joins and leaves --------------------------------
@@ -325,10 +326,11 @@ def financial_tab(row, metadata):
 # response is the Family's effective one (the one the Limitations and
 # Additional information pages read); a Testing one is the Family's latest
 # in the rehearsal (#3151), which has no item when it came before migration
-# 0238 (``information_testing``). The last two columns are everybody whose
+# 0238 (``information_testing``). The last three columns are everybody whose
 # Ministries that response's page did not ask about (``card_answers.with_unseen``,
 # #3490), and everybody whose "cannot participate" counts now, perhaps from an
-# earlier response, as Limitations lists them (#3497). Takes %(family)s, %(campaign)s,
+# earlier response, as Limitations lists them (#3497), and the answers to the
+# parish's own questions (#1063). Takes %(family)s, %(campaign)s,
 # %(response_mode)s and %(epoch)s (``scope_values``).
 OTHER = """
 SELECT s.answers->'cannot_attend' = 'true'::jsonb,
@@ -337,7 +339,8 @@ SELECT s.answers->'cannot_attend' = 'true'::jsonb,
     nullif(s.answers->>'additional_information', ''),
     coalesce(s.card_answers->'not_asked', '[]'::jsonb)::text,
     (SELECT coalesce(jsonb_agg(jsonb_build_array(g.kind, g.member_key)), '[]')::text
-        FROM stewardship_limitations_given_v1(s.id) g WHERE g.kind<>'family')
+        FROM stewardship_limitations_given_v1(s.id) g WHERE g.kind<>'family'),
+    coalesce(s.answers->'questions', '{}'::jsonb)::text
 FROM stewardship_family_campaign i
 JOIN stewardship_submission s ON s.id=CASE WHEN %(epoch)s::uuid IS NULL
         THEN i.effective_submission_id
@@ -370,6 +373,7 @@ OTHER_COLUMNS = (
     "answer",
     "not_asked",
     "unable",
+    "questions",
 )
 
 
@@ -391,6 +395,10 @@ class HubOther:
     # The worklists whose row actions the tab's answers offer (Limitations'
     # and Additional information's, ``hub_actions.other_tab``, #2064).
     actions: tuple = ()
+    # The parish's own questions in its order, each as ``(its words, the answer's,
+    # blank)`` in the words of Answers to your questions (``questions.answer_to``,
+    # #1063). Nobody reviews them, so they have no stage and no action.
+    questions: tuple = ()
 
 
 def read_hub_other(
@@ -402,6 +410,7 @@ def read_hub_other(
     information,
     family_duid=None,
     scope=None,
+    questions=(),
 ):
     """The last tab's answers: one statement.
 
@@ -410,7 +419,8 @@ def read_hub_other(
     ``information`` say whether those streams are in the campaign.
     ``family_duid``, when given, names each answer's Limitations item
     (``other_tab``). ``scope`` is the answers that count now (live ones
-    when None).
+    when None). ``questions`` are the campaign's own, for a caller that shows
+    their answers.
     """
     scope = scope or ResponseScope(campaign_id)
     with connection.cursor() as cursor:
@@ -421,7 +431,7 @@ def read_hub_other(
     if found is None:
         return HubOther(information=information)
     row = dict(zip(OTHER_COLUMNS, found, strict=True))
-    for name in ("service", "not_asked", "unable"):
+    for name in ("service", "not_asked", "unable", "questions"):
         row[name] = json.loads(row[name])
     return other_tab(
         row,
@@ -430,10 +440,20 @@ def read_hub_other(
         information=information,
         family_duid=family_duid,
         epoch=scope.rehearsal_epoch_id,
+        questions=questions,
     )
 
 
-def other_tab(row, members, *, ministry, information, family_duid=None, epoch=None):
+def other_tab(
+    row,
+    members,
+    *,
+    ministry,
+    information,
+    family_duid=None,
+    epoch=None,
+    questions=(),
+):
     """The last tab's rows from one ``OTHER`` row, in form order.
 
     A Yes to a cannot answer is an item (``cannot_participate_placement``);
@@ -449,7 +469,8 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
     item nobody has decided yet is at, To review, with no action and the reason
     after its stage (``information_worklist.UNSTORED``). With ``family_duid``
     each Yes carries its Limitations item id, which names the rehearsal, and
-    the current item its own, for their row actions (#2064).
+    the current item its own, for their row actions (#2064). Each of
+    ``questions`` is listed with its answer, beside the rows (#1063).
     """
 
     def item(kind, key=""):
@@ -530,7 +551,11 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
                 )
             )
     subject = Subject("other", str(_("Additional")), tuple(rows))
-    return HubOther(subject, row["item"], information)
+    asked = []
+    for question in questions:
+        _key, words, blank = answer_to(question, row.get("questions"))
+        asked.append((question["words"], words, blank))
+    return HubOther(subject, row["item"], information, questions=tuple(asked))
 
 
 def participate_label(name):

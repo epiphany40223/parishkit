@@ -34,6 +34,7 @@ EXPORTS = {
     ("limitations-worklist-export.html", "admin:limitations_export"): "csv xlsx pdf",
     ("logs.html", "admin:logs_export"): "csv xlsx jsonl",
     ("memberships-to-renew.html", "admin:memberships_to_renew_export"): "csv xlsx pdf",
+    ("question-answers.html", "admin:question_answers_export"): "csv xlsx pdf",
     ("ministries-by-ministry.html", "admin:ministry_leaders_export"): "csv xlsx",
     ("ministries-leaders.html", "admin:ministry_leaders_export"): "csv xlsx",
     ("ministry-worklist-export.html", "admin:ministry_followup_export"): "csv xlsx pdf",

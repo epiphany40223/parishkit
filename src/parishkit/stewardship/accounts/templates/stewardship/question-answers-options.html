@@ -1,0 +1,1 @@
+{% load stewardship %}{# One Answer menu's choices (question-answers.html, #1063): choices are questions._menu's (value, label, count) and chosen the value applied. #}{% for value, label, count in choices %}<option value="{{ value }}"{% if value == chosen %} selected{% endif %}>{{ label }}{% if count is not None %} ({{ count|number }}){% endif %}</option>{% endfor %}

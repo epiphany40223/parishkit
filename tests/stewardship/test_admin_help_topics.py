@@ -46,12 +46,14 @@ from parishkit.stewardship.reports import (
     limitations,
     participation,
     pledge_review_views,
+    questions,
     renewals,
 )
 from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
 from parishkit.stewardship.reports.ministry_worklist import stage_choices
 from parishkit.stewardship.web.review_worklist import WORDS
 
+from . import family_pages_cases as cases
 from .test_admin_page_names import COMMENT, TEMPLATE_DIR, TEMPLATES
 from .test_admin_wording import KEPT, RETIRED
 
@@ -1108,6 +1110,12 @@ TABLE_LABELS = {
     "memberships_to_renew": {
         *(str(label) for label in renewals.STATUSES.values()),
         str(renewals.GONE_WORDS),
+    },
+    # Answers to your questions' choices, and its words for no answer (#1063).
+    "question_answers": {
+        str(label)
+        for question in (None, cases.tick(1), cases.choice(2), cases.written(3))
+        for _value, label in questions.answer_menu(question)
     },
 }
 # The settings forms' fields, which form.as_div draws (#2744).

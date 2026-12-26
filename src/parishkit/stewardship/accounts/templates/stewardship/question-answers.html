@@ -1,0 +1,48 @@
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block title %}{% translate "Answers to your questions" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block heading %}{% translate "Answers to your questions" %}{% endblock %}
+{% block content %}{% comment %}
+Answers to your questions (question_views, #1063). The Help control in the heading
+opens the answers-to-your-questions topic. The filters name a question and a choice by
+ID, never in words, so the form is a GET and applies in place, as do the sort headings
+and the navigator (ui-v1.js, data-table-sync). The Answer menu's choices depend on the
+question: data-options-of names the Question menu, and a template holds the choices for
+each question, so the right ones are offered as soon as a question is chosen. Each
+choice carries how many rows it lists; every in-place answer replaces the templates
+(#answer-choices), and the menu is filled from them again.
+"Not ticked", "No answer" and "A choice since removed" are the system's words, so they
+are drawn muted: an answer is a Family's own. The Testing answers notice sits inside
+the table region, so a redraw carries it. The columns are questions.HEADINGS, which the
+files share. A campaign without questions has no menu entry, and this page says so.
+{% endcomment %}{% if not asked %}<p class="panel panel-body empty-state">{% translate "This campaign's Family form asks no questions of the parish's own." %}</p>{% else %}
+{# The page's one population (ui-conventions "Population of report figures", #2324): every Family's latest answers, also of a Family that left the campaign, whose name carries the shared badge. #}<p id="question-answers-data" data-report-population>{% fixed_population "historical" %}.</p>
+<div class="panel"><div class="panel-body"><form id="table-filters" data-table-sync method="get" class="filter-bar">
+<div><label for="question-filter">{% translate "Question" %}</label><select id="question-filter" name="question" autocomplete="off" data-sync-options><option value="">{% translate "Every question" %}</option>{% for value, label in questions %}<option value="{{ value }}"{% if query.question == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="answer-filter">{% translate "Answer" %}</label><select id="answer-filter" name="answer" autocomplete="off" data-options-of="question-filter">{% include "stewardship/question-answers-options.html" with choices=answers chosen=query.answer %}</select></div>
+{% for name, value in table.view_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{% include "stewardship/components/filter-actions.html" %}
+</form><div id="answer-choices" data-table-sync hidden>{% for value, choices in answer_menus %}<template data-options-for="answer-filter" data-when="{{ value }}">{% include "stewardship/question-answers-options.html" with chosen="" %}</template>{% endfor %}</div></div></div>
+{% translate "Answers to your questions pages" as navigator_label %}
+<div id="{{ table.anchor }}" data-table-region>
+{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+<div class="table-scroll" tabindex="0" role="region" aria-labelledby="question-answers-caption"><table class="data-table">
+<caption id="question-answers-caption">{% translate "Each Family's latest answers" %}</caption>
+<thead><tr>{% translate "Family" as heading %}{% sort_heading table "family" heading %}{% translate "Family DUID" as heading %}{% sort_heading table "duid" heading "numeric" %}{% translate "Question" as heading %}{% sort_heading table "question" heading %}{% translate "Answer" as heading %}{% sort_heading table "answer" heading %}{% translate "Submitted" as heading %}{% sort_heading table "submitted" heading %}</tr></thead>
+<tbody>{% for row in table.rows %}<tr>
+{# The shared Family-name link (#1570): the name opens its Timeline; a Family the current ParishSoft data no longer has shows only the shared mark (#1216). #}<th scope="row">{% family_link row.family_id row.family_name active=row.family_active %}</th>
+<td class="numeric">{{ row.family_duid|duid }}</td>
+<td>{{ row.question_words }}</td>
+<td>{% if row.blank %}<span class="cell-blank">{{ row.answer_words }}</span>{% else %}{{ row.answer_words|linebreaksbr }}{% endif %}</td>
+<td class="nowrap"><time datetime="{{ row.submitted_at|instant }}" data-local-instant data-compact>{{ row.submitted_at|instant }}</time></td>
+</tr>{% empty %}<tr><td colspan="5">{% if not total %}{% translate "No Family has submitted the form yet. Each Family's answers appear here once it does." %}{% else %}{% blocktranslate trimmed with question=question_name answer=answer_name %}No answers match these filters: Question “{{ question }}”, Answer “{{ answer }}”. Select Clear filters to list every answer.{% endblocktranslate %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
+</div>
+{% comment %}The download (ui-conventions "Downloaded files"): its hidden filters and sort follow every in-place Apply, sort or page (data-table-sync), so it holds the rows the table lists, all of them. Export PDF is unavailable while they are more than one PDF holds (questions.PDF_ROW_LIMIT), and the line below the buttons says why, so it moves none of them.{% endcomment %}<div class="export-pane">
+<form id="table-export" data-table-sync method="post" action="{% url 'admin:question_answers_export' %}">{% csrf_token %}
+{% for key, value in query.form_values.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="sort" value="{{ table.sort }}">
+{% if table.count > pdf_limit %}{% export_actions "csv" "xlsx" "pdf" name="question-answers" label=_("Export these answers") disabled="pdf" describedby="question-answers-pdf-limit" empty=table.empty %}{% else %}{% export_actions "csv" "xlsx" "pdf" name="question-answers" label=_("Export these answers") empty=table.empty %}{% endif %}</form>
+<p class="help" id="question-answers-pdf-limit" data-table-sync{% if table.count <= pdf_limit %} hidden{% endif %}>{% if table.count > pdf_limit %}{% if query.question %}{% blocktranslate trimmed with limit=pdf_limit|number %}The PDF is limited to {{ limit }} rows: choose XLSX or CSV.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with limit=pdf_limit|number %}The PDF is limited to {{ limit }} rows: choose one question, or XLSX or CSV.{% endblocktranslate %}{% endif %}{% endif %}</p></div>{% endif %}
+{% endblock %}

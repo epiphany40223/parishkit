@@ -5,8 +5,9 @@ wait for the running campaign to end (Administrator, December 25, 2026). Slices 
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
 system's [form parts](#form-parts-in-the-text) in the text. So is slice 3, the
 [switches](#switches-for-the-three-boxes). Of slice 4, the server and the Family
-form know the [questions](#own-questions) and their answers, and the archive file
-holds them; nothing can set one yet. [Today](#today) describes
+form know the [questions](#own-questions) and their answers, Staff can
+[read the answers](#reports-and-downloads), and the archive file holds them; nothing
+can set a question yet. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -452,10 +453,12 @@ question or choice keeps its ID; a different kind makes a new question.
 
 ### Reports and downloads
 
-One new page, **Answers to your questions**, lists the latest answers: Family,
-Family DUID, question, answer, submitted. It filters by question and answer,
-with counts, and downloads as CSV, XLSX and PDF like
-[Limitations](../reports/spec.md#limitations). The Family's page shows them on
+One new page,
+[**Answers to your questions**](../reports/spec.md#answers-to-your-questions),
+lists the latest answers: Family, Family DUID, question, answer, submitted. It
+filters by question and answer, with counts, and downloads as CSV, XLSX and PDF
+like [Limitations](../reports/spec.md#limitations). Its menu entry is left out
+while the campaign has no questions. The Family's page shows the answers on
 its [Additional tab](../admin-portal/spec.md#hub-additional-tab). In Testing it
 lists the rehearsal's answers, under each question's present words.
 
