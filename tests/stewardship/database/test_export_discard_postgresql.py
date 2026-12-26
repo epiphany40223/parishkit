@@ -98,7 +98,7 @@ def test_an_ended_exports_pin_goes_and_a_live_ones_stays(
     discard(monkeypatch)
     assert set(pins.values_list("parent_id", flat=True)) == {live.pk}
     record = ExportDiscard.objects.get()
-    assert (record.request_id, record.exact_request_id) == (gone.pk, None)
+    assert record.request_id == gone.pk
     # The Response dashboard's Summary capture (#1557) is cleared with it;
     # the live export's stays whole.
     assert (record.documents, record.pins, record.by_deploy) == (1, 1, False)
@@ -210,7 +210,6 @@ def test_only_the_scheduler_may_discard_and_no_one_may_edit_a_capture(
             cursor.execute("SELECT stewardship_export_discard_due_v1(1)")
     for statement, values in (
         ("SELECT stewardship_export_discard_v1(%s, false)", [request.pk]),
-        ("SELECT stewardship_exact_export_discard_v1(%s, false)", [request.pk]),
         ("SELECT stewardship_export_discard_batch_v1(1, true)", []),
     ):
         with (
@@ -315,73 +314,6 @@ def test_an_ended_information_exports_capture_is_cleared(
                 "WHERE id=%s",
                 [snapshot.pk],
             )
-
-
-def test_an_ended_latest_data_export_releases_its_inputs(
-    response_service, tmp_path, monkeypatch
-):
-    """A latest-data export ends with the file it handed off to: once that
-    file's data is discarded, its own source pin goes and its inputs no
-    longer protect their fact generation from compaction."""
-    from parishkit.stewardship.jobs.dispatch import execute_hint
-    from parishkit.stewardship.jobs.queues import WorkQueue
-    from parishkit.stewardship.reports.exact_models import ExactExportResolution
-    from parishkit.stewardship.reports.export_tasks import export_handler
-    from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
-
-    from .test_exact_exports_postgresql import request_exact, run_exact
-    from .test_policy_postgresql import user
-
-    harness = response_service
-    principal = user("admin@example.org")
-    with task_login(ServiceRole.WEB, exact=True):
-        request = request_exact(harness, principal, population_scope="current")
-    with task_login(ServiceRole.WORKER, exact=True):
-        assert run_exact(harness, request)
-    resolution = ExactExportResolution.objects.get(request=request)
-    root = tmp_path / "reports"
-    root.mkdir(mode=0o700)
-    with task_login(ServiceRole.WORKER, reconnect=True):
-        assert execute_hint(
-            resolution.export.task_id,
-            queue=WorkQueue.GENERAL,
-            worker_id=uuid4(),
-            handlers={
-                "report_export": export_handler(store=harness.service.store, root=root)
-            },
-        )
-    pins = SourceSnapshotPin.objects.filter(parent_kind="report", parent_id=request.pk)
-    assert pins.exists()
-    # Inside the window nothing goes.
-    for table, row in (
-        ("stewardship_export_request", resolution.export_id),
-        ("stewardship_exact_export_request", request.pk),
-    ):
-        age(table, row, "created_at", 20)
-    discard(monkeypatch)
-    assert not ExportDiscard.objects.exists() and pins.exists()
-    expire_publication(resolution.export)
-    discard(monkeypatch)
-    assert set(ExportDiscard.objects.values_list("request_id", "exact_request_id")) == {
-        (resolution.export_id, None),
-        (None, request.pk),
-    }
-    assert not pins.exists()
-    assert not CampaignFactPin.objects.filter(parent_id=resolution.export_id).exists()
-    # Its inputs no longer hold their fact generation.
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT count(*) FROM stewardship_exact_export_request r "
-            "JOIN stewardship_daily_fact_set f ON ROW(r.campaign_id,"
-            "r.population_scope,r.source_id,r.submission_watermark,"
-            "r.timezone_configuration_id,r.through_date)=ROW(f.campaign_id,"
-            "f.population_scope,f.source_id,f.submission_watermark,"
-            "f.timezone_configuration_id,f.through_date) WHERE r.id=%s "
-            "AND NOT EXISTS(SELECT 1 FROM stewardship_export_discard d "
-            "WHERE d.exact_request_id=r.id)",
-            [request.pk],
-        )
-        assert cursor.fetchone()[0] == 0
 
 
 CAPTURES = (

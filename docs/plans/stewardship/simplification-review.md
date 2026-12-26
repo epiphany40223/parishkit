@@ -175,7 +175,9 @@ lines src/parishkit/hosttools '\.py$'; lines . '\.md$'
 - **Drop:** the "exact" participation export. Its page button went in #1537 and
   its command in #2780, and only tests still create a request. That is
   `reports/exact_*.py` (679 lines), most of `schema/exact_exports.sql` (254)
-  and 1,700 lines of tests.
+  and 1,700 lines of tests. Done
+  ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)); the
+  file keeps the three tables, because frozen migrations alter them.
 - **What must stay or change:** `stewardship_exact_fact_pin_guard_v1` also
   protects the figures of report emails, so it stays, without its export part.
   Nine other functions name the exact ones and need new versions, among them

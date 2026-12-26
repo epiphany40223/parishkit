@@ -80,9 +80,36 @@ RETIRED_REHEARSAL = {
         "table stewardship_rehearsal_reservation SELECT",
     ),
 }
+# The latest-data export retires (#3902): 0271 drops its tables, and revokes
+# the worker's right to create an export.
+RETIRED_EXACT_EXPORT = {
+    "pk_stewardship_scheduler": (
+        "table stewardship_exact_export_cancel SELECT",
+        "table stewardship_exact_export_request SELECT",
+        "table stewardship_exact_export_resolution SELECT",
+    ),
+    "pk_stewardship_web": (
+        "table stewardship_exact_export_cancel INSERT",
+        "table stewardship_exact_export_cancel SELECT",
+        "table stewardship_exact_export_request INSERT",
+        "table stewardship_exact_export_request SELECT",
+        "table stewardship_exact_export_resolution SELECT",
+    ),
+    "pk_stewardship_worker": (
+        "table stewardship_exact_export_cancel SELECT",
+        "table stewardship_exact_export_request SELECT",
+        "table stewardship_exact_export_resolution INSERT",
+        "table stewardship_exact_export_resolution SELECT",
+        "table stewardship_export_request INSERT",
+    ),
+}
 NARROWINGS = {
-    f"{login} {line}": "0215_testing_credentials.sql"
-    for login, retired in RETIRED_REHEARSAL.items()
+    f"{login} {line}": migration
+    for migration, logins in (
+        ("0215_testing_credentials.sql", RETIRED_REHEARSAL),
+        ("0271_drop_exact_exports.sql", RETIRED_EXACT_EXPORT),
+    )
+    for login, retired in logins.items()
     for line in retired
 }
 

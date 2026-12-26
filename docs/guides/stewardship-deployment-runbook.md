@@ -2042,6 +2042,44 @@ A backup taken before this upgrade that holds a Testing email in one of those
 two states cannot be restored straight into this release; restore it with its
 own release, settle the mail there, then upgrade.
 
+### Latest-data export removed (#3902)
+
+The release with frozen migration 0271 removes the latest-data participation
+export: its three tables with their rows, and the worker's right to create an
+export. It is a schema and grant change: set `STEWARDSHIP_SCHEMA_CHANGE=1`.
+Ordinary exports, their files and the old background tasks stay.
+
+Nobody has been able to request such an export since release 1.42.0, so an
+installation on 1.42.0 or later has nothing to do unless one is still
+unfinished. Before upgrading from an older release:
+
+1. Request no more latest-data exports, and let each one you have finish, or
+   cancel it on its own page. A running release that no longer has that page
+   can only let it finish.
+2. If one failed, wait until four hours after the failure, or cancel it if
+   the running release has its page.
+
+If an export that failed or was cancelled had already started calculating,
+the Response dashboard's figures and a report email for the same data may
+wait after the upgrade until the next ParishSoft refresh that changes
+anything, response or day.
+
+Without these steps the migration refuses with "Migration 0271" and the number
+of such exports. It changes nothing itself, but the migrations before it may already
+have committed, and the site stays down. The scripted upgrade does not check
+this beforehand. The message says which case it is:
+
+- **Unfinished:** restore the pre-upgrade backup with the previous release
+  ([Rollback](#rollback)), do the two steps there and upgrade again.
+- **Failed less than four hours ago:** wait until four hours after the last
+  failure and run the upgrade again. To have the site back sooner, restore
+  as for an unfinished one.
+
+A backup taken before this upgrade is restored with its own release, as
+always; the next upgrade then removes the export again, under the same rule.
+The previous release cannot run on the upgraded database: its worker and its
+export pages need the removed tables.
+
 ### Worker connection limit (#339)
 
 The release that runs ParishSoft source work on the worker's second process

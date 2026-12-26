@@ -38,6 +38,7 @@ from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
 from ..test_financial_answers import CHECK, OPTIONS
+from .before_drop_exact_exports import before_0271
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service, load_form
 from .role_grants import web_login
@@ -417,6 +418,8 @@ def test_the_migration_check_refuses_a_changed_install(change_sql, message):
     ]
     capture = capture[: capture.index("), true);") + len("), true);")]
     with transaction.atomic(), connection.cursor() as cursor:
+        # The block names the latest-data export, which 0271 dropped since.
+        before_0271(cursor)
         for function in (WATERMARK, EDITS):
             cursor.execute(f"REVOKE ALL ON FUNCTION {function} FROM PUBLIC")
             cursor.execute(

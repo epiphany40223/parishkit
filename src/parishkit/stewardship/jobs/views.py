@@ -272,6 +272,7 @@ TASK_NAMES = {
     "production_tokens": _("Preparing Family links for go-live"),
     "production_token_cleanup": _("Discarding unused Family links"),
     "report_export": _("Report export file"),
+    # Removed (#3902); its old tasks stay in the list.
     "report_exact_export": _("Calculating a report export"),
     "report_export_cleanup": _("Removing an expired export file"),
     "report_facts": _("Updating report figures"),

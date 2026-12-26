@@ -240,6 +240,10 @@ def test_migration_0196_self_check_refuses_a_stale_install(stale):
     # A missing v2 fails the block's regprocedure cast, not its message.
     refused = "does not exist" if stale == "requests-v2-missing" else "Migration 0196"
     with transaction.atomic(), connection.cursor() as cursor:
+        # 0271 took a task type the block names out of this function since.
+        cursor.execute(
+            frozen_body(MIGRATION.name, "stewardship_fact_input_pin_commit_v1")
+        )
         cursor.execute(acl)
         cursor.execute(check)
         cursor.execute(STALE_0196[stale]())

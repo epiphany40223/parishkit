@@ -1,14 +1,15 @@
 """report_facts takes over an exact generation whose owner holds no live lease.
 
-An exact export or report email preparation that owns a building
-generation but has no running run with a live lease (it waits out a retry,
-is queued again, or crashed) used to keep the ordinary window unclaimable
-until report_facts used up its attempts (#3064). claim_rebuild and the
+A report email preparation that owns a building generation but has no
+running run with a live lease (it waits out a retry, is queued again, or
+crashed) used to keep the ordinary window unclaimable until report_facts
+used up its attempts (#3064). claim_rebuild and the
 database's fact runtime binding (frozen migration 0230) now let the
 ordinary build adopt it; a live owner, or an owner of any other type, still
 keeps it. These tests drive the real worker paths on real PostgreSQL.
 """
 
+from contextlib import nullcontext
 from uuid import uuid4
 
 import pytest
@@ -20,10 +21,14 @@ from parishkit.stewardship.jobs.dispatch import claim_hint, recover_hint
 from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
 from parishkit.stewardship.jobs.ownership import TaskClaim
 from parishkit.stewardship.jobs.queues import WorkQueue
-from parishkit.stewardship.jobs.storage import _status, change_run, enqueue
+from parishkit.stewardship.jobs.storage import (
+    _status,
+    change_run,
+    enqueue,
+    retry_failed,
+)
 from parishkit.stewardship.reports import fact_tasks
 from parishkit.stewardship.reports.demand import requested_inputs
-from parishkit.stewardship.reports.exact_models import ExactExportResolution
 from parishkit.stewardship.reports.facts import begin_fact_set
 from parishkit.stewardship.reports.models import (
     CampaignDailyFactSet,
@@ -34,111 +39,27 @@ from parishkit.stewardship.reports.models import (
 from .source_builders import permit
 from .task_logins import task_login
 from .taskrun_builders import act
-from .test_exact_export_liveness_postgresql import abandon, ordinary_current
-from .test_exact_export_recovery_postgresql import interrupt_build
-from .test_exact_exports_postgresql import request_exact, run_exact
-from .test_fact_tasks_postgresql import execute, pause_past_retry
-from .test_policy_postgresql import user
+from .test_fact_tasks_postgresql import execute, pause_past_retry, produce
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def park(request, seconds):
-    """Send the export's crashed run to retry_wait for ``seconds``."""
-    with work_transaction():
-        return act(
-            _status(TaskRun.objects.get(pk=request.task_id)),
-            "retryable_failure",
-            retry_seconds=seconds,
-        )
+def ordinary_current():
+    """Find the producer's real due current-scope root."""
+    return next(
+        root
+        for root in produce()
+        if CampaignFactRebuildDemand.objects.get(
+            pk=TaskRun.objects.get(pk=root).domain_request_id
+        ).population_scope
+        == "current"
+    )
 
 
 def owned(root):
     """Whether ``root``'s generation is building under a report_facts run of it."""
     facts = CampaignDailyFactSet.objects.get()
     return TaskRun.objects.filter(pk=facts.task_id, root_id=root).exists()
-
-
-def test_export_parked_in_retry_wait_is_taken_over_then_reuses_the_build(
-    response_service, monkeypatch
-):
-    """A real export holding the generation waits out a retry; report_facts
-    takes the generation over, finishes and publishes it, and the export,
-    once due, hands off that same ready generation.
-
-    Before #3064 the claim step found the window unclaimable and gave its
-    claim back, though nothing was building.
-    """
-    request = request_exact(response_service, user("admin@example.org"))
-    facts = interrupt_build(response_service, request, monkeypatch)
-    root = ordinary_current()
-    # Not yet due, so the export's claim priority does not hold report_facts.
-    park(request, 3)
-    with task_login(ServiceRole.WORKER, exact=True):
-        assert execute(root)
-    run = TaskRun.objects.get(pk=root)
-    assert (run.state, run.attempt) == ("succeeded", 1)
-    assert FactBuildReceipt.objects.get(task_id=root).fact_set_id == facts.pk
-    facts.refresh_from_db()
-    assert facts.state == "ready"
-    assert TaskRun.objects.get(pk=facts.task_id).root_id == root
-    assert TaskRun.objects.get(pk=request.task_id).state == "retry_wait"
-    pause_past_retry(3)
-    assert run_exact(response_service, request)
-    assert TaskRun.objects.get(pk=request.task_id).state == "succeeded"
-    assert ExactExportResolution.objects.get(request=request).fact_set_id == facts.pk
-
-
-def test_abandoned_export_is_taken_over(response_service, monkeypatch):
-    """An export whose crashed run was fenced (abandoned, not yet recovered)
-    holds no live lease, so report_facts adopts and finishes its build."""
-    request = request_exact(response_service, user("admin@example.org"))
-    facts = interrupt_build(response_service, request, monkeypatch)
-    abandon(request)
-    root = ordinary_current()
-    with task_login(ServiceRole.WORKER, exact=True):
-        assert execute(root)
-    assert TaskRun.objects.get(pk=root).state == "succeeded"
-    assert FactBuildReceipt.objects.get(task_id=root).fact_set_id == facts.pk
-    facts.refresh_from_db()
-    assert facts.state == "ready"
-    assert TaskRun.objects.get(pk=request.task_id).state == "abandoned"
-
-
-def test_export_resuming_from_retry_wait_does_not_take_the_build_back(
-    response_service, monkeypatch
-):
-    """No ping-pong: once report_facts owns the generation under a live
-    lease, the export that comes due again cannot claim, and the generation
-    stays with report_facts (the export waits for it, then reuses it)."""
-    from parishkit.stewardship.reports import materialization
-
-    request = request_exact(response_service, user("admin@example.org"))
-    facts = interrupt_build(response_service, request, monkeypatch)
-    root = ordinary_current()
-    park(request, 2)
-
-    def crash(*args):
-        """Stop report_facts after its claim step, leaving its lease live."""
-        raise RuntimeError("synthetic report_facts interruption")
-
-    with monkeypatch.context() as changed:
-        changed.setattr(materialization, "calculate_participation", crash)
-        with (
-            task_login(ServiceRole.WORKER, exact=True),
-            pytest.raises(RuntimeError, match="synthetic report_facts"),
-        ):
-            execute(root)
-    facts.refresh_from_db()
-    assert facts.state == "building" and owned(root)
-    assert TaskRun.objects.get(pk=root).state == "running"
-    pause_past_retry(2)
-    with pytest.raises(PermissionError):
-        run_exact(response_service, request)
-    facts.refresh_from_db()
-    assert facts.state == "building" and owned(root)
-    assert TaskRun.objects.get(pk=request.task_id).state == "retry_wait"
-    assert not ExactExportResolution.objects.exists()
 
 
 def owner_task(task_type):
@@ -169,8 +90,9 @@ def hold(root, task_type, state):
     The owner freezes the demand's requested inputs through the real
     begin_fact_set, as a report email's capture can for the same inputs,
     then is left running with a live lease (``live``), running with an
-    expired one (``expired``), fenced (``abandoned``) or waiting out a
-    retry (``retry_wait``). Returns the generation.
+    expired one (``expired``), fenced (``abandoned``), waiting out a retry
+    (``retry_wait``) or queued again after a failure (``queued``). Returns
+    the generation.
     """
     from .test_taskrun_postgresql import expire
 
@@ -192,20 +114,36 @@ def hold(root, task_type, state):
     elif state == "retry_wait":
         with work_transaction():
             act(status, "retryable_failure", retry_seconds=600)
+    elif state == "queued":
+        with work_transaction():
+            act(status, "permanent_failure")
+            retry_failed(
+                run_id=status.run_id,
+                command_id=uuid4(),
+                actor_id=uuid4(),
+                correlation_id=uuid4(),
+                admit=permit,
+            )
     return record
 
 
 @pytest.mark.parametrize(
     ("state", "taken"),
-    [("live", False), ("expired", True), ("abandoned", True), ("retry_wait", True)],
+    [
+        ("live", False),
+        ("expired", True),
+        ("abandoned", True),
+        ("retry_wait", True),
+        ("queued", True),
+    ],
 )
 def test_report_email_owner_is_taken_over_only_without_a_live_lease(
     response_service, monkeypatch, state, taken
 ):
     """A report email preparation (no claim priority over report_facts)
     keeps its generation while its run's lease is live, by the database's
-    clock; running with an expired lease, abandoned or waiting out a retry,
-    it loses it to report_facts, which finishes it."""
+    clock; running with an expired lease, abandoned, waiting out a retry or
+    queued again, it loses it to report_facts, which finishes it."""
     root = ordinary_current()
     record = hold(root, "report_email_prepare", state)
     owner = record.task_id
@@ -226,9 +164,48 @@ def test_report_email_owner_is_taken_over_only_without_a_live_lease(
     assert not TaskRunEvent.objects.filter(run_id=root, action="lease_expired").exists()
 
 
+@pytest.mark.parametrize(
+    ("state", "taken"),
+    [
+        ("live", False),
+        ("expired", True),
+        ("abandoned", True),
+        ("retry_wait", True),
+        ("queued", True),
+    ],
+)
+def test_the_database_itself_decides_a_takeover(response_service, state, taken):
+    """The SQL binding decides, past any Python check (#3064): a direct
+    ordinary write takes a report email's building generation only when none
+    of its runs holds a live lease."""
+    root = ordinary_current()
+    record = hold(root, "report_email_prepare", state)
+    owner = record.task_id
+    with task_login(ServiceRole.WORKER, exact=True):
+        execution = claim_hint(
+            root,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={fact_tasks.TASK_TYPE: fact_tasks.fact_handler()},
+        )
+        with (
+            nullcontext()
+            if taken
+            else pytest.raises(IntegrityError, match="frozen root"),
+            work_transaction(),
+        ):
+            record.task_id = execution.claim.run_id
+            record.task_fence = execution.claim.fence
+            record.worker_id = execution.claim.worker_id
+            record.version += 1
+            record.save()
+    record.refresh_from_db()
+    assert record.task_id == (execution.claim.run_id if taken else owner)
+
+
 @pytest.mark.parametrize("state", ["expired", "abandoned", "retry_wait"])
 def test_unknown_owner_type_is_never_taken_over(response_service, monkeypatch, state):
-    """A generation building under a task that is not an exact consumer
+    """A generation building under a task that is not a report email's
     stays with it even without a live lease: claim_rebuild gives the claim
     back, and the database refuses a direct takeover write."""
     monkeypatch.setattr(fact_tasks, "_retry_delay", lambda attempt: 1)
@@ -262,9 +239,9 @@ def test_unknown_owner_type_is_never_taken_over(response_service, monkeypatch, s
 
 
 def test_migration_0230_self_check_refuses_the_0196_binding():
-    """0230's DO block passes on the installed schema and refuses the
-    binding as 0196 left it (terminal owners only). Each runs in a
-    rolled-back transaction, after the file's own ACL capture."""
+    """0230's DO block passes on its own binding (0271 dropped a branch the
+    block counts) and refuses the one 0196 left (terminal owners only). Each
+    runs in a rolled-back transaction, after the file's own ACL capture."""
     import re
     from pathlib import Path
 
@@ -283,6 +260,7 @@ def test_migration_0230_self_check_refuses_the_0196_binding():
     )
     stale = old[start : old.index("END $$;", start) + len("END $$;")]
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(binding("0230_report_facts_takeover.sql"))
         cursor.execute(acl)
         cursor.execute(check)
         cursor.execute(stale)
@@ -326,7 +304,7 @@ def test_a_refused_takeover_gives_the_claim_back(response_service, caplog):
             assert execute(root)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(binding("0230_report_facts_takeover.sql"))
+            cursor.execute(binding("0271_drop_exact_exports.sql"))
     run = TaskRun.objects.get(pk=root)
     assert (run.state, run.action, run.attempt) == (
         "retry_wait",

@@ -592,11 +592,12 @@ def test_pending_table_revokes_tolerate_the_backup_logins_old_inserts():
     from parishkit.stewardship.runtime_grants import (
         BACKUP_RUN_INSERT_COLUMNS,
         CLOSURE_TABLE_REVOKES,
+        DROP_EXACT_EXPORTS,
         pending_table_revokes,
         runtime_grants,
     )
 
-    migration, dropped = CLOSURE_TABLE_REVOKES
+    migration, dropped, exact = CLOSURE_TABLE_REVOKES
     assert migration == ("stewardship_jobs", "0042_backup_uploader_contract")
     assert dropped == TESTING_CREDENTIALS
     assert pending_table_revokes(ServiceRole.BACKUP_WORKER, set()) == {
@@ -606,19 +607,32 @@ def test_pending_table_revokes_tolerate_the_backup_logins_old_inserts():
     assert pending_table_revokes(ServiceRole.BACKUP_WORKER, {migration}) == {}
     # The dropped rehearsal tables (#205): web read them and the worker wrote
     # them, until 0215 drops them.
-    assert set(pending_table_revokes(ServiceRole.WEB, set())) == {
+    assert set(pending_table_revokes(ServiceRole.WEB, {exact})) == {
         "stewardship_rehearsal_credential",
         "stewardship_rehearsal_code_mac",
         "stewardship_rehearsal_reservation",
     }
-    assert pending_table_revokes(ServiceRole.WEB, {dropped}) == {}
+    assert pending_table_revokes(ServiceRole.WEB, {dropped, exact}) == {}
     assert (
         "INSERT"
         in pending_table_revokes(ServiceRole.WORKER, set())[
             "stewardship_rehearsal_reservation"
         ]
     )
-    assert pending_table_revokes(ServiceRole.WORKER, {dropped}) == {}
+    assert pending_table_revokes(ServiceRole.WORKER, {dropped, exact}) == {}
+    # The latest-data export's tables (#3902), until 0271 drops them, and the
+    # worker's right to create an export, until 0271 revokes it.
+    tables = {f"stewardship_exact_export_{n}" for n in ("request", "cancel")} | {
+        "stewardship_exact_export_resolution"
+    }
+    assert exact == DROP_EXACT_EXPORTS
+    scheduler = pending_table_revokes(ServiceRole.SCHEDULER, {dropped})
+    assert scheduler == dict.fromkeys(tables, {"SELECT"})
+    assert set(pending_table_revokes(ServiceRole.WEB, {dropped})) == tables
+    worker = pending_table_revokes(ServiceRole.WORKER, {dropped})
+    assert set(worker) == tables | {"stewardship_export_request"}
+    assert worker["stewardship_export_request"] == {"INSERT"}
+    assert pending_table_revokes(ServiceRole.SCHEDULER, {exact}) == {}
     # What the registry declares instead: no INSERT on either table, and the
     # run row's INSERT on every column but completed_at.
     tables, columns = runtime_grants(ServiceRole.BACKUP_WORKER)

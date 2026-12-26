@@ -2929,19 +2929,9 @@ CREATE FUNCTION public.stewardship_fact_disposable(identifier uuid) RETURNS bool
         WHERE r.fact_set_id=identifier
             AND t.state IN ('queued','running','retry_wait','abandoned'))
     AND NOT EXISTS(SELECT 1 FROM stewardship_fact_pin WHERE fact_set_id=identifier)
-    AND NOT EXISTS(SELECT 1 FROM stewardship_exact_export_request r
-        JOIN stewardship_daily_fact_set f ON f.id=identifier
-        WHERE ROW(r.campaign_id,r.population_scope,r.source_id,r.submission_watermark,
-                r.review_watermark,r.timezone_configuration_id,r.through_date)=
-            ROW(f.campaign_id,f.population_scope,f.source_id,f.submission_watermark,
-                f.review_watermark,f.timezone_configuration_id,f.through_date)
-            -- A latest-data export that has ended keeps nothing (#1398).
-            AND NOT EXISTS(SELECT 1 FROM stewardship_export_discard d
-                WHERE d.exact_request_id=r.id))
     -- An export still linked to the generation keeps it; an ended export's
     -- discard clears the link (#1398), so only those go.
     AND NOT EXISTS(SELECT 1 FROM stewardship_export_request WHERE fact_set_id=identifier)
-    AND NOT EXISTS(SELECT 1 FROM stewardship_exact_export_resolution WHERE fact_set_id=identifier)
     AND NOT EXISTS(SELECT 1 FROM stewardship_report_email_snapshot r WHERE r.fact_set_id=identifier)
     AND NOT EXISTS(SELECT 1 FROM stewardship_daily_digest_snapshot r
         JOIN stewardship_daily_fact_set f ON f.id=identifier
@@ -10096,15 +10086,6 @@ BEGIN
                 AND d.requested_source_id=NEW.snapshot_id
                 AND d.claimed_generation_id IS NULL
         ) OR EXISTS (
-            SELECT 1 FROM stewardship_task_run t JOIN stewardship_exact_export_request r
-                ON r.id=t.domain_request_id AND r.task_id=t.root_id
-            WHERE t.task_type='report_exact_export' AND t.state='running'
-                AND t.lease_expires_at>clock_timestamp() AND r.population_scope='current'
-                AND r.source_id=NEW.snapshot_id
-                AND stewardship_export_authorized_v1(r.requester_id)
-                AND stewardship_export_admitted_v1(r.campaign_id,true)
-                AND NOT EXISTS(SELECT 1 FROM stewardship_exact_export_cancel WHERE request_id=r.id)
-        ) OR EXISTS (
             -- A report email's capture builds its current generation from
             -- the source its inputs recorded, by its live claim (0196,
             -- #2331).
@@ -10155,20 +10136,9 @@ BEGIN
     IF current_user='pk_stewardship_web' THEN
       IF (
         (TG_OP <> 'INSERT' AND OLD.parent_kind <> 'form_baseline') OR
-        (TG_OP <> 'DELETE' AND NEW.parent_kind NOT IN ('form_baseline','submission','report'))
+        (TG_OP <> 'DELETE' AND NEW.parent_kind NOT IN ('form_baseline','submission'))
     ) THEN
         RAISE EXCEPTION 'Web source protection is limited to Family forms'
-            USING ERRCODE='23514';
-    END IF;
-    IF TG_OP='INSERT' AND NEW.parent_kind='report' AND (
-        NEW.expires_at IS NOT NULL OR NOT EXISTS (
-            SELECT 1 FROM stewardship_exact_export_request r
-            WHERE r.id=NEW.parent_id AND r.source_id=NEW.snapshot_id
-                AND r.population_scope='current'
-                AND stewardship_export_authorized_v1(r.requester_id)
-                AND stewardship_export_admitted_v1(r.campaign_id,true)
-        )) THEN
-        RAISE EXCEPTION 'Web report protection requires its exact retained request'
             USING ERRCODE='23514';
     END IF;
     IF TG_OP='INSERT' AND NEW.parent_kind='form_baseline' AND NOT EXISTS (
@@ -10855,7 +10825,6 @@ CREATE FUNCTION public.stewardship_task_type_login_v1(task_type text) RETURNS te
             'report_email_finalize',
             'report_email_prepare',
             'report_email_test',
-            'report_exact_export',
             'report_export',
             'report_export_cleanup',
             'report_fact_verification',

@@ -1,4 +1,4 @@
-"""Shared exact/compiled authorization and audit; compiled request allocation."""
+"""Report export authorization and audit, and request allocation."""
 
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -72,8 +72,6 @@ def authorize(store, user_id, *, request=None):
     """Reload current coherent policy; possession of an opaque UUID is not access."""
     principal = current_principal(store, user_id)
     permitted = allows(principal, Capability.CAMPAIGN_REPORT)
-    # ExactExportRequest is a sibling model with no report column. Its callers
-    # keep global capability policy, never compiled Ministry scope authority.
     if isinstance(request, ExportRequest) and request.report == "ministry":
         from .ministry_exports import scope_authorized
 
@@ -156,23 +154,21 @@ def audit(action, request, actor_id, *, outcome, count=None):
     change would otherwise make every download and cancel fail attribution.
     """
     # The report kind and format (#1398): who exported what needs no request
-    # row. A latest-data export is the participation report.
+    # row.
     context = {
         "outcome": outcome,
-        "report": getattr(request, "report", "participation"),
+        "report": request.report,
         "format": request.format,
     }
     if count is not None:
         context["count"] = count
-    # Exact-generation requests share this helper but have no Ministry payload.
     # A directory export names whose responses it holds (#933), and any other
     # says so only when it holds a Testing rehearsal's (#3151).
-    if isinstance(request, ExportRequest) and (
-        request.report in FAMILY_CODE_REPORTS
-        or testing_files.made_in_testing(request.parameters)
+    if request.report in FAMILY_CODE_REPORTS or testing_files.made_in_testing(
+        request.parameters
     ):
         context["report_mode"] = directory_mode(request)
-    if isinstance(request, ExportRequest) and request.report == "ministry":
+    if request.report == "ministry":
         context.update(
             ministry_duids=request.authorization_scope["result_ministries"],
             ministry_operational=request.authorization_scope["operational"],

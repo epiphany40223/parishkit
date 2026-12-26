@@ -28,7 +28,6 @@ from parishkit.stewardship.web.design_tokens import using_palette
 from .artifacts import write_artifact
 from .charts import render_participation
 from .documents import participation_document
-from .exact_models import ExactExportResolution
 from .export_models import (
     ExportAttempt,
     ExportCancellation,
@@ -280,14 +279,9 @@ def load_document(request, *, general=None, store=None):
         fact_set=facts, parent_kind="export", parent_id=request.pk
     ).exists():
         raise StorageInvariantError("Export calculation pin is unavailable.")
-    original = (
-        ExactExportResolution.objects.filter(export=request)
-        .select_related("request")
-        .first()
-    )
-    # The page's Summary, frozen with the request (#1557). A latest-data
-    # handoff, and a request made before migration 0142, has none and
-    # carries its daily rows only.
+    # The page's Summary, frozen with the request (#1557). A request made
+    # before migration 0142, or by the removed latest-data export (#3902),
+    # has none and carries its daily rows only.
     captured = (
         ParticipationExportSnapshot.objects.filter(request=request)
         .values_list("document", flat=True)
@@ -299,7 +293,7 @@ def load_document(request, *, general=None, store=None):
         facts,
         parish_name=request.configuration.parish.name,
         browser_timezone=request.browser_timezone,
-        requested_at=original.request.created_at if original else request.created_at,
+        requested_at=request.created_at,
         summary=(
             ParticipationSummary.from_document(captured)
             if captured is not None

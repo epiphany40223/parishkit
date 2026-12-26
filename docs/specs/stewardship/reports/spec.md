@@ -644,10 +644,10 @@ request made just as they became unreadable still captures the funnel, with
 every Population figure unknown and the page's reason, never zero.
 The database admits a capture only for a new participation
 request in the same transaction, from the web, by its requester, and
-requires one on every participation request but a latest-data export's
-handoff (no new latest-data export can be requested since the retired
-`export exact create` (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780))), whose files hold the Daily
-participation section only, as do requests made before this release. The
+requires one on every participation request. A request stored without one
+(made before that migration, or handed over by the latest-data export that
+[#3902](https://github.com/epiphany40223/parishkit/issues/3902) removed)
+gives a file with the Daily participation section only. The
 capture is cleared when its export ends, like every export's
 ([point-in-time exports](../operations/spec.md#point-in-time-exports)).
 A report email states a plain as-of line instead
@@ -773,13 +773,13 @@ Exports pin their inputs when requested; report emails pin theirs when the
 occurrence first records its report inputs, using its stored as-of boundary
 (the end of its report day, or its capture instant;
 [as of](../report-emails/spec.md#as-of)). These requests
-bypass ordinary debounce and receive priority exact-generation work. They reuse
-an existing ready/building generation with the same key and never chase later
-submissions, including on retry. Pinning protects the required input records
-before the build starts. Priority affects claim order, not preemption of a
-running build, and an exact request never consumes newer interactive demand.
+never chase later submissions, including on retry. An export needs a
+generation that is ready. A report email reuses an existing ready or building
+generation with the same key, or builds it at once, without the ordinary
+debounce and without consuming any interactive demand. Pinning protects the
+required input records before the build starts.
 
-An exact request (an export, or a report email's preparation) keeps a
+An exact request (a report email's preparation) keeps a
 generation it is building only while a run of its task holds a live lease,
 measured by the database's clock. When an ordinary build's claim step finds
 the generation it needs building under such a request that holds no live
@@ -1284,7 +1284,7 @@ and the page sends `Cache-Control: no-store`. Top to bottom:
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)). The
    page no longer offers the latest-data export, and no command requests one
    (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780));
-   the status page of such a request is gone too
+   the export itself, with its records, is gone too
    ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)).
 
 The page shows counts only, never a Family's name or identifier; the

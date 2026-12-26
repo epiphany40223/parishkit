@@ -596,10 +596,10 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # delivery resolution guard in place, so ``CLOSURE_REPLACED_ONLY`` puts
 # 0191's body back last.
 # 0192 (#2298) creates nothing: it replaces the baseline's fact set guard,
-# which no closure file installs again, and the exact export request and
-# report email preparation guards, which 0185's (and 0156's and 0161's)
-# reruns bring back older, so its ``CLOSURE_REPLACED_ONLY`` entries restore
-# 0192's bodies instead, the preparation guard's in 0185's entry's place.
+# which no closure file installs again, the latest-data export request's guard,
+# which 0271 drops, and the report email preparation guard, which 0185's (and
+# 0156's and 0161's) reruns bring back older, so its ``CLOSURE_REPLACED_ONLY``
+# entry restores 0192's body instead, in 0185's entry's place.
 # 0193 (#235) creates nothing: it replaces 0176's backup destination
 # definer and the operational log writer in place, which 0176's whole rerun
 # (``CLOSURE_CREATED``) and 0106's (``CLOSURE_REPLACED_LAST``) bring back
@@ -810,12 +810,16 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # (``before_configuration_palette``), and runs again unless it is there.
 # 0270 (#3868) creates one trigger function (``CLOSURE_CREATED``) on 0077's
 # table, and replaces nothing.
-# The columns 0185 (#2202) adds, by table.
+# 0271 (#3902) creates nothing: it drops the latest-data export's tables and
+# functions and takes its part out of thirteen functions. While the swap is
+# pending the base has them (``before_exact_exports``); afterwards its file, or
+# its replacements alone, run again last of all (``restore_exact_exports``).
+# The columns 0185 (#2202) adds, by table; its column on the latest-data
+# export's request came and goes with the table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
     ("stewardship_daily_fact_set", "review_watermark"),
     ("stewardship_fact_demand", "requested_review_watermark"),
-    ("stewardship_exact_export_request", "review_watermark"),
     ("stewardship_report_email_preparation", "review_watermark"),
 )
 CLOSURE_CREATED = {
@@ -1025,15 +1029,14 @@ CLOSURE_CREATED = {
         "0008_proposal_review_edit",
     ),
     # 0109 (#1398) creates the discard table (in CLOSURE_TABLES) and these
-    # functions; all of them go, so its file installs whole again.
+    # functions; all of them go, so its file installs whole again. (Its two
+    # for the latest-data export 0271 drops.)
     **dict.fromkeys(
         (
             "public.stewardship_export_window_v1()",
             "public.stewardship_export_ended_v1(uuid)",
-            "public.stewardship_exact_export_ended_v1(uuid)",
             "public.stewardship_export_capture_cleared_v1(oid,jsonb,jsonb)",
             "public.stewardship_export_discard_v1(uuid,boolean)",
-            "public.stewardship_exact_export_discard_v1(uuid,boolean)",
             "public.stewardship_export_discard_batch_v1(integer,boolean)",
             "public.stewardship_export_discard_due_v1(integer)",
         ),
@@ -2258,10 +2261,6 @@ CLOSURE_REPLACED_ONLY = {
         ("stewardship_reports", "0053_late_report_totals"),
         "s.campaign_sequence<=NEW.submission_watermark",
     ),
-    "stewardship_exact_request_guard_v1": (
-        ("stewardship_reports", "0053_late_report_totals"),
-        "r.campaign_sequence<=NEW.submission_watermark",
-    ),
     # 0193 (#235) creates nothing: it replaces 0176's backup destination
     # definer and the operational log writer in place, which 0176's whole
     # rerun (CLOSURE_CREATED) and 0106's (CLOSURE_REPLACED_LAST) bring back
@@ -2702,6 +2701,9 @@ PRE_CONVERSION = Path(__file__).with_name("pre_report_conversion_definitions.sql
 # copy (``before_retire_digests``); 0171's file runs again afterwards
 # (``CLOSURE_RERUN``).
 PRE_RETIREMENT = Path(__file__).with_name("pre_retire_digests_definitions.sql")
+# 0271 (#3902) drops the latest-data export's tables and functions, which the
+# base has (``before_exact_exports``).
+PRE_EXACT_EXPORTS = Path(__file__).with_name("pre_drop_exact_exports_definitions.sql")
 # 0215 (#205) drops the three rehearsal credential tables and the trigger
 # functions only they used, and replaces thirteen functions and two checks
 # in place. While the swap is pending the base has them all as they were
@@ -2891,6 +2893,25 @@ def restore_testing_credentials(cursor, text):
         cursor.execute(alter)
 
 
+def before_exact_exports(cursor):
+    """Make again the latest-data export's tables and functions, which 0271
+    drops; the steps for 0185 then put its three functions back older."""
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    cursor.execute(PRE_EXACT_EXPORTS.read_text(encoding="utf-8"))
+    cursor.execute("SET LOCAL check_function_bodies = true")
+
+
+def restore_exact_exports(cursor, text):
+    """Install 0271 (``text``) again: whole, or, when the test's full
+    migration dropped the tables, only its replaced functions."""
+    cursor.execute("SELECT to_regclass('public.stewardship_exact_export_request')")
+    if cursor.fetchone()[0] is not None:
+        cursor.execute(text)
+        return
+    for name in re.findall(r"^CREATE OR REPLACE FUNCTION public\.(\w+)\(", text, re.M):
+        cursor.execute(_replaced(text, name))
+
+
 def restore_views(cursor, views_before, *, sources):
     """Make again each view of ``views_before`` now missing, from ``sources``."""
     missing = views_before - public_views(cursor)
@@ -3001,7 +3022,8 @@ def swap_pending():
     the digest write functions and triggers 0171 drops
     (``before_retire_digests``), and the retired rehearsal credential tables
     and every definition 0215 replaces as they were before it
-    (``before_testing_credentials``).
+    (``before_testing_credentials``), and the latest-data export's tables and
+    functions 0271 drops (``before_exact_exports``).
     """
     from django.db.migrations.loader import MigrationLoader
 
@@ -3026,6 +3048,7 @@ def swap_pending():
     with transaction.atomic(), connection.cursor() as cursor:
         views_before = public_views(cursor)
         # Latest first: the steps below then undo the files before 0215.
+        before_exact_exports(cursor)
         before_ministry_submit_rule(cursor)
         before_testing_credentials(cursor)
         for app, name in closure:
@@ -3371,6 +3394,16 @@ def swap_pending():
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0271 (#3902) last of all: the reruns above put back bodies that
+            # name the latest-data export.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0068_drop_exact_exports")
+                ].__module__
+            ]
+            restore_exact_exports(
+                cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
+            )
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.
@@ -3515,7 +3548,9 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
     (#389 L1), and after it the same reads would be refused as excess. The
     backup login's earlier table INSERTs on its run row and the off-site
     copy outcomes are the same case for 0195 (#235, contract): admitted on
-    the base, revoked by the full migration, refused as excess after it.
+    the base, revoked by the full migration, refused as excess after it. So
+    are the latest-data export's tables and the worker's INSERT of an export,
+    for 0271 (#3902).
     """
     from django.core.management import call_command
 
@@ -3547,6 +3582,7 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
         with connection.cursor() as cursor:
             cursor.execute(EARLIER_MAIL_TOKEN_READS)
             cursor.execute(EARLIER_BACKUP_INSERTS)
+            cursor.execute(EARLIER_EXACT_EXPORTS)
         assert grants() == {"database_grants_provisioned": True}
         assert mail_reads_ciphertext()
         assert backup_inserts() == (True, True, True)
@@ -3666,6 +3702,10 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
             "'EXECUTE')",
             [f"public.{DISPATCH_TOKEN_FUNCTION}"],
         )
+        assert not scalar(
+            "SELECT has_table_privilege('pk_stewardship_worker', "
+            "'public.stewardship_export_request', 'INSERT')"
+        )
         # Only the run row's other columns (the registry's column grant).
         assert backup_inserts() == (False, False, False)
         assert scalar(
@@ -3704,6 +3744,18 @@ EARLIER_MAIL_TOKEN_READS = (
 EARLIER_BACKUP_INSERTS = (
     "GRANT INSERT ON public.stewardship_backup_run TO pk_stewardship_backup_worker; "
     "GRANT INSERT ON public.stewardship_backup_upload TO pk_stewardship_backup_worker"
+)
+
+
+# The earlier release's grants for the latest-data export: some on its tables,
+# which migration 0271 drops, and the worker's INSERT of an export, which it
+# revokes (#3902).
+EARLIER_EXACT_EXPORTS = (
+    "GRANT SELECT, INSERT ON public.stewardship_exact_export_request "
+    "TO pk_stewardship_web; "
+    "GRANT SELECT, INSERT ON public.stewardship_exact_export_resolution "
+    "TO pk_stewardship_worker; "
+    "GRANT INSERT ON public.stewardship_export_request TO pk_stewardship_worker"
 )
 
 

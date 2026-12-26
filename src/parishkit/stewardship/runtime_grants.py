@@ -535,7 +535,7 @@ BACKUP_RUN_INSERT_COLUMNS = (
 # no grant on response answers or pledge reviews.
 EDITS_IN_FORCE_FUNCTION = "stewardship_pledge_edits_in_force_v1(uuid)"
 # The campaign's pledge review watermark, a count only (0185, #2202): web
-# (the dashboard's and comparison's current inputs, exact exports and the
+# (the dashboard's and comparison's current inputs and the
 # archive offer), the worker (report email inputs) and the scheduler (fact
 # reconciliation) put it in a fact generation's exact inputs.
 REVIEW_WATERMARK_FUNCTION = "stewardship_pledge_review_watermark_v1(uuid)"
@@ -999,6 +999,8 @@ CLOSURE_COLUMNS = {
 
 # The migration that drops the rehearsal credentials' tables (#205).
 TESTING_CREDENTIALS = ("stewardship_campaigns", "0024_testing_credentials")
+# The migration that drops the latest-data export's tables (#3902).
+DROP_EXACT_EXPORTS = ("stewardship_reports", "0068_drop_exact_exports")
 
 # Column grants an earlier release declared that a migration in the users
 # swap's closure revokes, with that migration: role -> table -> privilege ->
@@ -1075,6 +1077,26 @@ CLOSURE_TABLE_REVOKES = {
             "stewardship_rehearsal_credential": frozenset({"INSERT"}),
             "stewardship_rehearsal_code_mac": frozenset({"SELECT", "INSERT"}),
             "stewardship_rehearsal_reservation": frozenset({"SELECT", "INSERT"}),
+        },
+    },
+    # The latest-data export's tables (#3902, 0271), dropped, and the
+    # worker's right to create an export, revoked.
+    DROP_EXACT_EXPORTS: {
+        ServiceRole.WEB: {
+            "stewardship_exact_export_request": frozenset({"SELECT", "INSERT"}),
+            "stewardship_exact_export_cancel": frozenset({"SELECT", "INSERT"}),
+            "stewardship_exact_export_resolution": frozenset({"SELECT"}),
+        },
+        ServiceRole.WORKER: {
+            "stewardship_exact_export_request": frozenset({"SELECT"}),
+            "stewardship_exact_export_cancel": frozenset({"SELECT"}),
+            "stewardship_exact_export_resolution": frozenset({"SELECT", "INSERT"}),
+            "stewardship_export_request": frozenset({"INSERT"}),
+        },
+        ServiceRole.SCHEDULER: {
+            "stewardship_exact_export_request": frozenset({"SELECT"}),
+            "stewardship_exact_export_cancel": frozenset({"SELECT"}),
+            "stewardship_exact_export_resolution": frozenset({"SELECT"}),
         },
     },
 }

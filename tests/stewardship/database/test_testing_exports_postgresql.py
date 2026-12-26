@@ -629,8 +629,8 @@ def test_go_live_deletes_testing_exports_and_keeps_production_ones(
 
 def test_every_record_of_an_export_goes_with_it(found, google, root):
     """Each table whose foreign key names an export, its attempt, its file's
-    receipt or its download grant is one the purge deletes, or one only a
-    Production latest-data export can fill: a new one has to be placed."""
+    receipt or its download grant is one the purge deletes: a new one has to
+    be placed."""
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT DISTINCT c.conrelid::regclass::text FROM pg_constraint c "
@@ -647,7 +647,7 @@ def test_every_record_of_an_export_goes_with_it(found, google, root):
         )
         (purge,) = cursor.fetchone()
     deleted = set(re.findall(r"DELETE FROM (\w+)", purge))
-    assert referring - deleted == {"stewardship_exact_export_resolution"}
+    assert referring <= deleted
     assert {model._meta.db_table for model in EXPORT_CAPTURES} <= deleted
     assert "stewardship_export_download_grant" in deleted
 

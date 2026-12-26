@@ -350,3 +350,9 @@ number = 270
 issue = 3868
 branch = "pr/log-follow-up-halt"
 status = "reserved"
+
+[[reservation]]
+number = 271
+issue = 3902
+branch = "pr/drop-exact-exports"
+status = "reserved"

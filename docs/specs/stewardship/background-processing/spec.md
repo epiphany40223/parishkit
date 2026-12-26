@@ -165,10 +165,9 @@ explicit retry, only if its own code creates that type.
   only as Finishing setup's Load again: a retry of the load's newest failed
   run that SQL admits for the setup's own live Administrator alone
   ([a final load that fails](../admin-portal/spec.md#a-final-load-that-fails)).
-- The worker creates three types: delivery messages its preparation and fan-out
-  handlers build, the export an exact export hands to its renderer, and the
-  full source refresh that replaces a retired quick update (see
-  [quick updates removed](#quick-updates-removed)).
+- The worker creates two types: delivery messages its preparation and fan-out
+  handlers build, and the full source refresh that replaces a retired quick
+  update (see [quick updates removed](#quick-updates-removed)).
 - Mail dispatch creates no tasks.
 
 Every type that some service executes has at least one creator, except

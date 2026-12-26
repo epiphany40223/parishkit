@@ -1,5 +1,10 @@
 # Stewardship queued exact-export increment
 
+> **Removed:** the latest-data ("exact") participation export is gone, with
+> its tables and worker task
+> ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)). This
+> record describes the increment as it was delivered.
+
 [Controlling sequence](../plans/stewardship/overall.md#phase-4-production-scheduling-delivery-and-notifications)
 · [Report tasks](../tasks/stewardship/reports.md)
 · [Calculation contract](../specs/stewardship/reports/spec.md#participation-fact-materialization)
