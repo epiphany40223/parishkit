@@ -1981,6 +1981,11 @@ def test_host_scripts_refuse_a_bad_setting_before_ssh(tmp_path, script, args):
             ("STEWARDSHIP_HOST", "-oProxyCommand=x"),
             ("STEWARDSHIP_PROJECT", "x; rm -rf /"),
             ("STEWARDSHIP_DATABASE", "db name"),
+            # Two exact values, so nothing else is run on the host (#3951).
+            ("STEWARDSHIP_DOCKER", "sudo docker"),
+            ("STEWARDSHIP_DOCKER", "sudo -n docker "),
+            ("STEWARDSHIP_DOCKER", "docker; id"),
+            ("STEWARDSHIP_DOCKER", "podman"),
             ("STEWARDSHIP_STATEMENT_TIMEOUT", "forever"),
             ("STEWARDSHIP_REMOTE_SECONDS", "-5"),
             ("STEWARDSHIP_REMOTE_SECONDS", "0"),
@@ -2162,8 +2167,9 @@ def test_send_monitor_settles_only_after_seeing_work(tmp_path):
     assert stdin == (OPS / "send-monitor.sql").read_text() * 3
     # The log counts run on the host for this project's labelled containers.
     counts = shlex.split(calls[1])
-    # Logs since the poll (1 s here) plus 10 s.
-    assert counts[:2] == ["sh", "-c"] and counts[-2:] == ["stewardship", "11s"]
+    # Logs since the poll (1 s here) plus 10 s, then how Docker is called.
+    assert counts[:2] == ["sh", "-c"]
+    assert counts[-3:] == ["stewardship", "11s", "docker"]
     assert "label=com.docker.compose.project=$p" in counts[2]
 
 
@@ -2184,6 +2190,174 @@ def test_send_monitor_defaults_since_and_records_its_timeout(tmp_path):
     record = (tmp_path / "ops.log").read_text()
     assert "the production initial send to settle" in record
     assert "limit 1 minutes, elapsed" in record
+
+
+# ---------------------------------------------------------------------------
+# STEWARDSHIP_DOCKER (#3951), with an ssh that runs the remote command here, so
+# the scripts' own remote text runs, against a stand-in docker and sudo.
+HOST_SSH = (
+    SSH_Q
+    + r"""
+printf '%s\n' "${@: -1}" >>"$FAKE_DIR/ssh.calls"
+exec sh -c "${@: -1}"
+"""
+)
+# psql prints the next line of psql.lines. FAKE_NEEDS_SUDO=1 refuses a call
+# not made through sudo; FAKE_PS_STATUS and FAKE_BAD_LOG (a container) fail
+# those calls. Each container logs one error, and one deadlock on stderr.
+HOST_DOCKER = r"""
+if [ "${FAKE_NEEDS_SUDO-}" = 1 ] && [ "${FAKE_VIA_SUDO-}" != 1 ]; then
+    echo "permission denied while trying to connect to the docker API" >&2
+    exit 1
+fi
+case "$1" in
+    exec)
+        cat >/dev/null
+        queue=$FAKE_DIR/psql.lines
+        head -n 1 "$queue"
+        tail -n +2 "$queue" >"$queue.new"
+        mv "$queue.new" "$queue" ;;
+    ps)
+        if [ -n "${FAKE_PS_STATUS-}" ]; then
+            echo "docker ps failed" >&2
+            exit "$FAKE_PS_STATUS"
+        fi
+        printf '%s\n' ${FAKE_CONTAINERS-web worker} ;;
+    logs)
+        if [ "${@: -1}" = "${FAKE_BAD_LOG-}" ]; then
+            if [ "$2 $3" != "--tail 0" ]; then echo "a private line"; fi
+            echo "docker logs failed" >&2
+            exit 1
+        fi
+        echo "ERROR one"
+        echo "Deadlock found" >&2 ;;
+esac
+"""
+HOST_SUDO = r"""
+printf '%s\n' "$*" >>"$FAKE_DIR/sudo.calls"
+if [ "$1" != -n ] || [ -n "${FAKE_SUDO_REFUSES-}" ]; then
+    echo "sudo: a password is required" >&2
+    exit 1
+fi
+shift
+FAKE_VIA_SUDO=1 exec "$@"
+"""
+SUDO = "sudo -n docker"
+SETTLING = (
+    "12:00:00 | pending=3 | accepted_last_min=4",
+    "12:01:00 | delivered=3 | accepted_last_min=3",
+)
+
+
+def run_docker(tmp_path, script, *args, psql_lines=SETTLING, **env):
+    """run_host with the remote command run here; also return sudo's calls."""
+    executable_stub(tmp_path / "bin", "docker", HOST_DOCKER)
+    executable_stub(tmp_path / "bin", "sudo", HOST_SUDO)
+    result, calls, _ = run_host(
+        tmp_path, OPS / script, *args, psql_lines=psql_lines, fake_ssh=HOST_SSH, **env
+    )
+    return result, calls, lines(tmp_path / "sudo.calls")
+
+
+@pytest.mark.parametrize("docker", [None, "docker", SUDO])
+def test_the_docker_setting_reaches_every_docker_call(tmp_path, docker):
+    """Every Docker call goes through sudo -n, or none does; the rest of the
+    remote command is the same, and the counts are the containers' own."""
+    env = {} if docker is None else {"STEWARDSHIP_DOCKER": docker}
+    if docker == SUDO:
+        env["FAKE_NEEDS_SUDO"] = "1"
+    result, calls, sudo = run_docker(tmp_path / "monitor", "send-monitor.sh", **env)
+    assert result.returncode == 0, result.stderr
+    out = result.stdout.splitlines()
+    assert [x.split(" | ")[-1] for x in out[:2]] == ["deadlock=2 errors=2"] * 2
+    assert out[2].startswith("settled")
+    if docker == SUDO:
+        # Each poll: the query, the list and each container's log.
+        assert [x.split()[:3] for x in sudo[:4]] == [
+            ["-n", "docker", x] for x in ("exec", "ps", "logs", "logs")
+        ]
+        assert len(sudo) == 8
+        assert calls[0].startswith("sudo -n " + INSPECT_PSQL)
+    else:
+        assert sudo == []
+        assert calls[0].startswith(INSPECT_PSQL)
+    for script, args, line, login in (
+        ("predeploy-check.sh", (), "predeploy: blocking=0", INSPECT_PSQL),
+        ("send-report.sh", WINDOW, "report", OPERATOR_PSQL),
+    ):
+        result, calls, sudo = run_docker(
+            tmp_path / script, script, *args, psql_lines=(line,), **env
+        )
+        assert result.returncode == 0, result.stderr
+        assert line in result.stdout
+        assert len(calls) == 1 and len(sudo) == (docker == SUDO)
+        assert calls[0].startswith(("sudo -n " if sudo else "") + login)
+
+
+@pytest.mark.parametrize(
+    "env,needle",
+    [
+        ({"FAKE_PS_STATUS": "1"}, "docker ps failed"),
+        ({"FAKE_CONTAINERS": ""}, "No container of project stewardship is running"),
+        ({"FAKE_BAD_LOG": "web"}, "The log of web could not be read"),
+        ({"FAKE_BAD_LOG": "worker"}, "The log of worker could not be read"),
+    ],
+    ids=["ps", "none", "first-log", "last-log"],
+)
+def test_logs_not_read_are_never_counted_as_zero(tmp_path, env, needle):
+    """A log count that failed, for one container too, prints ? (#3951), with
+    Docker's own error and never a log line."""
+    result, _, _ = run_docker(tmp_path, "send-monitor.sh", **env)
+    assert result.returncode == 0, result.stderr
+    out = result.stdout.splitlines()
+    assert [x.split(" | ")[-1] for x in out[:2]] == ["deadlock=? errors=?"] * 2
+    assert "errors=0" not in result.stdout and "deadlock=0" not in result.stdout
+    assert needle in result.stderr
+    assert result.stderr.count("docker logs failed") == 2 * ("FAKE_BAD_LOG" in env)
+    assert "private" not in result.stdout + result.stderr
+
+
+def test_a_refused_docker_names_the_setting_and_never_settles(tmp_path):
+    """Without the setting nothing is read, sudo is not tried, and the watch
+    goes on to its limit; a sudo that wants a password is not waited for."""
+    result, _, sudo = run_docker(
+        tmp_path / "plain",
+        "send-monitor.sh",
+        "-n",
+        "1",
+        FAKE_NEEDS_SUDO="1",
+        STEWARDSHIP_POLL_SECONDS="60",
+    )
+    assert result.returncode == 3 and sudo == []
+    assert set(result.stdout.splitlines()) == {"query failed | deadlock=? errors=?"}
+    # The query and the list fail at every poll; the advice is given once.
+    polls = len(result.stdout.splitlines())
+    refused = "permission denied while trying to connect to the docker API"
+    assert polls > 1 and result.stderr.count(refused) == 2 * polls
+    assert result.stderr.count("set STEWARDSHIP_DOCKER='sudo -n docker'") == 1
+    result, _, sudo = run_docker(
+        tmp_path / "password",
+        "predeploy-check.sh",
+        STEWARDSHIP_DOCKER=SUDO,
+        FAKE_SUDO_REFUSES="1",
+    )
+    assert result.returncode == 1 and len(sudo) == 1
+    assert "without one, which STEWARDSHIP_DOCKER=" in result.stderr
+    assert "not known to be clear" in result.stderr
+
+
+def test_a_timeout_through_sudo_names_the_docker_command(tmp_path):
+    """The record says what was stopped, not only sudo (PS-R-014)."""
+    result, _, _ = run_host(
+        tmp_path,
+        OPS / "predeploy-check.sh",
+        FAKE_SSH_SLEEP="10",
+        STEWARDSHIP_DOCKER=SUDO,
+        STEWARDSHIP_REMOTE_SECONDS="1",
+    )
+    assert result.returncode == 3
+    record = (tmp_path / "ops.log").read_text()
+    assert "timed out waiting for ssh to the host (sudo -n docker exec)" in record
 
 
 # ---------------------------------------------------------------------------

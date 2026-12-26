@@ -200,7 +200,8 @@
 # not checked. For tests:
 # PK_RESTORE_OWNER, the owner of restored files and the user of offline
 # containers (default 10001:10001); PK_RESTORE_CRON_DIR (default
-# /etc/cron.d) and PK_RESTORE_CRONTAB (default /etc/crontab).
+# /etc/cron.d) and PK_RESTORE_CRONTAB (default /etc/crontab). The ssh
+# scripts' STEWARDSHIP_DOCKER is not read: run all of this with sudo.
 #
 # `run` refuses when HUP, INT, TERM or CHLD was ignored at its start (under
 # nohup, or as another script's background job): start it from a terminal.

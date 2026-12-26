@@ -29,6 +29,10 @@
 #                         one (ending in \ or -c) fails the connection
 #                         (exit 2) rather than lifting read-only
 #
+# It calls `docker` as you: the ssh scripts' STEWARDSHIP_DOCKER is not read
+# here. Where your login may use Docker only through sudo, run the whole
+# command with sudo, which may drop the variables above.
+#
 # The database is the container's own POSTGRES_DB. Exit status: psql's own
 # (0 done, 1 a fatal error such as a refused statement with ON_ERROR_STOP,
 # 2 the connection failed, 3 a script error with ON_ERROR_STOP); 2 for the
