@@ -62,6 +62,7 @@ from django.utils.translation import ngettext
 from . import stages
 from .admin_navigation import PAGES as NAMES
 from .campaign_wizard_models import REVIEW_STEPS, CampaignSetupReview
+from .content_tabs import catalog_url, patch_tab
 from .setup_wizard import Step, Wizard
 
 
@@ -1356,16 +1357,18 @@ class StatusLink:
     back: bool
 
 
-def continue_for(receipt):
+def continue_for(receipt, *, tab=None):
     """Where Change status leads once a step's change is applied, or None.
 
     Change status offers it once the change is applied, while the stepper is
     shown (Change status itself already required the Administrator
     capability).
     A change made on a sub-page (an email's editor, a mail schedule) leads
-    Return to its step (#1404); any other step change leads on to the next
-    step not done yet. The change that created the campaign is not a step's
-    change (it goes straight on to the next step instead), so it gets none.
+    Return to its step (#1404), for Pages and emails at ``tab``, the one the
+    change was made on, or else the one of the text it saved; any other step
+    change leads on to the next step not done yet. The change that created the
+    campaign is not a step's change (it goes straight on to the next step
+    instead), so it gets none.
     """
     from .request_models import ConfigurationChangeRequest
 
@@ -1392,7 +1395,12 @@ def continue_for(receipt):
     for key in ("content", "schedules"):
         step = wizard.step(key)
         if key in keys and (key == "content" or item_change) and step:
-            return StatusLink(step.url, step.label, back=True)
+            url = (
+                catalog_url(tab=tab or patch_tab(entries))
+                if key == "content"
+                else step.url
+            )
+            return StatusLink(url, step.label, back=True)
     order = [page.key for page in PAGES]
     revision = invitation_revision(configuration, campaign.pk)
     upcoming = build(

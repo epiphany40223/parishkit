@@ -31,6 +31,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 # The email tables' Delete dialog posts here (#879).
 DELETE = "/admin/campaign/content/deletion/"
+# The tab that lists the emails.
+EMAILS = "?tab=emails"
 
 
 def setup(store):
@@ -405,7 +407,7 @@ def test_content_stale_base_noop_and_route_scope(auth_service, google):
     assert browser.get(catalog + "page/financial/").status_code == 404
     assert browser.get(catalog + "unknown/welcome/").status_code == 404
     # The never-sent critical alert (#913) is neither listed nor editable.
-    assert b"Critical alert" not in browser.get(catalog).content
+    assert b"Critical alert" not in browser.get(catalog + EMAILS).content
     assert browser.get(catalog + "email/critical_alert/").status_code == 404
     assert browser.get(path + "?html=hidden").status_code == 400
     assert post(browser, catalog, values(store)).status_code == 400
@@ -465,7 +467,8 @@ def test_receipt_template_edits_one_selection_and_retains_old_revision(
     browser, _ = signed_in()
     path = catalog + "email/confirmation/"
     with task_login(ServiceRole.WEB):
-        assert b"Edit confirmation email" in browser.get(catalog).content
+        listing = browser.get(catalog + EMAILS).content
+        assert b"Each Submit, right away" in listing and b"Before" in listing
         assert b"Before" in browser.get(path).content
         preview = post(browser, path, values(store, subject="After"))
         assert b"Submitted:" in preview.content and b"Questions:" not in preview.content
@@ -630,7 +633,8 @@ def test_preview_changes_answers_the_review_dialog(auth_service, google, monkeyp
     path = catalog + "page/welcome/"
     editor = browser.get(path).content.decode()
     assert 'data-review-open="content-review"' in editor
-    assert 'data-review-return="/admin/campaign/content/"' in editor
+    assert 'data-review-return="/admin/campaign/content/?tab=form"' in editor
+    assert 'data-review-return-focus="content-page-welcome"' in editor
     # Nothing is saved yet, so there is nothing to remove.
     assert 'id="content-remove-form"' not in editor
     requests = ConfigurationChangeRequest.objects.count()
@@ -772,7 +776,7 @@ def test_confirmation_editor_folds_a_retired_closing_note(
             == "applied"
         )
     browser, _ = signed_in()
-    body = browser.get(catalog).content.decode()
+    body = browser.get(catalog + EMAILS).content.decode()
     assert "closing note" not in body and "submission_confirmation" not in body
     assert browser.get(catalog + "page/submission_confirmation/").status_code != 200
     path = catalog + "email/confirmation/"
@@ -869,11 +873,11 @@ def test_closing_note_without_confirmation_email_is_listed_and_folded(
     campaign, catalog, _ = setup(store)
     plant(store, monkeypatch, closing_note(campaign))
     browser, _ = signed_in()
-    body = browser.get(catalog).content.decode()
-    confirmation = body.split(">Confirmation email<", 1)[1].split("<h3", 1)[0]
+    body = browser.get(catalog + EMAILS).content.decode()
+    confirmation = body.split(">Confirmation email<", 1)[1].split("</section>", 1)[0]
     fallback = ReceiptTemplate()
     assert fallback.subject in confirmation
-    assert "No template yet." not in confirmation
+    assert "Nothing is saved yet." not in confirmation
     path = catalog + "email/confirmation/"
     editor = browser.get(path)
     assert "Call the office." in editor.content.decode()
@@ -925,8 +929,8 @@ def test_stale_saved_content_is_flagged_and_resaves_without_an_edit(
     )
     plant_stale(store, monkeypatch, page, email)
     browser, _ = signed_in()
-    listing = browser.get(catalog).content.decode()
-    pages, emails = listing.split(">Email templates</h2>", 1)
+    pages = browser.get(catalog).content.decode()
+    emails = browser.get(catalog + EMAILS).content.decode()
     welcome = pages.split(">Family welcome</a>", 1)[1].split("</li>", 1)[0]
     assert "Re-save recommended" in welcome
     assert pages.count("Re-save recommended") == 1
@@ -951,7 +955,7 @@ def test_stale_saved_content_is_flagged_and_resaves_without_an_edit(
         "<p>Welcome to {{ parish_name }}.</p>"
     )
     assert browser.get(path).context["stale"] is None
-    pages = browser.get(catalog).content.decode().split(">Email templates</h2>", 1)[0]
+    pages = browser.get(catalog).content.decode()
     assert "Re-save recommended" not in pages
 
 
@@ -985,7 +989,7 @@ def test_family_email_that_lost_its_code_is_flagged_and_refused(
     )
     plant_stale(store, monkeypatch, email)
     browser, _ = signed_in()
-    listing = browser.get(catalog).content.decode()
+    listing = browser.get(catalog + EMAILS).content.decode()
     assert "Can't be sent until fixed" in listing
     assert "Re-save recommended" not in listing
     path = catalog + "email/initial/" + email["id"] + "/"
@@ -1037,10 +1041,10 @@ def test_folded_confirmation_with_a_stale_note_resaves_clean(
         plant_stale(store, patched, email, note)
     browser, _ = signed_in()
     confirmation = (
-        browser.get(catalog)
+        browser.get(catalog + EMAILS)
         .content.decode()
         .split(">Confirmation email<", 1)[1]
-        .split("<h3", 1)[0]
+        .split("</section>", 1)[0]
     )
     assert "Re-save recommended" in confirmation
     path = catalog + "email/confirmation/"
@@ -1097,7 +1101,7 @@ def test_catalog_lists_who_sends_each_email_and_offers_delete_when_unused(
         == "applied"
     )
     browser, _ = signed_in()
-    page = unescape(browser.get(catalog).content.decode())
+    page = unescape(browser.get(catalog + EMAILS).content.decode())
 
     def row(identifier):
         """The table row whose Edit opens ``identifier``'s editor."""
@@ -1111,7 +1115,10 @@ def test_catalog_lists_who_sends_each_email_and_offers_delete_when_unused(
     assert '<span class="help">(copy 2)</span>' in rows[later["id"]]
     assert f'action="{DELETE}"' in page
     assert f'value="{store.active().digest}"' in page
-    assert "Initial invitation" in rows[used["id"]]
+    # The schedule that sends it, with its date and time.
+    assert re.search(
+        r'content-send">Initial invitation, <time datetime="[^"]+Z?"', rows[used["id"]]
+    )
     assert f'aria-label="Edit {names[used["id"]]}"' in rows[used["id"]]
     assert "Delete Same" not in rows[used["id"]]
     assert "data-select-row" not in rows[used["id"]]
@@ -1141,7 +1148,7 @@ def added(store, campaign, *rows, schedule=None, sent=None):
 
 def catalog_names(browser, catalog, *records):
     """Each record's name on Pages and emails, as its Edit control reads it."""
-    page = unescape(browser.get(catalog).content.decode())
+    page = unescape(browser.get(catalog + EMAILS).content.decode())
     names = {}
     for row in records:
         at = page.index(f"/email/reminder/{row['id']}/")
@@ -1211,7 +1218,7 @@ def test_copies_keep_their_writing_order_through_edits_and_deletes(
     assert shown[edited["id"]] == "Same"
     assert shown[third["id"]] == "Same (copy 2)"
     # The Pages and emails rows are listed in that order too.
-    page = browser.get(catalog).content.decode()
+    page = browser.get(catalog + EMAILS).content.decode()
     assert page.index(edited["id"]) < page.index(third["id"])
 
 
@@ -1454,3 +1461,31 @@ def test_archived_campaign_refuses_every_editor_request(auth_service, google):
         assert refusal == f"{navigation.ARCHIVED}.", path
     assert ConfigurationChangeRequest.objects.count() == before
     assert spare["id"] in saved_emails()
+
+
+def test_each_tab_draws_its_own_list(auth_service, google):
+    """``?tab=`` opens one of the three; an unknown one is the first, and any other
+    parameter is refused. The texts outside the form say when Families see them."""
+    store = auth_service.store
+    _campaign, catalog, _ = setup(store)
+    browser, _ = signed_in()
+    drawn = {
+        tab: browser.get(f"{catalog}?tab={tab}").content.decode()
+        for tab in ("form", "outside", "emails", "other")
+    }
+    marks = {
+        "form": 'id="family-pages"',
+        "outside": 'id="content-page-login_help"',
+        "emails": 'id="email-templates"',
+    }
+    for tab, page in drawn.items():
+        shown = {name for name, mark in marks.items() if mark in page}
+        assert shown == {"form" if tab == "other" else tab}
+        assert 'data-refresh-url="' not in page or (
+            f'data-refresh-url="{catalog}?tab={"form" if tab == "other" else tab}"'
+            in page
+        )
+    assert "When a link or a code isn&#x27;t accepted." in drawn["outside"]
+    assert browser.get(catalog + "?tab=emails&page=2").status_code == 400
+    editor = browser.get(catalog + "page/login_help/").content.decode()
+    assert f'<a href="{catalog}?tab=outside">Pages and emails</a>' in editor

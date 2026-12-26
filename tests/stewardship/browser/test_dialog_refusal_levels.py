@@ -25,8 +25,7 @@ import pytest
 
 from .backup_test_components import PAGE as INTEGRATION
 from .conftest import NOW
-from .content_catalog_components import FAILED
-from .content_catalog_components import REFUSED as CATALOG
+from .content_catalog_components import EMAILS, FAILED, REFUSED
 from .family_test_components import SEND as FAMILY_TEST
 from .held_emails_components import SIGNED_OUT as HELD_SIGNED_OUT
 from .restore_review_components import SIGNED_OUT as RESTORE_SIGNED_OUT
@@ -62,6 +61,9 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
+# Pages and emails' tab with the email tables, whose rows have Delete (#1063).
+CATALOG = REFUSED + EMAILS
+NOT_APPLIED = FAILED + EMAILS
 ERROR_LINE = "dialog[open] [data-confirm-error]"
 SAID = "dialog[open] [data-confirm-said]"
 UNREACHABLE = (
@@ -281,7 +283,7 @@ def test_a_status_that_can_no_longer_be_read_is_an_error(page, component_origin)
 
 def test_a_change_that_did_not_apply_is_an_error(page, component_origin, axe_source):
     """A recorded change that failed: the error, and its status's link."""
-    open_page(page, component_origin, FAILED, width=1366)
+    open_page(page, component_origin, NOT_APPLIED, width=1366)
     styled(page)
     ask(page, "Delete Last call").click()
     line = check_line(page, ERROR, "Not applied")

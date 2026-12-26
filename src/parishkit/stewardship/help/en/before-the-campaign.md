@@ -88,7 +88,7 @@ you choose. Set up the ones you want here too, with
 
 ## Try everything in Testing mode {#try}
 
-On [Pages and emails](page:content_catalog), choose
+On [Pages and emails](page:content_catalog), choose **Emails**, then
 **Preview and send test** for an email. On
 [Campaign settings](page:campaign_settings), choose
 **Try the Family form as a chosen Family** to fill the form in yourself.

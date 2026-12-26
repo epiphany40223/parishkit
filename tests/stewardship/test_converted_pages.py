@@ -404,8 +404,11 @@ CONVERTED_PARTS_GROUPS = {
         "production-cancel-review.html",
         # Preview and test email's test states as badges (#3227).
         "components/mail-test-badge.html",
-        # The Family pages in the form's order, and one text's line (#1063).
+        # Pages and emails' three tabs, one text's line and one state (#1063).
         "page-order-list.html",
+        "content-outside.html",
+        "content-emails.html",
+        "text-state.html",
         "page-text.html",
         "own-page-rename.html",
         "own-page-refused.html",
@@ -512,6 +515,9 @@ CONVERTED_SHEETS = {
 # components/tabs.html to draw, each with that page (#3146).
 TAB_PANELS = {
     f"users-{key}.html": "users.html" for key in ("users", "leaders", "emails")
+} | {
+    f"{name}.html": "content-catalog.html"
+    for name in ("page-order-list", "content-outside", "content-emails")
 }
 # The one colour construct such a sheet may hold: the dark scheme's plate
 # behind an uploaded image, light-dark() with a transparent light half, and

@@ -13,6 +13,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
+from .content_catalog_components import CATALOG, EMAILS
 from .family_test_components import CHOSEN, CHOSEN_ONE
 from .keyboard import tab_to_next, tab_to_previous
 from .test_family_test_in_place import answer_checks
@@ -39,7 +40,8 @@ PINNED = {
     "/users": 320,
     "/admin/users/sessions/": 320,
     "/admin/users/automation/": 320,
-    "/content-catalog": 320,
+    # The emails' tables; the page's other tabs have none (#1063).
+    CATALOG + EMAILS: 320,
     "/campaign-stepper-schedules": 320,
     "/schedule-calendar": 320,
     "/past-campaigns": 320,
@@ -290,7 +292,7 @@ def test_a_focused_rows_ring_crosses_the_column(page, component_origin, width):
     """Coming back from an email's page focuses its row in the table (Pages
     and emails): its ring runs on over the pinned cells, at any width, and
     the box stays where it was."""
-    box = open_table(page, component_origin, "/content-catalog", width)
+    box = open_table(page, component_origin, CATALOG + EMAILS, width)
     scroll_to(page, box, 0)
     row = box.locator("tbody > tr[tabindex]").first
     row.scroll_into_view_if_needed()

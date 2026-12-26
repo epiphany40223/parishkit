@@ -107,6 +107,7 @@ from parishkit.stewardship.accounts import (
 )
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
 from parishkit.stewardship.accounts.option_editing import option_changes
 from parishkit.stewardship.accounts.page_order import page_list
 from parishkit.stewardship.accounts.schedule_forms import email_names
@@ -585,6 +586,8 @@ def components(context, admin):
         CONTENT: content(
             "content-catalog.html",
             {
+                "tabs": content_tabs(CONTENT, {}),
+                "outcome_id": outcome_id("form"),
                 "page_list": page_list(
                     ORDER_VALUES,
                     [

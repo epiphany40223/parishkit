@@ -48,6 +48,7 @@ from .authentication import runtime
 from .campaign_forms import MINISTRIES_MISSING
 from .campaign_wizard import mail_test_words
 from .content_forms import EMAIL_LABELS, sample_render
+from .content_tabs import catalog_url
 from .email_order import creation_order
 from .go_live_check import remember_check
 from .go_live_commands import SALT as COMMAND_SALT
@@ -178,6 +179,8 @@ FIXES = {
     "family_email_unsendable": "content_catalog",
     "campaign_closed": "schedule_settings",
 }
+# The tab of Pages and emails that lists what a problem is about.
+_FIX_TABS = {"family_email_unsendable": "emails", "page_reference_unavailable": "form"}
 
 
 # Every Check step action, by its form's ``action``, with its other fields.
@@ -404,8 +407,14 @@ def _problems(preview):
             ]
         else:
             name = FIXES.get(code)
+            tab = _FIX_TABS.get(code)
             links = (
-                [(reverse(f"admin:{name}"), admin_navigation.PAGES[name].label)]
+                [
+                    (
+                        catalog_url(tab=tab) if tab else reverse(f"admin:{name}"),
+                        admin_navigation.PAGES[name].label,
+                    )
+                ]
                 if name
                 else []
             )

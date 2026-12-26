@@ -23,6 +23,7 @@ from parishkit.stewardship.web.contracts import filters
 from . import campaign_wizard
 from .admin_editing import error_response, principal
 from .authentication import runtime
+from .content_tabs import catalog_url, item_tab
 from .limiting import LimiterUnavailable
 
 
@@ -47,7 +48,10 @@ def step_continue(request):
         )
         if upcoming is None or not upcoming.url:
             raise ValueError("No later Campaign setup step.")
-        response = HttpResponseRedirect(upcoming.url, status=303)
+        # An item's own step is Pages and emails, open at the item's tab.
+        item = values.get("item")
+        url = catalog_url(tab=item_tab(item)) if item else upcoming.url
+        response = HttpResponseRedirect(url, status=303)
         response["Cache-Control"] = "no-store"
         return response
     except (

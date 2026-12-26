@@ -65,6 +65,7 @@ from .admin_editing import (
 from .authentication import runtime
 from .campaign_views import _scope, _state
 from .content_forms import revision_patch, sample_render
+from .content_tabs import catalog_url
 from .content_views import (
     _content_campaign,
     _records,
@@ -129,7 +130,7 @@ def ended_new(*, typed):
     return UserFacingStale(
         ENDED,
         fix=_("The campaign has ended, so no page can be added."),
-        link=reverse("admin:content_catalog"),
+        link=catalog_url(tab="form"),
         link_label=_("Pages and emails"),
         reason="stale_page",
     )
@@ -373,7 +374,7 @@ def _add_page(request, form, campaign, *, status=200):
             "campaign": campaign,
             "visual": writing_area(form),
             "post_url": request.path,
-            "catalog_url": reverse("admin:content_catalog"),
+            "catalog_url": catalog_url(tab="form"),
             "errors": summary_errors(form) if status == 400 else [],
         },
         status=status,
@@ -397,7 +398,7 @@ def _confirmed(request, service, actor, salt, *, link=None):
     """Apply: the signed change recorded, and its status page. ``link`` is where an
     expired review is asked for again; Add a page has none, since its text stays."""
     # Change status leads back to the list, which these addresses are not.
-    listing = reverse("admin:content_catalog")
+    listing = catalog_url(tab="form")
     receipt = confirm_intent(
         request,
         service,
@@ -475,7 +476,7 @@ def content_page_order(request, campaign_id):
         )
         salt = f"{SALT}:{campaign_id}"
         if action == "confirm":
-            listing = reverse("admin:content_catalog")
+            listing = catalog_url(tab="form")
             return _confirmed(request, service, actor, salt, link=listing)
         return _reviewed(request, service, actor, campaign_id, change, salt)
 

@@ -65,7 +65,7 @@ POSTED = """() => new FormData(document.getElementById('page-order-form'))
   .getAll('page')"""
 # What a move must not move: the list's edges, its headings, Save and what
 # follows the panel.
-AROUND = """() => ['.page-order-head', '.page-order-rows', '#other-pages-title',
+AROUND = """() => ['.page-order-head', '.page-order-rows',
     '#page-order-form .panel-footer [type=submit]', '[data-page-order-usual]',
     '#own-page-add', '#page-order-outcome']
   .flatMap((name) => {
@@ -504,7 +504,7 @@ def test_a_page_that_is_switched_off_says_so_under_the_list(page, component_orig
 
 @EVERY
 def test_a_link_asks_before_an_unsaved_move_is_lost(page, component_origin, axe_source):
-    """Every link of the page, in the list or not. Stay keeps the move and gives
+    """A link in the list and one under it. Stay keeps the move and gives
     the link focus; an unmoved list, or one moved back, asks nothing."""
     problems = open_page(page, component_origin, OWN_TWO, width=1366)
     page.route("**/content-edit", lambda route: route.fulfill(body="<p>The editor"))
@@ -512,8 +512,7 @@ def test_a_link_asks_before_an_unsaved_move_is_lost(page, component_origin, axe_
     dialog = page.get_by_role("dialog", name="Leave without saving the order?")
     for link in (
         page.get_by_role("link", name="Our new hall"),
-        page.get_by_role("link", name="Family sign-in help"),
-        page.get_by_role("link", name="Open Campaign settings"),
+        page.get_by_role("link", name="Campaign settings"),
     ):
         link.click()
         visible(dialog)

@@ -3188,6 +3188,11 @@ tests in `browser/test_tabs.py` and
   chosen, at the address it was last shown at: its table keeps its page,
   size and sort, and a ticked row it still lists stays ticked. The shared
   script does this for every page with tabs (#3146).
+- **A form with its own Save.** A panel whose form holds an unsaved change asks before
+  another tab is chosen, by Back and Forward too, in the page's shared discard dialog
+  (`data-discard-form`, `data-discard-dialog`). Leave without saving drops the change,
+  and the tab is drawn as saved when it is next chosen. The first is Pages and emails'
+  Family form ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)).
 - **Dialogs.** A dialog belongs to its tab and is never open on a tab that
   is not shown, where it would hold the page unseen. While one is open,
   Back and Forward leave the tab as it is; and a review whose tab the
