@@ -4,12 +4,13 @@
 Limitations selection (0126), each a copy that reads one answers scope where
 its original reads live answers only. Pledges, Financial stewardship, the
 Family hub and Limitations read them while the site is in Testing mode
-(``test_testing_pledges_postgresql.py``). Production keeps reading the
-originals; given live answers, each twin returns exactly its original's
-result, an Edit and a decision in force included, read through the
-restricted web login. 0234's closing check passes on the installed schema and
-refuses a twin with its original's live-only body, one made SECURITY DEFINER,
-one with other grants and a missing one, each in a transaction rolled back.
+(``test_testing_pledges_postgresql.py``), and for live answers too since
+#3903. Given live answers, each twin returns exactly its original's result,
+an Edit and a decision in force included, read through the restricted web
+login, also before any answer and archived. 0234's closing check passes on
+the installed schema and refuses a twin with its original's live-only body,
+one made SECURITY DEFINER, one with other grants and a missing one, each in a
+transaction rolled back.
 """
 
 import json
@@ -22,11 +23,12 @@ from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Action
-from parishkit.stewardship.reports.financial import FinancialQuery
+from parishkit.stewardship.reports.financial import FINANCIAL_SORTING, FinancialQuery
 from parishkit.stewardship.reports.limitations import LimitationsQuery
 from parishkit.stewardship.responses.limitation_review import decide_limitations
 
 from ..test_financial_answers import OPTIONS
+from .auth_builders import unguarded
 from .earlier_guards import put_back_0238
 from .response_builders import (
     activate_response_service,
@@ -65,6 +67,7 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
         selected=(4, 9),
     )
     harness = activate_response_service(harness)
+    assert agreed(harness) == []
     with web_login():
         form = load_form(harness)
         answers = answers_for(form)
@@ -138,6 +141,48 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
         filters,
     )
     assert pledges["rows"] == limited["members"] == limited["families"] == []
+    pledged = agreed(harness)
+    assert pledged
+    # Archived, the campaign reads its own source once there is no current one.
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_campaign_credentials SET source_snapshot_id="
+            "(SELECT snapshot_id FROM stewardship_source_current) "
+            "WHERE campaign_id=%s",
+            [harness.campaign.pk],
+        )
+        assert cursor.rowcount == 1
+        cursor.execute("UPDATE stewardship_campaign SET state='archived'")
+        cursor.execute(
+            "UPDATE stewardship_source_current "
+            "SET generation=0,organization_id=NULL,snapshot_id=NULL"
+        )
+    assert agreed(harness) == pledged
+
+
+def agreed(harness):
+    """Every Financial read, in each order, population and filter, is the same
+    through both selections; returns the rows of them all."""
+    queries = [
+        *(FinancialQuery(scope="historical", sort=s) for s in FINANCIAL_SORTING.tokens),
+        FinancialQuery(),
+        FinancialQuery(search="example"),
+        FinancialQuery(scope="historical", search="example"),
+    ]
+    rows = []
+    with connection.cursor() as cursor:
+        for query in queries:
+            parameters = json.dumps({"filters": query.sql_filters(), "proof": None})
+            for page in ("NULL,NULL", "1,1", "2,1"):
+                cursor.execute(
+                    f"SELECT {FINANCIAL}(%(c)s,%(p)s::jsonb,{page})::text,"
+                    f"{SCOPED_FINANCIAL}(%(c)s,%(p)s::jsonb,'live',NULL,{page})::text",
+                    {"c": harness.campaign.pk, "p": parameters},
+                )
+                old, new = cursor.fetchone()
+                assert old == new, (query, page)
+                rows += json.loads(new)["rows"]
+    return rows
 
 
 MIGRATION = (SCHEMA_FILES / "migrations/0234_testing_pledge_reads.sql").read_text(

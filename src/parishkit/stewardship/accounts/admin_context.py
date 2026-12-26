@@ -588,7 +588,7 @@ UNREAD = object()
 # does: the Ministry module, a promoted and uncompacted source, the
 # campaign's Ministries (plus removed ones with a current request), the
 # viewer's scope and the latest revision. The selection derives that scope
-# in SQL from the signed-in actor (stewardship_ministry_followup_v2, #389
+# in SQL from the signed-in actor (stewardship_ministry_followup_v4, #389
 # L3), as the page does, and the page's cross-check against Python's view of
 # the same actor applies here too, so the count never exceeds what the queue
 # shows. When the page would say the Ministry follow-up is turned off or
@@ -629,7 +629,7 @@ UNREAD = object()
 # lists the Financial stewardship selection's rows (every Family whose
 # current live response answers the financial section: the selection's
 # own set), so the count is that selection's To review total. When the
-# page would say Pledges are unavailable (stewardship_financial_report_v1:
+# page would say Pledges are unavailable (stewardship_financial_report_v2:
 # the campaign's source snapshot, the current one or an archived
 # campaign's own, is not promoted and uncompacted) the count is NULL and no
 # number shows; a campaign without Financial stewardship has no Pledges
@@ -698,9 +698,10 @@ LEFT JOIN LATERAL (
         ARRAY(SELECT (m->>'duid')::bigint
             FROM jsonb_array_elements(coalesce(v->'ministries','[]'::jsonb)) m)
             AS ministries
-    FROM stewardship_ministry_followup_v2(
+    FROM stewardship_ministry_followup_v4(
         campaign_uuid => %(campaign)s, filters => %(filters)s::jsonb,
-        actor_uuid => %(viewer)s, page_limit => 0) v
+        actor_uuid => %(viewer)s, answers_mode => %(answers_mode)s,
+        answers_epoch => %(answers_epoch)s::uuid, page_limit => 0) v
     WHERE %(ministry)s
 ) f ON true
 LEFT JOIN LATERAL (
@@ -721,9 +722,10 @@ LEFT JOIN LATERAL (
         ARRAY(SELECT (m->>'duid')::bigint
             FROM jsonb_array_elements(coalesce(v->'ministries','[]'::jsonb)) m)
             AS ministries
-    FROM stewardship_ministry_followup_v2(
+    FROM stewardship_ministry_followup_v4(
         campaign_uuid => %(campaign)s, filters => %(roster_filters)s::jsonb,
-        actor_uuid => %(viewer)s) v
+        actor_uuid => %(viewer)s, answers_mode => %(answers_mode)s,
+        answers_epoch => %(answers_epoch)s::uuid) v
     WHERE %(roster)s
 ) t ON true
 """
@@ -874,7 +876,6 @@ def _read_open_counts(
     from parishkit.stewardship.reports.limitations import menu_filters
     from parishkit.stewardship.reports.ministry_followup import (
         FollowupQuery,
-        followup_counts,
         in_scope,
         selection_filters,
     )
@@ -919,7 +920,7 @@ def _read_open_counts(
         )
     with connection.cursor() as cursor:
         cursor.execute(
-            followup_counts(sql, scope),
+            sql,
             census_changes.answers_parameters(scope)
             | {
                 "census": census,

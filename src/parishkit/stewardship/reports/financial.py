@@ -38,11 +38,12 @@ from .financial_documents import period_years
 from .information import parse_page
 from .money import MoneyAmount, source_cents
 from .participation import DEFAULT_SCOPE, SCOPE_LABELS
+from .response_metrics import answers_read
 
 PAGE_SIZE = 50
 # Rows per page the page offers; the selection accepts 1-200.
 PAGE_SIZES = (25, 50, 100)
-# The installed selection (stewardship_financial_report_v1; its dates are
+# The installed selection (stewardship_financial_report_v2; its dates are
 # browser-zone days since migration 0110) orders and pages the pledges
 # itself, so its closed ``sort`` vocabulary is the whole list of column
 # sorts: Family by name (the shown surname-and-heads name), Family DUID
@@ -232,7 +233,7 @@ class FinancialQuery:
         return replace(self, sort=unfiltered.sort, zone="", page=1) != unfiltered
 
     def sql_filters(self):
-        """The filters as ``stewardship_financial_report_v1`` takes them.
+        """The filters as ``stewardship_financial_report_v2`` takes them.
 
         Its closed shape (unchanged, so no migration) has no ``scope``: the
         historical population is its ``active`` "any" (every responding
@@ -358,11 +359,9 @@ def in_offered_order(by_option, labels):
     )
 
 
-# The pledge selection and its answers-scoped twin (frozen migration 0234),
-# each taking the campaign, the filters with the giving proof, the twin's
-# answers scope, and the page with its size.
-SELECTION = "SELECT stewardship_financial_report_v1(%s,%s::jsonb,%s,%s)::text"
-SCOPED_SELECTION = (
+# The pledge selection (frozen migration 0234), taking the campaign, the
+# filters with the giving proof, the answers read, and the page with its size.
+SELECTION = (
     "SELECT stewardship_financial_report_v2(%s,%s::jsonb,%s,%s::uuid,%s,%s)::text"
 )
 
@@ -372,17 +371,14 @@ def select_financial(campaign_id, query, proof, *, scope=None, page=None, size=N
 
     The one read of Financial stewardship, Pledges and the Family hub's
     Financial tab. ``scope`` is the answers read (a ``ResponseScope``): live
-    ones when None or Production, through the same call as before #3151; a
-    Testing rehearsal's through the scoped twin. Without ``page`` every
-    matching pledge is read. The caller has checked who may read them.
+    ones when None or Production, else a Testing rehearsal's (#3151).
+    Without ``page`` every matching pledge is read. The caller has checked
+    who may read them.
     """
-    values = [campaign_id, json.dumps({"filters": query.sql_filters(), "proof": proof})]
-    testing = scope is not None and scope.mode == "testing"
-    if testing:
-        values += [scope.response_mode, scope.rehearsal_epoch_id]
+    parameters = json.dumps({"filters": query.sql_filters(), "proof": proof})
     with connection.cursor() as cursor:
         cursor.execute(
-            SCOPED_SELECTION if testing else SELECTION, [*values, page, size]
+            SELECTION, [campaign_id, parameters, *answers_read(scope), page, size]
         )
         value = cursor.fetchone()
     return json.loads(value[0]) if value and value[0] else None
