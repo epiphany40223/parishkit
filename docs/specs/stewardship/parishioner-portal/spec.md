@@ -605,10 +605,11 @@ The wide campaign banner is used in emails only, not on the Family pages. They a
 decorative (empty text alternatives), since the headings and text already carry
 their meaning, and scale down to fit a phone screen.
 
-Steps are assembled from enabled modules, in this built-in order. Until go-live, an
+Steps are assembled from enabled modules, in this built-in order. An
 Administrator can give steps 2 to 7 [another
 order](../family-page-designer/spec.md#the-page-list), with steps 2 to 4 as one
-block:
+block, and put [pages of the parish's own](../family-page-designer/spec.md#own-pages)
+among them:
 
 1. Welcome and prior-submission status.
 2. Family census, when enabled.
@@ -637,7 +638,8 @@ block:
    enabled census and Ministry subsections.
 5. Financial stewardship, when enabled.
 6. Closing, a content-only page shown only while the campaign's closing content
-   has visible text; removing or emptying that content removes the step.
+   has visible text; [deleting the page](../family-page-designer/spec.md#the-page-list)
+   removes its text, and so the step.
 7. Additional information, when enabled.
 8. Review and final Submit.
 

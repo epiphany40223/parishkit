@@ -6,7 +6,8 @@ that holds a secret, with a seeded key and another field invalid, so the
 page drawn again after the refusal is checked too, and then ``pk-admin
 get`` over every page of the admin route set that the test data reaches:
 each argument-free route, then every admin page a reached document links
-to, and in the JSON part every status read. Each part finds the pages by
+to (each tab of a page too),
+and in the JSON part every status read. Each part finds the pages by
 itself, whatever it prints, so no part needs another's reads. Across
 every output (documents, ``data``, errors, standard error) and every log
 record it fails on:
@@ -55,6 +56,7 @@ from parishkit.stewardship.accounts import admin_session_store
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.runtime_web import google_provider_settings
 from parishkit.stewardship.source.version_models import SourceFamily, SourceMember
+from parishkit.stewardship.web.tabs import PARAMETER
 
 from . import test_go_live_cleanup_postgresql as cleanup
 from .admin_cli_helpers.generic import runner
@@ -198,6 +200,15 @@ def _links(document):
             yield from row.get("links") or ()
     for form in _forms(document):
         yield form.get("target") or {}
+
+
+def address(link):
+    """The arguments to read a linked page with, its tab among them: a page in
+    tabs shows, and links to, only what its open tab holds (#1063)."""
+    args = dict(link.get("args") or {})
+    if tab := (link.get("query") or {}).get(PARAMETER):
+        args[PARAMETER] = tab
+    return tuple(sorted(args.items()))
 
 
 def family_facts(ring):
@@ -346,8 +357,7 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
             for link in _links(read(name, args)):
                 route = routes.get(link.get("page"))
                 if route and not route.excluded and route.kind in kinds:
-                    linked = tuple(sorted((link.get("args") or {}).items()))
-                    queue.append((route.name, linked))
+                    queue.append((route.name, address(link)))
 
     # The stored credentials setup installed and the provider's secret;
     # each pasted key joins them as it is posted.

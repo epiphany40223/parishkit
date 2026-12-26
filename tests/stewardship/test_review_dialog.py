@@ -133,6 +133,8 @@ DIALOG_PAGES = {
     # Send to the Testing recipient's dialog, which the directory and the
     # Timeline include (#3235; test_family_link_email.py checks both do).
     "family-link-email.html": "components/family-link-email-dialog.html",
+    # Rename, in a dialog of the Family pages list (#1063).
+    "own-page-rename.html": "page-order-list.html",
 }
 
 
@@ -533,7 +535,7 @@ def test_a_dialogs_plain_note_is_a_plain_notice():
     assert "data-irreversible-caution" not in html
     for page, words in (
         ("signed-in-sessions.html", "They can sign in again with Google"),
-        ("content-catalog.html", "Email already sent is never changed."),
+        ("content-emails.html", "Email already sent is never changed."),
     ):
         source = (TEMPLATES / page).read_text(encoding="utf-8")
         assert words in source and "plain_note=plain_note" in source, page
@@ -1210,11 +1212,12 @@ def test_the_content_editor_reviews_in_the_dialog_and_returns_to_its_list():
     assert re.search(
         r'\{% if not direct %\}[^\n]*review=True dialog_id="content-review" '
         r"title=review_title apply_url=post_url return_url=catalog_url "
-        r'outcome_id="content-outcome"',
+        r"return_focus=save_focus outcome_id=outcome_id",
         source,
     )
-    listing = (TEMPLATES / "content-catalog.html").read_text(encoding="utf-8")
-    assert 'review-outcome.html" with outcome_id="content-outcome"' in listing
+    for tab in ("page-order-list", "content-outside", "content-emails"):
+        listing = (TEMPLATES / f"{tab}.html").read_text(encoding="utf-8")
+        assert 'review-outcome.html" with outcome_id=' in listing, tab
     assert not (TEMPLATES / "content-preview.html").exists()
 
 

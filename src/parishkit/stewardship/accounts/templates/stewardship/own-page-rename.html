@@ -1,0 +1,10 @@
+{% load i18n stewardship %}{% comment %}
+The form of Rename for one page of the parish's own (#1063), in its dialog on
+Pages and emails (page-order-list.html) and, refused, in the answer the page
+script reads (own-page-refused.html). ``key`` is the page's name in the form's
+order and ``title`` what the box holds.
+{% endcomment %}<form method="post" id="own-page-rename-{{ key }}" action="{{ order_url }}" autocomplete="off" data-review-open="page-order-review" data-review-refused="own-page-refusal-{{ key }}" data-require-change="base_digest">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="change" value="rename"><input type="hidden" name="page" value="{{ key }}"><input type="hidden" name="base_digest" value="{{ base_digest }}">
+<div class="field"><label for="own-page-title-{{ key }}">{% translate "Title" %}</label><p class="help" id="own-page-title-help-{{ key }}">{% translate "Families see it above the text and in the list of steps." %}</p><input type="text" name="title" id="own-page-title-{{ key }}" maxlength="{{ title_limit }}" value="{{ title }}" aria-describedby="own-page-title-help-{{ key }}"{% if title_error %} aria-invalid="true"{% endif %}></div>
+<div class="dialog-actions">{% button type="submit" autocomplete="off" %}{% translate "Review the title" %}{% endbutton %}{% button type="button" variant="secondary" data-own-page-cancel %}{% translate "Cancel" %}{% endbutton %}</div>
+<div class="own-page-lines"><p><span class="help unchanged-hint" data-unchanged-hint data-idle>{% translate "Change the title to review it." %}</span></p><p class="own-page-refusal" id="own-page-refusal-{{ key }}" role="status" tabindex="-1"></p></div>
+</form>

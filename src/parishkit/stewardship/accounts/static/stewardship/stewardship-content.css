@@ -44,11 +44,10 @@
 
 /* ---- Pages and emails ------------------------------------------------------ */
 
-/* Each mail type's heading, table and Create template, a step apart. */
-.content-page #email-templates .panel-body > h3 { margin: var(--s6) 0 var(--s2); font-size: var(--text-base); }
-.content-page #email-templates .panel-body > h3:first-child { margin-top: 0; }
-.content-page .content-create { margin: var(--s2) 0 0; }
-.content-page #email-templates .panel-body > .help { margin-top: var(--s5); }
+/* What a tab lists, in a line before its list. */
+.content-page .content-lead { margin-bottom: var(--s4); font-size: var(--text-md); }
+/* Each schedule that sends an email, one to a line. */
+.content-send { display: block; }
 
 /* The Family pages in the form's order (page-order-list.html, #1063): each
    row's position with its drag handle (reorder.css), its name and its texts,
@@ -57,7 +56,7 @@
 .content-page .page-order .panel-body > p:not(.status-line, .page-order-usual) { margin: 0 0 var(--s4); font-size: var(--text-md); }
 .content-page .page-order .notice { margin-bottom: var(--s4); }
 .page-order > .panel-body { container: page-order / inline-size; }
-.page-order-head, .page-order-row { display: grid; grid-template-columns: 6.5rem 15rem minmax(0, 1fr); column-gap: var(--s4); }
+.page-order-head, .page-order-row { display: grid; grid-template-columns: 7.75rem 15rem minmax(0, 1fr) 8rem; column-gap: var(--s4); }
 .page-order-head { padding-bottom: var(--s2); border-bottom: 1px solid var(--border); font-size: var(--text-md); font-weight: 600; }
 .page-order-rows { margin: 0; padding: 0; list-style: none; }
 .page-order-row { align-items: start; padding: var(--s2) 0; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
@@ -67,21 +66,55 @@
 .page-order-name, .page-order-texts { margin: 0; padding-block: calc((var(--control-h) - 1lh) / 2); }
 .page-order-name { font-weight: 600; }
 .page-order-texts { min-width: 0; }
-.page-order-texts > .help { margin: 0; }
 .content-page .page-order-texts > .content-items { padding: 0; list-style: none; }
 /* The reason beside Use the usual order keeps its room while the button can
    be used (UI-R-011, UI-R-013). */
 .page-order-usual { margin: var(--s4) 0 0; }
+/* A quiet button's words, not its unseen edge, stand in line with the rest. */
+.page-order :is(.page-order-usual, .page-order-actions) > .btn-quiet { margin-inline-start: calc(-1 * var(--s4)); }
+/* Every Delete stands at the row's end. */
+.page-order-actions > .icon-button { margin-inline-start: auto; }
 .page-order-usual [aria-disabled="false"] + .help { visibility: hidden; }
+/* The parish's own pages. Add a page ends the header line. Both texts before it
+   stand in one place, so its room never changes; so do the lines of the dialogs. */
+.page-order-actions { display: flex; gap: var(--s1); align-items: center; min-height: var(--control-h); }
+#own-page-add-form .panel-body > .help { margin-bottom: var(--s4); }
+/* A warning about a row's change, such as one with no answer, under the row. */
+.page-order-row > [data-in-place-error] { grid-column: 1 / -1; }
+.page-order-actions .btn[aria-disabled="true"] { background: transparent; color: var(--text-subtle); opacity: .6; }
+.page-order-required { display: inline-flex; align-items: center; gap: var(--s1); color: var(--text-muted); font-size: var(--text-sm); }
+/* The pages that aren't in the form, quieter than the list. */
+.page-order-hidden { margin-top: var(--s5); color: var(--text-muted); font-size: var(--text-md); }
+.page-order-hidden h3 { margin: 0 0 var(--s1); font-size: var(--text-md); }
+.content-page .page-order-hidden .content-items { padding: 0; list-style: none; }
+.page-order-hidden strong { font-weight: 600; }
+.content-page .page-order .own-page-holds { flex-basis: 100%; max-width: none; margin: 0; text-align: end; }
+.own-page-add { display: flex; flex: 1 1 20rem; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s3); }
+.own-page-note { display: grid; flex: 1 1 14rem; align-items: center; text-align: end; }
+.own-page-note > span { grid-area: 1 / 1; }
+.page-order:not([data-unsaved]) [data-own-page-wait], .page-order[data-unsaved] [data-own-page-count] { visibility: hidden; }
+.content-page [data-own-page-dialog] .field { margin: var(--s3) 0 0; }
+.content-page [data-own-page-dialog] input[type="text"] { width: 100%; }
+/* A dialog's hint and its refusal are never both said, so they share a place. */
+.own-page-lines { display: grid; min-height: 3lh; margin-top: var(--s2); }
+.own-page-lines > p { grid-area: 1 / 1; margin: 0; }
+.own-page-refusal { color: var(--danger); font-weight: 600; }
+.page-order-compare + section { margin-top: var(--s4); }
 @container page-order (width < 44rem) {
-  .page-order-head, .page-order-row { grid-template-columns: 6.5rem minmax(0, 1fr); }
-  .page-order-head > :last-child { display: none; }
+  .page-order-head, .page-order-row { grid-template-columns: 6.5rem minmax(0, 1fr) 8rem; }
+  .page-order-head > :nth-child(n + 3) { display: none; }
+  .page-order-actions { grid-area: 1 / 3; }
   .page-order-texts { grid-column: 2; padding-top: 0; }
+}
+/* A phone: the actions stand under the texts, so the name has room. */
+@container page-order (width < 28rem) {
+  .page-order-head, .page-order-row { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .page-order-actions { grid-area: auto / 2; }
 }
 /* Text at twice its size on a phone: a column beside the menu has no room. */
 @container page-order (width < 12rem) {
   .page-order-head, .page-order-row { grid-template-columns: minmax(0, 1fr); }
-  .page-order-texts { grid-column: 1; }
+  .page-order-texts, .page-order-actions { grid-area: auto / 1; }
   .page-order-texts .content-items { overflow-wrap: anywhere; }
 }
 /* A finger uses the menu, not the handle; the status line may take two. */
@@ -91,7 +124,7 @@
 }
 /* The review: the order now and after, side by side where there is room. */
 .page-order-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--s4); margin-top: var(--s4); }
-.page-order-compare h3 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+.page-order-compare h3, .page-order-compare + section h3 { margin: 0 0 var(--s2); font-size: var(--text-base); }
 .page-order-compare ol { margin: 0; padding: 0; list-style: none; font-size: var(--text-md); }
 .page-order-compare li + li { margin-top: var(--s1); }
 

@@ -44,6 +44,8 @@ FAMILIES = "Try this email as real Families"
 # Each page state and its heading.
 PAGES = {
     catalog.CATALOG: CATALOG,
+    catalog.CATALOG + catalog.EMAILS: CATALOG,
+    catalog.CATALOG + catalog.OUTSIDE_TAB: CATALOG,
     stepper.CONTENT: CATALOG,
     "/content-settings": "Confirmation email",
     "/content-settings-gated": "Confirmation email",
@@ -79,15 +81,16 @@ PAGES = {
 
 # The page's own layout, as test_schedule_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
-# whose right edge passes the page column's (outside a table's own scroll
-# region), the heading, each family notice whose icon is not beside its
+# whose right edge passes the page column's (outside a table's or a tab row's
+# own scroll region), the heading, each family notice whose icon is not beside its
 # text, and, with the stepper, whether its action row's primary sits at the
 # row's end.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
     .filter((el) => el.checkVisibility())
-    .filter((el) => !el.closest('.table-scroll, .visually-hidden, .setup-sr-only'))
+    .filter((el) => !el.closest('.table-scroll, .tabs-list'))
+    .filter((el) => !el.closest('.visually-hidden, .setup-sr-only'))
     .filter((el) => el.getBoundingClientRect().right > column.right + 0.5)
     .map((el) => el.tagName + '.' + el.className);
   const header = document.querySelector('main .page-header');
@@ -246,7 +249,11 @@ def test_the_delete_dialog_and_the_family_search_fit(
     a Family results stay inside the page column over the Chosen Families
     table, which does not move; both pass axe."""
     problems = open_page(
-        page, component_origin, catalog.CATALOG, width=width, scheme=scheme
+        page,
+        component_origin,
+        catalog.CATALOG + catalog.EMAILS,
+        width=width,
+        scheme=scheme,
     )
     page.get_by_role("button", name="Delete Last call").click()
     dialog = page.locator("#email-reminder-delete")

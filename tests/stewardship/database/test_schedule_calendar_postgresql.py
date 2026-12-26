@@ -851,6 +851,6 @@ def test_naming_emails_costs_the_same_reads_however_many_there_are(
             for _ in range(2)
         )
         added(store, campaign, *rows)
-    page = unescape(browser.get(catalog).content.decode())
+    page = unescape(browser.get(catalog + "?tab=emails").content.decode())
     assert "(copy 9)" in page
     assert named_pages(browser, catalog) == before

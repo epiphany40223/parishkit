@@ -420,7 +420,8 @@ the specs do, so copies cannot drift:
     needs no second path.
   - A row that must stay first or last keeps its place: it has no menu and no
     handle, and says so where its menu would be ("Always first", "Always
-    last"). No other row can be put past it, so the menus offer, and the status
+    last"; with two at the end, "Always next to last" for the one before). No other
+    row can be put past it, so the menus offer, and the status
     line counts, only the places between, and a drag that goes past it shows
     its line on its near side. A list may have several of each. Last was added
     2026-12-16

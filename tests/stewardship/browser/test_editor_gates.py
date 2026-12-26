@@ -334,6 +334,10 @@ def test_leader_roles_need_one_ticked(page, component_origin):
 NOT_SETTINGS = {
     r"csrfmiddlewaretoken": "the security token",
     r"action": "which step the post asks for, the same every time",
+    r"change": (
+        "which of the Family pages list's changes the form posts, the same every"
+        " time (Rename's setting is its visible title, #1063)"
+    ),
     r"resolve": (
         "which row action the post asks for, the same every time (Census"
         " changes' Edit value dialog posts resolve=edit, #879)"

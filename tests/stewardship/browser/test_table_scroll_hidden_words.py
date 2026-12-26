@@ -29,8 +29,8 @@ CHROMIUM = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True
 # One state of each converted page whose table cells hold visually hidden
 # words (the widest state where there is one), with its heading.
 PAGES = {
-    # Pages and emails.
-    "/content-catalog": "Pages and emails",
+    # Pages and emails: the emails' tables, in their tab (#1063).
+    "/content-catalog?tab=emails": "Pages and emails",
     # Users: its tabs' three tables (#3146), the users, the ParishSoft
     # Ministry leaders without a user and Email Ministry leaders, sorted by
     # heading (#3073).

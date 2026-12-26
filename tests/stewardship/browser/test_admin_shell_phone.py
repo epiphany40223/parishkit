@@ -159,6 +159,7 @@ CLEARED_STEPS = [
     "/setup-slack-step",
     "/go-live-back",
     "/content-catalog-resave",
+    "/content-catalog-resave?tab=emails",
     "/security-home",
     "/admin/campaign/content/test/00000000-0000-0000-0000-000000001519/?sent=1",
     "/backup-key-code",

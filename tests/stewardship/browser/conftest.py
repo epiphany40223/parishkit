@@ -2609,6 +2609,12 @@ def component_responses():
     # partials' and each converted group's page sheet, #2420), by name, so a
     # group that converts adds no line here.
     sheets = Path(finders.find("stewardship/stewardship-admin.css")).parent
+    # The form parts' pictures (#1063), by name too.
+    for path in sorted(sheets.glob("form-parts/*.svg")):
+        responses[f"/static/stewardship/form-parts/{path.name}"] = (
+            "image/svg+xml",
+            shipped(f"stewardship/form-parts/{path.name}", path),
+        )
     # The palettes' own (#3012) are beside them.
     for path in sorted(
         (*sheets.glob("stewardship-*.css"), *sheets.glob("palettes/*.css"))

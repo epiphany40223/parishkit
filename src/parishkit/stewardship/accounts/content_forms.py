@@ -10,6 +10,11 @@ from django import forms
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.family_pages import (
+    PARTS,
+    has_seen_text,
+    own_pages,
+)
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
     FAMILY_CREDENTIAL_PLACEHOLDERS,
@@ -40,7 +45,8 @@ from parishkit.stewardship.web.refusals import UserFacingError
 
 from .content_defaults import default_data, drawn_values, retired_data
 from .content_editor import editor_tools
-from .content_refusals import placeholder_problems, size_problem
+from .content_refusals import part_problems, placeholder_problems, size_problem
+from .form_parts import sample_with_parts
 
 PAGE_LABELS = {
     "welcome": _("Family welcome"),
@@ -51,18 +57,22 @@ PAGE_LABELS = {
     "member_census": _("Member census introduction"),
     "ministry": _("Ministry introduction"),
     "financial": _("Financial stewardship introduction"),
-    "closing": _("Closing page (remove its text to skip the page)"),
+    "closing": _("Closing page"),
     "additional": _("Additional information prompt"),
     "review": _("Review and attestation introduction"),
-    # The page draws these itself (#3092), so a text that repeats them, as
-    # the earlier default did, says them twice.
-    "thank_you": _(
-        'Thank You page (the page already shows its "Thank you!" heading and '
-        "the confirmation email line; don't repeat them)"
-    ),
+    "thank_you": _("Thank You page"),
     "access_denied": _("Access-denied contact help"),
     # Retired (#260, see receipt_note): labels history only, never editable.
     "submission_confirmation": _("Confirmation email: closing note (retired)"),
+}
+# What an editor says above a page's text.
+PAGE_NOTES = {
+    # The page draws these itself (#3092), so a text that repeats them, as the
+    # earlier default did, says them twice.
+    "thank_you": _(
+        'The page already shows its "Thank you!" heading and the line about the '
+        "confirmation email, so don't repeat them here."
+    ),
 }
 EMAIL_LABELS = {
     "initial": _("Initial invitation"),
@@ -103,7 +113,8 @@ LEGACY_PAGE_REFERENCES = frozenset(
 def page_slots(campaign):
     """Expose enabled module introductions; retained disabled text stays inert.
 
-    The retired receipt closing note is never offered (see receipt_note).
+    The retired receipt closing note is never offered (see receipt_note). The
+    parish's own pages (#1063) come last, each by its title.
     """
     excluded = {
         slot
@@ -118,7 +129,24 @@ def page_slots(campaign):
     if not campaign["additional_information"]:
         excluded.add("additional")
     excluded.add("submission_confirmation")
-    return {slot: label for slot, label in PAGE_LABELS.items() if slot not in excluded}
+    labels = {slot: name for slot, name in PAGE_LABELS.items() if slot not in excluded}
+    return labels | own_pages(campaign)
+
+
+def is_own_page(kind, slot):
+    """Whether this is the text of one of the parish's own pages (#1063).
+
+    Such a text has no default, and is there for as long as its page is.
+    """
+    return kind == "page" and slot is not None and slot not in PAGE_LABELS
+
+
+def goes_without_text(kind, slot):
+    """Whether this page is in the form only with a text: an own page, and Closing.
+
+    So its editor never saves it empty; deleting the page takes its text along.
+    """
+    return is_own_page(kind, slot) or (kind, slot) == ("page", "closing")
 
 
 # Field-level messages for a part whose placeholders are refused (#563) where
@@ -154,6 +182,12 @@ ACCESS_LABELS = {
     "family_url": _("the Family's link"),
     "family_code": _("the Family's code"),
 }
+# A text that its page can't be without (#1063; goes_without_text).
+OWN_TEXT = _("Add a text. Every Family has to open this page.")
+OWN_TEXT_STAYS = _(
+    "This page needs its text. To take the page away, delete it "
+    "under Family form on Pages and emails."
+)
 # The box beside the plain text, named by the refusals that send a reader
 # to it. One label wherever the form is drawn.
 GENERATE_LABEL = _("Make the plain text from the email text")
@@ -218,6 +252,11 @@ class ContentForm(AdminForm):
     clear = forms.BooleanField(widget=forms.HiddenInput(), required=False)
     # The family's labels end in no colon.
     label_end = ""
+
+    @property
+    def note(self):
+        """What the page's own editor says above its text, if anything."""
+        return PAGE_NOTES.get(self.slot) if self.kind == "page" else None
 
     def __init__(self, *args, kind, slot=None, banner=None, **kwargs):
         """Page content cannot carry a subject or masquerade as an email template.
@@ -324,6 +363,11 @@ class ContentForm(AdminForm):
         values = super().clean()
         if "subject" in self.fields:
             self._name_subject_problems()
+        needed = goes_without_text(self.kind, self.slot)
+        if needed and values.get("clear"):
+            self.add_error(
+                None, forms.ValidationError(OWN_TEXT_STAYS, code="own_page_text")
+            )
         if self.errors or values.get("clear"):
             return values
         # Slots without plain-text controls always generate it from the HTML.
@@ -350,7 +394,17 @@ class ContentForm(AdminForm):
                     ),
                 )
                 return values
-        parts = [("html", prepared.html), ("text", prepared.text)]
+        # A page's form parts (#1063) are checked first, then left out: they are
+        # no placeholders.
+        html, text = prepared.html, prepared.text
+        allowed = PARTS.get(self.slot, frozenset()) if self.kind == "page" else ()
+        for message in part_problems(html, allowed):
+            self.add_error("html", forms.ValidationError(message, code="form_part"))
+        if self.kind == "page" and not self.errors:
+            html, text = without_parts(html, text, allowed)
+        if needed and not self.errors and not has_seen_text(html):
+            self.add_error("html", forms.ValidationError(OWN_TEXT, code="no_text"))
+        parts = [("html", html), ("text", text)]
         if self.kind == "email":
             parts.append(("subject", values["subject"]))
         # Only an invitation or reminder has a send's facts (#3261). An email
@@ -512,7 +566,8 @@ class _DefaultForm(ContentForm):
 
 
 def applicable_slots(campaign):
-    """Every (kind, slot) a campaign's enabled modules can show or send."""
+    """Every (kind, slot) a campaign's enabled modules can show or send, less the
+    parish's own pages, which have no default."""
     return [
         (kind, slot)
         for kind, labels in (
@@ -520,6 +575,7 @@ def applicable_slots(campaign):
             ("email", OFFERED_EMAIL_LABELS),
         )
         for slot in labels
+        if not is_own_page(kind, slot)
     ]
 
 
@@ -549,10 +605,11 @@ def matches_default(values):
     the default's canonical revision (same campaign owner) is exact; any
     edit, however small, counts as customized. Content saved from an earlier
     default of the slot (``retired_data``) still counts as the default, so
-    improving a default does not make untouched content look customized.
+    improving a default does not make untouched content look customized. An own
+    page's text has no default.
     """
     kind, slot = values["kind"], values["slot"]
-    return any(
+    return not is_own_page(kind, slot) and any(
         values == _canonical(data, kind, slot, values["campaign_id"])
         for data in (default_data(kind, slot), *retired_data(kind, slot))
     )
@@ -969,12 +1026,20 @@ def _sample_render(
         )
     # Cleaned as the send cleans it (#385), so preview and send match even
     # for content the sanitizer would now change. A page's form parts (#1063) are
-    # left out: nobody can place one yet.
+    # drawn as pictures, and left out of its plain text, which no Family sees.
     html, text = prepare_content(value["html"]).html, value["text"]
+
+    def finished(piece):
+        """One piece of the text, filled in."""
+        return render_template(piece, substitutions, html=True, files=files)
+
     if value.get("kind") == "page":
-        html, text = without_parts(html, text)
+        _html, text = without_parts(html, text)
+        html = sample_with_parts(value["slot"], html, finished)
+    else:
+        html = finished(html)
     return {
-        "html": render_template(html, substitutions, html=True, files=files),
+        "html": html,
         "text": render_template(text, substitutions, files=files),
         "subject": render_template(value["subject"], substitutions, subject=True)
         if value["subject"] is not None
@@ -1081,6 +1146,13 @@ class StaleMarkup:
     blocked: bool
 
 
+def _placeholders(values, html):
+    """The placeholders in saved content's HTML; a page's form parts are none."""
+    return validate_template(
+        without_parts(html)[0] if values.get("kind") == "page" else html
+    )
+
+
 def stale_markup(values):
     """The StaleMarkup of saved content, or None when its HTML is already clean.
 
@@ -1096,7 +1168,7 @@ def stale_markup(values):
     clean = prepare_content(html).html
     if clean == html:
         return None
-    lost = validate_template(html) - validate_template(clean)
+    lost = _placeholders(values, html) - _placeholders(values, clean)
     family = (values.get("kind"), values.get("slot")) in {
         ("email", "initial"),
         ("email", "reminder"),

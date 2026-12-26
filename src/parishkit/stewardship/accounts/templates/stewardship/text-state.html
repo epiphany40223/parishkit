@@ -1,0 +1,6 @@
+{% load i18n %}{% comment %}
+What a page or an email of Pages and emails holds (#1404 PR 6b): Default text,
+Edited, or Empty, and, while the campaign wizard applies, Kept as is in place of
+Default text for one its editor's Keep as is and go back marked (kept, for the
+exact saved revision); and whether it should be saved again.
+{% endcomment %}{% if item.state == 'default' %}{% if wizard and item.kept %}{% translate "Kept as is" %}{% else %}{% translate "Default text" %}{% endif %}{% elif item.state == 'edited' %}{% translate "Edited" %}{% else %}{% translate "Empty" %}{% endif %}{% if item.resave %} {% include "stewardship/resave-state.html" with blocked=item.resave.blocked %}{% endif %}

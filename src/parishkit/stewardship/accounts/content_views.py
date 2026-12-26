@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import uuid4
 
 from django.core import signing
@@ -18,6 +19,7 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import BANNER_EMAILS
 from parishkit.stewardship.campaigns.family_pages import has_text
 from parishkit.stewardship.campaigns.family_send_stop import stopped_definitions
+from parishkit.stewardship.campaigns.intervals import resolve_local
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
@@ -58,13 +60,16 @@ from .admin_editing import (
 )
 from .artwork_views import artwork_patch
 from .authentication import runtime
-from .campaign_views import _scope, _state, _target
+from .campaign_views import _scope, _state
 from .campaign_wizard_models import CampaignSetupReview, item_key
 from .content_defaults import default_initial, drawn_values
 from .content_forms import (
     OFFERED_EMAIL_LABELS,
+    OWN_TEXT_STAYS,
     ContentForm,
     counts_now,
+    goes_without_text,
+    is_own_page,
     matches_default,
     page_slots,
     revision_patch,
@@ -73,10 +78,11 @@ from .content_forms import (
     stale_markup,
     text_is_generated,
 )
+from .content_tabs import OUTSIDE, catalog_url, content_tabs, outcome_id, tab_of
 from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
-from .page_order import page_list
+from .page_order import page_list, pages_changeable
 from .past_sends import FAMILY_MAIL, past_sends, time_passed
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
@@ -87,7 +93,7 @@ from .schedule_forms import (
     copy_numbers,
     copy_suffix,
     email_usage,
-    excerpt,
+    schedule_labels,
     schedule_order,
 )
 from .schedule_preview import shown_summary, work_summary
@@ -143,6 +149,32 @@ def _records(configuration, campaign_id):
     ]
 
 
+def closing_html(records):
+    """The Closing page's saved text, empty when there is none. Families see the page
+    only while it has words (``has_text``)."""
+    for row in records:
+        if (row["values"]["kind"], row["values"]["slot"]) == ("page", "closing"):
+            return row["values"]["html"]
+    return ""
+
+
+def _pages_with_editor(campaign, records):
+    """The campaign's page slots and their names, without a Closing page that was
+    deleted: its text holds nothing (#1063).
+
+    The list, the wizard's counts, the checks of saved texts and the editor all
+    read the slots here, so nothing offers the page, or its default text, again.
+    A Closing page with only a picture, which an older release could save, keeps its
+    row, though no Family sees it: else nothing could edit or delete its text, and
+    Hosted files would keep the picture for it.
+    """
+    slots = page_slots(campaign.active_configuration.values)
+    closing = closing_html(records)
+    if not has_text(closing) and "<img" not in closing:
+        slots.pop("closing", None)
+    return slots
+
+
 def editor_content(configuration, campaign, kind, slot, revision_id=None):
     """The editor's saved text for one slot, without the request.
 
@@ -152,12 +184,14 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
     the values the editor shows, with that note folded in. An email of a
     mail type other than the confirmation opens only with ``revision_id``;
     without it the editor is a new, empty email. An unknown kind or slot, a
-    page slot the campaign does not show, ``revision_id`` on a page, or a
-    revision the campaign does not hold raises ``LookupError``. The page
-    reads through here (``pk-admin content show`` did too, until #2780).
+    page slot the campaign does not show (a deleted Closing among them),
+    ``revision_id`` on a page, or a revision the campaign does not hold raises
+    ``LookupError``. The page reads through here (``pk-admin content show`` did
+    too, until #2780).
     """
+    records = _records(configuration, campaign.pk)
     labels = (
-        page_slots(campaign.active_configuration.values)
+        _pages_with_editor(campaign, records)
         if kind == "page"
         else OFFERED_EMAIL_LABELS
     )
@@ -167,7 +201,6 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
         or (revision_id and kind != "email")
     ):
         raise LookupError("Content slot is unavailable.")
-    records = _records(configuration, campaign.pk)
     previous = next(
         (
             row
@@ -198,28 +231,48 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
     return labels[slot], previous, note, shown
 
 
+def _mail_schedules(configuration, campaign_id):
+    """The campaign's saved mail schedules, in sending order."""
+    # The same records schedule_reads.campaign_schedules reads; that module
+    # imports this one, so it is not imported here. A report email (#1786)
+    # sends no email template, so it uses none and is left out.
+    return sorted(
+        (
+            row
+            for row in configuration.active_configuration.canonical_document[
+                "sections"
+            ].get("schedules", [])
+            if row["values"]["campaign_id"] == str(campaign_id)
+            and row["values"].get("kind") != "report"
+        ),
+        key=schedule_order,
+    )
+
+
 def campaign_email_usage(configuration, campaign_id):
     """The names of the saved schedules that send each email, by email ID.
 
     Names come from schedule_forms.email_usage, the helper the schedules'
     email lists use, so both pages name a sender the same way (#446).
     """
-    # The same records schedule_reads.campaign_schedules reads; that module
-    # imports this one, so it is not imported here. A report email (#1786)
-    # sends no email template, so it uses none and is left out.
-    return email_usage(
-        sorted(
-            (
-                row
-                for row in configuration.active_configuration.canonical_document[
-                    "sections"
-                ].get("schedules", [])
-                if row["values"]["campaign_id"] == str(campaign_id)
-                and row["values"].get("kind") != "report"
-            ),
-            key=schedule_order,
+    return email_usage(_mail_schedules(configuration, campaign_id))
+
+
+def _email_sends(configuration, campaign):
+    """When each email is sent, by email ID: every schedule's name and instant, in
+    sending order. The instant is None for a schedule without a date."""
+    zone = campaign.active_configuration.values["timezone"]
+    schedules = _mail_schedules(configuration, campaign.pk)
+    sends = {}
+    for row, name in zip(schedules, schedule_labels(schedules), strict=True):
+        values = row["values"]
+        due = values.get("date") and resolve_local(
+            datetime.fromisoformat(f"{values['date']}T{values['time']}"), zone
         )
-    )
+        sends.setdefault(values["template_version"], []).append(
+            {"name": name, "due": due or None}
+        )
+    return sends
 
 
 def removal_reason(configuration, campaign, previous, note):
@@ -230,10 +283,14 @@ def removal_reason(configuration, campaign, previous, note):
     is nothing to remove, and an email a mail schedule still sends can't be
     deleted until that schedule sends another (revision_patch). The editor
     shows the button unavailable with this reason instead of refusing
-    afterwards.
+    afterwards. An own page's text and Closing's (#1063) go only with the page.
     A retired receipt closing note (``note``) is saved text the removal
     takes away, so it counts as something to remove.
     """
+    if previous and goes_without_text(
+        previous["values"]["kind"], previous["values"]["slot"]
+    ):
+        return OWN_TEXT_STAYS
     if previous is None:
         if note is None:
             return _("Nothing is saved here yet, so there is nothing to remove.")
@@ -275,7 +332,7 @@ def catalog_entries(configuration, campaign):
     # A retired closing note counts as part of the confirmation email (#260).
     note = legacy_note(records, campaign.pk)
     pages = []
-    for slot, label in page_slots(campaign.active_configuration.values).items():
+    for slot, label in _pages_with_editor(campaign, records).items():
         record = next(
             (
                 row
@@ -291,7 +348,6 @@ def catalog_entries(configuration, campaign):
                 "label": label,
                 "url": reverse("admin:content_edit", args=["page", slot]),
                 "state": _content_state(record),
-                "has_text": bool(record) and has_text(record["values"]["html"]),
                 # The campaign wizard's Kept as is key, and the row's element
                 # id its editor returns focus to (#1404 PR 6b).
                 "item": item_key("page", slot, record and record["id"]),
@@ -302,7 +358,7 @@ def catalog_entries(configuration, campaign):
     # Which saved schedules send each email, named as on Dates and mail
     # schedules (#446), so look-alike emails can be told apart and an unused
     # one can be removed.
-    usage = campaign_email_usage(configuration, campaign.pk)
+    sends = _email_sends(configuration, campaign)
     # Two emails of one type with one subject are told apart by copy
     # number, as the schedule pages name them (``email_names``).
     numbers = copy_numbers([row for row in records if row["values"]["kind"] == "email"])
@@ -322,11 +378,10 @@ def catalog_entries(configuration, campaign):
                 "copy": copy_suffix(number) if number else None,
                 # How the row's actions and the Delete dialog name it.
                 "name": copy_name(row["values"]["subject"], number),
-                "excerpt": excerpt(values.get("text")),
-                "used_by": usage.get(row["id"], []),
+                "sends": sends.get(row["id"], []),
                 # Only an email no schedule sends can be deleted (#879), and
                 # the confirmation email is a single entry, never deleted.
-                "deletable": slot in KINDS and not usage.get(row["id"]),
+                "deletable": slot in KINDS and not sends.get(row["id"]),
                 "state": _content_state({"values": values}),
                 "item": item_key("email", slot, row["id"]),
                 "row_id": f"content-email-{row['id']}",
@@ -453,7 +508,7 @@ def _kept_items(campaign):
     )
 
 
-def _catalog(request, configuration, campaign, *, movable):
+def _catalog(request, configuration, campaign):
     """List named page slots and independent email revisions for per-mail selection.
 
     The email tables are action tables (#879): their Delete dialogs post the
@@ -462,8 +517,9 @@ def _catalog(request, configuration, campaign, *, movable):
     Each row says whether it was kept as is in the campaign wizard
     (``kept``), which the list shows in place of Default text (#1404 PR 6b).
     The pages a Family opens after signing in are listed in the form's order,
-    which can change while ``movable`` (``page_order.page_list``, #1063); the
-    texts shown outside the form are listed apart.
+    which can change until the campaign has ended (``page_order``, #1063); the
+    texts shown outside the form have a tab of their own, with when each shows, and
+    so have the emails (``content_tabs``).
     """
     pages, emails = catalog_entries(configuration, campaign)
     kept = _kept_items(campaign)
@@ -472,21 +528,40 @@ def _catalog(request, configuration, campaign, *, movable):
         *(revision for email in emails for revision in email["revisions"]),
     ]:
         row["kept"] = row["item"] in kept
+    tabs = content_tabs(request.path, request.GET)
+    by_slot = {page["slot"]: page for page in pages}
     return render(
         request,
         "stewardship/content-catalog.html",
         {
             "campaign": campaign,
+            "tabs": tabs,
+            "outcome_id": outcome_id(tabs.selected),
             "page_list": page_list(
-                campaign.active_configuration.values, pages, movable=movable
+                campaign.active_configuration.values,
+                pages,
+                movable=pages_changeable(campaign),
+                locked=campaign.structural_locked,
             ),
+            "outside": [by_slot[slot] | {"when": OUTSIDE[slot]} for slot in OUTSIDE],
             "order_url": reverse("admin:content_page_order"),
+            "add_url": reverse("admin:content_page_add"),
             "emails": emails,
             "base_digest": configuration.active_configuration.digest,
             "delete_url": reverse("admin:content_delete"),
-            "refresh_url": request.path,
+            # A redraw reads the tab that the change was made on.
+            "refresh_url": tabs.chosen.href,
         },
     )
+
+
+def writing_area(form):
+    """The form's HTML as the editor's writing area draws it: always sanitized, so
+    a refused text never reaches the visual editor as it was typed."""
+    try:
+        return visual_html(sanitize_html(form["html"].value() or ""))
+    except ValueError:
+        return ""
 
 
 def _page(
@@ -507,7 +582,7 @@ def _page(
     save_focus="",
     remove_unavailable=None,
 ):
-    """Never insert rejected user HTML into the visual editor without sanitizing it.
+    """The editor's page for one form.
 
     ``default_url`` offers to start an empty slot (or, when ``saved``, reset a
     configured one) from its default text; ``started`` says the form now
@@ -528,14 +603,12 @@ def _page(
     shown as it is has something to save. ``save_focus`` is the element
     Pages and emails focuses after Save and go back (the page's row, or the
     email's mail type heading, since a saved email is a new revision with a
-    row of its own). ``remove_unavailable`` is why Delete this email or Remove
+    row of its own); the review dialogs' return outside the wizard focuses it too.
+    ``remove_unavailable`` is why Delete this email or Remove
     this page's text can't be used now (removal_reason), or None.
     """
     change_gate = not (form.is_bound or started or folded or stale is not None)
-    try:
-        visual = visual_html(sanitize_html(form["html"].value() or ""))
-    except ValueError:
-        visual = ""
+    tab = tab_of(form.kind, form.slot)
     # The editor is the first step of edit, review, apply (#196).
     admin_navigation.place(request, flow="change", step="edit")
     response = render(
@@ -547,7 +620,7 @@ def _page(
             "label": label,
             # Names the page or email in the Admin breadcrumb trail.
             "breadcrumb_label": label,
-            "visual": visual,
+            "visual": writing_area(form),
             "default_url": default_url,
             "saved": saved,
             "started_from_default": started,
@@ -567,7 +640,8 @@ def _page(
             # query into the POST, which accepts no query parameters.
             "post_url": request.path,
             # Where the review dialog returns once the change is applied (#750).
-            "catalog_url": reverse("admin:content_catalog"),
+            "catalog_url": catalog_url(tab=tab),
+            "outcome_id": outcome_id(tab),
             "errors": summary_errors(form) if summary else [],
         },
         status=status,
@@ -1113,7 +1187,12 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             and kind is not None
             and filters(request.GET, allowed={"start"}) == {"start": "default"}
         )
-        if (request.GET and not start) or request.FILES:
+        # The list's own address names its tab; one that it hasn't shows the first.
+        if request.method != "POST" and kind is None:
+            filters(request.GET, allowed={"tab"})
+        elif request.GET and not start:
+            raise ValueError("Invalid content parameters.")
+        if request.FILES:
             raise ValueError("Invalid content parameters.")
         action = None
         if request.method == "POST":
@@ -1145,14 +1224,15 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             state = _state(service)
             configuration, campaign = state[0], _content_campaign(state, campaign_id)
             if kind is None:
-                # The order locks as the campaign's other structure does.
-                campaigns, held = state[1], state[3]
-                movable = _target(configuration, campaigns, held, campaign_id)[1]
-                response = _catalog(request, configuration, campaign, movable=movable)
+                response = _catalog(request, configuration, campaign)
             else:
                 label, previous, note, shown = editor_content(
                     configuration, campaign, kind, slot, revision_id
                 )
+                # An own page (#1063) has no default text.
+                own = is_own_page(kind, slot)
+                if start and own:
+                    raise LookupError("This page has no default text.")
                 # "?start=default" only pre-fills the form: it starts an empty
                 # slot or resets a configured one, and nothing changes until
                 # the Admin previews and applies it like any other edit.
@@ -1193,7 +1273,9 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                         form,
                         campaign,
                         label,
-                        default_url=None if start else request.path + "?start=default",
+                        default_url=None
+                        if start or own
+                        else request.path + "?start=default",
                         # A folded closing note is saved text too, so the
                         # default link offers a reset, not a start.
                         saved=shown is not None,

@@ -3,9 +3,18 @@ title: Pages and emails
 audience: staff
 group: page
 summary: Write the Family pages and the emails, and send yourself a test.
-pages: [content_catalog, content_edit, content_revision, content_delete, content_page_order, campaign_mail#test, campaign_mail_families#chosen]
+pages: [content_catalog, content_edit, content_revision, content_delete, content_page_add#own, content_page_order, campaign_mail#test, campaign_mail_families#chosen]
 roles: [administrator]
 phase: before
+covers:
+  - src/parishkit/stewardship/accounts/content_tabs.py
+  - src/parishkit/stewardship/accounts/templates/stewardship/content-emails.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/content-outside.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/own-page-add.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/own-page-rename.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-order-list.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-text.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/text-state.html
 ---
 
 Every Family page and email starts with default text. You can change any of
@@ -14,9 +23,16 @@ page, and the confirmation email, has one current text.
 
 ## Edit a page or email {#edit}
 
-Choose one of a Family page's texts, or Edit in an email's Actions column. The
-texts for sign-in, and for before and after the campaign, are under **Pages
-outside the form**. Choose
+Pages and emails has three tabs:
+
+- **Family form**: the pages a Family opens after signing in. Choose a page's text.
+- **Outside the form**: the texts for sign-in, and for before and after the
+  campaign, with when Families see each one. Choose a text.
+- **Emails**: the invitations, the reminders and the confirmation email, with when
+  each is sent. Choose Edit in the Actions column. **Add an invitation** and **Add a
+  reminder** start a new one.
+
+Choose
 **Preview changes** to see a fictional sample, with sample links that open
 nothing, then choose Apply.
 
@@ -41,33 +57,68 @@ Family page it is Remove this page's text. You see what goes before anything
 changes. An email that a mail schedule sends can't be deleted until the
 schedule sends another.
 
-On Pages and emails, an email no schedule sends has Delete in its Actions
+The Closing page and your own pages always need a text. To take one of them away,
+delete the page on the Family form tab.
+
+On the Emails tab, an email no schedule sends has Delete in its Actions
 column too, or tick several and choose **Delete selected**. Either asks first,
 and deletes nothing if any chosen email is now sent by a schedule.
 
 ## Change the order of the pages {#order}
 
-**Family pages** lists the pages a Family opens after signing in, in order. While
-the campaign is a draft in Testing, you can move them:
+**Family form** lists the pages a Family opens after signing in, in order. You can
+move them until the campaign has ended, also while it is live:
 
 1. Choose a page's new place in its **Position** menu, or drag its handle. Welcome
-   is always first, and Review and submit and Thank you are always last. Family
+   is always first, Review and submit next to last and Thank you last. Family
    information and people is one row: the household's page, then a page for each
    person.
 2. Choose **Save**, check the order now and after, then choose Apply.
 
 **Use the usual order** puts the pages back as they were at first; choose Save to
-keep it.
+keep it. If you choose a link or another tab before you save, the page asks first, so a move isn't
+lost.
 
-A page marked Not shown keeps its place, for when you turn it on. Its line says
-what is off.
+The list has only the pages that Families see. A page marked Required is in every
+form, or a choice in Campaign settings asks for it; choose the "i" beside the word
+to see which. Those choices lock when the campaign is scheduled or goes live.
+
+A page whose choice is off stands under the list, as **Switched off in Campaign
+settings**, and keeps its place. Until those choices lock, its line has a link to
+Campaign settings, where you can switch it on.
+
+To take the Closing page out, choose the trash can in its row. The page and its text
+are deleted and can't be restored. If you want such a page later,
+[add one of your own](help:pages-and-emails#own).
 
 Review and submit shows a Family's answers in the same order. A Family with the
 form open keeps the order it has, and can still submit; the new order shows the
 next time it opens the form.
 
-The order locks when the campaign is scheduled or goes live. You can still edit
-each page's text.
+## Add a page of your own {#own}
+
+You can add up to five pages, such as one about a building project. Every Family
+has to open each of them, every time it fills in the form: that is one more press
+of Next for each page. So add one only for what every Family should read.
+
+1. At the top right of the Family form tab, choose **Add a page**.
+2. Type its title, then its text. You have all the tools of
+   [the other pages](help:pages-and-emails#write): headings, lists, images, links
+   and buttons.
+3. Choose **Review the page**, check it, then choose Add the page. Nothing is saved
+   before that.
+4. The new page is the last one before Review and submit. Move it if it belongs
+   elsewhere. Choose its text in the list to change it later.
+
+A title is plain words, up to 100 characters, and can't be another page's title.
+
+In the Actions column, **Rename** changes the title of one of your pages, and the
+trash can deletes it with its text. A deleted page can't be restored. The other pages can't
+be renamed, and only the Closing page can be deleted. Your own page always needs a
+text.
+
+Rename and Delete wait while a move isn't saved. Choose Save, or put the page back. All this works while the campaign is live; a Family with the form open
+keeps the pages it has.
 
 ## Write the text {#write}
 
@@ -102,6 +153,20 @@ and 7 for a numbered list.
 
 You can edit once the campaign is live, but not while go-live or other
 campaign work is running.
+
+## Place the form's own part {#parts}
+
+Four texts share their page with a part that the form draws itself: Welcome has
+"cannot attend Mass", Family information the household's details, Financial
+stewardship the pledge, and Additional information its box to write in. That part
+stands after your text, and the editor shows a picture of it under the sheet.
+
+To write above and below it, select a place in the text and choose **Form part**.
+The part goes there, on a line of its own. Choose Form part again elsewhere to move
+it. To send it back to the end, choose the picture and press Delete. A Family always
+has the part, wherever it stands.
+
+The picture is only a sample. Each Family sees its own details there.
 
 ## What a placeholder holds {#placeholders}
 
@@ -186,7 +251,9 @@ its words and its address. Report emails can't hold buttons.
 
 ## Invitations and reminders {#emails}
 
-Each can have several emails, and each mail schedule chooses one. An email no
+Each can have several emails, and each mail schedule chooses one. **Emails** shows
+which schedules send an email, and when; set the dates on
+[Dates and mail schedules](page:schedule_settings). An email no
 schedule sends can be deleted.
 
 Two emails of one type can share a subject. The first one written keeps its

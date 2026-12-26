@@ -38,6 +38,11 @@
 // can store a public address. image-dialog-v1.js asks which image and how it
 // looks; the text is changed here.
 //
+// A form part (#1063), which the form draws itself, is an image too: its picture,
+// alone in a paragraph of the text's own (setApart), stored by its placeholder as
+// words. It is there at most once, takes no words beside it, and opens no dialog;
+// one that isn't in the text is drawn under the sheet.
+//
 // link-dialog-v1.js asks where a link or a button goes, in the same way. A
 // link always stands outside Bold and Italic (raise), never inside: bold round
 // a link that is alone in its paragraph makes a button.
@@ -256,18 +261,27 @@
   // A line that holds one image and no words, as the Image tool makes them.
   // An Introduction, which has no Image tool, has none to change.
   const pictureLine = (node) => {
-    if (!tool("image")) return null;
+    if (!tool("image") && !partTools.length) return null;
     const [picture, ...more] = node ? wordsOf(node).filter((child) => !blank([child])) : [];
     if (!picture || more.length || picture.textContent) return null;
     const found = picture.nodeName === "IMG" ? [picture] : [...picture.querySelectorAll("img")];
     return found.length === 1 ? found[0] : null;
   };
   // The image a selection holds alone, or the one a caret stands beside on a
-  // line of its own: what the Image tool changes.
-  const pictureIn = (range) => {
+  // line of its own; pictureIn has those the Image tool changes, partIn a form
+  // part.
+  const imageIn = (range) => {
     if (range.collapsed) return pictureLine(ownLine(range.startContainer));
     const [picture, ...more] = leavesIn(range);
     return !more.length && picture?.nodeName === "IMG" ? picture : null;
+  };
+  const pictureIn = (range) => {
+    const found = imageIn(range);
+    return partOf(found) ? null : found;
+  };
+  const partIn = (range) => {
+    const found = imageIn(range);
+    return partOf(found) ? found : null;
   };
   // An image as it is drawn, like the server's (visual_html).
   const picture = ({slug, url, alt, width, height}) => {
@@ -287,6 +301,54 @@
       if (value !== null) node.setAttribute(name, value);
     });
   };
+
+  // --------------------------------------------------------- form parts
+  const PART = /\{\{ *part\.([a-z]+(?:_[1-9][0-9]*)?) *\}\}/g;
+  const partTools = [...frame.querySelectorAll("[data-part]")];
+  const partToken = (name) => `{{ part.${name} }}`;
+  // The name of the part an image is, or undefined.
+  const partOf = (node) => [...(node?.getAttribute?.("data-source") || "").matchAll(PART)][0]?.[1];
+  const partsIn = (root) => [...root.querySelectorAll("img")].filter(partOf);
+  const partImage = ({dataset, title}) => {
+    const node = make("img");
+    Object.entries({"data-source": partToken(dataset.part), src: dataset.src, alt: title,
+      width: dataset.width, height: dataset.height})
+      .forEach(([name, value]) => node.setAttribute(name, value));
+    return node;
+  };
+  // This page's own part, written out alone in a paragraph, is drawn; any other
+  // stays words, which Save refuses and says why.
+  const drawParts = (moved) => {
+    if (!partTools.length) return;
+    const held = new Set(partsIn(tree).map(partOf));
+    [...tree.children].forEach((line) => {
+      const words = line.nodeName === "P" && !line.querySelector("img") ? line.textContent.trim() : "";
+      const [match] = words.matchAll(PART);
+      const button = match?.[0] === words && partTools.find(({dataset}) => dataset.part === match[1]);
+      if (!button || held.has(match[1])) return;
+      held.add(match[1]);
+      texts(line).forEach((node) => moved?.set(node, line));
+      line.replaceChildren(partImage(button));
+    });
+  };
+  // A part keeps a paragraph of the text's own: words beside it go above and
+  // below it, and one in a list or a quotation comes after that.
+  const setApart = (moved) => partsIn(tree).forEach((image) => {
+    const line = lineOf(image);
+    if (line.parentElement !== tree || line.nodeName !== "P") {
+      topOf(line).after(make("p", image));
+      return;
+    }
+    if (solid(line).length === 1 && image.parentElement === line) return;
+    const rest = splitLine(image, line);
+    const own = make("p", image);
+    line.after(own);
+    if (blank(rest.childNodes)) rest.remove();
+    if (blank(line.childNodes)) {
+      moved?.set(line, own);
+      line.remove();
+    }
+  });
 
   // ----------------------------------------------------------- placeholders
   const isFile = (words) => /^\{\{ *file\.[a-z0-9]+(?:-[a-z0-9]+)* *\}\}$/.test(words);
@@ -487,6 +549,8 @@
     const kept = keep(range, (moved) => {
       clean(moved);
       arrange();
+      drawParts(moved);
+      setApart(moved);
       healButtons();
       join(moved);
       allLines().forEach(fill);
@@ -523,6 +587,7 @@
   const serialize = () => {
     const copy = inert.importNode(pane, true);
     on(copy, () => tidy(null));
+    partsIn(copy).forEach((node) => node.replaceWith(partToken(partOf(node))));
     copy.querySelectorAll("img").forEach(storePicture);
     copy.normalize();
     // Bold round a space alone is kept only while it is typed in.
@@ -552,6 +617,7 @@
     closeUp();
     arrange();
     closeUp(); // the edges of the lines just made
+    drawParts();
     allLines().forEach(fill);
     markButtons();
   };
@@ -702,6 +768,7 @@
     if (!then) return;
     copy.normalize();
     const same = copy.isEqualNode(history[place].copy);
+    const held = partsIn(history[place].copy).map(partOf);
     draw(copy.cloneNode(true), then);
     if (wrote) {
       const link = linkOf(liveRange().startContainer);
@@ -720,6 +787,9 @@
       changed();
     }
     show();
+    const now = partsIn(pane).map(partOf);
+    const gone = held.find((name) => !now.includes(name));
+    if (gone) say(partTools.find(({dataset}) => dataset.part === gone).dataset.removed);
   };
   const step = (by) => {
     const state = history[place + by];
@@ -891,6 +961,7 @@
   // the ``range`` of the words to link, which takes in the whole of any other
   // link it touches. No range: ask for words.
   const linkPlan = (chosen) => {
+    if (!chosen.collapsed && partIn(chosen)) return {why: "part"};
     const image = tool("image") ? pictureIn(chosen) : null;
     const at = image ? aroundNode(image) : grow(settle(chosen.cloneRange()));
     const range = at.collapsed ? null : trimmed(at);
@@ -1354,7 +1425,23 @@
   // new item in a list) and a single line break, which Word copies as a
   // vertical tab, is a <br>; in the button it is all one line. Only text and
   // the content's own tags are made, never parsed markup.
-  const paste = (text) => {
+  const paste = (pasted) => {
+    stepOff();
+    // A part of this page that the text doesn't hold comes along, once, in a
+    // paragraph of its own; not into a list or a button, which take none.
+    const held = new Set(partsIn(pane).map(partOf));
+    const into = current() && ownLine(current().startContainer);
+    const takes = !into || (into.parentElement === tree && into.nodeName === "P" && !buttonLink(into));
+    let left = false;
+    const text = pasted.replace(PART, (words, name) => {
+      if (takes && !held.has(name) && partTools.some(({dataset}) => dataset.part === name)) {
+        held.add(name);
+        return `\n\n${partToken(name)}\n\n`;
+      }
+      left = true;
+      return "";
+    });
+    if (left && !text.trim()) { say(reason("pasted").textContent); return; }
     const parts = text.replace(/\r\n?|\v/g, "\n").replace(/^\n+|\n+$/g, "").split(/\n[ \t]*\n\s*/);
     if (!parts[0]) return;
     const oneLine = parts.length === 1 && !parts[0].includes("\n");
@@ -1393,6 +1480,7 @@
       rest.remove();
       return rangeOf([caret, caret.length]);
     }, {wrote: true});
+    if (left) say(reason("pasted").textContent);
     reveal();
   };
   // The whole paragraph, heading, list or quote that a line is in.
@@ -1418,7 +1506,7 @@
     if (line?.hasAttribute(BUTTON) && !more.length) {
       return isOwn(line.getAttribute(BUTTON)) ? {why: "own"} : {button: line};
     }
-    if (chosen.collapsed || pictureIn(chosen)) return {};
+    if (chosen.collapsed || imageIn(chosen)) return {};
     const range = trimmed(grow(settle(chosen.cloneRange())));
     if (!range) return {};
     const leaves = leavesIn(range);
@@ -1474,11 +1562,12 @@
   // line. Within a paragraph that line parts it. A heading, a list and a
   // button stay whole, and the image comes after them: a picture in one
   // would turn the button into a link, and an email's heading into a picture.
-  const insertPicture = (image) => {
+  const insertPicture = (image) => placeImage(() => picture(image));
+  const placeImage = (drawn) => {
     change("", (range) => {
       range.collapse(false);
       const at = grow(settle(range));
-      const line = make("p", picture(image));
+      const line = make("p", drawn());
       const own = ownLine(at.startContainer);
       if (own.nodeName !== "P" || own.hasAttribute(BUTTON) || own.closest("li")) {
         topOf(own).after(line);
@@ -1501,6 +1590,34 @@
     });
     reveal();
   };
+  // The Form part tool: the part goes to the caret, from wherever it is.
+  const placePart = (button) => {
+    const old = partsIn(pane).find((node) => partOf(node) === button.dataset.part);
+    const at = current();
+    if (old && at && ownLine(at.endContainer)?.contains(old)) return;
+    placeImage(() => {
+      const there = partsIn(tree).find((node) => partOf(node) === button.dataset.part);
+      if (there) lineOf(there).remove();
+      return partImage(button);
+    });
+    say(old ? button.dataset.moved : button.dataset.inserted);
+  };
+  // A key that writes, a paste or a placeholder leaves a chosen part where it is
+  // and goes after it.
+  const stepOff = () => {
+    const range = current();
+    if (!range || range.collapsed || !partIn(range)) return false;
+    range.collapse(false);
+    select(range);
+    last = pathsOf(range);
+    return true;
+  };
+  // Delete or Backspace on a part, or from the line beside it: the part goes with
+  // its line, and the lines round it stay as they are.
+  const dropPart = (name) => change("", (range) => {
+    lineOf(partsIn(tree).find((node) => partOf(node) === name)).remove();
+    return range;
+  });
   // The chosen image, changed where it stands, and still chosen.
   const changePicture = (image) => change("", (range) => {
     const old = pictureIn(range);
@@ -1640,9 +1757,10 @@
     const onButton = lines.length > 0 && !free.length && lines.some(buttonLink);
     // On an image alone, like the button, the tools for words do nothing.
     const onImage = (lines.length > 0 && !free.length)
-      || (tool("image") && range && !range.collapsed && pictureIn(range));
+      || (range && !range.collapsed && imageIn(range));
     const on = range && tool("button") ? buttonPlan(range) : {};
-    const why = onButton ? (on.why === "own" ? "own" : "button") : onImage ? "image" : "";
+    const why = onButton ? (on.why === "own" ? "own" : "button")
+      : range && partIn(range) ? "part" : onImage ? "image" : "";
     const wait = locked() ? "updating" : "";
     const marked = (tag) => {
       if (!range) return false;
@@ -1669,6 +1787,11 @@
     });
     hold(tool("placeholder"), wait);
     if (tool("image")) hold(tool("image"), wait);
+    const there = partsIn(pane).map(partOf);
+    partTools.forEach((button) => hold(button, wait));
+    visual.querySelectorAll("[data-editor-part-end]").forEach((node) => {
+      node.hidden = there.includes(node.dataset.editorPartEnd);
+    });
     const plan = range && !wait ? linkPlan(range) : {};
     hold(tool("link"), wait || plan.why || "");
     if (tool("button")) hold(tool("button"), wait || on.why || "");
@@ -1707,7 +1830,8 @@
     }
     if (name !== "placeholder") closeMenu(false);
     if (!told) say("");
-    press[name]();
+    if (press[name]) press[name]();
+    else placePart(tool(name));
   };
   // One Tab stop, with the arrow keys between the tools (the ARIA toolbar
   // pattern); the last tool used keeps it.
@@ -1788,6 +1912,7 @@
     closeMenu(false);
     pending = null;
     if (entry.dataset.placeholder) {
+      stepOff();
       insertWords(`{{ ${entry.dataset.placeholder} }}`, "");
       reveal();
     } else {
@@ -1864,6 +1989,8 @@
       return;
     }
     if (composing || !range) return;
+    const off = /^insert/.test(type) && event.cancelable && stepOff();
+    if (off) range.collapse(false);
     forget(range);
     remember();
     // Only what can't be stopped (an input method's, on some phones), and a
@@ -1874,7 +2001,7 @@
     let work = null;
     if (type === "insertText" && event.data) {
       if (event.data.includes("\n")) work = () => paste(event.data);
-      else if (!plain || pending) work = () => insertWords(event.data, "type", {letters: true});
+      else if (!plain || pending || off) work = () => insertWords(event.data, "type", {letters: true});
     } else if (type === "insertReplacementText") {
       // Autocorrect writes beside a link, or loses it, in place of its words.
       const target = targetOf(event, range);
@@ -1894,7 +2021,10 @@
         && blank([...item.childNodes].filter((node) => node !== own))) work = leaveList;
       else if (!empty || own.nodeName !== "LI") work = insertLine;
     } else if (/^delete/.test(type)) {
-      if (!range.collapsed) work = () => erase("delete");
+      if (!range.collapsed) {
+        const chosen = partOf(partIn(range));
+        work = chosen ? () => dropPart(chosen) : () => erase("delete");
+      }
       else {
         // At a caret the browser says what the key would take. It is ours to
         // take where two lines join, which Firefox does losing bold words,
@@ -1903,7 +2033,10 @@
         const target = targetOf(event, range);
         const grown = grow(target, true);
         const ends = [ownLine(target.startContainer), ownLine(target.endContainer)];
-        if (!plain && own && blank(own.childNodes)) work = dropButton;
+        const part = [...leavesIn(target), ...(ends[0] === ends[1] ? [] : ends.map(pictureLine))]
+          .map(partOf).find(Boolean);
+        if (part) work = () => dropPart(part);
+        else if (!plain && own && blank(own.childNodes)) work = dropButton;
         else if (!plain || ends.some(buttonLink) || (ends[0] && ends[1] && ends[0] !== ends[1])
           || grown.toString() !== target.toString() || linkOf(leavesIn(target)[0])) {
           work = () => erase("delete", {from: target});
@@ -1953,6 +2086,7 @@
   pane.addEventListener("compositionstart", () => {
     composing = true;
     links = [];
+    stepOff();
     const range = liveRange();
     if (range) forget(range);
     if (range && !range.collapsed) erase("type", {open: true});
@@ -1993,6 +2127,7 @@
     if (event.key !== "Enter" || !event.shiftKey || event.isComposing || event.keyCode === 229
       || event.altKey || event.ctrlKey || event.metaKey || locked()) return;
     event.preventDefault();
+    stepOff();
     insertBreak();
   });
   pane.addEventListener("paste", (event) => {
@@ -2003,9 +2138,12 @@
   pane.addEventListener("click", (event) => {
     if (event.target.closest("a")) event.preventDefault();
     // Choosing an image opens it, to change or remove. It stays chosen when
-    // the dialog closes, so Link can then be used on it.
-    if (event.target.nodeName !== "IMG" || locked() || !tool("image")) return;
+    // the dialog closes, so Link can then be used on it. A form part has none.
+    if (event.target.nodeName !== "IMG" || locked()) return;
+    const part = partOf(event.target);
+    if (!part && !tool("image")) return;
     select(aroundNode(event.target));
+    if (part) return;
     use("image");
   });
   document.addEventListener("selectionchange", () => {

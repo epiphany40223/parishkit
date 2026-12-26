@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="72" viewBox="0 0 640 72" font-family="system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif" font-size="15" fill="currentColor">
+<!-- A form part's sample (accounts/form_parts.py), always shown on a light sheet. -->
+<rect x=".5" y=".5" width="639" height="71" rx="8" fill-opacity=".03" stroke="currentColor" stroke-opacity=".15"/>
+<rect x="16.5" y="17.5" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="50" y="33">Because of physical limitations, I/we cannot attend Mass or prayer</text>
+<text x="50" y="54">services at this time.</text>
+</svg>

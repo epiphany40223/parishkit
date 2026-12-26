@@ -305,6 +305,7 @@ NOT_PERSONAL = frozenset(
         "campaign_step_continue",
         "content_catalog",
         "content_delete",
+        "content_page_add",
         "content_page_order",
         "content_history",
         "content_history_revision",

@@ -43,6 +43,7 @@ SLASHLESS = (
     ("campaign/settings", "campaign_settings"),
     ("campaign/first", "campaign_create"),
     ("campaign/content", "content_catalog"),
+    ("campaign/content/addition", "content_page_add"),
     ("campaign/content/history", "content_history"),
     ("campaign/content/history/<uuid:revision_id>", "content_history_revision"),
     # The test email pages before the editor, which would otherwise take

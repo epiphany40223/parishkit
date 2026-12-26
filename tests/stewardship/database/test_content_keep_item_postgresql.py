@@ -19,13 +19,16 @@ import pytest
 from parishkit.stewardship.accounts import campaign_wizard
 from parishkit.stewardship.accounts.campaign_wizard_models import CampaignSetupReview
 from parishkit.stewardship.accounts.content_defaults import default_initial
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
 
 from .auth_builders import signed_in
 from .test_campaign_setup_review_postgresql import CONTINUE, web
 from .test_campaign_subpage_direct_save_postgresql import drawn_key
 from .test_campaign_views_postgresql import apply, post
+from .test_content_views_postgresql import DELETE
 from .test_content_views_postgresql import setup as content_setup
+from .test_parish_views_postgresql import token
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -92,7 +95,7 @@ def test_keep_as_is_marks_the_item_and_returns_to_the_list(auth_service, google)
     assert f'action="{CONTINUE}"' in form
     assert 'data-kept-text="Family welcome kept as is."' in form
     assert 'data-kept-focus="content-page-welcome"' in form
-    assert f'data-kept-return="{CATALOG}"' in form
+    assert f'data-kept-return="{CATALOG}?tab=form"' in form
     assert ">Keep as is and go back</button>" in form
     # Save and go back shares its place, shown once the form holds a change.
     assert re.search(
@@ -105,7 +108,7 @@ def test_keep_as_is_marks_the_item_and_returns_to_the_list(auth_service, google)
     assert re.fullmatch(r"page:welcome_[0-9a-f]{32}", item)
     response = keep(browser, item)
     assert response.status_code == 303
-    assert response["Location"] == CATALOG
+    assert response["Location"] == CATALOG + "?tab=form"
     review = CampaignSetupReview.objects.get()
     assert (review.step, review.item, review.campaign_id) == (
         "content",
@@ -124,8 +127,34 @@ def test_keep_as_is_marks_the_item_and_returns_to_the_list(auth_service, google)
     # Other pages are untouched, and no step review was stored: the item
     # mark is not the step's Continue (the saved default above completed
     # the step already, as any applied content change does).
-    assert "Family sign-in help</a> — Empty" in listing
+    assert "Thank You page</a> — Empty" in listing
     assert not CampaignSetupReview.objects.filter(item="").exists()
+
+
+def test_change_status_returns_to_the_tab_of_what_was_removed(auth_service, google):
+    """A removal's change names no text, so the page it was made on says the tab."""
+    store = auth_service.store
+    content_setup(store)
+    browser, _ = signed_in()
+    save_default(browser, store, "page", "login_help")
+    save_default(browser, store, "email", "reminder")
+    path = CATALOG + "page/login_help/"
+    with web():
+        fields = {"base_digest": store.active().digest, "clear": "on"}
+        review = post(browser, path, fields | {"action": "preview"})
+        fields = {"action": "confirm", "preview": token(review)}
+        text = post(browser, path, fields)
+    apply(store, text)
+    saved = SystemConfiguration.objects.get().active_configuration.content_versions
+    email = str(saved.get(slot="reminder").record_id)
+    fields = {"base_digest": store.active().digest, "revision_id": [email]}
+    with web():
+        deleted = post(browser, DELETE, fields)
+    apply(store, deleted)
+    for response, tab in ((text, "outside"), (deleted, "emails")):
+        with web():
+            status = browser.get(response["Location"]).content.decode()
+        assert f'data-campaign-continue><a href="{CATALOG}?tab={tab}">' in status
 
 
 def test_keep_as_is_refuses_an_item_the_list_does_not_show(auth_service, google):
@@ -160,8 +189,9 @@ def test_keep_as_is_refuses_an_item_the_list_does_not_show(auth_service, google)
     assert len(queries) == 2, [query["sql"] for query in queries]
     assert read.items == {"page:login_help"} and "content" not in read.kept
     with web():
-        listing = browser.get(CATALOG).content.decode()
-    assert "Family sign-in help</a> — Empty" in listing
+        listing = browser.get(CATALOG + "?tab=outside").content.decode()
+    row = re.search(r'<tr id="content-page-login_help".*?</tr>', listing, re.S)[0]
+    assert "<td>Empty" in row
 
 
 def test_keep_as_is_is_offered_only_for_a_listed_unchanged_item(auth_service, google):
@@ -171,7 +201,7 @@ def test_keep_as_is_is_offered_only_for_a_listed_unchanged_item(auth_service, go
     browser, _ = signed_in()
     save_default(browser, store, "email", "initial")
     with web():
-        listing = browser.get(CATALOG).content.decode()
+        listing = browser.get(CATALOG + "?tab=emails").content.decode()
         revision = re.search(
             r'href="/admin/campaign/content/email/initial/([0-9a-f-]{36})/"', listing
         ).group(1)
@@ -188,11 +218,11 @@ def test_keep_as_is_is_offered_only_for_a_listed_unchanged_item(auth_service, go
         assert ">Save and go back</button>" in body
     assert keep(browser, drawn_item(email)).status_code == 303
     with web():
-        listing = browser.get(CATALOG).content.decode()
+        listing = browser.get(CATALOG + "?tab=emails").content.decode()
     row = re.search(rf'<tr id="content-email-{revision}".*?</tr>', listing, re.S).group(
         0
     )
-    assert "<td>Kept as is</td>" in row
+    assert "<td>Kept as is" in row
 
 
 def test_outside_the_wizard_the_list_and_editor_are_unchanged(

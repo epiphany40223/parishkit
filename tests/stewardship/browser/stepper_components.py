@@ -107,6 +107,7 @@ from parishkit.stewardship.accounts import (
 )
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
 from parishkit.stewardship.accounts.option_editing import option_changes
 from parishkit.stewardship.accounts.page_order import page_list
 from parishkit.stewardship.accounts.schedule_forms import email_names
@@ -122,7 +123,7 @@ from parishkit.stewardship.web.tables import whole_table
 
 from . import schedule_list_components as schedule_pages
 from .campaign_settings_components import NOT_APPLIED, VALUES, _form
-from .content_catalog_components import ORDER_VALUES
+from .content_catalog_components import ORDER_VALUES, new_page_values
 from .settings_components import share_preview_words
 
 PATH = "/campaign-stepper"
@@ -134,6 +135,8 @@ TEST_URL = "/admin/campaign/content/test/00000000-0000-0000-0000-000000001522/"
 # Not Pages and emails' real address, which other component tests follow
 # from the menu to a page of their own.
 CONTENT = "/campaign-stepper-content"
+# Add a page (#1063) in that step.
+ADD_PAGE = "/campaign-stepper-page-add"
 EDITOR = "/campaign-stepper-editor"
 DIRECT = "/campaign-stepper-direct"
 DIRECT_RETRY = "/campaign-stepper-direct-retry"
@@ -583,6 +586,8 @@ def components(context, admin):
         CONTENT: content(
             "content-catalog.html",
             {
+                "tabs": content_tabs(CONTENT, {}),
+                "outcome_id": outcome_id("form"),
                 "page_list": page_list(
                     ORDER_VALUES,
                     [
@@ -598,6 +603,7 @@ def components(context, admin):
                     movable=True,
                 ),
                 "order_url": CONTENT,
+                "add_url": CONTENT,
                 "emails": [],
                 "base_digest": "a" * 64,
                 "refresh_url": CONTENT,
@@ -627,6 +633,7 @@ def components(context, admin):
             sub=True,
             direct=True,
         ),
+        ADD_PAGE: content("own-page-add.html", new_page_values(), sub=True),
         EDITOR_KEEP: content(
             "content-settings.html",
             editor(
