@@ -47,9 +47,8 @@ line with what the database test selection would have run (shadow mode,
 #2844), a ``CI_DATABASE_SHADOW_OWN`` line with what it would have run
 for the pull request's own diff alone, ``CI_DATABASE_SHADOW_TEMPLATE``
 (and, while it is not applied, ``CI_DATABASE_SHADOW_OWN_TEMPLATE``) lines
-with both again under the template rule, and a
-``CI_DATABASE_SHADOW_OWN_MODULE`` line with the own diff under the module
-rule too; the tool reports them without judging them. Its
+with both again under the template rule; the tool reports them without
+judging them. Its
 ``CI_DATABASE_APPLY`` line is the decision that applied
 (``quality_select.apply_decision``): ``subset: N of M tests, J jobs``
 means only the own diff's template-aware selection ran, in shard jobs 1 to
@@ -169,9 +168,6 @@ SHADOW_TEMPLATE_LINE = re.compile(
 SHADOW_OWN_TEMPLATE_LINE = re.compile(
     r"^\S+ CI_DATABASE_SHADOW_OWN_TEMPLATE ((?:subset|all): .*?)\s*$"
 )
-SHADOW_OWN_MODULE_LINE = re.compile(
-    r"^\S+ CI_DATABASE_SHADOW_OWN_MODULE ((?:subset|all): .*?)\s*$"
-)
 # The database test selection a pull request applied (#2844): "subset: N of
 # M tests, J jobs (...)" or "all: reason" (quality_select.applied_message);
 # with quality_select.APPLY_PULL_REQUESTS off, "carriers only" when only the
@@ -213,10 +209,6 @@ SHADOW_LINES = (
     (
         SHADOW_OWN_TEMPLATE_LINE,
         "database selection, own diff, template rule (shadow, not applied)",
-    ),
-    (
-        SHADOW_OWN_MODULE_LINE,
-        "database selection, own diff, module rule (shadow, not applied)",
     ),
 )
 # The help-check job's line (#3017): its verdict and the topics it names.
