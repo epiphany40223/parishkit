@@ -282,8 +282,9 @@ def build_broker(
         """Only a canonical UUID reaches dispatch; private errors stay local."""
         from parishkit.stewardship.accounts.branding_context import (
             active_date_format,
+            active_palette,
         )
-        from parishkit.stewardship.web import dates
+        from parishkit.stewardship.web import dates, design_tokens
 
         from . import connection_reuse
 
@@ -291,6 +292,7 @@ def build_broker(
         # wording, export text) uses the active configuration's choice. The
         # lookup is cached for this one message: a digest formats a date per
         # row, and each uncached call would query the configuration again.
+        # The palette its emails and files are drawn in is lent alike (#3012).
         if _fatal.is_set():
             # A fatal failure stopped this consumer; a hint delivered before
             # its loop stops is dropped, never run. The task stays queued
@@ -298,6 +300,7 @@ def build_broker(
             return None
         with busy:
             token = dates.use(functools.cache(active_date_format))
+            palette = design_tokens.use_palette(functools.cache(active_palette))
             # A failed hint closes every connection; a finished one may keep
             # a mail consumer's clean connection for the next message (#365).
             failed = True
@@ -328,6 +331,7 @@ def build_broker(
                 report_failure(error)
                 record_sql_timeout(error, args)
             finally:
+                design_tokens.reset_palette(palette)
                 dates.reset(token)
                 if failed:
                     from django.db import connections

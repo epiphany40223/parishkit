@@ -136,8 +136,10 @@ wall-clock time of a later rendering attempt.
 ### File design
 
 Every Admin portal PDF and XLSX shares one look (#926), in the portal's
-colors (`web/design_tokens.py`): dark text on white or light tints, so files
-print cleanly in grayscale, and color never the only signal.
+colors (`web/design_tokens.py`), in the chosen
+[palette](../ui/spec.md#accent-and-identity) (teal until one can be
+chosen): dark text on white or light
+tints, so files print cleanly in grayscale, and color never the only signal.
 
 PDF pages share one frame (`reports/pdf_design.py`): the parish and
 campaign above the report title, and the capture time with its display time
@@ -286,8 +288,7 @@ and email image keep their own renderer):
   the classic tokens a specification's portal colours name, so there the
   chart draws each in the family token that took its place (its paper,
   text, borders and accent), read in the page's scheme and in light for
-  printing; the comparison's gold keeps its own two values
-  ([#2759](https://github.com/epiphany40223/parishkit/issues/2759)). The
+  printing ([#2759](https://github.com/epiphany40223/parishkit/issues/2759)). The
   Vega, Vega-Lite
   and vega-embed bundles are vendored under the static files, each pinned by
   SHA-256 with its version and source URL, with the license notices of

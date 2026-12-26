@@ -13,7 +13,7 @@ from parishkit.stewardship.deployment import (
     DeploymentProfile,
     recorded_parishsoft_base_url,
 )
-from parishkit.stewardship.web import dates
+from parishkit.stewardship.web import dates, design_tokens
 
 from .authentication import runtime
 from .branding_models import BrandingAsset
@@ -234,11 +234,29 @@ def active_date_format():
     )
 
 
+def request_palette(request):
+    """The code of the palette of the request's parish: None, so teal.
+
+    No parish can choose one until step 2 of #3012, which reads it here
+    from ``display_parish``.
+    """
+    return None
+
+
+def active_palette():
+    """The parish's palette code, for request-less workers: None, so teal.
+
+    Step 2 of #3012 reads it here, as ``active_date_format`` reads its value.
+    """
+    return None
+
+
 class DateFormatMiddleware:
     """Lend the request's parish date format to every server-side formatter,
-    and its branding to a page drawn without the request (``request_branding``).
+    its palette to everything drawn on the server (#3012), and its branding to
+    a page drawn without the request (``request_branding``).
 
-    Both are lazy, so requests that never format a date or draw such a page
+    All are lazy, so requests that never format a date or draw such a page
     (JSON, static redirects) never read the configuration for them.
     """
 
@@ -254,9 +272,11 @@ class DateFormatMiddleware:
             return parish_branding(request).get("parish_branding") or {}
 
         token = dates.use(resolve)
+        palette = design_tokens.use_palette(lambda: request_palette(request))
         lent = _request_branding.set(branding)
         try:
             return self.get_response(request)
         finally:
             _request_branding.reset(lent)
+            design_tokens.reset_palette(palette)
             dates.reset(token)

@@ -1,0 +1,26 @@
+/* Purple (#3012): see PALETTES in web/design_tokens.py. */
+
+:root {
+  --accent: light-dark(#5f308f, #bf9ee8);
+  --accent-hover: light-dark(#492470, #d4baf6);
+  --accent-text: light-dark(#5f308f, #d4baf6);
+  --accent-soft: light-dark(#efebf7, #3b2d4d);
+  --accent-on: light-dark(#ffffff, #1c1723);
+
+  --focus: light-dark(#5f308f, #d4baf6);
+  --selection: light-dark(#e4dbf3, #594472);
+}
+
+/* For browsers without light-dark(): the same tokens' light values. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --accent: #5f308f;
+    --accent-hover: #492470;
+    --accent-text: #5f308f;
+    --accent-soft: #efebf7;
+    --accent-on: #ffffff;
+
+    --focus: #5f308f;
+    --selection: #e4dbf3;
+  }
+}

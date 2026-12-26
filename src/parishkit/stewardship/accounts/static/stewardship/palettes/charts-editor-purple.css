@@ -1,0 +1,32 @@
+/* Purple (#3012): see PALETTES in web/design_tokens.py. */
+
+:root, .light-card {
+  --chart-band-1: #ded1f3;
+  --chart-band-2: #cebbec;
+  --chart-band-3: #bca2e1;
+  --chart-band-4: #a585d1;
+  --chart-band-5: #7e5ea7;
+  --chart-band-6: #6f5096;
+  --chart-band-7: #5f308f;
+  --chart-band-8: #422264;
+}
+@media screen {
+  html[data-theme="dark"] {
+    --chart-band-1: #3b2d4d;
+    --chart-band-2: #48395b;
+    --chart-band-3: #57456e;
+    --chart-band-4: #675282;
+    --chart-band-5: #9e7fc5;
+    --chart-band-6: #ad8dd6;
+    --chart-band-7: #bf9ee8;
+    --chart-band-8: #d4baf6;
+  }
+}
+
+/* The writing area: white in both schemes, so light values only. */
+:root {
+  --mail-link: #5f308f;
+  --mail-accent: #5f308f;
+  --page-link: #5f308f;
+  --placeholder-bg: #eae3f5;
+}

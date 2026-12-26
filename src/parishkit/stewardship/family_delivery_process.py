@@ -35,6 +35,7 @@ from .family_delivery_worker import (
     SESSION_SECONDS,
 )
 from .mail_catcher import is_mail_catcher, redirect_field
+from .mail_layout import palette_field
 from .provider_checks import (
     ProviderCheckDrainFailure,
     ProviderCheckOwnershipLost,
@@ -138,7 +139,8 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
     A LOCAL deployment's mail redirect (#1399) rides beside the profile, and
     only when it is set, so every other request is exactly as before. Every
     request also names the EHLO name this process recorded for the SMTP
-    relay (#2541); a process without one cannot send either.
+    relay (#2541); a process without one cannot send either. The palette the
+    helper draws the email in goes along unless it is teal (#3012).
     """
     count = len(mail.recipients)
     unknown = FamilyDeliveryResult(FamilyDeliveryStatus.UNKNOWN, count)
@@ -167,7 +169,8 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
                 "profile": profile.value,
                 "ehlo_name": ehlo_name,
             }
-            | redirect_field(redirect),
+            | redirect_field(redirect)
+            | palette_field(),
             ensure_ascii=False,
         ).encode("utf-8")
     except (ValueError, TypeError):
@@ -489,7 +492,7 @@ class FamilyMailSession:
                 helper_seq=self.helpers,
                 helper_index=self.count,
             )
-            request = _line({"seq": self.seq, "mail": mail})
+            request = _line({"seq": self.seq, "mail": mail} | palette_field())
             started = time.monotonic()
             outcome = self._exchange(
                 header, request, count, deadline, check, on_timeout

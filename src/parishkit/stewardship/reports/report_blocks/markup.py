@@ -8,7 +8,8 @@ digest sections into blocks changed no byte of their output.
 
 from html import escape
 
-from parishkit.stewardship.web.report_markup import BLUE, STYLES, TRACK
+from parishkit.stewardship.web.design_tokens import current_palette
+from parishkit.stewardship.web.report_markup import BLUE, TRACK, styles
 
 # A full-width presentational table, as the report layout builds them (#720).
 TABLE = ' role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
@@ -16,7 +17,7 @@ TABLE = ' role="presentation" width="100%" cellpadding="0" cellspacing="0" borde
 
 def style(name):
     """One compiler-owned inline style attribute from the validator's closed set."""
-    return f' style="{STYLES[name]}"'
+    return f' style="{styles(current_palette())[name]}"'
 
 
 def plain(value):

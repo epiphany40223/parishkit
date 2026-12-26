@@ -17,6 +17,7 @@ from .accounts.key_files import MAX_FILE_BYTES
 from .accounts.provider_context import validated_context
 from .deployment import DeploymentProfile
 from .mail_catcher import request_redirect
+from .mail_layout import take_palette
 from .readiness_delivery import DeliveryOutcome, deliver_sample
 from .readiness_mail import ReadinessMail
 from .smtp_relay import admitted_ehlo_name
@@ -50,8 +51,9 @@ def decode_request(raw):
         type(request) is not dict
         # ``banner_origin`` is optional: only campaign samples carry one, and
         # without it no campaign banner is admitted. ``mail_redirect`` is
-        # present only for a LOCAL parent with a mail redirect (#1399).
-        or set(request) - {"banner_origin", "mail_redirect"}
+        # present only for a LOCAL parent with a mail redirect (#1399), and
+        # ``palette`` only when it isn't teal (#3012).
+        or set(request) - {"banner_origin", "mail_redirect", "palette"}
         != {"settings", "candidate", "mail", "profile", "ehlo_name"}
         or type(request["candidate"]) is not str
         or type(request.get("banner_origin", "")) is not str
@@ -69,6 +71,7 @@ def decode_request(raw):
         for key in ("sender", "reply_to", "recipient")
     ):
         raise ValueError("Readiness mail context differs.")
+    take_palette(request)
     profile = request_profile(request["profile"])
     # The SMTP relay's EHLO name the parent recorded (#2541), returned last.
     return (

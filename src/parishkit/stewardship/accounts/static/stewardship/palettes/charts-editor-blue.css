@@ -1,0 +1,32 @@
+/* Deep blue (#3012): see PALETTES in web/design_tokens.py. */
+
+:root, .light-card {
+  --chart-band-1: #c7d9f9;
+  --chart-band-2: #adc6f4;
+  --chart-band-3: #90b1ec;
+  --chart-band-4: #6f96dd;
+  --chart-band-5: #4a6fb3;
+  --chart-band-6: #3d60a2;
+  --chart-band-7: #21458b;
+  --chart-band-8: #152f60;
+}
+@media screen {
+  html[data-theme="dark"] {
+    --chart-band-1: #243453;
+    --chart-band-2: #31415f;
+    --chart-band-3: #3b4f73;
+    --chart-band-4: #465d88;
+    --chart-band-5: #6d90ce;
+    --chart-band-6: #7a9ee0;
+    --chart-band-7: #85a9ec;
+    --chart-band-8: #a3c2f8;
+  }
+}
+
+/* The writing area: white in both schemes, so light values only. */
+:root {
+  --mail-link: #21458b;
+  --mail-accent: #21458b;
+  --page-link: #21458b;
+  --placeholder-bg: #dee7f7;
+}

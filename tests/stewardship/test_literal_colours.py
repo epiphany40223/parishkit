@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 from matplotlib.colors import CSS4_COLORS
 
+from parishkit.stewardship.web.design_tokens import PALETTES
+
 PACKAGE = Path(__file__).parents[2] / "src/parishkit/stewardship"
 STATIC = PACKAGE / "accounts/static/stewardship"
 
@@ -63,6 +65,13 @@ FILE_TOKEN_BLOCKS = {
     # or page is read (#3268; values checked by test_content_editor.py).
     "content-editor-v1.css": {":root"},
 }
+# The same tokens in each other palette (#3012).
+for _code in PALETTES.keys() - {"teal"}:
+    FILE_TOKEN_BLOCKS[f"accent-{_code}.css"] = {":root"}
+    FILE_TOKEN_BLOCKS[f"charts-editor-{_code}.css"] = {
+        ":root",
+        'html[data-theme="dark"]',
+    }
 
 
 def css_declarations(css):

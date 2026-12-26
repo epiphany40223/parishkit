@@ -544,6 +544,31 @@ audiences under [help](#help).
   The values live in `stewardship-accent.css`, and a test ties them to
   `design_tokens.py`, which emails, files and charts read. The revamp does
   not change those values.
+- **Palettes** (Administrator, 2026-12-25,
+  [#3012](https://github.com/epiphany40223/parishkit/issues/3012)): teal is
+  the default of six: Teal, Deep blue, Burgundy, Forest green, Purple and
+  Bronze brown, in that order. Nothing chooses one yet, so everything is
+  drawn in teal.
+  - A palette sets the accent tokens, links, the pledge bands and the content
+    editor's tints. Neutrals, status colours and the chart colours that tell
+    data apart are the same in all six. Each meets the
+    [contrast rules](../../ui-conventions/spec.md#accessibility) in both
+    schemes.
+  - A link in an email has the accent's colour; teal's emails keep their blue
+    links.
+  - "Last year" in the Campaign comparison's charts is gold, but blue in
+    Bronze brown, where gold is too near the accent.
+  - `PALETTES` in `design_tokens.py` holds the values. In each palette but
+    teal, `palettes/accent-CODE.css` takes the place of
+    `stewardship-accent.css`, and `palettes/charts-editor-CODE.css` comes
+    after `chart-v1.css` or `content-editor-v1.css`. Tests hold the sheets to
+    the module.
+  - An email, a PDF, a workbook and an email's chart are drawn in the palette
+    lent to the request or the worker task, as the date format is; a command
+    draws in teal. The mail helper is a process of its own, so its request
+    names the palette.
+  - A report email already compiled keeps its colours, and is still accepted
+    and sent after a change of palette.
 - **Name and mark:** the parish's own logo and name lead, with
   "Stewardship" beneath.
 - Everything else comes from the family layer unchanged.

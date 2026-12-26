@@ -23,6 +23,7 @@ from .family_delivery import (
     delivery_settings,
 )
 from .mail_catcher import request_redirect
+from .mail_layout import take_palette
 from .readiness_delivery_worker import MAX_INPUT, request_profile
 from .smtp_relay import admitted_ehlo_name
 
@@ -50,14 +51,15 @@ def decode_envelope(raw, *, mail_class, limit):
     A LOCAL parent with a mail redirect (#1399) adds ``mail_redirect``, which
     any other profile's request may not carry (``request_redirect``). Every
     request names the ``ehlo_name`` the parent recorded for the SMTP relay
-    (#2541), returned last.
+    (#2541), returned last. ``palette``, absent for teal, is taken for this
+    process (``take_palette``, #3012).
     """
     if type(raw) is not bytes or not 0 < len(raw) <= limit:
         raise ValueError("Invalid private delivery request.")
     request = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
     if (
         type(request) is not dict
-        or set(request) - {"mail_redirect"}
+        or set(request) - {"mail_redirect", "palette"}
         != {"settings", "candidate", "mail", "profile", "ehlo_name"}
         or type(request["candidate"]) is not str
     ):
@@ -69,6 +71,7 @@ def decode_envelope(raw, *, mail_class, limit):
     mail = mail_class.from_payload(request["mail"])
     if any(getattr(mail, key) != settings[key] for key in ("sender", "reply_to")):
         raise ValueError("Private delivery context differs.")
+    take_palette(request)
     profile = request_profile(request["profile"])
     return (
         candidate,
@@ -140,7 +143,8 @@ def decode_session_header(raw):
 
 
 def decode_session_request(raw, settings, mail_class=FamilyDeliveryMail):
-    """One message request: a sequence number and one closed mail.
+    """One message request: a sequence number, one closed mail and, unless it
+    is teal, the palette to draw it in (``take_palette``, #3012).
 
     ``mail_class`` is the helper's one compiled mail type: Family mail for
     this helper, the weekly report type for the weekly helper's session
@@ -149,7 +153,7 @@ def decode_session_request(raw, settings, mail_class=FamilyDeliveryMail):
     request = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
     if (
         type(request) is not dict
-        or set(request) != {"seq", "mail"}
+        or set(request) - {"palette"} != {"seq", "mail"}
         or type(request["seq"]) is not int
         or not 0 < request["seq"] < 2**53
     ):
@@ -157,6 +161,7 @@ def decode_session_request(raw, settings, mail_class=FamilyDeliveryMail):
     mail = mail_class.from_payload(request["mail"])
     if any(getattr(mail, key) != settings[key] for key in ("sender", "reply_to")):
         raise ValueError("Private delivery context differs.")
+    take_palette(request)
     return request["seq"], mail
 
 

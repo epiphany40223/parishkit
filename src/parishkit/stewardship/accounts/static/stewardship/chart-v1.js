@@ -93,8 +93,9 @@
   // (admin-page.html, #2759) needs them: it declares no classic token, so
   // each is drawn in the family token that took its place (FAMILY), read
   // through a hidden probe, where light-dark() resolves in the page's
-  // scheme, and again in light for printing. --gold has no family token,
-  // so it keeps its own values.
+  // scheme, and again in light for printing. A specification and this
+  // record hold teal's values whatever the parish's palette (#3012); what
+  // is drawn is the family token's.
   const PORTAL = (() => {
     try { return JSON.parse(document.getElementById("chart-portal-tokens")?.textContent || "{}"); } catch (_) { return {}; }
   })();

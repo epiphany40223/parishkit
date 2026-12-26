@@ -1,0 +1,26 @@
+/* Burgundy (#3012): see PALETTES in web/design_tokens.py. */
+
+:root {
+  --accent: light-dark(#701c3c, #dcacc5);
+  --accent-hover: light-dark(#55122c, #efc7dc);
+  --accent-text: light-dark(#701c3c, #efc7dc);
+  --accent-soft: light-dark(#f1eaef, #422d3c);
+  --accent-on: light-dark(#ffffff, #22151c);
+
+  --focus: light-dark(#701c3c, #efc7dc);
+  --selection: light-dark(#e9d8e4, #63445a);
+}
+
+/* For browsers without light-dark(): the same tokens' light values. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --accent: #701c3c;
+    --accent-hover: #55122c;
+    --accent-text: #701c3c;
+    --accent-soft: #f1eaef;
+    --accent-on: #ffffff;
+
+    --focus: #701c3c;
+    --selection: #e9d8e4;
+  }
+}

@@ -1,0 +1,32 @@
+/* Forest green (#3012): see PALETTES in web/design_tokens.py. */
+
+:root, .light-card {
+  --chart-band-1: #cae0c0;
+  --chart-band-2: #b1d0a3;
+  --chart-band-3: #95be83;
+  --chart-band-4: #76a75e;
+  --chart-band-5: #507f37;
+  --chart-band-6: #427029;
+  --chart-band-7: #2f5619;
+  --chart-band-8: #203b11;
+}
+@media screen {
+  html[data-theme="dark"] {
+    --chart-band-1: #333820;
+    --chart-band-2: #3a462c;
+    --chart-band-3: #475535;
+    --chart-band-4: #53643e;
+    --chart-band-5: #819a63;
+    --chart-band-6: #8fa96f;
+    --chart-band-7: #abc58a;
+    --chart-band-8: #c6dcac;
+  }
+}
+
+/* The writing area: white in both schemes, so light values only. */
+:root {
+  --mail-link: #2f5619;
+  --mail-accent: #2f5619;
+  --page-link: #2f5619;
+  --placeholder-bg: #e4e8d4;
+}

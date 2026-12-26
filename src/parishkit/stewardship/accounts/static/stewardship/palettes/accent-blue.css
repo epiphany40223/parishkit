@@ -1,0 +1,26 @@
+/* Deep blue (#3012): see PALETTES in web/design_tokens.py. */
+
+:root {
+  --accent: light-dark(#21458b, #85a9ec);
+  --accent-hover: light-dark(#17346c, #a3c2f8);
+  --accent-text: light-dark(#21458b, #a3c2f8);
+  --accent-soft: light-dark(#e7edf8, #243453);
+  --accent-on: light-dark(#ffffff, #131a25);
+
+  --focus: light-dark(#21458b, #a3c2f8);
+  --selection: light-dark(#d4e0f6, #374f7a);
+}
+
+/* For browsers without light-dark(): the same tokens' light values. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --accent: #21458b;
+    --accent-hover: #17346c;
+    --accent-text: #21458b;
+    --accent-soft: #e7edf8;
+    --accent-on: #ffffff;
+
+    --focus: #21458b;
+    --selection: #d4e0f6;
+  }
+}

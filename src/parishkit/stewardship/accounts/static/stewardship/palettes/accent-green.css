@@ -1,0 +1,26 @@
+/* Forest green (#3012): see PALETTES in web/design_tokens.py. */
+
+:root {
+  --accent: light-dark(#2f5619, #abc58a);
+  --accent-hover: light-dark(#234211, #c6dcac);
+  --accent-text: light-dark(#2f5619, #c6dcac);
+  --accent-soft: light-dark(#ebeee0, #333820);
+  --accent-on: light-dark(#ffffff, #161c10);
+
+  --focus: light-dark(#2f5619, #c6dcac);
+  --selection: light-dark(#dce1c7, #4d5430);
+}
+
+/* For browsers without light-dark(): the same tokens' light values. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --accent: #2f5619;
+    --accent-hover: #234211;
+    --accent-text: #2f5619;
+    --accent-soft: #ebeee0;
+    --accent-on: #ffffff;
+
+    --focus: #2f5619;
+    --selection: #dce1c7;
+  }
+}

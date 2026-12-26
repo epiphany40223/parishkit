@@ -228,10 +228,11 @@ CHARTS_PER_PAGE = 2
 NOTE_SIZE = 7.0
 NOTE_PITCH = 9.0
 # Each line role's drawing, as on the page (comparison_charts.STYLES): the
-# dash patterns tell the lines apart without color.
+# dash patterns tell the lines apart without color. The color is a token's
+# name, which the canvas gives its value.
 LINE_STYLES = {
     "current": ("accent", 2.4, "-"),
-    "last": ("gold", 1.6, (0, (6, 3))),
+    "last": ("chart-last-year", 1.6, (0, (6, 3))),
     "average": ("ink", 1.6, (0, (8, 3, 2, 3))),
     "other": ("control-border", 0.8, "-"),
 }
@@ -331,9 +332,7 @@ def draw_chart(canvas, chart, day, box):
     """
     from matplotlib.ticker import MaxNLocator
 
-    from parishkit.stewardship.web.design_tokens import COLORS
-
-    from .pdf_design import INK, MUTED, PAGE_HEIGHT, PAGE_WIDTH, safe
+    from .pdf_design import BORDER, INK, MUTED, PAGE_HEIGHT, PAGE_WIDTH, safe
 
     x, y, width, height = box
     canvas.text(x, y, safe(chart["title"]), 8.5, "bold", INK)
@@ -359,13 +358,13 @@ def draw_chart(canvas, chart, day, box):
         axes.plot(
             days,
             values,
-            color=COLORS[color],
+            color=canvas.color(color),
             linewidth=weight,
             linestyle=dash,
             solid_capstyle="butt",
         )
     if day:
-        axes.axvline(day, color=COLORS["muted"], linewidth=0.8, linestyle=":")
+        axes.axvline(day, color=canvas.color(MUTED), linewidth=0.8, linestyle=":")
         # "Day N" at the rule's top, on its right like the page's, in the
         # plot's own coordinates: the day on x, the top edge on y.
         axes.text(
@@ -374,7 +373,7 @@ def draw_chart(canvas, chart, day, box):
             f" Day {day:,}",
             transform=axes.get_xaxis_transform(),
             fontsize=6.5,
-            color=COLORS["muted"],
+            color=canvas.color(MUTED),
             ha="left",
             va="top",
         )
@@ -385,14 +384,14 @@ def draw_chart(canvas, chart, day, box):
     axes.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=12))
     axes.yaxis.set_major_locator(MaxNLocator(nbins=5))
     axes.yaxis.set_major_formatter(axis_formatter(chart["kind"]))
-    axes.tick_params(labelsize=6.5, colors=MUTED, length=2)
-    axes.set_xlabel("Campaign day", fontsize=7, color=INK, labelpad=1)
-    axes.grid(axis="y", color=COLORS["border"], linewidth=0.5)
+    axes.tick_params(labelsize=6.5, colors=canvas.color(MUTED), length=2)
+    axes.set_xlabel("Campaign day", fontsize=7, color=canvas.color(INK), labelpad=1)
+    axes.grid(axis="y", color=canvas.color(BORDER), linewidth=0.5)
     axes.set_axisbelow(True)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
     for side in ("left", "bottom"):
-        axes.spines[side].set_color(COLORS["border"])
+        axes.spines[side].set_color(canvas.color(BORDER))
 
 
 def draw_legend(canvas, charts, top):
@@ -402,8 +401,6 @@ def draw_legend(canvas, charts, top):
     far)", "2026 (last year)"); the average and the other years by role.
     """
     from matplotlib.lines import Line2D
-
-    from parishkit.stewardship.web.design_tokens import COLORS
 
     from .pdf_design import INK, MARGIN, PAGE_HEIGHT, PAGE_WIDTH, safe, text_width
 
@@ -427,7 +424,7 @@ def draw_legend(canvas, charts, top):
                 (x / PAGE_WIDTH, (x + 22) / PAGE_WIDTH),
                 (1 - (top - 2.5) / PAGE_HEIGHT,) * 2,
                 transform=canvas.figure.transFigure,
-                color=COLORS[color],
+                color=canvas.color(color),
                 linewidth=weight,
                 linestyle=dash,
             )

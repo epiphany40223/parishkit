@@ -53,7 +53,7 @@ from .pdf_design import (
     wrap_text,
 )
 
-WARNING_BG = design.COLORS["warning-bg"]
+WARNING_BG = "warning-bg"
 
 
 class Kind(NamedTuple):
