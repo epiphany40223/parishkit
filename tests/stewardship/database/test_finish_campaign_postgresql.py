@@ -32,6 +32,7 @@ from PIL import Image
 
 from parishkit.stewardship.accounts import (
     campaign_setup_file,
+    campaign_setup_reader,
     family_maintenance,
     hosted_file_storage,
 )
@@ -371,7 +372,7 @@ def with_texts(response_service, google, settings):
     """A campaign whose Welcome page links a stored document and says a year,
     with logos. Returns the harness, the Administrator's browser, the document's
     bytes and the logos' folder."""
-    data = b"%PDF-1.4 made up"
+    data = b"%PDF-1.4 made up\n%%EOF\n"
     row = HostedFile.objects.create(
         slug="guide",
         original_name="Guide.pdf",
@@ -438,6 +439,10 @@ def test_the_starting_file_downloads_and_the_row_says_so(with_texts):
     assert base64.b64decode(found["file.guide"]["data"]) == data
     welcome = next(one for one in made["texts"] if one["key"] == "page.welcome")
     assert "{{ file.guide }}" in welcome["html"] and "/files/" not in welcome["text"]
+    # Next year's site reads the same setup from it, and leaves nothing out.
+    checked = campaign_setup_reader.read(response.content)
+    assert {**made, **checked.setup} == made
+    assert not checked.left and len(checked.pictures) == 5
     text = response.content.decode()
     for private in (str(harness.campaign.pk), harness.code, "admin@example.org"):
         assert private not in text

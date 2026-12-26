@@ -6,7 +6,7 @@
  "campaign_year": "2055",
  "parish": {
   "palette": "blue",
-  "date_format": "%Y-%m-%d",
+  "date_format": "iso",
   "logos": {
    "favicon": "logo.favicon",
    "icon": "logo.icon",
@@ -170,7 +170,7 @@
    "removed": false,
    "default": false,
    "subject": null,
-   "html": "<p>See the <a href=\"{{ file.guide }}\">guide</a> and the <a href=\"{{ file.map }}\">map</a>.</p>",
+   "html": "<p>See the <a href=\"{{ file.guide }}\" rel=\"noopener noreferrer\">guide</a> and the <a href=\"{{ file.map }}\" rel=\"noopener noreferrer\">map</a>.</p>",
    "text": "See the guide {{ file.guide }} and the map {{ file.map }}."
   },
   {
@@ -416,11 +416,11 @@
    "key": "artwork.banner",
    "name": null,
    "kind": "png",
-   "width": 1,
+   "width": 2,
    "height": 1,
-   "size": 70,
-   "sha256": "194e37d84f608080df6a9c2f5369cbaf07c5045af3edda96b05cd40cf9f5af0d",
-   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AFAAUgBRQcG9XQAAAABJRU5ErkJggg=="
+   "size": 71,
+   "sha256": "06879e4f045ea046349593dbd4325cb49cb26bedef988ccf6854db93a8680393",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAAAAADRSSBWAAAADklEQVR4AQEDAPz/AFBQAPMAof2I8voAAAAASUVORK5CYII="
   },
   {
    "key": "artwork.welcome",

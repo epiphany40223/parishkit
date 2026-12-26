@@ -1,6 +1,7 @@
 """Bounded allowlist HTML, inert substitutions and re-encoded parish graphics."""
 
 import re
+import struct
 import warnings
 from dataclasses import dataclass
 from html import escape
@@ -10,11 +11,26 @@ from uuid import uuid4
 
 import nh3
 from django.utils.translation import gettext_lazy as _
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 MAX_TEXT_BYTES = 128 * 1024
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 16_000_000
+# What Pillow raises for bytes that are no picture. Beside its own errors, broken
+# parts of a PNG or of a photo's EXIF data come out as Python's own.
+UNREADABLE_IMAGE = (
+    OSError,
+    ValueError,
+    SyntaxError,
+    EOFError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    ArithmeticError,
+    struct.error,
+    Image.DecompressionBombError,
+    Image.DecompressionBombWarning,
+)
 TAGS = {
     "p",
     "br",
@@ -1053,14 +1069,7 @@ def image_facts(data):
                 ):
                     width, height = height, width
                 return ImageFacts(probe.format, width, height, frames)
-    except (
-        OSError,
-        ValueError,
-        SyntaxError,
-        UnidentifiedImageError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-    ):
+    except UNREADABLE_IMAGE:
         raise ValueError("Upload must be a readable PNG, JPEG or WebP image.") from None
 
 
@@ -1112,14 +1121,7 @@ def _normalized_variants(upload, sizes):
                 f"{uuid4().hex}.png", "image/png", output.getvalue(), *variant.size
             )
         return result
-    except (
-        OSError,
-        ValueError,
-        SyntaxError,
-        UnidentifiedImageError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-    ):
+    except UNREADABLE_IMAGE:
         raise ValueError("Upload must be a supported, bounded static image.") from None
 
 

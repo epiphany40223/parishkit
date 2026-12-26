@@ -23,6 +23,8 @@ SAMPLE = Path(__file__).parent / "fixtures" / "campaign_setup_file.json"
 MADE = {"release": "1.2.3", "made_on": date(2054, 11, 3)}
 ORIGIN = "https://campaign.example.org"
 TOKEN = "T" * 43
+# As the sanitizer writes every link.
+REL = 'rel="noopener noreferrer"'
 
 
 def identifier(number):
@@ -46,8 +48,8 @@ PRIVATE = {
 }
 
 
-def png(shade):
-    """A one-pixel PNG of this grey."""
+def png(shade, width=1):
+    """A PNG of this grey, ``width`` pixels wide and one high."""
 
     def chunk(kind, data):
         """One PNG chunk with its check sum."""
@@ -58,8 +60,8 @@ def png(shade):
             + struct.pack(">I", zlib.crc32(kind + data))
         )
 
-    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
-    pixel = zlib.compress(bytes([0, shade]), 0)
+    header = struct.pack(">IIBBBBB", width, 1, 8, 0, 0, 0, 0)
+    pixel = zlib.compress(bytes([0] + [shade] * width), 0)
     return b"\x89PNG\r\n\x1a\n" + b"".join(
         chunk(*part) for part in ((b"IHDR", header), (b"IDAT", pixel), (b"IEND", b""))
     )
@@ -71,6 +73,8 @@ BYTES = {
     reference: png(shade * 20)
     for shade, reference in enumerate((*LOGOS.values(), *IMAGES.values()))
 }
+# A banner is at least twice as wide as it is tall.
+BYTES[IMAGES["banner"]] = png(80, width=2)
 FILES = {
     "guide": ("Guide to giving.pdf", "pdf", b"%PDF-1.4\n%made up\n%%EOF\n"),
     "map": ("Parish map.png", "png", png(240)),
@@ -105,7 +109,10 @@ def sources(**changes):
     values = {
         "ministries": {7: "Choir", 12: "Greeters"},
         "funds": {1: "Offertory", 2: None},
-        "assets": {key: receipt(key, data) for key, data in BYTES.items()},
+        "assets": {
+            key: receipt(key, data, width=1 + (key == IMAGES["banner"]))
+            for key, data in BYTES.items()
+        },
         "files": files,
         "stored": frozenset(row.pk for row in files),
         "emails": (identifier(43), identifier(44), identifier(45)),
@@ -189,8 +196,8 @@ def document():
     texts = [
         _record(
             40,
-            html='<p>See the <a href="{{ file.guide }}">guide</a> and the '
-            f'<a href="{ORIGIN}/files/{TOKEN}">map</a>.</p>',
+            html=f'<p>See the <a href="{{{{ file.guide }}}}" {REL}>guide</a> and '
+            f'the <a href="{ORIGIN}/files/{TOKEN}" {REL}>map</a>.</p>',
             text="See the guide {{ file.guide }} and the map "
             f"{ORIGIN}/files/{TOKEN}.",
         ),
@@ -247,7 +254,7 @@ def document():
         "phone": PRIVATE["phone"],
         "branding": dict(LOGOS),
         "online_giving_url": PRIVATE["giving"],
-        "date_format": "%Y-%m-%d",
+        "date_format": "iso",
         "palette": "blue",
     }
     return {

@@ -20,6 +20,8 @@ from parishkit.stewardship.web.content import (
 )
 from parishkit.stewardship.web.exports import csv_cell, download_headers
 
+from .hosted_file_samples import BROKEN_PICTURES
+
 
 def test_name_placeholders_are_family_values_never_digest_values():
     """Both name placeholders and the older name validate; no digest carries one."""
@@ -302,6 +304,7 @@ def test_one_image_menu_logo_may_be_wide(size, menu, icon):
         b"not an image",
         b"x" * (MAX_IMAGE_BYTES + 1),
         b"GIF89a",
+        *BROKEN_PICTURES.values(),
     ],
 )
 def test_invalid_graphics_fail_without_reflecting_bytes(data):
