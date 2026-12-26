@@ -1524,7 +1524,7 @@ def scheme_alt(name, scheme):
 
 @register.filter
 def decision_name(icon):
-    """A labelled decision toggle's accessible name (#2767), as drawn by
+    """A decision toggle's accessible name (#2767), as drawn by
     components/review-worklist-actions.html (``labelled_name``)."""
     return labelled_name(icon)
 

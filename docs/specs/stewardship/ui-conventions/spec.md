@@ -6370,8 +6370,8 @@ allowed to add there
 
 ### Row actions and confirmation
 
-**Rule.** Row actions are same-size icon buttons in the last column (a
-review table's decisions are
+**Rule.** Row actions are same-size icon buttons in the last column (review
+decisions are
 [labelled buttons](../ui/spec.md#labelled-decisions) instead), Delete
 asks in a confirmation dialog, a table that allows it acts on several rows
 through a selection column, and Edit opens the item's own page (the New page,

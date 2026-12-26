@@ -86,7 +86,7 @@ class Words:
     icon tooltip is one short phrase with no full stop (UX conventions,
     "Row actions and confirmation"), as the portal's other icons are.
     ``done`` is what a dialog announces when the answer carries no notice.
-    ``word`` is a labelled toggle's shorter word, where the bulk bar's
+    ``word`` is a toggle's shorter word, where the bulk bar's
     would widen a review table (``_icon``); the label still holds it.
     """
 
@@ -187,8 +187,7 @@ INCORRECT_WORDS = {
 # is-selected: an accepted decision or a mark in force is the Working look,
 # Ignored (nothing carried forward) the neutral one. A decision button draws
 # the two (.decision-button.is-selected and its .status-unknown, in
-# stewardship-review.css); a row icon's .btn-icon.is-selected
-# (stewardship-parts.css) draws every selected icon in the accent.
+# stewardship-parts.css).
 SELECTED_LOOK = {
     Action.ACCEPT: "working",
     Action.IGNORE: "unknown",
@@ -552,12 +551,11 @@ def _icon(action, placement, name, *, active, on=False, title=None):
         "selected": on,
         "active": active,
         "undo": on and active,
-        "css": f"icon-button{selected}",
-        # A converted page draws the toggle labelled (Stewardship UI spec,
-        # "Exceptions": UI-R-032), its icon beside its word, in the
-        # family's small button; the word never changes with its state, so
-        # a decision changes only colours (UI-R-011).
-        "labelled_css": f"decision-button button-small{selected}",
+        # Drawn labelled (Stewardship UI spec, "Exceptions": UI-R-032), its
+        # icon beside its word, in the family's small button; the word never
+        # changes with its state, so a decision changes only colours
+        # (UI-R-011).
+        "css": f"decision-button button-small{selected}",
         "text": text,
         # Where focus returns once the decision is redrawn: an Edit is
         # shown as its Accept drawn selected; a pressed icon's undo
@@ -568,7 +566,7 @@ def _icon(action, placement, name, *, active, on=False, title=None):
 
 
 def labelled_name(icon):
-    """A labelled toggle's accessible name: its own name, which holds its
+    """A decision toggle's accessible name: its own name, which holds its
     word (WCAG 2.5.3, label in name), or, where that name lacks the word
     ("Already in ParishSoft; …", "Added by the parish; …"), the word and
     then the name. Worked out as the toggle is drawn, so a stream's later
@@ -724,7 +722,7 @@ class Remark:
 
     ``label`` names the icon ("Correct … of {name}"), ``title_one`` the
     dialog, ``done`` what it announces and ``body`` what the dialog says;
-    ``button`` is its word where the toggles are labelled (``_icon``).
+    ``button`` is the toggle's own word (``_icon``).
     """
 
     icon: str
@@ -755,8 +753,7 @@ def remark_icon(words, row, prefix, *, name):
         "active": True,
         "undo": False,
         "decide": Action.ENTERED_BY_HAND.value,
-        "css": "icon-button",
-        "labelled_css": "decision-button button-small",
+        "css": "decision-button button-small",
         "text": words.button,
         "focus": Action.ENTERED_BY_HAND.value,
         "pressed": None,
@@ -798,7 +795,7 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     (``remark``: a census New Member's Member DUID correction, #1773) gains
     that icon (``remark_icon``) after its selected mark. Such a row gives the
     widest word that icon may have (``remark_room``) at every stage, so that
-    its labelled toggles keep the room for it (UI-R-011, #3262).
+    its toggles keep the room for it (UI-R-011, #3262).
     """
     placement = row["placement"]
     name = row["name"]

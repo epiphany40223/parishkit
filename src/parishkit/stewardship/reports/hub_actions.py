@@ -4,7 +4,7 @@ Each hub tab's changed rows offer the actions their stream's own review page
 offers for the same item, drawn by the same shared code: the stream's rows
 are read and decorated by the stream's own worklist builder, narrowed to the
 Family, and each hub row is given its item's decorated row
-(``FieldRow.item``), whose icons and dialogs the hub draws through the
+(``FieldRow.item``), whose decisions and dialogs the hub draws through the
 review worklist's own includes. Every decision posts to the stream's page,
 so permissions, version checks, refusals and audit stay the stream's; the
 dialogs do not take that page's answer as theirs (``answer_page`` off), so

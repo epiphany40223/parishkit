@@ -1184,8 +1184,7 @@ What is in `static/`:
 
 Where the shipped code still differs, and why. A row goes when the code that
 closes it ships, as the rows for the field errors, the wrong-code page, the
-Admin shell, the help centre and the labelled decisions have (the last but
-for the [Family hub](#labelled-decisions)):
+Admin shell, the help centre and the labelled decisions have:
 
 | Prototype | Shipped today | Why |
 |---|---|---|
@@ -1356,17 +1355,14 @@ decision of 2026-12-03 on
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420), unless its
 row names another. An exception that a UX conventions section already
 records with its decision stays in force on converted pages, whether or not
-it has a row here. One row, marked *Not decided*, has no recorded decision:
-it says what the code does, and the general rule stands until the
-Administrator decides
-([#3792](https://github.com/epiphany40223/parishkit/issues/3792)).
+it has a row here.
 
 | Departs from | Exception | Reason | Decision |
 |---|---|---|---|
 | [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row. [Labelled decisions](#labelled-decisions) says how they are drawn | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its status (Updated, not available, awaiting review) | Nothing moves as either appears, and each field takes one line less | Updated approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); the Not available and awaiting-review lines approved, 2026-12-05 ([#2677](https://github.com/epiphany40223/parishkit/pull/2677)); built in [#2668](https://github.com/epiphany40223/parishkit/issues/2668) |
 | [UI-R-004](../../ui-conventions/spec.md#pages-and-navigation) | The Family form puts an out-of-date Submit onto the current form and accepts it ([last Submit wins](../data/spec.md#last-submit-wins)). Where it still refuses one, the Family's edits are not kept: the page shows the current form under a message that says nothing was saved, why, and to fill in the form again ([review and submission](../parishioner-portal/spec.md#review-and-submission)) | A Family's last page is its answer; the refusals left are rare, and keeping refused answers would need a page that holds them | Last Submit wins, 2026-12-18 ([#3371](https://github.com/epiphany40223/parishkit/issues/3371)); refused answers not kept, 2026-12-20 ([#3464](https://github.com/epiphany40223/parishkit/issues/3464)) |
-| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | When Next or Review stops in the Family form, no summary lists the errors. Every refused field on the page shows its own, focus goes to the first, and a screen reader hears how many are left. A refusal by the server still has its summary | A summary that comes and goes moves the page, or covers it from the button row; and [each problem is reported once](../parishioner-portal/spec.md#form-state-and-navigation) | *Not decided.* Proposed and built in [#3097](https://github.com/epiphany40223/parishkit/issues/3097); no decision by the Administrator is recorded ([#3792](https://github.com/epiphany40223/parishkit/issues/3792) asks) |
+| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | When Next or Review stops in the Family form, no summary lists the errors. Every refused field on the page shows its own, focus goes to the first, and a screen reader hears how many are left. A refusal by the server still has its summary | A step is short and the first wrong field gets the focus; a summary that comes and goes would move the page, or cover it from the button row; and [each problem is reported once](../parishioner-portal/spec.md#form-state-and-navigation) | Built in [#3097](https://github.com/epiphany40223/parishkit/issues/3097); settled, 2026-12-26 ([#3792](https://github.com/epiphany40223/parishkit/issues/3792)) |
 | [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device's [colour scheme](#colour-scheme-of-family-pages), with no switch | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); built in [#2754](https://github.com/epiphany40223/parishkit/issues/2754) |
 | [UI-V-002, UI-V-003](../../ui-conventions/spec.md#appearance) | The Admin portal's Appearance choice is kept per browser, as in [colour scheme](../ui-conventions/spec.md#colour-scheme) | Keeping it on the account needs a schema change | Kept for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
@@ -1384,15 +1380,15 @@ Administrator decides
 
 ### Labelled decisions
 
-A review worklist on a converted page, and the review wizard's rows, draw
-their [decision toggles](../ui-conventions/spec.md#decision-toggles) as
-labelled small buttons, the icon beside the word
+The review worklists, the
+[Family hub](../admin-portal/spec.md#hub-row-actions) and the review
+wizard draw their
+[decision toggles](../ui-conventions/spec.md#decision-toggles) as
+labelled small buttons, the icon beside the word, the same everywhere
 ([#2767](https://github.com/epiphany40223/parishkit/issues/2767),
-[#2768](https://github.com/epiphany40223/parishkit/issues/2768)). Their
-behaviour, names, tips and dialogs are the decision toggles' own. The Family
-hub still draws icon buttons, although its page is converted: #2767 left it
-out until then, and no decision to keep them is recorded
-([#3792](https://github.com/epiphany40223/parishkit/issues/3792) asks).
+[#2768](https://github.com/epiphany40223/parishkit/issues/2768); the hub's,
+[#3792](https://github.com/epiphany40223/parishkit/issues/3792)). Their
+behaviour, names, tips and dialogs are the decision toggles' own.
 
 - **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
   and Entered for Entered by hand, whose full name stays in its accessible

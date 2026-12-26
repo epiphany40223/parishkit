@@ -1,5 +1,5 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n stewardship static %}
-{% comment %}Additional information (#1685): the information stream's review worklist, and one Information request's own page (item). A converted page (A3b of #2420, #2768): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's decision toggles labelled (labelled=True). The heading is the base's, with its Help control, which opens the additional-information topic (a request's own page at its request section; #3196, batch 2: no About panel). The data line holds the ParishSoft data date the Family names come from, on both pages.{% endcomment %}
+{% comment %}Additional information (#1685): the information stream's review worklist, and one Information request's own page (item). A converted page (A3b of #2420, #2768): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's labelled decision toggles. The heading is the base's, with its Help control, which opens the additional-information topic (a request's own page at its request section; #3196, batch 2: no About panel). The data line holds the ParishSoft data date the Family names come from, on both pages.{% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block title %}{% if item %}{% translate "Information request" %}{% else %}{% translate "Additional information" %}{% endif %}{% endblock %}
 {% block heading %}{% if item %}{% translate "Information request" %}{% else %}{% translate "Additional information" %}{% endif %}{% endblock %}
@@ -39,6 +39,6 @@
 </div>
 <p><a href="{% url 'admin:information_queue' %}">{% translate "Return to Additional information" %}</a></p>
 {% else %}
-{% include "stewardship/components/review-worklist.html" with labelled=True %}
+{% include "stewardship/components/review-worklist.html" %}
 {% endif %}
 {% endblock %}

@@ -164,9 +164,9 @@ def test_selected_icons_are_named_and_filled():
         == accept["title"]
         == ("Accepted (edited); select to send Phone for Pat back to review")
     )
-    assert accept["css"] == "icon-button is-selected status-working"
+    assert accept["css"] == ("decision-button button-small is-selected status-working")
     assert accept["undo"] and accept["active"]
-    assert ignore["css"] == "icon-button" and ignore["title"] == (
+    assert ignore["css"] == "decision-button button-small" and ignore["title"] == (
         "Ignore Phone for Pat; send it back to review first"
     )
     assert not ignore["active"]
