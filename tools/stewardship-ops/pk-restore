@@ -95,6 +95,13 @@
 # lock step 1 takes, when that is this deployment's (#3728; the conditions
 # are at `put_config_back`); else it moves nothing and refuses.
 #
+# A run killed outright in step 4 leaves its staging folder in the runtime
+# root, an unencrypted copy of the set (#3799). `plan` and `run` name every
+# one they find. `run` removes it under the same copy lock, which no other
+# run then holds, and which it takes before the check of the room when there
+# is one; what it can't tell to be its own (`leftover_fault`) it leaves
+# alone, and says why.
+#
 # On a server with the updater's state, and only there, `run` first takes the
 # updater's locks (#3550; HT-R-033 of the ParishKit host-tooling
 # specification; `updater_hold`).
@@ -216,8 +223,9 @@
 # nohup, or as another script's background job): start it from a terminal.
 #
 # Exit status: 0 when web is up for the Restore review; 1 for a refusal or
-# a failed step (the message says what state remains and how to resume);
-# 2 for a usage error; 128+N when interrupted by signal N.
+# a failed step (the message says what state remains and how to resume),
+# or 124 for a step that its time limit ended; 2 for a usage error; 128+N
+# when interrupted by signal N.
 set -euo pipefail
 # A write to a closed log pipe must fail, not end the script mid-step. A
 # no-op handler rather than "ignore": a handler is reset when a program
@@ -248,7 +256,9 @@ timeout_cmd=$(command -v gnutimeout || echo timeout)
 LIMIT_QUERY=120
 LIMIT_PULL=900
 LIMIT_OFFLINE=600
-LIMIT_STOP=300
+# Beyond the longest stop grace of the services stopped (stop_grace), for a
+# loaded Docker daemon, as the scripted upgrade's stop_limit has.
+STOP_MARGIN=300
 LIMIT_BACKUP_WAIT=${PK_RESTORE_BACKUP_WAIT:-900}
 # Whole seconds from 1 to a day (PS-R-012, proposed, #2670), with no sign
 # or leading zero.
@@ -276,7 +286,7 @@ case $mode in
     *) bad "the first word must be plan or run" ;;
 esac
 uuid="" set_dir="" dump="" tar="" image="" compose="" log_dir="" from=1
-replace=0 drill=0 recorded_digest="" made="" put_back="" created_web=""
+replace=0 drill=0 recorded_digest="" made="" put_back="" removed="" created_web=""
 yaml=/etc/parishkit/stewardship-deployment.yaml
 root=${PARISHKIT_ROOT:-/opt/parishkit}
 project=stewardship project_given=0
@@ -397,7 +407,8 @@ limited() {
     # `docker exec` client does not stop what it started), so the outer
     # limit here is the inner one plus a margin. On an expired limit
     # (124, or 137 at the limit) the kill is logged with what ran, the
-    # limit and the elapsed time. Returns the command's status.
+    # limit that ended it (the inner one, or the outer) and the elapsed
+    # time. Returns the command's status.
     local limit=$1 what=$2 started rc=0 elapsed
     shift 2
     started=$(date -u +%s)
@@ -410,6 +421,7 @@ limited() {
         "$@" 7>&- 8<&- 9<&- || rc=$?
     elapsed=$(($(date -u +%s) - started))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
+        [ "$elapsed" -lt "$((limit + 60))" ] || limit=$((limit + 60))
         echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s)" >&2
         stop_oneoff "time limit"
     fi
@@ -417,6 +429,43 @@ limited() {
 }
 config_missing() { [ ! -e "$root/config" ] && [ ! -L "$root/config" ]; }
 config_hint="$root/config is missing: an earlier run may have stopped in step 4 with it moved aside; use run with --from 4, which moves it back first when that is what happened"
+leftover_fault() {
+    # Print why $1 may not be step 4's staging folder; nothing when it is
+    # one. The runtime root belongs to the site's own user, who can put
+    # anything there, and what passes is deleted as root, whole. So only a
+    # real folder, never a link, directly in the root, with exactly the name
+    # mktemp makes (C: no other alphabet's letters), of this script's own user
+    # (step 4 gives away only what is in it), on the root's filesystem.
+    local LC_ALL=C found device
+    if ! [[ $1 == /* && ${1#"$root"/} =~ ^\.restore-staging\.[A-Za-z0-9]{6}$ ]]; then
+        echo "its name is not one that this script makes"
+    elif [ -L "$1" ] || [ ! -d "$1" ]; then
+        echo "it is not a folder"
+    else
+        found=$(stat -c '%u %d' -- "$1" 2>/dev/null) || found=""
+        device=$(stat -L -c %d -- "$root" 2>/dev/null) || device=""
+        if [ "${found% *}" != "$EUID" ]; then
+            echo "it does not belong to the user that runs this script"
+        elif [ -z "$device" ] || [ "${found#* }" != "$device" ]; then
+            echo "it is on another filesystem than $root"
+        fi
+    fi
+}
+leftover=""
+name_leftovers() {
+    # Name everything in the runtime root that is named like step 4's staging
+    # folder (#3799), and set `leftover` when one of them is. Broader than the
+    # names mktemp makes, so that a near one is named too. %q, because the
+    # site's own user can write there and may choose a name.
+    local place
+    for place in "$root"/.restore-staging*; do
+        # With no match the pattern itself comes back.
+        [ -e "$place" ] || [ -L "$place" ] || continue
+        [ -n "$(leftover_fault "$place")" ] || leftover=yes
+        printf '    found %q: a killed run leaves an unencrypted copy of a set there (one still at work has one too); pk-restore run removes it once no other run works, or says why not\n' "$place"
+    done
+}
+[ "$mode" = run ] || name_leftovers
 if [ "$mode" = plan ] && [ "$replace" -eq 1 ]; then
     # The replacement (and drill) order; the checks run in `run`.
     if [ "$drill" -eq 1 ]; then
@@ -600,12 +649,13 @@ finish() {
     if [ "$rc" -ne 0 ]; then
         case $phase in
             check)
+                [ -z "$removed" ] || removed="the staging folder removed above"
                 if [ -n "$made" ]; then
-                    echo "==> Refused before anything stopped; nothing changed but the empty directories made for this log:$made."
+                    echo "==> Refused before anything stopped; nothing changed but the empty directories made for this log:$made${removed:+, and $removed}."
                 elif [ -n "$put_back" ]; then
-                    echo "==> Refused before anything stopped; nothing changed but $root/config, which is back in place. Fix the cause, then run again with --from 4."
+                    echo "==> Refused before anything stopped; nothing changed but $root/config, which is back in place${removed:+, and $removed}. Fix the cause, then run again with --from 4."
                 else
-                    echo "==> Refused before anything stopped; nothing changed."
+                    echo "==> Refused before anything stopped; nothing changed${removed:+ but $removed}."
                 fi
                 ;;
             stopped)
@@ -1033,10 +1083,12 @@ loaded_marker="pk-restore:$set_name:$manifest_sha"
 set_time="${set_name:0:4}-${set_name:4:2}-${set_name:6:2} ${set_name:9:2}:${set_name:11:2}:${set_name:13:2}+00"
 
 if [ "$replace" -eq 1 ]; then
-    step "Checking (nothing changes until step 3)"
+    step "Checking (nothing changes until step 3 but a killed run's staging folder)"
 else
-    step "Checking (nothing changes until step 1 but cache/static.next, stale dump copies and a config put back)"
+    step "Checking (nothing changes until step 1 but cache/static.next, stale dump copies, a killed run's staging folder and a config put back)"
 fi
+# First, so that a run that a check below refuses has named them too.
+name_leftovers
 if [ -z "$compose" ] && [ "$replace" -eq 1 ]; then
     # A new host runs no project yet: the set's own rendering (step 4).
     compose=$services/compose.json
@@ -1216,7 +1268,12 @@ check_files() {
     members=$(sed 's#^\./##; s#/$##' <<<"$listing")
     unexpected=$(grep -vE '^(config|credentials|media)(/|$)|^\.stewardship-provisioned\.json$' <<<"$members" || true)
     unexpected+=$(grep -E '(^|/)\.\.(/|$)' <<<"$members" || true)
-    [ -z "$unexpected" ] || refuse "$tar holds members a backup never writes"
+    # Nor the archive's own top folder (./), whose owner and mode the staging
+    # folder would take (leftover_fault needs its own). Looked for in the
+    # listing: its name in `members` is empty, and $(...) drops a last one.
+    if [ -n "$unexpected" ] || grep -qE '^[./]*$' <<<"$listing"; then
+        refuse "$tar holds members a backup never writes"
+    fi
     for member in config credentials media .stewardship-provisioned.json; do
         grep -qxF "$member" <<<"$members" || refuse "$tar lacks $member"
     done
@@ -2243,6 +2300,40 @@ if [ "$replace" -eq 0 ] || [ "$from" -ge 5 ]; then
     fi
 fi
 
+remove_leftovers() {
+    # Remove the staging folders that killed runs left (#3799). Only
+    # hold_copy_lock calls this: every run holds the copy lock from before it
+    # makes such a folder to its end, and so does the tar or mv it was killed
+    # in, so under the lock none is in use. Listed anew here, since a run may
+    # have come and gone during the wait.
+    local place fault
+    for place in "$root"/.restore-staging*; do
+        [ -e "$place" ] || [ -L "$place" ] || continue
+        fault=$(leftover_fault "$place")
+        if [ -n "$fault" ]; then
+            printf '    left %q alone: %s; look at it, and remove it by hand if it is a copy of a set\n' "$place" "$fault"
+        elif limited "$LIMIT_COPY" "removing $place" rm -rf --one-file-system -- "$place"; then
+            removed=yes
+            echo "    removed $place, a killed run's unencrypted copy of a set"
+        else
+            echo "    could not remove $place; remove it by hand (it holds an unencrypted copy of a set)"
+        fi
+    done
+}
+hold_copy_lock() {
+    # The shared block's copy lock on the backups directory, waited for at
+    # most 60 seconds; an expiry (logged by the block) refuses before
+    # anything stops. What a killed run left goes at once.
+    copy_lock_take "$(path backups)" 60 ||
+        refuse "another restore, what a killed one left running, or an off-site copy holds the copy lock; run again after it finishes (for a copy: backup runbook, Stopping a running uploader)"
+    echo "    holding the off-site copy lock on $(path backups)"
+    remove_leftovers
+}
+# Before the room is measured, which a killed run's copy takes from. Step 1
+# takes the lock again, as after put_config_back. A new host whose backups
+# directory step 3 has yet to make has nothing to lock before then.
+if [ -n "$leftover" ] && [ -d "$(path backups)" ]; then hold_copy_lock; fi
+
 # Room. Each restored tree is moved, not copied, from the staging
 # directory under the runtime root, so every destination must be on the
 # root's filesystem. The extracted files need room there; the dump, its SQL
@@ -2293,13 +2384,14 @@ fi
 # once cache/ exists.
 if [ "$replace" -eq 0 ] || [ "$from" -ge 5 ]; then collect_static; fi
 
-hold_copy_lock() {
-    # The shared block's copy lock on the backups directory, waited for at
-    # most 60 seconds; an expiry (logged by the block) refuses before
-    # anything stops.
-    copy_lock_take "$(path backups)" 60 ||
-        refuse "an off-site copy is still running and holds the copy lock; run again after it finishes (backup runbook, Stopping a running uploader)"
-    echo "    holding the off-site copy lock on $(path backups)"
+stop_grace() {
+    # The longest stop grace, in seconds, of the services step 1 stops, from
+    # the rendered Compose file: they stop side by side, and Docker ends each
+    # at its own. None rendered is Docker's 10 s; one not in plain seconds
+    # counts as the most a deployment may have (runtime_budget's
+    # drain_seconds, 1800).
+    jq -r '[.services // {} | del(.postgres, .valkey) | .[] | .stop_grace_period // "10s" | tostring
+        | if test("^[0-9]{1,4}s$") then rtrimstr("s") | tonumber else 1800 end] | max // 10' "$compose"
 }
 backup_running() {
     # The running backup-worker's container ids; a failed listing refuses.
@@ -2327,12 +2419,13 @@ if [ "$replace" -eq 0 ] || [ "$from" -ge 5 ]; then
         echo "    a backup-worker is running; waiting"
         sleep 10
     done
+    grace=$(stop_grace) || refuse "cannot read the services' stop grace from $compose"
     phase=stopped
     services_list=$(limited "$LIMIT_QUERY" "listing services" "${dc[@]}" config --services)
     # shellcheck disable=SC2207 # service names hold no whitespace
     online=($(grep -vxE 'postgres|valkey' <<<"$services_list" || true))
     [ "${#online[@]}" -gt 0 ] || refuse "$compose lists no online services"
-    limited "$LIMIT_STOP" "stopping the online services" "${dc[@]}" stop "${online[@]}"
+    limited "$((grace + STOP_MARGIN))" "stopping the online services" "${dc[@]}" stop "${online[@]}"
     backups=$(backup_running)
     [ -z "$backups" ] || refuse "a backup-worker started meanwhile; run again after it finishes"
 fi
@@ -2431,7 +2524,9 @@ if [ "$from" -le 4 ]; then
     step "4. Restoring the files"
     stage=$(mktemp -d "$root/.restore-staging.XXXXXX")
     tar -xpf "$tar" -C "$stage"
-    chown -R "$owner" "$stage"
+    # The folder itself stays this script's own: that tells a later run that
+    # it may remove it (leftover_fault).
+    find "$stage" -mindepth 1 -maxdepth 1 -exec chown -R "$owner" {} +
     # On disk before the first move: after a power cut, a moved-in file that
     # was not could be there and empty.
     limited "$LIMIT_COPY" "flushing the extracted files to disk" sync -f "$stage"
@@ -2763,9 +2858,9 @@ Next, by hand (runbook, Restore for real, steps 8-10):
     the credential installers.
   - Take a fresh backup, then re-enable the backup and off-host copy cron
     jobs and timers.
-  - Delete the decrypted copies, and any .restore-staging.* that a killed run
-    left in the runtime root (a hidden folder, also decrypted); keep the
-    *.pre-restore-* trees until the restored deployment is accepted.
+  - Delete the decrypted copies, and any .restore-staging* that this run left
+    alone in the runtime root (hidden, also decrypted; step 10 finds it); keep
+    the *.pre-restore-* trees until the restored deployment is accepted.
 EOF
 [ -z "$updater_next" ] || echo "$updater_next"
 if [ "$local_mode" -eq 1 ]; then
