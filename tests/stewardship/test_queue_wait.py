@@ -139,8 +139,8 @@ def test_claimed_or_unexplained_export_shows_the_normal_text(state):
     assert "Waiting for" not in html
 
 
-def test_background_task_and_exact_pages_share_the_reason():
-    """Task details and exact exports explain a queued run the same way."""
+def test_background_task_page_gives_the_reason():
+    """Task details explain a queued run as the export page does."""
     wait = QueueWait(QUEUED, "3 minutes ago", "the report totals update", STARTED)
     task = SimpleNamespace(
         id=UUID(int=1),
@@ -163,24 +163,3 @@ def test_background_task_and_exact_pages_share_the_reason():
     assert "Still working" not in status
     plain = render_to_string("stewardship/background-task-status.html", {"task": task})
     assert "Still working" in plain
-    exact = render_to_string(
-        "stewardship/report-exact.html",
-        {
-            "job": SimpleNamespace(
-                pk=UUID(int=40),
-                format="csv",
-                population_scope="current",
-                submission_watermark=4,
-                through_date=QUEUED.date(),
-                timezone_configuration=SimpleNamespace(timezone="UTC"),
-                browser_timezone="UTC",
-                created_at=QUEUED,
-            ),
-            "source": {"generation": 1, "promoted_at": QUEUED},
-            "status": {"state": "queued"},
-            "wait": QueueWait(QUEUED, "5 seconds ago"),
-            "report_url": "/participation",
-        },
-    )
-    assert "Waiting for other background work to finish." in exact
-    assert "Calculating the figures" not in exact

@@ -201,7 +201,7 @@ def scheduler_handlers():
     from .jobs.family_mail_test_tasks import TASK_TYPE as FAMILY_MAIL_TEST
     from .jobs.family_mail_test_tasks import family_test_handler
     from .jobs.queues import WorkQueue
-    from .reports.exact_services import TASK_TYPE as EXACT_EXPORT
+    from .reports.exact_tasks import TASK_TYPE as EXACT_EXPORT
     from .reports.exact_tasks import exact_handler
     from .reports.export_cleanup import TASK_TYPE as EXPORT_CLEANUP
     from .reports.export_cleanup import cleanup_handler as export_cleanup_handler
@@ -408,7 +408,7 @@ def configure_background(configuration, *, stop, heartbeat, queues=None):
         from .jobs.family_mail_tasks import preparation_handler
         from .jobs.family_mail_test_tasks import TASK_TYPE as FAMILY_MAIL_TEST
         from .jobs.family_mail_test_tasks import family_test_handler
-        from .reports.exact_services import TASK_TYPE as EXACT_EXPORT
+        from .reports.exact_tasks import TASK_TYPE as EXACT_EXPORT
         from .reports.exact_tasks import exact_handler
         from .reports.export_cleanup import TASK_TYPE as EXPORT_CLEANUP
         from .reports.export_cleanup import cleanup_handler as export_cleanup_handler

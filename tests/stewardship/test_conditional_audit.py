@@ -96,7 +96,6 @@ def test_delivery_confirms_never_wait_for_a_sign_in():
     ("name", "reason", "count", "notices"),
     [
         ("report-export.html", "export-locked", 2, 1),
-        ("report-exact.html", "export-locked", 2, 1),
         # The Response dashboard's export button (#1537), and its unavailable
         # stand-in without a chart, which then names both reasons.
         ("response-dashboard.html", "participation-export-locked", 2, 1),

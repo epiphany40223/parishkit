@@ -12,10 +12,9 @@ absorbed Participation (#1537); ``reports/participation/`` and its export
 actions are gone, with no redirect (#864).
 
 Records are addressed by their own id, which already names their campaign
-(NAV-12): every export, report or latest-data, shares one page at
-``exports/<request>/`` with its actions under it (decision 8), and the daily
-and weekly reports sent by email sit under ``emailed/``. Their old digest
-addresses are gone, with no redirect (#864).
+(NAV-12): every export shares one page at ``exports/<request>/`` with its
+actions under it, and the daily and weekly reports sent by email sit under
+``emailed/``. Their old digest addresses are gone, with no redirect (#864).
 """
 
 from django.urls import path
@@ -29,7 +28,6 @@ from ..reports import (
     digest_views,
     directory_export_views,
     directory_views,
-    export_pages,
     export_ui,
     financial_export_views,
     financial_views,
@@ -232,19 +230,17 @@ patterns = [
         assisted_entry.open_form,
         "family_open_form",
     ),
-    # Every export's page, report or latest-data (decision 8), and its actions.
-    path(
-        "reports/exports/<uuid:request_id>/", export_pages.detail, name="report_export"
-    ),
+    # Every export's page, and its actions.
+    path("reports/exports/<uuid:request_id>/", export_ui.detail, name="report_export"),
     path(
         "reports/exports/<uuid:request_id>/cancellation/",
-        export_pages.command,
+        export_ui.command,
         {"action": "cancel"},
         name="report_export_cancel",
     ),
     path(
         "reports/exports/<uuid:request_id>/retries/",
-        export_pages.command,
+        export_ui.command,
         {"action": "retry"},
         name="report_export_retry",
     ),

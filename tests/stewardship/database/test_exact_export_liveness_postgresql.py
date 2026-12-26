@@ -15,13 +15,7 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.scanning import collect_hints
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.reports.exact_models import ExactExportResolution
-from parishkit.stewardship.reports.exact_services import (
-    TASK_TYPE,
-    cancel_exact_export,
-    exact_export_status,
-    retry_exact_export,
-)
-from parishkit.stewardship.reports.exact_tasks import exact_handler
+from parishkit.stewardship.reports.exact_tasks import TASK_TYPE, exact_handler
 from parishkit.stewardship.reports.models import (
     CampaignDailyFactSet,
     CampaignFactRebuildDemand,
@@ -33,7 +27,12 @@ from .campaign_builders import restored_runtime
 from .task_logins import task_login
 from .taskrun_builders import act
 from .test_exact_export_recovery_postgresql import interrupt_build, terminal
-from .test_exact_exports_postgresql import request_exact, run_exact
+from .test_exact_exports_postgresql import (
+    cancel_exact,
+    request_exact,
+    retry_exact,
+    run_exact,
+)
 from .test_export_authorization_postgresql import add_policy
 from .test_fact_tasks_postgresql import execute, pause_past_retry, produce
 from .test_policy_postgresql import user
@@ -94,10 +93,6 @@ def test_revoked_abandoned_owner_releases_key_to_authorized_consumer(
             handlers={TASK_TYPE: exact_handler(store=harness.service.store)},
         )
     assert TaskRun.objects.get(pk=first.task_id).state == "failed"
-    assert (
-        exact_export_status(harness.service.store, admin.pk, first.pk)["state"]
-        == "failed"
-    )
     with task_login(ServiceRole.SCHEDULER, exact=True):
         hints, _ = collect_hints(handlers={TASK_TYPE: exact_handler(scheduler=True)})
         assert not hints
@@ -165,7 +160,7 @@ def test_cancellation_during_calculation_finishes_without_waiting_for_lease(
     def cancel_before_staging(context):
         """Commit cancellation between the actual read and next chunk effect."""
         result = original(context)
-        cancel_exact_export(response_service.service.store, principal.pk, request.pk)
+        cancel_exact(request, principal)
         return result
 
     monkeypatch.setattr(
@@ -202,12 +197,7 @@ def test_ordinary_sql_takes_an_exact_checkpoint_only_without_a_live_lease(
         abandon(request)
     elif state == "queued":
         terminal(request)
-        retry_exact_export(
-            response_service.service.store,
-            principal.pk,
-            request.pk,
-            request_key=uuid4(),
-        )
+        retry_exact(response_service, request, principal)
     elif state == "retry_wait":
         with work_transaction():
             act(_status(TaskRun.objects.get(pk=request.task_id)), "retryable_failure")
@@ -271,7 +261,7 @@ def test_cancellation_after_staging_keeps_reusable_checkpoint(
     def cancel_after_chunk(*args, **kwargs):
         """Commit a real staged chunk and cancellation before publication."""
         result = original(*args, **kwargs)
-        cancel_exact_export(response_service.service.store, principal.pk, request.pk)
+        cancel_exact(request, principal)
         return result
 
     with monkeypatch.context() as changed:

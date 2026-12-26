@@ -232,29 +232,6 @@ def components(context, admin):
         "report-export-gone",
         {"report_url": "/participation", "report_name": "Participation"},
     )
-    pages["/report-exact"] = (
-        "report-exact",
-        {
-            "job": SimpleNamespace(
-                pk=UUID(int=40),
-                format="xlsx",
-                population_scope="historical",
-                submission_watermark=4,
-                through_date=chart.days[-1].local_date,
-                timezone_configuration=SimpleNamespace(
-                    timezone=chart.campaign_timezone
-                ),
-                browser_timezone="America/Los_Angeles",
-                created_at=chart.requested_at,
-            ),
-            "status": {"state": "queued"},
-            "source": {"generation": 3, "promoted_at": chart.source_as_of},
-            "can_cancel": True,
-            "mutable": True,
-            "report_url": "/participation",
-            "report_name": "Participation",
-        },
-    )
     # The report at its real address, for the in-place options (#519 PR 5).
     # Opened without a zone, it shows the server's UTC fallback, and its
     # links carry no zone (as the view renders them), until report-v1.js

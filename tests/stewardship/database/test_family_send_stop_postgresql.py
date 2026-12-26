@@ -92,8 +92,7 @@ STOPPED = "send_stopped"
 
 def demote(session):
     """Make ``session``'s Administrator Staff in the stored rules, as only the
-    owner could, leaving the session live (as
-    test_admin_generic_exact_exports_postgresql's ``set_roles`` does)."""
+    owner could, leaving the session live."""
     email = (
         "SELECT lower(email) FROM stewardship_portal_user WHERE id=%s",
         [session.principal_id],

@@ -438,11 +438,16 @@ def test_directory_export_staff_gates_and_service_boundaries(
         assert response.status_code == 200
         assert b'value="xlsx" disabled data-server-disabled' in body
         assert b"Other campaign work" in body
+        export = reverse("admin:report_export", args=[request.pk])
+        response, body = read(browser, export)
+        # The export's page stays readable and says why Cancel is held.
+        assert response.status_code == 200 and b"Other campaign work" in body
+        assert post(browser, export_action(export, "cancel")).status_code == 403
         assert (
-            read(browser, reverse("admin:report_export", args=[request.pk]))[
-                0
-            ].status_code
-            == 200
+            post(
+                browser, export_action(export, "retry"), {"request_key": str(uuid4())}
+            ).status_code
+            == 403
         )
     change(
         store,

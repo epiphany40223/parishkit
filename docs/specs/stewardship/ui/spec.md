@@ -488,8 +488,8 @@ decides by a page's base template:
     line, the seven-day grid's shapes and its outlook below the form.
   - Change status keeps the change's status panel, which Create the
     campaign draws too, and Cancel this change's dialog.
-- **Past campaigns, the latest-data export and the worklists' refusals
-  keep what they do.** On the converted base
+- **Past campaigns and the worklists' refusals keep what they do.** On the
+  converted base
   ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), slice
   4 of the Parish data pages) Past campaigns keeps its
   table of imported years with Remove pinned in view while the table
@@ -500,12 +500,7 @@ decides by a page's base template:
   reserved status line, and Review's reserved hint and review dialog
   ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), whose
   card lists its figures and notes as labels beside their values (stacked
-  on a phone), a long file name wrapping whole. A
-  latest-data export's page draws its status as the report export's page
-  does: a panel that updates itself, a failure and the campaign-work lock
-  as family notices with their icons
-  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), and the
-  values it was requested with as the family's facts. The refusal pages of
+  on a phone), a long file name wrapping whole. The refusal pages of
   Census changes, Pledges, Limitations and Additional information are one
   family notice each at their
   [refusal levels](../../ui-conventions/spec.md#buttons-and-status)

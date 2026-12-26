@@ -13,14 +13,13 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.reports.exact_models import ExactExportResolution
-from parishkit.stewardship.reports.exact_services import TASK_TYPE, retry_exact_export
-from parishkit.stewardship.reports.exact_tasks import exact_handler
+from parishkit.stewardship.reports.exact_tasks import TASK_TYPE, exact_handler
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 
 from .campaign_builders import campaign_clock
 from .task_logins import task_login
 from .taskrun_builders import act
-from .test_exact_exports_postgresql import request_exact, run_exact
+from .test_exact_exports_postgresql import request_exact, retry_exact, run_exact
 from .test_fact_tasks_postgresql import produce
 from .test_policy_postgresql import user
 
@@ -109,12 +108,7 @@ def test_retry_keeps_date_source_and_watermark_after_clock_advances(
         response_service.campaign.active_configuration.starts_at + timedelta(days=1)
     ):
         with task_login(ServiceRole.WEB, exact=True):
-            retry = retry_exact_export(
-                response_service.service.store,
-                principal.pk,
-                request.pk,
-                request_key=uuid4(),
-            )
+            retry = retry_exact(response_service, request, principal)
         with task_login(ServiceRole.WORKER, exact=True):
             from parishkit.stewardship.jobs.dispatch import execute_hint
 
@@ -266,26 +260,6 @@ def test_ordinary_retry_after_exact_claim_is_a_waiting_dependency(
     assert CampaignDailyFactSet.objects.get().state == "ready"
 
 
-def test_cancelled_failed_request_cannot_allocate_another_retry(response_service):
-    """Retry reports a conflict instead of allocating a doomed cancellation run."""
-    from parishkit.stewardship.jobs.storage import TaskRetryConflict
-    from parishkit.stewardship.reports.exact_services import cancel_exact_export
-
-    principal = user("admin@example.org")
-    request = request_exact(response_service, principal)
-    claim_exact(response_service, request)
-    terminal(request)
-    cancel_exact_export(response_service.service.store, principal.pk, request.pk)
-    with pytest.raises(TaskRetryConflict, match="Cancelled"):
-        retry_exact_export(
-            response_service.service.store,
-            principal.pk,
-            request.pk,
-            request_key=uuid4(),
-        )
-    assert request.task.chain_runs.count() == 1
-
-
 def test_recovery_waits_quietly_while_campaign_gate_is_closed(
     response_service, monkeypatch
 ):
@@ -304,30 +278,3 @@ def test_recovery_waits_quietly_while_campaign_gate_is_closed(
     monkeypatch.setattr(exact_tasks, "bound_request", lambda value: request)
     monkeypatch.setattr(exact_tasks, "admit_campaign", hold)
     assert exact_tasks.recover_exact(replace(status, state="abandoned")) is None
-
-
-def test_retry_after_handoff_stays_with_the_renderer_root(response_service):
-    """A failed renderer retry cannot reopen or duplicate the completed parent."""
-    principal = user("admin@example.org")
-    request = request_exact(response_service, principal)
-    assert run_exact(response_service, request)
-    resolution = ExactExportResolution.objects.get(request=request)
-    with work_transaction():
-        act(act(_status(resolution.export.task), "claim"), "permanent_failure")
-    key = uuid4()
-    with task_login(ServiceRole.WEB, exact=True):
-        retry = retry_exact_export(
-            response_service.service.store, principal.pk, request.pk, request_key=key
-        )
-        assert (
-            retry_exact_export(
-                response_service.service.store,
-                principal.pk,
-                request.pk,
-                request_key=key,
-            ).run_id
-            == retry.run_id
-        )
-    assert TaskRun.objects.get(pk=retry.run_id).root_id == resolution.export.task_id
-    assert request.task.chain_runs.count() == 1
-    assert TaskRun.objects.get(pk=request.task_id).state == "succeeded"

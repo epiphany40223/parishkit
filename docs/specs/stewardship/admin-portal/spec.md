@@ -1715,11 +1715,10 @@ page and settled by the Administrator's
 page names, links and URLs all follow it: every ADM-12 pull request has
 landed or been dropped (see the
 [ADM-12 checklist](../../../tasks/stewardship/admin-portal.md#adm-12-admin-navigation-overhaul)).
-Every export shares `/admin/reports/exports/<request>/`, a latest-data
-export included. The saved copies of the daily and weekly reports made
-before Report emails replaced them (#1786) stay under
-`/admin/reports/emailed/`; new saved copies are under Report emails. No old
-address is kept
+Every export shares `/admin/reports/exports/<request>/`. The saved copies
+of the daily and weekly reports made before Report emails replaced them
+(#1786) stay under `/admin/reports/emailed/`; new saved copies are under
+Report emails. No old address is kept
 ([#864](https://github.com/epiphany40223/parishkit/issues/864)), so
 a link in a report email sent before the move no longer opens. The
 sign-in, setup wizard and maintenance pages keep their addresses
@@ -2590,8 +2589,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `response_dashboard` | Response dashboard | Menu: Response dashboard | Administrator, Staff | (same); Participation and campaign statistics | `/admin/reports/responses/` | (same) | Absorbed Participation ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)): `/admin/reports/participation/` and its `exact-exports/` form action are gone, with no redirect (#864); the export form posts to `responses/exports/`. |
 | `reports` | Response dashboard | Menu: Response dashboard | Administrator, Staff | (redirects) Participation and campaign statistics; 'Campaign reports' only when no campaign exists; Campaign reports | `/admin/reports/` | (same) | Not a group root: redirects to the Response dashboard, or to Ministry requests for a viewer who may not open it (a Ministry leader). |
 | `campaign_comparison` | Campaign comparison | Menu: Campaign comparison | Administrator, Staff | (new, [#1018](https://github.com/epiphany40223/parishkit/issues/1018)) | `/admin/reports/comparison/` | (same) | Compares the current campaign with imported past campaigns ([campaign history](../campaign-history/spec.md#comparison-report)). |
-| `report_export` | _report page name_ export | The report it came from | Administrator, Staff, Ministry leader | Ministry export / Additional-information export / Family-directory export / Family-directory mail-merge export; Report export (breadcrumb) | `/admin/reports/exports/<request>/` | (same) | Object-named (exception). Every export shares it: a latest-data export too (decision 8). A report's export is named after its report page, for example "Campaign Family directory export" or "Ministry requests export" (#520), and its breadcrumb says the same name as its heading. Exports that are not one report's keep their own names (Campaign archive, Campaign comparison download, Timeline export, Chosen-Family test names export). No Admin page opens it: every export button downloads in place and only reads this address passively for the export's state ([downloads happen in place](../ui-conventions/spec.md#downloads-happen-in-place)); it is still the page for the exports only the command line asks for (latest-data), for chosen-Family test names exports made before #2780 retired their command, and for an address opened directly. The export error page reads nothing from the database, so it cannot name the export; its link back says "Return to the export status page", and its sentences say to try again, never to return to the status page. Its actions post to `cancellation/`, `retries/` and `download/`. It is a [point-in-time](../operations/spec.md#point-in-time-exports) preparing step, not a history entry: past the download window it answers the fixed "no longer available" page, and no page lists earlier exports. |
-| `report_exact` | Latest-data export | Response dashboard | Administrator, Staff | Queued participation export; Exact export | `/admin/reports/exports/<request>/` (the shared export page) | (same) | Decision 8: folded into the shared export page; it keeps its own heading, and its trail names it. Its old addresses (`exact-exports/<request>/` and its actions) are gone (#864). Since #1537 it is requested only with `export exact create`: the Response dashboard offers the export of the chart shown. |
+| `report_export` | _report page name_ export | The report it came from | Administrator, Staff, Ministry leader | Ministry export / Additional-information export / Family-directory export / Family-directory mail-merge export; Report export (breadcrumb) | `/admin/reports/exports/<request>/` | (same) | Object-named (exception). Every export shares it. A report's export is named after its report page, for example "Campaign Family directory export" or "Ministry requests export" (#520), and its breadcrumb says the same name as its heading. Exports that are not one report's keep their own names (Campaign archive, Campaign comparison download, Timeline export, Chosen-Family test names export). No Admin page opens it: every export button downloads in place and only reads this address passively for the export's state ([downloads happen in place](../ui-conventions/spec.md#downloads-happen-in-place)); it is still the page for chosen-Family test names exports made before #2780 retired their command, and for an address opened directly. The export error page reads nothing from the database, so it cannot name the export; its link back says "Return to the export status page", and its sentences say to try again, never to return to the status page. Its actions post to `cancellation/`, `retries/` and `download/`. It is a [point-in-time](../operations/spec.md#point-in-time-exports) preparing step, not a history entry: past the download window it answers the fixed "no longer available" page, and no page lists earlier exports. |
 | `financial_report` | Financial stewardship | Menu: Financial stewardship | Administrator, Staff | Financial stewardship detail; Financial report | `/admin/reports/financial/` | (same) |  |
 | `review_wizard` | Review one at a time | Menu: Review one at a time | Administrator, Staff, Ministry leader | (new, [#2123](https://github.com/epiphany40223/parishkit/issues/2123)) | `/admin/reports/review/` | (same) | The [review wizard](../review-pipeline/spec.md#review-wizard)'s start page, an entry of Review work while any stream's page is offered (the first for Administrators; for Staff and Ministry leaders the second, after My review work, [#2391](https://github.com/epiphany40223/parishkit/issues/2391)); Start and Discard post to it. |
 | `review_wizard_page` | _stream and progress_ | Review one at a time | Administrator, Staff, Ministry leader | (new, [#2123](https://github.com/epiphany40223/parishkit/issues/2123)) | `/admin/reports/review/<position>/?run=<run>` | (same) | Object-named (exception): its heading is the Member on a Member page and the Family on a Family page, its title the stream and progress. One page of a [review wizard run](../review-pipeline/spec.md#wizard-pages); Previous, Next and Finish post to it. |
@@ -2794,7 +2792,9 @@ single-campaign for good.
 7. **Add an Emailed reports page with Send a weekly report now on it?** Yes (as
    proposed). (Replaced by Report emails in #1786.)
 8. **Fold the latest-data participation export into the shared export page?**
-   Yes (as proposed).
+   Yes (as proposed). (That export's page is gone since
+   [#3902](https://github.com/epiphany40223/parishkit/issues/3902); an old
+   request's address answers as an unknown export's does.)
 9. **Accept the proposed renames?** All as recommended, except Withdraw from
    Production becomes Cancel go-live, which avoids a clash with the
    after-archive Return to Testing.
@@ -3074,7 +3074,7 @@ more view each time they bring newer figures in, since that read shows figures
 The page never replaces a control the Admin is using and never re-sends a
 form.
 
-While a report export's, exact export's or background task's run is still
+While a report export's or background task's run is still
 queued (no worker has claimed it), its status says why it has not started and
 how long it has been queued
 ([#340](https://github.com/epiphany40223/parishkit/issues/340)). When a task

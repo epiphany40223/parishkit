@@ -47,7 +47,7 @@ def test_report_chart_scope_export_controls_and_accessibility(
         "/participation",
         "/report-export",
         "/report-export-busy",
-        "/report-exact",
+        "/report-export-waiting",
         "/report-export-expired",
     ):
         page.goto(component_origin + path)
@@ -98,14 +98,9 @@ def test_report_and_export_pages_offer_their_actions(page, component_origin):
     visible(choice.get_by_role("link", name="In this campaign today"))
     assert page.get_by_role("button", name="Apply report options").count() == 0
     visible(page.get_by_role("button", name="Export XLSX"))
-    # The latest-data export is the command line's only (#1537).
-    assert (
-        page.get_by_role("button", name="Queue export with the latest data").count()
-        == 0
-    )
     page.goto(component_origin + "/report-export")
     visible(page.get_by_role("button", name="Download export"))
-    page.goto(component_origin + "/report-exact")
+    page.goto(component_origin + "/report-export-waiting")
     visible(page.get_by_role("button", name="Cancel export"))
     # Exports are point-in-time (#1398): an ended one is the fixed page,
     # with a way back to its report and no Regenerate.
@@ -190,8 +185,8 @@ def test_an_export_cancelled_elsewhere_settles_its_open_page(page, component_ori
 
 
 def test_a_410_without_a_gone_sentence_stops_polling(page, component_origin):
-    """Any other 410 (such as a latest-data export whose campaign is no
-    longer current) is settled too: polling stops with the refusal line
+    """Any other 410 (such as an export whose campaign is no longer
+    current) is settled too: polling stops with the refusal line
     rather than retrying a permanent answer."""
     reads = []
 

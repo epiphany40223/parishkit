@@ -421,7 +421,6 @@ MODULE_SECONDS = {
     "test_active_roles_postgresql.py": 4,
     "test_added_member_links_postgresql.py": 4,
     "test_address_retry_postgresql.py": 5,
-    "test_admin_generic_exact_exports_postgresql.py": 11,
     "test_admin_generic_postgresql.py": 6,
     "test_admin_generic_report_emails_postgresql.py": 7,
     "test_admin_generic_worklists_postgresql.py": 7,

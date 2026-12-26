@@ -10,14 +10,13 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/report-export.html
   - src/parishkit/stewardship/accounts/templates/stewardship/report-export-error.html
   - src/parishkit/stewardship/accounts/templates/stewardship/report-export-gone.html
-  - src/parishkit/stewardship/accounts/templates/stewardship/report-exact.html
 ---
 
 Every export button in the portal downloads its file on the same page, and no
 page sends you here. This page opens only when an export's address is opened
-directly, such as the address of a latest-data export or a chosen-Family test
-names file. Only the retired command-line exports asked for those two, so the
-portal makes no new ones.
+directly, such as the address of a chosen-Family test names file. Only a
+retired command-line export asked for that file, so the portal makes no new
+ones.
 
 ## Download the file {#download}
 

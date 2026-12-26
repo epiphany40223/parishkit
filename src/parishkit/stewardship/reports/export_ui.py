@@ -433,8 +433,8 @@ def detail(request, request_id):
                 "mutable": mutable,
                 "retry_key": uuid4(),
                 "report_title": title,
-                # The trail's last crumb names the page as its heading does,
-                # as the latest-data export's does (#520).
+                # The trail's last crumb names the page as its heading does
+                # (#520).
                 "breadcrumb_label": title,
                 "report_url": report_url,
                 # "Return to" names the report by its page name. The page

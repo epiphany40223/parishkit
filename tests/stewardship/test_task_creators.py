@@ -56,7 +56,9 @@ OWNER_ONLY_TYPES = {"family_address_retry"}
 # Task types whose code was removed (#2201, #2233) but whose frozen SQL creator
 # and execution map entries stay until a later migration: no code site
 # creates them, so the SQL map lists a login the code no longer uses.
-RETIRED_TYPES = {"setup_source_load"}
+# The latest-data export's last creator was its page's Retry (#3902); its
+# worker handler goes with its SQL entries.
+RETIRED_TYPES = {"setup_source_load", "report_exact_export"}
 
 
 class Site(NamedTuple):
@@ -151,14 +153,6 @@ SITES = {
     "reports/directory_exports.py::create_directory_export": site(
         "report_export", WEB, {"reports/directory_export_views.py"}
     ),
-    # Nothing requests a latest-data export any more: the Response
-    # dashboard stopped (#1537) and #2780 retired export exact create. A
-    # retained request keeps its page, whose Retry queues it again.
-    "reports/exact_services.py::retry_exact_export": site(
-        "report_exact_export",
-        WEB,
-        {"reports/exact_ui.py"},
-    ),
     "reports/export_cleanup.py::retry_cleanup": site(
         "report_export_cleanup", WEB, {"jobs/task_retries.py"}
     ),
@@ -170,7 +164,7 @@ SITES = {
     "reports/export_services.py::retry_export": site(
         "report_export",
         WEB,
-        {"reports/exact_services.py", "reports/export_ui.py"},
+        {"reports/export_ui.py"},
     ),
     "reports/comparison_exports.py::create_comparison_export": site(
         # The Campaign comparison's download form (#1018, slice 6).

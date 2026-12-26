@@ -28,7 +28,6 @@ def in_place_form(text, key):
     return found.group(0)
 
 
-@pytest.mark.parametrize("name", ["report-export.html", "report-exact.html"])
 @pytest.mark.parametrize(
     "key, route, message",
     [
@@ -36,12 +35,12 @@ def in_place_form(text, key):
         ("export-cancel", "report_export_cancel", "Export cancel requested."),
     ],
 )
-def test_export_commands_post_in_place(name, key, route, message):
+def test_export_commands_post_in_place(key, route, message):
     """Retry export and Cancel export are data-in-place POSTs to their own
     routes that land on the status panel; the button is usually gone once
     the request is taken, so focus falls back to the panel (the page has no
     Refresh status link since #1586)."""
-    text = (TEMPLATES / name).read_text()
+    text = (TEMPLATES / "report-export.html").read_text()
     form = in_place_form(text, key)
     assert f"action=\"{{% url 'admin:{route}' job.pk %}}#export-status\"" in form
     assert names_region(text, "export-status")

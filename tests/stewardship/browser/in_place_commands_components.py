@@ -35,12 +35,10 @@ def _export(number):
     )
 
 
-# A failed report export (Retry), a queued one (Cancel), the same two for a
-# latest-data export, and a failed report export whose Retry is refused.
+# A failed report export (Retry), a queued one (Cancel) and a failed one
+# whose Retry is refused.
 EXPORT_FAILED, EXPORT_RETRY, _ = _export(5191)
 EXPORT_QUEUED, _, EXPORT_CANCEL = _export(5192)
-EXACT_FAILED, EXACT_RETRY, _ = _export(5193)
-EXACT_QUEUED, _, EXACT_CANCEL = _export(5194)
 EXPORT_REFUSED, EXPORT_REFUSED_RETRY, _ = _export(5195)
 
 # The four resolutions of an email whose arrival is uncertain, each on its
@@ -69,8 +67,6 @@ def _stand_in(address, what):
 REDIRECTS = {
     EXPORT_RETRY: (303, _stand_in(EXPORT_FAILED, "retried"), ""),
     EXPORT_CANCEL: (303, _stand_in(EXPORT_QUEUED, "cancelled"), ""),
-    EXACT_RETRY: (303, _stand_in(EXACT_FAILED, "retried"), ""),
-    EXACT_CANCEL: (303, _stand_in(EXACT_QUEUED, "cancelled"), ""),
 } | {
     RESOLVE[action]: (303, _stand_in(DELIVERY[action], "resolved"), "")
     for action in RESOLUTIONS + ("note_only",)
@@ -78,9 +74,7 @@ REDIRECTS = {
 
 # The addresses the fixture server answers 410 Gone: an export that has
 # ended, whose status page is the "no longer available" page.
-GONE = frozenset(
-    {_stand_in(EXPORT_QUEUED, "cancelled"), _stand_in(EXACT_QUEUED, "cancelled")}
-)
+GONE = frozenset({_stand_in(EXPORT_QUEUED, "cancelled")})
 
 
 def components(context, admin):
@@ -88,29 +82,23 @@ def components(context, admin):
     now = context["server_now"]
     page = context | {"admin_chrome": admin}
 
-    def export(number, state, exact=False, **extra):
-        """Export ``number``'s status page in ``state``, as the view draws it
-        (a latest-data export when ``exact``)."""
+    def export(number, state):
+        """Export ``number``'s status page in ``state``, as the view draws it."""
         job = SimpleNamespace(
             pk=UUID(int=number),
             format="xlsx",
             requester_id=UUID(int=21),
             parameters={"population_scope": "current"},
-            population_scope="current",
             fact_set=SimpleNamespace(source_generation=3, submission_watermark=4),
-            submission_watermark=4,
-            through_date=now.date(),
-            timezone_configuration=SimpleNamespace(timezone="America/New_York"),
             created_at=now.isoformat(),
             browser_timezone="America/Los_Angeles",
         )
         return render_to_string(
-            f"stewardship/report-{'exact' if exact else 'export'}.html",
+            "stewardship/report-export.html",
             page
             | {
                 "job": job,
-                "status": {"state": state} | extra,
-                "source": {"generation": 3, "promoted_at": now.isoformat()},
+                "status": {"state": state},
                 "mutable": True,
                 "can_cancel": state in {"queued", "running", "retry_wait"},
                 "retry_key": uuid4(),
@@ -123,11 +111,6 @@ def components(context, admin):
         EXPORT_FAILED: export(5191, "failed"),
         _stand_in(EXPORT_FAILED, "retried"): export(5191, "ready"),
         EXPORT_QUEUED: export(5192, "queued"),
-        EXACT_FAILED: export(5193, "failed", exact=True),
-        _stand_in(EXACT_FAILED, "retried"): export(
-            5193, "succeeded", exact=True, export_id=UUID(int=5196)
-        ),
-        EXACT_QUEUED: export(5194, "queued", exact=True),
         EXPORT_REFUSED: export(5195, "failed"),
     } | {
         address: render_to_string(
