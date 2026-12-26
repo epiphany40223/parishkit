@@ -30,6 +30,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import (
+    family_mail_bulk,
     family_mail_delivery_tasks,
     family_mail_dispatch,
 )
@@ -207,9 +208,19 @@ def test_one_send_shows_every_family_one_number(answered, monkeypatch):
         prepare_all(harness)
         send_all(harness, path)
         tried = set(mailbox.keys)
-        # None arrived yet. Two more Families respond and one leaves.
-        respond(row, extra(2), send_at + MINUTE)
-        respond(row, extra(3), send_at + MINUTE)
+        # None arrived yet. Two more Families respond and one leaves. In
+        # Testing the next pass skips those two. They are the first it tries,
+        # one per batch as on a slow machine, and it must still reach the
+        # others (#3933).
+        monkeypatch.setattr(family_mail_bulk, "HOLD_SECONDS", 0)
+        emailed = [
+            FamilyCampaign.objects.get(
+                pk=OutboxMessage.objects.get(semantic_key=key).family_id
+            )
+            for key in mailbox.keys
+        ]
+        for family in [one for one in emailed if one not in (extra(0), extra(1))][:2]:
+            respond(row, family, send_at + MINUTE)
         refresh(extra(0), send_at + MINUTE, member=False)
         mailbox.status = Status.ACCEPTED
         for message in OutboxMessage.objects.filter(semantic_key__in=tried):

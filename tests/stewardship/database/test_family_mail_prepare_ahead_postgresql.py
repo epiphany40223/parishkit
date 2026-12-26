@@ -878,9 +878,6 @@ def test_carried_builds_are_rechecked_in_later_batches(invited, monkeypatch, sta
     """
     harness, path, provider, due_at = invited
     monkeypatch.setattr(family_mail_bulk, "HOLD_SECONDS", 0.000001)
-    # The hint may name an invitation's finished task, which fills a whole
-    # one-item batch; the drain must then go on to the reminders.
-    monkeypatch.setattr(family_mail_bulk, "IDLE_SECONDS", 1)
     monkeypatch.setattr(family_mail_bulk, "BUILD_MARGIN", FAMILIES)
     timings = recorded_timings(monkeypatch)
     seeded = []
