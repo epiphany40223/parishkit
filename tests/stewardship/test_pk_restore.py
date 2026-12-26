@@ -67,7 +67,8 @@ HELP = (
     "retarget-image,restore-check,revoke-automation-sessions,restore-begin}]"
 )
 
-# Records each call in FAKE_LOG. FAKE_MARKER is the database marker,
+# Records each call in FAKE_LOG. FAKE_MARKER is the database marker
+# (FAKE_NO_ANSWER: the question for it fails),
 # FAKE_RECORDED the recorded manifest digest (gone once a load committed),
 # FAKE_COMMENT the public schema's comment (default: what the last
 # committed load set), FAKE_LATER_ROWS whether backup rows started at or
@@ -133,6 +134,9 @@ if [[ " $* " == *" exec -T "* ]]; then
                     [ "$n" -le "${#answers[@]}" ] || n=${#answers[@]}
                     echo "${answers[$((n - 1))]}" ;;
                 *"shobj_description"*)
+                    if [ -n "${FAKE_NO_ANSWER-}" ]; then
+                        echo "Container is restarting" >&2; exit 1
+                    fi
                     echo "${FAKE_MARKER-parishkit-stewardship:$FAKE_UUID}" ;;
                 *"obj_description"*)
                     if [ -n "${FAKE_COMMENT+x}" ]; then echo "$FAKE_COMMENT"
@@ -1449,6 +1453,17 @@ def test_another_database_names_the_runbooks_part(host):
     result, calls = restore(host, FAKE_MARKER="")
     assert result.returncode == 1
     assert "its provisioning marker differs" in output(result)
+    assert GONE in output(result)
+    assert not stopped(calls)
+
+
+def test_a_database_that_does_not_answer_names_the_runbooks_part(host):
+    """Damaged files keep postgres restarting; in between it counts as
+    running, so the first question to it fails (#3850)."""
+    with_database_files(host)
+    result, calls = restore(host, FAKE_NO_ANSWER="1")
+    assert result.returncode == 1
+    assert "cannot read the database" in output(result)
     assert GONE in output(result)
     assert not stopped(calls)
 

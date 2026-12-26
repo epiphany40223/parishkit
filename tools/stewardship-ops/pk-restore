@@ -2081,7 +2081,10 @@ else
     web_yaml=$services/web.yaml
     read_paths
     postgres_running || postgres_down
-    marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
+    marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()") ||
+        # Damaged files keep postgres restarting, and it counts as running in
+        # between (#3850).
+        refuse "cannot read the database: postgres does not answer, or keeps restarting. Go on with: runbook, The database is gone, the server is not"
     [ "$marker" = "parishkit-stewardship:$uuid" ] ||
         refuse "the database is not deployment $uuid's (its provisioning marker differs); if it is new and empty: runbook, The database is gone, the server is not"
     # Before anything stops, with this release's rendering (step 4 puts the
