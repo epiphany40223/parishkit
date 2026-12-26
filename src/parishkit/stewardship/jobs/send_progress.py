@@ -13,8 +13,8 @@ message pending, waiting to retry or being submitted), or a Family planning
 still owes it (its revision is the schedule's current one and is due, and
 planning can still create it), or a total that cannot be known yet. Settled
 emails (sent, failed or uncertain), Families not emailed and reminders held
-behind a failed, uncertain or stopped invitation are not work to do, so a send whose
-remaining emails were cancelled, or which finished, is not in progress. The
+behind an earlier email (below) are not work to do, so a send whose remaining
+emails were cancelled, or which finished, is not in progress. The
 panel shows the in-progress send that fell due most recently; with none, it
 summarises the send whose occurrences fell due most recently, or, when a
 stop would settle nothing of that one, an earlier send with emails that failed
@@ -29,7 +29,9 @@ uncertain, or never reached the Family because an Administrator stopped it
 (#531), or is due but not delivered to the Family yet (#2563): planning
 holds that reminder until the invitation is resolved, coalesces it into the
 invitation, or holds it until the invitation's schedule is edited, so it
-waits in a bucket of its own instead of keeping the send in progress. A
+waits in a bucket of its own instead of keeping the send in progress. So
+does a reminder that planning holds until a person settles another reminder
+of the Family, which failed before it was sent or is uncertain (#3920). A
 preparation that failed for good also leaves its occurrence pending with no
 email; its failed preparation task (``_PREPARATION_FAILED``) makes it count
 as failed instead (#482). So does an email whose own delivery task failed
@@ -284,12 +286,51 @@ _INVITATION_OWED = (
     "AND h.slot='once' AND h.state IN ('unreviewed','assumed_delivered'))) "
     "AND NOT " + _INVITATION_DELIVERED + ")"
 )
+# The Families among ``unprepared`` (see ``_WAITING``) for which planning
+# holds every reminder until a person settles another one (#3920): its email
+# failed before it was sent (``stuck``) or is uncertain. These are the rows
+# ``plan_recovery`` blocks a Family's reminders on (``delivery_unresolved``),
+# as ``plan_family`` gathers them: the newest occurrence of each reminder's
+# current revision, unless that revision is stopped or the reminder is
+# fulfilled or restore-held for the Family. Planning also waits for a
+# reminder that is still being sent, but that one settles by itself and the
+# later one then goes out, so it stays remaining. Only a row that is not
+# settled costs a look at its email.
+_REMINDER_UNRESOLVED = (
+    "SELECT b.target FROM ("
+    "SELECT DISTINCT ON (o.definition_id, o.target) "
+    "o.definition_id, o.target, o.state, o.outbox_id "
+    "FROM stewardship_schedule_definition d "
+    "JOIN stewardship_schedule_occurrence o ON o.definition_id=d.id "
+    "AND o.revision_id=d.current_revision_id "
+    "WHERE d.campaign_id=%(campaign)s AND d.kind='reminder' "
+    "AND d.id<>%(definition)s "
+    "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
+    "AND o.target IN (SELECT target FROM unprepared) "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=d.id AND x.revision_id=d.current_revision_id "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x") + ") "
+    "ORDER BY o.definition_id, o.target, o.recovery_generation DESC"
+    ") b LEFT JOIN LATERAL (" + _EMAIL.format("b") + ") m ON true "
+    "WHERE b.state IN ('pending','running','delivery_unknown') "
+    "AND (b.state='delivery_unknown' OR m.state IN ('stuck','delivery_unknown')) "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_schedule_fulfillment c "
+    "WHERE c.definition_id=b.definition_id AND c.mode=%(mode)s "
+    "AND c.target=b.target AND c.slot='once') "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_restore_delivery_hold h "
+    "WHERE h.definition_id=b.definition_id AND h.mode=%(mode)s "
+    "AND h.target=b.target AND h.slot='once' "
+    "AND h.state IN ('unreviewed','assumed_delivered'))"
+)
 # For a reminder only: how many of its not-yet-prepared emails wait behind
-# the Family's invitation, because the Family's newest invitation failed or
-# is uncertain (schedule_recovery's initial_unfulfilled and
-# delivery_unresolved), because an Administrator stopped the invitation
-# before it reached the Family (``_INVITATION_STOPPED``), or because the
-# invitation is owed to the Family but not delivered yet
+# an earlier email of the Family. That is another reminder that a person must
+# settle (``_REMINDER_UNRESOLVED``), or the Family's invitation, because the
+# newest invitation failed or is uncertain (schedule_recovery's
+# initial_unfulfilled and delivery_unresolved), because an Administrator
+# stopped the invitation before it reached the Family
+# (``_INVITATION_STOPPED``), or because the invitation is owed to the Family
+# but not delivered yet
 # (``_INVITATION_OWED``, #2563). Planning holds the first ones until the
 # invitation is resolved or its schedule edited, and coalesces the last
 # into the invitation, so they would otherwise stay "remaining" (right
@@ -315,10 +356,12 @@ _WAITING = (
     "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
     "AND o.target IN (SELECT target FROM unprepared) "
     "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
-    ") SELECT count(*) FROM unprepared u "
+    "), unresolved AS MATERIALIZED (" + _REMINDER_UNRESOLVED + ") "
+    "SELECT count(*) FROM unprepared u "
     "LEFT JOIN invitation v ON v.target=u.target "
     "WHERE v.undelivered OR " + _INVITATION_STOPPED.format(target="u.target") + " "
-    "OR " + _INVITATION_OWED.format(target="u.target")
+    "OR " + _INVITATION_OWED.format(target="u.target") + " "
+    "OR u.target IN (SELECT target FROM unresolved)"
 )
 # What decides whether planning still owes Families this send, read on the
 # campaign clock as planning reads it (``_planning_scope``):
@@ -483,9 +526,11 @@ class SendCounts:
     ``prepare_failed`` is the part of ``failed`` that failed before an email
     existed (so Sent mail cannot show it). ``waiting`` counts reminders
     held until the Family's failed or uncertain invitation is resolved, or
-    until a schedule edit replaces an invitation stopped before it reached
-    the Family, and those whose Family's invitation is due but not
-    delivered to it yet (planning coalesces them into it, #2563);
+    another reminder of the Family that failed before it was sent or is
+    uncertain (#3920), or until a schedule edit replaces an invitation
+    stopped before it reached the Family, and those whose Family's
+    invitation is due but not delivered to it yet (planning coalesces them
+    into it, #2563);
     ``unreachable`` Families could not be emailed (no deliverable address, or
     no longer eligible); ``not_needed`` emails were dropped because the
     Family responded, a later email replaced them or the campaign closed.

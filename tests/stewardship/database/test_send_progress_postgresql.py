@@ -146,6 +146,8 @@ NOISE = 4000
 YEARS = 50000
 # Rows one panel statement may visit at launch scale (about 1,100 Families).
 PANEL_ROWS = 20000
+# The Families of a launch-size reminder.
+LAUNCH = 1100
 
 
 def prepared(harness):
@@ -946,6 +948,47 @@ def test_launch_scale_counts_every_state_cheaply_through_indexes(
         # fulfillment), so no Family is still owed this reminder.
         assert (later.sent, later.remaining, later.recent) == (2, 1, 2)
         assert later.unplanned == 0
+
+        # A whole reminder just planned, after another one went out to the
+        # same Families: finding those held behind it (#3920) stays cheap.
+        # Both copies share one revision, so their generations tell them apart.
+        everyone = range(1, LAUNCH + 1)
+        for label, definition, row in (
+            ("pk3920-a", reminder_id, ("succeeded", "delivered", 1, 1, "")),
+            ("pk3920-b", initial.pk, ("pending", None, None, 0, "")),
+        ):
+            clone_rows(
+                [(family, *row) for family in everyone],
+                source=real,
+                cycle=cycle,
+                definition=definition,
+                due_minutes=1,
+                label=label,
+            )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE pg_temp.stewardship_schedule_occurrence o "
+                "SET target='family:'||md5('pk3920-af'||n)::uuid "
+                "FROM generate_series(1,%s) n "
+                "WHERE o.id=md5('pk3920-bo'||n)::uuid",
+                [LAUNCH],
+            )
+            assert cursor.rowcount == LAUNCH
+            cursor.execute("ANALYZE pg_temp.stewardship_schedule_occurrence")
+        with read_transaction(), connection.cursor() as cursor:
+            unprepared = send_progress._WAITING.split("), invitation AS")[0]
+            held = explain(
+                cursor, unprepared + ") " + send_progress._REMINDER_UNRESOLVED, values
+            )
+        assert "stewardship_schedule_occurrence" not in relations(
+            held["Plan"], "Seq Scan"
+        ), json.dumps(held)
+        with capsys.disabled():
+            print(
+                f"\n#3920 held reminders: {held['Execution Time']:.2f} ms,"
+                f" {rows_visited(held['Plan'])} rows"
+            )
+        assert rows_visited(held["Plan"]) < 2 * PANEL_ROWS, json.dumps(held)
 
 
 def test_a_campaign_without_family_occurrences_has_no_send(family_mail):  # noqa: F811

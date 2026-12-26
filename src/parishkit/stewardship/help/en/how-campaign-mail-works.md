@@ -69,7 +69,8 @@ The email's page on Sent mail says whether it can be sent again.
   left the campaign.
 - Held: a reminder waits while the Family's invitation hasn't reached it:
   not sent yet, failed, not sure it arrived, or stopped. If the reminder's
-  time passes first, it is skipped for that Family.
+  time passes first, it is skipped for that Family. It also waits for an
+  earlier reminder that failed before it was sent, or is not sure it arrived.
 - Cancelled: prepared, then cancelled before it went, for example because the
   schedule changed or the Family responded. The Family also counts as Not
   needed, Couldn't be emailed or Stopped.

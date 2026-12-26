@@ -9212,8 +9212,7 @@ replaces a failed invitation is not counted twice.
 - a total that cannot be known yet.
 
 Sent, failed and uncertain emails are settled. Families not emailed, and
-reminders held behind a failed, uncertain or stopped invitation, are not
-work to do.
+reminders held behind an earlier email (below), are not work to do.
 A finished send is therefore not in progress, and neither is one whose
 remaining emails were cancelled, for example because its schedule was moved
 to a later time. A [stopped](#stop-this-send) send owes no Family, so it
@@ -9243,14 +9242,14 @@ When a stop would settle nothing of that send, the panel summarises instead
 the most recently due other send that [can still be stopped](#stop-this-send),
 if there is one: its schedule's current revision, not stopped, with an
 [email that failed before it was sent](#emails-that-failed-before-they-were-sent)
-to a Family that Send to the rest would still email. So a later reminder, or
-the older send that a Send to the rest replaced, never hides failed emails and
-the button for them. One such email of an invitation keeps the invitation on
-the panel, even after a finished reminder, until it is tried again or the send
+to a Family that Send to the rest would still email. So a later reminder that
+is over, or the older send that a Send to the rest replaced, never hides failed
+emails and the button for them. One such email of a send keeps that send on the
+panel, even after a later one has finished, until it is tried again or the send
 is stopped ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)).
 The panel names it without "Last send:", as a later one may have finished. A
-send still in progress is always shown first, even one that only such an email
-keeps from ending.
+send still in progress is always shown first; a failed email never keeps its
+own send, or a later reminder's, in progress.
 
 **Counts while a send is in progress.** Each Family's email is counted by
 its outbox message state, or, before preparation, by its occurrence:
@@ -9276,9 +9275,9 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Remaining**: pending, waiting to retry or submitting, or not yet
   prepared, including the Families planning still owes. The part not yet
   prepared is shown beside it, in brackets.
-- **Held: invitation not sent yet, failed, stopped or not sure it arrived**
-  (reminders only, shown when non-zero): a reminder not yet prepared for a
-  Family whose
+- **Held: earlier email not sent yet, failed, stopped or not sure it
+  arrived** (reminders only, shown when non-zero): a reminder not yet
+  prepared for a Family whose
   newest invitation failed or may not have arrived, or whose invitation an
   Administrator [stopped](#stop-this-send) before it reached them: the
   invitation's current send is stopped (in Testing, in the current
@@ -9303,14 +9302,25 @@ its outbox message state, or, before preparation, by its occurrence:
   stopped invitation is planned for the Family, its held reminders (whose
   times have passed) are skipped for it, never sent, and count as Not needed
   ([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
+  It also counts a reminder held behind another reminder of the Family that
+  only a person can settle: its email
+  [failed before it was sent](#emails-that-failed-before-they-were-sent) or
+  is Not sure it arrived
+  ([#3920](https://github.com/epiphany40223/parishkit/issues/3920)). Planning
+  sends that Family no reminder meanwhile (`delivery_unresolved`), so without
+  this the later reminder's send would never end, and would hide the failed
+  email and its Stop this send. Once that email is tried again, settled or
+  stopped, the held reminder counts as remaining again and goes out (after
+  Try again now, in place of the earlier one). A reminder waiting
+  for one that is still being sent is remaining, not held.
   A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
-  skipped or coalesced without delivery, an unreviewed restore hold, or
-  another uncertain email for the Family) still counts as remaining, and one
-  sent because a restore assumed its failed invitation delivered counts as
-  held until it is prepared. These need a restore or a deliverability edge
-  case, never the launch invitation, and are an accepted v1 limit.
+  skipped or coalesced without delivery, or an unreviewed restore hold)
+  still counts as remaining, and one sent because a restore assumed its
+  failed invitation delivered counts as held until it is prepared. These need
+  a restore or a deliverability edge case, never the launch invitation, and
+  are an accepted v1 limit.
 - **Couldn't be emailed**: skipped or cancelled because the Family has no
   deliverable address (`no_deliverable_recipient`) or has left the campaign
   (`family_ineligible`).

@@ -23,6 +23,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.utils.html import escape
 
 from parishkit.stewardship.accounts import family_send_rest_commands as rests
@@ -49,6 +50,7 @@ from parishkit.stewardship.jobs import (
     send_rest_offer,
 )
 from parishkit.stewardship.jobs.delivery_reads import INVITATION_AFTER_REMINDER_TEXT
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.jobs.send_progress import count_send, read_send
@@ -58,6 +60,7 @@ from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
 from .task_logins import task_login
+from .test_delivery_resolution_postgresql import resolve
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -65,6 +68,7 @@ from .test_family_mail_bulk_postgresql import (
     families,  # noqa: F401
     plan,
     prepare_all,
+    send_all,
     single,
 )
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
@@ -84,8 +88,9 @@ from .test_family_send_rest_postgresql import (
     stamp_deliveries,
     token_of_body,
 )
-from .test_family_send_stop_postgresql import production, retry_now, stop_as_admin
+from .test_family_send_stop_postgresql import production, retry_now, stop, stop_as_admin
 from .test_outbox_boundaries_postgresql import control
+from .test_stuck_mail_postgresql import administrator, end_run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -295,7 +300,7 @@ def test_the_rest_get_the_invitation_and_skip_the_reminders_already_sent(
         page = admin.get(PAGE).content.decode()
         panel = page.split('id="send-progress"', 1)[1].split("</section>", 1)[0]
         assert ">Invitation email</h2>" in panel
-        assert "Held: invitation not sent yet" not in panel
+        assert "Held: earlier email not sent yet" not in panel
         assert f"<dt>Held</dt><dd>{EXTRA}</dd>" in admin.get(HISTORY).content.decode()
         preview = post(admin, action="stop_preview").content.decode()
         named = preview.split("data-stop-preview data-live-hold-open>")[1]
@@ -1284,3 +1289,106 @@ def test_dispatch_cancels_a_prepared_reminder_the_family_skips(
                 "invitation_after_reminder",
             )
     assert_no_reminder_before_its_invitation()
+
+
+@pytest.mark.parametrize("settled", ["tried again", "stopped", "uncertain"])
+def test_a_reminder_held_behind_an_unsettled_one_lets_its_send_finish(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+    settled,
+):
+    """One Family's reminder 1 failed before it was sent, or is not sure it
+    arrived, so planning holds its reminder 2 (#3920). Reminder 2's send ends
+    all the same: that Family counts as held, and the panel shows the failed
+    reminder 1 again, with Stop this send. Once reminder 1 is tried again,
+    stopped or settled, reminder 2 is remaining again and goes out."""
+    harness, path = families
+    browser, _ = signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    first_due = add_reminder(harness)
+    second_due = add_second_reminder(harness, "2054-10-06")
+    first, second = reminder(0), reminder(1)
+    everyone = EXTRA + 1
+
+    def shown():
+        """The send that the panel shows."""
+        return read_send(harness.campaign.pk, "testing", 0, _now())
+
+    def later_reminder():
+        """Reminder 2's sent, held and remaining emails."""
+        counts = count_send(
+            harness.campaign.pk,
+            second.pk,
+            second.current_revision_id,
+            "reminder",
+            "testing",
+            0,
+            _now(),
+        )
+        return counts.sent, counts.waiting, counts.remaining
+
+    with campaign_clock(invitation().current_revision.due_at):
+        send_everything(harness, path)
+    with campaign_clock(first_due):
+        plan()
+        prepare_each(harness)
+        if settled == "uncertain":
+            last = len(provider.calls) + everyone
+
+            def lose_the_last(calls):
+                """Answer reminder 1's last email with an uncertain result."""
+                provider.status = Status.UNKNOWN if calls == last else Status.ACCEPTED
+
+            provider.on_call = lose_the_last
+        else:
+            end_run(reminder_emails(first).first().pk)
+        send_all(harness, path)
+    unsettled = reminder_emails(first).exclude(state="delivered").get()
+    with campaign_clock(second_due):
+        plan()
+        assert shown().definition_id == second.pk
+        # The rest of reminder 2 is under way as before; one Family is held.
+        assert later_reminder() == (0, 1, everyone - 1)
+        prepare_each(harness)
+        send_all(harness, path)
+        plan()
+        assert later_reminder() == (everyone - 1, 1, 0)
+        page = browser.get(PAGE).content.decode()
+        assert "No Family email send is in progress right now" in page
+        assert "In progress: watch it live" not in browser.get(HISTORY).content.decode()
+        if settled == "uncertain":
+            # Nothing of reminder 1 can be stopped: the last send is summed up.
+            assert shown().definition_id == second.pk
+            assert "1 held behind an earlier email." in page
+            assert 'value="stop_preview"' not in page
+            resolve(harness, administrator(), unsettled, "accept")
+        else:
+            assert (shown().definition_id, shown().stuck) == (first.pk, 1)
+            assert "1 email failed before it was sent." in page
+            assert 'value="stop_preview"' in page
+            preview = post(browser, action="stop_preview").content.decode()
+            assert "data-stop-preview" in preview
+            if settled == "stopped":
+                stop(harness.campaign, definition=first)
+            else:
+                resolve(harness, administrator(), unsettled, "retry_unsent")
+        # Not held any more, though reminder 1 may first have to go out.
+        with CaptureQueriesContext(connection) as queries:
+            assert shown().definition_id == second.pk
+        assert later_reminder() == (everyone - 1, 0, 1)
+        # Finding the held ones takes no statement of its own.
+        assert len(queries) == 9
+        if settled == "tried again":
+            # Both reminders are due, so the later one replaces reminder 1; a
+            # batch leaves that to the per-task path.
+            runs = TaskRun.objects.filter(root_id=unsettled.task_id)
+            single(harness, path, runs.latest("retry_sequence").pk)
+            unsettled.refresh_from_db()
+            assert unsettled.state == "cancelled"
+        send_everything(harness, path)
+        assert later_reminder() == (everyone, 0, 0)
+        assert shown().definition_id == second.pk and not shown().stoppable
+        assert "Last send:" in browser.get(PAGE).content.decode()

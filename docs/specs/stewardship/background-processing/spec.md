@@ -3391,9 +3391,10 @@ held test (`send_progress._WAITING`) counts a reminder as held behind a
 stopped, failed or uncertain invitation, and also while the Family's
 invitation's current send is due and not stopped but not yet delivered to
 it, its slot neither fulfilled nor restore-held: planning will coalesce
-that reminder into the invitation. So the reminder's send is not in
-progress, and the panel and Stop this send follow the new invitation send
-([Family send progress](../admin-portal/spec.md#family-send-progress)).
+that reminder into the invitation. (It also counts one held behind another
+reminder that a person must settle; see the link below.) So the reminder's
+send is not in progress, and the panel and Stop this send follow the new
+invitation send ([Family send progress](../admin-portal/spec.md#family-send-progress)).
 
 **Example.** An invitation is due Nov 1 at 9:00 AM for 500 Families and is
 stopped after 100 of them got it. Reminder 1, due Nov 8 at 9:00 AM, goes
