@@ -305,6 +305,12 @@ CREATION_TIMEZONE = _(
 CREATION_TIMEZONE_HINT = _(
     "Starts on your browser's time zone when it is on the list; choose any."
 )
+# The same for a form that is filled in from last year's file (#527).
+LAST_TIMEZONE = _(
+    "The time zone for this campaign's dates and scheduled email times, for "
+    "example America/New_York. It can be changed while the campaign is a draft."
+)
+LAST_TIMEZONE_HINT = _("Last year's campaign time zone is selected; choose any.")
 
 HINTS = {
     # Campaign settings' module checkboxes (#2144): one line under each box's

@@ -150,35 +150,47 @@ def upload(actor, stream, *, name, slug="", image_only=False):
     root = media_root()
     with storage.storage_lock(root):
         storage.sweep(root, HostedFile.objects.values_list("pk", flat=True))
-        taken = set(HostedFile.objects.values_list("slug", flat=True))
-        if slug and slug in taken:
-            raise HostedFileError("slug_taken")
-        row = HostedFile(
-            id=uuid4(),
-            slug=slug or derive_slug(original_name, taken),
-            original_name=original_name,
-            kind=detected.kind,
-            size=len(detected.data),
-            sha256=hashlib.sha256(detected.data).hexdigest(),
-            width=detected.width,
-            height=detected.height,
-            token=secrets.token_urlsafe(32),
-            uploaded_by_id=actor.identity,
-            actor_id=actor.identity,
-        )
-        storage.write(root, row.pk, detected.data)
-        try:
-            with transaction.atomic():
-                row.save(force_insert=True)
-                audit(Action.HOSTED_FILE_UPLOADED, actor, row)
-        except IntegrityError as error:
-            storage.remove(root, row.pk)
-            if "library is full" in str(error):
-                raise HostedFileError("full") from None
-            if "hosted_file_slug_unique" in str(error):
-                raise HostedFileError("slug_taken") from None
-            raise
-        except BaseException:
-            storage.remove(root, row.pk)
-            raise
+        return add(root, actor, detected, name=original_name, slug=slug)
+
+
+def add(root, actor, detected, *, name, slug=""):
+    """Store and record one checked file under ``storage_lock``; the new row.
+
+    ``detected`` has a file's bytes as they are stored, with their kind and pixel
+    size (``hosted_file_types.DetectedFile``). A caller that adds a file inside a
+    transaction of its own keeps the lock until that has ended, since another
+    upload's sweep doesn't see the row before, and removes the bytes if it is
+    rolled back.
+    """
+    taken = set(HostedFile.objects.values_list("slug", flat=True))
+    if slug and slug in taken:
+        raise HostedFileError("slug_taken")
+    row = HostedFile(
+        id=uuid4(),
+        slug=slug or derive_slug(name, taken),
+        original_name=name,
+        kind=detected.kind,
+        size=len(detected.data),
+        sha256=hashlib.sha256(detected.data).hexdigest(),
+        width=detected.width,
+        height=detected.height,
+        token=secrets.token_urlsafe(32),
+        uploaded_by_id=actor.identity,
+        actor_id=actor.identity,
+    )
+    storage.write(root, row.pk, detected.data)
+    try:
+        with transaction.atomic():
+            row.save(force_insert=True)
+            audit(Action.HOSTED_FILE_UPLOADED, actor, row)
+    except IntegrityError as error:
+        storage.remove(root, row.pk)
+        if "library is full" in str(error):
+            raise HostedFileError("full") from None
+        if "hosted_file_slug_unique" in str(error):
+            raise HostedFileError("slug_taken") from None
+        raise
+    except BaseException:
+        storage.remove(root, row.pk)
+        raise
     return row

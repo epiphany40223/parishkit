@@ -1,0 +1,15 @@
+{% load i18n stewardship %}{% comment %}
+What Create the campaign asks only when it starts from last year's file (#527), after
+the campaign's own settings: which look the site gets, for each part that differs
+(``look``, campaign_setup_create.look_choices). Last year's No-reminders WorkGroup is
+asked with the Families (campaign-fields.html). This site's own look is chosen. Both choices of a part are always drawn, side
+by side, so choosing moves nothing (UI-R-011). The previews are for the eye alone; the
+words name each choice.
+{% endcomment %}{{ form.setup_version }}{{ form.setup_sha256 }}
+{% if look %}<fieldset class="setup-look" aria-describedby="setup-look-help"><legend>{% translate "Colors, dates and logos" %}</legend>
+<p class="help" id="setup-look-help">{% translate "This site keeps its own unless you choose last year's. Last year's then apply to the whole site, not only this campaign." %}</p>
+{% for part, field in look %}<fieldset class="palette-field" id="{{ field.auto_id }}"{% if field.errors %} aria-describedby="{{ field.auto_id }}_error"{% endif %}><legend>{{ part.label }}</legend>{{ field.errors }}
+<div class="palette-options">{% for radio in field %}<label class="palette-option" for="{{ radio.id_for_label }}">{{ radio.tag }}<span class="palette-name">{{ radio.choice_label }}</span>
+{% if part.name == "palette" %}<span class="theme-pair" data-on="surface" data-palette="{% if radio.data.value == 'here' %}{{ part.here.0 }}{% else %}{{ part.last_year.0 }}{% endif %}" aria-hidden="true">{% include "stewardship/palette-panel.html" with scheme="light" words=_("Light") only %}{% include "stewardship/palette-panel.html" with scheme="dark" words=_("Dark") only %}</span>
+{% elif part.name == "logos" %}<span class="theme-pair" data-single data-on="surface" aria-hidden="true"><span class="theme-panel"><img class="setup-look-logo" src="{% if radio.data.value == 'here' %}{% url 'public:branding_asset' part.here.0 %}{% else %}{% url 'admin:campaign_setup_logo' %}{% endif %}" alt=""></span></span>{% endif %}</label>{% endfor %}</div></fieldset>
+{% endfor %}</fieldset>{% endif %}

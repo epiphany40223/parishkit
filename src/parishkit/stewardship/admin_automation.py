@@ -307,6 +307,7 @@ NOT_PERSONAL = frozenset(
         "campaign_setup_upload",
         "campaign_setup_check",
         "campaign_setup_discard",
+        "campaign_setup_logo",
         "campaign_step_continue",
         "content_catalog",
         "content_delete",

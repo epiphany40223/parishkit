@@ -5479,10 +5479,24 @@
   // A form marked data-complete-when="name=value" has something to send only
   // while its control "name" has that value (Create the campaign's Start from last
   // year's file, #527). Until then its buttons are held with the words in its
-  // data-complete-when-hint.
+  // data-complete-when-hint. The control may be radio buttons elsewhere on the
+  // page, in the fieldset that data-when-in names: the two ways to start belong
+  // to the campaign's form, which sends the choice, and stand in the upload's. A
+  // rule whose control isn't on the page holds nothing.
+  const ruleControl = (node, form, name) => {
+    const apart = document.getElementById(node.dataset.whenIn || "");
+    if (!apart) return form.elements.namedItem(name);
+    // A fieldset's own elements give the first radio button, never the group.
+    const radios = [...apart.querySelectorAll("input[type=radio]")]
+      .filter((radio) => radio.name === name);
+    return radios.length
+      ? {radios, get value() { return radios.find((radio) => radio.checked)?.value || ""; }}
+      : null;
+  };
   const nothingToSend = (form) => {
     const [name, value] = (form.dataset.completeWhen || "").split("=");
-    return Boolean(name) && ruleValue(form.elements.namedItem(name)) !== value;
+    const control = name && ruleControl(form, form, name);
+    return Boolean(control) && ruleValue(control) !== value;
   };
   const gateComplete = (form) => {
     if (!form || !form.hasAttribute("data-require-complete")) return;
@@ -5612,7 +5626,7 @@
       const [name, value] = rule.split(negated ? "!=" : "=");
       const field = node.matches("input, select, textarea");
       const form = field ? node.form : node.closest("form");
-      const control = form && form.elements.namedItem(name);
+      const control = form && ruleControl(node, form, name);
       const wrapper = field ? node.closest("div") : node;
       if (!control || !wrapper) return;
       const controls = field ? [node] : [...node.querySelectorAll("input, select, textarea")];
@@ -5654,7 +5668,7 @@
       };
       // A radio group (RadioNodeList) is not an element: each of its
       // buttons is listened to instead.
-      (control instanceof RadioNodeList ? [...control] : [control])
+      (control.radios || (control instanceof RadioNodeList ? [...control] : [control]))
         .forEach((item) => {
           item.addEventListener("change", update);
           // A text control is followed as it is typed, not only on blur
@@ -5757,6 +5771,14 @@
       completeForms.push(form);
     });
   };
+  // A gate whose rule reads a control outside its form (data-when-in) hears of a
+  // change there, and of a swap that draws the control again.
+  const gateElsewhere = (target = null) => completeForms.filter((form) => form.dataset.whenIn
+    && (!target || document.getElementById(form.dataset.whenIn)?.contains(target)))
+    .forEach(gateComplete);
+  document.addEventListener("change", (event) => {
+    if (event.target instanceof Element) gateElsewhere(event.target);
+  });
   // A contact attempt cannot be in the future (#592). The browser checks
   // what it can at once; the server still checks every save and its
   // refusal is shown as before. The date input is marked
@@ -6502,6 +6524,7 @@
     // fresh buttons: the form's gate holds them again at once.
     const form = event.target.parentElement?.closest("form[data-require-complete]");
     if (form) gateComplete(form);
+    gateElsewhere();
   });
   window.addEventListener("pageshow", () => {
     showWhenUpdates.forEach(({update}) => update());

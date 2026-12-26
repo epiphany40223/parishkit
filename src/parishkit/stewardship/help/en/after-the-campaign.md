@@ -94,8 +94,9 @@ questions, so keep it only in the parish's restricted archive folder.
 On [Finish the campaign](page:finish_campaign), choose
 **Download next year's starting file**. It holds
 [the wording, pictures and settings](help:finish-the-campaign#starting-file)
-for next year's site. That site can't read it yet, so have the names and roles
-on [Users](page:users) and the texts written down too.
+for next year's site. The names and roles on [Users](page:users) and the times on
+[Dates and mail schedules](page:schedule_settings) don't come along, so write them down
+too.
 
 ## Common problems {#problems}
 

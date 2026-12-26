@@ -4,8 +4,8 @@ A site that is about to be taken down gives a starting file
 (``campaign_setup_file``). Here an Administrator of the new site hands it in on
 Create the campaign. ``keep`` stores the bytes, one file at a time, and ``look``
 reads them again each time a page needs them, so a page always shows what this
-release and this site's own data make of the file now. Creating the campaign from
-it isn't built yet; until it is, ``OFFERED`` keeps all of this out of the portal.
+release and this site's own data make of the file now. ``campaign_setup_create``
+creates the campaign from it.
 
 The file is not trusted. Its name and words are shown escaped, its texts are only
 counted and named here, and no word of it goes into a log, an audit entry or an
@@ -19,7 +19,6 @@ from django.db import connection
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
-from parishkit.automation.requests import is_automation_request
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.active_roles import roster_roles
@@ -38,14 +37,6 @@ from .campaign_setup_reader import LABELS, read
 from .campaign_setup_upload_models import ONLY, CampaignSetupUpload
 from .hosted_file_models import HostedFile
 from .hosted_files import public_origin
-
-# THE switch. False until a campaign can be created from the file: Create the
-# campaign doesn't draw the choice, and its addresses answer "not available" to a
-# browser. pk-admin, which an Administrator lets in, reaches them in Testing.
-# Take it away, with ``offered``, once the file can be used. The file's page already
-# speaks of that step ("when you create the campaign", "until you choose last year's"),
-# and has no control for it yet.
-OFFERED = False
 
 # Keys of their own among the session-level advisory locks (archive.imports,
 # campaign_setup_file). The first is held for a whole upload, which may take minutes
@@ -89,11 +80,6 @@ class FileLock:
         with connection.cursor() as cursor:
             cursor.execute(f"SELECT {function}(%s,%s)", self.key)
             return cursor.fetchone()[0]
-
-
-def offered(request):
-    """Whether this request may use the starting file at all (``OFFERED``)."""
-    return OFFERED or is_automation_request(request)
 
 
 def waiting():
@@ -252,7 +238,7 @@ class Named:
     names: Listed
 
 
-def _groups(lines):
+def groups(lines):
     """The reader's lines as ``Named``, lines about one thing together."""
     found = {}
     for line in lines:
@@ -281,7 +267,7 @@ def _look(setup, parish, left):
         return _("Not in this release") if gone else words
 
     colors, day = _("Colors"), _("Date format")
-    return (
+    parts = (
         (
             colors,
             PALETTES.get(parish.get("palette"), TEAL).name,
@@ -297,6 +283,10 @@ def _look(setup, parish, left):
             _("This site's logos"),
             _("Last year's logos") if theirs["logos"] else _("Not in the file"),
         ),
+    )
+    return tuple(
+        (part, here, _("The same") if there == here else there)
+        for part, here, there in parts
     )
 
 
@@ -462,12 +452,12 @@ def look(checked, parish, source):
         made_by=setup["made_by"],
         made_on=_day(setup["made_on"]),
         year=setup["campaign_year"],
-        taken=_groups(checked.taken),
+        taken=groups(checked.taken),
         look=_look(setup, parish, checked.left),
         settings=_settings(setup, compared),
-        check=_groups(checked.check),
-        left=_groups(checked.left),
+        check=groups(checked.check),
+        left=groups(checked.left),
         compared=compared is not None,
-        gone=_groups(compared.gone) if compared else (),
-        others=_groups(compared.others) if compared else (),
+        gone=groups(compared.gone) if compared else (),
+        others=groups(compared.others) if compared else (),
     )

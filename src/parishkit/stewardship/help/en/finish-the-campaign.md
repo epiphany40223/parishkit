@@ -63,9 +63,9 @@ Pledges and Limitations.
 
 Next year's campaign gets a new site. This file holds what it can start from:
 your pages, texts, emails, pictures, colors and campaign settings. Choose
-**Download next year's starting file** and keep the file until then. The new
-site can't read it yet, so also keep what the
-[take-down steps](help:after-the-campaign#keep) name.
+**Download next year's starting file** and keep the file until then. On the new
+site, [start from it](help:campaign-settings#from-file) when you create the campaign.
+Also keep what the [take-down steps](help:after-the-campaign#keep) name.
 
 - Families, answers, users, passwords, connections and the ParishSoft refresh
   times are never in it. A person or an address that gets a report email is

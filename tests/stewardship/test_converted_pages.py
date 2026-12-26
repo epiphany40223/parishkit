@@ -385,7 +385,9 @@ CONVERTED_PARTS_GROUPS = {
         # The two choices that Create the campaign starts with, and the names of one
         # kind in last year's starting file (#527).
         "campaign-setup-choice.html",
+        "campaign-setup-fields.html",
         "campaign-setup-names.html",
+        "campaign-setup-start.html",
         # The email editors' fields, and the invitation's advice on
         # families_responded that they draw (#3261).
         "content-fields.html",

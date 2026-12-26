@@ -41,7 +41,8 @@ that load while it still waits for a worker (``source.requests``
 coalescing).
 """
 
-from uuid import uuid4
+from contextlib import contextmanager, nullcontext
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from django.core import signing
@@ -67,36 +68,55 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
+    expired_preview,
     stale_page,
     with_default_code,
 )
 
 from . import admin_navigation, families_choice, field_tips, setup_help
+from . import campaign_setup_create as from_file
+from . import campaign_setup_upload as setup_files
 from .admin_editing import (
     confirm,
+    confirmed,
     error_response,
     form_action,
+    load_intent,
     principal,
     receipt_status,
+    record_intent,
     requested_status,
     sign_preview,
     summary_errors,
 )
 from .authentication import runtime
 from .campaign_forms import CampaignSettingsForm, suggest_periods
-from .campaign_setup_upload import offered
-from .campaign_setup_upload_views import panel
+from .campaign_setup_upload_views import (
+    FILE_FIRST,
+    PAGE_WAIT,
+    UPLOAD_WAIT,
+    busy,
+    panel,
+)
 from .campaign_views import MULTIPLE_FIELDS, _catalog, _state
 from .content_forms import default_content
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
-from .request_patch import build_candidate
+from .request_models import ConfigurationChangeRequest
+from .request_patch import MAX_OPERATIONS, build_candidate
 from .sessions import authenticated_admin
 from .timezone_field import browser_default
 
 # A salt of its own, so a creation preview can never be confirmed on Campaign
 # settings (whose confirmation refuses any added campaign) or the reverse.
 SALT = "stewardship-campaign-create-preview-v1"
+# A preview that starts from last year's file (#527) signs what the change is made
+# from, not the change (``campaign_setup_create``), so it has another salt.
+FILE_SALT = "stewardship-campaign-create-from-file-preview-v1"
+# What the review of such a campaign posts beside its preview.
+FROM_FILE = "from_file"
+# How the person starts: "fresh" or "file" (campaign-setup-choice.html).
+START = "start"
 # The page region that Apply's answer, its status and the redraw after it
 # share (campaign-create.html).
 REGION = "campaign-create-region"
@@ -113,9 +133,6 @@ def created_campaign_refresh(receipt):
     a refresh has added the campaign's Families. The page itself already
     required the Administrator capability.
     """
-    from uuid import uuid4
-
-    from .request_models import ConfigurationChangeRequest
     from .runtime_models import SystemConfiguration
 
     if receipt.state != "applied":
@@ -166,7 +183,7 @@ def _scope(service):
     return state[0], state[-1]
 
 
-def _page(request, configuration, form, *, status=200, receipt=None):
+def _page(request, state, form, *, status=200, receipt=None, begun=None, reading=False):
     """The creation page: its form, or the status of a confirmed creation.
 
     With ``receipt`` (Apply's answer, the dialog's polls of it, the redraw
@@ -176,8 +193,13 @@ def _page(request, configuration, form, *, status=200, receipt=None):
     to Campaign settings, saying the campaign was created only if this change
     was applied. A Review refused for its values (400) draws its errors'
     summary, which the page script places above the heading.
+
+    ``begun`` is the kept starting file (#527), if any; ``reading`` says that it is
+    kept and somebody else's page or file is being read just now, so there is no form.
     """
+    configuration = state[0]
     admin_navigation.place(request, flow="change", step="apply" if receipt else "edit")
+    held = from_file.compared(form, state) if begun and begun.checked else None
     response = render(
         request,
         "stewardship/campaign-create.html",
@@ -195,7 +217,14 @@ def _page(request, configuration, form, *, status=200, receipt=None):
             # Review and the dialog's Apply post here.
             "page_url": request.path,
             # Start fresh, or from last year's starting file (#527).
-            "upload": panel() if form is not None and offered(request) else None,
+            "upload": panel(chosen=request.POST.get(START) == "file")
+            if receipt is None and begun is None
+            else None,
+            "begun": begun,
+            "reading": reading,
+            "look": from_file.look_choices(form) if form else (),
+            "gone": setup_files.groups(held.gone) if held else (),
+            "also": from_file.also(held) if held else "",
         },
         status=status,
     )
@@ -206,7 +235,7 @@ def _page(request, configuration, form, *, status=200, receipt=None):
     return response
 
 
-def creation_form(configuration, source, data=None):
+def creation_form(configuration, source, data=None, *, begun=None):
     """The creation form over the current source's Ministries and funds.
 
     It is Campaign settings' own form (#1404 PR 3), so step 1 asks every
@@ -217,24 +246,39 @@ def creation_form(configuration, source, data=None):
     active ticked does (#3369). It is drawn at the applied
     configuration's version. The local seeder (``seed_web``) fills in the
     same form.
+
+    ``begun`` is last year's starting file (#527), if the campaign starts from one:
+    the form then opens with its values where they still fit, and asks which look
+    the site gets.
     """
+    document = configuration.active_configuration.canonical_document
+    parish_zone = ZoneInfo(configuration.active_configuration.parish.timezone)
+    today = timezone.now().astimezone(parish_zone).date()
     ministries, funds = _catalog(configuration, source, {})
     roles, in_data = effective_roles({}), roster_roles()
+    setup = begun.checked.setup if begun is not None else None
+    suggested = from_file.roles(setup) if setup else {}
+    ticked = effective_roles(suggested) if setup else roles
+    initial = {
+        "timezone": configuration.active_configuration.parish.timezone,
+        "census": True,
+        "additional_information": True,
+        "ministry_leader_roles": ticked,
+        "base_digest": configuration.active_configuration.digest,
+    }
+    if setup:
+        names = setup_files.parishsoft(document, source)
+        initial |= from_file.initial(setup, names, today)
     form = CampaignSettingsForm(
         data,
-        initial={
-            "timezone": configuration.active_configuration.parish.timezone,
-            "census": True,
-            "additional_information": True,
-            "ministry_leader_roles": roles,
-            "base_digest": configuration.active_configuration.digest,
-        },
+        initial=initial,
         previous={},
         ministries=ministries,
         funds=funds,
-        leader_choices=role_choices(roles, in_data),
+        leader_choices=role_choices([*roles, *ticked], in_data),
         leader_roles=roles,
         roster_roles=in_data,
+        suggested=suggested,
     )
     # Same plain-language field help as Campaign settings.
     setup_help.apply(form, setup_help.ADMIN_CAMPAIGN, replace=True)
@@ -242,15 +286,22 @@ def creation_form(configuration, source, data=None):
     # promoted ParishSoft data's Family groups.
     families_choice.add_fields(form, families_choice.source())
     # The periods it suggests, by the parish's own day (#3256).
-    parish_zone = ZoneInfo(configuration.active_configuration.parish.timezone)
-    suggest_periods(form, timezone.now().astimezone(parish_zone).date())
+    suggest_periods(form, today)
+    if setup:
+        from_file.add_fields(form, begun, document["sections"]["parish"][0]["values"])
+        # Last year's zone is the better guess than this browser's.
+        return any_zone(form, browser=not setup["campaign"]["timezone"])
     return any_zone(form)
 
 
 # The fields Create the campaign posts: Campaign settings' and the Families
 # section's; the section's group and status lists repeat.
-CREATE_FIELDS = frozenset(CampaignSettingsForm.base_fields) | set(
-    families_choice.FIELDS
+CREATE_FIELDS = (
+    frozenset(CampaignSettingsForm.base_fields)
+    | set(families_choice.FIELDS)
+    # How to start, and what a start from last year's file asks as well (#527).
+    | {START}
+    | set(from_file.FIELDS)
 )
 CREATE_MULTIPLE = MULTIPLE_FIELDS | {families_choice.GROUPS, families_choice.STATUSES}
 
@@ -283,33 +334,42 @@ def families_rule(form):
     return rule, matching, emailable
 
 
-def any_zone(form):
+def any_zone(form, *, browser=True):
     """Start the form's zone on the browser's; any zone may be chosen (#1330).
 
     The menu starts on the browser's zone when it offers it, else on the
     form's initial (parish) zone, and its help says so. The browser
-    component pages build their form with this too.
+    component pages build their form with this too. Without ``browser`` the
+    form's own zone, last year's (#527), stays.
     """
-    field_tips.add(
-        form.fields["timezone"],
-        setup_help.CREATION_TIMEZONE,
-        setup_help.CREATION_TIMEZONE_HINT,
+    tip = (
+        (setup_help.CREATION_TIMEZONE, setup_help.CREATION_TIMEZONE_HINT)
+        if browser
+        else (setup_help.LAST_TIMEZONE, setup_help.LAST_TIMEZONE_HINT)
     )
-    browser_default(form)
+    field_tips.add(form.fields["timezone"], *tip)
+    if browser:
+        browser_default(form)
     return form
 
 
-def creation_review(service, actor, state, form):
+def creation_review(service, actor, state, form, begun=None):
     """Validate the whole new campaign and sign its review; record nothing yet.
 
     Returns the confirmation's ``review`` (the signed ``preview`` and the
     number of default pages and emails it adds, ``content``), or None with
     the reason on the form's errors. The page shows either; the local seeder
     (``seed_web``) confirms the signed ``preview`` the way the dialog's Apply
-    does.
+    does. ``begun`` is the starting file that the form was filled in from (#527).
     """
-    configuration, fingerprint = state[0], state[-1]
-    if not form.is_valid():
+    configuration = state[0]
+    valid = form.is_valid()
+    # A script holds the button then; this holds a page whose script didn't run. The
+    # campaign would be the site's only one, and the file could never be used.
+    if form.data.get(START, "fresh") != "fresh":
+        form.add_error(None, ValidationError(FILE_FIRST, code="file_first"))
+        return None
+    if not valid:
         return None
     if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
         raise stale_page()
@@ -322,7 +382,32 @@ def creation_review(service, actor, state, form):
         return None
     rule, matching, emailable = chosen
     values[campaign_families.KEY] = rule
-    target = str(uuid4())
+    target, made = str(uuid4()), None
+    base = service.store.active()
+    if base is None or base.digest != configuration.active_configuration.digest:
+        raise stale_page()
+    if begun is not None:
+        values |= from_file.workgroup(form)
+        plan = {
+            "setup": begun.named,
+            "target": target,
+            "values": values,
+            "look": from_file.chosen_look(form),
+        }
+        made = _draft(begun, plan, configuration)
+        if made.full:
+            form.add_error(None, ValidationError(NO_ROOM, code="library_full"))
+            return None
+        return _review(
+            service,
+            actor,
+            state,
+            form,
+            chosen,
+            patch=made.with_images(target),
+            made=made,
+            plan=plan | {"digest": made.digest},
+        )
     # The campaign starts with the default text for every page and email its
     # modules use, added in this same configuration change so it never exists
     # without content (#125). Each default passes the normal editor
@@ -332,22 +417,66 @@ def creation_review(service, actor, state, form):
         {"operation": "add", "section": "campaigns", "id": target, "values": values},
         *({"operation": "add", "section": "content", **row} for row in content),
     ]
-    base = service.store.active()
-    if base is None or base.digest != configuration.active_configuration.digest:
-        raise stale_page()
-    try:
-        build_candidate(base, patch, candidate_id=uuid4())
-    except ConfigError:
-        form.add_error(
-            None,
-            ValidationError(
-                _("Check the campaign name and dates."), code="candidate_refused"
-            ),
+    return _review(service, actor, state, form, chosen, patch=patch)
+
+
+# Said on the form, since only the person can make room.
+NO_ROOM = _(
+    "Hosted files has no room for the pictures and documents of last year's texts. "
+    "Delete files there that nobody needs, then try again."
+)
+
+
+def _draft(begun, plan, configuration):
+    """The change that ``plan``, a review's, makes of the starting file ``begun``."""
+    document = configuration.active_configuration.canonical_document
+    return from_file.draft(
+        begun.checked,
+        plan["values"],
+        plan["look"],
+        target=plan["target"],
+        parish_id=document["sections"]["parish"][0]["id"],
+    )
+
+
+def _review(service, actor, state, form, chosen, *, patch, made=None, plan=None):
+    """Hold the whole change against the site's rules, then sign its review.
+
+    Without ``made``, a ``campaign_setup_create.Draft``, ``patch`` itself is signed;
+    with it, the ``plan`` that makes it again.
+    """
+    configuration, fingerprint = state[0], state[-1]
+    rule, matching, emailable = chosen
+    if made is not None and len(patch) > MAX_OPERATIONS:
+        words = _(
+            "Last year's file has too many pages and emails to create at once. "
+            "Start fresh instead."
         )
+        form.add_error(None, ValidationError(words, code="candidate_refused"))
+        return None
+    try:
+        build_candidate(service.store.active(), patch, candidate_id=uuid4())
+    except ConfigError:
+        words = (
+            _("Check the campaign name and dates.")
+            if made is None
+            else _(
+                "Last year's file doesn't fit these settings. Check the campaign name, "
+                "dates and modules, or start fresh."
+            )
+        )
+        form.add_error(None, ValidationError(words, code="candidate_refused"))
         return None
     return {
         # Worked out here, from the modules chosen: the page does not show it.
-        "content": len(content),
+        "content": sum(row["section"] == "content" for row in patch)
+        if made is None
+        else made.usual,
+        "made": made,
+        "look": [part.label for part in form.look if part.name in plan["look"]]
+        if made is not None
+        else (),
+        "left": setup_files.groups(made.left) if made is not None else (),
         # The Families choice in words and its counts, which the
         # confirmation repeats with the lock (#1393).
         "families": {
@@ -364,18 +493,113 @@ def creation_review(service, actor, state, form):
         "preview": sign_preview(
             actor=actor,
             configuration=configuration,
-            patch=patch,
-            salt=SALT,
+            patch=patch if made is None else [],
+            salt=SALT if made is None else FILE_SALT,
             snapshot=fingerprint,
+            extra=plan,
         ),
     }
 
 
-def _preview(request, service, actor, state, form):
+def _confirm_from_file(request, service, actor):
+    """Apply for a campaign that starts from last year's file (#527).
+
+    The kept bytes are read again and the change is made again; another file, or
+    another result, is an out-of-date page. One such creation runs at a time, so the
+    second of two presses finds the first one's request and is answered with it.
+    """
+    link = request.path
+    intent = load_intent(
+        request.POST.get("preview", ""), actor, salt=FILE_SALT, link=link
+    )
+    plan = intent["extra"]
+
+    def send(patch, prepare=None):
+        """Record the change under this review's own key."""
+        return record_intent(
+            request,
+            service,
+            actor,
+            intent | {"patch": patch},
+            link=link,
+            current_scope=_scope,
+            first_campaign=True,
+            prepare=prepare,
+        )
+
+    with setup_files.FileLock(setup_files.READ_LOCK, UPLOAD_WAIT):
+        earlier = (
+            ConfigurationChangeRequest.objects.filter(
+                actor_id=actor.identity, request_key=UUID(intent["key"])
+            )
+            .values_list("patch", flat=True)
+            .first()
+        )
+        if earlier is not None:
+            return confirmed(request, send(earlier), REGION)
+        begun = from_file.start()
+        with read_transaction():
+            configuration, fingerprint = _scope(service)
+            base = service.store.active()
+            if (
+                base.digest != intent["base"]
+                or configuration.active_configuration.digest != intent["base"]
+                or str(fingerprint) != intent["snapshot"]
+            ):
+                raise expired_preview(link)
+            if begun is None or begun.checked is None or begun.named != plan["setup"]:
+                raise from_file.replaced()
+            made = _draft(begun, plan, configuration)
+        if made.digest != plan["digest"]:
+            raise expired_preview(link)
+        receipt = from_file.record(
+            request,
+            service,
+            actor,
+            made,
+            target=plan["target"],
+            base=base,
+            named=plan["setup"],
+            send=send,
+        )
+    return confirmed(request, receipt, REGION)
+
+
+@contextmanager
+def _started(service, action, data):
+    """The kept starting file that this request's form is about, read, or None.
+
+    A page takes the one that is kept now. A Review takes the one that its form names,
+    so a form that started fresh stays fresh, and refuses if another is kept. One file
+    is read at a time on the site (``FileBusy``), and none for a page that will be
+    refused anyway.
+    """
+    named = from_file.named_in(data) if action == "preview" else None
+    with read_transaction():
+        kept = setup_files.waiting()
+        needed = kept is not None and _admitted(_state(service))
+    if named is not None and (kept is None or not from_file.still_kept(named)):
+        raise from_file.replaced()
+    if not needed or (action == "preview" and named is None):
+        yield None
+        return
+    with setup_files.FileLock(
+        setup_files.READ_LOCK, UPLOAD_WAIT if action else PAGE_WAIT
+    ):
+        with read_transaction():
+            begun = from_file.start()
+        if named is not None and (
+            begun is None or begun.checked is None or begun.named != named
+        ):
+            raise from_file.replaced()
+        yield begun
+
+
+def _preview(request, service, actor, state, form, begun):
     """The review dialog's confirmation, or the page with the form's errors."""
-    review = creation_review(service, actor, state, form)
+    review = creation_review(service, actor, state, form, begun)
     if review is None:
-        return _page(request, state[0], form, status=400)
+        return _page(request, state, form, status=400, begun=begun)
     return render(
         request, "stewardship/campaign-create-review.html", {"review": review}
     )
@@ -410,42 +634,35 @@ def campaign_create(request):
                 request.POST,
                 preview_fields=CREATE_FIELDS,
                 multiple_fields=CREATE_MULTIPLE,
+                confirm_fields={FROM_FILE},
             )
             if action == "confirm":
-                response = confirm(
-                    request,
-                    service,
-                    actor,
-                    salt=SALT,
-                    current_scope=_scope,
-                    first_campaign=True,
-                    region=REGION,
+                response = (
+                    _confirm_from_file(request, service, actor)
+                    if FROM_FILE in request.POST
+                    else confirm(
+                        request,
+                        service,
+                        actor,
+                        salt=SALT,
+                        current_scope=_scope,
+                        first_campaign=True,
+                        region=REGION,
+                    )
                 )
                 response["Cache-Control"] = "no-store"
                 return response
-        with (
-            read_transaction()
-            if request.method in {"GET", "HEAD"}
-            else work_transaction()
-        ):
-            receipt = (
-                requested_status(request, service, actor, request.GET)
-                if request.method != "POST"
-                else None
-            )
-            state = _state(service)
-            configuration, source = state[0], state[2]
-            if receipt is None and not _admitted(state):
-                raise first_campaign_refused()
-            form = creation_form(
-                configuration,
-                source,
-                request.POST if action == "preview" else None,
-            )
-            if action == "preview":
-                response = _preview(request, service, actor, state, form)
-            else:
-                response = _page(request, configuration, form, receipt=receipt)
+        try:
+            with (
+                nullcontext()
+                if "request" in request.GET
+                else _started(service, action, request.POST)
+            ) as begun:
+                response = _drawn(request, service, actor, action, begun)
+        except setup_files.FileBusy:
+            if action is not None:
+                raise
+            response = _drawn(request, service, actor, action, None, reading=True)
         # Recheck access after the observation ends, so a GET's read-only
         # snapshot cannot hide a revocation committed while it rendered.
         if not allows(
@@ -453,6 +670,10 @@ def campaign_create(request):
             Capability.CONFIGURE,
         ):
             raise PermissionError("Configuration access was revoked.")
+        response["Cache-Control"] = "no-store"
+        return response
+    except setup_files.FileBusy:
+        response = busy()
         response["Cache-Control"] = "no-store"
         return response
     except (
@@ -466,6 +687,33 @@ def campaign_create(request):
         signing.BadSignature,
     ) as error:
         return error_response(error)
+
+
+def _drawn(request, service, actor, action, begun, *, reading=False):
+    """``campaign_create``'s page or Review, in one transaction of its own."""
+    usable = begun if begun is not None and begun.checked is not None else None
+    with (
+        read_transaction() if request.method in {"GET", "HEAD"} else work_transaction()
+    ):
+        receipt = (
+            requested_status(request, service, actor, request.GET)
+            if request.method != "POST"
+            else None
+        )
+        state = _state(service)
+        if receipt is None and not _admitted(state):
+            raise first_campaign_refused()
+        if reading:
+            return _page(request, state, None, reading=True)
+        form = creation_form(
+            state[0],
+            state[2],
+            request.POST if action == "preview" else None,
+            begun=usable,
+        )
+        if action == "preview":
+            return _preview(request, service, actor, state, form, usable)
+        return _page(request, state, form, receipt=receipt, begun=begun)
 
 
 @require_http_methods(["POST"])

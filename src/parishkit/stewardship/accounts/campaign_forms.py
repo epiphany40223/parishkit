@@ -646,18 +646,31 @@ class CampaignSettingsForm(CampaignForm):
     ministries_offered = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(
-        self, *args, leader_choices=(), leader_roles=(), roster_roles=(), **kwargs
+        self,
+        *args,
+        leader_choices=(),
+        leader_roles=(),
+        roster_roles=(),
+        suggested=None,
+        **kwargs,
     ):
-        """Offer server-built role choices beside the effective lists."""
+        """Offer server-built role choices beside the effective lists.
+
+        ``suggested`` are a new campaign's two role lists as last year's starting
+        file has them (#527), in a campaign's own form. They only say how the boxes
+        start: what is saved is still compared with the defaults.
+        """
         super().__init__(*args, **kwargs)
+        suggested = suggested or {}
         self.fields["ministry_leader_roles"].choices = leader_choices
         self.leader_roles = canonical_roles(leader_roles)
+        self.first_leaders = suggested.get(MINISTRY_LEADER_ROLES, self.leader_roles)
         self.leader_roles_note = (
             f"{LEADER_ROLES_PEOPLE} {LEADER_ROLES_WIDE}"
             if roster_roles
             else LEADER_ROLES_WIDE
         )
-        self.role_boxes = role_boxes(self.previous, roster_roles)
+        self.role_boxes = role_boxes(self.previous | suggested, roster_roles)
         self.fields["ministry_active_roles"].choices = [
             (box.value, box.label) for box in self.role_boxes
         ]
@@ -678,7 +691,7 @@ class CampaignSettingsForm(CampaignForm):
         locked ticked, and they always count, whatever those boxes sent.
         """
         field = self.fields["ministry_leader_roles"]
-        names = self.leader_roles
+        names = self.first_leaders
         if self.is_bound and not field.disabled:
             names = (
                 field.widget.value_from_datadict(

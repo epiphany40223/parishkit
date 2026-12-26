@@ -3,14 +3,14 @@
 Step 1 of Create the campaign starts with a choice: start fresh, or start from the
 file that last year's site gave. ``panel`` is that choice for Create the campaign's
 own page. ``upload`` takes the file, ``found`` shows what is in the one that is kept,
-and ``start_fresh`` forgets it. Creating the campaign from the file isn't built yet,
-so ``campaign_setup_upload.OFFERED`` keeps a browser out.
+``last_logo`` is its logo, and ``start_fresh`` forgets it. Create the campaign itself
+starts from a kept file (``campaign_create_views``, ``campaign_setup_create``).
 
 - ``upload`` (POST, ``uploads/``) is the third route whose body may be over the
   ingress default (``runtime_ingress``). It refuses everything it can before
   anything reads the body: the CSRF token comes from the X-CSRFToken header only
-  (``csrf_header_only``), then the role, the switch, whether a first campaign may be
-  created now, the ``Content-Length``, and the lock that has one file sent at a time.
+  (``csrf_header_only``), then the role, whether a first campaign may be created now,
+  the ``Content-Length``, and the lock that has one file sent at a time.
   A file that is refused, or that didn't arrive whole, is the file field's error on
   the page drawn again (400), and the one that was kept before it stays. After a kept
   one the page script goes to its page (``data-in-place-leaves``), so the file is read
@@ -26,7 +26,7 @@ import hashlib
 import re
 
 from django.db import DatabaseError
-from django.http import HttpResponseRedirect, UnreadablePostError
+from django.http import HttpResponse, HttpResponseRedirect, UnreadablePostError
 from django.http.multipartparser import MultiPartParserError
 from django.shortcuts import render
 from django.urls import reverse
@@ -63,7 +63,7 @@ from .actor_names import actor_names
 from .admin_editing import error_response, principal
 from .authentication import runtime
 from .campaign_setup_file import FILE_LIMIT, FORMAT
-from .campaign_setup_reader import REFUSALS, SetupFileRefused
+from .campaign_setup_reader import REFUSALS, SetupFileRefused, logo
 from .campaign_views import _state
 from .hosted_files import clean_name
 from .limiting import LimiterUnavailable
@@ -95,14 +95,24 @@ ERRORS = (
 )
 
 
-def panel(error=""):
-    """The two choices' context: the kept file, if any, and the file field's error."""
+# Why the campaign's form waits while the file is chosen and none is kept: a fresh
+# campaign is for good. The page says it at the button, and the server refuses it too.
+FILE_FIRST = gettext_lazy(
+    "Check last year's file above first, or choose Start fresh there."
+)
+
+
+def panel(error="", *, chosen=False):
+    """The context of the two choices, or of another file's field once one is kept.
+    ``chosen`` says that the file is, as it always is after its refusal (``error``)."""
     return {
         "kept": files.waiting(),
         "max_bytes": FILE_LIMIT,
         "name_start": FORMAT,
         "cut_off": CUT_OFF,
         "error": error,
+        "chosen": bool(error) or chosen,
+        "first": FILE_FIRST,
     }
 
 
@@ -112,13 +122,12 @@ def _no_store(response):
     return response
 
 
-def _admit(request, state):
+def _admit(state):
     """What Create the campaign may do now (``first_campaign_offer``), or its refusal.
 
-    ``state`` is ``campaign_views._state``'s, read in the caller's transaction. While
-    the choice isn't offered, a browser gets the same refusal.
+    ``state`` is ``campaign_views._state``'s, read in the caller's transaction.
     """
-    offer = first_campaign_offer(state[0]) if files.offered(request) else None
+    offer = first_campaign_offer(state[0])
     if offer is None:
         raise first_campaign_refused()
     return offer
@@ -139,7 +148,7 @@ def _still_allowed(request, service):
         raise PermissionError("Configuration access was revoked.")
 
 
-def _busy():
+def busy():
     """Somebody else's file is being sent or read. Nothing was changed."""
     return nothing_changed(
         validation_response(
@@ -184,7 +193,7 @@ def found(request):
         if request.GET:
             raise unexpected_fields(request.GET, allowed=())
         with read_transaction():
-            _admit(request, _state(service))
+            _admit(_state(service))
             kept = files.waiting()
         try:
             if kept is None:
@@ -204,16 +213,13 @@ def found(request):
 def _page(request, state, *, read=True):
     """``found``'s page, in its caller's transaction and lock. Without ``read`` a kept
     file is named, and its page says that it is being checked."""
-    offer = _admit(request, state)
+    offer = _admit(state)
     kept = files.CampaignSetupUpload.objects.first() if read else files.waiting()
-    context = {"ready": offer == "ready"}
-    if kept is None:
-        context["upload"] = panel()
-    else:
+    context = {"ready": offer == "ready", "upload": panel()}
+    if kept is not None:
         context |= {
             "kept": kept,
             "by": actor_names([kept.uploaded_by]).get(str(kept.uploaded_by)),
-            "choose_url": reverse("admin:campaign_create") + "#campaign-setup-upload",
         }
     if kept is not None and read:
         try:
@@ -280,9 +286,7 @@ def upload(request):
         if request.GET:
             raise unexpected_fields(request.GET, allowed=())
         with read_transaction():
-            state = _state(service)
-            _admit(request, state)
-            _admit_upload(state)
+            _admit_upload(_state(service))
         length = request.META.get("CONTENT_LENGTH") or ""
         if not length.isdecimal():
             raise ValueError("An upload needs its Content-Length.")
@@ -292,7 +296,7 @@ def upload(request):
             with files.FileLock(files.UPLOAD_LOCK):
                 return _received(request, service, actor)
         except files.FileBusy:
-            return _no_store(_busy())
+            return _no_store(busy())
         except UnreadablePostError:
             return _refused(request, str(CUT_OFF))
     except ERRORS as error:
@@ -339,6 +343,28 @@ def _checked(request, service, actor, name, data):
     return _no_store(HttpResponseRedirect(reverse("admin:campaign_setup_upload")))
 
 
+@require_http_methods(["GET", "HEAD"])
+def last_logo(request):
+    """The large logo of the kept file, encoded here again, for the choice of a look."""
+    try:
+        service = runtime()
+        principal(request, service, passive=True)
+        if request.GET:
+            raise unexpected_fields(request.GET, allowed=())
+        with files.FileLock(files.READ_LOCK, PAGE_WAIT), read_transaction():
+            _admit(_state(service))
+            kept = files.CampaignSetupUpload.objects.first()
+            image = None if kept is None else logo(bytes(kept.data), "large")
+        if image is None:
+            raise LookupError("The starting file has no such logo.")
+        _still_allowed(request, service)
+        return _no_store(HttpResponse(image, content_type="image/png"))
+    except files.FileBusy:
+        return _no_store(busy())
+    except ERRORS as error:
+        return error_response(error)
+
+
 @require_http_methods(["POST"])
 def start_fresh(request):
     """Forget the kept file that the person saw, then show the form to choose one."""
@@ -359,7 +385,7 @@ def start_fresh(request):
             )
         try:
             with work_transaction():
-                _admit(request, _state(service))
+                _admit(_state(service))
                 files.discard(actor, int(version), sha256)
         except StaleRecordError as error:
             if hasattr(error, "refusal"):

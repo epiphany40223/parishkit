@@ -1,4 +1,4 @@
-"""Last year's starting file on a new site (#527): the choice, the page, the switch.
+"""Last year's starting file on a new site (#527): the choice and the page.
 
 Pure tests without a database. The pages are drawn from the writer's own example, as
 the browser's fixtures draw them; the table, the views and their audit entries are in
@@ -7,17 +7,15 @@ the browser's fixtures draw them; the table, the views and their audit entries a
 
 import re
 from html import unescape
-from types import SimpleNamespace
 
 import pytest
-from django.http import HttpRequest
 from django.template.loader import render_to_string
 
-from parishkit.automation.requests import AutomationRequest
 from parishkit.stewardship.accounts import campaign_setup_reader as reader
 from parishkit.stewardship.accounts import campaign_setup_upload as files
 from parishkit.stewardship.accounts import page_boxes
 from parishkit.stewardship.accounts.campaign_setup_compare import ParishSoft
+from parishkit.stewardship.accounts.campaign_setup_create import Start
 from parishkit.stewardship.accounts.campaign_setup_reader import REFUSALS, read
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.audit.schemas import (
@@ -27,10 +25,12 @@ from parishkit.stewardship.audit.schemas import (
     sanitize,
 )
 
+from .browser.campaign_create_components import _form
 from .browser.campaign_setup_upload_components import (
     CHANGED,
     HOSTILE,
     MANY,
+    NAME,
     SAME,
     clean,
     example,
@@ -39,6 +39,7 @@ from .browser.campaign_setup_upload_components import (
     mixed,
     packed,
     panel,
+    started_from,
 )
 
 
@@ -54,7 +55,7 @@ def settled(look):
 
 def page(**values):
     """The file's own page, drawn without the Admin shell."""
-    context = {"kept": kept(), "ready": True, "choose_url": "/x"}
+    context = {"kept": kept(), "ready": True, "upload": panel(kept=kept())}
     return render_to_string("stewardship/campaign-setup-check.html", context | values)
 
 
@@ -63,23 +64,49 @@ def words(html):
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", html)).split())
 
 
-def test_the_switch_keeps_browsers_out_until_the_file_can_be_used():
-    """THE switch (#527): PR C takes ``OFFERED``, ``offered`` and this test away."""
-    assert files.OFFERED is False
-    assert files.offered(HttpRequest()) is False
-    assert files.offered(AutomationRequest.__new__(AutomationRequest)) is True
-
-
-def test_create_the_campaign_draws_the_choice_only_when_it_is_offered():
-    """The template asks the view alone."""
-    context = {"form": SimpleNamespace(), "page_url": "/x"}
+def test_a_kept_file_takes_the_place_of_the_choice():
+    """The choice stands before the form; with a file it is said what the form has."""
     template = "stewardship/campaign-create.html"
-    from .browser.campaign_create_components import _form
-
-    context["form"] = _form()
-    assert "campaign-setup-form" not in render_to_string(template, context)
+    context = {"form": _form(), "page_url": "/x"}
     drawn = render_to_string(template, context | {"upload": panel()})
     assert drawn.index("campaign-setup-form") < drawn.index('id="settings-form"')
+    started = render_to_string(template, started_from(clean(), SAME))
+    assert "campaign-setup-form" not in started
+    said = words(started)
+    assert f"{NAME} is kept, and the form below is filled in from it." in said
+    assert "The dates are last year's, a year later." in said
+    assert "ParishSoft has changed since." not in said
+    assert 'name="setup_version" value="3"' in started
+    changed = words(render_to_string(template, started_from(mixed(), CHANGED)))
+    assert "ParishSoft has changed since." in changed
+    # A refused file starts nothing, and while one is read there is no form.
+    refused = {"begun": Start(kept(), None), "form": _form()}
+    drawn = render_to_string(template, refused)
+    assert "so the form below starts fresh" in words(drawn)
+    assert 'id="settings-form"' in drawn and "setup_version" not in drawn
+    reading = render_to_string(template, {"reading": True})
+    assert "Open this page again in a moment." in words(reading)
+    assert 'id="settings-form"' not in reading
+
+
+def test_this_sites_own_look_is_chosen():
+    """Each part that differs, with a preview of both sides."""
+    html = render_to_string(
+        "stewardship/campaign-create.html", started_from(clean(), SAME)
+    )
+    assert re.findall(r'name="look_\w+" value="(\w+)"[^>]* checked', html) == (
+        ["here"] * 3
+    )
+    said = words(html)
+    for label in (
+        "This site: Forest green",
+        "Last year: Deep blue",
+        "This site: 1 January 2027",
+        "Last year's logos",
+    ):
+        assert label in said, label
+    assert 'data-palette="green"' in html and 'data-palette="blue"' in html
+    assert "data:" not in html
 
 
 def test_start_fresh_is_chosen_and_a_refusal_keeps_the_other_choice():
@@ -92,15 +119,32 @@ def test_start_fresh_is_chosen_and_a_refusal_keeps_the_other_choice():
 
     fresh = render_to_string(template, {"upload": panel()})
     assert checked(fresh) == ["fresh"]
+    # Once a file is kept there is only another one to choose, on the file's page.
     another = render_to_string(template, {"upload": panel(kept=kept())})
-    assert checked(another) == ["file"]
-    refused = render_to_string(
-        template, {"upload": panel(error=REFUSALS["damaged"], kept=kept())}
-    )
+    assert checked(another) == [] and "data-complete-when" not in another
+    assert "data-enabled-when" not in another
+    assert "Choose another file" in words(another)
+    refused = render_to_string(template, {"upload": panel(error=REFUSALS["damaged"])})
     assert checked(refused) == ["file"]
     assert str(REFUSALS["damaged"]) in words(refused)
-    # The file from before stays, and its page can be opened.
-    assert f"{kept().name} is checked and kept. See what is in it" in words(refused)
+    # The file from before stays, also when another one is refused.
+    late = {"upload": panel(error=REFUSALS["damaged"], kept=kept())}
+    assert "The file above stays until the new one is checked." in words(
+        render_to_string(template, late)
+    )
+
+
+def test_the_file_s_page_leads_on():
+    """Its one primary button, or why it has to wait (UI-R-013, UI-R-020)."""
+    look = looked(clean())
+    html = page(look=look)
+    assert re.search(r'<a [^>]*href="/admin/campaign/first/"[^>]*>Use this file', html)
+    waiting = page(look=look, ready=False)
+    assert re.search(r'aria-disabled="true"[^>]*>Use this file', waiting)
+    assert "You can use it once ParishSoft's data is loaded" in words(waiting)
+    # Nothing to use in a file that is refused or still being read.
+    for drawn in (page(refused=True), page()):
+        assert "Use this file" not in words(drawn)
 
 
 def test_a_file_with_nothing_to_check():
@@ -155,10 +199,11 @@ def test_words_of_the_file_are_escaped_and_its_texts_never_drawn():
     for drawn in (
         page(kept=kept(name), look=looked(clean())),
         render_to_string(
-            "stewardship/campaign-setup-choice.html", {"upload": panel(kept=kept(name))}
+            "stewardship/campaign-create.html",
+            started_from(clean(), SAME, name=name),
         ),
     ):
-        assert "<img" not in drawn and name in unescape(drawn)
+        assert "<img src=x" not in drawn and name in unescape(drawn)
 
 
 def test_without_parishsoft_data_the_comparison_comes_later():
@@ -207,7 +252,7 @@ NAMED = {
     "family_boxes": "Boxes that are off",
     "family_boxes.attend_page": "Page of “Cannot attend Mass”",
     "family_questions": "Your own questions",
-    "artwork": "Logos and campaign images",
+    "artwork": "Campaign images",
     "artwork.hide_banner": "Emails without the banner",
 }
 
@@ -286,7 +331,7 @@ def test_the_look_is_named_on_both_sides():
     value = example()
     value["parish"] |= {"palette": None, "date_format": None}
     default = looked(value).look
-    assert all(here == there for _part, here, there in default[:2])
+    assert [there for _part, _here, there in default[:2]] == ["The same"] * 2
     # What this release lacks isn't said to have been the usual one.
     value["parish"] |= {"palette": "sepia", "date_format": "stardate"}
     lacking = looked(value).look

@@ -73,8 +73,8 @@ patterns = [
         name="campaign_create",
     ),
     # Last year's starting file for it (#527): what was found in the kept one, its
-    # upload, which runtime_ingress lets be larger than other requests, and Start
-    # fresh, which forgets it.
+    # upload, which runtime_ingress lets be larger than other requests, its logo, and
+    # Start fresh, which forgets it.
     path(
         "campaign/first/file/",
         campaign_setup_upload_views.found,
@@ -84,6 +84,11 @@ patterns = [
         "campaign/first/file/uploads/",
         campaign_setup_upload_views.upload,
         name="campaign_setup_check",
+    ),
+    path(
+        "campaign/first/file/logo.png",
+        campaign_setup_upload_views.last_logo,
+        name="campaign_setup_logo",
     ),
     path(
         "campaign/first/file/removal/",

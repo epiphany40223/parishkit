@@ -52,6 +52,9 @@ MANUAL_POLICY_REQUEST_SCHEMAS = frozenset(
     }
 )
 
+# The most changes that one request may hold.
+MAX_OPERATIONS = 100
+
 
 def _invalid():
     """Do not echo submitted values, keys, IDs, or possibly private target names."""
@@ -285,7 +288,7 @@ def _build_records(
     sections,
     credential_reference=False,
     base_schema=None,
-    limit=100,
+    limit=MAX_OPERATIONS,
 ):
     """Shared mechanical patch application; each stored parser chooses its schema.
 

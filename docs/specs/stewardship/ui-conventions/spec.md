@@ -1795,7 +1795,8 @@ code.** `ui-v1.js`: `data-require-complete` with `data-complete-hint` and
 `data-missing-hint`, and `data-complete-hint="reserve"` to keep the hint's
 line while it is empty (#959); `data-complete-when="name=value"` with
 `data-complete-when-hint` for a form that has something to send only while its
-control `name` has that value (#527); `data-in-place-leaves` for an in-place form
+control `name` has that value, and `data-when-in="fieldset ID"` if that control
+is a group of radio buttons outside the form (#527); `data-in-place-leaves` for an in-place form
 that leads to that page once it worked, and `data-cut-off` for what a file field says
 when its upload broke off (#527); `data-required-when` and
 `data-required-when-shown`; `data-enabled-when` and `data-locked-when`

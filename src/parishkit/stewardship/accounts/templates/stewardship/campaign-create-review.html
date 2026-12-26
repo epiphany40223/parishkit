@@ -9,6 +9,9 @@ values, which are all on the page behind the dialog. Its first sentence
 says what Apply does and describes the dialog (aria-describedby); the
 second is the one thing the server worked out that the page doesn't show:
 how many pages and emails the campaign starts with, in the default text.
+A campaign that starts from last year's file (#527, review.made) says instead what
+comes from it, the look that the whole site gets, and what the chosen modules leave
+out; its extra field, from_file, says so to Apply.
 It also repeats the Families choice in words, its counts and that it can't
 be changed afterwards (#1393): the one choice the campaign can never undo.
 The signed preview (data-review-preview) is what the dialog's Apply posts
@@ -20,6 +23,11 @@ every review does.
 {% endcomment %}<div data-review-answer data-review-done="{% translate 'Campaign created.' %}" data-review-return="{{ review.next_url }}" data-review-return-outcome="campaign-step-outcome">
 <p id="campaign-create-summary">{% translate "This creates the campaign as a draft in Testing mode; no email is sent." %}</p>
 {% if review.families %}<p>{% blocktranslate trimmed with words=review.families.words matching=review.families.matches|number emailable=review.families.emailable|number count review.families.matches as count %}Families in this campaign: {{ words }} {{ matching }} Family matches now; {{ emailable }} of them can be emailed. This can't be changed after the campaign is created.{% plural %}Families in this campaign: {{ words }} {{ matching }} Families match now; {{ emailable }} of them can be emailed. This can't be changed after the campaign is created.{% endblocktranslate %}</p>{% endif %}
-{% if review.content %}<p>{% blocktranslate trimmed count count=review.content %}It starts with {{ count }} page or email in the default text.{% plural %}It starts with {{ count }} pages and emails in the default text.{% endblocktranslate %}</p>{% endif %}
-{% reviewapply id="campaign-create-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+{% if review.made %}{% if review.made.written %}<p>{% blocktranslate trimmed with written=review.made.written|number count count=review.made.written %}{{ written }} page or email comes from last year's file, with its pictures and documents.{% plural %}{{ written }} pages and emails come from last year's file, with their pictures and documents.{% endblocktranslate %}</p>{% endif %}
+{% if review.content %}<p>{% blocktranslate trimmed count count=review.content %}{{ count }} page or email has the default text.{% plural %}{{ count }} pages and emails have the default text.{% endblocktranslate %}</p>{% endif %}
+{% if review.look %}<p>{% blocktranslate trimmed with parts=review.look|join:", " %}The whole site gets last year's look: {{ parts }}.{% endblocktranslate %}</p>{% endif %}
+{% if review.made.left %}<div class="campaign-setup-page"><p>{% translate "Not taken over, because of what you chose:" %}</p>
+{% include 'stewardship/campaign-setup-lines.html' with lines=review.left %}</div>{% endif %}
+{% elif review.content %}<p>{% blocktranslate trimmed count count=review.content %}It starts with {{ count }} page or email in the default text.{% plural %}It starts with {{ count }} pages and emails in the default text.{% endblocktranslate %}</p>{% endif %}
+{% reviewapply id="campaign-create-review-apply" %}{% if review.made %}<input type="hidden" name="from_file" value="1">{% endif %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

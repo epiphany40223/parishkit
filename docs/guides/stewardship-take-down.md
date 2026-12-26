@@ -28,7 +28,7 @@ follows the recommendation. Ask before you rely on one.
 | --- | --- |
 | How long does the old site stay up? | Until setup for next year's campaign begins, and at least until everything is in ParishSoft and the archive file is saved |
 | How long are the old site's data and last backup kept? | Until next year's campaign has finished. Then a person deletes them; the archive file stays |
-| Does next year's site start with this year's wording? | Yes. No site reads the starting file yet, so [save the wording by hand too](#next-years-wording) |
+| Does next year's site start with this year's wording? | Yes, from the [starting file](#next-years-wording) |
 
 ## Words and values you need
 
@@ -137,12 +137,9 @@ report, download it now from the report's own page.
 3. Keep the file with the parish's own papers. The row lists the texts to check
    next year.
 
-**No site can read this file yet.** Until one can, also copy by hand into one
-document:
-
-- the text of each page and email on **Pages and emails**;
-- the choices on **Campaign settings** and **Share options**;
-- the times on **Dates and mail schedules**, and the list on **Report emails**.
+The new site reads this file when its campaign is created. It doesn't take the mail
+schedules and report emails from it yet, so also write down the times on **Dates and
+mail schedules**, and the list and texts on **Report emails**.
 
 These are never in the file, so always write them down:
 
@@ -496,10 +493,12 @@ trip people up:
 - **Give the new site its own backup folder** in Google Drive, never the old
   site's. Make a new backup key pair, and keep the old key beside the old
   backup.
-- **Nothing is carried over by itself,** and the new site can't read the
-  starting file yet. Enter the wording, pictures, files, users and
-  report emails from what you saved. Choose the dates, funds and Ministries
-  again.
+- **Nothing is carried over by itself.** After setup, open **Create the campaign**,
+  choose **Start from last year's file** and give it the starting file. The wording,
+  pictures and settings then come along. Check the dates, funds and Ministries in the
+  form. Enter the users, mail schedules and report emails from what you saved.
+- **A large starting file needs a fast connection.** The largest, 28 MB, needs an upload
+  speed of about 1.6 Mbit/s and then takes three minutes.
 - **Import the archive files** on **Past campaigns** once the campaign has been
   created: last year's, and every earlier year's, one at a time.
 - **Old codes and links don't work on the new site.** Families get new ones.

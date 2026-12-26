@@ -252,10 +252,11 @@ def add_fields(form, data):
     """Add the section's fields to a creation form, over ``data``'s groups.
 
     It opens in Basic with Active parishioners chosen, its Advanced fields
-    holding that preset's rule.
+    holding that preset's rule, unless the form's ``initial`` says otherwise
+    (last year's choice, #527).
     """
     groups = data.groups if data is not None else ()
-    start = preset_rule("active_parishioners", groups)
+    start = preset_rule(form.initial.get(PRESET, "active_parishioners"), groups)
     form.families_source = data
     form.fields[MODE] = forms.ChoiceField(
         choices=[("basic", _("Basic")), ("advanced", _("Advanced"))],
@@ -440,8 +441,8 @@ class SectionForm(AdminForm):
 def section_context(form):
     """What the section's template draws beyond its fields.
 
-    ``mode`` is the mode it opens in (Basic unless a bound form chose
-    Advanced), ``line`` the count preview for the shown choice
+    ``mode`` is the mode it opens in (Basic unless the form's first values or
+    a bound form chose Advanced), ``line`` the count preview for the shown choice
     (``posted_line``), ``as_of`` the snapshot's promotion instant,
     ``groups`` each offered group's name by id, which the page script maps
     a preset with, and ``words`` the section's refusals.
@@ -450,10 +451,14 @@ def section_context(form):
 
     data = getattr(form, "families_source", None)
     if form.is_bound and hasattr(form, "cleaned_data"):
-        mode = "advanced" if form.cleaned_data.get(MODE) == "advanced" else "basic"
-        line = posted_line(data, form.cleaned_data)
+        chosen = form.cleaned_data
     else:
-        mode, line = "basic", preview_line(data, campaign_families.DEFAULT)
+        chosen = {
+            name: form.get_initial_for_field(form.fields[name], name) for name in FIELDS
+        }
+        chosen[GROUPS] = [int(group) for group in chosen[GROUPS]]
+    mode = "advanced" if chosen.get(MODE) == "advanced" else "basic"
+    line = posted_line(data, chosen)
     return {
         "mode": mode,
         "line": line,
