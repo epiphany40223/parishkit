@@ -823,6 +823,9 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # (``AUDIT_CHECK_PARTS``) and replaces the safe context, which the reruns above
 # bring back older and whole: it runs again whole, last of all, after its
 # functions are dropped.
+# 0273 (#3947) creates nothing: it replaces the two contact selections and the
+# answers-scoped By Ministry report, which 0257's rerun brings back older, so it
+# runs again whole, after 0268.
 AUDIT_CHECK_PARTS = tuple(
     f"public.{name}({'text,jsonb' if name.endswith('_value_v1') else 'jsonb'})"
     for name in CONTEXT_PARTS
@@ -3369,8 +3372,9 @@ def swap_pending():
             # replaces 0235's census resolution guard, 0264 (#3791), which
             # replaces 0260's alert content, 0265 (#3768), which replaces
             # 0260's kinds and safe context and 0264's content, 0266
-            # (#3724), which replaces 0265's kinds and content, and 0268
-            # (#3717) last, which replaces two of 0249's functions.
+            # (#3724), which replaces 0265's kinds and content, 0268
+            # (#3717), which replaces two of 0249's functions, and 0273
+            # (#3947) last, which replaces three of 0257's.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3411,6 +3415,7 @@ def swap_pending():
                 ("stewardship_jobs", "0055_disk_alert"),
                 ("stewardship_jobs", "0056_send_alerts"),
                 ("stewardship_responses", "0051_gender_as_word"),
+                ("stewardship_reports", "0069_ministry_contacts_speed"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

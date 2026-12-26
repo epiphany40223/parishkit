@@ -5,7 +5,7 @@ request's Member contact details, which the retired Members joining and
 Members leaving lists used to show. Both read them here, through SQL that was
 already installed, so #1157 needed no schema change:
 
-- ``stewardship_ministry_report_v4``, the function those lists read, for one
+- ``stewardship_ministry_report_v6``, the function those lists read, for one
   Ministry and request kind at a time: a join request's gender, age, email,
   phones and known primary Family address, and a leave request's current
   Ministry role; and

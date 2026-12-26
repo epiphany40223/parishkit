@@ -3261,7 +3261,7 @@ Ministry leaders never see the tick anywhere
 The contact details are read through the installed selections (no schema
 change for #1157; frozen migration 0119 changed their leader rule for
 [#1591](https://github.com/epiphany40223/parishkit/issues/1591), below):
-`stewardship_ministry_report_v4`, read for one Ministry and
+`stewardship_ministry_report_v6`, read for one Ministry and
 request kind with every version, gives a join request's gender (a
 ParishSoft code read as its census word, as the
 [Family form](../parishioner-portal/spec.md#existing-member-census) reads
@@ -3277,7 +3277,10 @@ a time's Ministry pages show only email and phones, so they read the packet
 projection alone, once for every request shown, joins and leaves alike
 ([#2398](https://github.com/epiphany40223/parishkit/issues/2398)): it applies
 the same rule to both, and a per-Ministry report read would cost one query
-per Ministry and kind on the page. A Member the Family
+per Ministry and kind on the page. Both selections look each request's Member
+and answer up a fixed number of times, however many Ministries are read
+([#3947](https://github.com/epiphany40223/parishkit/issues/3947), frozen
+migration 0273). A Member the Family
 added on the form is not in ParishSoft yet, so the details are what the
 Family entered, and the page says so; in a file such a Member reads "New
 Member", and two such Members with one name read "New Member 1", "New

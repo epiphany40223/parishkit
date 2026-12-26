@@ -262,6 +262,14 @@ COMMENT = (
 )
 
 
+def own_bodies(cursor):
+    """Put 0257's own bodies back, in the caller's rolled-back transaction: 0273
+    (#3947) has since replaced three of them."""
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    for name in ARGUMENTS:
+        cursor.execute(definition(MIGRATION, name))
+
+
 def installed(cursor):
     """Each selection as installed: its whole text, owner and grants."""
     cursor.execute(
@@ -286,6 +294,7 @@ def test_an_upgraded_site_ends_as_a_fresh_install():
     """On the earlier bodies, the whole file installs exactly what migrating an
     empty database installed."""
     with transaction.atomic(), connection.cursor() as cursor:
+        own_bodies(cursor)
         fresh = installed(cursor)
         assert len(fresh) == len(ARGUMENTS)
         cursor.execute("SET LOCAL check_function_bodies = false")
@@ -324,6 +333,7 @@ def test_the_closing_check_refuses(change):
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL check_function_bodies = false")
         cursor.execute("CREATE ROLE other_3490")
+        own_bodies(cursor)
         cursor.execute(ACL)
         cursor.execute(CHECK)
         cursor.execute(statement)

@@ -1,14 +1,14 @@
 """Reading live answers through the answers-scoped selections costs no more.
 
 The report selections come in pairs (#3903): one reads live answers only, the
-other takes the answers to read, live or a Testing rehearsal's. A pair marked
-``live`` below is one whose second selection also serves live pages. The
-planner cannot estimate its scope
-(``rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch``) and takes the
+other takes the answers to read, live or a Testing rehearsal's, and serves live
+pages too. The planner cannot estimate a scope written as
+``rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch`` and takes the
 campaign's responses for one row, which once made such reads grow with the
-square of the campaign's Families (#3151). So each read is measured through
-both selections, over a parish's Families and over ten times as many, by the
-rows its executed plans visit, never by time.
+square of the campaign's Families (#3151, #3947). So each read is measured
+through both selections, over a parish's Families and over ten times as many,
+by the rows its executed plans visit and the Members it looks up, never by
+time.
 
 The live-only selections stay installed until a later migration drops them;
 their half of this comparison goes then, and the bound per Family stays.
@@ -18,7 +18,7 @@ import json
 from dataclasses import asdict, dataclass
 
 import pytest
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.accounts import admin_context
 from parishkit.stewardship.jobs.broker import sql_timeout_kind
@@ -53,15 +53,17 @@ PER_FAMILY = 2000
 # How much more than the live-only selection's a read's visits may be: twice
 # them, and a few rows a Family, so a tiny read is not held to a tiny number.
 TIMES, SPARE = 2, 20
-# Every Ministry's contacts at once compare far more rows than they need in
-# both selections (#3947): held to the live-only one's visits alone, and not
-# read at the larger size, where neither would end in time.
-ALL_CONTACTS = "contacts: every Ministry"
+# The most times a read may look a Member's ParishSoft status up, per Family. It
+# has 4 requests, and the menu reads them twice. These lookups are too quick for
+# the plans above to show, so they are counted apart: once per request and
+# Ministry, 180 a Family, they were nearly all of By Ministry's time (#3947).
+LOOKUPS = 20
+LOOKUP = "stewardship_member_source_status_v1"
 # A read that would run for minutes is stopped, and counts as infinite.
 SECONDS = 60
 # auto_explain skips statements under a millisecond: the lookups a selection
-# makes per request, tens of thousands of notices that are equal on both
-# sides. One may pass that mark now and then, so counts vary by a few rows;
+# makes per request, tens of thousands of notices, which ``LOOKUPS`` bounds
+# instead. One may pass that mark now and then, so counts vary by a few rows;
 # the selections' own plans always do.
 MEASURED = {
     "auto_explain.log_min_duration": "1",
@@ -195,9 +197,6 @@ class Pair:
     before: str
     scoped: str
     arguments: str
-    # Whether live pages read through ``scoped``; if not, only ``before`` is
-    # measured here.
-    live: bool
 
     def calls(self):
         """The calls that read live answers, the live-only selection's first."""
@@ -213,26 +212,22 @@ ASKED = Pair(
     "stewardship_ministry_followup_v3",
     "%(campaign)s,%(filters)s::jsonb,%(staff)s,%(led)s::bigint[],"
     "gen_random_uuid(){scope},NULL,%(limit)s,0",
-    live=True,
 )
 REPORT = Pair(
     "stewardship_ministry_report_v3",
     "stewardship_ministry_report_v5",
     "%(campaign)s,%(filters)s::jsonb,%(staff)s,%(led)s::bigint[]{scope},"
     "%(ministry)s,'join',NULL,0",
-    live=False,
 )
 CONTACT = Pair(
     "stewardship_ministry_packet_v1",
     "stewardship_ministry_packet_v2",
     "%(campaign)s,%(chosen)s::bigint[],true,%(staff)s,%(led)s::bigint[]{scope}",
-    live=True,
 )
 PLEDGE = Pair(
     "stewardship_financial_report_v1",
     "stewardship_financial_report_v2",
     "%(campaign)s,%(filters)s::jsonb{scope},%(page)s,%(size)s",
-    live=True,
 )
 STAFF, LEADER = {"staff": True, "led": []}, {"staff": False, "led": [9]}
 QUEUE = selection_filters(FollowupQuery())
@@ -258,7 +253,7 @@ READS = {
         REPORT,
         LEADER | {"filters": EVERY, "ministry": 9},
     ),
-    ALL_CONTACTS: (CONTACT, STAFF | {"chosen": CHOSEN}),
+    "contacts: every Ministry": (CONTACT, STAFF | {"chosen": CHOSEN}),
     "contacts: one leader": (CONTACT, LEADER | {"chosen": [9]}),
     "pledges: a page": (PLEDGE, {"filters": PLEDGES, "page": 1, "size": 50}),
     "pledges: every row": (PLEDGE, {"filters": PLEDGES, "page": None, "size": None}),
@@ -274,6 +269,31 @@ def visits(statement, values, plan):
             raise
         return float("inf")
     return round(sum(map(rows_visited, plans)))
+
+
+def lookups(statement, values):
+    """How many Members ``statement`` looked up; infinite when stopped."""
+
+    def counted(cursor):
+        """The calls so far; an earlier read's can still be among them."""
+        cursor.execute(
+            "SELECT coalesce(sum(calls), 0) FROM pg_stat_xact_user_functions"
+            " WHERE funcname=%s",
+            [LOOKUP],
+        )
+        return int(cursor.fetchone()[0])
+
+    def read():
+        """The calls the server counts while the statement runs."""
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("SET LOCAL track_functions = 'all'")
+            before = counted(cursor)
+            cursor.execute(statement, values)
+            cursor.fetchall()
+            return counted(cursor) - before
+
+    found = limited(read)
+    return float("inf") if found is None else found
 
 
 def limited(read):
@@ -352,8 +372,8 @@ def test_live_answers_cost_no_more_through_the_scoped_selections(
 ):
     """Over a parish's Families, and ten times as many, each selection that
     serves live pages visits neither ``PER_FAMILY`` rows a Family nor more
-    than its live-only original and the margin (``TIMES``, ``SPARE``), and
-    returns the same.
+    than its live-only original and the margin (``TIMES``, ``SPARE``), looks
+    no more than ``LOOKUPS`` Members up, and returns the same.
 
     The seeded tables are rewritten twice, to leave dead rows beside the live
     ones as a campaign's have: on a freshly loaded table the planner chose a
@@ -396,42 +416,43 @@ def test_live_answers_cost_no_more_through_the_scoped_selections(
     analyze_all()
 
     total, sql, params = menu_statement(harness, admin)
-    # Without the scoped selection the menu's own statement is the live-only one.
-    before = menu_before(sql) if ASKED.live else sql
-    statements = {MENU: (ASKED, before, sql, params)}
+    statements = {MENU: (menu_before(sql), sql, params)}
     for name, (pair, values) in READS.items():
-        if name == ALL_CONTACTS and families > 1000:
-            continue
         before, scoped = pair.calls()
         values = {"campaign": harness.campaign.pk} | values
-        statements[name] = (pair, f"SELECT {before}", f"SELECT {scoped}", values)
+        statements[name] = (f"SELECT {before}", f"SELECT {scoped}", values)
 
     say(f"\nRows visited a Family, {families} Families: before, now, most allowed")
     worse, stopped = [], set()
     for plan in PLANS:
-        for name, (pair, before, scoped, values) in statements.items():
+        for name, (before, scoped, values) in statements.items():
             if name in stopped:
                 say(f"  {name}, {plan}: not run, its first call was stopped")
                 continue
             old = visits(before, values, plan) / families
-            allowed, now = PER_FAMILY, old
-            if pair.live:
-                allowed = SPARE + TIMES * old
-                if name != ALL_CONTACTS:
-                    allowed = min(PER_FAMILY, allowed)
-                now = visits(scoped, values, plan) / families
+            now = visits(scoped, values, plan) / families
+            allowed = min(PER_FAMILY, SPARE + TIMES * old)
             verdict = "ok" if 0 < now <= allowed and old > 0 else "WORSE"
             line = f"{name}, {plan}: {old:.0f}, {now:.0f}, {allowed:.0f} {verdict}"
-            say(f"  {line}" + ("" if pair.live else " (live-only selection in use)"))
+            say(f"  {line}")
             if verdict != "ok":
                 worse.append(line)
             if float("inf") in (old, now):
                 stopped.add(name)
+    for name, (_, scoped, values) in statements.items():
+        looked = lookups(scoped, values) / families
+        line = f"{name}, Members looked up: {looked:.1f}, {LOOKUPS} allowed"
+        say(f"  {line}")
+        # These two look every Member up, so counting none means that the
+        # function was renamed or inlined, and the bound no longer sees it.
+        every = name in ("report: By Ministry", "contacts: every Ministry")
+        if looked > LOOKUPS or (every and looked < 1):
+            worse.append(line)
     wrong = {}
     if families < 1000:
         for name, (pair, values) in READS.items():
             values = {"campaign": harness.campaign.pk} | values
-            if pair.live and (why := differs(name, *pair.calls(), values)):
+            if why := differs(name, *pair.calls(), values):
                 wrong[name] = why
         say(f"  results that differ: {wrong or 'none'}")
     # Every standing seeded request to review, and the real response's own.
