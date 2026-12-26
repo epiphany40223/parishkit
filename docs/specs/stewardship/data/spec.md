@@ -2572,7 +2572,16 @@ of other records, such as `author_id`, the author of a cancelled live
 end-date change, whose actor is the Administrator who cancelled it,
 [#2919](https://github.com/epiphany40223/parishkit/issues/2919)). The
 database mirrors each schema's keys in `stewardship_safe_context_v1`, which
-the context's check constraint calls. Neither stores a
+the context's check constraint calls. The schemas `action`, `failure`,
+`timeout` and `refusal` have their keys and rules in a function of their own
+(`stewardship_context_action_v1` and so on), so a change replaces only the
+function it is in
+([#3904](https://github.com/epiphany40223/parishkit/issues/3904)). The other
+schemas' keys are listed in `stewardship_safe_context_v1`.
+`stewardship_context_value_v1` holds the rules of the keys that schemas share
+and of those other schemas' own keys. A rule there applies to a key of that
+name in every schema except `refusal`, unless the schema's own function has a
+rule for it. A key without a rule must be a whole number. Neither stores a
 source IP address, free text, URL, session key, submitted values, or viewed
 report data. `OperationalLog` stores
 the five standard levels and structured context. The Admin log view queries both

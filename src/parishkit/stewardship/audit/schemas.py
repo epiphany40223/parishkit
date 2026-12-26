@@ -534,6 +534,14 @@ MEMBER_SOURCE_FIELDS = frozenset(
     }
 )
 
+# Each kind's keys. SQL mirrors them, and every rule below, in
+# stewardship_safe_context_v1 and the functions it calls (#3904). The kinds
+# action, failure, timeout and refusal have a function each, with their keys
+# and their own rules. The other kinds' keys are listed in
+# stewardship_safe_context_v1. stewardship_context_value_v1 has the rules of the
+# keys that kinds share and of those other kinds' own keys: a rule there
+# applies to a key of that name in every kind but refusal, unless the kind's own
+# function has one.
 FIELDS = {
     ContextKind.SCHEDULE: {
         "definition_id",

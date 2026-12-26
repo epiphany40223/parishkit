@@ -34,6 +34,7 @@ from parishkit.stewardship.observability import (
     correlation,
 )
 
+from .earlier_guards import CONTEXT_BEFORE_0272
 from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -519,8 +520,10 @@ def test_the_migration_check_passes_installed_and_fails_otherwise():
     """The DO block accepts the installed objects and refuses the event
     check and the writer as 0089 left them, the safe context as 0104 left
     it, and a missing index."""
-    with connection.cursor() as cursor:
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     earlier = (MIGRATIONS / "0089_retry_refusal_log.sql").read_text(encoding="utf-8")
     last = "'retry_refusal_unrecorded'));"
     start = earlier.index("ALTER TABLE public.stewardship_operational_log DROP")
@@ -539,6 +542,7 @@ def test_the_migration_check_passes_installed_and_fails_otherwise():
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(CONTEXT_BEFORE_0272)
             cursor.execute(statement)
             cursor.execute(CHECK)
     # Running the whole file again, as the users swap test does, is harmless.

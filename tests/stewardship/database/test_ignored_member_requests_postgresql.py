@@ -47,7 +47,7 @@ from parishkit.stewardship.workflows.models import (
 from parishkit.stewardship.workflows.review import undo_entered
 from parishkit.stewardship.workflows.roster import set_roster_entered
 
-from .earlier_guards import definition_before
+from .earlier_guards import CONTEXT_BEFORE_0272, definition_before
 from .task_logins import task_login
 from .test_information_followup_postgresql import search
 from .test_ministry_exports_postgresql import leader
@@ -611,6 +611,7 @@ def test_the_migrations_check_refuses_a_stale_schema(stale):
     saved = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", FROZEN, re.M | re.S)[0]
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(saved)
         cursor.execute(check)
         cursor.execute("SET LOCAL check_function_bodies = false")

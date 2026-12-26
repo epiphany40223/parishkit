@@ -36,6 +36,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.ownership import database_now
 from parishkit.stewardship.jobs.queues import WorkQueue
 
+from .earlier_guards import CONTEXT_BEFORE_0272
 from .legacy_setup_execution import setup_source_handler
 from .legacy_setup_source import (
     VOID_SETTING,
@@ -339,8 +340,9 @@ def earlier_definition(name):
 
 def restore_0102(cursor, text):
     """Put back 0102's own email and Slack live checks, which 0168 (#1578)
-    replaced since, so 0102's check runs against what 0102 installed; the
-    caller rolls back."""
+    replaced since, and the whole audit check, which 0272 (#3904) split, so
+    0102's check runs against what it reads; the caller rolls back."""
+    cursor.execute(CONTEXT_BEFORE_0272)
     for name in ("stewardship_setup_mail_live_v1", "stewardship_setup_slack_live_v1"):
         start = text.index(f"CREATE OR REPLACE FUNCTION public.{name}(")
         quote = re.compile(r"\bAS\s+(\$\w*\$)").search(text, start)

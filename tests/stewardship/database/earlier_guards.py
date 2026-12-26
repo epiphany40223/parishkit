@@ -78,6 +78,25 @@ def definition_before(number, name):
     raise AssertionError(f"{name} is defined nowhere before {number}")
 
 
+# 0272 (#3904) moved most rules of the audit records' check to these parts.
+CONTEXT = "stewardship_safe_context_v1"
+CONTEXT_PARTS = tuple(
+    f"stewardship_context_{part}_v1"
+    for part in ("action", "failure", "timeout", "refusal", "value")
+)
+# The check whole, as 0265 left it. The closing checks of the files up to 0265
+# read its text, so their tests install this first, in a transaction that is
+# rolled back.
+CONTEXT_BEFORE_0272 = definition_before("0272", CONTEXT)
+
+
+def context_check():
+    """The text of every function of the audit records' check as it is now."""
+    return "\n".join(
+        definition_before("9999", name) for name in (CONTEXT, *CONTEXT_PARTS)
+    )
+
+
 def put_back_0238(cursor, names=PLEDGES):
     """Install ``names`` (the pledge selections and guards) as before 0238.
 

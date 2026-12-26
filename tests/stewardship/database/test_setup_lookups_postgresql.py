@@ -44,6 +44,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
 
 from ..setup_samples import VALUES
+from .earlier_guards import CONTEXT_BEFORE_0272
 from .legacy_setup_source import start_source_load
 from .role_grants import target_login, web_login
 from .setup_builders import CANDIDATE, staged
@@ -647,6 +648,8 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part(db):
     """Run the block as installed, then against each part taken away."""
     block = check_block()
     with transaction.atomic(), connection.cursor() as cursor:
+        # The whole audit check, which 0272 (#3904) split and the block reads.
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(block)
         # The block's first statement put back 0174's rights; keep 0177's.
         transaction.set_rollback(True)
@@ -663,6 +666,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part(db):
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(CONTEXT_BEFORE_0272)
             cursor.execute(undo)
             cursor.execute(block)
     # The setup credential guard's baseline body before 0174.
@@ -681,6 +685,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part(db):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(old[start:end])
         cursor.execute(block)
     # The audit context check's body before 0174 (0122's).
@@ -695,6 +700,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part(db):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(old[start:end])
         cursor.execute(block)
     # The lookup guard without its live sign-in checks.
@@ -713,5 +719,6 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part(db):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(weaker)
         cursor.execute(block)

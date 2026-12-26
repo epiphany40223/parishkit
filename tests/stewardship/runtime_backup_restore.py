@@ -504,6 +504,9 @@ def check_backup_restore(
     assert int(counts["stewardship_setup_completion"]) == 1, counts
     assert int(counts["stewardship_snapshot_family"]) >= 1, counts
     assert int(counts["django_migrations"]) > 0, counts
+    # Restoring a row runs its CHECK, which calls functions that PostgreSQL does
+    # not record as what the constraint needs (#3904).
+    assert int(counts["stewardship_audit_context"]) >= 1, counts
     proof = operator_sql(file, project, configuration, invariants)
     content = operator_sql(file, project, configuration, CONTENT)
     # The host's cron command, under the backup profile's own SQL identity.

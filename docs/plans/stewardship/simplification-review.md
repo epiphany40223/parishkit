@@ -117,8 +117,11 @@ lines src/parishkit/hosttools '\.py$'; lines . '\.md$'
 - **Split, with every check unchanged:**
   - `stewardship_safe_context_v1` holds the closed list of details that each
     kind of audit record may have, which `audit/schemas.py` holds too. It has
-    been stored again 32 times (7,046 lines). With one function for each kind,
-    a change stores only that kind. Checking only the shape would save more,
+    been stored again 32 times (7,046 lines). The four kinds that change most
+    get a function each, as do the rules that kinds share, and a change stores
+    only that one
+    ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)).
+    Checking only the shape would save more,
     but let a name or an address in under a new key, which the
     [data spec](../../specs/stewardship/data/spec.md) forbids.
   - `stewardship_response_derived_guard_v1` is one function of 658 lines,
