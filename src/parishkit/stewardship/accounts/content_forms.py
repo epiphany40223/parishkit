@@ -10,6 +10,7 @@ from django import forms
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.family_pages import PARTS
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.content import (
     FAMILY_CREDENTIAL_PLACEHOLDERS,
@@ -40,7 +41,8 @@ from parishkit.stewardship.web.refusals import UserFacingError
 
 from .content_defaults import default_data, drawn_values, retired_data
 from .content_editor import editor_tools
-from .content_refusals import placeholder_problems, size_problem
+from .content_refusals import part_problems, placeholder_problems, size_problem
+from .form_parts import sample_with_parts
 
 PAGE_LABELS = {
     "welcome": _("Family welcome"),
@@ -350,7 +352,15 @@ class ContentForm(AdminForm):
                     ),
                 )
                 return values
-        parts = [("html", prepared.html), ("text", prepared.text)]
+        # A page's form parts (#1063) are checked first, then left out: they are
+        # no placeholders.
+        html, text = prepared.html, prepared.text
+        allowed = PARTS.get(self.slot, frozenset()) if self.kind == "page" else ()
+        for message in part_problems(html, allowed):
+            self.add_error("html", forms.ValidationError(message, code="form_part"))
+        if self.kind == "page" and not self.errors:
+            html, text = without_parts(html, text, allowed)
+        parts = [("html", html), ("text", text)]
         if self.kind == "email":
             parts.append(("subject", values["subject"]))
         # Only an invitation or reminder has a send's facts (#3261). An email
@@ -969,12 +979,20 @@ def _sample_render(
         )
     # Cleaned as the send cleans it (#385), so preview and send match even
     # for content the sanitizer would now change. A page's form parts (#1063) are
-    # left out: nobody can place one yet.
+    # drawn as pictures, and left out of its plain text, which no Family sees.
     html, text = prepare_content(value["html"]).html, value["text"]
+
+    def finished(piece):
+        """One piece of the text, filled in."""
+        return render_template(piece, substitutions, html=True, files=files)
+
     if value.get("kind") == "page":
-        html, text = without_parts(html, text)
+        _html, text = without_parts(html, text)
+        html = sample_with_parts(value["slot"], html, finished)
+    else:
+        html = finished(html)
     return {
-        "html": render_template(html, substitutions, html=True, files=files),
+        "html": html,
         "text": render_template(text, substitutions, files=files),
         "subject": render_template(value["subject"], substitutions, subject=True)
         if value["subject"] is not None
@@ -1081,6 +1099,13 @@ class StaleMarkup:
     blocked: bool
 
 
+def _placeholders(values, html):
+    """The placeholders in saved content's HTML; a page's form parts are none."""
+    return validate_template(
+        without_parts(html)[0] if values.get("kind") == "page" else html
+    )
+
+
 def stale_markup(values):
     """The StaleMarkup of saved content, or None when its HTML is already clean.
 
@@ -1096,7 +1121,7 @@ def stale_markup(values):
     clean = prepare_content(html).html
     if clean == html:
         return None
-    lost = validate_template(html) - validate_template(clean)
+    lost = _placeholders(values, html) - _placeholders(values, clean)
     family = (values.get("kind"), values.get("slot")) in {
         ("email", "initial"),
         ("email", "reminder"),

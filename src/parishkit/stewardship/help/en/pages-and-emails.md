@@ -103,6 +103,20 @@ and 7 for a numbered list.
 You can edit once the campaign is live, but not while go-live or other
 campaign work is running.
 
+## Place the form's own part {#parts}
+
+Four texts share their page with a part that the form draws itself: Welcome has
+"cannot attend Mass", Family information the household's details, Financial
+stewardship the pledge, and Additional information its box to write in. That part
+stands after your text, and the editor shows a picture of it under the sheet.
+
+To write above and below it, select a place in the text and choose **Form part**.
+The part goes there, on a line of its own. Choose Form part again elsewhere to move
+it. To send it back to the end, choose the picture and press Delete. A Family always
+has the part, wherever it stands.
+
+The picture is only a sample. Each Family sees its own details there.
+
 ## What a placeholder holds {#placeholders}
 
 In the HTML source, a placeholder is its name inside double braces. Choose

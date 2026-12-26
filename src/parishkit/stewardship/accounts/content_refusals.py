@@ -14,12 +14,15 @@ from html.parser import HTMLParser
 
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.family_pages import PARTS
 from parishkit.stewardship.web.content import (
     FAMILY_SEND_PLACEHOLDERS,
     FILE_PLACEHOLDER,
     MAX_TEXT_BYTES,
+    PART_PLACEHOLDER,
     PLACEHOLDER,
     PLACEHOLDERS,
+    cut_at_parts,
 )
 
 # How many mistakes one field lists, and how many characters of the words
@@ -140,6 +143,39 @@ def _line_problems(line, known):
             )
         )
     return [message for _start, message in sorted(found, key=lambda item: item[0])]
+
+
+def part_problems(html, allowed):
+    """What is wrong with the form parts (#1063) of a text, in order.
+
+    ``allowed`` are the parts that this text may place, each once and in a
+    paragraph of its own (``cut_at_parts``); an email may place none.
+    """
+    names = PART_PLACEHOLDER.findall(html)
+    placed = cut_at_parts(html)[1::2]
+    found = []
+    for name in names:
+        shown = {"shown": "{{ part." + name + " }}"}
+        if name in allowed:
+            if names.count(name) > 1:
+                message = _(
+                    "%(shown)s is in this text more than once. Keep one of them."
+                )
+            elif name not in placed:
+                message = _(
+                    "%(shown)s must be alone in a paragraph, outside any list or "
+                    "quotation. Remove what stands beside it, or remove it and "
+                    "choose Form part."
+                )
+            else:
+                continue
+        elif any(name in parts for parts in PARTS.values()):
+            message = _("%(shown)s can't be used in this text. Remove it.")
+        else:
+            message = _("%(shown)s isn't a form part. Remove it.")
+        if (message := message % shown) not in found:
+            found.append(message)
+    return found[:MOST]
 
 
 def placeholder_problems(value, known, *, html=False):

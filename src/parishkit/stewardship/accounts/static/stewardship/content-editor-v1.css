@@ -158,6 +158,13 @@
 .editor-sheet blockquote { margin: 0 0 16px; padding: 0 0 0 14px; border-inline-start: 3px solid var(--edge); color: var(--mail-quote); }
 .editor-sheet a { color: var(--link); text-decoration: underline; }
 .editor-sheet img { max-width: 100%; height: auto; cursor: pointer; }
+/* A form part (#1063): a block that is chosen whole and never written in. */
+.editor-sheet img[data-source^="{{ part."], .editor-part-end img { display: block; max-width: 100%; height: auto; outline: 1px dashed var(--page-link); outline-offset: 3px; border-radius: 8px; background: var(--sheet-paper); forced-color-adjust: none; }
+.editor-sheet img[data-source^="{{ part."] { cursor: default; }
+/* Not in the text, it stands where the form draws it: under the sheet. */
+.editor-part-end { max-width: calc(42rem + 2px); margin: var(--s3) auto 0; padding: var(--s4); border-radius: 12px; background: var(--sheet-paper); color-scheme: light; }
+.editor-part-end[hidden] { display: none; }
+.editor-part-end .help { max-width: none; margin: 0 0 var(--s3); color: var(--mail-quote); }
 /* An image that is no longer in Hosted files: its place and its description,
    not a browser's broken picture. */
 .editor-sheet img[data-gone] { display: inline-block; min-width: 12rem; min-height: 4rem; padding: var(--s3); border: 2px dashed var(--unknown-ink); border-radius: var(--radius); background: var(--unknown-bg); color: var(--unknown-ink); font-size: var(--text-sm); }

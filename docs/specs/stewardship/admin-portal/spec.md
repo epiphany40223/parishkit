@@ -6915,6 +6915,12 @@ Family's code and the two site addresses on a page. In an invitation or
 reminder it also offers **Button to the Family's form**, which puts the green
 button with the Family's own link on a line of its own.
 
+**Form part** puts a part that the Family form draws itself, such as the pledge,
+at the caret, or moves it there. It is there only on a page that has one. What the
+block does, and what a save refuses, is in the
+[Family page designer](../family-page-designer/spec.md#form-parts-in-the-text). It
+is drawn as an image is, with nothing to choose, so it opens no dialog.
+
 **Image** opens a dialog that inserts an image from
 [Hosted files](../hosted-files/spec.md), and changes or removes one in the
 text. A report email's Introduction refuses images, so it has no such tool.

@@ -196,16 +196,22 @@ page, or deleting a question, takes its token out of the old text in the same sa
   or delete it first." While live, such a page stays. Closing shows while it has a
   text or a part. A box that is switched off doesn't count here.
 
-**In the editor,** the insert tools get **Form part**, which lists this page's
-parts. Each is a locked block with a sample of what the Family will see, drawn
-from its token as an [image](../admin-portal/spec.md#the-content-editor) is.
+**In the editor,** the insert tools get **Form part**, one button for each of this
+page's parts; in slice 2 no page has more than one. A part is a locked block with a sample
+of what the Family will see, drawn from its token as an
+[image](../admin-portal/spec.md#the-content-editor) is.
 
 - A part without a token is drawn at the end of the sheet, outside the text.
   Inserting it puts it on a line of its own at the caret; Delete or Backspace
-  sends it back to the end, and the status line says so.
-- A block takes no typing, is one step for Undo and the arrow keys, and has a name
-  for screen readers ("Form part: your pledge").
-- A paste drops a part that the text already holds or that is another page's.
+  sends it back to the end, from the block or from the line beside it, and the
+  status line says so.
+- A block takes no typing: letters typed while it is chosen go below it. It is one
+  step for Undo and the arrow keys, and has a name for screen readers ("Form part:
+  your pledge").
+- A paste drops a part that the text already holds or that is another page's, and
+  says so.
+- Samples of a page, in a review and in its history, draw the same picture, where
+  the part stands or after the text.
 
 **What is accepted.** The sanitizer's tags don't change: a token is plain text.
 Save refuses, as it does a wrong placeholder, one that is unknown, doubled, of

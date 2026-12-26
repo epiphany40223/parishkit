@@ -10,7 +10,6 @@ from uuid import uuid4
 import pytest
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.accounts.content_forms import ContentForm, sample_render
 from parishkit.stewardship.accounts.page_order import order_review, page_list
 from parishkit.stewardship.campaigns.configuration import (
     campaign_values,
@@ -233,14 +232,6 @@ def test_a_text_is_cut_at_its_parts_only():
             validate_template(text)
 
 
-def test_no_editor_saves_a_form_part_yet():
-    """The settings can't be saved before the slice's last part is in."""
-    for kind, slot in (("page", "financial"), ("email", "confirmation")):
-        data = {"base_digest": "0" * 64, "html": PLEDGE, "subject": "Hi"}
-        form = ContentForm(data, kind=kind, slot=slot)
-        assert not form.is_valid() and "html" in form.errors
-
-
 def test_an_own_page_is_drawn_and_its_public_values_are_pinned():
     """Its slot is one the form reads, and so are the values its text names."""
     document = document_with(
@@ -278,18 +269,6 @@ def test_a_text_is_cut_before_its_placeholders_are_filled(monkeypatch):
     assert (above, part) == ("<p>{{ part.system }}</p>", "system")
     whole = render_template(html.split("</p>")[2] + "</p>", values, html=True)
     assert below == page_buttons(whole) != whole
-
-
-def test_a_sample_of_a_page_leaves_its_form_parts_out():
-    """History can show a text that places one."""
-    value = content(str(uuid4()), slot="financial", html=f"<p>a</p>{PLEDGE}<p>b</p>")
-    sample = sample_render(
-        value["values"] | {"text": "a\n\n{{ part.system }}\n\nb"},
-        parish={"name": "Sample Parish"},
-        campaign=campaign_factory.campaign()["values"],
-        mark=True,
-    )
-    assert sample["html"] == "<p>a</p><p>b</p>"
 
 
 def test_the_list_and_its_review_name_an_own_page_by_its_title():
