@@ -25,7 +25,8 @@ whose key's switch did not finish: its Finish switching Review is answered
 with ``SLACK_FINISH``, and its Apply is redirected (``POSTS``) to
 ``APPLIED``; the editor and status line are then redrawn from
 ``SLACK_SETTLED``. ``PARISHSOFT_KEY`` is ParishSoft's page with its key
-field, answered with ``PARISHSOFT_KEY_REVIEW``.
+field, answered with ``PARISHSOFT_KEY_REVIEW``. ``SLACK_KEY_LATER`` is the
+refusal of a key while the server's clock is behind (#3795).
 
 Outgoing email addresses (#3773): ``ADDRESSES`` is the page; a test answers
 its Save with ``ADDRESSES_REVIEW``, the compact review of a new From and
@@ -87,6 +88,7 @@ SCHEDULE_REVIEW = "/integration-dialog-schedule-review"
 SCHEDULE_SETTLED = "/integration-dialog-schedule-settled"
 APPLIED = "/integration-dialog-applied"
 SLACK_KEY_REVIEW = "/integration-dialog-key-review"
+SLACK_KEY_LATER = "/integration-dialog-key-later"
 SLACK_PENDING = "/integration-dialog-pending"
 SLACK_STATUS = "/integration-dialog-status"
 SLACK_STATUS_PENDING = "/integration-dialog-status-pending"
@@ -382,6 +384,13 @@ def components(context, admin, now):
         SCHEDULE_SETTLED: schedule(EVERY_FOUR, "b" * 64),
         SLACK_KEY_REVIEW: review(
             kind="key", target="slack", label="Slack notifications", changes=[]
+        ),
+        SLACK_KEY_LATER: (
+            "text/html",
+            render_to_string(
+                "stewardship/integration-key-refused.html",
+                {"message": "The server's clock is behind.", "until": now},
+            ),
         ),
         SLACK_PENDING: slack(
             CHANNEL, "b" * 64, path=SLACK, refresh=SLACK, summary=installing

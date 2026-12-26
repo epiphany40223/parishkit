@@ -643,6 +643,29 @@ def test_update_trouble_is_one_needs_attention_line(trouble, level, words):
     assert html.count("data-home-updates") == 1
 
 
+@pytest.mark.parametrize(
+    ("kind", "words", "action"),
+    [
+        ("unselected", "switching to it did not finish", "Finish switching"),
+        ("abandoned", "a key change did not finish", "See what to do"),
+    ],
+)
+def test_home_says_what_an_unfinished_key_change_stops(kind, words, action):
+    """One given up on is not offered Finish switching (#3795)."""
+    key = {
+        "target": "google_workspace",
+        "label": "Google Workspace mail",
+        "stopped": "email is held and not sent",
+        "kind": kind,
+    }
+    html = home({"unfinished_keys": [key]})
+    danger = r'<li class="notice notice-danger" role="alert">.*?</li>'
+    (line,) = re.findall(danger, html, re.S)
+    assert words in line and "so email is held and not sent." in line
+    assert f">{action}<" in line
+    assert ("Finish switching" in line) == (kind == "unselected")
+
+
 def test_home_without_an_updates_answer_says_nothing_about_them():
     """A person who may not see it is given none (admin_dashboard.observe)."""
     html = home({})

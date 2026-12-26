@@ -5,7 +5,8 @@
   integration_status view, and once the change has finished the hidden
   follow-up link redraws the page's status line and editor in place, once,
   quietly (data-in-place-quiet: focus stays where it was; the editor is
-  data-in-place-own, so the link names it in data-in-place-only). A
+  data-in-place-own, so the link names it in data-in-place-only, with the
+  page's banner that other settings changes wait, #3795). A
   finished outcome shows for an hour and has a Dismiss button that hides it
   for every Administrator. A key that is installed but not selected
   ("unselected") is an error: the integration stops until an Administrator
@@ -22,9 +23,12 @@
   A failed change to a key that is saved with settings (Google Workspace,
   Slack) says what that save did, not what is in use: the settings may have
   been changed since, or Slack may not be set up at all (#3794).
-{% endcomment %}{% if summary %}{% if summary.kind == 'failed' or summary.kind == 'unselected' %}{% firstof "danger" as level %}{% firstof "i-error" as icon %}{% elif summary.kind == 'updated' %}{% firstof "success" as level %}{% firstof "i-ok" as icon %}{% else %}{% firstof "info" as level %}{% firstof "i-info" as icon %}{% endif %}<div class="notice notice-{{ level }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#{{ icon }}"/></svg><p class="notice-body"{% if summary.kind == 'unselected' %} role="alert"{% endif %}>
+  A key change whose installer stopped ("abandoned", #3795) is an error with
+  no action here: its line says all of it, and it goes once the installer
+  runs again, so it has no Dismiss.
+{% endcomment %}{% if summary %}{% if summary.kind == 'failed' or summary.kind == 'unselected' or summary.kind == 'abandoned' %}{% firstof "danger" as level %}{% firstof "i-error" as icon %}{% elif summary.kind == 'updated' %}{% firstof "success" as level %}{% firstof "i-ok" as icon %}{% else %}{% firstof "info" as level %}{% firstof "i-info" as icon %}{% endif %}<div class="notice notice-{{ level }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#{{ icon }}"/></svg><p class="notice-body"{% if summary.kind == 'unselected' %} role="alert"{% endif %}>
   {{ summary.message }}
-  {% if summary.kind != 'pending' %}<time datetime="{{ summary.at|date:'c' }}" data-local-instant>{{ summary.at|date:'c' }}</time>{% endif %}
+  {% if summary.kind == 'abandoned' %}{% translate "Deadline:" %} {% endif %}{% if summary.kind != 'pending' %}<time datetime="{{ summary.at|date:'c' }}" data-local-instant>{{ summary.at|date:'c' }}</time>{% endif %}
   {% if summary.kind == 'failed' %}{% if target == 'parishsoft' %}{% translate "The previous key is still in use." %}{% else %}{% translate "This save changed nothing." %}{% endif %}{% endif %}
 </p>{% if summary.kind == 'unselected' %}<form method="post" action="{{ page_url }}" class="inline-action notice-action" id="integration-finish" data-review-open="integration-review" data-review-region="integration-editor">{% csrf_token %}<input type="hidden" name="action" value="finish">{% button type="submit" variant="primary" %}{% translate "Finish switching to the new key" %}{% endbutton %}</form>{% endif %}{% if summary.kind == 'updated' or summary.kind == 'failed' %}<form method="post" action="{% url 'admin:dismiss_credential_result' target %}#integration-status" class="inline-action notice-action" data-in-place="dismiss" data-in-place-message="{% translate 'Result dismissed.' %}">{% csrf_token %}<input type="hidden" name="request_id" value="{{ summary.request_id }}">{% button type="submit" variant="secondary" %}{% translate "Dismiss" %}{% endbutton %}</form>{% endif %}</div>{% endif %}
-{% if not pending and follow_url %}<a hidden data-live-follow data-in-place data-in-place-quiet data-in-place-only="integration-editor" href="{{ follow_url }}#integration-status">{% translate "Show the finished key change" %}</a>{% endif %}
+{% if not pending and follow_url %}<a hidden data-live-follow data-in-place data-in-place-quiet data-in-place-only="integration-editor key-changes" href="{{ follow_url }}#integration-status">{% translate "Show the finished key change" %}</a>{% endif %}

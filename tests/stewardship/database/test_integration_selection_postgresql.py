@@ -455,7 +455,7 @@ def test_pending_replacement_does_not_permanently_reject_selection_intent(
         pk=response["Location"].rstrip("/").rsplit("/", 1)[-1]
     )
 
-    def held(*args):
+    def held(*args, **kwargs):
         """The separate race test exercises SQL; here isolate resumable installation."""
         raise ConfigurationReadinessUnavailable("Synthetic target hold.")
 

@@ -7142,6 +7142,7 @@
   const refusalMarkup = (text) => {
     const node = new DOMParser().parseFromString(text, "text/html")
       .querySelector("[data-review-refusal]");
+    if (node) window.ParishDates?.localize(node);
     return node ? [...node.childNodes].map((child) => document.importNode(child, true)) : null;
   };
   // A refused answer as refuseConfirm's {level, text}: the level its status

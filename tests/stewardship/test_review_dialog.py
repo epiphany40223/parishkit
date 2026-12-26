@@ -1072,7 +1072,7 @@ def test_finish_switching_is_a_confirmation_carrying_its_key_change():
     assert only_apply_form(text) and 'data-pk-confirm="privileged"' in text
     summary = (TEMPLATES / "integration-summary.html").read_text()
     assert 'data-review-region="integration-editor"' in summary
-    assert "key-changes" not in summary and "Key replacement status" not in summary
+    assert "/key-changes" not in summary and "Key replacement status" not in summary
 
 
 def test_the_content_review_is_a_full_review_fragment_for_the_dialog():

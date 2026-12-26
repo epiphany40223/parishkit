@@ -3133,7 +3133,7 @@ Needs attention has, beside its badge, a link to the place that says why:
 
 | Integration | Reason | Link |
 | --- | --- | --- |
-| ParishSoft, Google Workspace mail, Slack | A new key waits for Finish switching, perhaps before the integration is set up | Its own page |
+| ParishSoft, Google Workspace mail, Slack | A new key waits for Finish switching, perhaps before the integration is set up, or a key change that did not finish may have stopped it ([#3795](https://github.com/epiphany40223/parishkit/issues/3795)) | Its own page |
 | ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that did not finish, whatever stopped it) or `source_tenant_mismatch` | System health's ParishSoft tile |
 | Google Workspace mail | System health lists `sender_halted`, `sender_outage`, `mail_provider_unavailable`, or a mail sender in `not_running` or `not_reported` | System health's Mail sender tile |
 | Off-site backups | System health lists `backup_offsite_failed` | System health's Backups tile |
@@ -3561,6 +3561,34 @@ accepted, but Slack is not set up. Enter the channel and the token again if
 you still want Slack alerts." The key is never in the dialog's markup, its
 hidden fields, any response, log line or audit row.
 
+A key change has a deadline, an hour after its save. The key's own installer
+undoes a change that has not finished by then; while that installer is stopped,
+nothing else can. So once the deadline is five minutes past, the wait ends
+without it
+([#3795](https://github.com/epiphany40223/parishkit/issues/3795)): the change
+that would have selected the key is refused, and the settings changes queued
+behind it are applied. The page then says in red that the key change did not
+finish within an hour and is not undone yet, for Google Workspace mail and
+Slack that nothing saved with the key was applied, and to ask the server
+operator to check the part of Stewardship that installs keys. The line has no Dismiss and stays until the change is undone.
+Settings can be changed meanwhile; a line in the key field's place says that a
+new key can't be saved, and a Review from another tab is refused with that
+reason. If the new key may already be in place, the line also says what is
+stopped until the change is undone; the Admin home page says that too, with a
+link to the page, and the Integrations list shows Needs attention. An open page
+turns from the wait to the red line by itself, and the banner below goes with
+it, but it doesn't notice when the change is undone: the line asks for a
+reload. An installer that comes back after the deadline never installs the key.
+Two changes are still waited for: a key that everything using it had already
+acknowledged in time, which only has to be recorded, and the keys of an
+unfinished setup. Go live still waits for the installer.
+
+A new key is refused, at Review and again before it is sealed, while the
+server's clock is behind the time of the integration's last key save: it would
+sort before the older key, and be installed but never selected. The refusal
+says to check the server's date and time, and from when a key can be saved if
+they are right, in the reader's own time zone.
+
 On the ParishSoft page the fields are, in order: the ParishSoft
 organization line (text, not a field), the new ParishSoft API key (with its
 unavailable notices),
@@ -3599,8 +3627,8 @@ checked or installed, every later settings change waits behind its selection
 in the configuration queue, so every Admin page an Administrator opens shows a
 banner naming the integration (linked to its page): other changes wait until
 it finishes (usually a minute; still there after an hour, it asks the Admin
-to have the server operator check the server), and if the new
-key is accepted a change saved before then is not applied and must be made
+to have the server operator check the server; it goes when the wait ends as
+above), and if the new key is accepted a change saved before then is not applied and must be made
 again.
 The queue keeps its order: each change is checked against the settings it was
 made from, so of two changes made from the same settings the second fails, and

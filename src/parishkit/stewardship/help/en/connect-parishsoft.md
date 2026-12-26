@@ -80,7 +80,10 @@ refresh still runs, and so does a refresh you start yourself.
 - **The new key doesn't reach the organization:** that key can't be used. The
   previous key is still in use. Paste a key that reaches the organization
   named on the page, or ask ParishSoft for one.
-- **The change did not finish within an hour:** it was undone. Try again.
+- **The change did not finish within an hour:** if the page says it was undone,
+  try again. If it is not undone yet, ask the server operator to check
+  ParishSoft's key installer, at once if the page says that refreshes are
+  stopped.
 - **Switching to the new key did not finish:** the page says so in red, and
   refreshes are stopped. Choose **Finish switching to the new key** now.
 - **Connection says failing:** check the server's outbound HTTPS and DNS to

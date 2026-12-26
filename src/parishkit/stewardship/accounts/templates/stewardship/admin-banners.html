@@ -60,15 +60,15 @@
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
   <p class="notice-body"><strong class="notice-title">{% translate "Production preparation is in progress." %}</strong> {% translate "Rehearsal access is unavailable while cleanup completes." %}</p>
 </aside>{% endif %}
-{% comment %}A key change holds every later settings change in the installer's queue (#456 M4); say so before the Administrator saves one.{% endcomment %}
-{% if admin_chrome.key_changes %}<aside data-admin-chrome class="notice notice-warning page-notice" aria-labelledby="key-changes-title" data-key-changes>
+{% comment %}A key change holds every later settings change in the installer's queue (#456 M4); say so before the Administrator saves one. Its region is replaced only by the key's own follow-up (integration-summary.html), so that a page which stays open drops the banner once settings no longer wait (#3795).{% endcomment %}
+{% if admin_chrome.admin or admin_chrome.key_changes %}<div id="key-changes" data-in-place-region data-in-place-own data-admin-chrome>{% if admin_chrome.key_changes %}<aside data-admin-chrome class="notice notice-warning page-notice" aria-labelledby="key-changes-title" data-key-changes>
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
   <div class="notice-body">
     <p class="notice-title" id="key-changes-title">{% translate "An integration key change is in progress" %}</p>
     <p>{% translate "A new key is being checked and installed for:" %} {% for change in admin_chrome.key_changes %}<a href="{{ change.url }}">{{ change.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
     <p>{% translate "Other settings changes wait until it finishes. This usually takes a minute; if this notice is still here after an hour, ask the server operator to check the server. If the new key is accepted, a change saved before then is not applied, so make it again afterwards." %}</p>
   </div>
-</aside>{% endif %}
+</aside>{% endif %}</div>{% endif %}
 {% comment %}The critical-problems banner's region (#519) is drawn for every Administrator, empty when there is nothing to show, so whichever Admin page answers Acknowledge (the server returns Home) carries it: the banner is taken from that answer in place (data-in-place-anywhere) on the page the Administrator is on. A group that a current System health problem accounts for links that problem's tile (critical_events.summary, #1214). It is the one recorded exception to the compact notice's one action (the Administrator's decision of 2026-12-05, #2678; stewardship/ui spec, "Exceptions"): two buttons, View these events in System logs and Acknowledge, the groups' tile links and the help line. The general System health link is left out only when every listed group links its own tile (critical_tiled), so the notice always has a route to System health.{% endcomment %}
 {% if admin_chrome.admin %}<div id="critical-events" data-in-place-region data-admin-chrome>{% if admin_chrome.critical_count %}<aside class="notice notice-danger page-notice critical-events" aria-labelledby="critical-events-title">
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
