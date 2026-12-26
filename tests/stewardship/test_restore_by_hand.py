@@ -130,10 +130,10 @@ def test_the_way_back_from_a_lost_database_is_found_and_fits_the_script():
     script = SCRIPT.read_text()
     part, blocks = gone_part()
     said, code = " ".join(part.split()), "\n".join(blocks)
-    # The store is lost, its start fails, or it is another database.
+    # The store is lost, its start fails, it gives no answer, or it is another.
     refusals = [x for x in script.splitlines() if f"runbook, {GONE}" in x]
-    assert len(refusals) == 3
-    signs = ("postgres is not running", "holds no file", "cannot read")
+    assert len(refusals) == 4
+    signs = ("postgres is not running", "holds no file", "cannot read the database")
     for sign in (*signs, "its provisioning marker differs"):
         assert sign in script and f"`{sign}`" in said
     # Its command and the script look for the same thing: any file at all.

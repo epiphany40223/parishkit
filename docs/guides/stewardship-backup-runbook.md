@@ -1468,10 +1468,10 @@ the host's own password file". Before you start:
   for a running update, and let nobody run an update, a rollback or
   `pk-restore` meanwhile. After step 8 here, do its steps 5 and 6. *Not tried
   by hand.*
-- **Not tried by hand.** Nobody has yet run this procedure from this page as
-  it now stands. The parts marked so are new, and were written from what
-  `pk-restore` does. CI rehearses some of the steps on a test site
-  ([Restore drill](#restore-drill)).
+- **Tried by hand** on a test server on December 26, 2026: steps 1, 2, 4 and
+  6 to 8, on the deployment's own host, until the site was up and closed for
+  review. The parts marked *not tried by hand*, and the steps for a
+  replacement host, were written from what `pk-restore` does.
 
 Work on the host in one root shell inside `tmux` (`sudo -i`, `tmux`, then
 `bash`), so that a lost connection stops nothing; `tmux attach` brings it
@@ -1695,8 +1695,7 @@ for where its commands differ.
    (migrations the set has and the image lacks). Keep it with the restore
    notes.
 
-   Four more checks, as `pk-restore` makes them. They change nothing. *Not
-   tried by hand* as a whole:
+   Four more checks, as `pk-restore` makes them. They change nothing:
 
    - **The files arrived whole.** `sha256sum database.pgdump files.tar` on
      the host must print the two `plaintext_sha256` values that
@@ -1768,7 +1767,7 @@ for where its commands differ.
    them from the same set, never only the files that are missing: a
    configuration or credential changed after the backup no longer matches the
    restored database, and the services refuse to start against it. Do it in
-   this order (*not tried by hand* in this form):
+   this order:
 
    - Extract the archive into `STAGING_DIRECTORY`, a new folder in the runtime
      root, such as `/opt/parishkit/by-hand-staging`. `sync` puts it on the
@@ -1906,7 +1905,7 @@ for where its commands differ.
 
    **The next command replaces the database's contents.** It does so in one
    transaction, so it either loads the whole set or changes nothing. A good
-   load prints nothing. (CI runs it; *not tried by hand* with these files.)
+   load prints nothing.
 
    ```sh
    docker compose ... exec -T -e PGAPPNAME=pk-restore-by-hand postgres \
@@ -1918,10 +1917,9 @@ for where its commands differ.
      -f /var/lib/postgresql/pk-restore-by-hand/suffix.sql </dev/null
    ```
 
-   **Then find out whether it loaded,** always in this order. *Not tried by
-   hand.* First see that the load has ended. If you pressed Ctrl-C or the
-   connection was lost, it still runs in the container, and could finish
-   later:
+   **Then find out whether it loaded,** always in this order. First see that
+   the load has ended. If you pressed Ctrl-C or the connection was lost, it
+   still runs in the container, and could finish later:
 
    ```sh
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
@@ -2008,8 +2006,7 @@ for where its commands differ.
 7. **Point at the set's image.** Nothing in this step deletes data, and all
    of it is safe to repeat: after a failure, mend the cause and start step 7
    again from its first command. Run `retarget-image` back to the image the
-   backup was taken under, in that image, then `pull`. (*Not tried by hand* in
-   this form.)
+   backup was taken under, in that image, then `pull`.
 
    ```sh
    "${offline[@]}" --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT \
@@ -2029,7 +2026,7 @@ for where its commands differ.
    [rollback](stewardship-deployment-runbook.md#rollback) says.
 
    **Then make PostgreSQL and Valkey again,** with the networks, settings and
-   source rules just written. *Not tried by hand.* (`pk-restore` does this
+   source rules just written. (`pk-restore` does this
    only when the networks or PostgreSQL's command differ, and otherwise
    reloads the rules. By hand it is simpler and as safe to do it always.
    PostgreSQL reads the rules when it starts, so no reload is needed.) First
@@ -2062,7 +2059,7 @@ for where its commands differ.
    runbook's [Rollback](stewardship-deployment-runbook.md#rollback).
 
    **Check that the source rules are in force,** if the image has
-   `hba-check`. *Not tried by hand after a restore.* The answer must be `t`:
+   `hba-check`. The answer must be `t`:
 
    ```sh
    "${offline[@]}" \
@@ -2109,8 +2106,7 @@ for where its commands differ.
    put back the tree an upgrade kept for the set's release, or create an
    empty `cache/static` owned by `10001:10001` with mode `0700` and run
    `collect-static` into it in the set's image, as the deployment runbook's
-   [upgrade](stewardship-deployment-runbook.md#upgrade) does (*not tried by
-   hand* in this form):
+   [upgrade](stewardship-deployment-runbook.md#upgrade) does:
 
    ```sh
    install -d -m 0700 -o 10001 -g 10001 RUNTIME_ROOT/cache/static
@@ -2182,8 +2178,8 @@ for where its commands differ.
 
    **Then check the database sources,** if the image has `database-sources`
    (leave out the third command if it has no `uploader-password-check`).
-   *Not tried by hand after a restore.* They change nothing, and each must say
-   `database sources match the rendered rules`:
+   They change nothing, and each must say `database sources match the rendered
+   rules`:
 
    ```sh
    docker compose ... exec -T web pk-stewardship database-sources --config WEB_CONFIG </dev/null
@@ -2652,8 +2648,6 @@ needs a rebuild.
 
 ### The database is gone, the server is not
 
-*Not yet tried on a server: written from what the scripts do.*
-
 For a server on which everything works but PostgreSQL's files are lost or
 damaged. `pk-restore` refuses there in both its ways: one asks the old
 database, the other wants a new server. So move the rest of the site aside,
@@ -2718,7 +2712,7 @@ they differ, use what it shows.
    | Sign | What you see | `pk-restore` says | Start PostgreSQL? |
    | --- | --- | --- | --- |
    | 1. Files lost | `find` prints no file | `postgres is not running`, and `holds no file` | **Never:** it would make a new, empty database there |
-   | 2. Files damaged | It does not start, and the log says `PANIC`, `invalid checkpoint record`, `could not open file`, `could not find the database system`, `exists but is not empty` or `is not a valid data directory`. Or it starts, and the log says `invalid page` or `could not read block` | `postgres is not running`, or `cannot read` | Not again, and never run `pg_resetwal` |
+   | 2. Files damaged | It does not start, and the log says `PANIC`, `invalid checkpoint record`, `could not open file`, `could not find the database system`, `exists but is not empty` or `is not a valid data directory`. Or it starts, and the log says `invalid page` or `could not read block` | `postgres is not running`, or `cannot read the database` | Not again, and never run `pg_resetwal` |
    | 3. New and empty | It starts, and the last command prints an empty line | `its provisioning marker differs` | Does no harm |
 
    With one of these signs, go to step 2. Otherwise:
