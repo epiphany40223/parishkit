@@ -33,6 +33,7 @@ from parishkit.stewardship.jobs.due_work_health import FALLBACK_CONTEXT, DueWork
 from parishkit.stewardship.observability import Event, FailureKind
 from parishkit.stewardship.source.canonical import RECORD_KINDS
 
+from .database.earlier_guards import CONTEXT_PARTS, context_check
 from .log_samples import SAMPLES, sample
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -373,19 +374,24 @@ def test_every_serious_process_log_line_carries_a_detail():
 
 
 def _sql_list(key):
-    """The quoted words a key's branch of stewardship_safe_context_v1 allows."""
-    text = (SCHEMA / "functions.sql").read_text(encoding="utf-8")
-    start = text.index(f"ELSIF key='{key}' THEN")
+    """The quoted words a key's branch of the audit records' check allows."""
+    text = context_check()
+    start = text.index(f"IF key='{key}' THEN")
     end = text.index("THEN RETURN false", start + len(key) + 20)
     return set(re.findall(r"'(\w+)'", text[start:end])) - {key, "string"}
 
 
 def _sql_schema(name):
-    """The keys stewardship_safe_context_v1 allows for one schema."""
-    text = (SCHEMA / "functions.sql").read_text(encoding="utf-8")
-    start = text.index(f"WHEN '{name}' THEN ARRAY[")
-    end = text.index("]", start)
-    return set(re.findall(r"'(\w+)'", text[start + len(name) + 3 : end]))
+    """The keys the audit records' check allows for one schema: listed in its
+    own function, if it has one, or in stewardship_safe_context_v1."""
+    text = context_check()
+    part = f"stewardship_context_{name}_v1"
+    if part in CONTEXT_PARTS:
+        start = text.index(f"FUNCTION public.{part}(")
+    else:
+        start = text.index(f"WHEN '{name}' THEN ARRAY[")
+    start = text.index("ARRAY[", start)
+    return set(re.findall(r"'(\w+)'", text[start : text.index("]", start)]))
 
 
 def test_closed_vocabularies_are_mirrored_in_sql():
@@ -438,21 +444,14 @@ def _python_boolean_keys():
 
 def test_boolean_context_keys_are_mirrored_in_sql():
     """Python and SQL agree on which context keys hold a JSON boolean (#1663)."""
-    text = (SCHEMA / "functions.sql").read_text(encoding="utf-8")
-    group = re.search(
-        r"ELSIF key IN \(([^)]*)\) THEN\s+"
-        r"IF jsonb_typeof\(value\)<>'boolean'",
-        text,
+    conditions = re.findall(
+        r"IF (key[^\n]*) THEN\s+IF jsonb_typeof\(value\)<>'boolean'", context_check()
     )
-    assert group, "the shared boolean branch of stewardship_safe_context_v1"
-    sql_keys = set(re.findall(r"'(\w+)'", group.group(1)))
-    assert sql_keys == _python_boolean_keys()
-    assert sql_keys, "the comparison would pass vacuously"
+    sql_keys = set(re.findall(r"'(\w+)'", " ".join(conditions)))
     # The refusal schema checks its own keys; its one boolean is ``capped``.
-    refusal = re.findall(
-        r"key='(\w+)' THEN\s+IF jsonb_typeof\(value\)<>'boolean'", text
-    )
-    assert set(refusal) == {"capped"} <= FIELDS[ContextKind.REFUSAL]
+    assert "capped" in FIELDS[ContextKind.REFUSAL]
+    assert sql_keys == _python_boolean_keys() | {"capped"}
+    assert len(sql_keys) > 1, "the comparison would pass vacuously"
 
 
 def test_every_failure_and_reason_has_plain_words():

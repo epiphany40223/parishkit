@@ -15,6 +15,8 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 
+from .earlier_guards import CONTEXT_BEFORE_0272
+
 pytestmark = pytest.mark.django_db(transaction=True)
 
 MIGRATIONS = (
@@ -22,8 +24,12 @@ MIGRATIONS = (
 )
 FROZEN = (MIGRATIONS / "0206_drop_address_match.sql").read_text(encoding="utf-8")
 SNAPSHOT_START = FROZEN.index("SELECT set_config('stewardship.migration_0206_acl'")
-# The file's grants snapshot and its closing DO block, run together.
-SNAPSHOT = FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
+# The file's grants snapshot and its closing DO block, run together, on the whole
+# body of the audit check, which 0272 (#3904) split.
+SNAPSHOT = (
+    CONTEXT_BEFORE_0272
+    + FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
+)
 CHECK = FROZEN[FROZEN.index("DO $check$") :]
 EARLIER = (
     "0200_address_match.sql",
@@ -159,6 +165,7 @@ def test_the_do_block_passes_installed_and_refuses_the_earlier_state():
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(SNAPSHOT)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     with (
         pytest.raises(DatabaseError, match="Migration 0206: the verified-address"),
         transaction.atomic(),

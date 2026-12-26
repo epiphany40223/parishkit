@@ -25,6 +25,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
 from parishkit.stewardship.system_health import _facts, find_problems
 
+from .earlier_guards import CONTEXT_BEFORE_0272
 from .task_logins import task_login
 from .test_address_retry_refusal_postgresql import refused_permanently
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
@@ -154,8 +155,10 @@ def _body(text, name, end):
 def test_the_migration_check_passes_installed_and_fails_otherwise():
     """The DO block accepts the installed objects and refuses the event
     check, the safe context or the writer as they were before 0089."""
-    with connection.cursor() as cursor:
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(CONTEXT_BEFORE_0272)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     earlier = {
         name: (MIGRATIONS / name).read_text(encoding="utf-8")
         for name in ("0078_debug_off_switch.sql", "0083_digest_funnel_charts.sql")
@@ -181,5 +184,6 @@ def test_the_migration_check_passes_installed_and_fails_otherwise():
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(CONTEXT_BEFORE_0272)
             cursor.execute(statement)
             cursor.execute(CHECK)

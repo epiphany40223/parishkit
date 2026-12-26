@@ -848,6 +848,9 @@ FROZEN = {
     "0271_drop_exact_exports.sql": (
         "5d988de68f728fcca22e6e4484b86573e7619d8c193f3b89ee7d1b14d2489523"
     ),
+    "0272_split_audit_check.sql": (
+        "84377281c9a0b437710ce16422ba24ded9a714078148e2d35573372e180ea204"
+    ),
 }
 
 

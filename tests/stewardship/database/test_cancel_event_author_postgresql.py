@@ -17,7 +17,7 @@ from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 
-from .earlier_guards import definition_before
+from .earlier_guards import CONTEXT_BEFORE_0272, definition_before
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -26,8 +26,12 @@ MIGRATIONS = (
 )
 FROZEN = (MIGRATIONS / "0225_cancel_event_author.sql").read_text(encoding="utf-8")
 SNAPSHOT_START = FROZEN.index("SELECT set_config('stewardship.migration_0225_acl'")
-# The file's grants snapshot and its closing DO block, run together.
-SNAPSHOT = FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
+# The file's grants snapshot and its closing DO block, run together, on the whole
+# body of the audit check, which 0272 (#3904) split.
+SNAPSHOT = (
+    CONTEXT_BEFORE_0272
+    + FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
+)
 CHECK = FROZEN[FROZEN.index("DO $check$") :]
 AUTHOR = UUID("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d")
 
@@ -103,6 +107,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part():
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(SNAPSHOT)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     for change in (
         body("0222_shifted_scan_reason.sql"),
         "ALTER FUNCTION public.stewardship_safe_context_v1(text,jsonb) "
@@ -196,15 +201,14 @@ def test_the_do_block_refuses_a_body_that_loosens_the_author(old, new):
 
 
 def test_the_installed_body_keeps_the_author_rule():
-    """The migrated database runs the newest file's body, which keeps this
-    one's author rule and which the fresh-install baseline matches
-    (test_schema_migration_files)."""
+    """The migrated database runs the newest file's body of the action kind's
+    check, which 0272 (#3904) made and which keeps this one's author rule."""
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT prosrc FROM pg_proc WHERE oid="
-            "to_regprocedure('public.stewardship_safe_context_v1(text,jsonb)')"
+            "to_regprocedure('public.stewardship_context_action_v1(jsonb)')"
         )
         installed = cursor.fetchone()[0]
-    statement = definition_before("9999", "stewardship_safe_context_v1")
+    statement = definition_before("9999", "stewardship_context_action_v1")
     assert installed == statement[statement.index("AS $_$") + 6 : -len("$_$;")]
     assert "            'author_id',\n" in installed

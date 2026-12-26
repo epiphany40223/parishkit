@@ -12,7 +12,6 @@ database/test_audit_context_postgresql.py.
 """
 
 import re
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,7 +35,8 @@ from parishkit.stewardship.reports.limitation_views import audit_choices
 from parishkit.stewardship.reports.limitations import SHOW_WORDS, LimitationsQuery
 from parishkit.stewardship.reports.response_metrics import MODES
 
-ROOT = Path(__file__).resolve().parents[2]
+from .database.earlier_guards import definition_before
+
 # The removed response lists' Show choices (#933), which earlier audit
 # entries still hold, so the vocabulary keeps them.
 LIST_SHOWS = frozenset(
@@ -120,8 +120,8 @@ def test_report_filters_are_exactly_the_reports_choices():
 
 
 def test_sql_allowlist_names_the_same_words():
-    """The baseline SQL lists the Python vocabularies, so they cannot drift."""
-    text = (ROOT / "src/parishkit/stewardship/schema/functions.sql").read_text()
+    """The SQL check lists the Python vocabularies, so they cannot drift."""
+    text = definition_before("9999", "stewardship_context_action_v1")
 
     def words(key):
         """The quoted words of one key's NOT IN list in the allowlist."""

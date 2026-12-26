@@ -32,6 +32,7 @@ from parishkit.stewardship.observability import FailureKind
 
 from .admin_cli_helpers.generic import runner
 from .admin_cli_helpers.go_live import approved
+from .earlier_guards import CONTEXT_BEFORE_0272
 from .snapshots import db_snapshots  # noqa: F401
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
@@ -49,8 +50,12 @@ MIGRATIONS = (
 )
 FROZEN = (MIGRATIONS / "0220_generic_command_page.sql").read_text(encoding="utf-8")
 SNAPSHOT_START = FROZEN.index("SELECT set_config('stewardship.migration_0220_acl'")
-# The file's grants snapshot and its closing DO block, run together.
-SNAPSHOT = FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
+# The file's grants snapshot and its closing DO block, run together, on the whole
+# body of the audit check, which 0272 (#3904) split.
+SNAPSHOT = (
+    CONTEXT_BEFORE_0272
+    + FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
+)
 CHECK = FROZEN[FROZEN.index("DO $check$") :]
 # The text the forced error carries; no row may show it.
 PRIVATE = "private-value jane@example.org"
@@ -205,6 +210,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part():
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(SNAPSHOT)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     old = (MIGRATIONS / "0219_origin_check_timeout.sql").read_text(encoding="utf-8")
     start = old.index("CREATE OR REPLACE FUNCTION public.stewardship_safe_context_v1(")
     before = old[start : old.index("END $_$;", start) + len("END $_$;")]

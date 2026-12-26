@@ -38,7 +38,12 @@ from parishkit.stewardship.runtime_grants import (
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
 from .campaign_builders import initialized
-from .earlier_guards import definition_before, put_back_0250
+from .earlier_guards import (
+    CONTEXT_BEFORE_0272,
+    CONTEXT_PARTS,
+    definition_before,
+    put_back_0250,
+)
 from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
 from .test_users_upgrade_postgresql import active_users, identity, rules
@@ -814,6 +819,14 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # functions and takes its part out of thirteen functions. While the swap is
 # pending the base has them (``before_exact_exports``); afterwards its file, or
 # its replacements alone, run again last of all (``restore_exact_exports``).
+# 0272 (#3904) splits the audit check: it creates five functions
+# (``AUDIT_CHECK_PARTS``) and replaces the safe context, which the reruns above
+# bring back older and whole: it runs again whole, last of all, after its
+# functions are dropped.
+AUDIT_CHECK_PARTS = tuple(
+    f"public.{name}({'text,jsonb' if name.endswith('_value_v1') else 'jsonb'})"
+    for name in CONTEXT_PARTS
+)
 # The columns 0185 (#2202) adds, by table; its column on the latest-data
 # export's request came and goes with the table.
 SERIES_IN_FORCE_COLUMNS = (
@@ -3097,6 +3110,9 @@ def swap_pending():
             *LIMITATIONS_GIVEN,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
+        # 0272's (#3904) too; the safe context goes back older below.
+        for function in AUDIT_CHECK_PARTS:
+            cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
@@ -3141,6 +3157,10 @@ def swap_pending():
                 )
                 if cursor.fetchone()[0]:
                     cursor.execute(definition_before("0238", name))
+            # The same for the safe context, which 0272 (#3904) split.
+            cursor.execute("SELECT to_regprocedure(%s)", [AUDIT_CHECK_PARTS[0]])
+            if cursor.fetchone()[0] is not None:
+                cursor.execute(CONTEXT_BEFORE_0272)
             cursor.execute("SET LOCAL check_function_bodies = true")
             # A frozen file makes all its objects again, the tables with
             # their guard functions, so each runs at most once.
@@ -3394,7 +3414,7 @@ def swap_pending():
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0271 (#3902) last of all: the reruns above put back bodies that
+            # 0271 (#3902) after them: the reruns above put back bodies that
             # name the latest-data export.
             module = sys.modules[
                 loader.disk_migrations[
@@ -3404,6 +3424,16 @@ def swap_pending():
             restore_exact_exports(
                 cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
             )
+            # 0272 (#3904) last of all: the reruns above put back the whole safe
+            # context.
+            for function in AUDIT_CHECK_PARTS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_audit", "0016_split_audit_check")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.
