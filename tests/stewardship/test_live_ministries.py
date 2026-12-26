@@ -172,6 +172,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         # The archive's parts of each live answer, for the campaign archive
         # workbook (#1018 part (a)).
         "stewardship_campaign_archive_answers_v1(uuid, timestamp with time zone)",
+        # Its answers to the parish's own questions (0280, #1063).
+        "stewardship_campaign_archive_questions_v1(uuid, timestamp with time zone)",
         # A Testing rehearsal's open requests, for its report email (0236,
         # #3151).
         "stewardship_report_email_requests_v3"

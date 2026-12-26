@@ -846,6 +846,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0279 (#1063) creates five functions (``QUESTION_FUNCTIONS``) and replaces two that
 # 0278's rerun brings back older: it runs again whole, last of all, after its
 # functions are dropped.
+# 0280 (#1063) creates one definer (``CLOSURE_CREATED`` and
+# runtime_grants.CLOSURE_FUNCTIONS), and replaces nothing.
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
     "public.stewardship_family_ids_v1(jsonb,jsonb,jsonb,jsonb)",
@@ -1500,6 +1502,11 @@ CLOSURE_CREATED = {
     "public.stewardship_follow_up_halt_log_v1()": (
         "stewardship_jobs",
         "0057_follow_up_halt_log",
+    ),
+    # 0280 (#1063): the archive's answers to the parish's own questions.
+    "public.stewardship_campaign_archive_questions_v1(uuid,timestamp with time zone)": (
+        "stewardship_reports",
+        "0071_archive_parish_answers",
     ),
 }
 # 0233's five functions (#3151); see the note above CLOSURE_CREATED.

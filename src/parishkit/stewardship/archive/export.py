@@ -3,7 +3,7 @@
 Slice A1 of the campaign-history specification's "Archive export": the
 writer and its read, with no page, command or export lifecycle (slice A2
 wires those). ``export_archive`` reads one campaign's live submissions and
-its ready historical daily facts under a cutoff, builds the six sheets of
+its ready historical daily facts under a cutoff, builds the sheets of
 the archive format through ``workbook.build_workbook``, checks the derived
 ``daily`` sheet against the fact rows, writes reproducible bytes and reads
 them back through the import's reader before returning them.
@@ -30,11 +30,22 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from parishkit.stewardship.campaigns.family_pages import questions
 from parishkit.stewardship.campaigns.intervals import local_day
 from parishkit.stewardship.reports.facts import FactUnavailable
+from parishkit.stewardship.responses.questions import answer_words
 from parishkit.stewardship.version import VERSION
 
-from .workbook import SCHEMA, SCHEMA_VERSION, financial_answer, write_archive
+from .workbook import (
+    ANSWERS_COUNT,
+    ANSWERS_VERSION,
+    PARISH_ANSWERS,
+    SCHEMA,
+    SCHEMA_VERSION,
+    financial_answer,
+    literal_text,
+    write_archive,
+)
 
 SOURCE_SYSTEM = "ParishKit Stewardship"
 SOURCE_FILES = "none (read from the campaign database)"
@@ -82,7 +93,8 @@ class Version:
     where the form had no such box. ``ministries`` is
     the answer's normalized Ministry choices, and ``ministry_names`` maps a
     chosen Ministry DUID (text) to its name in the version's reviewed
-    baseline source snapshot.
+    baseline source snapshot. ``parish_answers`` is, for a Family's last version,
+    each of the parish's own questions (#1063) with the answer, in words.
     """
 
     family_duid: int
@@ -93,6 +105,7 @@ class Version:
     cannot_give: bool | None
     ministries: dict = field(default_factory=dict)
     ministry_names: dict = field(default_factory=dict)
+    parish_answers: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -345,6 +358,21 @@ def archive_sheets(source):
     return families, submissions, daily, ministry
 
 
+def parish_answer_rows(source):
+    """The ``parish_answers`` rows: each Family's last answers, by Family DUID, then
+    in the parish's order of its questions. None when the campaign asked nothing."""
+    last = {version.family_duid: version for version in _ordered(source.versions)}
+    return [
+        {
+            "family_key": f"duid:{duid}",
+            "question": literal_text(question),
+            "answer": literal_text(answer),
+        }
+        for duid, version in sorted(last.items())
+        for question, answer in version.parish_answers
+    ]
+
+
 def check_facts(source, daily):
     """Compare the derived ``daily`` rows with the fact rows; count unchecked days.
 
@@ -407,8 +435,11 @@ def late_submissions(source, submissions):
     return sum(row["local_date"] > source.end_date for row in submissions)
 
 
-def archive_metadata(source, families, submissions, daily, ministry, unchecked):
-    """The metadata sheet's (key, value, note) rows."""
+def archive_metadata(
+    source, families, submissions, daily, ministry, unchecked, answers=()
+):
+    """The metadata sheet's (key, value, note) rows; with ``answers``, the
+    ``parish_answers`` rows, the file is version 1.1 and counts them."""
     notes = []
     late = late_submissions(source, submissions)
     if late:
@@ -442,7 +473,7 @@ def archive_metadata(source, families, submissions, daily, ministry, unchecked):
     last = max(v.submitted_at for v in source.versions)
     rows = [
         ("schema", SCHEMA, None),
-        ("schema_version", SCHEMA_VERSION, None),
+        ("schema_version", ANSWERS_VERSION if answers else SCHEMA_VERSION, None),
         ("campaign_name", source.campaign_name, None),
         ("campaign_year", source.campaign_year, None),
         ("is_final", source.final, None),
@@ -470,6 +501,8 @@ def archive_metadata(source, families, submissions, daily, ministry, unchecked):
         ("count.unattributed_rows", 0, None),
         ("count.ministry_response_rows", len(ministry), None),
     ]
+    if answers:
+        rows.append((ANSWERS_COUNT, len(answers), None))
     if source.outside_cohort:
         rows.append(("count.outside_cohort", source.outside_cohort, None))
     if late:
@@ -487,19 +520,19 @@ def write_source(source, *, check, on_timeout=None):
     """
     families, submissions, daily, ministry = archive_sheets(source)
     unchecked = check_facts(source, daily)
+    answers = parish_answer_rows(source)
     metadata = archive_metadata(
-        source, families, submissions, daily, ministry, unchecked
+        source, families, submissions, daily, ministry, unchecked, answers
     )
-    data = write_archive(
-        metadata,
-        {
-            "families": families,
-            "submissions": submissions,
-            "daily": daily,
-            "ministry_responses": ministry,
-        },
-        as_of=_as_of(source),
-    )
+    sheets = {
+        "families": families,
+        "submissions": submissions,
+        "daily": daily,
+        "ministry_responses": ministry,
+    }
+    if answers:
+        sheets[PARISH_ANSWERS] = answers
+    data = write_archive(metadata, sheets, as_of=_as_of(source))
     document = check(data) if on_timeout is None else check(data, on_timeout=on_timeout)
     if not document.get("valid"):
         raise ArchiveWriteRefused(document.get("problems", ()))
@@ -517,7 +550,7 @@ def write_source(source, *, check, on_timeout=None):
 # --- The database read ------------------------------------------------------------
 
 
-def _version(row, answer, edit=None, *, box=True):
+def _version(row, answer, edit=None, *, box=True, parish_answers=()):
     """A ``Version`` from one submission row and its answer's archive parts.
 
     ``answer`` is the row of ``stewardship_campaign_archive_answers_v1`` for
@@ -551,6 +584,7 @@ def _version(row, answer, edit=None, *, box=True):
         cannot_give if box else None,
         answer["ministries"] if isinstance(answer["ministries"], dict) else {},
         answer["ministry_names"] if isinstance(answer["ministry_names"], dict) else {},
+        parish_answers,
     )
 
 
@@ -586,6 +620,45 @@ def _answers(fact_set_id, cutoff):
         }
         for version, frequency, cannot_give, ministries, names in rows
     }
+
+
+def _parish_answers(fact_set_id, cutoff):
+    """{campaign sequence: (question, answer) pairs} of each Family's last version.
+
+    Only a version whose campaign asked questions of its own (#1063) is there. Like
+    ``_answers``, a definer function (frozen migration 0280) hands the worker this
+    part alone. Each question is worded by the configuration that the response names,
+    not by today's.
+    """
+    import json
+
+    from django.db import connection
+
+    from parishkit.stewardship.campaigns.models import CampaignConfiguration
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT version, campaign_configuration, answers "
+            "FROM public.stewardship_campaign_archive_questions_v1(%s, %s)",
+            [fact_set_id, cutoff],
+        )
+        rows = cursor.fetchall()
+    asked = {
+        key: questions(values)
+        for key, values in CampaignConfiguration.objects.filter(
+            pk__in={configuration for _, configuration, _ in rows}
+        ).values_list("id", "values")
+    }
+    found = {}
+    for version, configuration, answers in rows:
+        if configuration not in asked:
+            raise FactUnavailable("A response's own questions are missing.")
+        given = json.loads(answers) if isinstance(answers, str) else answers
+        found[version] = tuple(
+            (question["words"], answer_words(question, given.get(str(question["id"]))))
+            for question in asked[configuration]
+        )
+    return found
 
 
 def read_source(fact_set_id, *, cutoff_date, final, converted_at):
@@ -688,6 +761,16 @@ def read_source(fact_set_id, *, cutoff_date, final, converted_at):
     if set(answers) != {row["campaign_sequence"] for row in rows}:
         # Both reads take the same versions under the same pins and snapshot.
         raise FactUnavailable("The archive's answers disagree with its versions.")
+    parish_answers = _parish_answers(record.pk, cutoff)
+    last = {
+        row["family_id"]: row["campaign_sequence"]
+        for row in sorted(
+            rows, key=lambda row: (row["submitted_at"], row["campaign_sequence"])
+        )
+    }
+    if not parish_answers.keys() <= set(last.values()):
+        # Otherwise the sheet would lack a Family's answers without a word of it.
+        raise FactUnavailable("The parish's answers aren't each Family's last.")
     outside = {row["family_id"] for row in rows if row["family_id"] not in cohort}
     edits = pledge_edits(record)
     box = "cannot_give" not in boxes_off(active.values)
@@ -697,6 +780,7 @@ def read_source(fact_set_id, *, cutoff_date, final, converted_at):
             answers[row["campaign_sequence"]],
             edits.get(row["family_id"]),
             box=box,
+            parish_answers=parish_answers.get(row["campaign_sequence"], ()),
         )
         for row in rows
         if row["family_id"] in cohort

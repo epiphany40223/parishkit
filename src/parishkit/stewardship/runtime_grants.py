@@ -470,6 +470,11 @@ ARCHIVE_RENEWAL_FUNCTION = (
 ARCHIVE_ANSWERS_FUNCTION = (
     "stewardship_campaign_archive_answers_v1(uuid, timestamp with time zone)"
 )
+# The same file's answers to the parish's own questions (#1063), from each
+# Family's last live response only.
+ARCHIVE_QUESTIONS_FUNCTION = (
+    "stewardship_campaign_archive_questions_v1(uuid, timestamp with time zone)"
+)
 # Mail dispatch's one token read (#389 L1): the ciphertext and digest of
 # one unsent Family message's own link token, only while the caller's
 # delivery task for that message is live. Mail dispatch holds the token
@@ -755,6 +760,11 @@ CLOSURE_FUNCTIONS = {
     ),
     # The current failed Family submits (0248, #3317).
     SUBMIT_FAILURES_FUNCTION: ("stewardship_jobs", "0050_family_submit_failure"),
+    # The archive's answers to the parish's own questions (0280, #1063).
+    ARCHIVE_QUESTIONS_FUNCTION: (
+        "stewardship_reports",
+        "0071_archive_parish_answers",
+    ),
 }
 
 
@@ -1310,6 +1320,7 @@ def runtime_functions(role, *, target=None):
                 FAMILY_ANALYZE_FUNCTION,
                 DEBUG_OFF_FUNCTION,
                 ARCHIVE_ANSWERS_FUNCTION,
+                ARCHIVE_QUESTIONS_FUNCTION,
                 PUBLICATION_AUDITED_FUNCTION,
                 PLEDGE_REFRESH_ITEMS_FUNCTION,
                 ADDED_MEMBER_CANDIDATES_FUNCTION,

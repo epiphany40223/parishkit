@@ -93,3 +93,19 @@ def drawn_questions(questions, prior, *, closing):
             row["answer"] = answer
         drawn.append(row)
     return drawn
+
+
+def answer_words(question, value):
+    """The answer ``value`` to ``question`` in words; None, a missing key, is none.
+
+    An unticked box can't tell No from no answer, so it is only "Not ticked". A choice
+    may be gone when the question's words are later ones than the answer.
+    """
+    if question["kind"] == TICK:
+        return "Ticked" if value else "Not ticked"
+    if value is None:
+        return "No answer"
+    if question["kind"] == CHOICE:
+        words = {choice["id"]: choice["words"] for choice in question["choices"]}
+        return words.get(value, "A choice since removed")
+    return value

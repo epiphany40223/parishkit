@@ -49,22 +49,24 @@ Family-level giving and are private.
 
 ## Archive workbook format
 
-This section is the one definition of the archive workbook, version `1.0`.
-It is the format of the files the one-time conversion of the 2020–2026
-campaigns produced (October 11, 2026), with one change: `active_families`
-is required and the `active_families_estimate` key is gone. Those files
-are regenerated once to match (all seven carry the old key, and 2020–2022
-gain their measured counts), after which they import unchanged.
-The reader ([import](#import)) and the writer
-([archive export](#archive-export)) are one module, `parishkit.stewardship.archive.workbook`, that owns a
-single table of sheets, columns and metadata keys with their descriptions.
-The README sheet's dictionary and the reader's checks are generated from that
-table, so they cannot drift; the tables below restate it for reviewers, and
-a test keeps the two in step.
+This section is the one definition of the archive workbook, versions `1.0` and
+`1.1`. [Version 1.1](#version-11) only adds a sheet. Version 1.0 is the format
+of the files the one-time conversion of the 2020–2026 campaigns produced
+(October 11, 2026), with one change: `active_families` is required and the
+`active_families_estimate` key is gone. Those files are regenerated once to
+match (all seven carry the old key, and 2020–2022 gain their measured counts),
+after which they import unchanged. The reader ([import](#import)) and the
+writer ([archive export](#archive-export)) are one module,
+`parishkit.stewardship.archive.workbook`, that owns a single table of sheets,
+columns and metadata keys with their descriptions. The README sheet's
+dictionary and the reader's checks are generated from that table, so they
+cannot drift; the tables below restate it for reviewers, and a test keeps the
+two in step.
 
 ### Files and versions
 
-- Schema name `stewardship-campaign-archive`, version `1.0`.
+- Schema name `stewardship-campaign-archive`, version `1.0`, or `1.1` for a
+  campaign that asked [questions of its own](#version-11).
 - One workbook per campaign, named `stewardship-<year>.xlsx`, or
   `stewardship-<year>-partial.xlsx` for a mid-campaign export. The name is a
   convention only; the reader trusts the `metadata` sheet, never the file
@@ -95,11 +97,22 @@ a test keeps the two in step.
   and never stores them. Any other difference (a missing or reordered known
   column, a different major version, a wrong schema name) refuses the file.
 
+#### Version 1.1
+
+Version 1.1 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063))
+adds the sheet [`parish_answers`](#parish_answers-sheet) and its count,
+`count.parish_answer_rows`, and changes nothing else. The writer uses it only for
+a campaign whose Families were asked the parish's
+[own questions](../family-page-designer/spec.md#own-questions). Any other file is
+version 1.0, byte for byte as before. The reader takes both: a 1.1 file must have
+the sheet, and a 1.0 file must not. A reader from before 1.1 ignores the sheet and
+keeps the count as a note.
+
 ### Conventions
 
 - The writer orders the sheets `README`, `families`, `submissions`, `daily`,
-  `ministry_responses`, `metadata`. The reader finds them by name and
-  requires only that `README` is first.
+  `ministry_responses`, `parish_answers` (version 1.1), `metadata`. The reader
+  finds them by name and requires only that `README` is first.
 - Row 1 of each data sheet is its header row, exactly the column names
   below in this order. Data starts at row 2 and ends at the first fully
   blank row; a non-blank row after it refuses the file.
@@ -141,6 +154,7 @@ a test keeps the two in step.
 | `submissions` | Source submission row, superseded ones included | Cross-checks only |
 | `daily` | Campaign day | Stored |
 | `ministry_responses` | Ministry answer of a Family's last submission | Header and types only |
+| `parish_answers` (1.1) | Family and question of the parish's own | Header and types only |
 | `metadata` | Key | Stored in part |
 
 `README` holds a plain-language description of the file, the privacy
@@ -239,6 +253,20 @@ The comparison report does not use Ministry answers. The reader checks this
 sheet's header and the types of `family_key` and `member_slot`, and the
 import stores nothing from it.
 
+#### `parish_answers` sheet
+
+Only in [version 1.1](#version-11). One row for each Family and each question its
+last submission was asked.
+
+| Column | Type | Rule |
+| --- | --- | --- |
+| `family_key` | Text | A `families` key |
+| `question` | Text | The parish's question, worded as the Family was asked it |
+| `answer` | Text | `Ticked` or `Not ticked`, the words of the choice, or what the Family wrote; `No answer` when it left the question open |
+
+The reader checks each cell's type and that `family_key` is a `families` key, and
+counts the rows. The import stores nothing from this sheet.
+
 #### `metadata` sheet
 
 Columns `key`, `value`, `note` (the note is provenance or explanation). Keys
@@ -247,7 +275,7 @@ are unique. Required keys, each with a value unless marked:
 | Key | Value |
 | --- | --- |
 | `schema` | `stewardship-campaign-archive` |
-| `schema_version` | `1.0` |
+| `schema_version` | `1.0`, or `1.1` with [`parish_answers`](#version-11) |
 | `campaign_name` | Such as `Stewardship 2027`; the name carries the pledge year |
 | `campaign_year` | The pledge year (the year the pledges are for), 2000–2100; a campaign held in autumn 2026 is 2027 |
 | `is_final` | `TRUE` when the campaign had closed when exported; `FALSE` for a partial export |
@@ -269,29 +297,34 @@ assumptions) and `count.<name>` (aggregates for quick checks). The reader
 checks the counts it knows (`count.families` = `families` rows,
 `count.rows_read` = `submissions` rows, `count.unattributed_rows` =
 unattributed `submissions` rows, `count.ministry_response_rows` =
-`ministry_responses` rows) and keeps any other `count.*` (such as
+`ministry_responses` rows, and in version 1.1 `count.parish_answer_rows` =
+`parish_answers` rows) and keeps any other `count.*` (such as
 `count.active_now`) as a note.
 
 ### Privacy of the file
 
-The workbook omits names, email addresses, postal addresses, phone numbers,
-IP addresses, comments, talents, free-text answers, Family codes and every
+The workbook omits names, email addresses, postal addresses, phone numbers, IP
+addresses, comments, talents, free-text answers, Family codes and every
 credential or edit link. It still holds Family-level giving, so it is private:
 it belongs only in the parish's restricted archive, and the README sheet says
-so. The reader refuses a data-sheet column that its declared minor version
-does not define (a column a later minor version added is ignored, as above),
-so a hand-edited file cannot slip a column of personal data into storage.
+so. There is one exception: the [`parish_answers`](#parish_answers-sheet) sheet
+holds what Families answered to the parish's own questions, partly in their own
+words, so it may hold anything they wrote. Whoever can open the folder can read
+it, and that file's README says so. No problem, log or audit entry repeats an
+answer or a question. The reader refuses a data-sheet column that its declared
+minor version does not define (a column a later minor version added is ignored,
+as above), so a hand-edited file cannot slip a column of personal data into
+storage.
 
 ## Archive export
 
-The archive export (#1018 part (a)) writes the
-[archive workbook](#archive-workbook-format) of a campaign run in this
-system, so the next comparison needs no conversion. The writer is the
-reader's module: the README, sheet order, headers and conventions all come
-from its one table, and every file is read back by the reader before it is
-offered ([checks before a file is offered](#checks-before-a-file-is-offered)).
-Nothing here changes the format; a file this system writes imports like any
-converted one, once its campaign is no longer the current one
+The archive export (#1018 part (a)) writes the [archive
+workbook](#archive-workbook-format) of a campaign run in this system, so the
+next comparison needs no conversion. The writer is the reader's module: the
+README, sheet order, headers and conventions all come from its one table, and
+every file is read back by the reader before it is offered ([checks before a
+file is offered](#checks-before-a-file-is-offered)). A file this system writes
+imports like any converted one, once its campaign is no longer the current one
 ([decision 5](#administrator-decisions)).
 
 Only the current campaign can be exported. An installation runs one campaign
@@ -396,12 +429,13 @@ keeps as a note.
 | `submissions` | every column | One row per live version under the pins; `row_id` ordered by `submitted_at`, then campaign sequence; `form` `combined`; `attributed` `TRUE`, since every version has its Family |
 | `daily` | every column | Derived from `submissions` by the format's own rule, with `source` naming `stewardship_daily_fact` once [checked](#checks-before-a-file-is-offered) against it |
 | `ministry_responses` | every column | The Ministry join and leave choices of each Family's last version: `member_slot` is the Member's position in that version's form inputs, not the [order the form shows](../ui-conventions/spec.md#order-of-a-familys-members) (existing Members in ascending Member DUID, then proposed Members sorted by their local key; a person with no choice still takes a slot), `member_id` the Member DUID (blank for a proposed Member), `ministry` the ParishSoft Ministry DUID, `ministry_code` the leading three-digit number of the Ministry's name in the version's reviewed baseline source snapshot when it has one, and `response` `join` or `leave` |
+| `parish_answers` | every column | Only when the campaign asks [questions of its own](../family-page-designer/spec.md#own-questions): each Family's last version, by Family DUID, with every question in the parish's order. The words are those of the configuration version that the response names. An unticked box is `Not ticked`, any other missing answer `No answer`, and a choice that version doesn't have `A choice since removed`. A line end is written as a newline, and a character that a cell can't hold as U+FFFD |
 | `metadata` | `campaign_name`, `campaign_year`, `timezone`, `campaign_start_date` | The campaign's name, stewardship year, immutable time zone and local start date |
 | `metadata` | `as_of`, `campaign_last_submission_date` | For a final file the last submission's instant, for a partial file the cutoff; the local date of the last submission |
 | `metadata` | `active_families`, `active_families_provenance` | The cohort denominator of the cutoff day's fact row, with the provenance "ParishKit Stewardship historical cohort: Families Portal-eligible at any time through day N" |
 | `metadata` | `source_system`, `source_files`, `converter`, `converted_at` | "ParishKit Stewardship"; "none (read from the campaign database)"; the program and version; the request's time |
 | `metadata` | `dedup_rule` | "Each Family's latest live submission version counts; earlier versions stay in submissions." |
-| `metadata` | `count.*`, `note.*` | The four known counts, and `count.outside_cohort` and `count.late_submissions` when not zero, each with its note; a note for each condition below that left a day's figure unchecked; no `column_mapping.*` rows, since no source columns were read |
+| `metadata` | `count.*`, `note.*` | The four known counts, `count.parish_answer_rows` in version 1.1, and `count.outside_cohort` and `count.late_submissions` when not zero, each with its note; a note for each condition below that left a day's figure unchecked; no `column_mapping.*` rows, since no source columns were read |
 
 The percentage column `cumulative_pct_of_active` divides by the one
 `active_families` count, as the format requires, so it differs from the
@@ -452,21 +486,22 @@ audited as the
 [financial stewardship detail](../reports/spec.md#financial-stewardship-detail)
 export is.
 
-Past campaigns gets a section, **This campaign's archive**, below the
-imported table. It names the current campaign, says whether a download now
-would be final or partial and through which day, and offers **Download
-campaign archive**. The `past-campaigns` help topic says that the file holds
-Family-level giving, belongs only in the parish's restricted archive folder
-in Google Drive, is imported on the next campaign's own installation, and
-must be downloaded before this one is taken down
-([one campaign per installation](../spec.md#one-campaign-per-installation)),
-again after a late answer or a corrected pledge. The action is unavailable, with the reason
-([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with
-no current campaign, before day 1 has ended, while no Family has
-responded by the cutoff (an archive needs at least one Family), while the
-campaign's [stewardship year](#validation) cannot be resolved, and in the two
-waits [above](#what-the-export-reads): for the closing day or a late
-response's day to end, and for a fact set that covers every response.
+Past campaigns gets a section, **This campaign's archive**, below the imported
+table. It names the current campaign, says whether a download now would be
+final or partial and through which day, and offers **Download campaign
+archive**. The `past-campaigns` help topic says that the file holds
+Family-level giving and any answers to the parish's own questions, belongs only
+in the parish's restricted archive folder in Google Drive, is imported on the
+next campaign's own installation, and must be downloaded before this one is
+taken down ([one campaign per
+installation](../spec.md#one-campaign-per-installation)), again after a late
+answer or a corrected pledge. The action is unavailable, with the reason
+([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)), with no
+current campaign, before day 1 has ended, while no Family has responded by the
+cutoff (an archive needs at least one Family), while the campaign's
+[stewardship year](#validation) cannot be resolved, and in the two waits
+[above](#what-the-export-reads): for the closing day or a late response's day
+to end, and for a fact set that covers every response.
 
 The action queues the shared export lifecycle's `campaign_archive` kind,
 XLSX only, and downloads in place, with the button busy until the file
@@ -696,8 +731,8 @@ The checks, in order:
      count, pledging Families its `pledged` rows, the pledged total their
      sum).
    - `families` keys are unique, and each key matches its `family_id_system`
-     and `family_id`. Every attributed `submissions` and
-     `ministry_responses` key is a `families` key.
+     and `family_id`. Every attributed `submissions` key, and every
+     `ministry_responses` and `parish_answers` key, is a `families` key.
    - Every `cumulative_pct_of_active` equals `cumulative_families` ÷
      `active_families` within 0.0005.
    - Every `count.*` key the reader knows equals its recomputed value.
@@ -800,7 +835,7 @@ them, and they are kept until an Administrator removes the year
   matched across years): archive, `family_id_system`, `family_id` and
   `first_campaign_day`, the only fields the renewal figure uses. No pledge,
   status, envelope number, amount, timestamp or note is kept, and nothing
-  from `submissions` or `ministry_responses`.
+  from `submissions`, `ministry_responses` or `parish_answers`.
 
 Every per-Family pledge figure (bands, quartiles, the daily pledge series)
 is computed in the helper from the file and stored only as an aggregate, so
@@ -1624,7 +1659,11 @@ Part (a), the [archive export](#archive-export), follows in its own slices
   `stewardship_campaign_archive_answers_v1`, which returns only the
   archive's parts of each live answer under a fact set's pins (frequency,
   the cannot-give box, the Ministry choices and the chosen Ministries'
-  names), so the worker needs no grant on the answers column. The request
+  names), so the worker needs no grant on the answers column. Frozen file 0280
+  ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)) adds a second
+  one, `stewardship_campaign_archive_questions_v1`: under the same pins, the
+  answers to the parish's own questions in each Family's last response, and the
+  campaign configuration that words them. The request
   pins the checked fact set (and so its submission watermark) through
   `fact_set_id` and a fact pin, and its parameters are exactly the cutoff
   date, the final mark and the stewardship year, which names the file.

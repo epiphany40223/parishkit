@@ -14,10 +14,11 @@ the past campaigns imported here. Each is one archive file: an Excel workbook
 earlier campaigns were converted from the old system's exports; later
 campaigns are exported from this system when they close.
 
-The files hold each Family's giving, so keep them only in the parish's
-restricted archive folder in Google Drive. Only the totals and pledge bands
-are kept here, with each responding Family's id and first response day while
-**Keep Family rows** is ticked. The file itself is not kept.
+The files hold each Family's giving and any answers to the parish's own
+questions, so keep them only in the parish's restricted archive folder in Google
+Drive. Only the totals and pledge bands are kept here, with each responding
+Family's id and first response day while **Keep Family rows** is ticked. The
+file itself is not kept.
 
 Nothing about a single Family leaves the Admin portal: the comparison shows
 totals only.
@@ -53,6 +54,11 @@ responses and the report's daily figures. While the campaign runs, the file is
 partial, up to yesterday. Once the campaign has closed, the file is final and
 holds every response. While the button is greyed out, the line under it says
 why.
+
+If the parish asked Families questions of its own, the file also holds each
+Family's answers, on the sheet `parish_answers`. Anyone who can open the archive
+folder can read them, even when this site is gone. Importing the file keeps none
+of them.
 
 Download the final file before the site is taken down, and again if a late
 answer or a corrected pledge comes after it. The next campaign runs on a new

@@ -5,6 +5,7 @@ changes one thing in a consistent file and asserts the problem's code, and
 that no problem text repeats a value, a found header or an unknown key.
 """
 
+import hashlib
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -32,6 +33,7 @@ from parishkit.stewardship.archive.workbook import (
 )
 
 from .archive_factory import (
+    answered,
     at,
     campaign,
     set_metadata,
@@ -88,14 +90,15 @@ def spec_table(heading):
 
 
 @pytest.mark.parametrize(
-    "sheet", ["families", "submissions", "daily", "ministry_responses"]
+    "sheet",
+    ["families", "submissions", "daily", "ministry_responses", "parish_answers"],
 )
 def test_the_column_tables_match_the_specification(sheet):
     """Names, order and types agree; every enumeration word is in its rule."""
-    rows = spec_table(f"#### `{sheet}` sheet")
-    assert [row[0].strip("`") for row in rows] == [c.name for c in SHEETS[sheet]]
-    assert [row[1] for row in rows] == [c.type_text for c in SHEETS[sheet]]
-    for row, column in zip(rows, SHEETS[sheet], strict=True):
+    rows, columns = spec_table(f"#### `{sheet}` sheet"), workbook.COLUMNS[sheet]
+    assert [row[0].strip("`") for row in rows] == [c.name for c in columns]
+    assert [row[1] for row in rows] == [c.type_text for c in columns]
+    for row, column in zip(rows, columns, strict=True):
         # "As in `families`" refers to that sheet's list instead.
         for choice in () if row[2].startswith("As in") else column.choices:
             assert f"`{choice}`" in row[2]
@@ -232,21 +235,134 @@ def test_metadata_takes_boolean_text_or_cells_and_numeric_cells():
 
 
 def test_a_later_minor_version_may_add_columns_keys_and_sheets():
-    """1.1 extras are read past and never returned."""
-    metadata, sheets = campaign()
-    metadata = set_metadata(metadata, "schema_version", "1.1")
-    metadata = set_metadata(metadata, "new_key_in_1_1", SECRET)
+    """1.2 extras are read past and never returned."""
+    metadata, sheets = answered()
+    metadata = set_metadata(metadata, "schema_version", "1.2")
+    metadata = set_metadata(metadata, "new_key_in_1_2", SECRET)
 
     def extras(book):
         families = book["families"]
-        families.cell(1, len(SHEETS["families"]) + 1, "added_in_1_1")
+        families.cell(1, len(SHEETS["families"]) + 1, "added_in_1_2")
         families.cell(2, len(SHEETS["families"]) + 1, SECRET)
         book.create_sheet("added_sheet").append([SECRET])
 
     archive = read_archive(workbook_bytes(metadata, sheets, extras))
-    assert archive.minor_version == 1
-    assert "new_key_in_1_1" not in archive.metadata
+    assert archive.minor_version == 2
+    assert "new_key_in_1_2" not in archive.metadata
     assert SECRET not in repr(archive)
+
+
+# --- The answers to the parish's own questions (version 1.1, #1063) -------------
+
+
+def test_the_readme_of_a_file_without_answers_is_what_it_was():
+    """Version 1.0 as every release has written it; a change needs a new version."""
+    text = "\n".join("\t".join(row) for row in readme_rows())
+    assert (
+        hashlib.sha256(text.encode()).hexdigest()
+        == "781836d1dac43ff44c3704ccc95c406ad2707e23b3ffc4caea934ea110af091d"
+    )
+    assert "parish_answers" not in text and "1.1" not in text
+
+
+def test_a_file_with_answers_says_so_and_keeps_them_out_of_what_is_read():
+    """Its README names the sheet and its privacy; the reader only counts the rows."""
+    lines = [row[0] for row in readme_rows(1) if row]
+    assert lines[0].endswith("version 1.1")
+    assert "'parish_answers'" in lines[1] and "'parish_answers'" in lines[2]
+    assert "restricted archive" in lines[2] and "own words" in lines[2]
+    at_sheet = lines.index("Sheet 'parish_answers'")
+    assert lines[at_sheet + 1 : at_sheet + 4] == ["family_key", "question", "answer"]
+    metadata, sheets = answered(SECRET)
+    archive = read_archive(workbook_bytes(metadata, sheets))
+    assert archive.minor_version == 1
+    assert archive.metadata["schema_version"] == "1.1"
+    assert archive.other_counts == {"count.active_now": "41"}
+    assert SECRET not in repr(archive)
+
+
+@pytest.mark.parametrize("text", ["=1+1", "#N/A", "+1", "007", "a\n\tb", "TRUE", "é…"])
+def test_an_answer_is_written_as_the_text_it_is(text):
+    """Never a formula, an error or a number, which would be refused or changed."""
+    from io import BytesIO
+
+    import openpyxl
+
+    data = workbook_bytes(*answered(text))
+    read_archive(data)
+    cell = openpyxl.load_workbook(BytesIO(data))["parish_answers"]["C2"]
+    assert (cell.value, cell.data_type) == (text, "s")
+
+
+@pytest.mark.parametrize(
+    ("words", "written"),
+    [
+        ("a\r\nb\rc", "a\nb\nc"),
+        ("a\x00b", "a\ufffdb"),
+        ("a\x0cb\x1f", "a\ufffdb\ufffd"),
+        ("a\ufffeb\uffff", "a\ufffdb\ufffd"),
+        ("Ann\tknows\nthe way", "Ann\tknows\nthe way"),
+    ],
+    ids=["line ends", "nul", "controls", "noncharacters", "plain"],
+)
+def test_no_character_of_an_answer_can_spoil_the_file(words, written):
+    """What a cell can't hold is replaced, so one answer never costs the archive."""
+    assert workbook.literal_text(words) == written
+    read_archive(workbook_bytes(*answered(workbook.literal_text(words))))
+
+
+def _no_answers_sheet(book):
+    del book["parish_answers"]
+
+
+def _answer_of_nobody(book):
+    book["parish_answers"]["A2"] = "duid:424242"
+
+
+def _no_answer_text(book):
+    book["parish_answers"]["C2"] = None
+
+
+def _answers_column(book):
+    book["parish_answers"].cell(1, 4, SECRET)
+
+
+def _answer_dropped(book):
+    book["parish_answers"].delete_rows(2)
+
+
+def _formula_answer(book):
+    book["parish_answers"]["C2"] = "=1+1"
+
+
+@pytest.mark.parametrize(
+    ("adjust", "code", "where"),
+    [
+        (_no_answers_sheet, "sheet_missing", "workbook"),
+        (_answer_of_nobody, "family_key", "parish_answers!A2"),
+        (_no_answer_text, "blank", "parish_answers!C2"),
+        (_answers_column, "column_not_defined", "parish_answers!D1"),
+        (_answer_dropped, "count", "metadata!B25"),
+        (_formula_answer, "formula", "parish_answers!C2"),
+    ],
+)
+def test_the_answers_are_checked_without_repeating_one(adjust, code, where):
+    """The sheet, its columns, its Families and its count, in a 1.1 file."""
+    error = refused(workbook_bytes(*answered(SECRET), adjust))
+    assert [(p.code, p.text.split(":")[0]) for p in error.problems] == [(code, where)]
+    assert_nothing_echoed(error, "424242")
+
+
+def test_the_answers_need_the_version_that_defines_them():
+    """In a file that says 1.0 the sheet is one it doesn't define."""
+    metadata, sheets = answered(SECRET)
+    error = refused(
+        workbook_bytes(set_metadata(metadata, "schema_version", "1.0"), sheets)
+    )
+    [problem] = error.problems
+    assert problem.code == "sheet_not_defined"
+    assert problem.rule.endswith("in version 1.0")
+    assert_nothing_echoed(error)
 
 
 # --- Refusals ----------------------------------------------------------------

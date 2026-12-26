@@ -88,8 +88,8 @@ See [Response dashboard](page:response_dashboard),
 On [Past campaigns](page:past_campaigns), choose
 **Download campaign archive**. Download it again after a late answer, from the
 next day, or a corrected pledge. Have the last one before the site is taken
-down. It holds each Family's giving, so keep it only in the parish's restricted
-archive folder.
+down. It holds each Family's giving and any answers to the parish's own
+questions, so keep it only in the parish's restricted archive folder.
 
 On [Finish the campaign](page:finish_campaign), choose
 **Download next year's starting file**. It holds

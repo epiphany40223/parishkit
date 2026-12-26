@@ -5,8 +5,8 @@ wait for the running campaign to end (Administrator, December 25, 2026). Slices 
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
 system's [form parts](#form-parts-in-the-text) in the text. So is slice 3, the
 [switches](#switches-for-the-three-boxes). Of slice 4, the server knows the
-[questions](#own-questions) and their answers; nothing can set one yet, and the
-form doesn't draw them yet. [Today](#today) describes
+[questions](#own-questions) and their answers, and the archive file holds them;
+nothing can set one yet, and the form doesn't draw them yet. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -449,10 +449,10 @@ lists the rehearsal's answers, under each question's present words.
 - **There is no review:** no stages, decisions, queue or menu count. A request
   that needs action belongs in Additional information, which Staff review.
 - **The archive file keeps them,** on a sheet of their own, `parish_answers`:
-  the Family's key, the question's words and the answer, from each Family's last
-  submission. The [format](../campaign-history/spec.md#files-and-versions) allows
-  this as version 1.1: older files still import, and import stores nothing from
-  the sheet. The file's
+  from each Family's last submission, under the words it was asked. The
+  [format](../campaign-history/spec.md#version-11) defines the sheet as version
+  1.1, which only a campaign with questions gets: older files still import, and
+  import stores nothing from the sheet. The file's
   [privacy rule](../campaign-history/spec.md#privacy-of-the-file), which leaves
   out free-text answers, gets this one exception.
 
@@ -484,7 +484,7 @@ settings can't be saved until its last one is in.
 | 1. Order | Re-order the pages. Locked at go-live until slice 2 | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
 | 2. Own pages and form parts | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
 | 3. The three boxes | The switches; "cannot attend Mass" on another page | One, 0278: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
-| 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | Two: 0279, the response guard again, and no deletion of a page that holds a question; and one for the archive file's reading of the answers | High: every Submit passes this guard | Large |
+| 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | Two: 0279, the response guard again, and no deletion of a page that holds a question; and 0280, the archive file's reading of the answers | High: every Submit passes this guard | Large |
 
 **Then stop.** Questions about each person wait until a parish asks: they are large
 and risky (added, moved and deceased people, and which response counts).

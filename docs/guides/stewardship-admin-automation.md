@@ -1713,7 +1713,8 @@ pk-admin post past_campaigns --form campaign-archive --yes
   [campaign archive format](../specs/stewardship/campaign-history/spec.md#archive-workbook-format),
   partial while the campaign runs (through yesterday) and final once it has
   closed. The form is unavailable, with its reason, before the first day
-  has ended or while the figures are calculated. Keep the file only in the
+  has ended or while the figures are calculated. It holds each Family's giving
+  and any answers to the parish's own questions, so keep the file only in the
   parish's restricted archive folder.
 - **Ministry requests' To enter by hand** (the roster changes to enter) is
   exported from Ministry requests at that Stage (`table-filters
