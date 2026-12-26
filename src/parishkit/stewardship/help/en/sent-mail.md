@@ -53,8 +53,8 @@ Not sent), and Still sending those still on their way.
   never tried again by itself: open it to decide what to do.
 - Failed: the email could not be sent. Its page says whether it can be sent
   again. "Before it was sent" means the mail service never took it and the
-  automatic tries have ended: open it to see what to do, usually **Try again
-  now**.
+  automatic tries have ended: choose **Try again now** on its page, or [for
+  many at once](help:sent-mail#bulk).
 - Still sending: on its way. Nothing is needed unless its line says Warning.
   The words in brackets say where it is: queued, waiting to retry, or being
   handed to the mail service. A Family email that waits for something else
@@ -129,17 +129,29 @@ links and settle it. The report then goes out by itself.
 
 ## Fix many emails at once {#bulk}
 
-After a mail outage, tick the emails, then choose **Send again** for failed
-ones, or **Record as not sent** for Not sure it arrived ones that the mail
-service's own records show weren't sent. Sending again keeps the codes and
-links Families already have. Only the current campaign's emails that one of
-these covers have a box.
+Tick the emails, then choose:
+
+- **Send again** for ones that show Failed.
+- **Try again now** for ones that show Failed (before it was sent). Fix the
+  cause first.
+- **Record as not sent** for Not sure it arrived ones that the mail service's
+  own records show weren't sent.
+
+The codes and links Families already have keep working. Only the current
+campaign's emails that one of these covers have a box. An email that was ever
+Not sure it arrived can be tried again only on its own page, since it may have
+arrived.
 
 Select all N matching selects every such email the filters list, on every
-page: for example, choose Failed under Delivery first. Each action shows how
-many emails it covers and asks for a note. Nothing changes until you confirm
-it. Each email is then checked on its own, and one that changed since is
-skipped.
+page. They must all need the same action, so first choose one kind under
+Delivery: "Failed (before it was sent)", "Failed (when it was sent)" or "Not
+sure it arrived". "Failed" lists both kinds.
+
+Each action shows how many emails it covers and asks for a note. Nothing
+changes until you confirm it. Each email is then checked on its own. One that
+changed since, or whose Family has answered, is skipped, and the page says why.
+
+If some are left, choose **Continue**.
 
 ## Settle one email {#one}
 

@@ -2,11 +2,16 @@
 
 After a mail outage an Administrator may face dozens of failed emails, or
 of emails marked Not sure it arrived, and used to resolve them one page at
-a time. Sent mail's table selects them by row (#2296) for two bulk
+a time. Sent mail's table selects them by row (#2296) for three bulk
 actions:
 
 - ``retry_failed`` (**Send again**): retry each failed email whose own
   page offers **Retry failed delivery**;
+- ``retry_unsent`` (**Try again now**, #3916): set going again each email
+  that failed before it was sent (``stuck_mail``) whose own page offers
+  **Try again now**. No such email can reach a Family twice: the mail
+  service never accepted it, and one that was ever Not sure it arrived is
+  left to its own page;
 - ``confirm_unsent`` (**Record as not sent**): record as not sent each Not
   sure it arrived email whose own page offers that resolution, on the
   Administrator's word that the mail service's own records show it was
@@ -32,68 +37,118 @@ resolution record and audit event, and none is prepared differently from
 a one-at-a-time retry (no new Family code or link). Each message's
 command id is derived from the preview and the message, so applying the
 same preview again never repeats a resolution: already resolved messages
-are counted, not redone. A message that changed since the preview, or that
-its own guard now refuses, is skipped and counted, never forced. At most
-``BATCH`` messages are resolved per request, which keeps one web request
-well inside its time limit; the rest of the same preview is applied by
-applying it again (**Continue** on the page). Continue's preview is the
-same binding re-signed with the messages skipped so far and the note's
-digest, so they are counted again without being retried and never fill a
-later batch, and with the original preview's issue time, so it expires
-when the original would. Every application records one
+are counted, not redone. A message that changed since the preview, that
+its own guard now refuses, or that can't be prepared again, is skipped and
+counted with its reason (``skip_reason``), never forced. At most ``BATCH``
+messages are resolved per request, and none is started after
+``REQUEST_SECONDS``, which keeps one web request well inside its time limit;
+the work-order lock is held for one message at a time, so a send that is
+running goes on between them. The rest of the same preview is applied by
+applying it again (**Continue** on the
+page). Continue's preview is the same binding re-signed with the messages
+skipped so far, each with its reason, and the note's digest, so they are
+counted again without being retried and never fill a later batch, and
+with the original preview's issue time, so it expires when the original
+would. Every application records one
 ``delivery_bulk_resolved`` audit event with the counts.
 """
 
 import hashlib
 import hmac
+import logging
 import time
+from collections import Counter
 from dataclasses import dataclass
+from time import monotonic
 from uuid import UUID, uuid4, uuid5
 
 from django.core import signing
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, connection, transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.db.models.expressions import RawSQL
+from django.http import QueryDict
+from django.utils.translation import gettext_lazy as _
 
+from parishkit.config import ConfigError
+from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
-from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
 from .delivery_admin import evidence_note
 from .delivery_metadata import PURPOSES, messages
-from .delivery_reads import offered_actions
-from .delivery_resolution import resolve_delivery
+from .delivery_reads import UNAVAILABLE_REASONS, offered_actions, read_detail
+from .delivery_resolution import ChangePending, resolve_delivery
 from .delivery_resolution_models import DeliveryResolution
-from .outbox_models import OutboxMessage
+from .outbox_models import OutboxEvent, OutboxMessage
 from .storage import TaskRetryConflict
+from .stuck_mail import WAITING_STATES, stuck
 
-# Each bulk action, with the message state it selects from.
-KINDS = {"retry_failed": "permanent_failure", "confirm_unsent": "delivery_unknown"}
+LOG = logging.getLogger(__name__)
+# Each bulk action, with the message states it selects from.
+KINDS = {
+    "retry_failed": ("permanent_failure",),
+    "retry_unsent": WAITING_STATES,
+    "confirm_unsent": ("delivery_unknown",),
+}
+# The actions that send, whose emails also need the resend admission.
+RETRIES = ("retry_failed", "retry_unsent")
 # The email types each action may cover. A chosen-Family test and a report
 # email test (#2036) are never retried (their own pages offer no retry), so
 # they are left out of retry rather than previewed and then refused.
 NEVER_RETRIED = frozenset({"family_test", "admin_report_test"})
 KIND_PURPOSES = {
-    "retry_failed": tuple(
-        purpose for purpose in PURPOSES if purpose not in NEVER_RETRIED
+    kind: tuple(purpose for purpose in PURPOSES if purpose not in NEVER_RETRIED)
+    for kind in RETRIES
+} | {"confirm_unsent": PURPOSES}
+# Why an email was skipped, in the words its own page uses, and the reasons
+# only a bulk action has.
+SKIP_REASONS = UNAVAILABLE_REASONS | {
+    "changed": _(
+        "It changed since the review, for example because somebody else already "
+        "handled it."
     ),
-    "confirm_unsent": PURPOSES,
+    "change_pending": _(
+        "A settings change that may cancel it is being applied. Look at it again "
+        "once the change is applied."
+    ),
+    "failed": _(
+        "Something went wrong while it was prepared, so nothing was done with it. "
+        "Open it and try it alone. If that fails too, look at System health."
+    ),
 }
-SALT = "parishkit.stewardship.delivery-bulk"
+# Its number goes up when the binding's shape changes, so that a review made
+# before an update is refused as expired (``skipped`` holds reasons since #3916).
+SALT = "parishkit.stewardship.delivery-bulk-2"
 PREVIEW_SECONDS = 15 * 60
 # The most rows one page selection may post: Sent mail's largest page
 # (``web.tables.WINDOW_SIZES``). Select all N matching has no such limit;
 # its emails are read again from the filters.
 SELECTION_LIMIT = 100
-# Messages resolved per request. A retry re-renders and seals one email,
-# typically well under a second, so a batch stays far inside the web
-# request limit (runtime_budget.server_timeout_seconds).
+# Messages resolved per request, and the seconds after which a request
+# starts no other one: Continue goes on with the rest. A retry re-renders and
+# seals one email in well under a second, but while a send runs each one also
+# waits for the work-order lock behind the send's batches, so the count alone
+# does not keep a request inside its limit
+# (runtime_budget.server_timeout_seconds).
 BATCH = 100
+REQUEST_SECONDS = 60
 # A refusal from the message's own guard, raised in its own transaction:
 # the message changed, its task moved on, or SQL refused the intent
 # (check or unique violation). Any other database error is an outage and
 # stops the run.
 REFUSED_SQLSTATES = {"23514", "23505"}
+# What preparing one email again raises when that email can't be made: its
+# text or addresses, its Family's code or link, or its source rows. It is
+# skipped, so that it never keeps the others from being handled. ConfigError,
+# a ValueError, is the system's own fault and stops the run.
+UNPREPARED = (
+    CryptographicError,
+    ObjectDoesNotExist,
+    StorageInvariantError,
+    ValueError,
+)
 # A signed preview's fields.
 BINDING = {
     "actor",
@@ -128,7 +183,8 @@ class BulkResult:
     this one, ``skipped`` those found changed or refused by this or an
     earlier application of it, and ``remaining`` those left for the next
     application by the batch limit. ``token`` is the signed preview that
-    Continue posts while some remain (None otherwise).
+    Continue posts while some remain (None otherwise). ``reasons`` counts the
+    skipped by reason (a ``SKIP_REASONS`` key), as ``(reason, count)`` pairs.
     """
 
     kind: str
@@ -138,6 +194,12 @@ class BulkResult:
     skipped: int
     remaining: int
     token: str | None = None
+    reasons: tuple = ()
+
+    @property
+    def skipped_because(self):
+        """The skipped emails' reasons in words, as ``(words, count)`` pairs."""
+        return [(SKIP_REASONS[reason], count) for reason, count in self.reasons]
 
 
 def note_digest(note):
@@ -167,6 +229,15 @@ def candidates(kind):
     and, for a retry, the message's resend admission holds and it is not a
     Family email of a stopped send (#531) or a reminder the Family skips
     because its invitation came later (#2563).
+
+    ``retry_unsent`` is stricter than the page: it leaves out a message that
+    was ever ``delivery_unknown``. A person who sent such an email again
+    accepted the risk of a second copy for that one email, on its page, and
+    an earlier try may have arrived, so no bulk action repeats it (#3916).
+    Only this read applies that rule: the SQL guard can't tell a bulk action
+    from the page's. What keeps it true until the email is handled is the
+    version read here, which every change of the email raises and both
+    ``resolve_delivery`` and the guard compare. Never apply without it.
     """
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
     from parishkit.stewardship.campaigns.family_send_stop import (
@@ -190,10 +261,22 @@ def candidates(kind):
         .values("state")[:1]
     )
     rows = messages().filter(
-        campaign_id=campaign.pk, state=KINDS[kind], purpose__in=KIND_PURPOSES[kind]
+        campaign_id=campaign.pk,
+        state__in=KINDS[kind],
+        purpose__in=KIND_PURPOSES[kind],
     )
+    if kind == "retry_unsent":
+        # Only these pay for the admission below, not each email of a send.
+        rows = rows.filter(stuck()).exclude(
+            Exists(
+                OutboxEvent.objects.filter(
+                    Q(state="delivery_unknown") | Q(action="retry_idempotent"),
+                    message_id=OuterRef("pk"),
+                )
+            )
+        )
     rows = rows.annotate(task_state=Subquery(latest))
-    if kind == "retry_failed":
+    if kind in RETRIES:
         # The same per-message admission the message's page reads, which
         # also offers no resend of a stopped send's email (#531) or of a
         # reminder the Family skips (#2563).
@@ -209,7 +292,7 @@ def candidates(kind):
         )
     # Only metadata columns: the web login may not read a message's content.
     fields = ["id", "version", "purpose", "state", "task_state"]
-    if kind == "retry_failed":
+    if kind in RETRIES:
         fields.append("can_retry")
     found = []
     for row in rows.order_by("created_at", "id").values(*fields):
@@ -231,10 +314,9 @@ def selectable():
     """Every message a bulk action covers now, by id, in ``candidates`` order.
 
     Returns ``{id: {"id", "version", "purpose", "kind"}}``: one entry per
-    current-campaign message whose own page offers ``retry_failed`` or
-    ``confirm_unsent`` now. A message has at most one kind, since the two
-    select from different states. Sent mail gives exactly these rows a
-    selection box (#2296).
+    current-campaign message whose own page offers one of ``KINDS`` now. A
+    message has at most one kind, since they select from different states.
+    Sent mail gives exactly these rows a selection box (#2296).
     """
     found = {}
     for kind in KINDS:
@@ -396,13 +478,38 @@ def left(binding):
     Continue's review counts these: the messages its Apply would still
     attempt, at most ``BATCH`` of them per request.
     """
-    command, skipped = UUID(binding["command"]), set(binding["skipped"])
+    command, skipped = UUID(binding["command"]), dict(binding["skipped"])
     commands = [
         uuid5(command, message_id)
         for index, (message_id, _version) in enumerate(binding["items"])
         if index not in skipped
     ]
     return len(commands) - DeliveryResolution.objects.filter(pk__in=commands).count()
+
+
+def skip_reason(message_id, kind, error):
+    """Why an email was skipped: a ``SKIP_REASONS`` key.
+
+    ``error`` is what refused it. The reason is read after the refusal, as
+    the email's own page reads it (``read_detail``), so the two can't say
+    different things. When the page asks nothing about it any more, a stopped
+    send says so (the stop cancelled the email). Otherwise ``changed``: the
+    page asks something else, or would offer the action, and then only the
+    reviewed version was out of date.
+    """
+    from parishkit.stewardship.campaigns.family_send_stop import message_send_stopped
+
+    if isinstance(error, ChangePending):
+        return "change_pending"
+    try:
+        with transaction.atomic():
+            choices = read_detail(message_id, QueryDict())["choices"]
+            stopped = not choices and message_send_stopped(message_id)
+    except (OutboxMessage.DoesNotExist, DatabaseError):
+        # A lasting outage stops the run at its next email instead.
+        return "changed"
+    found = {row["action"]: row["unavailable"] for row in choices}
+    return found.get(kind) or ("send_stopped" if stopped else "changed")
 
 
 def apply_preview(
@@ -417,12 +524,15 @@ def apply_preview(
     stops the run. ``preparation_inputs`` is ``resolve_delivery``'s.
 
     A message an earlier application of this preview skipped (listed by
-    its index in ``binding["skipped"]``) is counted as skipped again, not
-    retried, so skipped messages never fill a batch and Continue always
-    moves on to messages not yet attempted.
+    its index in ``binding["skipped"]``, with its reason) is counted as
+    skipped again, not retried, so skipped messages never fill a batch and
+    Continue always moves on to messages not yet attempted. The run starts no
+    other message after ``limit`` of them or ``REQUEST_SECONDS``, but always
+    starts one.
     """
+    started = monotonic()
     command, kind = UUID(binding["command"]), binding["kind"]
-    skipped_before, skipped = set(binding["skipped"]), []
+    skipped_before, skipped = dict(binding["skipped"]), []
     resolved = newly = remaining = attempted = 0
     try:
         for index, (message_id, version) in enumerate(binding["items"]):
@@ -434,9 +544,11 @@ def apply_preview(
                 resolved += 1
                 continue
             if index in skipped_before:
-                skipped.append(index)
+                skipped.append([index, skipped_before[index]])
                 continue
-            if attempted >= limit:
+            if attempted >= limit or (
+                attempted and monotonic() - started >= REQUEST_SECONDS
+            ):
                 remaining += 1
                 continue
             attempted += 1
@@ -452,20 +564,38 @@ def apply_preview(
                         note=binding["note"],
                         preparation_inputs=preparation_inputs,
                     )
-            except (StaleRecordError, TaskRetryConflict, OutboxMessage.DoesNotExist):
-                skipped.append(index)
+            except (
+                StaleRecordError,
+                TaskRetryConflict,
+                OutboxMessage.DoesNotExist,
+            ) as error:
+                skipped.append([index, skip_reason(message_id, kind, error)])
                 continue
-            except PermissionError:
+            except PermissionError as error:
                 # The message's own scope or campaign refused it (an
                 # earlier scope, a paused campaign), unless the
                 # Administrator lost access, which stops everything.
                 admit()
-                skipped.append(index)
+                skipped.append([index, skip_reason(message_id, kind, error)])
                 continue
             except DatabaseError as error:
                 if getattr(error.__cause__, "sqlstate", None) not in REFUSED_SQLSTATES:
                     raise
-                skipped.append(index)
+                skipped.append([index, skip_reason(message_id, kind, error)])
+                continue
+            except UNPREPARED as error:
+                if isinstance(error, ConfigError):
+                    raise
+                # The same review posted twice at the same moment, with
+                # another note: the other post handled this one.
+                if DeliveryResolution.objects.filter(pk=command_id).exists():
+                    skipped.append([index, "changed"])
+                    continue
+                LOG.warning(
+                    "A bulk action skipped an email that could not be prepared.",
+                    exc_info=True,
+                )
+                skipped.append([index, "failed"])
                 continue
             resolved += 1
             newly += 1
@@ -502,4 +632,5 @@ def apply_preview(
         )
         if remaining
         else None,
+        reasons=tuple(Counter(reason for _index, reason in skipped).most_common()),
     )

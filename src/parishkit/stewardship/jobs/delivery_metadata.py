@@ -178,11 +178,17 @@ STATE_GROUPS = {
     "not_delivered": ("permanent_failure", "cancelled"),
     "still_sending": ("pending", "retry_wait", "submitting"),
 }
+# The part of Failed that Send again is for (#3916), which ``STUCK``, the
+# other part, is not: a Delivery choice only, never a row's shown state.
+FAILED_SENDING = "failed_sending"
 STATES = (
     "all",
     *STATE_GROUPS,
     "delivery_unknown",
     "permanent_failure",
+    # The part of Failed that Try again now is for (#3916).
+    STUCK,
+    FAILED_SENDING,
     "pending",
     "retry_wait",
     "submitting",
@@ -210,6 +216,7 @@ OUTCOMES = {
 }
 STATE_LABELS = OUTCOMES | {
     STUCK: _("Failed (before it was sent)"),
+    FAILED_SENDING: _("Failed (when it was sent)"),
     "pending": _("Still sending (queued)"),
     "retry_wait": _("Still sending (waiting to retry)"),
     "submitting": _("Still sending (handing to the mail service)"),
@@ -526,10 +533,15 @@ def in_states(selected, states):
     """Narrow ``selected`` to the emails that read as one of ``states``.
 
     A stuck email (``stuck_mail``, #3734) reads as Failed: it is kept with
-    ``permanent_failure`` and left out of the state it waits in. Only a
-    choice that names either looks at the delivery tasks, and only for the
-    waiting emails, which the state indexes find.
+    ``permanent_failure`` and left out of the state it waits in; ``STUCK``
+    lists only such emails, and ``FAILED_SENDING`` the other Failed ones.
+    Only a choice that names one of those looks at the delivery tasks, and
+    only for the waiting emails, which the state indexes find.
     """
+    if states == (STUCK,):
+        return selected.filter(stuck())
+    if states == (FAILED_SENDING,):
+        return selected.filter(state="permanent_failure")
     if "permanent_failure" in states:
         return selected.filter(state__in=(*states, *WAITING_STATES)).filter(
             Q(state__in=states) | stuck()

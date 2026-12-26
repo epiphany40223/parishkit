@@ -610,9 +610,10 @@ BULK_REFUSALS = {
         "was changed. Close this to see the current list."
     ),
     "mixed": _(
-        "The emails matching these filters are both Failed and Not sure it "
-        "arrived, which need different actions, so nothing was changed. "
-        "Close this, choose one of them under Delivery, then select again."
+        "The emails matching these filters need different actions, so nothing "
+        "was changed. Close this and choose one kind under Delivery: Failed "
+        "(before it was sent), Failed (when it was sent) or Not sure it "
+        "arrived. Then select again."
     ),
     "selection": _(
         "The selected emails could not be read, or more than one page of "
@@ -645,8 +646,8 @@ VIEW_FIELDS = LISTING_FILTERS | TABLE_FIELDS
 def _bulk(request):
     """One bulk step (#2296): a review, or what applying one did.
 
-    ``preview`` (the bulk bar's Send again or Record as not sent) and
-    ``continue`` (the notice's Continue) are answered with the review
+    ``preview`` (the bulk bar's Send again, Try again now or Record as not
+    sent) and ``continue`` (the notice's Continue) are answered with the review
     dialog's fragment, ``delivery-bulk-review.html``: the count to review,
     the note and records check it asks for, and the signed preview and the
     view's fields that its Apply posts back. ``confirm`` (that Apply)
@@ -754,7 +755,7 @@ def _bulk(request):
 
 
 class _MixedSelection(ValueError):
-    """Select all N matching covers both kinds of email (#2296)."""
+    """Select all N matching covers more than one kind of email (#2296)."""
 
 
 class _BadSelection(ValueError):
@@ -768,7 +769,7 @@ def _bulk_preview(request, actor):
     A page selection posts its ticked rows' ids (at most one page,
     ``delivery_bulk.SELECTION_LIMIT``); Select all N matching posts
     ``scope=matching`` with the view's filters, and the emails are read
-    again from them, refused when they mix the two kinds. Runs inside the
+    again from them, refused when they mix kinds. Runs inside the
     caller's transaction; returns ``delivery_bulk.preview``'s answer.
     """
     available = delivery_bulk.selectable()
@@ -788,7 +789,7 @@ def _bulk_preview(request, actor):
             among=available,
         )
         if len({available[message_id]["kind"] for message_id in ids}) > 1:
-            raise _MixedSelection("The matching emails mix both kinds.")
+            raise _MixedSelection("The matching emails mix kinds.")
     elif scope == "page" and "delivery" in request.POST:
         posted = request.POST.getlist("delivery")
         if len(posted) > delivery_bulk.SELECTION_LIMIT:

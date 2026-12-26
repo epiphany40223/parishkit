@@ -107,7 +107,7 @@ def test_a_send_left_with_a_failed_preparation_may_be_stopped():
     assert stopped.unsettled and not stopped.stoppable
 
 
-FAILED_LINK = "?state=permanent_failure&amp;mode=production"
+STUCK_LINK = "?state=stuck&amp;mode=production"
 PREPARE_LINK = "?state=failed&amp;task_type=family_mail_prepare"
 
 
@@ -136,11 +136,13 @@ def test_a_send_that_is_over_says_what_to_do_about_its_unsent_emails(
     assert ("data-send-unsent" in html) is (words is not None)
     if words:
         assert f"{words} failed before" in html
-        assert "If there are many, choose Stop this send, then Send to the rest" in html
+        many = "if there are many, choose Stop this send, then Send to the rest"
+        assert (many in html) is links[1]
+        assert ("select them and choose Try again now" in html) is links[0]
         assert "applying the corrected text sends it." in html
     # A later send may have finished, so one with such emails isn't "last".
     assert ("Last send:" in html) is (words is None)
-    assert (FAILED_LINK in html, PREPARE_LINK in html) == links
+    assert (STUCK_LINK in html, PREPARE_LINK in html) == links
     every = "Every Family email and its state is listed on"
     assert (every in html) is not bool(values.get("prepare_failed"))
 

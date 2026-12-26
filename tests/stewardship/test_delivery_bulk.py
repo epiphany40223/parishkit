@@ -14,9 +14,11 @@ import pytest
 from django.core import signing
 from django.db import DatabaseError, IntegrityError
 
+from parishkit.config import ConfigError
+from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.jobs import delivery_bulk
 from parishkit.stewardship.jobs.delivery_reads import offered_actions
-from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 
 ACTOR = uuid4()
 
@@ -31,13 +33,17 @@ ACTOR = uuid4()
         ("permanent_failure", "failed", "active", True, True, True),
         ("permanent_failure", "failed", "active", True, False, False),
         ("permanent_failure", None, "active", True, True, False),
+        ("pending", "failed", "active", True, True, True),
+        ("retry_wait", "failed", "active", True, True, True),
+        ("pending", "running", "active", True, True, False),
+        ("pending", "failed", "active", True, False, False),
     ],
 )
 def test_bulk_actions_follow_each_message_page(
     state, task, campaign, resolve, retry, expected
 ):
     """A bulk action covers a message only when its own page offers it."""
-    kind = "confirm_unsent" if state == "delivery_unknown" else "retry_failed"
+    (kind,) = (kind for kind, states in delivery_bulk.KINDS.items() if state in states)
     offered = offered_actions(
         state, task, campaign_state=campaign, can_resolve=resolve, can_retry=retry
     )
@@ -223,6 +229,9 @@ class Outcomes:
 
         monkeypatch.setattr(delivery_bulk, "DeliveryResolution", Resolutions)
         monkeypatch.setattr(delivery_bulk, "resolve_delivery", self.resolve)
+        # What the email's page says of a skipped one's action.
+        self.unavailable = {}
+        monkeypatch.setattr(delivery_bulk, "read_detail", self.detail)
         monkeypatch.setattr(
             delivery_bulk,
             "record_action",
@@ -231,6 +240,12 @@ class Outcomes:
         monkeypatch.setattr(
             delivery_bulk.transaction, "atomic", lambda *args, **kwargs: nullcontext()
         )
+
+    def detail(self, message_id, parameters):
+        """The skipped email's page: ``unavailable``'s reason by index."""
+        index = [UUID(item[0]) for item in self.items].index(message_id)
+        reason = self.unavailable.get(index)
+        return dict(choices=[dict(action="confirm_unsent", unavailable=reason)])
 
     def resolve(self, store, actor, *, message_id, command_id, **values):
         """Resolve or raise as ``outcomes`` says for this message."""
@@ -328,6 +343,40 @@ def test_a_batch_leaves_the_rest_for_continue(monkeypatch):
     assert fake.calls == [0, 1, 2, 3, 4]
 
 
+def test_an_email_that_cannot_be_prepared_never_stops_the_others(monkeypatch):
+    """It is skipped with a reason of its own; the system's own fault, a
+    ConfigError, still stops the run (#3916)."""
+    preview = binding(5)
+    bad = {
+        1: ValueError("subject"),
+        2: CryptographicError("token"),
+        3: StorageInvariantError("source"),
+    }
+    fake = Outcomes(monkeypatch, preview["items"], bad)
+    result = apply(preview)
+    assert fake.calls == [0, 1, 2, 3, 4]
+    assert (result.newly, result.skipped, result.remaining) == (2, 3, 0)
+    ((words, count),) = result.skipped_because
+    assert count == 3 and "Open it and try it alone." in words
+    fake.outcomes = {1: ConfigError("keys")}
+    with pytest.raises(ConfigError):
+        apply(preview)
+
+
+def test_no_email_is_started_after_a_minute(monkeypatch):
+    """A slow request leaves the rest for Continue, but always starts one."""
+    preview = binding(4)
+    clock = iter([0, 59.9, 60, 70, 100, 200, 300, 400])
+    monkeypatch.setattr(delivery_bulk, "monotonic", lambda: next(clock))
+    fake = Outcomes(monkeypatch, preview["items"], {})
+    first = apply(preview)
+    # Read at the start (0), then before the second (59.9) and third (60).
+    assert fake.calls == [0, 1]
+    assert (first.newly, first.remaining) == (2, 2) and first.token
+    second = apply(continued(first))
+    assert fake.calls == [0, 1, 2] and second.remaining == 1
+
+
 def continued(result):
     """The binding Continue posts back: ``result``'s token, loaded."""
     return delivery_bulk.load_preview(result.token, ACTOR, "Evidence")
@@ -341,6 +390,7 @@ def test_continue_moves_past_what_a_batch_skipped(monkeypatch):
         preview["items"],
         {0: StaleRecordError("changed"), 1: StaleRecordError("changed")},
     )
+    fake.unavailable = {1: "family_responded"}
     first = apply(preview, limit=2)
     assert (first.resolved, first.skipped, first.remaining) == (0, 2, 3)
     second = apply(continued(first), limit=2)
@@ -356,6 +406,10 @@ def test_continue_moves_past_what_a_batch_skipped(monkeypatch):
         0,
     )
     assert third.token is None
+    # Each keeps its reason, which the last answer still says in words.
+    assert dict(third.reasons) == {"changed": 1, "family_responded": 1}
+    words = {str(text): count for text, count in third.skipped_because}
+    assert words["The Family has already responded, so it is not sent again."] == 1
     # Continue's preview keeps the original command (so replays still
     # replay) and issue time.
     assert continued(first)["command"] == preview["command"]

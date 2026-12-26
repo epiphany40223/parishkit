@@ -114,17 +114,17 @@ The alert "Email of a send failed before it was sent" is about an invitation,
 reminder or report email. It holds back no other Family's email:
 
 1. If mail is paused, [resume it](page:delivery_control) first.
-2. Open [Sent mail](page:deliveries) and choose Needs attention. Open each
-   email that failed and choose "Try again now". If the button is greyed,
-   the page says why.
+2. Open [Sent mail](page:deliveries) and choose "Failed (before it was sent)"
+   under Delivery. Select the emails and choose [Try again
+   now](help:sent-mail#bulk). If one has no box, its page says why.
 3. An email that couldn't be prepared isn't on Sent mail. Open
    [Background work](page:background), show the failed tasks, open its task
    and choose "Retry preparation" or "Retry report work".
 4. If it fails again, ask the server operator.
 
-If many failed, ask the server operator for the cause first. Then, if the
-[Mail queue](page:mail_queue) offers **Stop this send**, that and **Send to
-the rest** are quicker than trying each email again.
+If many failed, ask the server operator for the cause first. If many couldn't
+even be prepared and the [Mail queue](page:mail_queue) offers **Stop this
+send**, that and **Send to the rest** are quicker than retrying each task.
 
 You get one alert, however many emails fail. It comes again once a day while
 one is left that can still be sent. An email whose Family has answered or can't

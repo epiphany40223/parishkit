@@ -547,10 +547,84 @@ def email_components(now):
             skipped=2,
             remaining=148,
             token="signed-continue",
+            reasons=(("changed", 2),),
         ),
         bulk_note="Gmail was down from 2 to 3 PM.",
     )
     yield BULK_ACTION, "deliveries", bulk
+    # Try again now for emails that failed before they were sent (#3916), as
+    # Delivery lists only them: page one of 34, every row with a box. Then
+    # its result: 31 went, so left are the two whose Families have answered,
+    # which have no box, and the page draws no bulk bar.
+    surnames = ("Abernathy", "Brightwater", "Castellanos", "Delacroix", "Eastwick")
+    given = ("Rosalind", "Tobias", "Maximiliana", "Quentin", "Beatrix")
+    stuck = [
+        message
+        | dict(
+            id=UUID(int=39160 + index),
+            campaign_id=UUID(int=3916),
+            state="pending",
+            shown_state=STUCK,
+            family_name=f"{surnames[index // 5]}, {given[index % 5]}",
+            family__family_duid=39160 + index,
+            bulk_kind="retry_unsent",
+        )
+        for index in range(25)
+    ]
+
+    def stuck_page(rows, total):
+        """Sent mail with Delivery set to Failed (before it was sent)."""
+        table = sent_table(
+            PageWindow(1, 25),
+            rows,
+            total > len(rows),
+            total=(total, False),
+            sorting=DELIVERY_SORTING,
+            sort=DELIVERY_SORTING.default,
+        )
+        return bulk | dict(
+            table=replace(table, action=BULK_ACTION),
+            states=STATES,
+            selected_state=STUCK,
+        )
+
+    yield (
+        BULK_ACTION + "-stuck",
+        "deliveries",
+        stuck_page(stuck, 34) | dict(matching=dict(count=34, kind="retry_unsent")),
+    )
+    yield (
+        BULK_ACTION + "-stuck-review",
+        "delivery-bulk-review",
+        dict(
+            review=dict(
+                kind="retry_unsent",
+                count=34,
+                purposes=[("initial", 34)],
+                token="signed-stuck",
+            ),
+            view=view,
+        ),
+    )
+    yield (
+        BULK_ACTION + "-stuck-result",
+        "deliveries",
+        stuck_page([row | dict(bulk_kind=None) for row in stuck[:2]], 2)
+        | dict(
+            matching=None,
+            bulk_shown=False,
+            bulk_result=BulkResult(
+                kind="retry_unsent",
+                total=34,
+                resolved=31,
+                newly=31,
+                skipped=3,
+                remaining=0,
+                reasons=(("family_responded", 2), ("changed", 1)),
+            ),
+            bulk_note="",
+        ),
+    )
     # The same page served at an address that is also where it posts and
     # the address it draws (OWN_ACTION), as the real Sent mail page is, for
     # the history test (#1571).

@@ -597,9 +597,9 @@ DESCRIPTIONS = {
     "background_viewed": _("An Administrator opened Background work."),
     "delivery_viewed": _("An Administrator opened Sent mail."),
     "delivery_bulk_resolved": _(
-        "An Administrator retried failed emails, or recorded uncertain emails "
-        "as not sent, several at a time on Sent mail. Each email also has "
-        "its own entry."
+        "An Administrator sent or tried failed emails again, or recorded "
+        "uncertain emails as not sent, several at a time on Sent mail. Each "
+        "email also has its own entry."
     ),
     "family_directory_viewed": _("Someone opened the Campaign Family directory."),
     "postal_outreach_viewed": _(

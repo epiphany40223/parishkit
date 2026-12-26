@@ -74,7 +74,9 @@ def test_delivery_states_use_the_family_timeline_words():
     """
     assert timelines.OUTCOMES is OUTCOMES
     for state in STATES[1 + len(STATE_GROUPS) :]:
-        assert str(delivery_label(state)).startswith(str(OUTCOMES[state])), state
+        assert str(delivery_label(state)).startswith(
+            str(OUTCOMES.get(state, "Failed"))
+        ), state
     assert [str(delivery_label(state)) for state in STATES] == [
         "All",
         # Sent mail's grouped choices (#1562).
@@ -84,6 +86,8 @@ def test_delivery_states_use_the_family_timeline_words():
         "Still sending",
         "Not sure it arrived",
         "Failed",
+        "Failed (before it was sent)",  # #3916
+        "Failed (when it was sent)",
         "Still sending (queued)",
         "Still sending (waiting to retry)",
         "Still sending (handing to the mail service)",
@@ -91,8 +95,8 @@ def test_delivery_states_use_the_family_timeline_words():
         "Not sent (cancelled)",
     ]
     # An email nothing will send without a person (#3734) reads as Failed,
-    # but is no Delivery choice of its own: Failed lists it.
-    assert STUCK not in STATES and str(OUTCOMES[STUCK]) == "Failed"
+    # which lists it; its own choice serves the bulk Try again now (#3916).
+    assert STUCK in STATES and str(OUTCOMES[STUCK]) == "Failed"
     assert str(delivery_label(STUCK)) == "Failed (before it was sent)"
 
 
@@ -403,7 +407,7 @@ def test_the_pause_page_says_what_resuming_does_not_send(action):
         else "Resuming does not send these. The numbers of emails to send above "
         "can include them."
     )
-    link = '/admin/mail/sent/?state=permanent_failure&amp;mode=production">Sent mail'
+    link = '/admin/mail/sent/?state=stuck&amp;mode=production">Sent mail'
     assert "Failed before they were sent" in html
     assert link in html and said in html
     # A choice counts every held email, which it acts on, and says how many

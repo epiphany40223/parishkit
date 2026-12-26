@@ -20,6 +20,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import delivery_bulk
+from parishkit.stewardship.jobs.delivery_metadata import FAILED_SENDING, matching
 from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolution
 from parishkit.stewardship.jobs.family_mail_content import open_family_credentials
 from parishkit.stewardship.jobs.family_mail_dispatch import (
@@ -34,6 +35,7 @@ from parishkit.stewardship.jobs.outbox_validation import (
     SealedSubstitutions,
 )
 from parishkit.stewardship.jobs.storage import _status
+from parishkit.stewardship.jobs.stuck_mail import STUCK
 
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import claim
@@ -315,6 +317,9 @@ def test_retry_all_failed_runs_the_ordinary_retry_in_batches(family_mail):  # no
                 item["id"] for item in delivery_bulk.candidates("retry_failed")
             ] == [message.pk]
             assert delivery_bulk.candidates("confirm_unsent") == []
+            # Its Delivery choice lists it; the other part of Failed does not.
+            assert matching(state=FAILED_SENDING).count() == 1
+            assert not matching(state=STUCK).exists()
             review = delivery_bulk.preview(
                 principal.pk,
                 kind="retry_failed",

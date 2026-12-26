@@ -1343,11 +1343,12 @@ MAIL_WORDS = {
     "send_emails_failed": (
         "warning",
         "email failed before it was sent",
-        "Email of a send failed before it was sent (since T). Open each email listed "
-        "on Sent mail: needs attention and choose Try again now, if nobody has yet. "
+        "Email of a send failed before it was sent (since T). On Sent mail: failed "
+        "before it was sent, select the emails and choose Try again now, if nobody "
+        "has yet. If mail is paused, resume it first. "
         "One that could not be prepared is not listed there: retry its failed task on "
         "Background work. This ends by itself, 30 minutes after none is left.",
-        'href="/admin/mail/sent/?state=needs_attention"',
+        'href="/admin/mail/sent/?state=stuck"',
     ),
 }
 

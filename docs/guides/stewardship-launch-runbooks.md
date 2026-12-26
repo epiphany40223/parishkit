@@ -393,24 +393,21 @@ halts sending too; its
    sending resumes by itself within about 10 minutes of the provider
    recovering.
 6. If you paused in step 4, first settle every **Not sure it arrived** message
-   (described below; confirming, recording it not sent and the held resend
-   all work while paused), then resume once the page's other resume
-   conditions hold (see
-   [Pausing and resuming delivery](#pausing-and-resuming-delivery)). On
-   the **Sent mail** page (`/admin/mail/sent/`), choose the **Failed** state
-   and look at the messages last changed during the outage.
-   Open each one that should still go and answer **Send it again?** with
-   **Yes** on its page (unavailable while delivery is paused), or,
-   when many should go, tick them in the list (or, with **Failed**
-   chosen, use **Select all N matching**) and choose **Send again**, which
-   retries each the same way after one review
-   ([Sent mail bulk actions](../specs/stewardship/admin-portal/spec.md#sent-mail-bulk-actions)).
-   Then check the **Still sending (queued)** and **Still sending (waiting
-   to retry)** states for messages last changed during the outage whose
-   page offers **Try again now**, and choose it for each that should still
-   go. If you did not pause, settle any **Not sure it arrived** message as
-   described below.
-   The [operator diagnostics ledger](stewardship-operator-diagnostics-reviews.md)
+   (described below; confirming, recording it not sent and the held resend all
+   work while paused), then resume once the page's other resume conditions
+   hold (see [Pausing and resuming delivery](#pausing-and-resuming-delivery)).
+   On the **Sent mail** page (`/admin/mail/sent/`), choose the **Failed
+   (when it was sent)** state and look at the messages last changed during the outage. Open each
+   one that should still go and answer **Send it again?** with **Yes** on its
+   page (unavailable while delivery is paused), or, when many should go, tick
+   them in the list (or use **Select all N matching**) and choose **Send again**, which retries each the same way
+   after one review ([Sent mail bulk
+   actions](../specs/stewardship/admin-portal/spec.md#sent-mail-bulk-actions)).
+   Then choose the **Failed (before it was sent)** state, select the messages
+   that should still go and choose **Try again now**. The plain **Failed**
+   state lists both kinds, which need different actions. If you did not pause,
+   settle any **Not sure it arrived** message as described below. The
+   [operator diagnostics ledger](stewardship-operator-diagnostics-reviews.md)
    records the last check of this step.
 
 **It is over when:** the incident has resolved, `mail-dispatch` has been
