@@ -99,6 +99,13 @@ def instant(value):
     return parsed.astimezone(UTC)
 
 
+# The keys of a one-time and of a repeating schedule (a weekly one has
+# ``weekdays`` too), and of a block.
+ONCE_KEYS = frozenset({"type", "date", "time"})
+REPEAT_KEYS = frozenset({"type", "frequency", "from", "until", "time"})
+BLOCK_KEYS = frozenset({"block", "version", "options"})
+
+
 def name_key(name):
     """The form two report names are compared in: case-folded, spaces collapsed."""
     return " ".join(name.split()).casefold()
@@ -138,12 +145,12 @@ def _schedule(schedule):
     if type(schedule) is not dict:
         invalid()
     if schedule.get("type") == "once":
-        if set(schedule) != {"type", "date", "time"}:
+        if set(schedule) != ONCE_KEYS:
             invalid()
         _date(schedule["date"])
     elif schedule.get("type") == "repeat":
         frequency = schedule.get("frequency")
-        keys = {"type", "frequency", "from", "until", "time"}
+        keys = set(REPEAT_KEYS)
         if frequency == "weekly":
             keys.add("weekdays")
             weekdays = schedule.get("weekdays")
@@ -184,7 +191,7 @@ def _blocks(entries):
         invalid()
     keys = []
     for entry in entries:
-        if type(entry) is not dict or set(entry) != {"block", "version", "options"}:
+        if type(entry) is not dict or set(entry) != BLOCK_KEYS:
             invalid()
         block = REGISTRY.get(entry["block"]) if type(entry["block"]) is str else None
         if (

@@ -74,6 +74,7 @@ def download_headers(filename, *, content_type):
         "application/pdf",
         "image/png",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/json",
         "application/x-ndjson",
         "text/plain",
     }:

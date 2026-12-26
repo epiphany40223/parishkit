@@ -370,6 +370,7 @@ ACTIVITY_TYPES = {
         "report_email_test_sent",
         "campaign_comparison_exported",
         "campaign_archive_exported",
+        "campaign_setup_file_downloaded",
         "export_requested",
         "export_cancelled",
         "export_downloaded",

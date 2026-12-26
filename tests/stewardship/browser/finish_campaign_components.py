@@ -38,6 +38,20 @@ FACTS = {
         "offer": ArchiveOffer(LATE_TODAY),
     },
     "backup": None,
+    "setup_file": {
+        "at": None,
+        "by": None,
+        "changed": False,
+        "no_room": [("Guide to planned giving.pdf", "9.5 MB")],
+        "missing": [],
+        "lost": 0,
+        "unused": 3,
+        "people": 2,
+        "notices": [
+            ("Family welcome", "a telephone number, a year"),
+            ("Reminder: Please respond", "an email address"),
+        ],
+    },
     # The longest line that the memberships' row can have.
     "renewals": {"count": 2412, "ended": 1203, "ends": date(2055, 9, 30)},
 }
@@ -58,6 +72,20 @@ DONE = {
         "kind": "uploaded",
         "message": "The newest backup was copied to Google Drive.",
         "at": COPIED,
+    },
+    "setup_file": {
+        "at": COPIED,
+        "by": "Maximiliana Exampleton-Synthetic",
+        "changed": False,
+        "no_room": [("Guide to planned giving.pdf", "9.5 MB")],
+        "missing": [],
+        "lost": 0,
+        "unused": 3,
+        "people": 2,
+        "notices": [
+            ("Family welcome", "a telephone number, a year"),
+            ("Reminder: Please respond", "an email address"),
+        ],
     },
     "renewals": {"count": 0, "ended": 0, "ends": None},
 }

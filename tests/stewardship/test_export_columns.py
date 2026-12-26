@@ -116,9 +116,10 @@ def routed_page_downloads(patterns):
 # page download before PAGE_CASES is read from the registry.
 ROUTED_PAGE_DOWNLOADS = routed_page_downloads(get_resolver().url_patterns)
 # The synchronous page downloads (``web.exports.page_download``) this guard
-# does not render, each with its documented reason. None today: System logs
-# has a case (its CSV and XLSX; JSON Lines has no columns).
-PAGE_EXCEPTIONS = frozenset()
+# does not render, each with its documented reason: next year's starting file
+# is a JSON document with no columns (the campaign setup file's spec). System
+# logs has a case (its CSV and XLSX; JSON Lines has no columns).
+PAGE_EXCEPTIONS = frozenset({"campaign_setup_file"})
 # The cases whose PDF is not a table of their columns, each a recorded
 # reason in the UX spec's Downloaded files section: the postal mail merge's
 # PDF is address labels (checked by value in its case), and System logs and

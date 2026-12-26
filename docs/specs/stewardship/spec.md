@@ -69,6 +69,8 @@ Implementation tracking: [plans](../../plans/stewardship/README.md) and
   images, backup/restore, observability, CI, and test expectations.
 - [Hosted files](hosted-files/spec.md): the Admin-managed library of PDF,
   Office and image files that content links with `{{ file.<slug> }}`.
+- [Campaign setup file](campaign-setup-file/spec.md): the one file from which
+  next year's new site can start, its format and what is never in it.
 - [Admin automation interface](admin-automation/spec.md): the host
   `pk-stewardship admin` command line whose generic `pages`, `get`, `post`
   and `help` commands run the Admin portal's own views, so they reach every
@@ -498,6 +500,7 @@ Every source requirement maps to one normative section:
 | Logs and campaign replay | [Admin portal](admin-portal/spec.md) and [data](data/spec.md) |
 | Compose, TLS, persistence, release, backups, tests | [Operations](operations/spec.md) |
 | Hosted parishioner files and file placeholders | [Hosted files](hosted-files/spec.md) |
+| Next year's starting file and its format | [Campaign setup file](campaign-setup-file/spec.md) |
 | Testing changes on a laptop before Production | [Local environment](local-environment/spec.md) |
 
 When requirements conflict, the explicit decisions and definitions in this

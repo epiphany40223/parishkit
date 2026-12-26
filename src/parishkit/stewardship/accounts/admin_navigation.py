@@ -869,6 +869,8 @@ NON_PAGES = frozenset(
         "past_campaign_import",
         "past_campaign_removal",
         "past_campaign_archive",
+        # Finish the campaign's download of next year's starting file (#527).
+        "campaign_setup_file",
         "financial_export",
         "information_export",
         "integration_status",

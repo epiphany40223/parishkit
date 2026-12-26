@@ -464,6 +464,12 @@ class Action(StrEnum):
     CAMPAIGN_ARCHIVE_IMPORTED = "campaign_archive_imported"
     CAMPAIGN_ARCHIVE_REPLACED = "campaign_archive_replaced"
     CAMPAIGN_ARCHIVE_REMOVED = "campaign_archive_removed"
+    # Next year's starting file downloaded from Finish the campaign (#527);
+    # the subject is the campaign. ``matching_count`` is its pictures and
+    # documents, ``count`` those that were missing, ``file_size`` its bytes, and
+    # ``file_fingerprint`` the digest of the setup in it
+    # (campaign_setup_file.Setup.fingerprint); never a text or a name.
+    CAMPAIGN_SETUP_FILE_DOWNLOADED = "campaign_setup_file_downloaded"
     # history preview, confirm and remove and export family-timeline,
     # retired by #2780 for their pages' forms; earlier events still name
     # them.

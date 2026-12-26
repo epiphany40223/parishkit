@@ -28,7 +28,7 @@ follows the recommendation. Ask before you rely on one.
 | --- | --- |
 | How long does the old site stay up? | Until setup for next year's campaign begins, and at least until everything is in ParishSoft and the archive file is saved |
 | How long are the old site's data and last backup kept? | Until next year's campaign has finished. Then a person deletes them; the archive file stays |
-| Does next year's site start with this year's wording? | Yes. Nothing carries the wording over today, so [save it by hand](#next-years-wording) |
+| Does next year's site start with this year's wording? | Yes. No site reads the starting file yet, so [save the wording by hand too](#next-years-wording) |
 
 ## Words and values you need
 
@@ -71,6 +71,7 @@ campaign**, under **Campaign setup**, lists what is left, with links:
   Drive. That is all right: part 3 has you copy the last backup by hand. With
   those copies turned on, **To do** means that something is wrong with them.
   Its line says what; put it right before part 3.
+- **Next year's starting file** says **To do** until you download it in part 2.
 - **Could not check** means that the page couldn't read something just then,
   not that nothing is left. Come back in a few minutes, or open the row's link
   and look there.
@@ -124,15 +125,29 @@ report, download it now from the report's own page.
 
 ### Next year's wording
 
-No page or command does this yet. By hand, copy into one document:
+1. An Administrator opens **Finish the campaign** and chooses **Download next
+   year's starting file**. It holds the pages, texts, emails, pictures, colors
+   and campaign settings, and no Family, answer or password.
+2. If the row says that a picture or document is missing, upload it again and
+   download the file again. Save the ones that didn't fit from **Hosted
+   files**, and any file there that no page or email uses.
+3. Keep the file with the parish's own papers. The row lists the texts to check
+   next year.
+
+**No site can read this file yet.** Until one can, also copy by hand into one
+document:
 
 - the text of each page and email on **Pages and emails**;
 - the choices on **Campaign settings** and **Share options**;
-- the times on **Dates and mail schedules**, and the list on **Report emails**;
-- the names and roles on **Users**.
+- the times on **Dates and mail schedules**, and the list on **Report emails**.
 
-Also save the original picture and document files behind **Campaign images**,
-**Parish logos** and **Hosted files**.
+These are never in the file, so always write them down:
+
+- the names and roles on **Users**, and who gets each report email;
+- the times when the site refreshes its data from ParishSoft.
+
+Also save the original picture files behind **Campaign images** and **Parish
+logos**: the site keeps only smaller copies.
 
 ### The notes and the keys
 
@@ -332,7 +347,7 @@ Google's own pages, read on December 24, 2026:
 | The private backup key, all its copies and its passphrase | As long as any set made with it |
 | The deployment YAML, the deployment ID, and the other notes | As long as the backup: a restore needs them |
 | The old data on the server | Until next year's campaign has finished (**not decided**) |
-| The saved wording, with the names from **Users** | Until next year's site has it |
+| The starting file and the saved wording, with the names from **Users** | Until next year's site has it |
 | Personal data elsewhere: reports that people downloaded or got by email, the sending mailbox's **Sent** mail, and the mailbox that got the Testing emails | Ask the Administrator |
 
 Nothing deletes these by itself. Once the site is stopped, the copies in
@@ -478,7 +493,8 @@ trip people up:
 - **Give the new site its own backup folder** in Google Drive, never the old
   site's. Make a new backup key pair, and keep the old key beside the old
   backup.
-- **Nothing is carried over.** Enter the wording, pictures, files, users and
+- **Nothing is carried over by itself,** and the new site can't read the
+  starting file yet. Enter the wording, pictures, files, users and
   report emails from what you saved. Choose the dates, funds and Ministries
   again.
 - **Import the archive files** on **Past campaigns** once the campaign has been

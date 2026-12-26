@@ -4412,6 +4412,11 @@
     }
     sayExport(form, refusal, refusal ? exportLevel(refusal, progress.refused) : null);
     busyStatus.textContent = refusal ? "" : "Download started.";
+    // A page that says when its file was last downloaded (Finish the campaign,
+    // #527) reads itself again now, as it does when its tab is shown again.
+    if (!refusal && liveForm(form).hasAttribute("data-export-reread")) {
+      reread("a[data-reread-on-show][data-in-place]");
+    }
   };
   // Capture phase, so this runs before the busy-state handler above, which
   // leaves a submission script took over alone.

@@ -10,6 +10,7 @@ import contextlib
 import logging
 import re
 from datetime import UTC, date, datetime
+from html import unescape
 from types import SimpleNamespace
 
 import pytest
@@ -46,16 +47,28 @@ FACTS = {
         "message": "The newest backup was copied to Google Drive.",
         "at": WHEN,
     },
+    "setup_file": {
+        "at": WHEN,
+        "by": None,
+        "changed": False,
+        "no_room": [],
+        "missing": [],
+        "lost": 0,
+        "unused": 0,
+        "people": 0,
+        "notices": [],
+    },
     "renewals": {"count": 0, "ended": 0, "ends": None},
 }
+STARTING = FACTS["setup_file"]
 HELD = FACTS["held"] | {"held": 4}
 RENEW = {"count": 45, "ended": 0, "ends": date(2055, 1, 31)}
 # The rows that say Look with nothing counted: the page can't be sure.
-NEVER_SURE = {"mismatched", "archive", "backup"}
+NEVER_SURE = {"mismatched", "archive", "backup", "setup_file"}
 KEYS = [
     ["renewals", "review", "accepted", "mismatched"],
     ["held", "uncertain", "reports"],
-    ["archive", "backup"],
+    ["archive", "backup", "setup_file"],
 ]
 
 
@@ -358,6 +371,54 @@ def test_the_backup_says_what_is_wrong_and_is_never_done(backup, state, words):
     assert ("Last copied:" in row) == bool(backup["at"])
 
 
+@pytest.mark.parametrize(
+    ("found", "state", "words"),
+    [
+        ({"at": None}, "todo", "Not downloaded yet."),
+        ({}, "look", "Keep it until next year's site is set up."),
+        ({"changed": True}, "todo", "The setup has changed since the last download."),
+        (
+            {"no_room": [("Guide.pdf", "9.5 MB")]},
+            "look",
+            "Save these from Hosted files yourself: Guide.pdf (9.5 MB)",
+        ),
+        (
+            {"missing": [("Logo", None)]},
+            "todo",
+            "Upload it again, then download the file: Logo",
+        ),
+        (
+            {"lost": 2},
+            "todo",
+            "2 pictures or documents could not be read at the last download",
+        ),
+        (
+            {"unused": 3},
+            "look",
+            "3 hosted files that no text uses are not in the file.",
+        ),
+        (
+            {"people": 2},
+            "look",
+            "2 people or addresses that get a report email are not in the file.",
+        ),
+        (
+            {"notices": [("Welcome page", "a year"), ("Our building", "a year")]},
+            "look",
+            "2 texts to check next year",
+        ),
+    ],
+)
+def test_the_starting_file_says_what_is_not_in_it(found, state, words):
+    """To do until the setup as it is now was downloaded; then Look. What is
+    left out, and the texts to read, are named beside its button."""
+    found = STARTING | found
+    assert rows(setup_file=found)["setup_file"].state == state
+    row = drawn(setup_file=found).split('data-finish-row="setup_file"')[1]
+    text = unescape(" ".join(re.sub(r"<[^>]+>", " ", row).split()))
+    assert words in text.replace(" :", ":").replace(" (", " (")
+
+
 @pytest.mark.parametrize("key", sorted(FACTS))
 def test_an_unread_fact_is_never_nothing_left(key):
     """Could not check, with its link kept, and the sentence says so."""
@@ -456,10 +517,16 @@ def drawn(menu=None, counts=None, **facts):
         return block.render(context)
 
 
-def test_the_page_has_no_action_and_says_each_state_in_words():
-    """Nothing to press, a word and an icon per row, and no Family data."""
+def test_the_page_has_one_download_and_says_each_state_in_words():
+    """Nothing to press but the starting file's download, which posts in place;
+    a word and an icon per row, and no Family data."""
     main = drawn(archive=MISSING, held=None)
-    assert "<form" not in main and "<button" not in main
+    (form,) = re.findall(r"<form [^>]*>", main)
+    assert 'action="/admin/campaign/finish/setup-file/"' in form
+    assert "data-export-in-place" in form and "data-export-reread" in form
+    assert main.count("<button") == 1
+    # The form stays where the row's facts could not be read.
+    assert "<form" in drawn(setup_file=None)
     assert re.findall(r'data-finish-row="(\w+)"', main) == sum(KEYS, [])
     for word in ("To do", "Done", "Could not check"):
         assert word in main

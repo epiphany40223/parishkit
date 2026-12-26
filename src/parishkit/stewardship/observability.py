@@ -310,6 +310,7 @@ SHAPING_STEPS = frozenset(
         "finish_reports",
         "finish_archive",
         "finish_backup",
+        "finish_setup_file",
         # A Family hub census change whose stored state has no stage (#1678).
         "hub_census_stage",
         # A hub Ministry request or Additional information item whose

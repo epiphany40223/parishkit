@@ -62,6 +62,9 @@ EMAIL_SLOTS = frozenset(
 RETIRED_ALERT = ("email", "critical_alert")
 
 
+CONTENT_KEYS = frozenset({"campaign_id", "kind", "slot", "subject", "html", "text"})
+
+
 def validate_content_records(document):
     """Validate canonical sanitized text and campaign/slot/template relationships.
 
@@ -74,7 +77,7 @@ def validate_content_records(document):
     content, selected = {}, set()
     for record in sections.get("content", []):
         value = record["values"]
-        if set(value) != {"campaign_id", "kind", "slot", "subject", "html", "text"}:
+        if set(value) != CONTENT_KEYS:
             invalid()
         typed(value["campaign_id"], "uuid")
         owner = value["campaign_id"]

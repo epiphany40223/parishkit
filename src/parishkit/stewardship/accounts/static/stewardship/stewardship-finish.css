@@ -27,6 +27,19 @@
 .finish-page .finish-line-two { min-height: 2lh; }
 .finish-page .finish-line-three { min-height: 3lh; }
 .finish-page .finish-line-long { min-height: 5lh; }
+/* Next year's starting file: one part under another, as wide as the row, with
+   the button's status beside it and the link beside the texts to check. The line
+   saying who downloaded it keeps its room; what is listed below may grow with the
+   setup, and the row is the last. */
+.finish-page .finish-row-file { grid-template-columns: 10rem minmax(0, 1fr); }
+.finish-page .finish-row-file .finish-line { max-width: none; }
+.finish-page .finish-line-file { min-height: 2lh; }
+.finish-page .finish-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: var(--s2) 0; }
+.finish-page .finish-file .export-status { flex: 1 1 16rem; margin: 0; }
+.finish-page .finish-check { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s2) var(--s5); margin-top: var(--s2); }
+/* One width, open or closed, so the link beside it stays where it is. */
+.finish-page .finish-check details { flex: 0 1 36rem; }
+.finish-page .finish-out { margin: var(--s1) 0 0; padding-inline-start: 1.25rem; font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* A link and its count at the row's end, the counts one under another; the
    counts' 8rem gives way where it would leave the link too little (#3913). */
@@ -47,7 +60,7 @@
 
 /* No room for three columns beside the menu: one part under another. */
 @media (max-width: 75rem) {
-  .finish-page .finish-row { grid-template-columns: minmax(0, 1fr); }
+  .finish-page :is(.finish-row, .finish-row-file) { grid-template-columns: minmax(0, 1fr); }
   .finish-page .finish-line-two { min-height: 1lh; }
   .finish-page .finish-line-three { min-height: 2lh; }
   .finish-page .finish-line-long { min-height: 3lh; }
@@ -59,6 +72,7 @@
   .finish-page .finish-line-two { min-height: 2lh; }
   .finish-page .finish-line-three { min-height: 3lh; }
   .finish-page .finish-line-long { min-height: 6lh; }
+  .finish-page .finish-line-file { min-height: 3lh; }
 }
 
 /* The narrowest phones. */
@@ -67,4 +81,5 @@
   .finish-page .finish-line { min-height: 2lh; }
   .finish-page :is(.finish-line-two, .finish-line-three) { min-height: 3lh; }
   .finish-page .finish-line-long { min-height: 9lh; }
+  .finish-page .finish-line-file { min-height: 5lh; }
 }
