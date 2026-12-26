@@ -8,7 +8,9 @@ real follow-up handler later sends the very same email (same code and link,
 same rendering) to the refused address only. These tests also prove the
 guard (frozen migration 0077) refuses every other write, that an abandoned
 follow-up becomes "unknown" and is never resent, that the Mail message page
-reports what the follow-up did, and run the file's DO block.
+reports what the follow-up did, and run the file's DO block. A follow-up that
+halts Family mail leaves one log entry (frozen migration 0270, #3868), which
+raises the alert.
 """
 
 from pathlib import Path
@@ -18,6 +20,7 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.accounts.models import PortalUser
+from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.campaigns.credential_models import FamilyAccessToken
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
@@ -34,26 +37,33 @@ from parishkit.stewardship.jobs import address_retry, family_mail_delivery_tasks
 from parishkit.stewardship.jobs.address_retry_models import AddressRetry
 from parishkit.stewardship.jobs.dispatch import claim_hint, recover_hint
 from parishkit.stewardship.jobs.lifetime import maintain_execution
+from parishkit.stewardship.jobs.mail_halt_models import MailboxCheck
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.operational_models import (
     OperationalIncident,
     OperationalNotice,
 )
+from parishkit.stewardship.jobs.operational_sources import critical_log
 from parishkit.stewardship.jobs.outbox_models import OutboxEvent, OutboxMessage
 from parishkit.stewardship.jobs.ownership import lock_task_claim
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
+from parishkit.stewardship.observability import Event
 
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .family_mail_builders import deliver, family_owner
 from .response_builders import activate_response_service, response_source
 from .task_logins import task_login
+from .test_accept_once_postgresql import BANNER, acknowledged
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
+from .test_mail_halt_clear_page_postgresql import post, token_of
+from .test_mail_halt_clear_postgresql import dispatch_settle, halt_row, sender_status
 from .test_mail_health_postgresql import collect, observe  # noqa: F401
 from .test_recipient_suppressions_postgresql import refresh
+from .test_security_events_postgresql import home
 
 pytestmark = pytest.mark.django_db(transaction=True)
 FROZEN = (
@@ -62,6 +72,12 @@ FROZEN = (
     / "0077_address_retry.sql"
 ).read_text(encoding="utf-8")
 CHECK = FROZEN[FROZEN.index("DO $check$") :]
+HALT_LOG = (
+    Path(__file__).resolve().parents[3]
+    / "src/parishkit/stewardship/schema/migrations"
+    / "0270_follow_up_halt_log.sql"
+).read_text(encoding="utf-8")
+HALT_LOG_FUNCTION = "public.stewardship_follow_up_halt_log_v1()"
 ADDRESSES = ("valid@example.org", "zother@example.org")
 FOLLOW_UPS = (
     "SELECT envelope_position, outcome"
@@ -146,6 +162,11 @@ def follow_ups_as_web(message_id, actor_id):
     with task_login(ServiceRole.WEB, exact=True), connection.cursor() as cursor:
         cursor.execute(FOLLOW_UPS, (message_id, actor_id))
         return cursor.fetchall()
+
+
+def halt_entries():
+    """Every log entry that says sending email failed."""
+    return OperationalLog.objects.filter(event=Event.MAIL_PROVIDER_FAILED)
 
 
 def tokens():
@@ -260,10 +281,13 @@ def test_still_refused_waits_and_never_resends_the_accepted_address(
 
 
 @pytest.mark.parametrize(
-    "result",
+    ("result", "reason"),
     [
-        FamilyDeliveryResult(Status.SYSTEMIC, 1),
-        FamilyDeliveryResult(Status.UNKNOWN, 1, health=ProviderHealth.SYSTEMIC),
+        (FamilyDeliveryResult(Status.SYSTEMIC, 1), "smtp_systemic"),
+        (
+            FamilyDeliveryResult(Status.UNKNOWN, 1, health=ProviderHealth.SYSTEMIC),
+            "smtp_delivery_unknown",
+        ),
     ],
     ids=["before the data", "at the data"],
 )
@@ -272,15 +296,29 @@ def test_a_halt_by_a_follow_up_raises_the_alert_once(
     collect,  # noqa: F811
     monkeypatch,
     result,
+    reason,
 ):
     """A lasting fault that a follow-up meets halts all Family mail, so it
-    raises the alert of any such halt: one incident with one notice, however
-    often the collector runs, open until a Family email is accepted (#3866)."""
+    leaves the log entry of any such halt (#3868), one, and that raises the
+    alert: one incident with one notice, however often the collector runs, open
+    until a Family email is accepted (#3866)."""
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         harness, path, message, _ = partly_accepted(dispatch_worker, monkeypatch)
         monkeypatch.setattr(address_retry, "submit_family", lambda *a, **k: result)
-        run_follow_up(follow_up_owner(harness, path), AddressRetry.objects.get())
+        retry = run_follow_up(
+            follow_up_owner(harness, path), AddressRetry.objects.get()
+        )
         assert family_mail_delivery_tasks.FAMILY_CIRCUIT.stopped
+        entry = halt_entries().get()
+        assert (entry.level, entry.schema) == ("CRITICAL", "failure")
+        # Closed words, a count and IDs: nothing else, so no address.
+        assert entry.context == {
+            "failure": "smtp_systemic",
+            "count": 1,
+            "task_id": str(retry.task_id),
+            "message_id": str(message.pk),
+            "reason": reason,
+        }
         for _ in range(3):
             collect()
         incident = OperationalIncident.objects.get(kind="mail_provider_unavailable")
@@ -302,6 +340,117 @@ def test_a_halt_by_a_follow_up_raises_the_alert_once(
     assert incident.resolved_at is not None and incident.occurrences == 1
     phases = OperationalNotice.objects.filter(incident=incident)
     assert sorted(phases.values_list("phase", flat=True)) == ["opened", "resolved"]
+    assert halt_entries().get() == entry
+
+
+def test_a_follow_ups_halt_shows_in_the_logs_and_banner_until_cleared(
+    dispatch_worker,  # noqa: F811
+    collect,  # noqa: F811
+    google,
+    monkeypatch,
+):
+    """System logs and the critical-problems banner show it, and Clear the halt
+    acknowledges it, as for a halt that any other email met (#3868)."""
+    lasting = FamilyDeliveryResult(Status.SYSTEMIC, 1)
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        harness, path, _, _ = partly_accepted(dispatch_worker, monkeypatch)
+        browser, _ = signed_in()
+        assert BANNER not in home(browser)
+        monkeypatch.setattr(address_retry, "submit_family", lambda *a, **k: lasting)
+        run_follow_up(follow_up_owner(harness, path), AddressRetry.objects.get())
+        halt_row()
+        sender_status("halted")
+        collect()
+        page = home(browser)
+        assert BANNER in page and "Email sending failed" in page
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            logs = browser.get("/admin/system/logs/").content.decode()
+        assert "a refusal that stopped all sending" in logs
+        preview = post(browser, action="clear_preview").content.decode()
+        dispatch_settle(MailboxCheck.objects.get())
+        done = post(browser, action="clear_confirm", token=token_of(preview))
+        assert "Halt cleared." in done.content.decode()
+        assert acknowledged() == {halt_entries().get().pk}
+        assert BANNER not in home(browser)
+
+
+@pytest.fixture
+def before_halt_log():
+    """The schema as the release before 0270 has it, and the step that upgrades."""
+
+    def upgrade():
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(HALT_LOG)
+
+    def remove():
+        with connection.cursor() as cursor:
+            cursor.execute(f"DROP FUNCTION IF EXISTS {HALT_LOG_FUNCTION} CASCADE")
+
+    remove()
+    try:
+        yield upgrade
+    finally:
+        remove()
+        upgrade()
+
+
+def test_a_halt_from_before_the_upgrade_is_not_told_of_again(
+    dispatch_worker,  # noqa: F811
+    collect,  # noqa: F811
+    before_halt_log,
+    monkeypatch,
+):
+    """The release before raised the alert without an entry. The upgrade adds
+    none, and the open alert is neither counted again nor sent again."""
+    lasting = FamilyDeliveryResult(Status.SYSTEMIC, 1)
+    with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
+        harness, path, _, _ = partly_accepted(dispatch_worker, monkeypatch)
+        monkeypatch.setattr(address_retry, "submit_family", lambda *a, **k: lasting)
+        run_follow_up(follow_up_owner(harness, path), AddressRetry.objects.get())
+        # What that release's collector did for such a halt.
+        with work_transaction():
+            critical_log(Event.MAIL_PROVIDER_FAILED)
+        before_halt_log()
+        for _ in range(2):
+            collect()
+    incident = OperationalIncident.objects.get(kind="mail_provider_unavailable")
+    assert incident.occurrences == 1 and incident.resolved_at is None
+    assert OperationalNotice.objects.filter(incident=incident).count() == 1
+    assert not halt_entries().exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (f"DROP FUNCTION {HALT_LOG_FUNCTION} CASCADE", "is not installed"),
+        (
+            f"ALTER FUNCTION {HALT_LOG_FUNCTION} SECURITY INVOKER",
+            "is not the one this file installs",
+        ),
+        (
+            f"GRANT EXECUTE ON FUNCTION {HALT_LOG_FUNCTION} TO PUBLIC",
+            "is not the one this file installs",
+        ),
+        (
+            "DROP TRIGGER stewardship_follow_up_halt_log"
+            " ON public.stewardship_outbox_address_retry",
+            "trigger was not created",
+        ),
+    ],
+    ids=["gone", "invoker", "public", "no trigger"],
+)
+def test_the_halt_log_migration_refuses_anything_else(change, message):
+    """0270's closing check passes as installed and refuses each other state."""
+    check = HALT_LOG[HALT_LOG.index("DO $check$") :]
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(check)
+        cursor.execute(change)
+        with (
+            pytest.raises(DatabaseError, match=f"Migration 0270: .*{message}"),
+            transaction.atomic(),
+        ):
+            cursor.execute(check)
+        transaction.set_rollback(True)
 
 
 def test_an_outage_met_by_a_follow_up_raises_nothing(
@@ -320,6 +469,7 @@ def test_an_outage_met_by_a_follow_up_raises_nothing(
         assert retry.state == "unknown"
         assert not family_mail_delivery_tasks.FAMILY_CIRCUIT.stopped
         collect()
+    assert not halt_entries().exists()
     assert not OperationalIncident.objects.filter(
         kind="mail_provider_unavailable"
     ).exists()
@@ -345,6 +495,7 @@ def test_a_changed_address_ends_the_follow_up_unsent(
             follow_up_owner(harness, path), AddressRetry.objects.get()
         )
     assert (retry.state, retry.reason) == ("cancelled", "recipients_changed")
+    assert not halt_entries().exists()
     assert retry.sealed_substitutions is None and retry.attempt == 0
     assert TaskRun.objects.get(pk=retry.task_id).state == "cancelled"
 
@@ -403,6 +554,7 @@ def test_an_abandoned_follow_up_is_unknown_and_never_resent(
             )
     retry.refresh_from_db()
     assert (retry.state, retry.reason) == ("unknown", "recovery_unknown")
+    assert not halt_entries().exists()
     assert retry.remaining == [1] and retry.sealed_substitutions is None
     assert TaskRun.objects.get(pk=retry.task_id).state == "failed"
 

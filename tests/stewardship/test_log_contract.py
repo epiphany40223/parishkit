@@ -286,11 +286,14 @@ def test_every_sql_producer_of_a_serious_entry_names_its_context():
     """Each trigger that writes WARNING or above writes its event's keys.
 
     The fresh-install files hold every current body; a producer replaced by a
-    migration equals its baseline copy (test_schema_migration_files).
+    migration equals its baseline copy (test_schema_migration_files). One that a
+    migration creates is only in its frozen file, named here: a later
+    one that replaces that body must be named instead.
     """
     values = {event.value: event for event in Event}
     found = set()
-    for path in sorted(SCHEMA.glob("*.sql")):
+    created = SCHEMA / "migrations/0270_follow_up_halt_log.sql"
+    for path in (*sorted(SCHEMA.glob("*.sql")), created):
         for name, body in _functions(path.read_text(encoding="utf-8")):
             for insert in re.finditer(
                 r"INSERT INTO (?:public\.)?stewardship_operational_log", body
@@ -320,6 +323,7 @@ def test_every_sql_producer_of_a_serious_entry_names_its_context():
                 assert REQUIRED[event] <= written, (name, event)
     assert {
         ("stewardship_mail_health_result_v1", Event.MAIL_PROVIDER_FAILED),
+        ("stewardship_follow_up_halt_log_v1", Event.MAIL_PROVIDER_FAILED),
         ("stewardship_ops_delivery_error_v1", Event.TASK_FAILED),
         ("stewardship_security_delivery_error_v1", Event.TASK_FAILED),
         ("stewardship_ops_slack_error_v1", Event.TASK_FAILED),

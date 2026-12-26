@@ -28,7 +28,8 @@ ADDRESS_RETRY_STATES = (
 # States after which the follow-up never sends again.
 ADDRESS_RETRY_TERMINAL = ("finished", "unknown", "failed", "cancelled")
 # The ``reason`` of a follow-up that ended on a fault that halts Family mail,
-# before or after the data was sent; mail_health raises the alert from it.
+# before or after the data was sent. A trigger on it (frozen migration 0270)
+# writes the ``mail_provider_failed`` entry that raises the alert.
 HALTED = "family_mail_halted"
 
 

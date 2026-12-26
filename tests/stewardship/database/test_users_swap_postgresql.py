@@ -808,6 +808,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # reading of a value taken back, so it runs again whole, last of all.
 # 0269 (#3012) adds only a check to the configurations
 # (``before_configuration_palette``), and runs again unless it is there.
+# 0270 (#3868) creates one trigger function (``CLOSURE_CREATED``) on 0077's
+# table, and replaces nothing.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1434,6 +1436,12 @@ CLOSURE_CREATED = {
     "public.stewardship_update_notice_guard_v1()": (
         "stewardship_jobs",
         "0053_update_notice",
+    ),
+    # 0270 (#3868): the log entry of a follow-up's halt. Its trigger goes with
+    # 0077's table, whose file runs before this one.
+    "public.stewardship_follow_up_halt_log_v1()": (
+        "stewardship_jobs",
+        "0057_follow_up_halt_log",
     ),
 }
 # 0233's five functions (#3151); see the note above CLOSURE_CREATED.

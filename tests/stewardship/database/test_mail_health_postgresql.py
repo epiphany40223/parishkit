@@ -336,23 +336,6 @@ def failed_checks():
     return [entry.context["failure"] for entry in entries]
 
 
-def test_a_failing_follow_up_check_stops_no_recovery(mail_run, collect, monkeypatch):
-    """The check for a follow-up's halt fails alone (#3866): an outage's
-    incident still opens, and ends once an email is accepted."""
-    _, _, send = mail_run
-    monkeypatch.setattr(operational_collection, "observe_follow_up_halt", broken)
-    for _ in range(3):
-        send(FamilyDeliveryResult(Status.UNAVAILABLE, 1))
-    collect()
-    incident = OperationalIncident.objects.get(kind="mail_provider_unavailable")
-    assert incident.resolved_at is None
-    send(FamilyDeliveryResult(Status.ACCEPTED, 1))
-    collect()
-    incident.refresh_from_db()
-    assert incident.resolved_at is not None
-    assert failed_checks() == ["mail_health_check"] * 2
-
-
 def test_a_failing_mail_check_leaves_the_others_alone(collect, monkeypatch):
     """The mail check fails: the waiting CRITICAL entry is still taken in, the
     checks before and after it still run, and one entry names it."""

@@ -2185,15 +2185,18 @@ and it is never retried.
 A lasting fault that a follow-up meets
 [halts all Family mail](#when-the-provider-keeps-refusing-the-emails), as any
 Family email's does, but a follow-up stores no outbox event, from which the
-alert is raised for those. It ends with the reason `family_mail_halted`
-instead, and the operational collector, within about a minute, opens the same
-`mail_provider_unavailable` incident from it, or counts it in the open one
-(`mail_health.observe_follow_up_halt`, #3866). An incident last seen since
-the halt has taken it in, so one halt never counts twice and never reopens an
-incident that ended. The alert goes out by email and Slack and shows on System
-health. This halt has no `mail_provider_failed` entry, so it isn't in System
-logs or the critical-problems banner
-([#3868](https://github.com/epiphany40223/parishkit/issues/3868)).
+`mail_provider_failed` entry is written for those. It ends with the reason
+`family_mail_halted` instead, and a trigger on that end
+(`stewardship_follow_up_halt_log_v1`,
+[#3868](https://github.com/epiphany40223/parishkit/issues/3868)) writes the
+same entry in the same transaction, naming the email and the follow-up's task.
+A follow-up ends once, so it writes at most one entry; every other end writes
+none. If the entry can't be written, the end isn't stored either: a halt never
+goes unrecorded.
+From there the halt is like any other: System logs and the critical-problems
+banner show it, the operational collector opens or counts in the
+`mail_provider_unavailable` incident from it once, and Clear the halt
+acknowledges it. Mail dispatch still may not write such an entry itself.
 
 The accepted attempt counts as these addresses' first, so the follow-up
 continues the message's own per-address throttle schedule: its first try
@@ -2666,7 +2669,7 @@ Administrator [clears the halt](../admin-portal/spec.md#clear-a-halted-mail-send
 and three consecutive shared outages pause a consumer (ten minutes for Family
 mail, five for Administrator alert and security mail) and then
 admit one probe; both raise the CRITICAL `mail_provider_failed` incident
-([a follow-up's fault](#addresses-refused-for-now) through the collector)
+([a follow-up's fault](#addresses-refused-for-now) too)
 rather than a flood of identical failures (see the
 [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#two-mail-consumers)).
 

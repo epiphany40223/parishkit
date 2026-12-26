@@ -523,7 +523,7 @@ def settled(row, result, now):
     the attempt budget or the expiry ends it as "failed". A fault that halts
     Family mail (SYSTEMIC health) changes neither state, "failed" before the
     data was sent and "unknown" after, only the reason, to ``HALTED``: the
-    alert is raised from that (mail_health.observe_follow_up_halt).
+    log entry that raises the alert is written from that (migration 0270).
     """
     envelope = list(row.remaining)
     if result.recipient_count != len(envelope):

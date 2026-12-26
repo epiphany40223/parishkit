@@ -2476,9 +2476,11 @@ It stores positions in that rendering's routed envelope, never addresses:
 (still to send) and `refused` (refused permanently), with the latest
 follow-up outcome as a status and positions. Its state is `waiting`,
 `submitting`, `finished`, `unknown`, `failed` or `cancelled`; the last four
-are terminal. Its `reason` says why it ended; for `family_mail_halted` the
-worker, which reads only that and when it ended, raises
-[the alert](../background-processing/spec.md#addresses-refused-for-now).
+are terminal. Its `reason` says why it ended; for `family_mail_halted` a
+trigger writes the log entry that raises
+[the alert](../background-processing/spec.md#addresses-refused-for-now). The
+worker reads only that and when it ended, to tell when the alert
+is repeated and when it may end.
 Like the message, it keeps a copy of the message's sealed
 code-and-link reference (taken before the acceptance scrubbed the message's)
 until it ends, and the credential generation and link epoch it was sealed

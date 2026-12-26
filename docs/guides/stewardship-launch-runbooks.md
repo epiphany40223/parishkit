@@ -304,9 +304,7 @@ Then take the backup that step 7 of the activation asks for.
 Slack if configured (its email may not arrive, for the reason above) and as
 the critical-events banner; Family or staff mail stops arriving; the
 **Sent mail** page (`/admin/mail/sent/`) shows messages in
-`retry_wait`. A halt that a follow-up to one refused address met shows in
-System health and the alert, but not in the banner or System logs
-([#3868](https://github.com/epiphany40223/parishkit/issues/3868)).
+`retry_wait`.
 
 **Start at System health.** The alert says "Email sending failed", whatever the
 cause, and links System health, whose Mail tile says what happened. If the mail

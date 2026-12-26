@@ -123,7 +123,7 @@ class DeliveryCircuit:
     (``lift``, ADM-13 PR 4a), even then. The durable record of both is the
     provider evidence: the stored outcomes that halt the circuit also raise
     the CRITICAL ``mail_provider_failed`` incident (schema/mail_health.sql; a
-    follow-up's, jobs/mail_health.py), and the first healthy outcome after
+    follow-up's, frozen migration 0270), and the first healthy outcome after
     the cooldown resolves it (after a halt, only an accepted Family or
     report email does).
 
