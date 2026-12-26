@@ -2532,6 +2532,7 @@ pk_stewardship_worker function stewardship_added_member_candidates_v1(uuid, uuid
 pk_stewardship_worker function stewardship_admin_session_purge_v1(uuid[]) EXECUTE
 pk_stewardship_worker function stewardship_anonymous_session_purge_v1(integer) EXECUTE
 pk_stewardship_worker function stewardship_campaign_archive_answers_v1(uuid, timestamp with time zone) EXECUTE
+pk_stewardship_worker function stewardship_campaign_archive_questions_v1(uuid, timestamp with time zone) EXECUTE
 pk_stewardship_worker function stewardship_campaign_archive_renewal_v1(uuid, uuid, integer) EXECUTE
 pk_stewardship_worker function stewardship_campaign_comparison_v1(uuid, date, numeric[], uuid) EXECUTE
 pk_stewardship_worker function stewardship_current_submit_failures_v1(integer) EXECUTE

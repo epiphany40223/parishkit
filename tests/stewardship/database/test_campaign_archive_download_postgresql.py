@@ -69,7 +69,10 @@ FROZEN = (
     / "src/parishkit/stewardship/schema/migrations/0084_campaign_archive_exports.sql"
 )
 ROUTE = "/admin/parish/past-campaigns/archive/"
-ANSWERS = "public.stewardship_campaign_archive_answers_v1(%s,%s)"
+ANSWERS = "public.stewardship_campaign_archive_answers_v1"
+# The answers to the parish's own questions (0280, #1063), which this scenario's
+# campaign doesn't ask.
+QUESTIONS = "public.stewardship_campaign_archive_questions_v1"
 
 
 @pytest.fixture(autouse=True)
@@ -397,29 +400,33 @@ def test_only_a_current_administrator_may_export(
     assert not ExportRequest.objects.exists()
 
 
-def test_the_answers_read_is_the_workers_only(scenario):
+@pytest.mark.parametrize(
+    ("function", "found"), [(ANSWERS, len(PLEDGES)), (QUESTIONS, 0)]
+)
+def test_the_answers_read_is_the_workers_only(scenario, function, found):
     """Only the worker login (and the owner) may read the answers' parts."""
     harness, ready, *_ = scenario
+    select = f"SELECT * FROM {function}(%s,%s)"
     opened = harness.campaign.active_configuration.starts_at
     cutoff = opened + timedelta(days=1)
     with (
         task_login(ServiceRole.WORKER, exact=True, reconnect=True),
         connection.cursor() as cursor,
     ):
-        cursor.execute("SELECT * FROM " + ANSWERS, [ready.pk, cutoff])
+        cursor.execute(select, [ready.pk, cutoff])
         rows = cursor.fetchall()
-    assert len(rows) == len(PLEDGES)
+    assert len(rows) == found
     with (
         task_login(ServiceRole.WEB, exact=True, reconnect=True),
         pytest.raises(DatabaseError),
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
-        cursor.execute("SELECT * FROM " + ANSWERS, [ready.pk, cutoff])
+        cursor.execute(select, [ready.pk, cutoff])
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("CREATE ROLE p1018a_probe LOGIN NOINHERIT")
         cursor.execute(
-            "GRANT EXECUTE ON FUNCTION public.stewardship_campaign_archive_answers_v1"
+            f"GRANT EXECUTE ON FUNCTION {function}"
             "(uuid, timestamp with time zone) TO p1018a_probe"
         )
         cursor.execute("SET LOCAL SESSION AUTHORIZATION p1018a_probe")
@@ -427,7 +434,7 @@ def test_the_answers_read_is_the_workers_only(scenario):
             pytest.raises(DatabaseError, match="Only the general worker"),
             transaction.atomic(),
         ):
-            cursor.execute("SELECT * FROM " + ANSWERS, [ready.pk, cutoff])
+            cursor.execute(select, [ready.pk, cutoff])
         transaction.set_rollback(True)
 
 

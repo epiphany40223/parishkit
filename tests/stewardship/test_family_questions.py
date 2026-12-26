@@ -22,7 +22,7 @@ from parishkit.stewardship.campaigns.family_questions import KEY
 from parishkit.stewardship.responses import inputs
 from parishkit.stewardship.responses.answers import InvalidAnswers
 from parishkit.stewardship.responses.inputs import definition_digest
-from parishkit.stewardship.responses.questions import drawn_questions
+from parishkit.stewardship.responses.questions import answer_words, drawn_questions
 
 from . import campaign_factory
 from .configuration_factory import configuration_version
@@ -254,3 +254,30 @@ def test_the_three_kinds_stand_beside_pages_and_boxes():
         family_pages=ONE, family_boxes=boxes("cannot_give"), **{KEY: THREE}
     )
     campaign_values(values["values"])
+
+
+def test_an_answer_in_words():
+    """What a file says of each kind, also of a missing key and of a choice that the
+    question no longer has."""
+    how = choice(2, 1, 3)
+    said = [
+        answer_words(question, value)
+        for question, value in (
+            (tick(1), True),
+            (tick(1), None),
+            (how, 3),
+            (how, 2),
+            (how, None),
+            (written(3), "Ann knows"),
+            (written(3), None),
+        )
+    ]
+    assert said == [
+        "Ticked",
+        "Not ticked",
+        "Way 3",
+        "A choice since removed",
+        "No answer",
+        "Ann knows",
+        "No answer",
+    ]

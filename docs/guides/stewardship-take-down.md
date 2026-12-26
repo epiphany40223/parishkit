@@ -111,7 +111,8 @@ site can read.
    sheet `families` must have a row for each Family that answered. Close the
    file without saving it.
 4. Put it in the parish's restricted archive folder. It holds each Family's
-   giving, so put it nowhere else.
+   giving and, if the parish asked questions of its own, each Family's answers.
+   Anyone who can open the folder can read them, so put it nowhere else.
 5. Open it once **from that folder**. Only then is it saved.
 6. See that the folder also has the files of the **earlier years** that **Past
    campaigns** lists. Next year's site starts with none of them.
@@ -119,7 +120,9 @@ site can read.
 If a late answer or a corrected pledge comes in after this, do all of it again.
 After a late answer, the button works again the next day.
 
-The archive holds no names, addresses, comments, census changes or emails.
+Apart from the answers to the parish's own questions, which may hold anything a
+Family wrote, the archive holds no names, addresses, comments, census changes or
+emails.
 Those exist only on this site and in its backups. If the parish wants another
 report, download it now from the report's own page.
 

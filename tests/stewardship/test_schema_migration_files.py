@@ -872,6 +872,9 @@ FROZEN = {
     "0279_family_questions.sql": (
         "7801de590bf905763515682c6c24636570b7372036c41558a67fd4e9d48f3356"
     ),
+    "0280_archive_parish_answers.sql": (
+        "10a8f03e2ef18d7a77afbec0136d21fdb1e1e3fb0732f083bfd269460a8745b2"
+    ),
 }
 
 

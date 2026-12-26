@@ -13,7 +13,10 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from parishkit.stewardship.archive.workbook import (
+    ANSWERS_COUNT,
+    ANSWERS_VERSION,
     FINANCIAL_FORMS,
+    PARISH_ANSWERS,
     SCHEMA,
     SCHEMA_VERSION,
     build_workbook,
@@ -159,6 +162,24 @@ def campaign(submissions=None, *, active=ACTIVE):
         "ministry_responses": ministry,
     }
     return metadata, sheets
+
+
+def answered(answer="On foot"):
+    """``campaign`` as version 1.1: each Family's answers to two own questions of the
+    parish, the first Family's first one being ``answer``."""
+    metadata, sheets = campaign()
+    rows = [
+        {"family_key": family["family_key"], "question": question, "answer": words}
+        for family in sheets["families"]
+        for question, words in (
+            ("How do you come to Mass?", "By car"),
+            ("I want a visit", "Not ticked"),
+        )
+    ]
+    rows[0]["answer"] = answer
+    metadata = set_metadata(metadata, "schema_version", ANSWERS_VERSION)
+    metadata = set_metadata(metadata, ANSWERS_COUNT, len(rows))
+    return metadata, {**sheets, PARISH_ANSWERS: rows}
 
 
 def _daily(attributed, days, active):

@@ -1,4 +1,4 @@
-"""The campaign archive workbook, format version 1.0 (#1018).
+"""The campaign archive workbook, format versions 1.0 and 1.1 (#1018).
 
 One XLSX workbook per campaign holds its Family-level results, every source
 submission, the day-by-day series and provenance. This module is the one
@@ -17,6 +17,10 @@ may be a Family identifier or an amount. ``build_workbook`` and
 the end-of-campaign export (``archive.export``, #1018 part (a)) with a
 campaign's own. Given ``as_of``, the saved package is re-packed so the same
 content always gives the same bytes (``repack``).
+
+Version 1.1 (#1063) adds one sheet, ``parish_answers``: the answers to the
+parish's own questions. A file is 1.1 only when its campaign asked some; any
+other stays 1.0, exactly as before.
 
 The pledge band set and the quartile calculation of the comparison report
 live here too, beside the format, so a band-set change is one edit.
@@ -41,8 +45,10 @@ from .package import PackageRefused, check_package
 SCHEMA = "stewardship-campaign-archive"
 # The version this reader implements; a file of the same major version and
 # any minor version is read, ignoring what a later minor version added.
-READER_VERSION = (1, 0)
+READER_VERSION = (1, 1)
 SCHEMA_VERSION = "1.0"
+# The version of a file with the answers to the parish's own questions.
+ANSWERS_VERSION = "1.1"
 MAX_PROBLEMS = 50
 MAX_ROWS = 500_000
 # Bounds no real value comes near, so arithmetic and storage stay bounded:
@@ -381,6 +387,35 @@ SHEETS: dict[str, tuple[Column, ...]] = {
 }
 SHEET_ORDER = ("README", *SHEETS)
 
+# The sheet version 1.1 adds (#1063). Its answers may hold anything a Family
+# wrote, so a problem never repeats one, and the import stores nothing from it.
+PARISH_ANSWERS = "parish_answers"
+ANSWER_COLUMNS = (
+    Column("family_key", _T, "A families key."),
+    Column(
+        "question",
+        _T,
+        "The parish's own question, worded as the Family was asked it.",
+    ),
+    Column(
+        "answer",
+        _T,
+        "Ticked or Not ticked, the words of the choice, or what the Family "
+        "wrote; No answer when it left the question open.",
+    ),
+)
+# Every sheet's columns by its name, whatever the version.
+COLUMNS = {**SHEETS, PARISH_ANSWERS: ANSWER_COLUMNS}
+
+
+def version_sheets(minor):
+    """The data sheets that version 1.``minor`` defines, in the writer's order."""
+    names = list(SHEETS)
+    if minor >= 1:
+        names.insert(names.index("metadata"), PARISH_ANSWERS)
+    return {name: COLUMNS[name] for name in names}
+
+
 METADATA_KEYS: tuple[MetadataKey, ...] = (
     MetadataKey("schema", _T, "Always 'stewardship-campaign-archive'."),
     MetadataKey(
@@ -475,6 +510,8 @@ KNOWN_COUNTS = (
     "count.unattributed_rows",
     "count.ministry_response_rows",
 )
+# The count version 1.1 adds; in a 1.0 file the name is any other count's.
+ANSWERS_COUNT = "count.parish_answer_rows"
 INSTANT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # A C0 control character other than tab and newline (NUL included): text
 # holding one is refused, since PostgreSQL cannot store NUL in text or jsonb
@@ -500,6 +537,21 @@ README_LINES = (
     "unknown or not applicable, never zero; cells hold values, never formulas.",
     "A reader checks the schema and version in 'metadata', every header and "
     "cell, and the sums across sheets; a corrected file must keep them in step.",
+)
+# A 1.1 file's lines. Its sheet of answers is private in another way than the
+# rest: a Family may have written anything there.
+ANSWERS_README_LINES = (
+    f"{SCHEMA} version {ANSWERS_VERSION}",
+    README_LINES[1]
+    + " 'parish_answers' holds each Family's answers to the parish's own "
+    "questions, from its last submission.",
+    "PRIVATE: this file holds Family-level giving and, in 'parish_answers', what "
+    "each Family answered to the parish's own questions, partly in its own words. "
+    "Keep it only in the parish's restricted archive: whoever can open it can read "
+    "those answers. Apart from them, it holds no names, email or postal addresses, "
+    "phone numbers, IP addresses, comments, talents, free-text answers, Family "
+    "codes, credentials or edit links.",
+    *README_LINES[3:],
 )
 
 
@@ -589,7 +641,7 @@ def _letter(index):
 
 def _cell(sheet, column, row):
     """The cell reference of a named column of a sheet in one row."""
-    names = [c.name for c in SHEETS[sheet]]
+    names = [c.name for c in COLUMNS[sheet]]
     return f"{_letter(names.index(column))}{row}"
 
 
@@ -853,23 +905,26 @@ class _Reader:
         """Read and check every sheet, then the cross-sheet rules."""
         self._sheets()
         metadata, rows = self._metadata()
-        self._unknown_sheets()
+        self._version_sheets()
         self._readme()
         families = self._families()
         submissions = self._submissions()
         daily = self._daily()
-        ministry_rows = self._ministry(families)
+        ministry_rows = self._family_rows("ministry_responses", families)
+        answer_rows = (
+            self._family_rows(PARISH_ANSWERS, families) if self.minor >= 1 else 0
+        )
         if self.problems:
             raise _Stop
         _Consistency(metadata, rows, families, submissions, daily, self.add).check(
-            ministry_rows
+            ministry_rows, answer_rows
         )
         if self.problems:
             raise _Stop
         notes, other_counts = {}, {}
         for key, (_, value) in rows.items():
             prefix = _pattern_prefix(key)
-            if prefix not in ("note.", "count.") or key in KNOWN_COUNTS:
+            if prefix not in ("note.", "count.") or key in self._known_counts():
                 continue
             text = None if _blank(value) else convert(SHEETS["metadata"][1], value)
             (notes if prefix == "note." else other_counts)[key] = text
@@ -898,7 +953,11 @@ class _Reader:
     # Sheets and rows
 
     def _sheets(self):
-        """README first and every defined sheet present; missing ones are fatal."""
+        """README first and every sheet of version 1.0 present; missing ones are fatal.
+
+        The metadata sheet, read next, says whether the file is a later version,
+        whose own sheets ``_version_sheets`` checks.
+        """
         names = self.book.sheetnames
         if not names or names[0] != "README":
             self.add("sheet_order", "the first sheet must be README", "workbook")
@@ -908,17 +967,35 @@ class _Reader:
         if missing:
             raise _Stop
 
-    def _unknown_sheets(self):
-        """Refuse a sheet version 1.0 does not define; a later minor's are ignored."""
+    def _version_sheets(self):
+        """Every sheet the file's own version defines, and no other.
+
+        A missing one is fatal. The sheets a later minor version than this
+        reader's added are ignored.
+        """
+        defined, names = version_sheets(self.minor), self.book.sheetnames
+        missing = [name for name in defined if name not in names]
+        for name in missing:
+            self.add("sheet_missing", f"the sheet {name} is missing", "workbook")
+        if missing:
+            raise _Stop
         if self.minor > READER_VERSION[1]:
             return
-        for position, name in enumerate(self.book.sheetnames, start=1):
-            if name not in SHEET_ORDER:
+        for position, name in enumerate(names, start=1):
+            if name != "README" and name not in defined:
                 self.add(
                     "sheet_not_defined",
-                    f"sheet {position} is not defined in version {SCHEMA_VERSION}",
+                    f"sheet {position} is not defined in version {self._version()}",
                     "workbook",
                 )
+
+    def _version(self):
+        """The file's version, as a problem names it."""
+        return f"{READER_VERSION[0]}.{self.minor}"
+
+    def _known_counts(self):
+        """The counts that the file's version has the reader recompute."""
+        return KNOWN_COUNTS + ((ANSWERS_COUNT,) if self.minor >= 1 else ())
 
     def _count(self):
         """Count one row read; past MAX_ROWS the file is too large."""
@@ -949,7 +1026,7 @@ class _Reader:
         sheet is read before the version is known, so its extra columns are
         checked once it is.
         """
-        columns = SHEETS[name]
+        columns = COLUMNS[name]
         names = [
             None if cell.data_type in NOT_LITERAL else cell.value for cell in header
         ]
@@ -978,10 +1055,10 @@ class _Reader:
         return len(names)
 
     def _column_not_defined(self, name, cell):
-        """Record a header cell this reader's version does not define."""
+        """Record a header cell the file's version does not define."""
         self.add(
             "column_not_defined",
-            f"column not defined in version {SCHEMA_VERSION}",
+            f"column not defined in version {self._version()}",
             name,
             cell,
         )
@@ -1002,7 +1079,7 @@ class _Reader:
         if width is None:
             self.incomplete.add(name)
             return
-        known = len(SHEETS[name])
+        known = len(COLUMNS[name])
         ended = False
         for number, row in enumerate(rows, start=2):
             self._count()
@@ -1048,7 +1125,9 @@ class _Reader:
         a problem.
         """
         row, usable = {"_row": number}, True
-        for index, (column, value) in enumerate(zip(SHEETS[name], values, strict=True)):
+        for index, (column, value) in enumerate(
+            zip(COLUMNS[name], values, strict=True)
+        ):
             if _blank(value):
                 if not column.optional:
                     usable = False
@@ -1167,9 +1246,9 @@ class _Reader:
             return None
 
     def _pattern_value(self, name, number, value):
-        """Check an optional repeatable key; an unknown key is a problem in 1.0."""
+        """Check an optional repeatable key; an unknown key is a problem."""
         if _pattern_prefix(name) is not None:
-            if name in KNOWN_COUNTS:
+            if name in self._known_counts():
                 key = MetadataKey(name, _I, "", minimum=0)
                 self._defined_value(key, number, value)
             elif not _blank(value):
@@ -1181,7 +1260,7 @@ class _Reader:
         if self.minor <= READER_VERSION[1]:
             self.add(
                 "metadata_key_not_defined",
-                f"key not defined in version {SCHEMA_VERSION}",
+                f"key not defined in version {self._version()}",
                 "metadata",
                 f"A{number}",
             )
@@ -1287,16 +1366,17 @@ class _Reader:
             daily.append(row)
         return daily
 
-    def _ministry(self, families):
-        """Count the Ministry answers, checking each cell and its Family key.
+    def _family_rows(self, name, families):
+        """Count the rows of ``name`` (the Ministry answers, or those to the parish's
+        own questions), checking each cell and its Family key.
 
         The rows are not kept: nothing past the checks uses them, and they
         are most of the file.
         """
         count = 0
-        for number, values in self._rows("ministry_responses"):
+        for number, values in self._rows(name):
             count += 1
-            row = self._typed("ministry_responses", number, values)
+            row = self._typed(name, number, values)
             if (
                 row is not None
                 and "families" not in self.incomplete
@@ -1305,7 +1385,7 @@ class _Reader:
                 self.add(
                     "family_key",
                     "family_key must be a key of the families sheet",
-                    "ministry_responses",
+                    name,
                     f"A{number}",
                 )
         return count
@@ -1369,13 +1449,13 @@ class _Consistency:
             (s for s in submissions if s["attributed"]), key=submission_order
         )
 
-    def check(self, ministry_rows):
+    def check(self, ministry_rows, answer_rows):
         """Every rule, each recording its own problems."""
         self._times()
         self._submission_order()
         self._families()
         self._daily()
-        self._metadata(ministry_rows)
+        self._metadata(ministry_rows, answer_rows)
 
     def _times(self):
         """Each instant gives its row's local date, which gives its day."""
@@ -1611,7 +1691,7 @@ class _Consistency:
                     _cell("daily", column, last["_row"]),
                 )
 
-    def _metadata(self, ministry_rows):
+    def _metadata(self, ministry_rows, answer_rows):
         """Metadata against the rows: last date, as_of, active count, counts."""
         metadata = self.metadata
 
@@ -1646,6 +1726,8 @@ class _Consistency:
             "count.unattributed_rows": len(self.submissions) - len(self.attributed),
             "count.ministry_response_rows": ministry_rows,
         }
+        if metadata["schema_version"] != SCHEMA_VERSION:
+            counts[ANSWERS_COUNT] = answer_rows
         for key, value in counts.items():
             if key not in self.rows:
                 continue
@@ -1761,10 +1843,24 @@ def _metadata_text(value):
     return str(_cell_value(value))
 
 
-def readme_rows():
+# What an XLSX can't hold in a cell, or this format's reader refuses there.
+UNWRITABLE = re.compile(r"[\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def literal_text(text):
+    """A person's own words as a cell can hold them.
+
+    A line end becomes a newline, and a character no cell can hold the replacement
+    character. Without this one odd character in an answer would keep the parish from
+    its whole archive, and openpyxl's refusal would quote the answer in a log.
+    """
+    return UNWRITABLE.sub("\ufffd", text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def readme_rows(minor=0):
     """The README sheet's rows: the description, then the generated dictionary."""
-    rows = [[line] for line in README_LINES]
-    for name, columns in SHEETS.items():
+    rows = [[line] for line in (ANSWERS_README_LINES if minor else README_LINES)]
+    for name, columns in version_sheets(minor).items():
         rows += [[], [f"Sheet '{name}'"]]
         rows += [[c.name, c.type_text, c.description] for c in columns]
     rows += [[], ["Metadata keys"]]
@@ -1778,29 +1874,38 @@ def build_workbook(metadata, sheets):
 
     ``metadata`` is a list of (key, value, note) rows; ``sheets`` maps a data
     sheet name to a list of row dicts keyed by column name (a missing column
-    is blank). Money is written as a number, instants and dates as text.
+    is blank). Money is written as a number, instants and dates as text. With
+    ``parish_answers`` among the sheets the workbook has version 1.1's sheets,
+    otherwise 1.0's; the caller's ``schema_version`` must say the same.
     """
     import openpyxl
+
+    minor = 1 if PARISH_ANSWERS in sheets else 0
 
     book = openpyxl.Workbook()
     readme = book.active
     readme.title = "README"
-    for row in readme_rows():
+    for row in readme_rows(minor):
         readme.append(row)
     rows = dict(sheets)
     rows["metadata"] = [
         {"key": key, "value": _metadata_text(value), "note": note}
         for key, value, note in metadata
     ]
-    for name, columns in SHEETS.items():
+    for name, columns in version_sheets(minor).items():
         sheet = book.create_sheet(name)
         names = [column.name for column in columns]
         sheet.append(names)
-        for row in rows.get(name, ()):
+        for number, row in enumerate(rows.get(name, ()), start=2):
             unknown = set(row) - set(names)
             if unknown:
                 raise ValueError(f"{name}: unknown columns {sorted(unknown)}")
             sheet.append([_cell_value(row.get(column)) for column in names])
+            if name == PARISH_ANSWERS:
+                # Words that start with "=" or read "#N/A" are text, never a
+                # formula or an error.
+                for column in range(1, len(names) + 1):
+                    sheet.cell(number, column).data_type = "s"
     return book
 
 

@@ -404,3 +404,9 @@ number = 279
 issue = 1063
 branch = "pr/own-questions"
 status = "reserved"
+
+[[reservation]]
+number = 280
+issue = 1063
+branch = "pr/questions-archive"
+status = "reserved"

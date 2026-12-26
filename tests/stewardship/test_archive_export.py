@@ -239,6 +239,106 @@ def test_ministry_rows_number_members_by_duid_then_proposed_members():
     ]
 
 
+def asked(*answers):
+    """Three own questions of the parish with these answers, as a version holds them."""
+    words = ("I want a visit", "How do you come to Mass?", "What should we ask?")
+    return tuple(zip(words, answers, strict=True))
+
+
+def with_answers():
+    """``versions`` with answers. Family 1001's first ones count no more."""
+    given = {
+        1: asked("Ticked", "By car", "Earlier"),
+        5: asked("Not ticked", "On foot", "=1+1\r\nand more"),
+        6: asked("Ticked", "No answer", "Later\uffff"),
+    }
+    none = asked("Not ticked", "No answer", "No answer")
+    return tuple(
+        replace(v, parish_answers=given.get(v.sequence, none)) for v in versions()
+    )
+
+
+def test_the_parishs_own_questions_have_a_sheet_of_their_own():
+    """Each Family's last answers in the parish's order, in a file of version 1.1; the
+    rest of the file is as without them."""
+    import openpyxl
+
+    written = write_source(source(versions=with_answers()), check=in_process)
+    book = openpyxl.load_workbook(BytesIO(written.data))
+    assert book.sheetnames == [
+        "README",
+        "families",
+        "submissions",
+        "daily",
+        "ministry_responses",
+        "parish_answers",
+        "metadata",
+    ]
+    rows = list(book["parish_answers"].iter_rows(values_only=True))
+    assert rows[0] == ("family_key", "question", "answer")
+    assert rows[1:4] == [
+        ("duid:1001", "I want a visit", "Not ticked"),
+        ("duid:1001", "How do you come to Mass?", "On foot"),
+        ("duid:1001", "What should we ask?", "=1+1\nand more"),
+    ]
+    assert rows[4:7] == [
+        ("duid:1002", *pair) for pair in with_answers()[1].parish_answers
+    ]
+    assert rows[-1] == ("duid:1005", "What should we ask?", "Later\ufffd")
+    assert len(rows) == 1 + 5 * 3
+    assert "Earlier" not in str(rows)
+    values = metadata_of(written.data)
+    assert values["schema_version"] == "1.1"
+    assert values["count.parish_answer_rows"] == "15"
+    archive = read_archive(written.data)
+    plain = read_archive(write_source(source(), check=in_process).data)
+    assert (archive.families, archive.daily) == (plain.families, plain.daily)
+    assert archive.other_counts == {}
+
+
+def test_a_campaign_that_asks_nothing_has_the_file_it_always_had():
+    """Version 1.0, without the sheet, its count or a word of it."""
+    data = write_source(source(), check=in_process).data
+    values = metadata_of(data)
+    assert values["schema_version"] == "1.0"
+    assert "count.parish_answer_rows" not in values
+    with zipfile.ZipFile(BytesIO(data)) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    assert not any(b"parish_answers" in part for part in parts.values())
+    assert sum(name.startswith("xl/worksheets/") for name in parts) == 6
+
+
+@pytest.mark.parametrize("alike", [True, False], ids=["alike", "all different"])
+def test_a_large_parishs_answers_fit_the_reader(alike):
+    """1,000 Families with ten questions: neither too compressible nor too large for
+    the reader's package limits, and every row counted."""
+
+    def pairs(family):
+        """One Family's ten answers, the longest a form takes unless ``alike``."""
+        return tuple(
+            (
+                f"{number} " + "q" * 298,
+                "No answer" if alike else f"{family} {number} ".ljust(500, "ẽ"),
+            )
+            for number in range(10)
+        )
+
+    many = tuple(
+        Version(1 + n, 1 + n, at(1), None, None, None, parish_answers=pairs(n))
+        for n in range(1000)
+    )
+    days = tuple(
+        replace(day, first_responses=0, cumulative_responses=1000, pledge_total=None)
+        for day in facts(pledge=False)
+    )
+    days = (replace(days[0], first_responses=1000), *days[1:])
+    days = tuple(replace(day, cohort_denominator=1000) for day in days)
+    written = write_source(
+        source(versions=many, facts=days, financial=False), check=in_process
+    )
+    assert metadata_of(written.data)["count.parish_answer_rows"] == "10000"
+
+
 def test_a_final_file_is_as_of_its_last_submission():
     """A closed campaign's file is final, named so, and as of its last answer."""
     final = source(final=True)
