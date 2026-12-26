@@ -6,9 +6,11 @@ historical rows can become an independent configuration authority.
 """
 
 from django.db import models
+from django.db.models.lookups import In
 
 from parishkit.stewardship.storage import ImmutableRecord
 from parishkit.stewardship.web import dates
+from parishkit.stewardship.web.design_tokens import PALETTES
 
 
 class AppliedConfigurationVersion(ImmutableRecord):
@@ -71,7 +73,32 @@ class AppliedConfigurationVersion(ImmutableRecord):
                 condition=~models.Q(predecessor_id=models.F("id")),
                 name="configuration_not_own_predecessor",
             ),
+            # A document without a palette gives NULL, which passes: teal. A
+            # JSON null does not. The codes are compared as JSON's text.
+            models.CheckConstraint(
+                condition=In(
+                    models.Func(
+                        models.F("canonical_document"),
+                        template="(%(expressions)s"
+                        " #> '{sections,parish,0,values,palette}')::text",
+                        output_field=models.TextField(),
+                    ),
+                    tuple(f'"{code}"' for code in PALETTES),
+                ),
+                name="configuration_palette",
+            ),
         ]
+
+    @property
+    def palette(self):
+        """The code of the parish's palette (#3012); None, none chosen, is teal.
+
+        It lives only in the document, with no column on ``Parish``: the
+        offline users upgrade reads and writes that table before any
+        migration newer than the users swap, so a new column would break it.
+        """
+        parishes = self.canonical_document["sections"].get("parish")
+        return parishes[0]["values"].get("palette") if parishes else None
 
 
 class Parish(ImmutableRecord):

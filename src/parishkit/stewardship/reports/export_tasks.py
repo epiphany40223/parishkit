@@ -23,6 +23,7 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status, change_run
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import dates
+from parishkit.stewardship.web.design_tokens import using_palette
 
 from .artifacts import write_artifact
 from .charts import render_participation
@@ -335,8 +336,10 @@ def _execute(execution, *, store, root, general=None):
 
     # PDF dates use the parish format of the configuration this export was
     # requested under; CSV (ISO) and XLSX (native cells) do not depend on it.
+    # PDFs and workbooks are drawn in that configuration's palette (#3012).
     with (
         dates.using(request.configuration.parish.date_format),
+        using_palette(request.configuration.palette),
         # Rendering stays inside the guard: its campaign barrier must outlast
         # every file write, so the deadline still hard-stops the renderer.
         # A background export gets the longer bounded budget, and the guard

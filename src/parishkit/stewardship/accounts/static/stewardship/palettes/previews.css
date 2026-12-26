@@ -1,0 +1,100 @@
+/* The colours of the palettes' previews in Parish settings (#3012): PALETTES
+   in web/design_tokens.py, each set on its own preview, so none depends on
+   the palette the page is drawn in. Plain values, not light-dark(): the
+   panel a rule names is the scheme. */
+[data-palette="teal"] > [data-scheme="light"] {
+  --accent: #115e56;
+  --accent-hover: #0c4a44;
+  --accent-text: #115e56;
+  --accent-soft: #e4f0ee;
+  --accent-on: #ffffff;
+  --selection: #cfe6e2;
+}
+[data-palette="teal"] > [data-scheme="dark"] {
+  --accent: #5cc0b2;
+  --accent-hover: #86d5ca;
+  --accent-text: #86d5ca;
+  --accent-soft: #173c38;
+  --accent-on: #0b1f1c;
+  --selection: #245a53;
+}
+[data-palette="blue"] > [data-scheme="light"] {
+  --accent: #21458b;
+  --accent-hover: #17346c;
+  --accent-text: #21458b;
+  --accent-soft: #e7edf8;
+  --accent-on: #ffffff;
+  --selection: #d4e0f6;
+}
+[data-palette="blue"] > [data-scheme="dark"] {
+  --accent: #85a9ec;
+  --accent-hover: #a3c2f8;
+  --accent-text: #a3c2f8;
+  --accent-soft: #243453;
+  --accent-on: #131a25;
+  --selection: #374f7a;
+}
+[data-palette="burgundy"] > [data-scheme="light"] {
+  --accent: #701c3c;
+  --accent-hover: #55122c;
+  --accent-text: #701c3c;
+  --accent-soft: #f1eaef;
+  --accent-on: #ffffff;
+  --selection: #e9d8e4;
+}
+[data-palette="burgundy"] > [data-scheme="dark"] {
+  --accent: #dcacc5;
+  --accent-hover: #efc7dc;
+  --accent-text: #efc7dc;
+  --accent-soft: #422d3c;
+  --accent-on: #22151c;
+  --selection: #63445a;
+}
+[data-palette="green"] > [data-scheme="light"] {
+  --accent: #2f5619;
+  --accent-hover: #234211;
+  --accent-text: #2f5619;
+  --accent-soft: #ebeee0;
+  --accent-on: #ffffff;
+  --selection: #dce1c7;
+}
+[data-palette="green"] > [data-scheme="dark"] {
+  --accent: #abc58a;
+  --accent-hover: #c6dcac;
+  --accent-text: #c6dcac;
+  --accent-soft: #333820;
+  --accent-on: #161c10;
+  --selection: #4d5430;
+}
+[data-palette="purple"] > [data-scheme="light"] {
+  --accent: #5f308f;
+  --accent-hover: #492470;
+  --accent-text: #5f308f;
+  --accent-soft: #efebf7;
+  --accent-on: #ffffff;
+  --selection: #e4dbf3;
+}
+[data-palette="purple"] > [data-scheme="dark"] {
+  --accent: #bf9ee8;
+  --accent-hover: #d4baf6;
+  --accent-text: #d4baf6;
+  --accent-soft: #3b2d4d;
+  --accent-on: #1c1723;
+  --selection: #594472;
+}
+[data-palette="brown"] > [data-scheme="light"] {
+  --accent: #573e27;
+  --accent-hover: #422d1b;
+  --accent-text: #573e27;
+  --accent-soft: #f3ece6;
+  --accent-on: #ffffff;
+  --selection: #ebddd1;
+}
+[data-palette="brown"] > [data-scheme="dark"] {
+  --accent: #c9b195;
+  --accent-hover: #decab3;
+  --accent-text: #decab3;
+  --accent-soft: #3d3328;
+  --accent-on: #1d1813;
+  --selection: #5b4d3c;
+}

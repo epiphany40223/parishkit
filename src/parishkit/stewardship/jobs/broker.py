@@ -306,6 +306,11 @@ def build_broker(
             failed = True
             try:
                 connection_reuse.refresh()
+                if service is ServiceRole.MAIL_DISPATCH:
+                    # A mail helper's request names the palette, and is built
+                    # after the send is recorded, where nothing may be read
+                    # any more: so read it here (the cache keeps it).
+                    design_tokens.current_palette()
                 consume_hint(
                     args,
                     kwargs,

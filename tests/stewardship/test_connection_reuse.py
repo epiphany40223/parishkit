@@ -218,6 +218,9 @@ def test_broker_releases_after_a_hint_and_closes_after_a_failure(monkeypatch, fa
 
     close_all = Mock(side_effect=lambda: calls.append("close_all"))
     monkeypatch.setattr(broker_module, "consume_hint", consume)
+    monkeypatch.setattr(
+        "parishkit.stewardship.accounts.branding_context.active_palette", lambda: None
+    )
     monkeypatch.setattr(broker_module, "emit_failure", Mock())
     monkeypatch.setattr(broker_module, "record_sql_timeout", Mock())
     monkeypatch.setattr("django.db.connections.close_all", close_all)

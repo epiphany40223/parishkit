@@ -1,13 +1,14 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Parish settings" %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-parish-settings.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/palettes/previews.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-parish-settings.css' %}">{% endblock %}
 {% block heading %}{% translate "Parish settings" %}{% endblock %}
 {% block content %}{% comment %}
 Parish settings (parish_views). A converted page (#3072, A6 of #2420): the
 family look on admin-page.html, which draws the heading and its Help
 control. Operating mode and the settings form are family panels, and the
 time zone's caution a family warning notice, as the classic page's plain
-notice was; stewardship-parish-settings.css lays them out. The review
+notice was; stewardship-parish-settings.css lays them out, and
+palettes/previews.css holds the colours of each palette's preview (#3012). The review
 dialog and its status line are the shared partials stewardship-parts.css
 draws.
 {% endcomment %}<div class="parish-settings-page">

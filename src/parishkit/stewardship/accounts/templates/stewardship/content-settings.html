@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{{ label }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}"><link rel="stylesheet" href="{% static 'stewardship/content-editor-v1.css' %}"><script src="{% static 'stewardship/image-dialog-v1.js' %}" defer></script><script src="{% static 'stewardship/link-dialog-v1.js' %}" defer></script><script src="{% static 'stewardship/content-editor-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}"><link rel="stylesheet" href="{% static 'stewardship/content-editor-v1.css' %}">{% palette_sheet %}<script src="{% static 'stewardship/image-dialog-v1.js' %}" defer></script><script src="{% static 'stewardship/link-dialog-v1.js' %}" defer></script><script src="{% static 'stewardship/content-editor-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{{ label }}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}{% comment %}

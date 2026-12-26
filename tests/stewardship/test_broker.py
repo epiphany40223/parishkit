@@ -101,6 +101,7 @@ def test_a_consumer_busy_with_short_tasks_keeps_its_record_current(monkeypatch):
     record is written on each task's thread, before its connection is given
     up, and still only once a minute."""
     from parishkit.stewardship import service_status
+    from parishkit.stewardship.accounts import branding_context
     from parishkit.stewardship.jobs import connection_reuse
 
     clock, order, written = [1000.0], [], []
@@ -120,6 +121,7 @@ def test_a_consumer_busy_with_short_tasks_keeps_its_record_current(monkeypatch):
         reporter.report()
 
     monkeypatch.setattr(broker_module, "consume_hint", consume)
+    monkeypatch.setattr(branding_context, "active_palette", lambda: None)
     monkeypatch.setattr(connection_reuse, "refresh", lambda: None)
     monkeypatch.setattr(connection_reuse, "release", lambda: order.append("release"))
     runtime = build_broker(

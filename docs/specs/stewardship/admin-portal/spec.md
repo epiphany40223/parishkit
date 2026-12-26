@@ -286,7 +286,8 @@ setup already checks the tests and takes the explicit confirmation.
 
 The [parish date format](../ui-conventions/spec.md#date-format) is not a wizard
 step: setup starts with the default US long style, and an Admin changes it
-afterwards in Parish settings.
+afterwards in Parish settings. Nor is the
+[palette](../ui/spec.md#accent-and-identity), which starts as teal.
 
 The wizard presents these as one ordered sequence of pages, defined once in
 code, and follows the general

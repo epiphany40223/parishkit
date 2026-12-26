@@ -338,3 +338,9 @@ number = 268
 issue = 3717
 branch = "pr/gender-as-word"
 status = "reserved"
+
+[[reservation]]
+number = 269
+issue = 3012
+branch = "pr/choose-palette"
+status = "reserved"

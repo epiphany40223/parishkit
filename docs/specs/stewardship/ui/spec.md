@@ -538,7 +538,8 @@ audiences under [help](#help).
 
 ## Accent and identity
 
-- **Accent: teal**, the approved [mockups'](#prototypes) set of the seven
+- **Accent: teal** unless the parish chooses another palette (below): the
+  approved [mockups'](#prototypes) set of the seven
   accent tokens in the
   [product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
   The values live in `stewardship-accent.css`, and a test ties them to
@@ -547,8 +548,16 @@ audiences under [help](#help).
 - **Palettes** (Administrator, 2026-12-25,
   [#3012](https://github.com/epiphany40223/parishkit/issues/3012)): teal is
   the default of six: Teal, Deep blue, Burgundy, Forest green, Purple and
-  Bronze brown, in that order. Nothing chooses one yet, so everything is
-  drawn in teal.
+  Bronze brown, in that order.
+  - An Administrator chooses one in Parish settings, **Colors**. It is a
+    value of the versioned Parish settings (`palette`), reviewed, applied and
+    audited like the others; absent means teal. Each choice shows its name and
+    a small light and dark preview in its own colours, whatever palette the
+    page is in, and choosing one moves nothing
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  - It colours both portals, the sign-in pages, emails, PDF and Excel files
+    and charts. The setup wizard has no such choice and is teal until setup
+    has saved a parish.
   - A palette sets the accent tokens, links, the pledge bands and the content
     editor's tints. Neutrals, status colours and the chart colours that tell
     data apart are the same in all six. Each meets the
@@ -563,10 +572,22 @@ audiences under [help](#help).
     `stewardship-accent.css`, and `palettes/charts-editor-CODE.css` comes
     after `chart-v1.css` or `content-editor-v1.css`. Tests hold the sheets to
     the module.
+  - The server links the palette's sheets (`accent_sheet`, `palette_sheet`),
+    so the first paint is right, and a page drawn without the request has them
+    too. A test finds a page that would stay teal. A page is teal while the
+    settings can't be read and during a restore review, and so are the two
+    pages outside both portals (`base.html`), which only show before a parish
+    may be named. So is a Family's page for too many attempts (429), a
+    throttled personal link's among them: it reads no settings, since a crowd
+    can meet it right after a mailing.
+  - A page that is already open keeps its colours until it is reloaded, the
+    page the choice was made on too. The review and the help say so.
   - An email, a PDF, a workbook and an email's chart are drawn in the palette
     lent to the request or the worker task, as the date format is; a command
-    draws in teal. The mail helper is a process of its own, so its request
-    names the palette.
+    draws in teal, except the notice of a failed update, which lends it
+    itself. A background export has the palette of the configuration it was
+    requested under. The mail helper is a process of its own, so its request
+    names the palette, which mail dispatch reads before it records a send.
   - A report email already compiled keeps its colours, and is still accepted
     and sent after a change of palette.
 - **Name and mark:** the parish's own logo and name lead, with

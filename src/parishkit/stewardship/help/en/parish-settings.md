@@ -2,7 +2,7 @@
 title: Parish settings
 audience: it
 group: page
-summary: Set the parish's name, website, time zone, telephone, giving page and date format.
+summary: Set the parish's name, website, time zone, telephone, giving page, date format and colors.
 pages: [parish_settings]
 roles: [administrator]
 phase: any
@@ -15,14 +15,24 @@ Testing. Production is reached through Go live, not set here.
 ## Change a setting {#change}
 
 Edit **Parish name**, **Parish website**, **Parish time zone**, **Parish
-telephone**, **Online giving URL** or **Date format**. **Save** waits for a
-change and for every field to be valid. Check the change, then choose
-**Apply**.
+telephone**, **Online giving URL**, **Date format** or **Colors**. **Save**
+waits for a change and for every field to be valid. Check the change, then
+choose **Apply**.
 
 Pages and emails link the giving page with the `online_giving_url`
 placeholder. The time zone sets how dates are shown, and the zone of a new
 campaign draft when the browser reports none. Existing campaigns' time zones,
 dates, schedules and reports don't change.
+
+## Choose the colors {#colors}
+
+**Colors** offers six palettes, each with a preview in light and in dark. Teal
+is the default. The choice colors the Admin and Family pages, the sign-in
+pages, emails, charts, and PDF and Excel files. Green for success, amber for a
+warning and red for an error stay the same in all six.
+
+The settings page, and any other page already open, keeps its colors until it
+is reloaded. Emails already sent and files already made keep theirs.
 
 ## Related {#related}
 

@@ -1,5 +1,6 @@
 """Public parish chrome references only selected normalized media, never staging."""
 
+import functools
 from contextvars import ContextVar
 
 from django.conf import settings
@@ -120,8 +121,9 @@ def artwork_images(references, *, origin=""):
 def display_parish(request):
     """The request's active Parish projection, or None on bootstrap/error pages.
 
-    The lookup is cached on the request so branding, the date format and any
-    owning view share one configuration read per request.
+    The lookup is cached on the request so branding, the date format, the
+    palette and any owning view share one configuration read per request. A
+    failed one is remembered too, so a page drawn in an outage tries once.
     """
     try:
         service = runtime()
@@ -131,12 +133,15 @@ def display_parish(request):
         # render only. Never consume this presentation hint for authorization.
         root = getattr(request, "_stewardship_display_configuration", None)
         if root is None:
+            if getattr(request, "_stewardship_display_failed", False):
+                return None
             root = coherent_configuration(service.store)
             request._stewardship_display_configuration = root
         if root.restore_review_required:
             return None
         return getattr(root.active_configuration, "parish", None)
     except (ConfigError, DatabaseError, LimiterUnavailable, OSError):
+        request._stewardship_display_failed = True
         return None
 
 
@@ -213,7 +218,12 @@ def local_banner():
 
 
 def active_date_format():
-    """The active configuration's parish date format, for request-less workers.
+    """The active configuration's parish date format, for request-less workers."""
+    return _active_parish_value("date_format")
+
+
+def _active_parish_value(name):
+    """One of the active configuration's parish values, None when it is unset.
 
     Reads the canonical document's value directly: every consumer role may
     read configuration versions, while some may not read the Parish row.
@@ -228,33 +238,29 @@ def active_date_format():
             )
         )
         .values_list(
-            "canonical_document__sections__parish__0__values__date_format", flat=True
+            f"canonical_document__sections__parish__0__values__{name}", flat=True
         )
         .first()
     )
 
 
 def request_palette(request):
-    """The code of the palette of the request's parish: None, so teal.
-
-    No parish can choose one until step 2 of #3012, which reads it here
-    from ``display_parish``.
-    """
-    return None
+    """The code of the request's parish's palette (#3012); None is teal, as
+    when no parish has been set up or its settings can't be read."""
+    parish = display_parish(request)
+    return None if parish is None else parish.configuration.palette
 
 
 def active_palette():
-    """The parish's palette code, for request-less workers: None, so teal.
-
-    Step 2 of #3012 reads it here, as ``active_date_format`` reads its value.
-    """
-    return None
+    """The active configuration's palette code, for request-less workers."""
+    return _active_parish_value("palette")
 
 
 class DateFormatMiddleware:
     """Lend the request's parish date format to every server-side formatter,
-    its palette to everything drawn on the server (#3012), and its branding to
-    a page drawn without the request (``request_branding``).
+    its palette to every page's sheets and everything drawn on the server
+    (#3012), and its branding to a page drawn without the request
+    (``request_branding``).
 
     All are lazy, so requests that never format a date or draw such a page
     (JSON, static redirects) never read the configuration for them.
@@ -272,7 +278,10 @@ class DateFormatMiddleware:
             return parish_branding(request).get("parish_branding") or {}
 
         token = dates.use(resolve)
-        palette = design_tokens.use_palette(lambda: request_palette(request))
+        # Asked once, so one page never mixes two palettes.
+        palette = design_tokens.use_palette(
+            functools.cache(lambda: request_palette(request))
+        )
         lent = _request_branding.set(branding)
         try:
             return self.get_response(request)

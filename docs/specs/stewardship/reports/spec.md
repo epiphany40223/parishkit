@@ -136,9 +136,8 @@ wall-clock time of a later rendering attempt.
 ### File design
 
 Every Admin portal PDF and XLSX shares one look (#926), in the portal's
-colors (`web/design_tokens.py`), in the chosen
-[palette](../ui/spec.md#accent-and-identity) (teal until one can be
-chosen): dark text on white or light
+colors (`web/design_tokens.py`), in the parish's
+[palette](../ui/spec.md#accent-and-identity): dark text on white or light
 tints, so files print cleanly in grayscale, and color never the only signal.
 
 PDF pages share one frame (`reports/pdf_design.py`): the parish and
@@ -207,9 +206,9 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   title too tall to leave room for a body line on a page is cut with an
   ellipsis.
 
-XLSX tables share one style (`reports/xlsx_design.py`): a bold white-on-teal
-heading row as tall as its most-wrapped heading, Arial text, a frozen heading
-row (and the identifying first column on Family-keyed sheets that start
+XLSX tables share one style (`reports/xlsx_design.py`): a bold heading
+row, white on the accent and as tall as its most-wrapped heading, Arial text,
+a frozen heading row (and the identifying first column on Family-keyed sheets that start
 with it: the Family-code directory, financial detail, additional
 information, census changes and limitations; the postal mail
 merge starts with the DUID and freezes only its

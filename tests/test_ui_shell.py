@@ -370,8 +370,11 @@ def test_stewardship_loads_it():
     (tests/stewardship/test_converted_pages.py checks the rendered pages)."""
     templates = PRODUCTS["stewardship"] / "accounts/templates/stewardship"
     base = (templates / "admin-page.html").read_text(encoding="utf-8")
-    links = re.findall(r"rel=\"stylesheet\" href=\"{% static '([^']+)' %}\"", base)
-    assert links == [
+    # The accent is the parish's palette's sheet (#3012).
+    links = re.findall(
+        r"rel=\"stylesheet\" href=\"{% (?:static '([^']+)'|(accent_sheet)) %}\"", base
+    )
+    assert [sheet or tag for sheet, tag in links] == [
         "parishkit/parishkit.css",
         "parishkit/fallback-light.css",
         "parishkit/shell.css",
@@ -383,7 +386,7 @@ def test_stewardship_loads_it():
         "parishkit/pinned-actions.css",
         # Only with a page's help panel, the shared one (#3196, UI-R-006).
         "parishkit/help.css",
-        "stewardship/stewardship-accent.css",
+        "accent_sheet",
         "stewardship/stewardship-admin.css",
         "stewardship/stewardship-parts.css",
         # Only while the Campaign setup stepper shows (#2776).

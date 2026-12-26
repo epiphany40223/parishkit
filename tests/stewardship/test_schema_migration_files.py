@@ -839,6 +839,9 @@ FROZEN = {
     "0268_gender_as_word.sql": (
         "8c5eae9a25438a10c92337ebb92ab8260de51fa2562ba5dcbf02d25dc1f34a82"
     ),
+    "0269_configuration_palette.sql": (
+        "1f25fa04315cffc964cf6261b6de5df00b328c698f65e9c591c918a43177fe7e"
+    ),
 }
 
 

@@ -22,6 +22,7 @@ from parishkit.stewardship.schema_primitives import (
 )
 from parishkit.stewardship.sender_name import clean_sender_name
 from parishkit.stewardship.web import dates
+from parishkit.stewardship.web.design_tokens import PALETTES
 
 from . import reports_schema, series_schema, source_cadence_schema, users_schema
 from .bootstrap_schema import (
@@ -70,7 +71,7 @@ def _validate_v1_sections(document):
         invalid()
     parish = parishes[0]["values"]
     required = {"name", "website", "timezone", "phone", "branding"}
-    if set(parish) - {"online_giving_url", "date_format"} != required:
+    if set(parish) - {"online_giving_url", "date_format", "palette"} != required:
         invalid()
     text(parish["name"])
     typed(parish["website"], "url")
@@ -81,6 +82,8 @@ def _validate_v1_sections(document):
             invalid()
     # Optional and absent in documents written before the setting existed.
     if "date_format" in parish and parish["date_format"] not in dates.FORMATS:
+        invalid()
+    if "palette" in parish and parish["palette"] not in tuple(PALETTES):
         invalid()
     text(parish["timezone"])
     if parish["timezone"] not in timezone_names():

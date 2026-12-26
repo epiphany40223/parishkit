@@ -129,6 +129,12 @@ def _stored_projections(snapshot):
                     {"date_format": parish.date_format}
                     if parish.date_format is not None
                     else {}
+                )
+                # The palette (#3012) has no projection of its own.
+                | (
+                    {"palette": snapshot.palette}
+                    if snapshot.palette is not None
+                    else {}
                 ),
             }
         ],

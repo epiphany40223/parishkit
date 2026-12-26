@@ -1,7 +1,7 @@
-{% load i18n static %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The base of a converted Family or public page (#2633, F1 of #2582): the
   ParishKit family layer at its comfortable size (UI-V-004), Stewardship's
-  accent and the Family shell (stewardship-family.css). Its specs are the
+  accent in the parish's palette (#3012) and the Family shell (stewardship-family.css). Its specs are the
   ParishKit UI conventions and the Stewardship UI spec ("Which pages this
   governs", "Shells", "Size of Family pages"). A page that extends it is
   listed in test_converted_pages.py.
@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="{% static 'parishkit/parishkit.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/fallback-light.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/comfortable.css' %}">
-  <link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
+  <link rel="stylesheet" href="{% accent_sheet %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-brand.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-family.css' %}">
   {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}

@@ -9,6 +9,7 @@ use internal routes even when forwarding headers are absent; OPS-03 must retain
 the separate ingress deny rules and must not trust an entire shared network.
 """
 
+from contextlib import nullcontext
 from enum import StrEnum
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from django.http import HttpResponse
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.deployment import DeploymentProfile
+from parishkit.stewardship.web.design_tokens import TEAL, using_palette
 
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
@@ -170,12 +172,14 @@ def login_denial(
 
     ``branding`` is the parish name and logo for the header (#2597), the same
     public values the Family sign-in page shows. A Family caller looks them
-    up; without them the header is neutral and nothing is read here. An
+    up; without them the header is neutral, and only the palette is read here. An
     Admin refusal's card names the parish too (#3153): its many callers have
     no request, so it takes the request's own lookup
     (``branding_context.request_branding``), which gives nothing when the
     settings cannot be read. An outage (503) reads nothing more, so its card
-    is unbranded.
+    is unbranded, and teal, whatever the parish's palette (#3012). So is a
+    Family's rate limit (429): many Families behind one address can meet it
+    right after a mailing, and the page that sheds that load reads nothing.
 
     ``admin_return`` is for Open form's hand-off (``/family/assisted``),
     which only Staff ever post (#3114): its Family page then offers
@@ -194,8 +198,9 @@ def login_denial(
         raise ValueError("A no-access denial needs its verified account.")
     if (kind == "busy_link") != bool(link_address) or (admin and link_address):
         raise ValueError("A busy-link denial, and no other, needs its link.")
-    response = HttpResponse(
-        render_to_string(
+    unread = status in (429, 503) and not branding
+    with using_palette(TEAL.code) if unread else nullcontext():
+        content = render_to_string(
             # The Admin page is on the JavaScript-gated Admin base (#565);
             # the Family page needs no script (family-base.html, #2633).
             "stewardship/denied.html" if admin else "stewardship/family-denied.html",
@@ -213,9 +218,8 @@ def login_denial(
                 "parish_branding": branding or {},
                 "admin_return": admin_return,
             },
-        ),
-        status=status,
-    )
+        )
+    response = HttpResponse(content, status=status)
     response.stewardship_safe_error = True
     response["Cache-Control"] = "no-store"
     return response

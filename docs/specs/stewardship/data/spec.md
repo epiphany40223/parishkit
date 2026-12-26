@@ -127,7 +127,9 @@ queue this paragraph once served is retired (#952).
 There is exactly one materialized `Parish` row for each applied configuration
 version containing the display name, main website URL, IANA timezone, valid US
 main phone number, optional HTTPS online giving URL and date format, and
-branding references. Public origin remains solely
+branding references. The chosen
+[palette](../ui/spec.md#accent-and-identity) is in the version's document
+only, where a check admits the six codes (#3012). Public origin remains solely
 authoritative in deployment configuration and is not duplicated as an editable
 Parish value. Logo uploads produce normalized favicon, icon, menu, and large
 variants. Accepted inputs are PNG, JPEG, or WebP; files are decoded and re-

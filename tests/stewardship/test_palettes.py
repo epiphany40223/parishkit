@@ -1,8 +1,8 @@
 """Emails, charts and files drawn in a palette other than teal (#3012).
 
-Nothing chooses a palette yet, so everything is drawn in teal unless one is
-lent: each test here draws one thing in another palette and looks for a
-colour of teal's.
+Everything is drawn in teal unless another palette is lent: each test here
+draws one thing in another and looks for a colour of teal's. The rest is the
+choice: the setting, who lends it, and the sheets a page loads.
 ``test_design_tokens.py`` and ``test_stewardship_accent.py`` check the values.
 """
 
@@ -16,25 +16,36 @@ from contextvars import Context
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.contrib.staticfiles import finders
+from django.db import OperationalError
+from django.template.loader import render_to_string
+from django.test import RequestFactory
 
+from parishkit.config import ConfigError
 from parishkit.stewardship import (
     family_delivery_process,
     family_delivery_worker,
     readiness_delivery_process,
     readiness_delivery_worker,
+    update_notice,
 )
 from parishkit.stewardship.accounts import branding_context, ministry_leader_exports
+from parishkit.stewardship.accounts.parish_views import ParishForm
+from parishkit.stewardship.accounts.setup_forms import SetupParishForm
 from parishkit.stewardship.archive.workbook import BAND_EDGES
 from parishkit.stewardship.audit import log_reads
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery_worker import decode_session_request
 from parishkit.stewardship.jobs import broker as broker_module
 from parishkit.stewardship.jobs.broker import HINT_TASK
-from parishkit.stewardship.mail_layout import email_document
+from parishkit.stewardship.mail_layout import email_document, palette_field
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.reports import (
     census_changes,
@@ -61,6 +72,7 @@ from parishkit.stewardship.reports.report_blocks.compiler import compile_report
 from parishkit.stewardship.reports.spreadsheets import participation_xlsx
 from parishkit.stewardship.reports.timeline_pdf import render_timeline
 from parishkit.stewardship.reports.weekly_digest import WEEKLY_BLOCKS
+from parishkit.stewardship.web import design_tokens
 from parishkit.stewardship.web.buttons import email_button, email_button_styles
 from parishkit.stewardship.web.design_tokens import (
     CHART_COLORS,
@@ -73,9 +85,11 @@ from parishkit.stewardship.web.design_tokens import (
     using_palette,
 )
 from parishkit.stewardship.web.report_markup import layout_attribute, styles
+from parishkit.stewardship.web.security import login_denial
 from parishkit.stewardship.web.weekly_digest_content import validate_weekly_body
 
 from .comparison_samples import comparison
+from .configuration_factory import configuration_document, configuration_version
 from .digest_samples import document as daily
 from .participation_samples import document as participation
 from .test_broker import broker
@@ -396,7 +410,7 @@ def test_every_workbook_is_drawn_in_its_palette(name):
 def request_with(work, monkeypatch, code):
     """Do ``work`` in a request whose parish has the palette ``code``."""
     monkeypatch.setattr(branding_context, "request_palette", lambda request: code)
-    branding_context.DateFormatMiddleware(lambda request: work())(object())
+    branding_context.DateFormatMiddleware(lambda _: work())(RequestFactory().get("/"))
 
 
 def task_with(work, monkeypatch, code):
@@ -438,10 +452,7 @@ def test_a_lent_palette_reaches_everything_and_is_gone_afterwards(monkeypatch, l
     with pytest.raises(ValueError) if lend is request_with else nullcontext():
         lend(fail, monkeypatch, "brown")
     assert found.pop("palette") is BROWN and current_palette() is TEAL
-    # Nothing chooses a palette yet.
     monkeypatch.undo()
-    assert branding_context.request_palette(None) is None
-    assert branding_context.active_palette() is None
     draw_teal = set(HEX.findall(email_document(CTA, family=True)))
     assert TEAL.light["accent"] in draw_teal
 
@@ -502,3 +513,245 @@ def test_a_mail_helpers_request_names_the_palette(monkeypatch, code):
             changed = json.dumps(request | {"palette": unknown}).encode()
             with pytest.raises(ValueError):
                 in_helper(decode, changed, position)
+
+
+# ---------------------------------------------------------- the choice
+
+
+def request_of(palette):
+    """A request whose verified configuration's parish has ``palette``."""
+    request = RequestFactory().get("/")
+    request._stewardship_display_configuration = SimpleNamespace(
+        restore_review_required=False,
+        active_configuration=SimpleNamespace(
+            parish=SimpleNamespace(configuration=SimpleNamespace(palette=palette))
+        ),
+    )
+    return request
+
+
+@pytest.fixture
+def configured(monkeypatch):
+    """The portal is set up; what reads its configuration is counted."""
+    service = Mock()
+    service.configured.return_value = True
+    monkeypatch.setattr(branding_context, "runtime", lambda: service)
+    read = Mock(side_effect=OperationalError("synthetic outage"))
+    monkeypatch.setattr(branding_context, "coherent_configuration", read)
+    return read
+
+
+def lent_in(request):
+    """The palette code current while ``request`` is answered."""
+    seen = []
+    branding_context.DateFormatMiddleware(
+        lambda _: seen.append(current_palette().code)
+    )(request)
+    return seen[0]
+
+
+def test_a_request_has_its_parishs_palette(configured):
+    """None chosen is teal, and so is a restore review or an outage, which
+    is asked about once however often the page asks."""
+    assert lent_in(request_of("brown")) == "brown"
+    assert lent_in(request_of(None)) == "teal"
+    held = request_of("brown")
+    held._stewardship_display_configuration.restore_review_required = True
+    assert lent_in(held) == "teal"
+    assert configured.call_count == 0
+    outage = RequestFactory().get("/")
+    assert lent_in(outage) == "teal"
+    assert branding_context.parish_branding(outage) == {}
+    assert configured.call_count == 1
+    # A configuration a view verified and lends later is used all the same.
+    outage._stewardship_display_configuration = request_of(
+        "brown"
+    )._stewardship_display_configuration
+    assert lent_in(outage) == "brown"
+
+
+@pytest.mark.parametrize("code", PALETTES)
+@pytest.mark.parametrize("base", ["admin-page", "family-base"])
+def test_a_page_loads_its_palettes_sheets(base, code):
+    """Both bases, drawn without the request: one accent sheet. A page with
+    charts loads the palette's other sheet right after the charts' own; teal
+    has none."""
+    other = "" if code == "teal" else f"stewardship/palettes/charts-editor-{code}.css"
+    accent = (
+        "stewardship/stewardship-accent.css"
+        if code == "teal"
+        else f"stewardship/palettes/accent-{code}.css"
+    )
+    with using_palette(code):
+        page = render_to_string(f"stewardship/{base}.html", {})
+        charts = render_to_string("stewardship/components/chart-scripts.html")
+    sheets = re.findall(r'href="/static/(\S*(?:accent|palettes)\S*\.css)"', page)
+    assert sheets == [accent] and finders.find(accent)
+    links = re.findall(r'<link rel="stylesheet" href="/static/([^"]+)">', charts)
+    assert links == ["stewardship/chart-v1.css", *filter(None, [other])]
+    assert not other or finders.find(other)
+
+
+def test_an_outages_refusal_reads_nothing():
+    """A 503, and a Family's 429 (a throttled personal link's too), is drawn
+    in teal without asking for the palette; any other refusal has the
+    parish's."""
+    asked = []
+    token = design_tokens.use_palette(lambda: asked.append(1) or "brown")
+    try:
+        for admin in (True, False):
+            page = login_denial(admin=admin, status=503, kind="unavailable")
+            assert b"stewardship-accent.css" in page.content
+        link = {"kind": "busy_link", "link_address": "/access/synthetic"}
+        for kind in (link, {"kind": "unavailable"}, {"kind": "wrong_codes"}):
+            page = login_denial(status=429, **kind)
+            assert b"stewardship-accent.css" in page.content
+        assert asked == []
+        page = login_denial(kind="code")
+        assert b"palettes/accent-brown.css" in page.content
+    finally:
+        design_tokens.reset_palette(token)
+
+
+def test_a_mail_task_reads_the_palette_before_its_work(monkeypatch):
+    """The mail helper's request is built once a send is recorded, where
+    nothing may be read, so the read comes first, and one that fails ends the
+    task before it began. Another worker reads it only if it draws."""
+    order = []
+
+    def read():
+        order.append("read")
+        return "brown"
+
+    def work(*_, **__):
+        order.append("work")
+        order.append(palette_field())
+
+    monkeypatch.setattr(branding_context, "active_palette", read)
+    monkeypatch.setattr(broker_module, "consume_hint", work)
+    broker(ServiceRole.MAIL_DISPATCH).app.tasks[HINT_TASK].run(str(uuid4()))
+    assert order == ["read", "work", {"palette": "brown"}]
+    order.clear()
+    broker(ServiceRole.WORKER).app.tasks[HINT_TASK].run(str(uuid4()))
+    assert order == ["work", "read", {"palette": "brown"}]
+    order.clear()
+    monkeypatch.setattr(
+        branding_context, "active_palette", Mock(side_effect=OperationalError("gone"))
+    )
+    broker(ServiceRole.MAIL_DISPATCH).app.tasks[HINT_TASK].run(str(uuid4()))
+    assert order == []
+
+
+def test_the_failed_updates_notice_is_sent_in_the_palette(monkeypatch):
+    """Its command has no request and no task, so it lends the palette."""
+    telling = update_notice.Telling(None, SimpleNamespace(run=uuid4()))
+    seen = []
+
+    def begin():
+        telling.palette = "purple"
+        return None, []
+
+    monkeypatch.setattr(telling, "_begin", begin)
+    monkeypatch.setattr(telling, "_send", lambda _: seen.append(current_palette().code))
+    telling.run()
+    assert seen == ["purple"] and current_palette() is TEAL
+
+
+@pytest.mark.parametrize("value", PALETTES)
+def test_the_configuration_accepts_each_palette(value):
+    """The key is optional; when present it names a known palette."""
+    document = configuration_document()
+    document["sections"]["parish"][0]["values"]["palette"] = value
+    configuration_version(document)
+
+
+@pytest.mark.parametrize("value", [None, "", "Teal", "pink", 7, ["teal"]])
+def test_the_configuration_refuses_any_other_palette(value):
+    """An unset palette is spelled by omitting the key."""
+    document = configuration_document()
+    document["sections"]["parish"][0]["values"]["palette"] = value
+    with pytest.raises(ConfigError):
+        configuration_version(document)
+
+
+PROFILE = {
+    "name": "Sample Parish",
+    "website": "https://parish.example.org/",
+    "timezone": "America/New_York",
+    "phone": "+12125551234",
+    "base_digest": "a" * 64,
+}
+
+
+def test_parish_settings_offers_the_palettes_with_their_previews():
+    """By name, in order, the saved one chosen; a post without the field (an
+    older page's) keeps teal. The setup wizard has no such choice."""
+    form = ParishForm(initial=PROFILE | {"palette": "green"})
+    html = str(form["palette"].as_field_group())
+    assert re.findall(r'<span class="palette-name">([^<]+)</span>', html) == [
+        palette.name for palette in PALETTES.values()
+    ]
+    assert re.findall(r'data-palette="(\w+)"', html) == list(PALETTES)
+    assert re.findall(r'value="(\w+)"[^>]* checked', html) == ["green"]
+    # The preview is for the eye: the name alone names the choice.
+    assert html.count('aria-hidden="true"') == len(PALETTES)
+    form = ParishForm(PROFILE)
+    assert form.is_valid() and form.cleaned_data["palette"] == "teal"
+    assert not ParishForm(PROFILE | {"palette": "pink"}).is_valid()
+    assert "palette" not in SetupParishForm.base_fields
+
+
+# ----------------------------------------------------------- the guard
+
+TEMPLATES = Path(branding_context.__file__).parent / "templates/stewardship"
+COMMENT = re.compile(r"{%\s*comment.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
+# What holds teal's own values and needs the palette's after it.
+IN_TEAL = re.compile(r"(?:chart|content-editor)-v1\.css' %}\">(.{0,19})", re.S)
+
+
+def palette_problems(text):
+    """How a template would draw a page in teal whatever the parish chose."""
+    text = COMMENT.sub("", text)
+    problems = re.findall(r"stewardship-accent\.css|palettes/(?!previews)\S*", text)
+    problems += [
+        after for after in IN_TEAL.findall(text) if after != "{% palette_sheet %}"
+    ]
+    return problems
+
+
+def test_no_page_is_left_in_teal():
+    """Every page's accent comes from ``accent_sheet``, which both bases link,
+    and each sheet with teal's chart or editor colours is followed by
+    ``palette_sheet``. Only ``base.html`` (``ui-v1.css``) is teal always: the
+    pages outside both portals, shown before a parish may be."""
+    texts = {
+        str(path.relative_to(TEMPLATES)): path.read_text(encoding="utf-8")
+        for path in TEMPLATES.rglob("*.html")
+    }
+    assert {
+        name: found for name, text in texts.items() if (found := palette_problems(text))
+    } == {}
+    assert {name for name, text in texts.items() if "{% accent_sheet %}" in text} == {
+        "admin-page.html",
+        "family-base.html",
+    }
+    assert {name for name, text in texts.items() if "ui-v1.css' %}" in text} == {
+        "base.html"
+    }
+    assert (
+        sum(len(IN_TEAL.findall(COMMENT.sub("", text))) for text in texts.values()) == 3
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<link href=\"{% static 'stewardship/stewardship-accent.css' %}\">",
+        "<link href=\"{% static 'stewardship/palettes/accent-blue.css' %}\">",
+        "<link href=\"{% static 'stewardship/chart-v1.css' %}\">\n<script>",
+        "<link href=\"{% static 'stewardship/content-editor-v1.css' %}\">",
+    ],
+)
+def test_the_guard_finds_a_page_left_in_teal(text):
+    """Mutation check of ``palette_problems``."""
+    assert palette_problems(text)
