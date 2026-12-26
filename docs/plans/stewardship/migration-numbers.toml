@@ -344,3 +344,9 @@ number = 269
 issue = 3012
 branch = "pr/choose-palette"
 status = "reserved"
+
+[[reservation]]
+number = 270
+issue = 3868
+branch = "pr/log-follow-up-halt"
+status = "reserved"

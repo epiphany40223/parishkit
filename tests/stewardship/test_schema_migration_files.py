@@ -842,6 +842,9 @@ FROZEN = {
     "0269_configuration_palette.sql": (
         "1f25fa04315cffc964cf6261b6de5df00b328c698f65e9c591c918a43177fe7e"
     ),
+    "0270_follow_up_halt_log.sql": (
+        "da09f92edf3167a0f06d5248a21e399becc0a5927d19a2ac297ab86516415cad"
+    ),
 }
 
 

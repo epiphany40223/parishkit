@@ -75,11 +75,7 @@ def observed_results(configuration_id):
 
 
 def needs_mail_observation():
-    """Metadata-only scheduling remains available during source admission holds.
-
-    A follow-up's halt is not looked for here: a follow-up sends only where
-    source work is admitted, and the collector then runs every minute anyway.
-    """
+    """Metadata-only scheduling remains available during source admission holds."""
     require_work_order()
     return OperationalIncident.objects.filter(
         kind=IncidentKind.MAIL_PROVIDER_UNAVAILABLE, resolved_at__isnull=True
@@ -87,34 +83,18 @@ def needs_mail_observation():
 
 
 def follow_up_halted_at():
-    """When an address follow-up last halted Family mail, or None."""
+    """When an address follow-up last halted Family mail, or None.
+
+    A follow-up's outcome is no outbox event. Its end writes the log entry that
+    opens the incident (frozen migration 0270, #3868), as the trigger of
+    schema/mail_health.sql does for every other email.
+    """
     return (
         AddressRetry.objects.filter(reason=HALTED)
         .order_by("-finished_at")
         .values_list("finished_at", flat=True)
         .first()
     )
-
-
-def observe_follow_up_halt():
-    """Raise the alert for a halt that an address follow-up met, once (#3866).
-
-    A follow-up's outcome is no outbox event, so the trigger that alerts for
-    every other email (schema/mail_health.sql) never sees it, and once Family
-    mail is halted no email is sent that would. Its stored outcome opens the
-    same incident here, or counts in the open one, under the same suppression.
-    An incident last seen since the halt has taken it in, also one that ended,
-    so a halt is never taken in twice and never reopens an incident.
-    """
-    require_work_order()
-    halted = follow_up_halted_at()
-    kind = IncidentKind.MAIL_PROVIDER_UNAVAILABLE
-    if (
-        halted is None
-        or OperationalIncident.objects.filter(kind=kind, last_seen__gte=halted).exists()
-    ):
-        return
-    record_observation(kind, IncidentLevel.CRITICAL, policy=configured_policy())
 
 
 def family_results():

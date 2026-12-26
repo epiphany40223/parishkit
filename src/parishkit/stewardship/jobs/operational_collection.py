@@ -29,11 +29,7 @@ from .failed_send_health import (
     observe_failed_sends,
     observe_mail_preparation,
 )
-from .mail_health import (
-    needs_mail_observation,
-    observe_follow_up_halt,
-    observe_mail_health,
-)
+from .mail_health import needs_mail_observation, observe_mail_health
 from .models import TaskRun
 from .operational_models import OperationalLogReceipt
 from .operational_sources import critical_log
@@ -223,7 +219,6 @@ def _execute(execution, read_disk):
         # failure's category (#633), never the exception's values.
         for check, observe in (
             ("source_health_check", observe_source_health),
-            ("mail_health_check", observe_follow_up_halt),
             ("mail_health_check", observe_mail_health),
             ("mail_health_check", observe_mail_preparation),
             ("mail_health_check", observe_failed_sends),
