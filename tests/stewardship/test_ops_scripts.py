@@ -2094,6 +2094,19 @@ def test_predeploy_failures_and_timeouts(tmp_path):
     assert result.returncode == 1
     assert "The checks did not run (ssh or psql exited 2" in result.stderr
     assert "post-quantum" not in result.stderr
+    # psql's exit 3 is a failed statement, not the script's time limit, which
+    # has the same number (#3954): a refusal, with no timeout recorded.
+    result, _, _ = run_host(
+        tmp_path / "statement",
+        script,
+        FAKE_PSQL="predeploy: blocking=0",
+        FAKE_SSH_STATUS="3",
+    )
+    assert result.returncode == 1
+    assert "The checks did not run (ssh or psql exited 3" in result.stderr
+    assert "timed out" not in result.stderr
+    assert "Clear to upgrade" not in result.stderr
+    assert not (tmp_path / "statement" / "ops.log").exists()
     # ssh's own failure, such as a refused key exchange, is explained (#2594).
     result, _, _ = run_host(tmp_path / "kex", script, FAKE_SSH_STATUS="255")
     assert result.returncode == 1
@@ -2109,6 +2122,7 @@ def test_predeploy_failures_and_timeouts(tmp_path):
         TMPDIR=str(scratch),
     )
     assert result.returncode == 3
+    assert "The checks did not run" not in result.stderr
     record = (tmp_path / "hang" / "ops.log").read_text()
     assert "timed out waiting for ssh to the host (docker exec)" in record
     assert "limit 1 s, elapsed" in record
@@ -2474,6 +2488,31 @@ def test_send_report_passes_the_variables_to_psql(tmp_path):
     assert result.returncode == 0
     assert "purpose=" in psql_argv(calls[0])
     assert "definition=" in psql_argv(calls[0])
+
+
+@pytest.mark.parametrize("status", ["1", "2", "3", "255"])
+def test_send_report_failure_is_not_a_timeout_or_a_usage_error(tmp_path, status):
+    """Docker's 1, psql's 2 and 3 and ssh's 255 are failures, so 1 (#3954)."""
+    result, _, _ = run_host(
+        tmp_path, OPS / "send-report.sh", *WINDOW, FAKE_SSH_STATUS=status
+    )
+    assert result.returncode == 1
+    assert f"did not run to its end (ssh or psql exited {status};" in result.stderr
+    assert not (tmp_path / "ops.log").exists()
+
+
+def test_send_report_past_its_limit_exits_3(tmp_path):
+    """A hung report is a recorded timeout, not a failure of the query."""
+    result, _, _ = run_host(
+        tmp_path,
+        OPS / "send-report.sh",
+        *WINDOW,
+        FAKE_SSH_SLEEP="10",
+        STEWARDSHIP_REMOTE_SECONDS="1",
+    )
+    assert result.returncode == 3
+    assert "did not run to its end" not in result.stderr
+    assert "limit 1 s, elapsed" in (tmp_path / "ops.log").read_text()
 
 
 # ---------------------------------------------------------------------------

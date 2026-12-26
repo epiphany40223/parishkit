@@ -11045,8 +11045,11 @@ says so, and that Open form stops too.
 Two Administrators closing at once cannot silently lose a message: the change
 locks the system configuration row before reading the current state. Web
 processes reuse the state they read for up to 3 seconds, and requests already
-in progress when the portal closes still finish, so the page tells the
-Administrator to wait about 10 seconds after closing before changing data. A
+in progress when the portal closes still finish. A Submit among them may first
+wait for other work, some 31 seconds at most
+([#3753](https://github.com/epiphany40223/parishkit/issues/3753)); it then
+saves whole or tells the Family to try again. So the page tells the
+Administrator to wait about a minute after closing before changing data. A
 change takes effect everywhere within seconds, without a restart. A banner on
 every Admin page, for every Admin role, says the portal is closed.
 

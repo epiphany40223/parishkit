@@ -19,9 +19,11 @@ working.
 Choose **Close the Family portal for maintenance**, then **Close the portal**.
 
 Closing doesn't stop email, so [pause mail](page:delivery_control) too if
-needed. Wait about 10 seconds before changing data. A Family with the form open
-keeps its answers, but loses them after 60 minutes idle or 4 hours after
-signing in, so keep it short.
+needed. Wait about a minute before changing data: a form that a Family
+submitted just before you closed can take that long to be saved or refused.
+
+A Family with the form open keeps its answers, but loses them after 60 minutes
+idle or 4 hours after signing in, so keep it short.
 Choose **Reopen the Family portal** when you are done. Reopening takes effect
 within a few seconds.
 

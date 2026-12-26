@@ -113,6 +113,10 @@ MENTIONS = {
         'ops_refuse "The checks did not run (ssh or psql exited $status; its '
         'error is above), so the deployment is not known to be clear"',
     ],
+    "tools/stewardship-ops/send-report.sh": [
+        'ops_refuse "The report did not run to its end (ssh or psql exited '
+        '$status; its error is above)"',
+    ],
     "tools/stewardship-ops/ssh-kex.sh": [
         "STEWARDSHIP_SSH_KEX=(",
         "sntrup761x25519-sha512@openssh.com",
