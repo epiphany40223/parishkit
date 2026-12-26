@@ -56,7 +56,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 # load's statements.
 STREAM_SQL = {
     "ministry": "FROM stewardship_ministry_request r",
-    "financial": "stewardship_financial_report_v1",
+    "financial": "stewardship_financial_report_v2",
     "other": "FROM stewardship_additional_information a",
 }
 

@@ -34,7 +34,7 @@ def analyzed_plan(statement, params=None):
         return cursor.fetchone()[0][0]["Plan"]
 
 
-def nested_plans(statement, params=None):
+def nested_plans(statement, params=None, settings=None):
     """Run ``statement`` and return the executed plan of every statement it
     ran, its own and those inside the functions it calls, as auto_explain's
     JSON root nodes.
@@ -45,6 +45,8 @@ def nested_plans(statement, params=None):
     off as in ``analyzed_plan``; auto_explain's LOG lines reach the client
     as notices. The backend is closed after, so nothing loaded or set
     follows into the next statement. Callers pass read-only statements.
+    ``settings`` adds to or replaces the session settings below, such as a
+    statement timeout.
     """
     settings = {
         "auto_explain.log_min_duration": "0",
@@ -54,6 +56,7 @@ def nested_plans(statement, params=None):
         "auto_explain.log_format": "json",
         "client_min_messages": "log",
         "jit": "off",
+        **(settings or {}),
     }
     connection.close()
     notices = []

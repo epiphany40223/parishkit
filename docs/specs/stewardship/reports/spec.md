@@ -2968,8 +2968,7 @@ The database enforces this scope, not only the application. The Ministry
 requests page (its By Ministry counts and its
 [follow-up](../admin-portal/spec.md#follow-up-workflows) queue), the
 Member contact details on each follow-up request and in its export read
-through `stewardship_ministry_report_v2` and
-`stewardship_ministry_followup_v2` (migration 0040). These take the signed-in
+through the report and follow-up selections. These take the signed-in
 user and derive the scope from that user's current roles and the Ministries
 they lead in ParishSoft with `stewardship_ministry_scope_v1`, as export
 captures do (since migration 0042, #922, the led Ministries come only from
@@ -3262,13 +3261,13 @@ Ministry leaders never see the tick anywhere
 The contact details are read through the installed selections (no schema
 change for #1157; frozen migration 0119 changed their leader rule for
 [#1591](https://github.com/epiphany40223/parishkit/issues/1591), below):
-`stewardship_ministry_report_v4`, read for one Ministry and
+`stewardship_ministry_report_v6`, read for one Ministry and
 request kind with every version, gives a join request's gender (a
 ParishSoft code read as its census word, as the
 [Family form](../parishioner-portal/spec.md#existing-member-census) reads
 it), age as of the report date, email, phones and known primary Family
 address, and a leave request's current role in the Ministry;
-`stewardship_ministry_packet_v1`, the projection of the
+`stewardship_ministry_packet_v2`, the projection of the
 [removed follow-up packet](#follow-up-packet-removed), gives a leave
 request's email and phones, its scope derived
 in SQL from the signed-in user as an export capture derives it. An earlier
@@ -3278,7 +3277,10 @@ a time's Ministry pages show only email and phones, so they read the packet
 projection alone, once for every request shown, joins and leaves alike
 ([#2398](https://github.com/epiphany40223/parishkit/issues/2398)): it applies
 the same rule to both, and a per-Ministry report read would cost one query
-per Ministry and kind on the page. A Member the Family
+per Ministry and kind on the page. Both selections look each request's Member
+and answer up a fixed number of times, however many Ministries are read
+([#3947](https://github.com/epiphany40223/parishkit/issues/3947), frozen
+migration 0273). A Member the Family
 added on the form is not in ParishSoft yet, so the details are what the
 Family entered, and the page says so; in a file such a Member reads "New
 Member", and two such Members with one name read "New Member 1", "New
@@ -3361,8 +3363,7 @@ widens: a Member with no standing request to the Ministry (so every other
 Member of the Family), a withdrawn request and other Ministries' requests
 keep the publish flags, and
 a leader still reads only the Ministries they lead. The rule is enforced in
-the SQL selections themselves (`stewardship_ministry_report_v3`, which v4
-reads, and `stewardship_ministry_packet_v1`), so the request page and
+the SQL selections themselves, so the request page and
 Export these requests agree in every format. Admin/Staff may see
 operational source contact. Mailing address/demographics are visible to a
 Ministry's leaders as
@@ -3529,7 +3530,7 @@ marked failed, with errors logged, as a summary capture is (#1126). The
 deploy therefore checks first that no packet export is queued or running.
 A new packet request is rejected when it is made. Past System log entries of
 `admin_cmd_export_ministry_packet` keep their description. The packet's
-projection, `stewardship_ministry_packet_v1`, stays: the request page and
+projection stays: the request page and
 Export these requests read a leave request's email and phones from it
 ([Ministry change summary](#ministry-change-summary)). The Ministry export
 capture (`stewardship_ministry_export_capture_v2`) refuses a `packet`
@@ -4483,10 +4484,10 @@ Testing answers notice, and in its export
 ([Testing answers in an export](#testing-answers-in-an-export),
 [#3151](https://github.com/epiphany40223/parishkit/issues/3151)). A
 Testing pledge's Edit in force counts at the Reviewer's value, as a live
-one's does. The ParishSoft comparison is the same ParishSoft data in both. The selection's
-answers-scoped twin, `stewardship_financial_report_v2` (frozen migration
-0234), reads the Testing rows for this page, [Pledges](#pledges) and the
-Family hub's Financial tab; a Production read calls the original. Every export
+one's does. The ParishSoft comparison is the same ParishSoft data in both. One
+selection, `stewardship_financial_report_v2` (frozen migration 0234), takes
+the answers to read, live or Testing, and serves this page,
+[Pledges](#pledges) and the Family hub's Financial tab. Every export
 format (CSV, XLSX, PDF) has, in the Admin table
 [column order](../admin-portal/spec.md#table-column-order), the
 Family name first (surname, then heads, as on the
@@ -4946,8 +4947,8 @@ mode the table lists the current rehearsal's answers instead, reviewed as
 live ones are
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist),
 [#3151](https://github.com/epiphany40223/parishkit/issues/3151)), through
-the selection's answers-scoped twin `stewardship_limitations_report_v3`
-(frozen migration 0234), with its Cannot contribute rows from Pledges'
+the same selection, `stewardship_limitations_report_v3` (frozen migration
+0234), with its Cannot contribute rows from Pledges'
 Testing rows.
 
 A Family's **Cannot contribute financially** answer (the `cannot_give` flag
@@ -5061,10 +5062,10 @@ that nobody gave (**Which answer counts**, above;
 Every decision is checked against the row's version, the number of
 decisions recorded for that answer, as the page showed it; a row someone
 else changed first is left as it is and the notice says so. The report reads
-through `stewardship_limitations_report_v2` (migration 0126), which returns
-what `stewardship_limitations_report_v1` (migration 0056) returns plus each
-row's answer key, Family record and latest decision, and whether that
-decision is still in force; it takes the same `search` and `show` values.
+through `stewardship_limitations_report_v3` (migration 0234), which returns
+each row with its answer key, Family record and latest decision, and whether
+that decision is still in force; it takes the `search` and `show` values and
+the answers to read.
 
 The export pane below the table downloads the filtered list immediately as
 CSV (Members, then Families),

@@ -158,6 +158,10 @@ WITH selected AS MATERIALIZED (
         SELECT r.id,r.entity_kind,r.entity_key,
             coalesce(r.reviewed_ministry_duid,r.ministry_duid) AS ministry_duid,
             r.action,r.state,r.outcome,r.submission_id,s.submitted_at,f.family_duid,
+            -- The Member's current answer, for 'latest'. Joined here, over
+            -- every version, because the planner takes the standing ones
+            -- for one row and would read all of 'answered' for each (#3947).
+            a.cannot_serve,
             -- Each request that stands counts as the latest, whatever came
             -- after it, until it is withdrawn or replaced (#3325).
             -- One set aside with its ignored New Member never does, and gives
@@ -171,6 +175,8 @@ WITH selected AS MATERIALIZED (
         JOIN stewardship_submission s ON s.campaign_id=x.id AND s.mode='live'
         JOIN stewardship_ministry_request r ON r.submission_id=s.id
         JOIN stewardship_family_campaign f ON f.id=s.family_id
+        LEFT JOIN answered a ON a.family_id=s.family_id
+            AND a.kind=r.entity_kind AND a.key=r.entity_key
         -- Only whole chains a scoped Ministry holds, as the Family's or an
         -- Edit's, are read; the subquery names the campaign by its
         -- parameter, so it runs once rather than per row.
@@ -192,14 +198,12 @@ WITH selected AS MATERIALIZED (
         -- whose current answer ('answered') is cannot participate in any
         -- ministries (physical limitations): those follow the publish
         -- flags (Administrator, #1591), whatever the roster holds.
-        r.state NOT IN ('cancelled','superseded') AND a.cannot_serve IS NOT TRUE
+        r.state NOT IN ('cancelled','superseded') AND r.cannot_serve IS NOT TRUE
             AS consented,
         CASE WHEN r.entity_kind='proposed_member'
             THEN s.answers->'proposed_members'->r.entity_key END AS proposed
     FROM requests r CROSS JOIN source x
     JOIN stewardship_submission s ON s.id=r.submission_id
-    LEFT JOIN answered a ON a.family_id=s.family_id
-        AND a.kind=r.entity_kind AND a.key=r.entity_key
     LEFT JOIN stewardship_snapshot_member sm
         ON r.entity_kind='member' AND sm.snapshot_id=x.source_id
         AND sm.source_key=r.entity_key

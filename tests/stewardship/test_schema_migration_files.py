@@ -851,6 +851,9 @@ FROZEN = {
     "0272_split_audit_check.sql": (
         "84377281c9a0b437710ce16422ba24ded9a714078148e2d35573372e180ea204"
     ),
+    "0273_ministry_contacts_speed.sql": (
+        "112ffbad0c7d26d5ae9f3c98eda7f51cc28e19a9ed42b5bbaf97f0a41b9d0098"
+    ),
 }
 
 

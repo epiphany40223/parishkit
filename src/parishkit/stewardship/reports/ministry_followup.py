@@ -24,6 +24,7 @@ from parishkit.stewardship.workflows.models import (
 
 from .information import parse_page
 from .ministries import outcome_choices, outcome_label, within_principal
+from .response_metrics import answers_read
 
 PAGE_SIZE = 50
 # The installed selection (schema/ministry_followup.sql) orders and pages the
@@ -228,43 +229,24 @@ def _select(
     """Run the installed follow-up selection for ``principal``; None if absent.
 
     The selection derives the principal's current role scope in SQL from the
-    signed-in actor (stewardship_ministry_followup_v2, #389 L3) and
+    signed-in actor (stewardship_ministry_followup_v4, #389 L3) and
     intersects it with the campaign's Ministries itself, so every caller sees
     exactly what the queue would show this person. Callers cross-check the
     result with ``in_scope``. ``scope`` is the answers read (a
-    ``ResponseScope``): live ones by default, through v2 as before; a
-    Testing rehearsal's through its scoped twin (v4, frozen migration 0233,
-    #3151), which reads that rehearsal's requests in the same reader scope.
+    ``ResponseScope``): live ones by default, else that Testing rehearsal's
+    (#3151), in the same reader scope.
     """
-    if scope is not None and scope.mode == "testing":
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT stewardship_ministry_followup_v4("
-                "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
-                "answers_mode => %s, answers_epoch => %s, "
-                "request_uuid => %s, page_limit => %s, page_offset => %s)::text",
-                [
-                    campaign_id,
-                    selection_filters(query, every_member=every_member),
-                    principal.identity,
-                    scope.response_mode,
-                    scope.rehearsal_epoch_id,
-                    request_id,
-                    limit,
-                    offset,
-                ],
-            )
-            value = cursor.fetchone()
-        return None if value is None or value[0] is None else json.loads(value[0])
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_ministry_followup_v2("
+            "SELECT stewardship_ministry_followup_v4("
             "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
+            "answers_mode => %s, answers_epoch => %s::uuid, "
             "request_uuid => %s, page_limit => %s, page_offset => %s)::text",
             [
                 campaign_id,
                 selection_filters(query, every_member=every_member),
                 principal.identity,
+                *answers_read(scope),
                 request_id,
                 limit,
                 offset,
@@ -272,23 +254,6 @@ def _select(
         )
         value = cursor.fetchone()
     return None if value is None or value[0] is None else json.loads(value[0])
-
-
-def followup_counts(sql, scope):
-    """``sql``, a count over the follow-up selection, reading ``scope``.
-
-    The menu's and My review work's counts call the selection inside their
-    own statements, as ``_select`` does: v2 for live requests, unchanged; for
-    a Testing rehearsal's (#3151) its scoped twin, whose two arguments are
-    ``census_changes.answers_parameters``'.
-    """
-    if scope is None or scope.mode != "testing":
-        return sql
-    return sql.replace(
-        "stewardship_ministry_followup_v2(",
-        "stewardship_ministry_followup_v4(answers_mode => %(answers_mode)s, "
-        "answers_epoch => %(answers_epoch)s::uuid, ",
-    )
 
 
 def in_scope(principal, authorized, ministries):
@@ -451,7 +416,7 @@ def followup_page(
 ):
     """Read one coherent page under the response guard's freshly resolved actor.
 
-    SQL derives the actor's current role scope (stewardship_ministry_followup_v2,
+    SQL derives the actor's current role scope (stewardship_ministry_followup_v4,
     #389 L3) and intersects it with the campaign's Ministries before reading
     any request, so an out-of-scope request UUID yields no row rather than a
     different error. Python's scope is a pre-check and a cross-check. No

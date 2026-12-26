@@ -1,7 +1,7 @@
 """The Ministry packet projection that request contacts still read (#2394).
 
 The multi-Ministry Follow-up packet was removed (#2394), but its frozen SQL
-projection, ``stewardship_ministry_packet_v1``, still gives a leave
+projection, ``stewardship_ministry_packet_v2``, still gives a leave
 request's email and phones to the request page and Export these requests
 (``ministry_contacts.packet_contacts``). ``packet`` reads it the way that
 function does, under the real web database role with the reader's scope
@@ -19,10 +19,10 @@ from .task_logins import task_login
 
 # packet_contacts' statement, with the selection and history as parameters.
 PROJECTION = (
-    "SELECT public.stewardship_ministry_packet_v1(%s, %s::bigint[], %s, "
+    "SELECT public.stewardship_ministry_packet_v2(%s, %s::bigint[], %s, "
     "coalesce(p.scope->'operational'='true'::jsonb,false), "
     "ARRAY(SELECT m.value::bigint FROM jsonb_array_elements_text("
-    "coalesce(p.scope->'ministries','[]'::jsonb)) m(value)))::text "
+    "coalesce(p.scope->'ministries','[]'::jsonb)) m(value)), 'live', NULL)::text "
     "FROM (SELECT public.stewardship_ministry_scope_v1(%s) AS scope) p"
 )
 

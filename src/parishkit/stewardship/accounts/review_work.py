@@ -105,9 +105,10 @@ SELECT
     CASE WHEN %(review_roster)s THEN (
         SELECT coalesce(jsonb_agg(jsonb_build_array(
             r->>'id', (r->>'version')::bigint)), '[]'::jsonb)
-        FROM stewardship_ministry_followup_v2(
+        FROM stewardship_ministry_followup_v4(
             campaign_uuid => %(campaign)s, filters => %(roster_filters)s::jsonb,
-            actor_uuid => %(viewer)s, page_limit => NULL) v
+            actor_uuid => %(viewer)s, answers_mode => %(answers_mode)s,
+            answers_epoch => %(answers_epoch)s::uuid, page_limit => NULL) v
         CROSS JOIN LATERAL jsonb_array_elements(
             CASE WHEN (v->>'authorized')::boolean THEN v->'rows'
                 ELSE '[]'::jsonb END) r
@@ -255,14 +256,13 @@ def _read(flags, principal, campaign_id, scope=None):
     from parishkit.stewardship.reports.census_changes import answers_parameters
     from parishkit.stewardship.reports.ministry_followup import (
         FollowupQuery,
-        followup_counts,
         selection_filters,
     )
     from parishkit.stewardship.workflows.roster import ROSTER_OUTCOMES
 
     with connection.cursor() as cursor:
         cursor.execute(
-            followup_counts(statement(), scope),
+            statement(),
             parameters(flags)
             | answers_parameters(scope)
             | {

@@ -21,10 +21,11 @@ from parishkit.stewardship.web.tables import PAGE_SIZES, Sorting
 
 from .directories import address_lines
 from .information import parse_page
+from .response_metrics import answers_read
 
 PAGE_SIZE = 50
-# The installed selection (stewardship_ministry_report_v3, migration 0064,
-# through its actor-scoped stewardship_ministry_report_v4) orders and pages the
+# The installed selection (stewardship_ministry_report_v5, migration 0233,
+# through its actor-scoped stewardship_ministry_report_v6) orders and pages the
 # rows, so a heading can only choose one of its sort values. The summary sorts
 # by Ministry name or Ministry DUID (#960); the page shows no Ministry DUID
 # and so offers only the name heading (#1123), though a query may still ask
@@ -68,7 +69,7 @@ STATES = {
 # Row labels. Follow-up has no assignee (#552); a request still stored as
 # `assigned` from before then reads as Not contacted, because that state only ever
 # meant "has an assignee". Screens and exports share these labels.
-# The frozen report selection (stewardship_ministry_report_v3) still returns each
+# The frozen report selection (stewardship_ministry_report_v5) still returns each
 # row's assignee email; nothing renders it any more.
 STATE_LABELS = STATES | {"assigned": STATES["new"]}
 # Dates arrived without the browser's zone (a tab opened before #558, or a
@@ -196,7 +197,7 @@ class MinistryQuery:
     def selection_filters(self):
         """The ``filters`` the SQL selection and an export capture accept.
 
-        The frozen selection (``stewardship_ministry_report_v3``) and the
+        The frozen selection (``stewardship_ministry_report_v5``) and the
         export capture guard still take an ``activity`` filter, whose
         neutral "any" selects every Ministry. The filter itself is gone
         (#1267), so always send "any", as Ministry follow-up sends its
@@ -279,7 +280,7 @@ def ministry_page(
 ):
     """Read under the response guard using its freshly resolved actor, not a cookie.
 
-    SQL derives the actor's current role scope (stewardship_ministry_report_v4,
+    SQL derives the actor's current role scope (stewardship_ministry_report_v6,
     #389 L3) and intersects it with campaign selection before reading
     requests; Python's scope is a pre-check and a cross-check. Contact
     redaction occurs inside the query, before detached values reach the
@@ -291,8 +292,7 @@ def ministry_page(
     queue's export read their contact details from (#1157).
 
     ``scope`` is the answers read (a ``ResponseScope``): live ones by
-    default, through v4 as before; a Testing rehearsal's through its scoped
-    twin (v6, frozen migration 0233, #3151), in the same reader scope.
+    default, else a Testing rehearsal's (#3151), in the same reader scope.
     """
     if not can_report(principal) or (
         ministry_id is not None
@@ -307,24 +307,18 @@ def ministry_page(
         raise PermissionError("Ministry report access is unavailable.")
     if action not in {"join", "leave"}:
         raise ValueError("Invalid Ministry action.")
-    testing = scope is not None and scope.mode == "testing"
     with connection.cursor() as cursor:
         cursor.execute(
-            (
-                "SELECT stewardship_ministry_report_v6("
-                "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
-                "answers_mode => %s, answers_epoch => %s, "
-                if testing
-                else "SELECT stewardship_ministry_report_v4("
-                "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
-            )
-            + "ministry_id => %s, request_action => %s, "
+            "SELECT stewardship_ministry_report_v6("
+            "campaign_uuid => %s, filters => %s::jsonb, actor_uuid => %s, "
+            "answers_mode => %s, answers_epoch => %s::uuid, "
+            "ministry_id => %s, request_action => %s, "
             "page_limit => %s, page_offset => %s)::text",
             [
                 campaign_id,
                 json.dumps(query.selection_filters()),
                 principal.identity,
-                *((scope.response_mode, scope.rehearsal_epoch_id) if testing else ()),
+                *answers_read(scope),
                 ministry_id,
                 action,
                 # A NULL limit selects every summary row.

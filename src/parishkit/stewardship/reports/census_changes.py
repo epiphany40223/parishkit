@@ -89,6 +89,7 @@ from parishkit.stewardship.web.exports import csv_cell
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
 from . import testing_files
+from .response_metrics import answers_read
 
 # Plain labels for "What changed", from the census forms' own field labels.
 LABELS = {
@@ -664,7 +665,7 @@ def answers_parameters(scope):
     rehearsal: live answers (None) unless the caller counts a Testing
     rehearsal's (a ``ResponseScope``), so a count is of one scope only.
     """
-    mode, epoch = _scope_values(scope)
+    mode, epoch = answers_read(scope)
     return {"answers_mode": mode, "answers_epoch": epoch}
 
 
@@ -711,13 +712,6 @@ JSON_COLUMNS = (
     "admin_value",
     "taken_value",
 )
-
-
-def _scope_values(scope):
-    """The submission mode and rehearsal epoch of ``scope`` (live if None)."""
-    if scope is None:
-        return "live", None
-    return scope.response_mode, scope.rehearsal_epoch_id
 
 
 def census_changes(campaign_id, query, principal, *, family=None, scope=None):
@@ -847,7 +841,7 @@ def census_rows(campaign_id, *, family=None, scope=None):
     reads its plan's values from these rows, so both pages word a change
     the same way.
     """
-    response_mode, epoch = _scope_values(scope)
+    response_mode, epoch = answers_read(scope)
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1 FROM stewardship_campaign WHERE id=%s", [campaign_id])
         if cursor.fetchone() is None:
