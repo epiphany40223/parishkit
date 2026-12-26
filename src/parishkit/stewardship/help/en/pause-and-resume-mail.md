@@ -25,7 +25,7 @@ again before you confirm.
 
 **Failed before they were sent** counts emails whose automatic tries have
 ended. They aren't queued or held, and neither waiting nor resuming sends them:
-open each one on [Sent mail](page:deliveries), under Failed, to see what to do.
+once mail is resumed, [try them again](help:sent-mail#bulk) on Sent mail.
 
 ## Resume {#resume}
 

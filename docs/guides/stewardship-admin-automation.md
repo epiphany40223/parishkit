@@ -1269,9 +1269,10 @@ bounce message names, a `note` and the tick `observed=yes`. A form with
 such a tick also needs `--yes` (exit 4 without it, and nothing is sent).
 
 The answer to a bulk action on Sent mail is its review, whose Apply form,
-`delivery-bulk-review-apply`, takes a `note` and needs `--yes`: Send again
-sends up to 100 emails at a time, and Record as not sent also takes the tick
-`checked=yes`.
+`delivery-bulk-review-apply`, takes a `note` and needs `--yes`: Send again and
+Try again now (`kind=retry_unsent`, for emails that failed before they were
+sent) send up to 100 emails at a time, or as many as a minute allows, and Record as not sent also takes the
+tick `checked=yes`.
 
 Every form carries the page's request key, so posting the same saved form
 again returns the first result and changes nothing; the page's own

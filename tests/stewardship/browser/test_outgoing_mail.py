@@ -136,27 +136,29 @@ def test_only_actionable_rows_have_boxes_and_a_mixed_selection_says_why(
     eventually(page, f"document.querySelector('{HINT}').textContent.trim() !== ''")
     assert send.is_disabled() and record.is_disabled()
     assert (
-        hint(page) == "Select at least one email to send again or record as not sent."
+        hint(page) == "Select at least one email to send again, try again or record "
+        "as not sent."
     )
     before = page.evaluate(BAR)
+    top = rows(page).nth(0).bounding_box()["y"]
     rows(page).nth(0).check()
     eventually(
         page,
         "!document.querySelector('[data-bulk-action][value=retry_failed]').disabled",
     )
     assert record.is_disabled()
-    assert hint(page).startswith("Record as not sent is only for emails marked")
+    assert hint(page).startswith("Only Send again is for the selected emails")
     assert record.get_attribute("aria-describedby") == "delivery-selection-hint"
     rows(page).nth(1).check()
     assert send.is_disabled() and record.is_disabled()
-    assert hint(page).startswith(
-        "The selected emails mix Failed and Not sure it arrived"
-    )
+    assert hint(page).startswith("The selected emails need different actions.")
     rows(page).nth(0).uncheck()
     assert send.is_disabled() and record.is_enabled()
-    assert hint(page).startswith("Send again is only for failed emails")
-    # Nothing in the bar moved while the selection changed.
+    assert hint(page).startswith("Only Record as not sent is for the selected emails")
+    # Nothing in the bar moved while the selection changed, and no row: the
+    # last reason is the longest.
     assert page.evaluate(BAR) == before
+    assert rows(page).nth(0).bounding_box()["y"] == top
     assert not failures
 
 

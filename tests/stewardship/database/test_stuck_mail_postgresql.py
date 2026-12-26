@@ -429,7 +429,9 @@ def test_every_place_shows_a_stuck_invitation_as_failed(
             status, html = sent_mail(browser, state=state)
             assert status == 200 and listed(html, {message.pk})
             assert "Failed (before it was sent)" in html
-            assert "Open it to see what to do" in html
+            # Its box and Try again now say what to do here (#3916).
+            assert 'data-select-row data-confirm-kind="retry_unsent"' in html
+            assert "Open it to see what to do" not in html
         status, html = sent_mail(browser, state="still_sending")
         assert status == 200 and not listed(html, {message.pk})
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):

@@ -50,8 +50,9 @@ If something looks wrong:
   takes, and warns when many Families wait.
 - The invitation's text is wrong: [stop the send](help:mail-queue#stop) first,
   then correct it.
-- Many emails of a send failed before they were sent: see
-  [Stop a send](help:mail-queue#stop).
+- Many emails of a send failed before they were sent: once the cause is fixed,
+  [try them all again](help:sent-mail#bulk) on Sent mail. If they couldn't
+  even be prepared, see [Stop a send](help:mail-queue#stop).
 - A Family can't get in: see
   [A Family's code is refused](help:during-the-campaign#code-refused).
 

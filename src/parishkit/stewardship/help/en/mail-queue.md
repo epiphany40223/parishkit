@@ -46,8 +46,11 @@ refreshed, the total shows once it is known.
   reached the inbox.
 - **Remaining**: not sent yet. The part not prepared yet is in brackets.
 - **Review failed emails** and **Review emails that may not have arrived**
-  open those emails on Sent mail. **Review emails that failed before they
-  were prepared** opens them on [Background work](page:background).
+  open those emails on Sent mail.
+- **Review emails that failed before they were sent** opens them there too, to
+  [try many again at once](help:sent-mail#bulk).
+- **Review emails that failed before they were prepared** opens them on
+  [Background work](page:background).
 
 Families held behind an earlier email, Families that couldn't be emailed,
 stopped or not-needed emails, and Families in the No-reminders WorkGroup
@@ -80,8 +83,12 @@ finish, and nothing is sent twice. If you then fix the email's text, the send
 stays stopped.
 
 You can also stop a send that is over but has emails that failed before they
-were prepared or sent. If many failed, that is quicker than trying each one
-again: fix the cause, stop the send, then choose **Send to the rest**.
+were prepared or sent. If many couldn't be prepared, that is quicker than
+retrying each one: fix the cause, stop the send, then choose **Send to the
+rest**.
+
+If they were prepared but failed before they were sent, don't stop the send:
+[try them all again](help:sent-mail#bulk) on Sent mail.
 
 If the cause was the email's own text, don't stop the send: once you apply [the
 corrected text](help:pages-and-emails#edit), it goes to those Families by

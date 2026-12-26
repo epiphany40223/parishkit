@@ -392,6 +392,7 @@ def test_an_email_that_failed_before_it_was_sent_reads_as_failed():
     assert "Failed</h2>" in stuck and "Still sending" not in html
     assert "Nothing sends it unless an Administrator chooses Try again now." in stuck
     assert '<input type="hidden" name="action" value="retry_unsent">' in stuck
+    assert "?state=stuck&amp;mode=production" in stuck  # Many at once (#3916).
     assert "Next attempt" not in stuck
     assert "Initial invitation · Production · Failed (before it was sent)" in html
 

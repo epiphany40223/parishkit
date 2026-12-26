@@ -456,3 +456,7 @@ fieldset.choice-question { margin: 0; }
 .weekly-requests > * + * { margin-top: var(--s4); }
 .weekly-pages { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); font-size: var(--text-md); }
 .weekly-pages > .table-count { margin: 0; }
+/* Sent mail's bulk bar: its reason line keeps two lines at the table's width,
+   the most any of its reasons takes on a computer, so ticking a row never
+   moves the table (UI-R-011, #3916). */
+#delivery-selection-hint { max-width: none; min-height: 2lh; }

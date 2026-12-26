@@ -10021,8 +10021,12 @@ a phone, without sideways scrolling) holds:
   ("From and Through are days in this computer's time zone: …") as a tip
   rather than a line of its own, so the bar stays compact (#227); like the
   note, it shows only once the browser reports a known zone.
-- **Delivery**: All; four grouped choices; then each single state as
-  before. The groups overlap on purpose: they are filters, not a partition.
+- **Delivery**: All; four grouped choices; then each single state as before,
+  and the two parts of Failed, each for one [bulk
+  action](#sent-mail-bulk-actions): Failed (before it was sent) for Try again
+  now, and Failed (when it was sent) for Send again
+  ([#3916](https://github.com/epiphany40223/parishkit/issues/3916)). The
+  groups overlap on purpose: they are filters, not a partition.
   - **Needs attention**: what an Administrator can still act on: Not sure
     it arrived (`delivery_unknown`), and Failed (`permanent_failure`) unless
     its latest decision other than a note recorded it as not sent (Confirm
@@ -10195,12 +10199,15 @@ invitation, reminder or report email waits this way.
 What each place shows for such an email:
 
 - **Sent mail** says "Failed (before it was sent)" under Delivery and, for
-  an email of a campaign, "Open it to see what to do". Failed, Not
+  an email of a campaign without a selection box, "Open it to see what to
+  do". Failed, Not
   delivered and Needs attention list it; Still sending and its single
-  states do not. The bulk actions leave it out, since they cover other
-  answers.
+  states do not. The Delivery choice Failed (before it was sent) lists only
+  these, and the bulk [Try again now](#sent-mail-bulk-actions) sets many going
+  at once.
 - **Its page** says Failed, that the automatic tries have ended, and what to
-  do ([outcome panel](#outcome-panel)).
+  do ([outcome panel](#outcome-panel)). While it can be tried again, the page
+  links the list of all such emails.
 - **The Mail queue** leaves it out of the queued emails. The Family send
   panel and Family email history count it as Failed, so it no longer keeps
   a send in progress, but Stop this send stays offered while the send has
@@ -10225,10 +10232,11 @@ of a chosen-Family test and a Ministry leader's Last emailed count or show it as
 Failed too ([#3741](https://github.com/epiphany40223/parishkit/issues/3741)).
 [Stop this send](#stop-this-send) stays offered while the send has one, and
 [Send to the rest](#send-to-the-rest) then emails those Families, so a fault
-that failed a whole send needs two steps, not one Retry for each Family
-([#3917](https://github.com/epiphany40223/parishkit/issues/3917)). While a send
-that is over has such emails and is not stopped, the panel says how many, what
-to do in that order, and that an email whose own text was the cause needs no
+that failed the preparation of a whole send needs two steps, not one Retry for
+each Family ([#3917](https://github.com/epiphany40223/parishkit/issues/3917)).
+Emails that were prepared need one: the bulk Try again now. While a send
+that is over has such emails and is not stopped, the panel says how many, which
+of the two to use, and that an email whose own text was the cause needs no
 stop, since applying the corrected text sends it. It links the failed emails on
 Sent mail and the failed preparations on Background work, and says that Sent
 mail lists the emails that were prepared, not every one, when a preparation
@@ -10357,7 +10365,7 @@ send is waiting on (#1872); its behavior is in
 
 After a mail outage many emails can need the same decision (#382 item M4).
 Sent mail's table is the shared
-[selection table](../ui-conventions/spec.md#admin-tables) with two bulk
+[selection table](../ui-conventions/spec.md#admin-tables) with three bulk
 actions in its bulk bar
 ([#2296](https://github.com/epiphany40223/parishkit/issues/2296), which
 replaced a separate "Fix many emails at once" panel that chose emails by
@@ -10365,41 +10373,53 @@ rule rather than by row):
 
 - **Send again**: for failed emails whose own page lets "Send it again?" be
   answered Yes ([resolution questions](#resolution-questions)).
+- **Try again now**
+  ([#3916](https://github.com/epiphany40223/parishkit/issues/3916)): for
+  emails that [failed before they were
+  sent](#emails-that-failed-before-they-were-sent) and whose own page offers
+  Try again now, so that a fault that failed many emails of a send is repaired
+  in one step.
+  - **It never sends a second copy.** The mail service accepted none of these
+    emails. It leaves out one that was ever Not sure it arrived: a person who
+    sent it again on its page accepted that risk for that email alone, and it
+    can be tried again only there. Of two people who act at once, or a review
+    posted twice, one sets an email going and the other finds that it changed.
 - **Record as not sent**: for uncertain emails whose own page lets "What did
   you find?" be answered "It was not sent" and then "Send it again?" No. As
   on that page, the evidence is the Administrator's: a required checkbox
   says they checked the mail service's own records and these emails were
   not sent. Nothing is resent and no address is blocked.
 
-The selection column and the bulk bar are drawn only while the page has
-an email with a box, or Select all N matching is offered: most views list
-no email a bulk action covers, and an empty bar would push the first rows
-below a laptop screen ([#227](https://github.com/epiphany40223/parishkit/issues/227);
-[conditional fields](../ui-conventions/spec.md#conditional-fields)).
-A row has a selection box only when one of the two actions covers it, by
-the rules its own page uses (`delivery_reads.offered_actions`): an email of
-the current campaign, which is not archived and whose exports are admitted,
-whose latest delivery task failed, and, for Send again, whose resend
-admission holds. A chosen-Family test and a report email test are never
-sent again in bulk, and a duplicate-risk resend is never offered in bulk.
-Operational and security notices, Ministry leader emails and the emails of
-an earlier campaign have no box: bulk actions stay campaign-scoped, and a
-notice is settled on its own page. Each action fits only one kind of row,
-so it is a [prerequisite gate](../ui-conventions/spec.md#row-actions-and-confirmation):
-it is available only while every selected email is of its kind, and the
-bulk bar's reason line says why otherwise (the selection is all failed,
-all uncertain, or a mix of both, which needs choosing one kind under
-Delivery).
+The selection column and the bulk bar are drawn only while the page has an
+email with a box, or Select all N matching is offered: most views list no
+email a bulk action covers, and an empty bar would push the first rows below a
+laptop screen ([#227](https://github.com/epiphany40223/parishkit/issues/227);
+[conditional fields](../ui-conventions/spec.md#conditional-fields)). A row has
+a selection box only when one of the actions covers it, by the rules its own
+page uses (`delivery_reads.offered_actions`): an email of the current
+campaign, which is not archived and whose exports are admitted, whose latest
+delivery task failed, and, for Send again and Try again now, whose resend
+admission holds. A chosen-Family test and a report email test are never sent
+again in bulk, and a duplicate-risk resend is never offered in bulk.
+Operational and security notices, Ministry leader emails and the emails of an
+earlier campaign have no box: bulk actions stay campaign-scoped, and a notice
+is settled on its own page. Each action fits only one kind of row, so it is a
+[prerequisite gate](../ui-conventions/spec.md#row-actions-and-confirmation):
+it is available only while every selected email is of its kind, and the bulk
+bar's reason line says why otherwise (which action is for the selected emails,
+or that they are a mix, which needs choosing one kind under Delivery).
 
-**Select all matching.** When the applied filters match more emails with a
-box than the page shows, the bulk bar also offers **Select all N
-matching**, the [select-all-matching toggle](../ui-conventions/spec.md#admin-tables),
-where N counts the matching emails a bulk action covers (not the emails
-without a box). It covers the old by-rule use: Delivery set to Failed (and
-Purpose to one type of email, if wanted) then Select all N matching selects
-every failed email of the campaign that the filters list. The actions then
-fit by the kind of all N emails, and the server reads them again from the
-filters the selection posts.
+**Select all matching.** When the applied filters match more emails with a box
+than the page shows, the bulk bar also offers **Select all N matching**, the
+[select-all-matching toggle](../ui-conventions/spec.md#admin-tables), where N
+counts the matching emails a bulk action covers (not the emails without a
+box). It covers the old by-rule use: Delivery set to Failed (and Purpose to
+one type of email, if wanted) then Select all N matching selects every failed
+email of the campaign that the filters list. When both kinds of failure are
+listed no one action fits them all: Failed (before it was sent) and Failed
+(when it was sent) list each kind alone, and the reason line and the refusal
+of a mixed selection name both. The actions then fit by the kind of all N emails, and the server reads them again
+from the filters the selection posts.
 
 **Review and Apply.** Each action opens the shared
 [review dialog](../ui-conventions/spec.md#review-dialog) without a page
@@ -10408,8 +10428,8 @@ email, and asks for an evidence or reason note, recorded on every email,
 and for Record as not sent the "I checked the mail service's own records"
 checkbox; Apply is unavailable until they are filled in. Send again's
 accept button names the send, **Send 12 emails again** (**Send 1 email
-again**; **Send 12 more emails again** for Continue, below), and the
-review's last line names it
+again**; **Send 12 more emails again** for Continue, below), as Try again
+now's does (**Try 12 emails again**), and the review's last line names it
 ([an accept label that names a send](../ui-conventions/spec.md#review-dialog));
 Record as not sent sends nothing and keeps **Apply**. Send again shows no
 **See the email** sample: each email goes again as it was first made, with
@@ -10419,40 +10439,43 @@ signed preview that binds every selected email's identity and version and
 the Administrator, and expires after 15 minutes. The server refuses the
 whole review, changing nothing, when any selected email no longer
 qualifies for the action (it changed since the list was drawn), when the
-matching emails mix the two kinds, or when nothing qualifies any more;
+matching emails mix kinds, or when nothing qualifies any more;
 the dialog says so, and closing it leaves the page as it was. A page
 selection holds at most one page (100 emails); Select all N matching has
 no such limit.
 
-Apply resolves each email through the ordinary per-email resolution, one
-email per command and transaction, at its previewed version, so each keeps
-its own guard, resolution record and audit event, and a retry prepares the
-email exactly as a one-at-a-time retry does: Families' codes and links
-already emailed stay valid. An email that changed after the review, or that
-its own guard refuses, is skipped and counted, never forced; a lost sign-in
-or a database outage stops the run. Each email's command identity is
-derived from the preview and the email, so applying the same preview again
-never repeats a resolution. At most 100 emails are resolved per request,
-so a request stays well inside the web time limit. Once applied the dialog
+Apply resolves each email through the ordinary per-email resolution, one email
+per command and transaction, at its previewed version, so each keeps its own
+guard, resolution record and audit event, and a retry prepares the email
+exactly as a one-at-a-time retry does: Families' codes and links already
+emailed stay valid. An email that changed after the review, or that its own
+guard refuses, is skipped and counted, never forced. So is one that can't be
+prepared again, which says to open it and try it alone, so one bad email never
+keeps the others from being handled. A lost sign-in or a database outage stops
+the run. Each email's command identity is derived from
+the preview and the email, so applying the same preview again never repeats a
+resolution. At most 100 emails are resolved per request, and none is started
+after 60 seconds, so a request stays well inside the web time limit even while
+a send runs. The work order is held for one email at a
+time, so a send that is running goes on between them. Once applied the dialog
 closes, the page's regions are redrawn in place from Apply's answer (no
-reload, no jump) and a status line at the top of the table says what was
-done, counting what was skipped and is left. When emails were skipped or
-are left, a notice under it says how many; while some are left it offers
-**Continue**, which opens the same
-dialog for the rest of the same preview, with the note shown, and whose
-Apply resolves the next batch. Continue's preview carries the note's
-digest (never the note), and the note is posted again beside it and must
-match; it also lists the emails skipped so far, which are counted again but
-not retried, so skipped emails never fill a later batch, and it expires
-when the original preview would. The notice belongs to Apply's answer, so
-a later sort, page or filter redraws the table without it, and its room
-stays until the page next loads, so the headings and rows don't rise under
-the pointer (#3134,
-[Admin tables](../ui-conventions/spec.md#admin-tables)). Every
-application that attempted an email records one `delivery_bulk_resolved`
-audit event with the number resolved and the number previewed. An
-expired, altered or another Administrator's preview is refused in the
-dialog and changes nothing.
+reload, no jump) and a status line at the top of the table says what was done,
+counting what was skipped and is left. When emails were skipped or are left, a
+notice under it says how many, and why each was skipped, in the words its own
+page uses (or that it changed since the review, or could not be prepared); while some are left it offers
+**Continue**, which opens the same dialog for the rest of the same preview,
+with the note shown, and whose Apply resolves the next batch. Continue's
+preview carries the note's digest (never the note), and the note is posted
+again beside it and must match; it also lists the emails skipped so far, with
+why, which are counted again but not retried, so skipped emails never fill a
+later batch, and it expires when the original preview would. The notice
+belongs to Apply's answer, so a later sort, page or filter redraws the table
+without it, and its room stays until the page next loads, so the headings and
+rows don't rise under the pointer (#3134, [Admin
+tables](../ui-conventions/spec.md#admin-tables)). Every application that
+attempted an email records one `delivery_bulk_resolved` audit event with the
+number resolved and the number previewed. An expired, altered or another
+Administrator's preview is refused in the dialog and changes nothing.
 
 The bulk actions' shared functions are in `jobs/delivery_bulk.py`; the
 command line reaches them through the page

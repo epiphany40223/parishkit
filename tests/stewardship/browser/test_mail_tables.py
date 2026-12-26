@@ -228,3 +228,64 @@ def test_attempt_history_is_one_table_of_short_rows(page, component_origin):
         == []
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_emails_that_failed_before_they_were_sent_are_tried_again_at_once(
+    page, component_origin
+):
+    """Select all matching, one note, Try again now: the bar is one row that
+    never moves, the review is counted, and the result, in place, says how many
+    were left out and why (#3916)."""
+    from .test_outgoing_mail import BAR, SEND, answer_posts, hint, open_bulk, rows
+    from .waits import visible
+
+    page.set_viewport_size({"width": 1366, "height": 800})
+    sent = answer_posts(
+        page,
+        component_origin,
+        [
+            ("/deliveries-bulk-stuck-review", 200),
+            ("/deliveries-bulk-stuck-result", 200),
+        ],
+    )
+    failures = open_bulk(page, component_origin, "-stuck")
+    again = page.get_by_role("button", name="Try again now")
+    before = page.evaluate(BAR)
+    assert len({top for _left, top in before}) == 1
+    first = rows(page).nth(0)
+    top = first.bounding_box()["y"]
+    # A row with a box needs no "Open it to see what to do".
+    assert page.get_by_text("Open it to see").count() == 0
+    first.check()
+    assert again.is_enabled() and page.get_by_role("button", name=SEND).is_disabled()
+    assert hint(page).startswith("Only Try again now is for the selected emails")
+    # The reason line's two lines were reserved, so no row moved (UI-R-011).
+    assert first.bounding_box()["y"] == top
+    page.get_by_role("button", name="Select all 34 matching").click()
+    assert again.is_enabled() and page.evaluate(BAR) == before
+    assert first.bounding_box()["y"] == top
+    again.click()
+    dialog = page.get_by_role("dialog", name="Try 34 emails again now?")
+    visible(dialog.get_by_text("so nobody gets a second copy"))
+    accept = dialog.get_by_role("button", name="Try 34 emails again")
+    assert accept.is_disabled()
+    dialog.get_by_label("Evidence or reason, recorded on every email").fill("Repaired.")
+    accept.click()
+    # The page has no result line until the answer is drawn.
+    visible(page.locator("#delivery-bulk-notice li").last)
+    eventually(
+        page,
+        "document.getElementById('delivery-bulk-outcome').textContent"
+        ".startsWith('Trying 31 emails again. 3 skipped. Applied at')",
+    )
+    assert sent[0]["kind"] == ["retry_unsent"] and sent[0]["scope"] == ["matching"]
+    assert sent[1]["preview"] == ["signed-stuck"] and sent[1]["note"] == ["Repaired."]
+    assert page.locator("#delivery-bulk-notice li").all_inner_texts() == [
+        "2: The Family has already responded, so it is not sent again.",
+        "1: It changed since the review, for example because somebody else already "
+        "handled it.",
+    ]
+    # The two left have no box, so their rows say to open them.
+    assert page.get_by_text("Open it to see what to do").count() == 2
+    assert page.evaluate("window.notReloaded") is True
+    assert not failures

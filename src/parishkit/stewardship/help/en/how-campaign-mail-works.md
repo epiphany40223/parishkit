@@ -87,8 +87,8 @@ email for that Family until it is cleared on
   [pause mail](help:pause-and-resume-mail).
 - To end one send, for example one with the wrong text,
   [stop it](help:mail-queue#stop) on Mail queue.
-- After a mail outage, settle many emails at once on
-  [Sent mail](help:sent-mail#bulk).
+- After a mail outage, or if many emails failed before they were sent, settle
+  them at once on [Sent mail](help:sent-mail#bulk).
 - After a restore, decide the [held emails](help:held-emails), so no Family
   gets the same email twice.
 
