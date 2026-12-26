@@ -67,7 +67,8 @@ HELP = (
     "retarget-image,restore-check,revoke-automation-sessions,restore-begin}]"
 )
 
-# Records each call in FAKE_LOG. FAKE_MARKER is the database marker,
+# Records each call in FAKE_LOG. FAKE_MARKER is the database marker
+# (FAKE_NO_ANSWER: the question for it fails),
 # FAKE_RECORDED the recorded manifest digest (gone once a load committed),
 # FAKE_COMMENT the public schema's comment (default: what the last
 # committed load set), FAKE_LATER_ROWS whether backup rows started at or
@@ -77,6 +78,7 @@ HELP = (
 # long tail after it), FAKE_HELP the image's help text, FAKE_CHECK
 # restore-check's exit status, FAKE_VALIDATE validate-deployment's,
 # FAKE_BACKUP a running backup-worker's id, FAKE_PS_FAIL a failed listing,
+# FAKE_RUNNING the project's running services,
 # FAKE_SIGIGN whether each call writes the signals it started with ignored
 # (SigIgn, from /proc) to sigign,
 # FAKE_LOAD_STATUS the load's exit status after it committed,
@@ -132,6 +134,9 @@ if [[ " $* " == *" exec -T "* ]]; then
                     [ "$n" -le "${#answers[@]}" ] || n=${#answers[@]}
                     echo "${answers[$((n - 1))]}" ;;
                 *"shobj_description"*)
+                    if [ -n "${FAKE_NO_ANSWER-}" ]; then
+                        echo "Container is restarting" >&2; exit 1
+                    fi
                     echo "${FAKE_MARKER-parishkit-stewardship:$FAKE_UUID}" ;;
                 *"obj_description"*)
                     if [ -n "${FAKE_COMMENT+x}" ]; then echo "$FAKE_COMMENT"
@@ -263,7 +268,8 @@ case "$*" in
         fi
         name=${FAKE_PROJECT:-stewardship}
         echo '[{"Name":"'"$name"'","ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
-    *" ps --services --status running") printf '%s\n' postgres valkey web caddy ;;
+    *" ps --services --status running")
+        printf '%s\n' ${FAKE_RUNNING:-postgres valkey web caddy} ;;
     *" config --services") printf '%s\n' postgres valkey web worker scheduler caddy ;;
     "ps --quiet "*)
         [ -z "${FAKE_PS_FAIL:-}" ] || exit 1
@@ -371,6 +377,15 @@ def host(tmp_path):
         'echo "/dev/x 99999999 1 $free 1% /"\n',
     )
     stub(bin_dir, "sleep", "#!/usr/bin/env bash\nexit 0\n")
+    # Step 4's flush: records its arguments and how many trees beside the
+    # flushed directory were moved aside already.
+    stub(
+        bin_dir,
+        "sync",
+        "#!/usr/bin/env bash\n"
+        'echo "$* $(ls -A "${*: -1}/.." | grep -c pre-restore)" '
+        '>>"$FAKE_STATE/sync"\n',
+    )
     # The off-site copy lock (#235): util-linux flock is not on every test
     # host, so the stand-in records each call (its options and descriptor)
     # and exits with FAKE_FLOCK_FAIL when set (75 is `flock -E 75 -w`'s
@@ -672,6 +687,7 @@ def test_a_run_restores_and_stops_for_the_review(host):
         "-e PGAPPNAME=pk-restore postgres",
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
         " pull --quiet",
+        "DELETE FROM public.stewardship_source_drop_example",
         "admin-recovery revoke-automation-sessions",
         f"admin-recovery restore-begin --config {root}/config/services/"
         f"admin-recovery.yaml --backup-at {SET}",
@@ -719,6 +735,9 @@ def test_a_run_restores_and_stops_for_the_review(host):
     assert [p.name for p in (root / "cache" / "static").iterdir()] == ["app.js"]
     assert not (root / "cache" / "static.next").exists()
     assert not list(root.glob(".restore-staging.*"))
+    # The extracted files were flushed once, before the first move.
+    flushed = (host["tmp"] / "state" / "sync").read_text()
+    assert re.fullmatch(r"-f \S+/\.restore-staging\.\w+ 0\n", flushed), flushed
     # Each step is logged with a timestamp, to the terminal and the log.
     logs = list((root / "logs").glob("restore-*.log"))
     assert len(logs) == 1
@@ -740,7 +759,7 @@ def test_a_run_restores_and_stops_for_the_review(host):
         ({"FAKE_DIGESTS": "ghcr.io/example/other@sha256:" + "b" * 64}, UUID, "carry"),
         ({"FAKE_HELP": "usage: [{health,restore-check}]"}, UUID, "no validate-"),
         ({"FAKE_VALIDATE": "2"}, UUID, "does not load"),
-        ({"FAKE_CHECK": "3"}, UUID, "use_image"),
+        ({"FAKE_CHECK": "3"}, UUID, "does not match its own image"),
         ({"FAKE_CHECK": "4"}, UUID, "users swap"),
         ({"FAKE_CHECK": "2"}, UUID, "refused"),
         ({"FAKE_FREE": "1000"}, UUID, "KiB free"),
@@ -758,6 +777,35 @@ def test_every_guard_refuses_before_anything_stops(host, fake, typed, message):
     assert "nothing changed" in output(result)
     assert not stopped(calls)
     assert not list(host["root"].glob("*.pre-restore-*"))
+
+
+@pytest.mark.parametrize("status", ["3", "4"])
+def test_a_set_checked_with_another_image_names_its_own(host, status):
+    """Exit 3 or 4 from an --image that did not take the set names the one
+    that did: an older image answers 4 for any earlier set too (#3728)."""
+    other = "ghcr.io/example/stewardship@sha256:" + "c" * 64
+    result, calls = restore(host, "--image", other, FAKE_CHECK=status)
+    assert result.returncode == 1, output(result)
+    assert f"taken under {IMAGE}: run again without --image" in output(result)
+    assert "users swap" not in output(result)
+    assert not stopped(calls)
+
+
+def test_a_mismatched_set_that_names_no_image_points_to_the_notes(host):
+    """A set from before the manifest recorded its image cannot name it."""
+    manifest = json.loads(host["manifest"].read_text())
+    del manifest["image"]
+    host["manifest"].write_text(json.dumps(manifest))
+    result, calls = restore(
+        host,
+        "--image",
+        IMAGE,
+        FAKE_CHECK="3",
+        FAKE_RECORDED=sha256(host["manifest"]),
+    )
+    assert result.returncode == 1, output(result)
+    assert "the image the operators' notes name" in output(result)
+    assert not stopped(calls)
 
 
 def test_an_unreadable_yaml_is_named_not_called_an_unknown_field(host):
@@ -1155,6 +1203,268 @@ def test_from_six_needs_the_files_restored(host):
     result, calls = restore(host, "--from", "6")
     assert result.returncode == 1
     assert "step 4 did not finish; run again with --from 4" in output(result)
+    assert not stopped(calls)
+
+
+def test_a_failed_clean_up_is_reported_and_does_not_stop_the_restore(host):
+    """The two clean-ups are housekeeping, which the site does later too, so
+    the restore goes on without them (#3728)."""
+    result, calls = restore(host, FAKE_FAIL="stewardship_source_drop_example")
+    assert result.returncode == 0, output(result)
+    assert "could not expire the set's unfinished backup requests" in output(result)
+    assert any("restore-begin" in c for c in calls)
+
+
+MOVED = ".pre-restore-20261009T000000Z"
+EARLIER = ".pre-restore-20260901T000000Z"
+
+
+def between_the_moves(host):
+    """Leave what a run that died between step 4's two moves of config leaves:
+    config moved aside, and everything else still in place. Return the
+    moved-aside tree."""
+    config = host["root"] / "config"
+    (config / "kept").write_text("live\n")
+    return config.rename(host["root"] / f"config{MOVED}")
+
+
+@pytest.mark.parametrize("beside", [True, False])
+def test_from_four_puts_a_config_left_between_its_two_moves_back(host, beside):
+    """A run that died there left no config, which every check reads (#3728).
+
+    --from 4 moves it back under the copy lock and restores as usual. An
+    older moved-aside config is left alone, whether or not the credentials
+    moved aside with it are still there.
+    """
+    root = host["root"]
+    moved = between_the_moves(host)
+    (root / f"config{EARLIER}").mkdir()
+    if beside:
+        (root / f"credentials{EARLIER}").mkdir()
+    result, _ = restore(host, "--from", "4")
+    assert result.returncode == 0, output(result)
+    assert f"moved {moved} back to {root}/config" in output(result)
+    # It is again moved aside, now under this run's stamp, and kept.
+    assert not moved.exists()
+    kept = set(root.glob("config.pre-restore-*")) - {root / f"config{EARLIER}"}
+    assert [(tree / "kept").read_text() for tree in kept] == ["live\n"]
+    assert json.loads((root / "config/services/web.yaml").read_text())["set"]
+    assert (root / f"config{EARLIER}").is_dir()
+    # The lock was asked for before the move, then again in step 1.
+    asked = (host["tmp"] / "state" / "flock").read_text().splitlines()
+    assert asked == ["-E 75 -w 60 9"] * 2
+
+
+def test_a_refusal_after_config_is_back_says_so_and_can_be_repeated(host):
+    """A later check that refuses leaves config in place, so the next run
+    needs no repair."""
+    moved = between_the_moves(host)
+    result, calls = restore(host, "--from", "4", FAKE_FREE="1000")
+    assert result.returncode == 1
+    assert "nothing changed but" in output(result)
+    assert "back in place. Fix the cause, then run again with --from 4" in (
+        output(result)
+    )
+    assert not stopped(calls)
+    assert not moved.exists() and (host["root"] / "config" / "kept").exists()
+    result, _ = restore(host, "--from", "4")
+    assert result.returncode == 0, output(result)
+    assert "with config moved aside" not in output(result)
+
+
+@pytest.mark.parametrize("extra", [(), ("--from", "6"), ("--from", "7")])
+def test_any_other_start_without_config_names_from_four(host, extra):
+    """Only --from 4 moves config back; the others say to use it."""
+    moved = between_the_moves(host)
+    result, calls = restore(host, *extra)
+    assert result.returncode == 1
+    assert "run with --from 4" in output(result)
+    assert moved.is_dir() and not (host["root"] / "config").exists()
+    assert not stopped(calls)
+
+
+def test_the_plan_without_config_names_from_four_and_moves_nothing(host):
+    """`plan` changes nothing, so it only says what `run --from 4` does."""
+    moved = between_the_moves(host)
+    result, _ = restore(host, "--from", "4", mode="plan")
+    assert result.returncode == 1
+    assert "run with --from 4" in output(result)
+    assert moved.is_dir() and not (host["root"] / "config").exists()
+
+
+@pytest.mark.parametrize("wrong", ["another root", "no access"])
+def test_the_plan_never_blames_a_restore_for_a_config_it_cannot_see(host, wrong):
+    """Without sudo, or with another --runtime-root, config is only out of
+    sight; the site is healthy, and `run --from 4` is no way on (#3728)."""
+    root = host["root"]
+    extra = ()
+    if wrong == "another root":
+        other = host["tmp"] / "other"
+        other.mkdir()
+        extra = ("--runtime-root", str(other))
+    else:
+        if os.getuid() == 0:
+            pytest.skip("root can look into every directory")
+        root.chmod(0o600)
+    try:
+        result, _ = restore(host, *extra, mode="plan")
+    finally:
+        root.chmod(0o700)
+    assert "an earlier run may have stopped" not in output(result)
+
+
+@pytest.mark.parametrize(
+    ("state", "why", "command"),
+    [
+        ("no tree", "there is no config tree at", False),
+        ("a link", "there is no config tree at", False),
+        ("no web.yaml", "there is no config tree at", False),
+        ("another root", "is not this deployment's", False),
+        ("credentials moved too", f"credentials{MOVED} was moved aside after", True),
+        ("a name of a person's", "by-hand was moved aside by hand", True),
+    ],
+)
+def test_a_missing_config_that_is_not_that_state_moves_nothing(
+    host, state, why, command
+):
+    """Any other state is left to a person, who is told what is in the way
+    and, when the tree could be the right one, the command (#3728)."""
+    root = host["root"]
+    moved = between_the_moves(host)
+    web = moved / "services" / "web.yaml"
+    if state == "no tree":
+        moved.rename(root / "elsewhere")
+    elif state == "a link":
+        moved.symlink_to(moved.rename(root / "elsewhere"))
+    elif state == "another root":
+        web.write_text(web.read_text().replace(str(root), "/srv/other"))
+    elif state == "no web.yaml":
+        web.unlink()
+    elif state == "credentials moved too":
+        (root / "credentials").rename(root / f"credentials{MOVED}")
+    else:
+        shutil.copytree(moved, root / "config.pre-restore-by-hand")
+    before = sorted(p for p in root.rglob("*") if "logs" not in p.parts)
+    result, calls = restore(host, "--from", "4")
+    assert result.returncode == 1
+    assert "Nothing was moved" in output(result) and why in output(result)
+    assert (": mv " in output(result)) is command
+    assert not stopped(calls)
+    assert sorted(p for p in root.rglob("*") if "logs" not in p.parts) == before
+
+
+def test_config_is_not_put_back_while_another_run_holds_the_lock(host):
+    """The run that is between its two moves right now still holds the copy
+    lock, so its tree is never moved from under it."""
+    moved = between_the_moves(host)
+    result, calls = restore(host, "--from", "4", FAKE_FLOCK_FAIL="75")
+    assert result.returncode == 1
+    assert "holds the copy lock" in output(result)
+    assert moved.is_dir() and not (host["root"] / "config").exists()
+    assert not stopped(calls)
+
+
+def test_a_config_that_came_back_during_the_wait_is_left_alone(host):
+    """The run that held the lock may have finished its moves meanwhile, so
+    the state is looked at again under the lock."""
+    moved = between_the_moves(host)
+    config = host["root"] / "config"
+    stub(host["tmp"] / "bin", "flock", f'#!/usr/bin/env bash\nmkdir "{config}"\n')
+    result, calls = restore(host, "--from", "4")
+    assert result.returncode == 1
+    assert "changed meanwhile" in output(result)
+    assert (moved / "kept").exists() and list(config.iterdir()) == []
+    assert not stopped(calls)
+
+
+START = " up --detach --wait postgres valkey"
+GONE = "runbook, The database is gone, the server is not"
+
+
+def with_database_files(host):
+    """Give the store what every used one has: PostgreSQL's files."""
+    data = host["store"] / "18" / "docker"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "PG_VERSION").write_text("18\n")
+
+
+def test_a_stopped_postgres_is_named_with_its_whole_command(host):
+    """After a power cut nothing runs: --from 4 puts config back and then
+    says, once, how to start postgres and to run again (#3728)."""
+    between_the_moves(host)
+    with_database_files(host)
+    result, calls = restore(host, "--from", "4", FAKE_RUNNING="valkey")
+    assert result.returncode == 1
+    compose = host["root"] / "config" / "services" / "compose.json"
+    assert f"docker compose -f {compose} -p stewardship{START}" in output(result)
+    assert "run again with the same options" in output(result)
+    assert "back in place" in output(result)
+    # And where to go on when PostgreSQL's files are damaged (#3850).
+    assert f"If that start fails too: {GONE}" in output(result)
+    assert not stopped(calls)
+    result, _ = restore(host, "--from", "4")
+    assert result.returncode == 0, output(result)
+
+
+def test_a_postgres_without_its_credentials_names_the_tree_to_move_back(host):
+    """Step 4 moves credentials aside as it does config, and postgres mounts
+    a file of it: a server that restarted between those two moves cannot
+    start postgres, so the refusal names the newest tree (#3728)."""
+    root = host["root"]
+    with_database_files(host)
+    (root / f"credentials{EARLIER}").mkdir()
+    aside = (root / "credentials").rename(root / f"credentials{MOVED}")
+    result, calls = restore(host, "--from", "4", FAKE_RUNNING="valkey")
+    assert result.returncode == 1
+    text = output(result)
+    assert f"mv {aside} {root}/credentials" in text
+    assert text.index("  mv ") < text.index(START)
+    assert not stopped(calls)
+    # Done as told, the same command goes on.
+    aside.rename(root / "credentials")
+    result, _ = restore(host, "--from", "4")
+    assert result.returncode == 0, output(result)
+
+
+@pytest.mark.parametrize("store", ["missing", "empty", "empty data folder"])
+@pytest.mark.parametrize("moved", [False, True])
+def test_a_lost_database_is_never_started(host, store, moved):
+    """A start on a store without a file makes a new, empty database, so the
+    refusal gives no command that starts one, also where step 4 moved the
+    credentials aside, and names the runbook's part (#3850)."""
+    if store == "missing":
+        host["store"].rmdir()
+    elif store == "empty data folder":
+        (host["store"] / "18" / "docker").mkdir(parents=True)
+    if moved:
+        root = host["root"]
+        (root / "credentials").rename(root / f"credentials{MOVED}")
+    result, calls = restore(host, FAKE_RUNNING="valkey")
+    assert result.returncode == 1
+    text = output(result)
+    assert "postgres is not running" in text and "holds no file" in text
+    assert "Do not start it" in text and GONE in text
+    assert START not in text
+    assert not stopped(calls) and not any(" up " in c for c in calls)
+
+
+def test_another_database_names_the_runbooks_part(host):
+    """A new, empty database carries no marker (#3850)."""
+    result, calls = restore(host, FAKE_MARKER="")
+    assert result.returncode == 1
+    assert "its provisioning marker differs" in output(result)
+    assert GONE in output(result)
+    assert not stopped(calls)
+
+
+def test_a_database_that_does_not_answer_names_the_runbooks_part(host):
+    """Damaged files keep postgres restarting; in between it counts as
+    running, so the first question to it fails (#3850)."""
+    with_database_files(host)
+    result, calls = restore(host, FAKE_NO_ANSWER="1")
+    assert result.returncode == 1
+    assert "cannot read the database" in output(result)
+    assert GONE in output(result)
     assert not stopped(calls)
 
 
@@ -1947,10 +2257,10 @@ def test_an_unrecorded_digest_goes_ahead_and_says_so(new_host):
             {"FAKE_ALL": "stewardship|web|/srv/x/compose.json\\n"},
             (),
             UUID,
-            "a container of project stewardship",
+            "started it, run again with --from 5",
         ),
-        ("store", {}, (), UUID, "already has a database"),
-        ("config", {}, (), UUID, "already holds a deployment"),
+        ("store", {}, (), UUID, "made it, run again with --from 5"),
+        ("config", {}, (), UUID, "stopped in step 4, run again with --from 4"),
         ("record", {}, (), UUID, "already holds a deployment"),
         (
             None,
@@ -1962,7 +2272,7 @@ def test_an_unrecorded_digest_goes_ahead_and_says_so(new_host):
         (None, {}, (), "00000000-0000-4000-8000-000000000001", "typed UUID"),
         (None, {"FAKE_CRONTAB": "0 2 * * * rclone copy a b"}, (), UUID, "cron"),
         (None, {"FAKE_HELP": HELP}, (), UUID, "no database-roles"),
-        (None, {"FAKE_CHECK": "3"}, (), UUID, "use_image"),
+        (None, {"FAKE_CHECK": "3"}, (), UUID, "does not match its own image"),
         (None, {"FAKE_FREE": "1000"}, (), UUID, "KiB free"),
         (None, {}, ("--compose", "/elsewhere/compose.json"), UUID, "not inside"),
     ],
@@ -2038,6 +2348,22 @@ def test_a_failed_load_on_a_new_host_did_not_commit_and_resumes_at_six(new_host)
     result, calls = new(new_host, "--from", "6")
     assert result.returncode == 0, output(result)
     assert not any("database-roles" in c for c in calls)
+
+
+@pytest.mark.parametrize("start", ["5", "6", "7"])
+def test_a_resumed_replacement_starts_postgres_and_goes_on(new_host, start):
+    """With postgres down, --from 5 to 7 only says how to start it: the
+    runbook's part on a lost database would send its reader, who may be in
+    that part's own step 5, back to its moves (#3850)."""
+    result, _ = new(new_host, FAKE_FAIL="database-roles")
+    assert result.returncode == 1, output(result)
+    with_database_files(new_host)
+    result, calls = new(new_host, "--from", start, FAKE_RUNNING="valkey")
+    assert result.returncode == 1, output(result)
+    assert "postgres is not running" in output(result)
+    assert START in output(result)
+    assert "The database is gone" not in output(result)
+    assert not any(" up " in c for c in calls)
 
 
 def test_from_five_needs_the_files_restored(new_host):

@@ -89,6 +89,12 @@
 # neither (an older restore, or a set this deployment never recorded) is
 # refused: restore it by hand.
 #
+# A same-host run that dies in step 4 between moving `config` aside and
+# moving the set's in leaves none, and every check here reads it. --from 4
+# then first moves the newest config.pre-restore-STAMP back, under the copy
+# lock step 1 takes, when that is this deployment's (#3728; the conditions
+# are at `put_config_back`); else it moves nothing and refuses.
+#
 # On a server with the updater's state, and only there, `run` first takes the
 # updater's locks (#3550; HT-R-033 of the ParishKit host-tooling
 # specification; `updater_hold`).
@@ -97,10 +103,11 @@
 # (#235: the directory lock, waiting at most 60 seconds for a running copy,
 # else refusing; held until the run ends) and
 # stops every online service (after waiting, bounded, for a running
-# backup-worker); 4 moves each current tree aside as NAME.pre-restore-STAMP
-# (never deleting it) and puts the set's in place, keeping the host's
-# off-site uploader password file when the set's credentials have none
-# (below); 6 copies the dump into
+# backup-worker); 4 flushes the extracted files to disk, so that a power cut
+# cannot leave them empty, moves each current tree aside as
+# NAME.pre-restore-STAMP (never deleting it) and puts the set's in place,
+# keeping the host's off-site uploader password file when the set's
+# credentials have none (below); 6 copies the dump into
 # the PostgreSQL store (on disk, beside its data directory and never inside
 # it, written by the postgres container's own user), converts it with
 # pg_restore, deletes the dump copy, checks the room again (about twice
@@ -108,8 +115,10 @@
 # application schema in one psql transaction and deletes the SQL; 7 runs
 # retarget-image and pull, runs database-grants --after-restore SET when the
 # image has the off-site uploader (below), moves cache/static aside and
-# cache/static.next in, runs revoke-automation-sessions when the image has
-# it, and restore-begin; 8 recreates valkey, which reads the restored
+# cache/static.next in, expires the set's unfinished backup requests and
+# deletes its example Families of a refused large change (#3728; a failure
+# there is only reported), runs revoke-automation-sessions when the image
+# has it, and restore-begin; 8 recreates valkey, which reads the restored
 # credentials/valkey/server.acl only when it starts (#2631), then starts web
 # and caddy only and waits for web's health.
 # The scheduler, worker, mail-dispatch and installers stay stopped until
@@ -267,7 +276,7 @@ case $mode in
     *) bad "the first word must be plan or run" ;;
 esac
 uuid="" set_dir="" dump="" tar="" image="" compose="" log_dir="" from=1
-replace=0 drill=0 recorded_digest="" made="" created_web=""
+replace=0 drill=0 recorded_digest="" made="" put_back="" created_web=""
 yaml=/etc/parishkit/stewardship-deployment.yaml
 root=${PARISHKIT_ROOT:-/opt/parishkit}
 project=stewardship project_given=0
@@ -406,6 +415,8 @@ limited() {
     fi
     return "$rc"
 }
+config_missing() { [ ! -e "$root/config" ] && [ ! -L "$root/config" ]; }
+config_hint="$root/config is missing: an earlier run may have stopped in step 4 with it moved aside; use run with --from 4, which moves it back first when that is what happened"
 if [ "$mode" = plan ] && [ "$replace" -eq 1 ]; then
     # The replacement (and drill) order; the checks run in `run`.
     if [ "$drill" -eq 1 ]; then
@@ -433,7 +444,7 @@ EOF
     [ "$from" -lt 5 ] || echo "1. Stop every online service (postgres and valkey keep running)."
     [ "$from" -gt 5 ] || echo "5. Start postgres and valkey; database-roles --confirm-deployment $uuid; the database marker must then be $uuid."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
-    echo "7. retarget-image to $image, $pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static.next in, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
+    echo "7. retarget-image to $image, $pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static.next in, expire the set's unfinished backup requests and delete its example Families, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
     echo "8. Recreate valkey (it reads the restored password list only when it starts); start $start and wait for web's health."
     echo "Log: $log_dir/restore-STAMP.log"
     exit 0
@@ -463,6 +474,11 @@ if [ "$mode" = plan ]; then
         listing=$(limited "$LIMIT_QUERY" "docker compose ls" docker compose ls --all --format json) ||
             refuse "plan needs Docker running to find project $project's Compose file; cannot list the Compose projects (docker compose ls), is Docker running and reachable? (pass --compose FILE to skip the lookup)"
         file=$(jq -r --arg p "$project" '[.[] | select(.Name == $p)][0].ConfigFiles // empty | split(",")[0]' <<<"$listing" 2>/dev/null) || file=""
+        # Only for a project of this very root, and only when this user can
+        # look into it: a wrong --runtime-root or no sudo hides config too.
+        case $file in
+            "$root"/config/*) [ ! -x "$root" ] || ! config_missing || refuse "$config_hint" ;;
+        esac
         # As `run` does: the project must exist and its Compose file be there.
         { [ -n "$file" ] && [ -f "$file" ]; } ||
             refuse "project $project has no Compose file; pass --project (or --compose)"
@@ -484,7 +500,7 @@ Checks, before anything stops: the database marker is $uuid (typed again);$locks
 EOF
     [ "$from" -gt 4 ] || echo "4. Move config, credentials, media and the provisioning record aside as NAME.pre-restore-STAMP; put the set's in place, owned by $owner, keeping the host's off-site uploader password file when the set has none."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
-    echo "7. retarget-image to $image, pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static aside and cache/static.next in, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
+    echo "7. retarget-image to $image, pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static aside and cache/static.next in, expire the set's unfinished backup requests and delete its example Families, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
     echo "8. Recreate valkey (it reads the restored password list only when it starts); start web and caddy only and wait for web's health; then the Restore review."
     echo "Log: $log_dir/restore-STAMP.log"
     exit 0
@@ -586,6 +602,8 @@ finish() {
             check)
                 if [ -n "$made" ]; then
                     echo "==> Refused before anything stopped; nothing changed but the empty directories made for this log:$made."
+                elif [ -n "$put_back" ]; then
+                    echo "==> Refused before anything stopped; nothing changed but $root/config, which is back in place. Fix the cause, then run again with --from 4."
                 else
                     echo "==> Refused before anything stopped; nothing changed."
                 fi
@@ -1017,7 +1035,7 @@ set_time="${set_name:0:4}-${set_name:4:2}-${set_name:6:2} ${set_name:9:2}:${set_
 if [ "$replace" -eq 1 ]; then
     step "Checking (nothing changes until step 3)"
 else
-    step "Checking (nothing changes until step 1 but cache/static.next and stale dump copies)"
+    step "Checking (nothing changes until step 1 but cache/static.next, stale dump copies and a config put back)"
 fi
 if [ -z "$compose" ] && [ "$replace" -eq 1 ]; then
     # A new host runs no project yet: the set's own rendering (step 4).
@@ -1027,7 +1045,9 @@ elif [ -z "$compose" ]; then
         jq -r --arg p "$project" '.[] | select(.Name == $p) | .ConfigFiles | split(",")[0]')
 fi
 if [ "$replace" -eq 0 ]; then
-    { [ -n "$compose" ] && [ -f "$compose" ]; } || refuse "project $project has no Compose file; pass --compose"
+    # With no config at all, put_config_back below decides.
+    { [ -n "$compose" ] && { [ -f "$compose" ] || config_missing; }; } ||
+        refuse "project $project has no Compose file; pass --compose"
 fi
 # The project must be this runtime root's: its Compose file is rendered
 # into the root's config tree (and comes back there in step 4).
@@ -1236,12 +1256,49 @@ store_empty() {
     entries=$(ls -A "$store_dir") || refuse "cannot list $store_dir"
     [ -z "$entries" ]
 }
+store_holds_no_file() {
+    # Whether the PostgreSQL store is missing or holds folders alone, such as
+    # an empty 18/docker: starting postgres there makes a new database. Unlike
+    # store_empty it refuses nothing; a store it cannot read is not lost.
+    local found
+    [ -e "$store_dir" ] || return 0
+    found=$(find -H "$store_dir" ! -type d -print -quit 2>/dev/null) || return 1
+    [ -z "$found" ]
+}
 postgres_running() {
     # Whether this project's postgres service runs; a failed listing refuses.
     local running
     running=$(limited "$LIMIT_QUERY" "listing running services" "${dc[@]}" ps --services --status running </dev/null) ||
         refuse "cannot list the running services"
     grep -qxF postgres <<<"$running"
+}
+postgres_down() {
+    # Refuse because postgres does not run, with the commands that start it.
+    # It mounts a file of the credentials tree, which step 4 moves aside just
+    # as it does config, so a server that restarted between those two moves
+    # cannot start postgres until the tree is back (#3728).
+    # On the deployment's own host the files may be lost or damaged (#3850): a
+    # start on a store without any would hide that behind a new database, so it
+    # is never told there. A replacement's --from has this run's own store, and
+    # the runbook's part would send its reader back to the start.
+    local start="docker compose -f $compose -p $project up --detach --wait postgres valkey" tree aside="" lost=""
+    if [ "$replace" -eq 0 ]; then
+        ! store_holds_no_file ||
+            refuse "postgres is not running, and its folder $store_dir holds no file or is missing. Do not start it: that would make a new, empty database there. Go on with: runbook, The database is gone, the server is not"
+        lost="
+If that start fails too: runbook, The database is gone, the server is not"
+    fi
+    if [ ! -e "$credentials_dir" ] && [ ! -L "$credentials_dir" ]; then
+        for tree in "$credentials_dir".pre-restore-*; do
+            [ ! -d "$tree" ] || aside=$tree
+        done
+    fi
+    [ -z "$aside" ] ||
+        refuse "postgres is not running, and cannot start: $credentials_dir is missing, which a run that stopped in step 4 moved aside. Run these two, then run again with the same options:
+  mv $aside $credentials_dir
+  $start"
+    refuse "postgres is not running (after a restart of this server during a restore, or a step 7 that stopped partway recreating it). Start it, then run again with the same options:
+  $start$lost"
 }
 oneoff() {
     # oneoff WHAT SERVICE ARGS...: a named `docker compose run` one-off, so a
@@ -1776,6 +1833,61 @@ updater_hold() {
 if updater_here; then
     updater_hold || refuse "this server's updater stands in the way (above)"
 fi
+put_config_back() {
+    # Step 4 moves config first: aside, then the set's in. A run that dies
+    # between the two leaves no config, and nothing here can go on without
+    # one (#3728). Move the newest tree moved aside back, in one rename;
+    # step 4 then does both moves again. Each condition is for one case:
+    #   - a directory, not a link, whose web.yaml names this root and this
+    #     config: anything else is no config of this deployment;
+    #   - every name is one step 4 writes: a person who moved config aside
+    #     by hand gave another, which does not sort by time, so the last
+    #     name need not be the newest tree;
+    #   - the copy lock, which a run holds from step 1 to its end: a run may
+    #     be between its two moves right now, or have ended meanwhile;
+    #   - nothing else moved aside under the same STAMP: that step 4 got
+    #     further, so config went missing later, and this one is an old one.
+    local config=$root/config tree name place paths
+    local tree_root tree_config credentials media backups
+    local again="Then run again with --from 4 (runbook, Scripted same-host restore)."
+    local find="Nothing was moved. Find the config this deployment last ran with and move it to $config. $again"
+    local -a trees=("$config".pre-restore-*)
+    tree=${trees[${#trees[@]} - 1]}
+    { [ -d "$tree" ] && [ ! -L "$tree" ] && [ -f "$tree/services/web.yaml" ]; } ||
+        refuse "$config is missing, and there is no config tree at $tree.
+$find"
+    paths=$(jq -er '.deployment.paths | .root, .config, .credentials, .media, .backups | strings' \
+        "$tree/services/web.yaml") || paths=""
+    { read -r tree_root && read -r tree_config && read -r credentials &&
+        read -r media && read -r backups; } <<<"$paths" || tree_root=""
+    { [ "$tree_root" = "$root" ] && [ "$tree_config" = "$config" ]; } ||
+        refuse "$config is missing, and $tree is not this deployment's.
+$find"
+    unsure() {
+        # Refuse to choose: $1 says why the newest tree may be the wrong one.
+        refuse "$config is missing, and $tree may not be the one this deployment last ran with: $1.
+Nothing was moved. If it is the right one: mv $tree $config
+If not, move the right one there. $again"
+    }
+    for name in "${trees[@]}"; do
+        [[ $name =~ \.pre-restore-[0-9]{8}T[0-9]{6}Z$ ]] || unsure "$name was moved aside by hand"
+    done
+    copy_lock_take "$backups" 60 ||
+        refuse "another restore or an off-site copy holds the copy lock; run again after it finishes"
+    { config_missing && [ -d "$tree" ]; } || refuse "$config changed meanwhile; run again with --from 4"
+    for place in "$credentials" "$media" "$root/.stewardship-provisioned.json"; do
+        place=$place${tree#"$config"}
+        if [ -e "$place" ] || [ -L "$place" ]; then unsure "$place was moved aside after it"; fi
+    done
+    mv "$tree" "$config" || refuse "could not move $tree back to $config"
+    put_back=yes
+    echo "    an earlier run stopped in step 4 with config moved aside; moved $tree back to $config"
+}
+if [ "$replace" -eq 0 ] && config_missing; then
+    [ "$from" -eq 4 ] || refuse "$config_hint"
+    put_config_back
+    [ -f "$compose" ] || refuse "project $project has no Compose file; pass --compose"
+fi
 collect_static() {
     # The image's static files, collected into cache/static.next (this
     # command's own staging tree) and moved in at step 7.
@@ -1869,7 +1981,7 @@ check_containers() {
         done
         [ "$ours" -eq 1 ] || continue
         [ "$from" -ge 5 ] ||
-            refuse "a container of project $name (service $service) from $root exists on this host; --replacement restores only onto a new host"
+            refuse "a container of project $name (service $service) from $root exists on this host; --replacement restores only onto a new host (if an earlier run of this restore started it, run again with --from 5)"
         [ "$name" = "$project" ] ||
             refuse "project $name also runs from $root; remove its containers first"
         case " $allowed " in
@@ -1884,11 +1996,11 @@ replacement_state() {
     local marker relations dir
     check_containers
     if [ "$from" -le 4 ]; then
-        store_empty || refuse "$store_dir is not empty: this host already has a database; --replacement restores only onto a new host"
+        store_empty || refuse "$store_dir is not empty: this host already has a database; --replacement restores only onto a new host (if an earlier run of this restore made it, run again with --from 5)"
         if [ "$from" -eq 1 ]; then
             for dir in "$config_dir" "$credentials_dir" "$media_dir" "$record"; do
                 if [ -e "$dir" ] || [ -L "$dir" ]; then
-                    refuse "$dir exists: this host already holds a deployment; --replacement restores only onto a new host"
+                    refuse "$dir exists: this host already holds a deployment; --replacement restores only onto a new host (if an earlier run of this restore stopped in step 4, run again with --from 4)"
                 fi
             done
         fi
@@ -1900,8 +2012,7 @@ replacement_state() {
     if [ "$from" -eq 5 ] && store_empty; then
         return 0
     fi
-    postgres_running ||
-        refuse "postgres is not running (also after a step 7 that stopped partway recreating it); start it with: docker compose ... up --detach --wait postgres valkey"
+    postgres_running || postgres_down
     marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()") ||
         refuse "cannot read the database's provisioning marker"
     if [ "$from" -eq 5 ] && [ -z "$marker" ]; then
@@ -1969,11 +2080,13 @@ else
     # before step 4 replaces it.
     web_yaml=$services/web.yaml
     read_paths
-    postgres_running ||
-        refuse "postgres is not running (also after a step 7 that stopped partway recreating it); start it with: docker compose ... up --detach --wait postgres valkey"
-    marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
+    postgres_running || postgres_down
+    marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()") ||
+        # Damaged files keep postgres restarting, and it counts as running in
+        # between (#3850).
+        refuse "cannot read the database: postgres does not answer, or keeps restarting. Go on with: runbook, The database is gone, the server is not"
     [ "$marker" = "parishkit-stewardship:$uuid" ] ||
-        refuse "the database is not deployment $uuid's (its provisioning marker differs)"
+        refuse "the database is not deployment $uuid's (its provisioning marker differs); if it is new and empty: runbook, The database is gone, the server is not"
     # Before anything stops, with this release's rendering (step 4 puts the
     # set's own back, and step 6 checks again with that one).
     [ "$from" -gt 6 ] || check_lock_table
@@ -2082,10 +2195,20 @@ report=$(limited "$LIMIT_OFFLINE" "restore-check" "${isolated[@]}" \
 echo "    restore-check: $report"
 case $status in
     0) ;;
-    3) refuse "the set does not match $image; restore it with the image restore-check names (use_image)" ;;
-    # A repeated upgrade's step-1 set (#3191): never the restore point
-    # for going back, which is the first run's step-1 set.
-    4) refuse "the set lacks only migrations in the users swap's closure (a repeated upgrade's half-migrated step-1 set): to go back, restore the first run's step-1 set instead; to stay on this release, restore this one by hand (runbook, step 2)" ;;
+    3 | 4)
+        # Only the image that took the set restores it (runbook, step 2).
+        # An older image also answers 4 for an ordinary set of an earlier
+        # release (#3728), so the images are compared before the status.
+        own_image=$(jq -r '.image // empty' "$manifest")
+        [ -n "$own_image" ] ||
+            refuse "the set does not match $image; run again with --image and the image the operators' notes name for this set"
+        [ "$own_image" = "$image" ] ||
+            refuse "the set does not match $image; it was taken under $own_image: run again without --image"
+        [ "$status" -eq 4 ] || refuse "the set does not match its own image, $image; restore another set"
+        # A repeated upgrade's step-1 set (#3191): never the restore point
+        # for going back, which is the first run's step-1 set.
+        refuse "the set lacks only migrations in the users swap's closure (a repeated upgrade's half-migrated step-1 set): to go back, restore the first run's step-1 set instead (the first run's stewardship-upgrade-*.log names it); to stay on this release, restore this one by hand (runbook, step 2)"
+        ;;
     *) refuse "restore-check refused (exit $status)" ;;
 esac
 if [ "$replace" -eq 1 ]; then
@@ -2309,6 +2432,9 @@ if [ "$from" -le 4 ]; then
     stage=$(mktemp -d "$root/.restore-staging.XXXXXX")
     tar -xpf "$tar" -C "$stage"
     chown -R "$owner" "$stage"
+    # On disk before the first move: after a power cut, a moved-in file that
+    # was not could be there and empty.
+    limited "$LIMIT_COPY" "flushing the extracted files to disk" sync -f "$stage"
     for pair in "config:$config_dir" "credentials:$credentials_dir" "media:$media_dir" \
         ".stewardship-provisioned.json:$record"; do
         move_aside "${pair#*:}"
@@ -2451,6 +2577,22 @@ if [ "$uploader" -eq 1 ]; then
 fi
 move_aside "$static_dir"
 mv "$static_dir.next" "$static_dir"
+# The runbook's two clean-ups after step 6 (#3728), here because every
+# resume after the load repeats this step. One statement, safe to repeat; a
+# set from before either table has nothing to clean. Neither is needed for
+# the restore, and the site settles both itself later, so a failure is
+# reported and never stops the run.
+tidy="DO \$\$ BEGIN \
+IF to_regclass('public.stewardship_backup_request') IS NOT NULL THEN \
+UPDATE public.stewardship_backup_request SET state='expired', claimed_at=NULL, \
+finished_at=created_at WHERE state IN ('waiting','running'); END IF; \
+IF to_regclass('public.stewardship_source_drop_example') IS NOT NULL THEN \
+DELETE FROM public.stewardship_source_drop_example; END IF; END \$\$"
+if query "$tidy" >/dev/null; then
+    echo "    expired the set's unfinished backup requests; deleted its example Families"
+else
+    echo "    could not expire the set's unfinished backup requests or delete its example Families; the site clears both itself later, and the restore goes on"
+fi
 if has_command revoke-automation-sessions; then
     oneoff "revoke-automation-sessions" admin-recovery revoke-automation-sessions \
         --config "$services/admin-recovery.yaml" --reason restore
@@ -2621,8 +2763,9 @@ Next, by hand (runbook, Restore for real, steps 8-10):
     the credential installers.
   - Take a fresh backup, then re-enable the backup and off-host copy cron
     jobs and timers.
-  - Delete the decrypted copies; keep the *.pre-restore-* trees until the
-    restored deployment is accepted.
+  - Delete the decrypted copies, and any .restore-staging.* that a killed run
+    left in the runtime root (a hidden folder, also decrypted); keep the
+    *.pre-restore-* trees until the restored deployment is accepted.
 EOF
 [ -z "$updater_next" ] || echo "$updater_next"
 if [ "$local_mode" -eq 1 ]; then

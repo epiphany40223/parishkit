@@ -135,27 +135,42 @@ def test_a_set_lacking_only_the_users_swap_is_swap_pending(files):
     A set the users upgrade's repeated deploy took between its two
     migrations (#952) restores under this image into that state. Anything
     else missing as well, or anything this image does not know, is still a
-    mismatch.
+    mismatch. Every gap names the set's own image (#3728).
     """
     image = [*SET, list(SWAP)]
+    own = {"application_version": restore_check.APPLICATION_VERSION}
     code, report = restore_check.check(
-        files.manifest(), image_migrations=image, swap_closure={SWAP}
+        files.manifest(**own), image_migrations=image, swap_closure={SWAP}
     )
     assert code == restore_check.SWAP_PENDING == 4
     assert report["result"] == "swap_pending"
     assert report["not_in_backup"] == [list(SWAP)]
     assert report["unknown_to_image"] == []
-    assert "use_image" not in report
+    assert report["use_image"] == IMAGE
     more = [*image, ["stewardship_jobs", "0002_more"]]
     code, report = restore_check.check(
-        files.manifest(), image_migrations=more, swap_closure={SWAP}
+        files.manifest(**own), image_migrations=more, swap_closure={SWAP}
     )
     assert (code, report["result"]) == (restore_check.MISMATCH, "mismatch")
     unknown = [SET[0], list(SWAP)]
     code, report = restore_check.check(
-        files.manifest(), image_migrations=unknown, swap_closure={SWAP}
+        files.manifest(**own), image_migrations=unknown, swap_closure={SWAP}
     )
     assert (code, report["result"]) == (restore_check.MISMATCH, "mismatch")
+    assert report["use_image"] == IMAGE
+
+
+def test_an_older_releases_set_is_a_mismatch_even_if_only_the_swap_is_missing(files):
+    """An ordinary set of another release is no half-done one (#3728).
+
+    Nearly every later migration depends on the swap, so that is all such a
+    set lacks: exit 3 with the image to use, never exit 4.
+    """
+    code, report = restore_check.check(
+        files.manifest(), image_migrations=[*SET, list(SWAP)], swap_closure={SWAP}
+    )
+    assert (code, report["result"]) == (restore_check.MISMATCH, "mismatch")
+    assert report["not_in_backup"] == [list(SWAP)]
     assert report["use_image"] == IMAGE
 
 
@@ -335,8 +350,8 @@ def test_the_command_compares_with_this_images_own_migrations(
     files, monkeypatch, capsys
 ):
     """End to end through pk-stewardship: this image's real migration files;
-    exit 0, 3, 4 (only the users swap pending), and 2 with the fixed reason
-    on standard error."""
+    exit 0, 3, 4 (this release's own set with only the users swap pending),
+    and 2 with the fixed reason on standard error."""
     monkeypatch.setattr(restore_check, "configure_logging", lambda: None)
     current = [list(pair) for pair in disk_migrations()]
     manifest = files.manifest(migrations=current)
@@ -355,11 +370,20 @@ def test_the_command_compares_with_this_images_own_migrations(
     report = json.loads(capsys.readouterr().out)
     assert report["not_in_backup"] == [outside]
     pending = [pair for pair in current if tuple(pair) not in closure]
-    manifest = files.manifest(migrations=pending)
+    manifest = files.manifest(
+        migrations=pending, application_version=restore_check.APPLICATION_VERSION
+    )
     assert main(["restore-check", "--manifest", str(manifest)]) == 4
     report = json.loads(capsys.readouterr().out)
     assert report["result"] == "swap_pending"
     assert report["not_in_backup"] == sorted(map(list, closure))
+    assert report["use_image"] == IMAGE
+    # The same gap in another release's set is an ordinary mismatch (#3728).
+    manifest = files.manifest(migrations=pending)
+    assert main(["restore-check", "--manifest", str(manifest)]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["result"] == "mismatch"
+    assert report["use_image"] == IMAGE
     manifest = files.manifest(migrations=...)
     assert main(["restore-check", "--manifest", str(manifest)]) == 2
     captured = capsys.readouterr()

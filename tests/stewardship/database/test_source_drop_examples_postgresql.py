@@ -11,15 +11,18 @@ maintenance deletes every other example.
 """
 
 import logging
+import re
 from dataclasses import replace
 from datetime import timedelta
 from importlib import import_module
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.backup_models import BackupRequest
 from parishkit.stewardship.source import drop_examples
 from parishkit.stewardship.source.attempts import begin_refresh_attempt
 from parishkit.stewardship.source.corpus import normalize_core
@@ -495,3 +498,68 @@ def test_the_closing_check_refuses_what_the_file_did_not_install(statement, mess
     with pytest.raises(DatabaseError, match=message), transaction.atomic():
         execute(statement)
         execute(CHECK)
+
+
+def restore_clean_up():
+    """The one statement ``pk-restore`` cleans a restored set up with, read
+    from the script's text as bash would expand it (the script never runs)."""
+    script = Path(__file__).resolve().parents[3] / "tools/stewardship-ops/pk-restore"
+    [quoted] = re.findall(r'^tidy="(.*?)"$', script.read_text(), re.M | re.S)
+    return quoted.replace("\\\n", "").replace("\\$", "$")
+
+
+def test_a_restores_clean_up_expires_requests_and_deletes_examples(tmp_path):
+    """After a restore, no backup request from before it is live and no
+    example Family is left (#3728); a finished request keeps its outcome,
+    and a repeat changes nothing."""
+    credential, execution, lease, *_ = setup(tmp_path)
+    seed(credential, execution, lease)
+    attempt = refuse(credential, refusal(drop=range(2, 9)))
+    assert examples(attempt)
+    instant = database_now()
+
+    def request(state, **values):
+        """One restored request in ``state``, as the schema owner writes it."""
+        return BackupRequest.objects.create(
+            id=uuid4(),
+            actor_id=uuid4(),
+            session_id=uuid4(),
+            authenticated_at=instant,
+            created_at=instant,
+            state=state,
+            **values,
+        )
+
+    waiting = request("waiting")
+    running = request("running", claimed_at=instant)
+    failed = request(
+        "failed",
+        claimed_at=instant,
+        finished_at=instant,
+        failure_kind="did_not_finish",
+    )
+    for _ in range(2):
+        execute(restore_clean_up())
+        assert examples(attempt) == {}
+        rows = {
+            row[0]: row[1:]
+            for row in BackupRequest.objects.values_list(
+                "pk", "state", "claimed_at", "finished_at"
+            )
+        }
+        # Finished as of its own creation: System health's "cancelled by a
+        # restore".
+        assert rows[waiting.pk] == ("expired", None, waiting.created_at)
+        assert rows[running.pk] == ("expired", None, running.created_at)
+        assert rows[failed.pk][0] == "failed"
+
+
+def test_a_restores_clean_up_skips_tables_the_set_does_not_have():
+    """A set from a release before both tables restores without either, and
+    the clean-up has nothing to do there (#3728)."""
+    tables = ("stewardship_backup_request", "stewardship_source_drop_example")
+    with transaction.atomic():
+        for table in tables:
+            execute(f"ALTER TABLE public.{table} RENAME TO {table}_absent")
+        execute(restore_clean_up())
+        transaction.set_rollback(True)

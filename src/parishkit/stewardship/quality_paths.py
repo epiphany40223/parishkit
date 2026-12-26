@@ -87,7 +87,8 @@ ALWAYS_RUN = (
 # Paths a database test reads directly from the checkout. They also keep
 # whatever their own category below needs.
 DATABASE_INPUTS = (
-    # test_ops_sql_postgresql.py runs these operator SQL files.
+    # test_ops_sql_postgresql.py runs these operator SQL files, and
+    # test_source_drop_examples_postgresql.py runs pk-restore's SQL.
     "tools/stewardship-ops/*",
     # test_mail_send_report_postgresql.py runs the guide's SQL.
     "docs/guides/stewardship-mail-send-report.md",

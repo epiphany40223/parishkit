@@ -3251,7 +3251,14 @@ of this depends on the key's algorithm.
 In v1 the restore itself is the backup runbook's operator procedure,
 [restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real):
 the operator opens and checks the set and restores the database and files
-by hand, so the two restore modes and their automated precondition checks
+with the host-side `pk-restore` (below), the normal way, or by hand when the
+script can't run. The steps by hand end in the same state and mark the schema
+with the script's comment, which `database-grants --after-restore` asks for.
+(A set whose image has no `restore-begin` gets `by-hand` in place of
+`pk-restore` there, since no review will follow.) A test holds both to the
+same set of application and Docker commands, not to their order
+([#3800](https://github.com/epiphany40223/parishkit/issues/3800)). So the
+two restore modes and their automated precondition checks
 below are not application commands, and the
 restricted maintenance queues are named and consumed (`jobs/queues.py`), but
 nothing routes work to them yet (v1 launch scope,
@@ -3280,23 +3287,23 @@ In v1 the application/schema compatibility check is the read-only
 before anything is restored: it compares the set's migration set (from its
 manifest, or for older sets from its decrypted dump's `django_migrations`
 rows) with the image's migration files, exits 0 on an exact match and 3 on
-a mismatch, and names the set's own image to use. A set is never
+a mismatch, and for every gap names the set's own image (`use_image`; null
+for a set from before the manifest recorded it). A set is never
 restored into a release that cannot take it: the operator re-installs the
 release that made it, the one `restore-check` names, and restores with that
 release (the Administrator, on
-[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A set
-whose only gap is the users swap and its dependents (#952) exits 4,
-`swap_pending`, and that has two causes, which `restore-check` does not tell
-apart yet ([#3728](https://github.com/epiphany40223/parishkit/issues/3728)):
-
-- an ordinary set of an older release, checked with a newer image, when
-  every migration it lacks depends on that swap, as nearly all later ones
-  do. The report then has no `use_image`, but its `backup.image` names the
-  set's own image. The rule above holds: restore it with that image; or
-- a set that a repeated deploy took under this same image after its
-  migrations had stopped partway. Only this one restores under this image,
-  into the same half-migrated state (see the backup runbook's
-  [Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
+[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). One gap
+exits 4, `swap_pending`: a set that a repeated deploy took under this same
+release after its migrations had stopped partway, so that it lacks only the
+users swap or its dependents (#952). Only such a set could restore under this
+image, into the same half-migrated state, but neither `pk-restore` nor the
+backup runbook's steps by hand can finish that yet
+([#3871](https://github.com/epiphany40223/parishkit/issues/3871)); the set to
+restore is the one from before the update.
+An ordinary set of an older release usually lacks nothing else either, since
+nearly every later migration depends on that swap, but the manifest's
+`application_version` is not this image's, so it exits 3
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)).
 
 When the Administrator considers restoring a set onto a release with another
 schema, `pk-stewardship restore-compare` reports, value-free, how the set's
@@ -3324,6 +3331,13 @@ only in step 6), never
 deletes a replaced tree, and
 stops for the Restore review (see the runbook's
 [Scripted same-host restore](../../../guides/stewardship-backup-runbook.md#scripted-same-host-restore)).
+A run that died with `config` moved aside and the set's not yet in place is
+resumed with `--from 4`
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)). It moves
+the newest moved-aside `config` back first when that is this deployment's, and
+otherwise moves nothing and says what to do by hand. The extracted files are
+flushed to disk before the first tree is moved. When PostgreSQL does not run,
+the refusal prints the commands that start it.
 With `--replacement` it also prepares a new host and creates the roles,
 refusing unless the host holds no deployment and the set's own runtime row
 names the deployment. With `--drill`, used only on a disposable host that
@@ -3331,6 +3345,17 @@ carries the drill marker for its own name and is not the public origin's
 host, it starts `web` alone with no route out, so a drill restore of a
 Production set can send nothing (see the runbook's
 [Scripted replacement and drill restore](../../../guides/stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)).
+
+Neither mode takes a server that has lost only its database: the first asks
+that database, and `--replacement` finds the rest of the deployment. When
+PostgreSQL does not run and its store holds no file, the same-host refusal
+says not to start it, since that would make a new, empty database. The
+operator then moves the rest aside and uses `--replacement`, as the runbook's
+[The database is gone, the server is not](../../../guides/stewardship-backup-runbook.md#the-database-is-gone-the-server-is-not)
+says
+([#3850](https://github.com/epiphany40223/parishkit/issues/3850)). A mode of
+`pk-restore` that does the moves itself was not built: it would be more code
+that moves the only copies aside, for a rare case.
 
 `pk-restore` records one exception to PS-R-003 of the
 [process-safety spec](../../process-safety/spec.md#starting-programs)
@@ -3356,8 +3381,8 @@ describes both, and the risks that remain.
 
 Both modes verify manifest/digests, application/schema compatibility, credential
 availability, and the target-mode precondition before writing. They restore
-database/media/config, run no forward migration (for a half-migrated
-`swap_pending` set, the operator applies the rest by hand), and require the
+database/media/config, run no forward migration (so neither takes a
+half-migrated `swap_pending` set yet, #3871), and require the
 restored active Stewardship YAML digest to match an applied/prepared database
 configuration snapshot. A recoverable installer checkpoint is completed
 idempotently; an unexplained mismatch blocks readiness and requires operator
@@ -3491,10 +3516,11 @@ under the rules of
 (ADM-13): when the refusal is superseded, promoted over or accepted, and at
 most seven days after the refusal by default. The worker's hourly
 housekeeping deletes them, and no reader shows one whose deletion is due.
-After a restore by hand, step 6 of the backup runbook deletes them at once;
-`pk-restore` does not do that yet
-([#3728](https://github.com/epiphany40223/parishkit/issues/3728)) and leaves
-them to the housekeeping. The worker's
+After a restore by hand, step 6 of the backup runbook deletes them at once.
+`pk-restore` does too, in its step 7, where it also expires the set's
+unfinished backup requests; if that fails it says so, goes on, and leaves
+both to the housekeeping
+([#3728](https://github.com/epiphany40223/parishkit/issues/3728)). The worker's
 hourly housekeeping, the
 [maintenance task](../admin-automation/spec.md#maintenance-task), removes the
 [service status record](../admin-portal/spec.md#service-status-records) of
@@ -4730,12 +4756,10 @@ Required suites include:
   ten minutes, the independent five-failure IP/code-pair limit per 15 minutes,
   configured overrides, and recovery as each sliding window expires;
 - restore-review tests that neither a restore nor its release writes a Family
-  code or link (today's test compares only the links, and only before the
-  release: [#3728](https://github.com/epiphany40223/parishkit/issues/3728)),
-  that a repeated `restore-begin` keeps the open review while another restore
-  starts a new one, that ambiguous attempts are not resent automatically, and
-  that a held email is sent only when an Administrator chooses to send it
-  again;
+  code or link, that a repeated `restore-begin` keeps the open review while
+  another restore starts a new one, that ambiguous attempts are not resent
+  automatically, and that a held email is sent only when an Administrator
+  chooses to send it again;
 - real-credential Testing tests for
   [#205](../architecture/spec.md#production-safety-with-real-testing-credentials): a real
   code and link sign in during Testing into a Testing session of the current

@@ -15,17 +15,21 @@ same question first, in the target image, with no database and no secret:
 The report is one JSON document: ``match`` when the two sets are equal,
 otherwise ``mismatch`` with the migrations the set lacks (it would need
 forward migrations) and the ones this image does not know (the wrong or an
-older image), and the image the set names, which is the one to restore
-with. One gap is not a mismatch: a set that lacks only migrations among
-the users swap and what depends on it (#952) was taken by this release's
-repeated upgrade after its migrations stopped partway (between the users
+older image). For every gap it names the set's own image
+(``use_image``), which is the one to restore with.
+
+One gap is not a mismatch: a set this same release took that lacks only
+migrations among the users swap and what depends on it (#952). Its repeated
+upgrade took it after its migrations stopped partway (between the users
 upgrade's two migrations, or, since #3191, partway through any later
-release's), and restores that state under this image; it is reported as
+release's), and it restores that state under this image; it is reported as
 ``swap_pending``, and the restored deployment finishes the remaining
 migrations before any service starts. Such a set is never the restore
 point for going back to the previous release: that is the first run's
-step-1 set, which the previous image took before any migration. The
-command reads only the files it is given and changes nothing.
+step-1 set, which the previous image took before any migration. A set
+another release took is a mismatch even when it lacks nothing else: nearly
+every later migration depends on the swap, so an ordinary older set does
+(#3728). The command reads only the files it is given and changes nothing.
 """
 
 import json
@@ -51,9 +55,9 @@ MAX_MANIFEST_BYTES = 1024 * 1024
 DUMP_READ_SECONDS = 600
 # The reviewed name of that limit in the timeout line (observability).
 DUMP_READ = "restore_check_dump"
-# Exit codes: the sets match; they differ; the check was refused; the set
-# lacks only the users swap (#952), so it restores under this image into
-# the users upgrade's swap-pending state.
+# Exit codes: the sets match; the check was refused; they differ; this
+# release took the set with its own migrations half done (#952, #3191), so
+# it restores under this image into that state.
 MATCH, REFUSED, MISMATCH, SWAP_PENDING = 0, 2, 3, 4
 # Django app labels and migration names, as this code base writes them.
 APP = re.compile(r"^[a-z][a-z0-9_]{0,99}$")
@@ -280,11 +284,16 @@ def check(manifest, *, dump=None, image_migrations=None, swap_closure=None):
 
     ``image_migrations`` and ``swap_closure`` stand in for the image's own
     set and its users swap closure in tests; by default both are read from
-    this image's migration files. A set whose only gap is part of that
-    closure (and that has nothing this image does not know) is
+    this image's migration files. A set this release took whose only gap is
+    part of that closure (and that has nothing this image does not know) is
     ``swap_pending``: the services refuse it, as they refuse any pending
     migration, until the remaining migrations (the users upgrade, or the
     rest of a later release's, #3191) finish on the restored database.
+
+    The release is told by the manifest's ``application_version``, which a
+    backup takes from the image it runs in, so the set's own image always
+    recognizes its half-done set. Two builds between releases share one
+    version; ``use_image`` tells those apart.
     """
     facts = read_manifest(manifest)
     recorded = facts["migrations"]
@@ -308,6 +317,7 @@ def check(manifest, *, dump=None, image_migrations=None, swap_closure=None):
     matched = not not_in_backup and not unknown_to_image
     pending = (
         not matched
+        and facts["application_version"] == APPLICATION_VERSION
         and not unknown_to_image
         and not_in_backup <= frozenset(swap_closure or ())
     )
@@ -327,8 +337,9 @@ def check(manifest, *, dump=None, image_migrations=None, swap_closure=None):
         # wrong image, usually an older release than the set's.
         "unknown_to_image": _pairs(unknown_to_image),
     }
-    if result == "mismatch":
-        # The set's own image is the one that matches it. A set from before
+    if not matched:
+        # The set's own image is the one to restore it with; for a half-done
+        # set that is this image (#3728). A set from before
         # #608 does not name it; the operators' notes record it.
         report["use_image"] = facts["image"]
     return {"match": MATCH, "swap_pending": SWAP_PENDING}.get(result, MISMATCH), report
@@ -337,8 +348,8 @@ def check(manifest, *, dump=None, image_migrations=None, swap_closure=None):
 def execute_restore_check(args):
     """``restore-check --manifest PATH [--dump PATH]``: print the report.
 
-    Exits 0 on a match, 3 on a mismatch, 4 when only the users swap is
-    pending (``check``), and 2 with one fixed line when the
+    Exits 0 on a match, 3 on a mismatch, 4 for a set this release took with
+    its migrations half done (``check``), and 2 with one fixed line when the
     inputs cannot be compared: this module's own reason and its advice from
     ``ADVICE``, or ``GENERIC_ADVICE`` (the process log names only the
     reviewed failure category, never a path or file content).

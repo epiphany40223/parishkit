@@ -1007,12 +1007,13 @@ in the first run's `stewardship-upgrade-TIMESTAMP.log` and in
 and off-site) is the database as the first run left it, taken under the
 new release, which its manifest names. Once any of the release's
 migrations has applied, that set is half-migrated: `restore-check` with the
-previous image reports `mismatch`, and with the new one `swap_pending`, so
-it restores only under the new release, and the restored database still
-needs the rest of the release's migrations and grants ([step 4](#upgrade))
-before any service starts. Wherever this guide or the run's own message
-says to restore the pre-upgrade backup after a repeat, it means the first
-run's set.
+previous image reports `mismatch`, and with the new one `swap_pending`, and
+it can't be restored
+([#3871](https://github.com/epiphany40223/parishkit/issues/3871)): the
+restored database would still need the rest of the release's migrations and
+grants. Choose the first run's set, from before the update. Wherever this
+guide or the run's own message says to restore the pre-upgrade backup after a
+repeat, it means the first run's set.
 
 If the repeat instead ends with `The backup did not complete with its
 off-host copy; abandoning the upgrade`, the maintenance page stays up and
@@ -2571,7 +2572,10 @@ without one, Home says that automatic updates are not set up.
 
 On a server that has one of those files, use the scripts, never the manual
 steps above, which take no lock
-([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). The
+([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). (Only when
+`pk-restore` can't run is a restore done by hand, and the backup runbook's
+[Restore for real](stewardship-backup-runbook.md#restore-for-real) then says
+what to do about the updater first.) The
 updater starts by itself only while its timer is on, and then does what
 [the update policy](#the-update-policy) says. Putting the updater in place
 by hand does not turn its timer on. (Once Stewardship has an installer, the
