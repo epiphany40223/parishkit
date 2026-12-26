@@ -14295,10 +14295,10 @@ in registry order, so the page and Home cannot disagree.
   [alert](../background-processing/spec.md#mail-that-waits-for-a-person) is
   open, so they start and end with it. The first is an error, since no
   scheduled mail goes out, and links Production activation. The second is a
-  warning, since it holds back no other Family's email. It links Sent mail's
-  Needs attention, and Background work's failed tasks for an email that could
-  not be prepared. Both say "if nobody has yet", because they stay listed while
-  a second try runs. They have no banner event.
+  warning, since it holds back no other Family's email. It links the emails on
+  Sent mail that failed before they were sent, and Background work's failed
+  tasks for an email that could not be prepared. Both say "if nobody has yet",
+  because they stay listed while a second try runs. They have no banner event.
 - **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
   `slack_alert_failed` is a warning, since alerts are also sent by email.
   Email has problems of its own, so the sentence promises nothing of it. It

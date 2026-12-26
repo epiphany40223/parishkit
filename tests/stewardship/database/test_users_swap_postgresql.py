@@ -829,6 +829,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0274 (#1063) creates one function and replaces the campaign pointer and content
 # guards, which 0253's and 0161's reruns bring back older, so it runs again whole,
 # after its function is dropped.
+# 0275 (#3938) creates nothing: it replaces 0266's alert content, so it runs again
+# whole, after 0266.
 FAMILY_PAGES_CHANGE = "public.stewardship_family_pages_change_v1(jsonb,jsonb)"
 AUDIT_CHECK_PARTS = tuple(
     f"public.{name}({'text,jsonb' if name.endswith('_value_v1') else 'jsonb'})"
@@ -3379,7 +3381,8 @@ def swap_pending():
             # replaces 0235's census resolution guard, 0264 (#3791), which
             # replaces 0260's alert content, 0265 (#3768), which replaces
             # 0260's kinds and safe context and 0264's content, 0266
-            # (#3724), which replaces 0265's kinds and content, 0268
+            # (#3724), which replaces 0265's kinds and content, 0275
+            # (#3938), which replaces 0266's content, 0268
             # (#3717), which replaces two of 0249's functions, and 0273
             # (#3947) last, which replaces three of 0257's.
             for function in (
@@ -3421,6 +3424,7 @@ def swap_pending():
                 ("stewardship_jobs", "0054_mail_alert_words"),
                 ("stewardship_jobs", "0055_disk_alert"),
                 ("stewardship_jobs", "0056_send_alerts"),
+                ("stewardship_jobs", "0058_bulk_alert_words"),
                 ("stewardship_responses", "0051_gender_as_word"),
                 ("stewardship_reports", "0069_ministry_contacts_speed"),
             ):
