@@ -27,6 +27,7 @@ from parishkit.stewardship.campaigns.read_guards import (
 from parishkit.stewardship.observability import correlation, current_correlation
 
 from .exports import download_headers
+from .pdf_deadline import drawing_within
 from .security import private_response
 
 
@@ -76,8 +77,14 @@ class _Content:
         self.guard = CampaignReadGuard(
             campaigns, authorize=authorize, abort=self.abort, pool=pool
         )
+
+        def opened():
+            """A PDF drawn here ends before the guard does (#3977)."""
+            with drawing_within(self.guard):
+                return open_content()
+
         with self.producing:
-            self.response = GuardedResponse(self.guard, open_content)
+            self.response = GuardedResponse(self.guard, opened)
 
     def __iter__(self):
         return self

@@ -2,7 +2,6 @@
 
 import csv
 import io
-import json
 import re
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -254,9 +253,9 @@ def test_the_page_lists_the_rows_with_their_counts():
     assert re.findall(r'data-when="(\d*)"', chosen) == ["", "2", "1", "3"]
 
 
-def test_a_full_parish_is_listed_by_page_and_gets_no_pdf():
-    """1,000 Families with ten questions: one page of rows, both files without a limit,
-    and no PDF, which would take minutes; the page says so before a click."""
+def test_a_full_parish_is_listed_by_page_and_offers_every_file():
+    """1,000 Families with ten questions: one page of rows, and no file has a limit
+    of rows (a PDF that takes too long is refused while it is drawn)."""
     asked = [written(number) for number in range(1, 11)]
     given = {str(number): "Tea" for number in range(1, 11)}
     many = [family(number, f"Smith {number}", given) for number in range(1, 1001)]
@@ -264,44 +263,9 @@ def test_a_full_parish_is_listed_by_page_and_gets_no_pdf():
     assert len(rows) == 10_000
     html = page(questions=asked, families=many)
     assert html.count('<th scope="row">') == 50
-    assert "The PDF is limited to 500 rows: choose one question, or XLSX or" in html
+    button = re.search(r'<button[^>]*value="pdf"[^>]*>', html).group()
+    assert " disabled" not in button
     assert report.answers_csv(rows, ZONE).count(b"\r\n") == 10_001
-    with pytest.raises(report.PdfTooLong):
-        report.refuse_long_pdf("pdf", len(rows))
-    report.refuse_long_pdf("xlsx", len(rows))
-
-
-def test_the_pdf_limit_holds_exactly_that_many_rows():
-    """The page and the download agree on both sides of it."""
-    limit = report.PDF_ROW_LIMIT
-    for count in (limit, limit + 1):
-        many = [family(number) for number in range(1, count + 1)]
-        html = page(questions=[VISIT], families=many)
-        line = html.split('id="question-answers-pdf-limit"')[1].split("</p>")[0]
-        button = re.search(r'<button[^>]*value="pdf"[^>]*>', html).group()
-        long = count > limit
-        assert (" hidden" in line, " disabled" in button) == (not long, long)
-        if not long:
-            report.refuse_long_pdf("pdf", count)
-            continue
-        with pytest.raises(report.PdfTooLong):
-            report.refuse_long_pdf("pdf", count)
-
-
-@pytest.mark.parametrize(
-    ("question", "way_out"),
-    [("", "choose one question, or XLSX or CSV."), ("1", "choose XLSX or CSV.")],
-)
-def test_the_way_out_of_a_long_pdf_is_one_that_helps(monkeypatch, question, way_out):
-    """With a question chosen already, only the other files are; on the page and in
-    the refusal."""
-    monkeypatch.setattr(report, "PDF_ROW_LIMIT", 2)
-    query = AnswersQuery(question)
-    html = page(query, questions=[VISIT])
-    line = html.split('id="question-answers-pdf-limit"')[1].split("</p>")[0]
-    assert line.endswith(f"The PDF is limited to 2 rows: {way_out}")
-    refused = json.loads(question_views._too_long(query).content)["refusal"]
-    assert refused["fix"] == way_out[0].upper() + way_out[1:]
 
 
 def test_a_removed_choice_is_offered_only_when_there_is_one():

@@ -39,7 +39,7 @@ from parishkit.stewardship.observability import Event, debug_swallowed, emit_fai
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.snapshot_names import current_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.web import dates, drawn_answers
+from parishkit.stewardship.web import dates, drawn_answers, pdf_deadline
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.exports import (
     DEFAULT_EXPORT_FORMAT,
@@ -192,7 +192,7 @@ def _respond(request, campaign_id, *, export, render):
             return _error(400)
         finalized, count, context = False, 0, {}
 
-        def finish(completed):
+        def finish(completed, unfinished=Outcome.FAILED):
             """Audit completion once, after releasing the read transaction."""
             nonlocal finalized
             if finalized:
@@ -203,7 +203,7 @@ def _respond(request, campaign_id, *, export, render):
                     action,
                     principal,
                     campaign_id,
-                    Outcome.SUCCEEDED if completed else Outcome.FAILED,
+                    Outcome.SUCCEEDED if completed else unfinished,
                     {"count": count} | context,
                 )
             except (DatabaseError, StorageInvariantError) as error:
@@ -267,6 +267,9 @@ def _respond(request, campaign_id, *, export, render):
         return response
     except drawn_answers.AnswersChanged:
         return drawn_answers.refusal(export=export)
+    except pdf_deadline.PdfTooLong:
+        finish(False, Outcome.DENIED)
+        return pdf_deadline.refusal("memberships_to_renew")
     except (PermissionError, ObjectDoesNotExist):
         return denial()
     except (*SAFE_FAILURES, StorageInvariantError):

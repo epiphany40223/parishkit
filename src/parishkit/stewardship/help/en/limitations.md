@@ -23,6 +23,9 @@ still need a decision. So it can
 
 If the campaign doesn't ask about Ministries, the list holds Families only.
 
+If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
+the filters.
+
 Before the campaign, an Administrator can take any of these boxes
 [off the form](help:pages-and-emails#boxes). Then no new answers of that kind come.
 

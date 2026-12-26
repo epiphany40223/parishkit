@@ -23,7 +23,6 @@ PATH = reverse("admin:question_answers")
 BUS = PATH + "?question=2&answer=2-4"
 # The page before the last four Families submitted, one with a removed choice.
 EARLIER = "/question-answers-earlier"
-TOO_LONG = "/question-answers-too-long"
 TESTING = "/question-answers-testing"
 NO_MATCH = "/question-answers-no-match"
 NOBODY = "/question-answers-nobody"
@@ -125,7 +124,6 @@ def components(context, admin):
         f"{PATH}?{first.heading_query('family')}": reversed_,
         BUS: page({}, query=AnswersQuery("2", "2-4"))[1],
         EARLIER: page({}, rows=report.answer_rows(QUESTIONS, families()[:6]))[1],
-        TOO_LONG: page({}, rows=report.answer_rows(QUESTIONS, families() * 17))[1],
         TESTING: page({}, testing=True)[1],
         NO_MATCH: page(
             {},

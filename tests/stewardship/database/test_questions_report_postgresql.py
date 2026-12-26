@@ -18,12 +18,11 @@ from openpyxl import load_workbook
 
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
-from parishkit.stewardship.reports import question_views
-from parishkit.stewardship.reports import questions as report
 from parishkit.stewardship.reports.questions import read_answers
 from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.snapshot_names import current_snapshot
+from parishkit.stewardship.web import pdf_deadline
 
 from ..family_pages_cases import THREE, asked, choice, tick, written
 from ..policy_factory import address
@@ -196,14 +195,12 @@ def test_the_downloads_hold_what_the_page_lists(
         for bad in ({"format": "png"}, {"question": "x"}, {"answer": SECRET}):
             response, _ = search(browser, EXPORT, FORM | {"format": "csv"} | bad)
             assert response.status_code == 400, bad
-        # A PDF of more rows than one holds is refused before it is drawn.
-        monkeypatch.setattr(report, "PDF_ROW_LIMIT", 2)
+        # A PDF whose time is up is refused, with the way back, and audited so.
         with monkeypatch.context() as patch:
-            patch.setattr(question_views, "answers_pdf", None)
-            response, body = search(browser, EXPORT, FORM | {"format": "pdf"})
-        assert response.status_code == 400 and b"The PDF is limited to" in body
-        response, body = search(browser, EXPORT, one | {"format": "pdf"})
-        assert response.status_code == 200 and body.startswith(b"%PDF-")
+            patch.setattr(pdf_deadline, "SPARE_SECONDS", 60)
+            response, body = search(browser, EXPORT, one | {"format": "pdf"})
+        assert response.status_code == 400
+        assert b"This list is too long for a PDF." in body
         install(harness, asked(tick(1), last=3))
         response, body = search(browser, EXPORT, one | {"format": "csv"})
         assert response.status_code == 409
@@ -214,7 +211,8 @@ def test_the_downloads_hold_what_the_page_lists(
     exported = AuditEvent.objects.filter(event_type="question_answers_exported")
     contexts = [event.auditcontext.context for event in exported]
     done = [row for row in contexts if row["outcome"] == "succeeded"]
-    assert [row["count"] for row in done] == [3, 1, 1, 1, 1]
+    assert [row["count"] for row in done] == [3, 1, 1, 1]
+    assert [row["count"] for row in contexts if row["outcome"] == "denied"] == [1]
     assert SECRET not in str(contexts) and "Way 2" not in str(contexts)
 
 

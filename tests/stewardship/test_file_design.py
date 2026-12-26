@@ -8,10 +8,13 @@ while each format's own tests keep pinning the values.
 import io
 import random
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import partial
+from threading import Barrier, Lock
+from time import sleep
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -679,3 +682,37 @@ def test_participation_chart_pdf_stays_inside_the_frame(days, families, pledge):
             assert box.x0 >= pdf_design.MARGIN - 0.01, (artist, box.x0)
             right = pdf_design.PAGE_WIDTH - pdf_design.MARGIN + 0.01
             assert box.x1 <= right, (artist, box.x1)
+
+
+def test_threads_measure_new_characters_one_at_a_time(monkeypatch):
+    """Two PDFs starting together share the font, which only one thread may use: the
+    others wait their turn, and every width is right (#3979)."""
+    text = "Saint Zoë & Šárka: 0123456789"
+    right = pdf_design.text_width(text, 9)
+    monkeypatch.setitem(pdf_design._ADVANCES, "regular", {})
+    font, using, overlaps = pdf_design._font("regular"), Lock(), []
+    start = Barrier(4)
+
+    def load_char(code):
+        """Note a second thread instead of letting it into the font, which can end
+        the process."""
+        if not using.acquire(blocking=False):
+            overlaps.append(chr(code))
+            using.acquire()
+        try:
+            sleep(0.001)
+            return font.load_char(code)
+        finally:
+            using.release()
+
+    def measure(_):
+        """Measure the same new text as the other threads, at the same time."""
+        start.wait(20)
+        return pdf_design.text_width(text, 9)
+
+    monkeypatch.setattr(
+        pdf_design, "_font", lambda face: SimpleNamespace(load_char=load_char)
+    )
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(measure, range(4))) == [right] * 4
+    assert overlaps == []
