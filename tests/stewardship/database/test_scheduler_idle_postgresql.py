@@ -82,10 +82,10 @@ class Loop:
             runtime_process.independent_producer,
         )
 
-        def counting():
+        def counting(**options):
             """Record which producer took the lock."""
             self.locks[self.current] += 1
-            return real_lock()
+            return real_lock(**options)
 
         def tagged(guard, operation, *args):
             """Name the running producer for the lock count."""

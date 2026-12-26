@@ -206,10 +206,10 @@ def counted_locks(monkeypatch):
     """A list that grows by one each time a loop takes the work-order lock."""
     taken, real = [], work_locks.lock_work_order
 
-    def counting():
+    def counting(**options):
         """Count the lock, then take the real one."""
         taken.append(True)
-        return real()
+        return real(**options)
 
     monkeypatch.setattr(work_locks, "lock_work_order", counting)
     return taken
