@@ -1,7 +1,8 @@
 """Changes of a campaign's ``family_pages`` value (#1063), allowed or refused.
 
 One list for Python's rule (``campaigns/family_pages.py``) and SQL's
-(``stewardship_family_pages_change_v1``), so the two can't differ.
+(``stewardship_family_pages_change_v1``), so the two can't differ. Below it are the
+lists of the three boxes, of the parish's own questions and of the answers to them.
 """
 
 MOVED = ["closing", "people", "financial", "additional"]
@@ -181,4 +182,258 @@ DESIGNS = [
     (boxes(ATTEND, page="additional"), {"additional_information": False}, True),
     (boxes(GIVE, page="additional"), {"additional_information": False}, False),
     (boxes(ATTEND, page="review"), {}, False),
+]
+
+
+def tick(number, page="welcome", **others):
+    """A tick box."""
+    return {
+        "id": number,
+        "page": page,
+        "kind": "tick",
+        "words": "I want a visit",
+        "mandatory": False,
+    } | others
+
+
+def written(number, page="welcome", **others):
+    """A question with a short answer."""
+    return (
+        tick(number, page) | {"kind": "text", "words": "What should we ask?"} | others
+    )
+
+
+def choice(number, *ids, last=None, page="welcome", **others):
+    """A Choose one with these choices, the first two IDs unless named."""
+    ids = ids or (1, 2)
+    return (
+        tick(number, page)
+        | {
+            "kind": "choice",
+            "words": "How do you come to Mass?",
+            "last_choice_id": max(ids) if last is None else last,
+            "choices": [{"id": one, "words": f"Way {one}"} for one in ids],
+        }
+        | others
+    )
+
+
+def asked(*rows, last=None):
+    """A ``family_questions`` value with these questions, in this order."""
+    return {
+        "last_id": max((row["id"] for row in rows), default=0)
+        if last is None
+        else last,
+        "questions": list(rows),
+    }
+
+
+def worded(words):
+    """The ways to give a question, a choice or both these words."""
+    first = {"id": 1, "words": words}
+    return (
+        asked(tick(1, words=words)),
+        asked(choice(1, choices=[first, {"id": 2, "words": "Way 2"}])),
+    )
+
+
+THREE = asked(tick(1), choice(2, mandatory=True), written(3, mandatory=True))
+# Changes of the questions: (before, after, the campaign's other values, allowed); None
+# is no value. The campaign has the census and Additional information, unless they say.
+QUESTION_CHANGES = [
+    (None, THREE, {}, True),
+    (None, asked(written(3), tick(1), last=9), {}, True),
+    (None, asked(*(tick(n) for n in range(1, 11))), {}, True),
+    (None, asked(*(tick(n) for n in range(1, 12))), {}, False),
+    (None, asked(last=1), {}, True),
+    (None, asked(tick(999_999)), {}, True),
+    (None, asked(tick(1_000_000)), {}, False),
+    # The value's one form.
+    (None, {}, {}, False),
+    (None, [], {}, False),
+    (None, "x", {}, False),
+    (None, 1, {}, False),
+    (None, asked(), {}, False),
+    (None, {"questions": []}, {}, False),
+    (None, {"last_id": 1}, {}, False),
+    (None, asked(tick(1)) | {"more": 1}, {}, False),
+    (None, {"last_id": 1, "questions": {}}, {}, False),
+    (None, {"last_id": 1, "questions": None}, {}, False),
+    (None, {"last_id": 1, "questions": [1]}, {}, False),
+    (None, {"last_id": 1, "questions": [None]}, {}, False),
+    (None, {"last_id": 1, "questions": [[1]]}, {}, False),
+    # The IDs: whole numbers from 1, once each, none above the highest given.
+    *(
+        (None, asked(tick(wrong), last=5), {}, False)
+        for wrong in (0, -1, 6, 1.5, "1", True, None, [1])
+    ),
+    *(
+        (None, asked(tick(1)) | {"last_id": wrong}, {}, False)
+        for wrong in (0, 1.5, "1", True, None, [1])
+    ),
+    (None, asked(tick(1), written(1)), {}, False),
+    # Each question's keys and types.
+    (None, asked(tick(1) | {"more": 1}), {}, False),
+    *(
+        (
+            None,
+            asked({k: v for k, v in choice(1).items() if k != gone}, last=1),
+            {},
+            False,
+        )
+        for gone in choice(1)
+    ),
+    (None, asked(tick(1) | {"choices": [], "last_choice_id": 1}), {}, False),
+    *(
+        (None, asked(tick(1, kind=wrong)), {}, False)
+        for wrong in ("choice", "number", "", None, 1, ["tick"])
+    ),
+    (None, asked(choice(1, kind="text")), {}, False),
+    *(
+        (None, asked(written(1, mandatory=wrong)), {}, False)
+        for wrong in (None, 1, "true", [])
+    ),
+    (None, asked(tick(1, mandatory=True)), {}, False),
+    # Two to ten choices, each with an ID of its own and its words.
+    (None, asked(choice(1, *range(1, 11))), {}, True),
+    (None, asked(choice(1, *range(1, 12))), {}, False),
+    (None, asked(choice(1, 1)), {}, False),
+    (None, asked(choice(1, 5, 2, last=7)), {}, True),
+    (None, asked(choice(1, 1, 1)), {}, False),
+    (None, asked(choice(1, 1, 2, last=1)), {}, False),
+    (None, asked(choice(1, last=None) | {"last_choice_id": None}), {}, False),
+    (None, asked(choice(1, choices=None)), {}, False),
+    (None, asked(choice(1, choices={})), {}, False),
+    (None, asked(choice(1, choices=["a", "b"])), {}, False),
+    (None, asked(choice(1, choices=[{"id": 1}, {"id": 2}])), {}, False),
+    (
+        None,
+        asked(choice(1, choices=[{"id": n, "words": "x", "more": 1} for n in (1, 2)])),
+        {},
+        False,
+    ),
+    # The words are plain, as a page's title.
+    (None, asked(tick(1, words="x" * 300)), {}, True),
+    (None, asked(tick(1, words="x" * 301)), {}, False),
+    (None, asked(tick(1, words="\U0001f331" * 300)), {}, True),
+    (
+        None,
+        asked(choice(1, choices=[{"id": n, "words": "x" * 100} for n in (1, 2)])),
+        {},
+        True,
+    ),
+    (
+        None,
+        asked(choice(1, choices=[{"id": n, "words": "x" * 101} for n in (1, 2)])),
+        {},
+        False,
+    ),
+    *(
+        (None, value, {}, True)
+        for words in ("¿Cómo está? – “2027”", "می\u200cخواهیم", "\u2764\ufe0f")
+        for value in worded(words)
+    ),
+    *(
+        (None, value, {}, False)
+        for words in (
+            "",
+            " Who?",
+            "Who? ",
+            "\u00a0Who?",
+            "Who?\u2028",
+            "Who?\u0085",
+            "Who\nis it?",
+            "Who\tis it?",
+            "Who\u0085is it?",
+            "Who\u007f?",
+            "{{ parish_name }}",
+            "\u200b",
+            "\u2800\u3164",
+            "\U000e0041",
+            None,
+            7,
+            ["Who?"],
+        )
+        for value in worded(words)
+    ),
+    # The page is one that every Family has.
+    (
+        None,
+        asked(tick(1, "closing"), tick(2, "census"), tick(3, "additional")),
+        {},
+        True,
+    ),
+    (None, asked(tick(1, "additional")), {"additional_information": False}, False),
+    (None, asked(tick(1, "financial")), {}, False),
+    (None, asked(tick(1, "financial")), {"modules": ["census", "financial"]}, True),
+    (None, asked(tick(1, "census")), {"modules": ["financial"]}, False),
+    (None, asked(tick(1, "own_1")), {"family_pages": ONE}, True),
+    (None, asked(tick(1, "own_1")), {}, False),
+    (None, asked(tick(1, "own_1")), {"family_pages": design(last=1)}, False),
+    *(
+        (None, asked(tick(1, wrong)), {"family_pages": ONE}, False)
+        for wrong in (
+            "own_10",
+            "own_01",
+            "own_1\n",
+            "own_1000000",
+            "member_census",
+            "ministry",
+            "review",
+            "people",
+            "",
+            None,
+            1,
+            ["welcome"],
+        )
+    ),
+    # Reword, move, delete and make mandatory. The highest IDs given stay.
+    (THREE, asked(written(3, words="Why?"), tick(1, "closing"), last=3), {}, True),
+    (THREE, asked(tick(1), choice(2), written(3)), {}, True),
+    (THREE, asked(last=3), {}, True),
+    (asked(last=3), asked(tick(4)), {}, True),
+    (asked(choice(1, 1, 2, 3)), asked(choice(1, 3, 1, last=3)), {}, True),
+    (asked(choice(1, 1, 2, last=3)), asked(choice(1, 1, 4)), {}, True),
+    # No way to give an ID a second time, or to read an answer as another kind.
+    (THREE, None, {}, False),
+    (asked(last=3), None, {}, False),
+    (THREE, asked(tick(1), last=2), {}, False),
+    (asked(tick(1), last=3), asked(tick(1), tick(3)), {}, False),
+    (asked(tick(1), last=3), asked(tick(1), tick(2), last=4), {}, False),
+    (THREE, asked(written(1), last=3), {}, False),
+    (THREE, asked(tick(3), last=3), {}, False),
+    (asked(choice(1, 1, 2, 3)), asked(choice(1, 1, 2)), {}, False),
+    (asked(choice(1, 1, 2, last=3)), asked(choice(1, 1, 2, 3)), {}, False),
+    (asked(choice(1, 1, 2, last=3)), asked(choice(1, 1, 2, 3, last=4)), {}, False),
+    # A new question's choices begin again.
+    (asked(choice(1, 1, 2, last=9)), asked(choice(2, 1, 2)), {}, True),
+]
+
+# Answers to one question with ID 5: (the question, what is sent, what is stored). None
+# is stored for no answer, which is right only when the question isn't mandatory, and
+# WRONG for an answer that the question doesn't take.
+WRONG = object()
+NOTHING_SEEN = ("", "   ", "\n\t", "\u200b", "\u200b\n\u200b", "\u2800", "\u00a0\u3164")
+ANSWERS = [
+    (tick(5), True, True),
+    (tick(5), False, None),
+    *((tick(5), wrong, WRONG) for wrong in (None, 1, "true", "", [], {})),
+    (choice(5, 1, 3), 3, 3),
+    *(
+        (choice(5, 1, 3), wrong, WRONG)
+        for wrong in (None, 0, 2, 4, -1, 1.5, "1", "", True, False, [1], {"id": 1})
+    ),
+    (written(5), "Ann knows the way", "Ann knows the way"),
+    (written(5), "  Ann\r\nBob\t ", "Ann\r\nBob"),
+    (written(5), "{{ parish_name }}", "{{ parish_name }}"),
+    (written(5), "x" * 500, "x" * 500),
+    (written(5), "\U0001f331" * 500, "\U0001f331" * 500),
+    (written(5), "x" * 501, WRONG),
+    (written(5), "e\u0301", "\u00e9"),
+    (written(5), "a\u0085b", "a\u0085b"),
+    *((written(5), value, None) for value in NOTHING_SEEN),
+    *(
+        (written(5), wrong, WRONG)
+        for wrong in (None, 1, True, ["x"], {}, "a\u0001b", "a\u000bb", "a\u007fb")
+    ),
 ]

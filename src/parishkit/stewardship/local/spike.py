@@ -142,6 +142,23 @@ def _cents(value):
     return whole * 100 + int((match[2] or "0").ljust(2, "0"))
 
 
+def question_answers(questions):
+    """An answer to each of the parish's own questions (#1063) that needs one: the
+    Family's earlier one, if the form drew it, else a made-up one to a mandatory one."""
+    made_up = {
+        str(question["id"]): question["choices"][0]["id"]
+        if question["kind"] == "choice"
+        else "Sample answer"
+        for question in questions
+        if question["mandatory"]
+    }
+    return made_up | {
+        str(question["id"]): question["answer"]
+        for question in questions
+        if "answer" in question
+    }
+
+
 def unchanged_answers(form):
     """The submission the page script sends for an unedited form.
 
@@ -152,7 +169,8 @@ def unchanged_answers(form):
     financial answer is cleared of its frequency and shares unless the pledge
     is above zero.
     A form with a financial section but no pledge answer declares $0, as the
-    page requires an answer before it submits.
+    page requires an answer before it submits. So does a mandatory question of the
+    parish's own (``question_answers``).
     """
     household = form.get("household")
     family = {}
@@ -236,6 +254,8 @@ def unchanged_answers(form):
             if cents is None or cents <= 0:
                 answer = {**answer, "frequency": "", "shares": {}}
         payload["financial"] = answer
+    if form.get("questions"):
+        payload["questions"] = question_answers(form["questions"])
     return payload
 
 

@@ -10,6 +10,10 @@ from uuid import uuid4
 import pytest
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.accounts.content_trust import (
+    records_of,
+    trusted_content,
+)
 from parishkit.stewardship.archive.export import _version
 from parishkit.stewardship.campaigns.configuration import campaign_values
 from parishkit.stewardship.campaigns.family_pages import (
@@ -142,16 +146,18 @@ def test_closing_holds_the_box_only_with_words():
 
 
 def test_a_moved_box_leaves_no_place_behind():
-    """Welcome's text named it; it goes in the change that moves the box."""
+    """Welcome's text named it; it goes in the change that moves the box. The text is
+    carried unchanged, so only the check of trusted texts can refuse it."""
     document = content_document()
     record = document["sections"]["content"][0]["values"]
     record["html"] = "<p>Hi</p>" + MASS
     configuration_version(document)
     document["sections"]["campaigns"][0]["values"][BOXES] = boxes(page="additional")
-    with pytest.raises(ConfigError):
+    with trusted_content(records_of(document)), pytest.raises(ConfigError):
         configuration_version(document)
     record["html"] = "<p>Hi</p>"
-    configuration_version(document)
+    with trusted_content(records_of(document)):
+        configuration_version(document)
 
 
 def test_a_ticked_box_that_is_off_is_refused(answers):  # noqa: F811

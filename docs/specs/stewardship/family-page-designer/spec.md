@@ -5,7 +5,9 @@ wait for the running campaign to end (Administrator, December 25, 2026). Slices 
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
 system's [form parts](#form-parts-in-the-text) in the text. Of slice 3, the server
 and the Family form know the [switches](#switches-for-the-three-boxes); nothing on
-the site can set one yet. [Today](#today) describes
+the site can set one yet. Of slice 4, the server knows the
+[questions](#own-questions) and their answers; nothing can set one either, and the
+form doesn't draw them yet. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -218,7 +220,8 @@ page, or deleting a question, takes its token out of the old text in the same sa
   it, or turning off its module or setting, is refused with the part's name: "Move
   or delete it first." While live, such a page stays. Closing needs words of its
   own beside a part, as an own page does. If those are only placeholders that have
-  no value, the form has no Closing page, and the box is drawn on Welcome.
+  no value, the form has no Closing page, and the box and the page's questions are
+  drawn on Welcome.
 - **A box that is switched off holds no page.** Its token stays in the text and draws
   nothing, and its page can be deleted, also while live. Its setting, locked by then,
   goes on naming that page, which no other page can become.
@@ -282,7 +285,8 @@ follow the [Member cards' answers](../parishioner-portal/spec.md#answering-each-
   Choose one can be cleared. Spaces alone are no answer.
 - **For screen readers,** "(required)" is part of the question's name, and the
   message describes the control that takes focus, so it is read once.
-- **At Submit,** the server and the database guard both refuse a missing answer.
+- **At Submit,** the server and the database guard both refuse a missing answer. A
+  text of nothing but spaces and characters that draw nothing is one.
   For the cards, whose answers only confirm, the server accepts one.
 - **A form opened before a change in Testing** that lacks an answer now mandatory
   gets today's `review_required`: nothing is saved, and the current form opens.
@@ -353,8 +357,14 @@ Three optional campaign settings, and more page texts:
 - `family_boxes`: the boxes that are off (`off`, by their names in the answers,
   sorted), and the page of "cannot attend Mass" (`attend_page`, by its text's
   slot). With all three on and that box on Welcome, there is no value; and
-- `family_questions`: each question's ID, page, kind, words, choices with their
-  IDs, and whether it is mandatory.
+- `family_questions`: the questions in the parish's order (`questions`), and the
+  highest ID ever given (`last_id`). Each has its ID (`id`), its page by that text's
+  slot (`page`), its kind (`kind`: `tick`, `choice` or `text`), its words (`words`)
+  and whether it is mandatory (`mandatory`). A Choose one also has its choices in
+  order (`choices`, each an `id` and `words`) and the highest choice ID ever given
+  (`last_choice_id`). Words are plain, as an own page's title is. Once there was a
+  question, the value stays, also with none left; the form and the answers are then
+  as if there had never been one.
 
 An own page's text is an ordinary immutable content revision, so the sanitizer,
 the review, history and hosted files' "Used in" work as now, and the last two show
@@ -365,35 +375,38 @@ with an own page but no text for it, or a text for no page, is refused.
 
 **The ID of a page, question or choice is never used again,** so the highest one
 given is stored too. No history or answer can pass to another. Python and the
-database's `stewardship_family_pages_change_v1` hold the same rule for each change of
-`family_pages`, and one list of cases tests both.
+database hold the same rule for each change: `stewardship_family_pages_change_v1` of
+`family_pages`, and `stewardship_family_questions_change_v1` of `family_questions`,
+where a question also keeps its kind. One list of cases tests both.
 
 `stewardship_family_design_v1` compares a campaign's whole values, so it holds what
 ties these settings to each other, to the modules and to the Additional information
-setting: the boxes' shape, and that the page of "cannot attend Mass" is in the form.
+setting: the boxes' shape, and that the page of "cannot attend Mass" and of each
+question is in the form.
 It checks them only when one of those changed, so nothing saved earlier refuses
 another change. Whether a page has words, only Python checks.
 
 A new setting is locked at go-live unless the database names it as editable. Only
 `family_pages` is. So a live question or box keeps its page, but may move within that
 page's text. No page with a system part can go, since an order names every built-in
-page. An own page that holds "cannot attend Mass" can't go either:
-`stewardship_family_design_v1` [refuses it](#form-parts-in-the-text), and slice 4
-adds the questions to that function.
+page. An own page that holds "cannot attend Mass" or a question can't go either:
+`stewardship_family_design_v1` [refuses it](#form-parts-in-the-text).
 
 **The form** gets the boxes that are off, and the page of "cannot attend Mass" when
-it isn't Welcome, with the order of the pages, also the built-in one. A new campaign
-starts with none of these settings.
+it isn't Welcome, and each question with its page and the Family's last answer. With
+any of these but the first it also gets the order of the pages, the built-in one too.
+A new campaign starts with none of these settings.
 
 ### Stored answers
 
 Answers go in the response's answers under one new key, `questions`, by question
-ID. It is present only when the campaign asks some.
+ID: `true` for a ticked box, a choice's ID, or the text. A question without an answer
+has no key, so an unticked box hasn't either. `questions` is present exactly when the
+campaign asks some.
 
 - The server checks each answer against the campaign's questions. The database
-  guard, whose closed list of answers
-  (`stewardship_answer_sections_guard_v1`) refuses unknown keys today, checks
-  it again.
+  guard checks it again (`stewardship_question_answers_guard_v1`). No refusal
+  repeats what the Family wrote.
 - The words aren't copied: the response names its configuration version, which
   keeps them for good.
 
@@ -402,10 +415,15 @@ ID. It is present only when the campaign asks some.
 question or choice keeps its ID; a different kind makes a new question.
 
 - A removed question leaves the form and the list. An open form that still asks it
-  gets the existing "isn't in your response" line.
+  gets a line, "This form no longer asks “…”, so your answer to it isn't in your
+  response.", if the Family answered it.
+- **The last Submit wins** for each question that its page asked, also where the
+  Family left it unanswered there. A question that the page didn't have keeps the
+  answer that another device gave.
 - An answer whose choice was removed counts as no answer: the question starts
-  empty, and the list says "A choice since removed". An open form gets that
-  existing line, or `review_required` if the question is mandatory.
+  empty, and the list says "A choice since removed". An open form gets the
+  line "“…” is no longer a choice for “…”, so your answer to it isn't in your
+  response.", or `review_required` if the question is mandatory.
 
 ### Reports and downloads
 
@@ -454,7 +472,7 @@ settings can't be saved until its last one is in.
 | 1. Order | Re-order the pages. Locked at go-live until slice 2 | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
 | 2. Own pages and form parts | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
 | 3. The three boxes | The switches; "cannot attend Mass" on another page | One, 0278: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
-| 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | One: the response guard again, no deletion of an own page that holds a question, and the download's audit entry | High: every Submit passes this guard | Large |
+| 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | Two: 0279, the response guard again, and no deletion of a page that holds a question; and one for the archive file's reading of the answers | High: every Submit passes this guard | Large |
 
 **Then stop.** Questions about each person wait until a parish asks: they are large
 and risky (added, moved and deceased people, and which response counts).

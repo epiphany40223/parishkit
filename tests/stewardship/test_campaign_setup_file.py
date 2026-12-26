@@ -25,6 +25,7 @@ from parishkit.stewardship.campaigns import (
     campaign_families,
     configuration,
     family_pages,
+    family_questions,
     report_values,
 )
 from parishkit.stewardship.reports.report_blocks import REGISTRY
@@ -147,6 +148,15 @@ NESTED = {
     f"{CAMPAIGN_PATH}.family_pages": (family_pages.DESIGN_KEYS, set()),
     f"{CAMPAIGN_PATH}.family_pages.own[]": (family_pages.OWN_KEYS, set()),
     f"{CAMPAIGN_PATH}.family_boxes": (family_pages.BOXES_KEYS, set()),
+    f"{CAMPAIGN_PATH}.family_questions": (family_questions.KEYS, set()),
+    f"{CAMPAIGN_PATH}.family_questions.questions[]": (
+        family_questions.QUESTION_KEYS | family_questions.CHOOSE_KEYS,
+        set(),
+    ),
+    f"{CAMPAIGN_PATH}.family_questions.questions[].choices[]": (
+        family_questions.CHOICE_KEYS,
+        set(),
+    ),
     f"{CAMPAIGN_PATH}.campaign_families": (campaign_families.RULE_KEYS, set()),
     f"{CAMPAIGN_PATH}.campaign_families.family_groups[]": (
         campaign_families.GROUP_KEYS,
@@ -243,6 +253,9 @@ def test_an_unknown_setting_never_gets_out():
         campaign["family_pages"],
         campaign["family_pages"]["own"][0],
         campaign["family_boxes"],
+        campaign["family_questions"],
+        *campaign["family_questions"]["questions"],
+        campaign["family_questions"]["questions"][0]["choices"][0],
         campaign["artwork"],
         campaign["artwork"]["images"],
         values(changed, "parish"),
@@ -567,6 +580,12 @@ def test_each_text_to_read_is_named():
         (("family_pages", "own", 0), "title", "{typed}"),
         (("share_options", 0), "label", "Share options"),
         (("share_options", 0), "short_label", "Share options"),
+        (("family_questions", "questions", 1), "words", "Your own questions"),
+        (
+            ("family_questions", "questions", 0, "choices", 1),
+            "words",
+            "Your own questions",
+        ),
         ((), "name", "Campaign name"),
         (("ministry_leader_roles",), 0, "Ministry roles"),
         (("ministry_inactive_roles",), 0, "Ministry roles"),

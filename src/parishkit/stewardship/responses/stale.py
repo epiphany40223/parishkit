@@ -7,8 +7,8 @@ question is asked:
 
 - **What the Family answers** comes from the page as a whole, also where that
   page did not change it: the pledge, each person's Ministry choices and
-  "cannot participate", "cannot attend", the additional information and how the
-  cards were answered.
+  "cannot participate", "cannot attend", the parish's own questions, the additional
+  information and how the cards were answered.
 - **The parish's records** (each household field, each Member field, whether a
   Member moved or died, and the New Members) keep their newer value, unless the
   Family changed that very item on the page.
@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 from .answers import InvalidAnswers
 from .census import FORM_FIELDS
+from .questions import answer_to
 
 # An item that one of the forms, or the Submit, does not have.
 ABSENT = object()
@@ -94,6 +95,10 @@ NOTE_SHARE_NEEDS = (
     "“{}” now needs a note, so it "
     + NOT_IN_RESPONSE
     + " To add it, open the form again."
+)
+NOTE_QUESTION = "This form no longer asks “{}”, so your answer to it " + NOT_IN_RESPONSE
+NOTE_CHOICE = (
+    "“{}” is no longer a choice for “{}”, so your answer to it " + NOT_IN_RESPONSE
 )
 NOTE_ADDITIONAL = (
     "This form no longer takes additional information, so your note " + NOT_IN_RESPONSE
@@ -164,6 +169,24 @@ def _limited(payload, group, key):
     return service.get(group, {}).get(key, {}).get("cannot_serve") is True
 
 
+def _asked(form):
+    """The parish's own questions of a form, by their ID as an answer has it."""
+    return {str(question["id"]): question for question in form.get("questions", ())}
+
+
+def _choices(question):
+    """The words of a question's choices, by their IDs."""
+    return {choice["id"]: choice["words"] for choice in question["choices"]}
+
+
+def _fits(question, value):
+    """Whether the page's own control for this question can have sent ``value``. A
+    text's length and characters are left to ``validate_answers``."""
+    if question["kind"] == "choice":
+        return type(value) is int and value in _choices(question)
+    return type(value) is (bool if question["kind"] == "tick" else str)
+
+
 def check_page(payload, form):
     """Refuse (``InvalidAnswers``) answers that the page ``form`` cannot have sent.
 
@@ -205,6 +228,11 @@ def check_page(payload, form):
                 for one in group.values()
             ),
         ]
+        asked = _asked(form)
+        good += [
+            _fits(asked[key], value)
+            for key, value in payload.get("questions", {}).items()
+        ] + [bool(asked) or "questions" not in payload]
     except (KeyError, TypeError, AttributeError):
         good = [False]
     if not all(good):
@@ -241,6 +269,7 @@ def rebased(payload, shown, current, *, card_answers=None, entered=(), rosters=N
     notes += _lost(result, payload, shown, current, edited, entered)
     differ = _ministries(result, payload, shown, current, notes, rosters or {})
     _financial(result, payload, shown, current, notes)
+    _questions(result, payload, shown, current, notes)
     if not (shown["additional_enabled"] and current["additional_enabled"]):
         result["additional_information"] = current["additional_information"]
         if payload.get("additional_information"):
@@ -512,6 +541,44 @@ def _financial(result, payload, shown, current, notes):
     result["financial"] = sent | {"shares": kept}
 
 
+def _questions(result, payload, shown, current, notes):
+    """The answers to the parish's own questions, as the page sent them (#1063).
+
+    One that the page asked and left unanswered has no answer, whatever another device
+    said. One that the page didn't have is as the current form draws it. An answer goes
+    with its question or its choice, with a line. If that leaves a mandatory question
+    without one, the validation refuses, and ``as_sent`` says why the page can't help.
+    """
+    page, now = _asked(shown), _asked(current)
+    sent = result.pop("questions", None) or {}
+    for key, value in sent.items():
+        if key not in now and _answers(page[key], value):
+            notes.append(NOTE_QUESTION.format(page[key]["words"]))
+    if not now:
+        return
+    kept = {}
+    for key, question in now.items():
+        if key not in page:
+            if "answer" in question:
+                kept[key] = question["answer"]
+        elif key in sent:
+            value = sent[key]
+            if question["kind"] == "choice" and value not in _choices(question):
+                words = _choices(page[key])[value], page[key]["words"]
+                notes.append(NOTE_CHOICE.format(*words))
+            else:
+                kept[key] = value
+    result["questions"] = kept
+
+
+def _answers(question, value):
+    """Whether the page's ``value`` says anything: not an unticked box or spaces."""
+    try:
+        return answer_to(question, value) is not None
+    except ValueError:
+        return True
+
+
 def _cards(card_answers, result, payload, differ):
     """How the page answered the cards that the answers still have (#3319).
 
@@ -576,8 +643,18 @@ def as_sent(path, payload, answers, shown):
 
     If so the page can show the error at its own field. If not, the value came
     from the current form, which the page does not have. Nor can the page
-    (``shown``) have sent a way to give when it offered none (#3503).
+    (``shown``) have sent a way to give when it offered none (#3503), nor an answer to
+    a question of the parish's own that it did not ask, or that it let the Family leave
+    unanswered (#1063).
     """
+    if path.startswith("questions."):
+        key = path.removeprefix("questions.")
+        question = _asked(shown).get(key)
+        if question is None:
+            return False
+        sent = payload.get("questions", {})
+        if key not in sent or not _answers(question, sent[key]):
+            return question["mandatory"]
     if path == "financial.shares" and not (shown["financial"] or {}).get("options"):
         return False
     return _at(_record(path), payload) == _at(_record(path), answers)

@@ -112,6 +112,43 @@
    ],
    "attend_page": "own_2"
   },
+  "family_questions": {
+   "questions": [
+    {
+     "id": 3,
+     "page": "own_2",
+     "kind": "choice",
+     "words": "How do you come to Mass?",
+     "mandatory": true,
+     "choices": [
+      {
+       "id": 1,
+       "words": "Way 1"
+      },
+      {
+       "id": 4,
+       "words": "Way 4"
+      }
+     ],
+     "last_choice_id": 5
+    },
+    {
+     "id": 1,
+     "page": "welcome",
+     "kind": "tick",
+     "words": "I want a visit",
+     "mandatory": false
+    },
+    {
+     "id": 6,
+     "page": "welcome",
+     "kind": "text",
+     "words": "What should we ask?",
+     "mandatory": false
+    }
+   ],
+   "last_id": 7
+  },
   "artwork": {
    "images": {
     "banner": "artwork.banner",

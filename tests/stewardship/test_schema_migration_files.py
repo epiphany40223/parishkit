@@ -869,6 +869,9 @@ FROZEN = {
     "0278_family_box_switches.sql": (
         "5ee2e0049ae1e7f52e09195d65a54ab42f3c58d7398dddb839f9b184e1412dd6"
     ),
+    "0279_family_questions.sql": (
+        "7801de590bf905763515682c6c24636570b7372036c41558a67fd4e9d48f3356"
+    ),
 }
 
 

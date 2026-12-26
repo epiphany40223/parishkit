@@ -10,6 +10,7 @@ from parishkit.stewardship.campaigns.family_pages import (
     has_text,
     own_pages,
     page_order,
+    questions,
     usual_order,
 )
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
@@ -52,6 +53,7 @@ from .ministry_requests import PEOPLE, last_answers, ministry_presentation
 from .models import Submission
 from .on_the_way import members_on_the_way
 from .page_content import family_page_slots, public_substitutions, render_pages
+from .questions import drawn_questions
 from .reviewed import (
     CENSUS,
     FINANCIAL,
@@ -248,10 +250,14 @@ def form_presentation(
         # Closing's only words were placeholders without a value now, so the form has
         # no such page. The box must still be asked.
         attend = "welcome"
+    # The parish's own questions, each with its page and the Family's last answer.
+    asked = drawn_questions(
+        questions(campaign.values), prior, closing="closing" in content
+    )
     order = page_order(campaign.values)
-    if attend != "welcome":
-        # Review has the box's section where its page stands, so the script needs
-        # the order, also the usual one.
+    if attend != "welcome" or asked:
+        # Review has the box's section, and each question's answer, where its page
+        # stands, so the script needs the order, also the usual one.
         order = order or usual_order(campaign.values)
     own = [
         {"key": slot, "title": title}
@@ -341,6 +347,7 @@ def form_presentation(
         # its text's slot; each absent unless the parish changed it.
         **({"boxes_off": sorted(off)} if off else {}),
         **({"attend_page": attend} if attend != "welcome" else {}),
+        **({"questions": asked} if asked else {}),
     }
 
 

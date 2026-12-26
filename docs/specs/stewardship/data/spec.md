@@ -250,7 +250,8 @@ A `Campaign` includes:
 - configurable share-option versions;
 - additional-information enabled flag;
 - the Family form's pages (`family_pages`) and its three "cannot" boxes
-  (`family_boxes`), each absent for the usual ones
+  (`family_boxes`), each absent for the usual ones, and the parish's own questions
+  (`family_questions`), absent if there never was one
   ([stored design](../family-page-designer/spec.md#stored-design));
 - [report email](../report-emails/spec.md) schedules (which replaced the
   daily/weekly Admin digest schedules); and
@@ -1937,8 +1938,10 @@ non-sensitive count/timestamp event.
 
 The submission schema stores Family census answers, existing Member answers,
 proposed Members with local UUIDs, Ministry join/leave choices, annual pledge,
-frequency, share-option stable IDs and optional Other text, and additional
-information. Share-option labels are snapshotted so later edits cannot change
+frequency, share-option stable IDs and optional Other text, additional
+information, and the answers to the parish's
+[own questions](../family-page-designer/spec.md#stored-answers), if it asks any.
+Share-option labels are snapshotted so later edits cannot change
 the meaning of prior answers.
 
 The submission guard (`stewardship_submission_guard_v1`), a trigger, checks
@@ -1949,7 +1952,9 @@ section: financial, household, Ministries and "cannot participate"
 ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)). A new kind
 of answer gets a function of its own and a call there. After them,
 `stewardship_box_answers_guard_v1` refuses a Yes to a "cannot" box that the
-campaign [switched off](../family-page-designer/spec.md#switches-for-the-three-boxes).
+campaign [switched off](../family-page-designer/spec.md#switches-for-the-three-boxes),
+and `stewardship_question_answers_guard_v1` checks the answers to the parish's own
+questions.
 
 `stewardship_household_answers_guard_v1` checks a Member's answers, for
 existing and proposed Members alike. First name,
@@ -2937,7 +2942,9 @@ current values (replacing the old one) and puts the Submit onto it
   also where that page did not change it: the pledge (amount, frequency, how
   they give, "cannot contribute"), each person's Ministry choices and "cannot
   participate", "cannot attend", the additional information, and how the cards
-  were answered. Answers of two devices are never joined.
+  were answered. Answers of two devices are never joined. The parish's own questions
+  [follow this rule](../family-page-designer/spec.md#stored-answers) for each question
+  that the page asked.
 - **The parish's records keep their newer value** (ParishSoft's, Staff's
   correction, or a change another device submitted), unless the Family changed
   that very item on the page it submitted: each household field, each Member

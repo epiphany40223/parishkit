@@ -158,6 +158,23 @@ def test_the_financial_answer_follows_the_pages_rules(answer, expected):
     assert payload["financial"] == expected
 
 
+def test_the_parishs_questions_are_answered_where_they_must_be():
+    """What the form drew stays, and a mandatory one gets an answer (#1063)."""
+    assert "questions" not in unchanged_answers(form())
+    text = {"kind": "text", "mandatory": True}
+    asked = [
+        {"id": 1, "kind": "tick", "mandatory": False},
+        {"id": 2, "kind": "choice", "mandatory": True, "choices": [{"id": 7}]},
+        {"id": 3, "answer": "Ours"} | text,
+        {"id": 4} | text,
+    ]
+    assert unchanged_answers(form(questions=asked))["questions"] == {
+        "2": 7,
+        "3": "Ours",
+        "4": "Sample answer",
+    }
+
+
 def test_a_form_without_optional_sections_sends_empty_ones():
     """No household, Ministries or financial section: empty answers."""
     payload = unchanged_answers(

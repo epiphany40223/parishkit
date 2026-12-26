@@ -17,6 +17,7 @@ from parishkit.stewardship.campaigns.family_pages import (
     has_text,
     own_pages,
     parts,
+    questions,
 )
 from parishkit.stewardship.schema_primitives import invalid, typed
 from parishkit.stewardship.web.content import (
@@ -78,8 +79,8 @@ def validate_content_records(document):
 
     A page's text may place that page's form parts, and each own page of a
     campaign (#1063) has one text, with words of its own beside any part. A Closing
-    page that holds "cannot attend Mass" has words too: without any, the form has no
-    such page.
+    page that holds "cannot attend Mass" or a question has words too: without any, the
+    form has no such page.
     """
     sections = document["sections"]
     campaigns = {row["id"]: row["values"] for row in sections.get("campaigns", [])}
@@ -156,20 +157,18 @@ def validate_content_records(document):
         content[record["id"]] = value
     if any((owner, "page", slot) not in selected for owner, slot in own):
         invalid()
-    # A move of "cannot attend Mass" checks applied texts too: none keeps its place
-    # on the page it left.
+    # A move of "cannot attend Mass" or of a question, and a question's deletion, check
+    # applied texts too: none keeps a place for what its page no longer holds.
     for value in content.values():
-        if (
-            value["kind"] == "page"
-            and "part.mass" in value["html"]
-            and value["slot"] != attend_page(campaigns[value["campaign_id"]])
-            and "mass" in cut_at_parts(value["html"])[1::2]
-        ):
-            invalid()
+        if value["kind"] == "page" and "part." in value["html"]:
+            held = parts(campaigns[value["campaign_id"]]).get(value["slot"], ())
+            if not set(cut_at_parts(value["html"])[1::2]) <= set(held):
+                invalid()
     for owner, campaign in campaigns.items():
-        if attend_page(campaign) == "closing" and "cannot_attend" not in boxes_off(
-            campaign
-        ):
+        if (
+            attend_page(campaign) == "closing"
+            and "cannot_attend" not in boxes_off(campaign)
+        ) or any(question["page"] == "closing" for question in questions(campaign)):
             closing = content.get(campaign["content_versions"].get("closing"))
             if closing is None or not has_text(without_parts(closing["html"])[0]):
                 invalid()

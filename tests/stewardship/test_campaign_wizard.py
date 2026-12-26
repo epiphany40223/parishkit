@@ -172,6 +172,7 @@ def update(**values):
         ([update(family_boxes=None)], {"content"}),
         ([update(family_pages=None, family_boxes=None)], {"content"}),
         ([update(family_boxes=None, name="New")], set()),
+        ([update(family_questions={})], {"content"}),
         # Dates and mail schedules, even when it adds the email it sends.
         (
             [

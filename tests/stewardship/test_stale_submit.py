@@ -17,6 +17,7 @@ from parishkit.stewardship.responses.financial import (
     ShareOption,
     validate_financial_answers,
 )
+from parishkit.stewardship.responses.questions import validate_question_answers
 from parishkit.stewardship.responses.reviewed import SubmittedPage, page_entry
 from parishkit.stewardship.responses.stale import (
     as_sent,
@@ -24,6 +25,8 @@ from parishkit.stewardship.responses.stale import (
     rebased,
     with_page_values,
 )
+
+from .family_pages_cases import choice, tick, written
 
 CHOIR, PANTRY, ALTAR, USHERS = 4, 9, 11, 12
 NAMES = {
@@ -83,6 +86,7 @@ def form(
     more_on=True,
     census=True,
     count=1,
+    questions=(),
 ):
     """A ``form_presentation`` of Family 1: Alex, and ``added``, a New Member.
 
@@ -156,6 +160,7 @@ def form(
         "cannot_attend": attend,
         "additional_enabled": more_on,
         "additional_information": more,
+        **({"questions": list(questions)} if questions else {}),
     }
 
 
@@ -216,6 +221,12 @@ def sent(drawn):
         result["financial"] = deepcopy(
             pledge("", "", (), True) if answer["cannot_give"] else answer
         )
+    if "questions" in drawn:
+        result["questions"] = {
+            str(question["id"]): question["answer"]
+            for question in drawn["questions"]
+            if "answer" in question
+        }
     return result
 
 
@@ -1384,3 +1395,127 @@ def test_a_record_no_response_can_hold():
     assert result["members"]["4"] == {"last_name": ""}
     assert result["financial"] == {"shares": {}}
     assert answers == before
+
+
+# --- The parish's own questions (#1063) ---------------------------------------
+
+HAS, HOW, WHY = tick(1), choice(2, 1, 2), written(3)
+MUST = {"mandatory": True}
+
+
+def outcome(page, now, answers=None):
+    """What a page with these answers to its questions comes to on the form ``now``:
+    ``(the answers, the lines, the errors)``, each error with whether the page can
+    show it at its own field."""
+    result = submit(page, now, into("questions", value=answers) if answers else None)
+    section = result.answers.get("questions")
+    if section is None:
+        return None, result.notes, {}
+    stored, errors = validate_question_answers(section, now["questions"])
+    said = sent(page) | ({"questions": answers} if answers else {})
+    return (
+        stored,
+        result.notes,
+        {path: as_sent(path, said, result.answers, page) for path in errors},
+    )
+
+
+def test_the_answers_to_the_questions_are_the_last_pages():
+    """Each one that the page asked, also one it leaves unanswered."""
+    page = form(questions=[HAS, HOW, WHY])
+    now = form(questions=[HAS | {"answer": True}, HOW | {"answer": 1}, WHY])
+    given = {"2": 2, "3": "Ann"}
+    assert outcome(page, now, given) == (given, (), {})
+    assert outcome(page, now) == ({}, (), {})
+    # Reworded or moved, a question keeps its ID and so its answer.
+    moved = form(questions=[WHY | {"words": "Who?", "page": "closing"}])
+    assert outcome(form(questions=[WHY]), moved, {"3": "Ann"})[0] == {"3": "Ann"}
+
+
+def test_a_question_the_page_did_not_have_keeps_the_answer_drawn_now():
+    """Another device answered it; the page said nothing about it."""
+    now = form(questions=[HAS, HOW | MUST | {"answer": 1}])
+    assert outcome(form(questions=[HAS]), now, {"1": True}) == (
+        {"1": True, "2": 1},
+        (),
+        {},
+    )
+    assert outcome(form(), now) == ({"2": 1}, (), {})
+
+
+def test_an_answer_goes_with_its_question_or_its_choice():
+    """One line for each, with the parish's words and nothing of the Family's."""
+    page = form(questions=[HAS, HOW, WHY])
+    given = {"1": True, "2": 2, "3": "Our secret"}
+    gone = tuple(
+        f"This form no longer asks “{one['words']}”, so your answer to it isn't in "
+        "your response."
+        for one in (HAS, HOW, WHY)
+    )
+    assert outcome(page, form(), given) == (None, gone, {})
+    # What says nothing gets no line.
+    assert outcome(page, form(), {"1": False, "3": " \n"}) == (None, (), {})
+    fewer = form(questions=[HAS, choice(2, 1, 3), WHY])
+    kept = {"1": True, "3": "Our secret"}
+    line = (
+        "“Way 2” is no longer a choice for “{}”, so your answer to it isn't in your "
+        "response."
+    ).format
+    assert outcome(page, fewer, given) == (kept, (line(HOW["words"]),), {})
+    # Two questions may have a choice of the same words, such as Yes.
+    other = {"words": "And back?"}
+    page = form(questions=[HOW, choice(4, 1, 2, **other)])
+    fewer = form(questions=[choice(2, 1, 3), choice(4, 1, 3, **other)])
+    lines = (line(HOW["words"]), line(other["words"]))
+    assert outcome(page, fewer, {"2": 2, "4": 2}) == ({}, lines, {})
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "given", "shows"),
+    [
+        # The page never had it, or let the Family leave it: it can't help.
+        ([], [WHY | MUST], None, False),
+        ([HAS], [HAS, HOW | MUST], {"1": True}, False),
+        ([WHY], [WHY | MUST], None, False),
+        ([WHY], [WHY | MUST], {"3": "  "}, False),
+        ([HOW], [HOW | MUST], None, False),
+        # Its choice is gone.
+        ([HOW | MUST], [choice(2, 1, 3, mandatory=True)], {"2": 2}, False),
+        # The page asked for it, or its own answer is too long: it can.
+        ([WHY | MUST], [WHY | MUST], None, True),
+        ([WHY | MUST], [WHY | MUST], {"3": "  "}, True),
+        ([WHY], [WHY], {"3": "x" * 501}, True),
+    ],
+)
+def test_whether_the_page_can_show_what_a_question_lacks(before, after, given, shows):
+    """If not, the Submit is refused with the current form (``submit_family``)."""
+    page, now = form(questions=before), form(questions=after)
+    _, _, errors = outcome(page, now, given)
+    assert errors == {f"questions.{after[-1]['id']}": shows}
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"9": True},
+        {"1": 1},
+        {"1": None},
+        {"2": 3},
+        {"2": True},
+        {"2": "1"},
+        {"2": [1]},
+        {"3": 7},
+        {"3": None},
+        [],
+        None,
+        "x",
+    ],
+)
+def test_a_page_cannot_have_sent_other_answers_to_its_questions(answers):
+    """Forged ones are refused, without what they say."""
+    page = form(questions=[HAS, HOW, WHY])
+    with pytest.raises(InvalidAnswers) as caught:
+        check_page(sent(page) | {"questions": answers}, page)
+    assert caught.value.fields.keys() == {"form"}
+    with pytest.raises(InvalidAnswers):
+        check_page(sent(form()) | {"questions": {}}, form())

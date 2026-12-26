@@ -237,11 +237,11 @@ def step_keys(patch, campaign_id):
     emails' re-pointing of a schedule at an email's new revision), or a
     change of only the campaign's dates and time zone, comes from Dates and
     mail schedules, even when it also adds the email it sends; any other
-    change to content, or of the Family form's pages (``family_pages``) and boxes
-    (``family_boxes``) alone, comes from Pages and emails. The change that
-    created the campaign completes none of them: its default text and share
-    options are not the Administrator's choices. The read never fails on an
-    unexpected item shape.
+    change to content, or of the Family form's pages (``family_pages``), boxes
+    (``family_boxes``) and questions (``family_questions``) alone, comes from Pages
+    and emails. The change that created the campaign completes none of them: its
+    default text and share options are not the Administrator's choices. The read
+    never fails on an unexpected item shape.
     """
     owner = str(campaign_id)
     keys = set()
@@ -262,7 +262,11 @@ def step_keys(patch, campaign_id):
                 keys.add("images")
             elif values.keys() <= _WINDOW_VALUES:
                 keys.add("schedules")
-            elif values.keys() <= {"family_pages", "family_boxes"}:
+            elif values.keys() <= {
+                "family_pages",
+                "family_boxes",
+                "family_questions",
+            }:
                 content = True
         elif section == "schedules":
             if item.get("operation") != "update" or not (

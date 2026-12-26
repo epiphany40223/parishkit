@@ -20,6 +20,7 @@ from .member_requests import (
     ordinary_answers,
 )
 from .ministry import InvalidMinistryAnswers, validate_ministry_answers
+from .questions import validate_question_answers
 from .service import InvalidServiceAnswers, validate_service_answers
 
 
@@ -65,6 +66,7 @@ def validate_answers(
     held=frozenset(),
     unasked=frozenset(),
     boxes_off=frozenset(),
+    questions=(),
 ):
     """Validate all active Members' answers without persisting.
 
@@ -75,6 +77,8 @@ def validate_answers(
     name or gender where ParishSoft has none either (#3472).
     ``boxes_off`` are the "cannot" boxes that the campaign switched off (#1063), so
     that no form asks them: a Yes to one is refused.
+    ``questions`` are the parish's own (#1063). Without any, the answers have no such
+    section; with some, one that is left out answers none of them.
 
     Text limits are part of the server-owned form definition. Known source
     multiple-address email fields remain usable; every nonblank address must
@@ -104,6 +108,9 @@ def validate_answers(
     if type(payload) is dict:
         payload = {"cannot_attend": False, "service": {}} | payload
         expected_fields |= {"cannot_attend", "service"}
+        if questions:
+            payload = {"questions": {}} | payload
+            expected_fields.add("questions")
     if type(payload) is not dict or set(payload) != expected_fields:
         raise InvalidAnswers(
             {"form": "Reload the authorized form and review its fields."}
@@ -225,6 +232,9 @@ def validate_answers(
             )
         except InvalidFinancialAnswers as error:
             errors.update(error.fields)
+    if questions:
+        own_answers, wrong = validate_question_answers(payload["questions"], questions)
+        errors.update(wrong)
     additional = _text(payload["additional_information"], ADDITIONAL_MAX_LENGTH)
     if additional is None or (not additional_enabled and additional):
         errors["additional_information"] = (
@@ -244,6 +254,8 @@ def validate_answers(
     }
     if financial_enabled:
         result["financial"] = financial
+    if questions:
+        result["questions"] = own_answers
     if boxes_off & ticked_boxes(result):
         raise InvalidAnswers(
             {"form": "Reload the authorized form and review its fields."}

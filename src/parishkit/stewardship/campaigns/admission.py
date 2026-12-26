@@ -67,6 +67,8 @@ def validate_installation(document, *, request_id=None):
     from .configuration import DIGEST_KINDS
     from .family_pages import KEY as FAMILY_PAGES
     from .family_pages import keeps_ids
+    from .family_questions import KEY as FAMILY_QUESTIONS
+    from .family_questions import keeps_ids as keeps_question_ids
     from .models import (
         Campaign,
         CampaignConfigurationIntent,
@@ -142,6 +144,12 @@ def validate_installation(document, *, request_id=None):
             row.active_configuration.values.get(FAMILY_PAGES), values.get(FAMILY_PAGES)
         ):
             raise ConfigError("A Family page's ID cannot be used again.")
+        # Nor a question's or a choice's (#1063, migration 0279).
+        if not keeps_question_ids(
+            row.active_configuration.values.get(FAMILY_QUESTIONS),
+            values.get(FAMILY_QUESTIONS),
+        ):
+            raise ConfigError("A Family question's ID cannot be used again.")
         # Campaign artwork (#248) is presentation, so it stays editable live,
         # and so does the Reminder WorkGroup (#861): staff mark Families in
         # ParishSoft while the campaign runs. So are the Ministry leader roles
