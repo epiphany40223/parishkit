@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,11 @@ from django.urls import resolve, reverse
 from parishkit.stewardship import operational_slack_worker
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.jobs import operational_sources
-from parishkit.stewardship.jobs.delivery_metadata import STATE_GROUPS
+from parishkit.stewardship.jobs.delivery_metadata import (
+    STATE_GROUPS,
+    STATE_LABELS,
+    STUCK,
+)
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TASK_STATES
 from parishkit.stewardship.jobs.operational_content import (
     NO_PAGE,
@@ -33,6 +38,7 @@ from parishkit.stewardship.web.namespaces import admin_return_path
 from .test_operational_delivery import mail, slack, slack_request
 
 ORIGIN = "https://stewardship.parish.example"
+TEMPLATES = Path(navigation.__file__).parent / "templates/stewardship"
 # Alerts of problems on System health that link the page to act on instead.
 ACTED_ON = {
     IncidentKind.MAIL_PREPARATION_FAILED: ("production_progress", ""),
@@ -123,6 +129,28 @@ def test_mail_that_waits_for_a_person_links_where_a_person_acts():
         assert (path, found) == (reverse(f"admin:{page}"), query)
         assert REGISTRY[kind.value][0] == "mail"
     assert query == "state=needs_attention" and "needs_attention" in STATE_GROUPS
+
+
+def test_only_the_failed_send_alert_names_trying_many_again_at_once():
+    """By email and in Slack, with the page's own words, and not once it has
+    ended (#3938). A mail service that refuses or halts has another alert."""
+    page = navigation.PAGES["deliveries"].label
+    source = (TEMPLATES / "deliveries.html").read_text(encoding="utf-8")
+    assert '<label for="delivery-state">{% translate "Delivery" %}</label>' in source
+    assert 'value="retry_unsent"' in source and '"Try again now" %}' in source
+    advice = (
+        "Once the cause is fixed, you can try many again at once: "
+        f"on {page}, choose {STATE_LABELS[STUCK]} under Delivery, select the emails "
+        "and choose Try again now."
+    )
+    for kind in IncidentKind:
+        for phase in (AlertPhase.OPENED, AlertPhase.REPEATED, AlertPhase.RESOLVED):
+            told = kind is IncidentKind.SEND_EMAILS_FAILED
+            told = told and phase is not AlertPhase.RESOLVED
+            sent = of_kind(mail(), kind, phase=phase)
+            posted = of_kind(slack(), kind, phase=phase).message()["text"]
+            assert (advice in render_alert(sent.alert).text) is told, kind
+            assert (advice in posted) is told, kind
 
 
 def test_a_failed_cleanup_links_the_step_that_can_retry_it():

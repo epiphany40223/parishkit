@@ -857,6 +857,9 @@ FROZEN = {
     "0274_own_family_pages.sql": (
         "91f5b38ae8ce4bc56b021de962707e273b1fc46be0e6d4ddb8a30cd71741e7f7"
     ),
+    "0275_bulk_alert_words.sql": (
+        "c279aef12c279197ab73413fce2fe6a1203d8f22c7087a4ba9420ed58b03790e"
+    ),
 }
 
 

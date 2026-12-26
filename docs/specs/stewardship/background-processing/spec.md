@@ -4125,6 +4125,11 @@ where mail is prepared or sent, and neither needs a log entry.
     once](../admin-portal/spec.md#sent-mail-bulk-actions). Its words, and the
     System health row, also name Background work: an email that was never made
     is not on Sent mail, and its failed task has the Retry.
+  - Its words name that way to try many again at once too, once the cause is
+    fixed ([#3938](https://github.com/epiphany40223/parishkit/issues/3938)). One
+    text serves every such alert, in Testing as in Production, by email and in
+    Slack. Changed words never repeat an open alert: only its kind and times
+    are compared.
   - **What nobody can try again is not counted**: a Family that has answered,
     can no longer be emailed or has the message by another email, a campaign
     that has ended, or a schedule or rehearsal that has been replaced. Nor is

@@ -282,8 +282,10 @@ INSTRUCTIONS = MappingProxyType(
             "why. One that could not be prepared is not listed there: open Background "
             "work, show the failed tasks, open its task and retry it there. If mail is "
             "paused, resume it first. If many failed, or one fails again, ask your "
-            "server operator. This alert comes again once a day while such an email is "
-            "left."
+            "server operator. Once the cause is fixed, you can try many again at once: "
+            "on Sent mail, choose Failed (before it was sent) under Delivery, select "
+            "the emails and choose Try again now. This alert comes again once a day "
+            "while such an email is left."
         ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
