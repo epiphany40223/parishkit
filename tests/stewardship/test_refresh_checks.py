@@ -21,6 +21,7 @@ from parishkit.stewardship.responses.merge import KnownValue
 from parishkit.stewardship.responses.refresh_checks import (
     CHECKED_FAMILY_FIELDS,
     CHECKED_FIELDS,
+    DEFINITIONS,
     STORED,
     CheckState,
     _census_same,
@@ -101,7 +102,14 @@ def test_census_comparison_is_canonical_and_availability_aware():
 
 
 @pytest.mark.parametrize(
-    "kind", [ValueKind.TEXT, ValueKind.ENUM, ValueKind.EMAIL, ValueKind.PHONE]
+    "kind",
+    [
+        ValueKind.TEXT,
+        ValueKind.ENUM,
+        ValueKind.GENDER,
+        ValueKind.EMAIL,
+        ValueKind.PHONE,
+    ],
 )
 def test_a_removed_value_is_one_value_however_it_is_stored(kind):
     """An empty text, a blank and null are the same; a value is not, and an
@@ -123,18 +131,18 @@ def test_checked_fields_are_the_confirmable_member_fields():
     assert {"email_opt_out", "home_address"} == CHECKED_FAMILY_FIELDS
 
 
-def test_a_gender_is_not_checked_while_its_code_is_compared_with_a_word():
-    """ParishSoft's "F" never equals the change's "Female", so a check would call
-    every right entry wrong (#3717). Every other confirmable field is checked."""
-    same = _same("gender", ValueKind.ENUM)
-    assert not same(KnownValue(True, "F"), KnownValue(True, "Female"))
+def test_every_confirmable_field_is_checked_a_gender_as_its_word():
+    """ParishSoft's "F" is the change's "Female" (#3717)."""
+    same = _same("gender", DEFINITIONS["gender"].kind)
+    assert same(KnownValue(True, "F"), KnownValue(True, "Female"))
+    assert not same(KnownValue(True, "M"), KnownValue(True, "Female"))
     ministries = {"ministry_join", "ministry_leave"}
     confirmable = {
         field
         for (kind, field), found in CENSUS_CONFIRMABLE.items()
         if kind == "member" and found
     }
-    assert confirmable - ministries - CHECKED_FIELDS == {"gender"}
+    assert confirmable - ministries == CHECKED_FIELDS
 
 
 def member(*, family="1", status="Active", **values):

@@ -238,7 +238,7 @@ def edit_limit(field, handling="api"):
     (By hand, #1603).
     """
     definition = FIELDS.get(field)
-    if definition is None or definition.kind in {ValueKind.DATE, ValueKind.ENUM}:
+    if definition is None or definition.choices or definition.kind is ValueKind.DATE:
         return None
     if handling != "api":
         return definition.max_length
@@ -319,7 +319,7 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
     if value in (None, ""):
         raise InvalidEdit(BLANK_EDIT)
     value = staff_single_spaced(field, value, drawn)
-    if automatic and definition.kind is not ValueKind.ENUM:
+    if automatic and not definition.choices:
         (provider,) = capability("member", field).provider_fields
         encoded = encode_member_value(field, value)
         if not sendable(provider, encoded):
@@ -336,14 +336,16 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
 def _same_as_family(proposal, value):
     """Whether ``value`` compares equal to the Family's submitted answer.
 
-    Read with the database's own comparison, the one the review guard
-    applies, so an edit the guard would call a no-op is never sent to it.
+    Read with the database's own comparison key. The review guard refuses an
+    edit that is the answer as stored, so an edit the guard would call a no-op is
+    never sent to it. A gender stored as ParishSoft's code equals its word too
+    (#3717), which the guard would admit.
     """
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_response_comparison_v1(field,%s::jsonb)"
+            "SELECT stewardship_refresh_value_key_v1(field,%s::jsonb)"
             " IS NOT DISTINCT FROM"
-            " stewardship_response_comparison_v1(field,submitted_value)"
+            " stewardship_refresh_value_key_v1(field,submitted_value)"
             " FROM stewardship_proposed_change WHERE id=%s",
             [json.dumps(value), proposal.pk],
         )

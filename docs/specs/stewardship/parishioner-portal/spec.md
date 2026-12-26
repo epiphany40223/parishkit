@@ -1033,8 +1033,9 @@ because they tell the Family something else:
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,
-and keeping that word is no change: the answer stores ParishSoft's code, the
-same baseline the database's submission guard reads, so no proposal is made.
+and keeping that word is no change: the answer stores ParishSoft's code, and
+every comparison reads the code and the word as
+[one value](../data/spec.md#effective-value-merge).
 Choosing a different word is an ordinary change. Any other source text, such
 as an unknown code, still shows as the current record, and a blank is never
 read as Unspecified. The Ministry follow-up page and its exports show the

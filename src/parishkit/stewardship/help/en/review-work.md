@@ -42,7 +42,6 @@ Ministry requests. On [Additional information](page:information_queue) and
 Limitations, follow up what you accepted, then choose **Handled**.
 
 A refresh can't check a mailing address,
-[a gender](help:census-changes#mismatch),
 [a New Member's Ministry requests](help:ministry-requests#enter) or
 [a census change the parish added](help:census-changes#check-added). These stay
 at Entered by hand, so check them yourself.

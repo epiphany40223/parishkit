@@ -28,10 +28,10 @@ from parishkit.stewardship.source.models import SourceSnapshot
 
 from .answers import InvalidAnswers
 from .census import form_address
-from .comparison import ComparisonValueError, ValueKind, canonical_value
+from .comparison import ComparisonValueError, ValueKind, value_key
 from .home_address import address_key
 from .inputs import FormInputsUnavailable
-from .member_census import MEMBER_FIELDS, gender_word
+from .member_census import MEMBER_FIELDS
 from .source_inputs import load_ministry_inputs
 from .stale import _request
 
@@ -202,13 +202,11 @@ def _same_household(submitted, drawn):
 
 def _detail(field, value):
     """One census value to compare: blank and unknown alike, email in any order."""
-    if field.name == "gender":
-        value = gender_word(value)
     if not value:
         return None
     if field.kind is ValueKind.EMAIL:
         return frozenset(split_email_addresses(value.replace(",", ";"))) or None
-    return canonical_value(field.kind, value) or None
+    return value_key(field.kind, value)
 
 
 def _earlier_ministries(prior, keys):

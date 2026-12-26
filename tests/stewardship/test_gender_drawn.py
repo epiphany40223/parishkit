@@ -32,7 +32,7 @@ FORMS = {
 READINGS = [(value, word) for word, group in FORMS.items() for value in group]
 
 
-def draw(shown, value, source, *, baseline=OLD, name="gender", kind=ValueKind.ENUM):
+def draw(shown, value, source, *, baseline=OLD, name="gender", kind=ValueKind.GENDER):
     """The field drawn from a change of ``value``, entered by hand."""
     row = SimpleNamespace(
         entity_kind="member",
@@ -94,9 +94,14 @@ def test_an_answer_stored_as_a_code_is_drawn_as_before():
         assert drawn.changed == changed and not drawn.conflict
 
 
-def test_a_gender_the_parish_added_stays_marked():
-    """Left as drawn it still makes a change To review, which Review then lists."""
-    assert draw(Shown.PARISH, "Female", KnownValue(True, "F")).changed
+@pytest.mark.parametrize(
+    ("reading", "word"), READINGS, ids=[repr(value) for value, _ in READINGS]
+)
+def test_a_gender_the_parish_added_is_marked_until_parishsoft_holds_it(reading, word):
+    """Left as drawn it makes no change, whichever form ParishSoft gives."""
+    drawn = draw(Shown.PARISH, "Female", KnownValue(True, reading))
+    assert browser_value(GENDER, drawn.value) == "Female"
+    assert drawn.changed == (word != "Female") and not drawn.conflict
 
 
 def test_another_field_is_never_read_as_a_gender():

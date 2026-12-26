@@ -1,5 +1,6 @@
 """Member "cannot participate in any ministries" and retired talents (#247, #970)."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -7,7 +8,8 @@ import pytest
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import campaign_values
-from parishkit.stewardship.responses import ministry_requests
+from parishkit.stewardship.responses import inputs, ministry_requests
+from parishkit.stewardship.responses.comparison import ValueKind
 from parishkit.stewardship.responses.financial import ShareOption
 from parishkit.stewardship.responses.inputs import definition_digest
 from parishkit.stewardship.responses.ministry import MinistryInputs, MinistryOption
@@ -134,6 +136,21 @@ def test_definition_digest_is_pinned_across_the_talent_retirement():
     assert definition_digest(edited) == (
         "05849f560da8be51dc9bae35fd2fd62bedbfecf90a2c7f8133965b8b60c3ca12"
     )
+
+
+@pytest.mark.parametrize("modules", [["census"], ["census", "ministry"]])
+def test_a_gender_of_its_own_kind_keeps_the_form_definition(monkeypatch, modules):
+    """A form open during the upgrade to #3717 is accepted: its definition digest
+    is the one of the releases before, where a gender was an ENUM."""
+    configuration = PINNED | {"modules": modules}
+    now = definition_digest(configuration)
+    earlier = tuple(
+        replace(field, kind=ValueKind.ENUM) if field.name == "gender" else field
+        for field in inputs.MEMBER_FIELDS
+    )
+    assert earlier != tuple(inputs.MEMBER_FIELDS)
+    monkeypatch.setattr(inputs, "MEMBER_FIELDS", earlier)
+    assert definition_digest(configuration) == now
 
 
 def test_campaign_configuration_accepts_an_optional_talent_list():

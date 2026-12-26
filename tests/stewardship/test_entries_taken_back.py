@@ -1,34 +1,21 @@
-"""Which entered census answers a Submit takes back, without a database (#3717)."""
+"""Which answers a Submit asks the database about, without a database (#3717).
 
-from itertools import product
+Which of them take an entry back is the database's to say
+(``test_gender_as_word_postgresql``, ``test_census_taken_back_postgresql``).
+"""
+
 from types import SimpleNamespace
-
-import pytest
 
 from parishkit.stewardship.responses import taken_back
 from parishkit.stewardship.responses.comparison import ValueKind
 from parishkit.stewardship.responses.inputs import FieldInput
 from parishkit.stewardship.responses.merge import KnownValue
 
-# Every form of each gender, and values that are none.
-MEANINGS = {
-    "Male": ("M", "m", " M ", "Male"),
-    "Female": ("F", "f", " F ", "Female"),
-    "Unspecified": ("U", "u", " U ", "Unspecified"),
-    "none": (None,),
-    "blank": ("",),
-    "unknown code": ("X",),
-    "unknown word": ("Mujer",),
-    "not a text": ('{"sex": "F"}',),
-}
-FORMS = [(value, meaning) for meaning, group in MEANINGS.items() for value in group]
-
 
 class Reading:
-    """A connection whose SQL reading finds ``entered`` for every field asked."""
+    """A connection whose SQL reading finds an entry for every field asked."""
 
-    def __init__(self, entered):
-        self.entered = entered
+    def __init__(self):
         self.queries = 0
 
     def cursor(self):
@@ -47,40 +34,33 @@ class Reading:
         self.asked = list(zip(*params[:3], strict=True))
 
     def fetchall(self):
-        """Each field asked, with its entered value."""
-        return [(*key, self.entered) for key in self.asked]
+        """Each field asked."""
+        return self.asked
 
 
-def taken(monkeypatch, entered, answer, *, name="gender", members=(3,), prior="p"):
-    """What a Submit that answers ``answer``, ParishSoft's value, takes back."""
-    reading = Reading(entered)
+def taken(monkeypatch, source, answer, *, members=(3,), prior="p"):
+    """What a Submit whose gender ``answer`` stands beside ``source`` takes back,
+    and how many queries that took."""
+    reading = Reading()
     monkeypatch.setattr(taken_back, "connection", reading)
-    kind = ValueKind.ENUM if name == "gender" else ValueKind.TEXT
+    known = KnownValue(True, source)
     answers = [
-        (FieldInput("member", key, name, kind, KnownValue(True, answer)), answer)
+        (FieldInput("member", key, "gender", ValueKind.GENDER, known), answer)
         for key in members
     ]
     submission = SimpleNamespace(pk="s", prior_submission_id=prior)
     return taken_back.entries_taken_back(submission, answers), reading.queries
 
 
-@pytest.mark.parametrize(("entered", "answer"), list(product(FORMS, FORMS)))
-def test_a_gender_is_taken_back_only_for_another_one(monkeypatch, entered, answer):
-    """For every pair of forms: one gender is no change, two are, and no value
-    fails the Submit."""
-    found, _ = taken(monkeypatch, entered[0], answer[0])
-    same = entered[1] == answer[1]
-    assert found == (frozenset() if same else {("member", "3", "gender")})
-
-
-def test_another_field_is_never_read_as_a_gender(monkeypatch):
-    """A nickname F is not the nickname Female."""
-    found, _ = taken(monkeypatch, "Female", "F", name="nickname")
-    assert found == {("member", "3", "nickname")}
+def test_only_parishsofts_own_gender_is_asked_about(monkeypatch):
+    """In either form of it; another gender is an ordinary change."""
+    for answer in ("F", "Female"):
+        assert taken(monkeypatch, "F", answer) == ({("member", "3", "gender")}, 1)
+    assert taken(monkeypatch, "F", "Male") == (frozenset(), 0)
 
 
 def test_one_query_for_every_member(monkeypatch):
     """However many Members there are, and none for a first response."""
-    found, queries = taken(monkeypatch, "Male", "F", members=(3, 4, 5))
+    found, queries = taken(monkeypatch, "F", "F", members=(3, 4, 5))
     assert {key for _, key, _ in found} == {"3", "4", "5"} and queries == 1
-    assert taken(monkeypatch, "Male", "F", prior=None) == (frozenset(), 0)
+    assert taken(monkeypatch, "F", "F", prior=None) == (frozenset(), 0)

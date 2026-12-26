@@ -332,3 +332,9 @@ number = 267
 issue = 3783
 branch = "pr/resume-count-paused"
 status = "reserved"
+
+[[reservation]]
+number = 268
+issue = 3717
+branch = "pr/gender-as-word"
+status = "reserved"

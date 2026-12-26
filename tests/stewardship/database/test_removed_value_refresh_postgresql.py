@@ -5,7 +5,7 @@ Entered by hand. The change asks for an empty text and the refresh reads no
 value (null), or an empty text: both are the removed value. Every step is a
 real one (``test_census_taken_back_postgresql.Case``): submits and decisions
 on the web login, refreshes on the worker login, whose checks the guard reads
-for itself. A gender, which gets no check (#3717), is tested here too.
+for itself. A gender is tested in ``test_gender_as_word_postgresql``.
 """
 
 import json
@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Q
 
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.responses import refresh_checks
@@ -25,13 +24,12 @@ from parishkit.stewardship.responses.comparison import (
     phone_record,
     value_key,
 )
-from parishkit.stewardship.responses.models import Submission
 
-from .census_decisions import decide, fresh
+from .census_decisions import decide
 from .earlier_guards import definition_before
 from .response_builders import ministry_source
 from .source_builders import prepare
-from .test_census_taken_back_postgresql import CASES, HELD, Case, begin, noted
+from .test_census_taken_back_postgresql import CASES, Case, begin
 from .test_refresh_checks_postgresql import (
     checks,
     started,  # noqa: F401 (a fixture)
@@ -113,130 +111,6 @@ def test_a_value_not_removed_is_not_confirmed(response_service, field):
     assert case.row(change)["stage"] == Stage.ENTERED_INCORRECTLY
     case.refresh(None)
     assert checks(proposal=change) == ["entered_incorrectly", "confirmed"]
-
-
-def entered_gender(harness):
-    """Staff mark the Family's Female, where ParishSoft had M; case and change."""
-    case = MemberCase(harness, "gender", GENDER[1], "Female", GENDER[2])
-    begin(harness, case)
-    change = case.answer("Female")
-    case.enter(change)
-    return case, change
-
-
-def stored(change):
-    """Member 3's gender in the newest response of ``change``'s Family."""
-    responses = Submission.objects.filter(family=change.submission.family)
-    return responses.latest("family_version").answers["members"]["3"]["gender"]
-
-
-@pytest.mark.usefixtures("started")
-@pytest.mark.parametrize("read", ["F", "M"], ids=["typed", "not typed"])
-def test_an_entered_gender_is_never_checked(response_service, read):
-    """The guard compares ParishSoft's code with our word, so it would call a
-    right entry wrong (#3717). The refresh goes through with no check, and the
-    change stays at Entered by hand, never Not seen."""
-    case, change = entered_gender(response_service)
-    for _ in range(3):
-        case.refresh(read)
-    assert checks(proposal=change) == []
-    row = case.row(change)
-    assert row["stage"] == Stage.ENTERED_BY_HAND and not row["not_seen"]
-    # The value stored at the mark is not ParishSoft's now.
-    assert not row["parishsoft_read"] and row["parishsoft_now"] == ""
-
-
-@pytest.mark.usefixtures("started")
-def test_a_family_that_leaves_an_entered_gender_takes_nothing_back(response_service):
-    """Its answer is ParishSoft's F and the change says Female: one gender, so a
-    second Submit makes no change (#3717). A new mind is an ordinary change, and
-    the old value again, once that one is entered and read, is another."""
-    case, change = entered_gender(response_service)
-    case.refresh("F")
-    drawn = case.leave()
-    assert drawn["value"] == "Female" and stored(change) == "F"
-    # ParishSoft holds the answer, so nothing awaits the parish.
-    assert not (drawn["changed"] or drawn["conflict"])
-    assert case.changes() == [change]
-    row = case.row(change)
-    assert row["stage"] == Stage.ENTERED_BY_HAND and row["stage_note"] == ""
-    male = case.answer("Male")
-    assert (male.submitted_value, male.execution) == ("Male", "pending")
-    case.enter(male)
-    case.refresh("M")
-    case.leave()
-    assert case.changes() == [change, male]
-    assert case.answer("Female").submitted_value == "Female"
-    assert len(case.changes()) == 3
-
-
-@pytest.mark.usefixtures("started")
-@pytest.mark.parametrize("undone", [False, True], ids=["entered", "undone"])
-def test_an_entered_gender_set_back_is_taken_back(response_service, undone):
-    """Set back to ParishSoft's M before a refresh reads the entered Female, it
-    still reaches Staff, also when they undid the mark (#3717)."""
-    case, change = entered_gender(response_service)
-    if undone:
-        decide(
-            case.harness, case.staff, [fresh(change)], "back_to_review", note="Wrong"
-        )
-    back = case.answer("Male")
-    assert back.pk != change.pk and back.submitted_value == "M"
-    assert noted(case.row(back), case)
-
-
-@pytest.mark.usefixtures("started")
-def test_a_mistyped_gender_the_family_then_agrees_with_is_taken_back(response_service):
-    """A refresh reads U for the entered Female, and the Family says Unspecified:
-    another gender, so it reaches Staff (#3717). Only a refresh that started after
-    the answer says that ParishSoft already holds it."""
-    case, change = entered_gender(response_service)
-    case.refresh(case.third)
-    # Left as drawn, the Family's Female stands, and is marked: ParishSoft has U.
-    drawn = case.leave()
-    assert drawn["value"] == stored(change) == "Female" and drawn["conflict"]
-    assert case.changes() == [change]
-    back = case.answer("Unspecified")
-    assert back.pk != change.pk and back.submitted_value == "U"
-    assert noted(case.row(back), case)
-    case.refresh(case.third)
-    assert noted(case.row(back), case, then=HELD)
-
-
-@pytest.mark.usefixtures("started")
-def test_an_undone_gender_that_parishsoft_holds_is_withdrawn(response_service):
-    """Staff undid the mark, but a refresh reads F. The form left as drawn says F
-    too, so the open change is withdrawn and no other replaces it (#3717)."""
-    case, change = entered_gender(response_service)
-    decide(case.harness, case.staff, [fresh(change)], "back_to_review", note="Wrong")
-    case.refresh("F")
-    drawn = case.leave()
-    assert drawn["value"] == "Female" and stored(change) == "F"
-    assert not (drawn["changed"] or drawn["conflict"])
-    assert case.changes() == [change]
-    assert fresh(change).execution == "cancelled"
-    assert fresh(change).superseded_by_id is None
-
-
-@pytest.mark.usefixtures("started")
-def test_a_gender_an_earlier_release_called_wrong_is_marked_again(
-    response_service, monkeypatch
-):
-    """Its check stays, so the row does too, until Staff mark it Entered by hand
-    again: no later refresh calls it wrong (#3717)."""
-    case, change = entered_gender(response_service)
-    with monkeypatch.context() as earlier:
-        earlier.setattr(
-            refresh_checks, "CHECKED", Q(entity_kind="member", field="gender")
-        )
-        case.refresh("F")
-    case.refresh("F")
-    assert checks(proposal=change) == ["entered_incorrectly"]
-    assert case.row(change)["stage"] == Stage.ENTERED_INCORRECTLY
-    decide(case.harness, case.staff, [fresh(change)], "entered_by_hand")
-    case.refresh("F")
-    assert checks(proposal=change) == ["entered_incorrectly"]
-    assert case.row(change)["stage"] == Stage.ENTERED_BY_HAND
 
 
 @pytest.mark.usefixtures("started")
@@ -348,6 +222,7 @@ def test_a_change_already_called_wrong_is_confirmed_by_the_next_refresh(
 def test_the_two_readings_of_a_value_agree(db):
     """``value_key`` and its SQL twin call the same pairs of values one."""
     texts = [None, "", "  ", "Dr.", " dr. ", "DR."]
+    texts += ["M", " m ", "Male", "F", "f", "Female", "U", "u", "Unspecified", "X"]
     phones = [None, "", *map(phone_record, (" ", "502-555-0101", "+1 5025550101"))]
     for name, definition in refresh_checks.DEFINITIONS.items():
         kind = definition.kind.value

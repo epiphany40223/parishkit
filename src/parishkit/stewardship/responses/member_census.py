@@ -17,7 +17,13 @@ from parishkit.parishsoft import split_email_addresses
 from parishkit.stewardship.accounts.policy_schema import normalized_email
 
 from .census import clean_text
-from .comparison import ComparisonValueError, ValueKind, canonical_value, phone_record
+from .comparison import (
+    ComparisonValueError,
+    ValueKind,
+    canonical_value,
+    gender_word,
+    phone_record,
+)
 from .merge import KnownValue
 
 
@@ -35,11 +41,6 @@ class CensusField:
 
 
 GENDERS = ("Male", "Female", "Unspecified")
-# ParishSoft v2 Member reads return gender as a one-character code, not the
-# census word (#1621). Reads decode it for display and for "unchanged"
-# matching only; the stored baseline stays ParishSoft's code, because the
-# SQL submission guard compares answers against the raw source value.
-GENDER_CODES = {"M": "Male", "F": "Female", "U": "Unspecified"}
 MARITAL_STATUSES = (
     "",
     "Annulled",
@@ -59,7 +60,7 @@ MEMBER_FIELDS = (
     CensusField("nickname", "nickName", "Nickname"),
     CensusField("maiden_name", "maidenName", "Maiden name"),
     CensusField("birth_date", "birthdate", "Birth date", ValueKind.DATE, True, 10),
-    CensusField("gender", "sex", "Gender", ValueKind.ENUM, True, 100, GENDERS),
+    CensusField("gender", "sex", "Gender", ValueKind.GENDER, True, 100, GENDERS),
     CensusField("email", "email", "Email address", ValueKind.EMAIL, max_length=254),
     CensusField("home_phone", "home", "Home phone", ValueKind.PHONE, max_length=100),
     CensusField(
@@ -109,18 +110,6 @@ def source_value(field, value):
         for choice in field.choices:
             if cleaned.casefold() == choice.casefold():
                 return choice
-    return value
-
-
-def gender_word(value):
-    """The census word a ParishSoft gender code means, else ``value`` unchanged.
-
-    Codes match case-insensitively and ignore surrounding whitespace. Any other
-    value, including a blank, a whole word or an unexpected code, is returned
-    as is, so an unknown code still shows as the current record.
-    """
-    if type(value) is str:
-        return GENDER_CODES.get(value.strip().upper(), value)
     return value
 
 
@@ -219,8 +208,8 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
         and gender_word(source.value) == value
     ):
         # The Family kept the decoded current record (Male for ``M``): store
-        # ParishSoft's own code, so the answer equals the source and is no
-        # change, as the SQL guard's raw source baseline also sees it.
+        # ParishSoft's own code, so an answer left as drawn is stored as the
+        # source has it. Every comparison reads both as one (``value_key``).
         return clean_text(source.value, field.max_length)
     if field.kind is ValueKind.PHONE and value:
         return _phone(value, source)

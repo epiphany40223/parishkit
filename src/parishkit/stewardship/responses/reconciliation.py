@@ -129,14 +129,15 @@ def _household_value(field, row, corpus, addresses):
     return current if current.available else None
 
 
-def _blank_conflict(row, kind):
-    """Whether ``row`` is a Conflict only because a blank was read as a value.
+def _form_conflict(row, kind):
+    """Whether ``row`` is a Conflict only because one value has two stored forms.
 
     Before #3327 a removed value stored as a blank and ParishSoft's null were
-    two values. Such a change is compared again although ParishSoft's value is
-    the same, and so leaves Conflict at the next refresh. No other Conflict is:
-    it waits for another value. That includes one a refresh check made because
-    ParishSoft no longer holds an update (``_undone_update``).
+    two values, and before #3717 a gender's word and ParishSoft's code were. Such
+    a change is compared again although ParishSoft's value is the same, and so
+    leaves Conflict at the next refresh. No other Conflict is: it waits for
+    another value. That includes one a refresh check made because ParishSoft no
+    longer holds an update (``_undone_update``).
     """
     if row.execution != "conflict" or not row.current_available:
         return False
@@ -156,7 +157,7 @@ def _undone_update(row):
     Its check and the change name the same refresh: the check's move stored that
     refresh's value, and the change names another one only once ParishSoft's
     value is another. A check is never rewritten, and compaction keeps both
-    names. One read by a unique index, and only for a Conflict over no value.
+    names. One read by a unique index, and only for a Conflict over one value.
     """
     return RefreshCheck.objects.filter(
         snapshot_id=row.current_source_id, proposal_id=row.pk, outcome="conflict"
@@ -278,7 +279,7 @@ def _proposal_updates(corpus, campaign_id, *, snapshot=None, record=True):
             # A formerly unusable value may become genuinely unavailable.
             # Re-run the merge to clear that block even though both carry null.
             and not (not row.current_available and row.execution == "conflict")
-            and not _blank_conflict(row, field.kind)
+            and not _form_conflict(row, field.kind)
             and (row.current_available, old_key)
             == (
                 current.available,

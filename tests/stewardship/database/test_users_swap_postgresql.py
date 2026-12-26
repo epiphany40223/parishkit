@@ -800,10 +800,12 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0265 (#3768) creates nothing: it replaces 0260's incident kinds and safe
 # context and 0264's alert content, so it runs again whole, after 0264.
 # 0266 (#3724) creates nothing: it replaces 0265's incident kinds and alert
-# content, so it runs again whole, last of all.
+# content, so it runs again whole, after 0265.
 # 0267 (#3783) creates nothing: it replaces 0161's view of the report emails a
 # resume sends, which 0161's rerun (``CLOSURE_CREATED``) brings back older;
 # ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
+# 0268 (#3717) creates nothing: it replaces 0249's reading of a value and its
+# reading of a value taken back, so it runs again whole, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3293,8 +3295,9 @@ def swap_pending():
             # context and 0255's alert content, 0262 (#3713), which
             # replaces 0235's census resolution guard, 0264 (#3791), which
             # replaces 0260's alert content, 0265 (#3768), which replaces
-            # 0260's kinds and safe context and 0264's content, and 0266
-            # (#3724) last, which replaces 0265's kinds and content.
+            # 0260's kinds and safe context and 0264's content, 0266
+            # (#3724), which replaces 0265's kinds and content, and 0268
+            # (#3717) last, which replaces two of 0249's functions.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3334,6 +3337,7 @@ def swap_pending():
                 ("stewardship_jobs", "0054_mail_alert_words"),
                 ("stewardship_jobs", "0055_disk_alert"),
                 ("stewardship_jobs", "0056_send_alerts"),
+                ("stewardship_responses", "0051_gender_as_word"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
