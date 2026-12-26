@@ -1077,10 +1077,9 @@ they transfer is far less than the raw weight. The raw budgets above stay
 the binding ones. The same test also checks each page's compressed weight,
 counted as Caddy sends it, against a second budget. For any other page than
 the Family form it is about 10 percent over the shipped weight measured with
-them: 9.7 KB (8.8 KB). For the form it is 58 KB, about 2 percent over the
-57 KB it shipped on 2026-12-18
-([#3371](https://github.com/epiphany40223/parishkit/issues/3371)). Growth
-in the form's ordinary code can reach that budget before the raw one. The
+them: 9.7 KB (8.8 KB). For the form it is 64 KB, about 10 percent over the
+58 KB it shipped on 2026-12-25
+([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The
 compressed budgets are a backstop against losing compression: a file sent
 without its copy, or content that compresses far worse. Counting gzip bytes
 as the binding budget was rejected
