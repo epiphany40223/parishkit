@@ -508,6 +508,11 @@ def test_a_sign_in_refusal_is_not_the_exports_reason(
             admin_errors.RESTORING_SIGNED_IN,
             "The portal opens again when the restore finishes.",
         ),
+        (
+            admin_errors.REVIEW_FIRST,
+            "Nothing was changed. The site stays closed until you finish the "
+            "Restore review and release the site.",
+        ),
     ],
 )
 def test_an_admin_error_page_is_the_exports_reason(page, component_origin, path, said):

@@ -15,6 +15,7 @@ from .restore_review_components import (
     GROUP_PREVIEW,
     INERT_PREVIEW,
     LISTED,
+    NO_CAMPAIGN,
     PAGE,
     RELEASE_PREVIEW,
     RESEND_PREVIEW,
@@ -101,6 +102,7 @@ def test_review_pages_are_accessible_at_phone_and_desktop_widths(
     for path in (
         PAGE,
         TESTING,
+        NO_CAMPAIGN,
         LISTED,
         GROUP_PREVIEW,
         RELEASE_PREVIEW,
@@ -121,6 +123,56 @@ def test_review_pages_are_accessible_at_phone_and_desktop_widths(
         hidden(page.locator("[data-help-panel]"))
 
 
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_review_says_what_to_do_and_leads_to_the_release(
+    page, component_origin, width
+):
+    """The notice and the page's first words name Release the site (#3961),
+    the notice's link brings its panel into view, on the page itself, and the
+    frame offers nothing the access gate refuses then: one menu entry, no
+    Find a Family, no counts and so no poll of them."""
+    polled = []
+    page.on("request", lambda request: polled.append(request.url))
+    page.set_viewport_size({"width": width, "height": 700})
+    page.goto(component_origin + PAGE)
+    kept = _not_reloaded(page)
+    notice = page.get_by_role("complementary", name="Restore review")
+    expect(notice).to_contain_text("The site stays closed until you release it.")
+    expect(page.locator("[data-restore-to-do]")).to_contain_text("Release the site")
+    notice.get_by_role("link", name="Go to Release the site").click()
+    release = page.get_by_role("button", name="Release the site", exact=True)
+    expect(release).to_be_in_viewport()
+    # Its panel takes focus by name, so its reason is met before Sign out.
+    expect(page.get_by_role("region", name="Release the site")).to_be_focused()
+    assert kept()
+    links = page.locator("#sidebar a").evaluate_all(
+        "links => links.map((link) => link.getAttribute('href'))"
+    )
+    assert links == [PAGE, PAGE]
+    assert page.locator("[data-find-family], .page-status").count() == 0
+    assert page.locator(".page-notices aside").count() == 1
+    assert not [url for url in polled if "count" in url]
+
+
+@pytest.mark.parametrize("path", [TESTING, NO_CAMPAIGN])
+def test_a_review_with_nothing_to_decide_asks_for_the_release(
+    page, component_origin, path
+):
+    """In Testing, or with no campaign, the release is the page's one step:
+    it says so first, offers nothing to find, and Release is available."""
+    page.goto(component_origin + path)
+    region = page.locator(REGION)
+    expect(page.locator("[data-restore-to-do]")).to_contain_text(
+        "There are no emails to decide on. To open the site again, choose "
+        "Release the site below."
+    )
+    assert region.get_by_role("button").all_inner_texts() == ["Release the site"]
+    expect(region.get_by_role("button")).to_be_enabled()
+    expect(region.locator("#restore-release-reason")).to_have_text(
+        "Nothing needs a decision first. You see what happens before you confirm."
+    )
+
+
 def test_find_settle_and_preview_release_in_place(page, component_origin):
     """Find, preview, confirm and the release preview never reload the page."""
     _routed(
@@ -136,6 +188,10 @@ def test_find_settle_and_preview_release_in_place(page, component_origin):
     page.goto(component_origin + PAGE)
     kept = _not_reloaded(page)
     region = page.locator(REGION)
+    # What to do first is the same in every state of one review, so no swap
+    # moves what is below it (#3961).
+    to_do = region.locator("[data-restore-to-do]")
+    told = to_do.inner_text()
     # Release is unavailable, with its visible reason, until the held emails
     # are found (prerequisite gates).
     expect(region.get_by_text("52 emails still need a hold")).to_be_visible()
@@ -173,6 +229,7 @@ def test_find_settle_and_preview_release_in_place(page, component_origin):
     expect(
         region.get_by_text("40 held emails you have not decided on stay held")
     ).to_be_visible()
+    assert to_do.inner_text() == told
     assert kept()
     assert page.evaluate(
         "document.getElementById('restore-review').contains(document.activeElement)"

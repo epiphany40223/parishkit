@@ -100,8 +100,8 @@ decides by a page's base template:
     a parish, the parish's logo and name stand above the heading, as on
     the sign-in card. Their refusal is one notice at its refusal level.
     The error page's buttons are its
-    [ways on](../ui-conventions/spec.md#error-page-ways-on); the
-    availability page's one control is Sign out, a secondary button
+    [ways on](../ui-conventions/spec.md#error-page-ways-on), where the
+    availability page's are too
     ([#3417](https://github.com/epiphany40223/parishkit/issues/3417)).
     Outside the Admin portal both pages stay classic: the availability page
     on a Family address, and the error page on an address outside both

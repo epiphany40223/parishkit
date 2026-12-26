@@ -490,6 +490,42 @@ def test_the_signed_in_portal_unavailable_page(kind, line):
     assert 'action="/admin/logout"' in content
 
 
+def test_an_administrators_post_during_a_review_is_told_where_to_go():
+    """The gate still refuses it with a 503, but says the Restore review comes
+    first and links to it (#3961); Staff, Ministry leaders and Families keep
+    their page, and a read still redirects."""
+    from parishkit.stewardship.accounts.access_gate import AccessGateMiddleware
+
+    gate = AccessGateMiddleware(lambda _request: None)
+
+    def answer(role, method="post", path="/admin/critical-events/acknowledge"):
+        """The gate's answer for ``role`` during a review."""
+        request = getattr(RequestFactory(), method)(path, **PAGE)
+        return gate._unavailable(request, "maintenance", True, _principal(role))
+
+    refused = answer("administrator")
+    body = refused.content.decode()
+    assert refused.status_code == 503 and refused["Retry-After"] == "5"
+    assert "The Restore review comes first</h1>" in body
+    assert _notice(body) == (
+        "<p>Nothing was changed. The site stays closed until you finish the "
+        "Restore review and release the site.</p>"
+    )
+    assert "restore finishes" not in body
+    content = body[body.index('<div class="error-page">') : body.index("page-foot")]
+    assert re.findall(r'<a [^>]*href="([^"]*)"', content) == ["/admin/maintenance"]
+    assert "Go to Restore review" in content and "Sign out" in content
+    # A script's in-place post gets the same refusal, never an admission.
+    assert answer("administrator", path="/admin/users/").status_code == 503
+    assert answer("administrator", "get")["Location"] == "/admin/maintenance"
+    for role in ("staff", "ministry_leader"):
+        for method in ("get", "post"):
+            body = answer(role, method).content.decode()
+            assert "The site is being restored</h1>" in body
+            assert "The portal opens again when the restore finishes." in body
+            assert "/admin/maintenance" not in body
+
+
 def test_lookup_errors_render_not_found_pages():
     """Admin LookupError keeps its 404 JSON and becomes a readable 404 page."""
     response = error_response(LookupError("private"))

@@ -17,16 +17,18 @@
   signed in, so signing in again cannot help and is not offered: the page
   says in one line when the portal opens again, and Sign out is its one
   control, a secondary button, since nothing on the page is the next step
-  (#3417; UI-R-020). Its
+  (#3417; UI-R-020). An Administrator whose POST is refused during a restore
+  review (review_url, #3961) can open the portal, so for them the page
+  says so instead and Go to Restore review is its primary button. Its
   heading is the base's, as is its Help control (the help slot). The
   Family half (base.html) is unchanged.
 {% endcomment %}
 {% block title %}{% translate "Portal unavailable" %}{% endblock %}
 {% block head %}{% if admin %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endif %}{% endblock %}
-{% block heading %}{% if setup %}{% translate "The system is not configured yet" %}{% else %}{# Staff and Ministry leaders during a restore review are told so (#537). #}{% translate "The site is being restored" %}{% endif %}{% endblock %}
+{% block heading %}{% if setup %}{% translate "The system is not configured yet" %}{% elif review_url %}{% translate "The Restore review comes first" %}{% else %}{# Staff and Ministry leaders during a restore review are told so (#537). #}{% translate "The site is being restored" %}{% endif %}{% endblock %}
 {% block content %}{% if admin %}<div class="error-page">
-  {% if setup %}{% translate "The parish must complete setup before this portal is available." as reason %}{% else %}{% translate "The portal opens again when the restore finishes." as reason %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}
-  <form method="post" action="/admin/logout">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
+  {% if setup %}{% translate "The parish must complete setup before this portal is available." as reason %}{% elif review_url %}{% translate "Nothing was changed. The site stays closed until you finish the Restore review and release the site." as reason %}{% else %}{% translate "The portal opens again when the restore finishes." as reason %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}
+  {% if review_url %}<div class="actions">{% button href=review_url %}{% translate "Go to Restore review" %}{% endbutton %}{% endif %}<form method="post" action="/admin/logout">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>{% if review_url %}</div>{% endif %}
 </div>{% else %}<section class="flow panel">
   {% if setup %}
   <h1>{% translate "The system is not configured yet" %}</h1>{% include "stewardship/help-control.html" %}
