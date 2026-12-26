@@ -15,7 +15,7 @@ from parishkit.stewardship import runtime_process
 def observer(**values):
     """Build the actual loop with explicitly substituted application boundaries."""
     return health.PeriodicAuthenticationHealth(
-        object(),
+        SimpleNamespace(unchecked=values.get("unchecked", False)),
         check=values.get("check", Mock()),
         active=values.get("active", Mock(return_value=True)),
         retire=values.get("retire", Mock()),
@@ -39,6 +39,22 @@ def test_failed_probe_retries_at_fixed_cadence_without_private_logs(
     value.retire.assert_not_called()
     assert "private-token-canary" not in caplog.text
     assert "authentication_health_observation_failed" in caplog.text
+
+
+def test_a_start_without_valkey_is_checked_every_five_seconds(monkeypatch):
+    """#3758: without any request, until the check is accepted; then as usual."""
+    value = observer(unchecked=True)
+    wait = Mock(side_effect=[False, False, False, True])
+    monkeypatch.setattr(value.stop, "wait", wait)
+    results = iter([False, True, True])
+
+    def sample(limiter):
+        """The second check is the first accepted one."""
+        limiter.unchecked = not next(results)
+
+    monkeypatch.setattr(health, "observe_once", sample)
+    value.run()
+    assert [call.args for call in wait.call_args_list] == [(5,), (5,), (30,), (30,)]
 
 
 @pytest.mark.parametrize("lost_lease", [False, True])

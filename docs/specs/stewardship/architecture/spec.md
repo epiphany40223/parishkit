@@ -743,9 +743,14 @@ generic temporary-unavailability response and bounded `Retry-After`. Existing
 authenticated sessions, authorized Admin/Staff Family-code reports/search, and
 `/access/<token>` exchange remain available because they do not expose a public
 guessing oracle; token exchange uses the bounded per-process anti-flood fallback
-above. Today that holds only for a web process that is already running: one
-cannot start while Valkey is unavailable
-([#3758](https://github.com/epiphany40223/parishkit/issues/3758)).
+above. The same holds for a web server that starts, or replaces one of its
+processes, while Valkey cannot be reached: it records the outage and serves the
+rest. Such a process opens the closed routes by itself, after its first accepted
+health check of the limiter store, which it tries about every 5 seconds, whether
+or not requests come. A Valkey that answers, but refuses the password or a
+command, still stops the start; so does a wrong key or setting that shows
+without Valkey. Only the web server's own start goes on so: a command that
+confirms a credential still needs Valkey.
 Limiter-store unavailability makes readiness unhealthy and creates one
 deduplicated durable CRITICAL event; notification delivery resumes from
 PostgreSQL-backed work when workers can run.

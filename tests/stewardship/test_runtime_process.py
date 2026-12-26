@@ -560,7 +560,7 @@ def test_gunicorn_worker_print_cannot_receive_private_startup_exception(
 ):
     """Gunicorn prints exception strings outside its logging path during boot."""
 
-    def fail(configuration):
+    def fail(configuration, *, allow_outage):
         raise ValueError("private-file-password-or-provider-error")
 
     monkeypatch.setattr("parishkit.stewardship.runtime_web.configure_web", fail)

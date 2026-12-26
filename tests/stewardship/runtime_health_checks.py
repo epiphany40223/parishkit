@@ -33,6 +33,24 @@ def wait_for_consumer_cohort(file, project, probe, configuration, run):
         time.sleep(0.5)
 
 
+def wait_for_live_web(file, project, run):
+    """Web's own process answers, whatever it depends on."""
+    deadline = time.monotonic() + 45
+    while run(
+        file,
+        project,
+        "exec",
+        "-T",
+        "web",
+        "pk-stewardship",
+        "healthcheck",
+        check=False,
+    ).returncode:
+        if time.monotonic() >= deadline:
+            raise AssertionError("Synthetic web did not start without its broker")
+        time.sleep(0.5)
+
+
 def check_dependency_failure(file, project, web_config, run):
     """A stopped broker changes readiness, not process liveness or public detail."""
     run(file, project, "stop", "--timeout", "10", "valkey")
@@ -58,6 +76,29 @@ def check_dependency_failure(file, project, web_config, run):
         # still be served; a business outage is not a reason to kill the process.
         run(file, project, "exec", "-T", "web", "pk-stewardship", "healthcheck")
         assert "Traceback" not in result.stderr
+        # Web also starts now (#3758), but an upgrade's last check still fails.
+        run(file, project, "restart", "web")
+        wait_for_live_web(file, project, run)
+        # A web still busy with its cold start may give no answer in time (3).
+        deadline = time.monotonic() + 30
+        while True:
+            result = run(
+                file,
+                project,
+                "exec",
+                "-T",
+                "web",
+                "pk-stewardship",
+                "health",
+                "--config",
+                str(web_config),
+                check=False,
+            )
+            if result.returncode != 3 or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        assert result.returncode == 1
+        assert json.loads(result.stdout)["checks"]["valkey"] is False
     finally:
         run(file, project, "up", "--detach", "valkey")
     deadline = time.monotonic() + 30

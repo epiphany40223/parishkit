@@ -17,7 +17,7 @@ from parishkit.stewardship.accounts.limiting import (
 from parishkit.stewardship.accounts.models import AuthenticationIncident
 from parishkit.stewardship.authentication_policy import AuthenticationLimits
 
-from .auth_builders import signed_in
+from .auth_builders import signed_in, start_without_valkey, valkey_client
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -420,3 +420,122 @@ def test_older_health_sample_cannot_overwrite_concurrent_baseline(
     monkeypatch.setattr(limiter.client, "get", overlapping)
     assert not limiter.check_health(force=True)
     assert not AuthenticationIncident.objects.exists()
+
+
+def started_limiter(limiter):
+    """Another web process's limiter over the same store."""
+    return Limiter(
+        valkey_client(),
+        limiter.key,
+        incident=record_incident,
+        namespace=limiter.namespace,
+    )
+
+
+def test_admin_sign_in_closes_and_opens_after_a_start_without_valkey(
+    auth_service, google
+):
+    """#3758: signed-in Administrators go on, and nothing needs a restart."""
+    limiter = auth_service.limiter
+    browser, _ = signed_in()
+    back = start_without_valkey(limiter)
+    incident = AuthenticationIncident.objects.get()
+    assert (incident.kind, incident.level) == ("limiter_unavailable", "CRITICAL")
+    assert Client().get("/admin/login").status_code == 503
+    assert Client().get("/admin/oauth/callback").status_code == 503
+    assert browser.get("/admin/").status_code == 200
+    assert limiter.bucket("access", "192.0.2.1") == 0
+    # Valkey answers, but this process has not yet checked it.
+    back(due=False)
+    assert Client().get("/admin/login").status_code == 503
+    incident.refresh_from_db()
+    assert incident.resolved_at is None
+    limiter.health_checked_at = None
+    assert Client().get("/admin/login").status_code == 200
+    incident.refresh_from_db()
+    assert incident.resolved_at is not None
+    assert not limiter.outage
+
+
+def test_processes_that_start_together_without_valkey_share_one_outage(real_limiter):
+    """#3758: one incident and notice; whichever process sees Valkey first ends
+    it, and each opens after its own check."""
+    from parishkit.stewardship.jobs.operational_models import OperationalNotice
+
+    others = [started_limiter(real_limiter) for _ in range(2)]
+    backs = [start_without_valkey(limiter) for limiter in (real_limiter, *others)]
+    assert AuthenticationIncident.objects.count() == 1
+    assert OperationalNotice.objects.count() == 1
+    for back in backs:
+        back(due=False)
+    later = started_limiter(real_limiter)
+    assert later.check_start() is None
+    assert AuthenticationIncident.objects.get().resolved_at is not None
+    assert later.bucket("admin", "192.0.2.1") == 0
+    with pytest.raises(LimiterUnavailable):
+        others[0].bucket("admin", "192.0.2.1")
+    others[0].observe_health()
+    assert others[0].bucket("admin", "192.0.2.1") == 0
+    assert AuthenticationIncident.objects.count() == 1
+    for limiter in (later, *others):
+        limiter.client.close()
+
+
+def test_a_start_with_a_refused_password_stops_and_records_nothing(real_limiter):
+    """#3758: the real server's refusal is a wrong setting, not an outage."""
+    from redis.exceptions import AuthenticationError
+
+    limiter = started_limiter(real_limiter)
+    limiter.client.connection_pool.connection_kwargs.update(
+        username="web", password="synthetic-wrong"
+    )
+    with pytest.raises(AuthenticationError):
+        limiter.check_start()
+    assert not AuthenticationIncident.objects.exists()
+    limiter.client.close()
+
+
+@pytest.fixture
+def own_session():
+    """The health command's SQL limits do not reach the next test."""
+    from django.db import connection
+
+    yield
+    connection.close()
+
+
+def test_operator_health_reads_the_outage_that_the_next_start_closes(
+    real_limiter, own_session
+):
+    """#3758: a record left by a stopped process or a restored set is closed by
+    the web's own start, with nobody signing in."""
+    from parishkit.stewardship.runtime_diagnostics import limiter_outage_open
+
+    from .role_grants import web_login
+
+    assert not limiter_outage_open()
+    back = start_without_valkey(real_limiter)
+    with web_login():
+        assert limiter_outage_open()
+    back()
+    replacement = started_limiter(real_limiter)
+    assert replacement.check_start() is None
+    with web_login():
+        assert not limiter_outage_open()
+    replacement.client.close()
+
+
+def test_operator_health_answers_without_the_incident_table(own_session):
+    """#3758: an older schema says nothing, as before."""
+    from django.db import connection
+
+    from parishkit.stewardship.runtime_diagnostics import limiter_outage_open
+
+    table = "stewardship_auth_incident"
+    with connection.cursor() as cursor:
+        cursor.execute(f"ALTER TABLE {table} RENAME TO synthetic_absent")
+    try:
+        assert limiter_outage_open() is False
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(f"ALTER TABLE synthetic_absent RENAME TO {table}")
