@@ -700,6 +700,11 @@ the same.
   right, above the middle action
   ([UI-A-001](../../ui-conventions/spec.md#accessibility),
   [#3913](https://github.com/epiphany40223/parishkit/issues/3913)).
+  On those narrow rows the Tab key therefore goes from Back down to the
+  middle action and then up to Next, which is accepted because each button
+  makes sense by itself, few steps have a middle action, and Next keeps its
+  place from step to step
+  ([#3925](https://github.com/epiphany40223/parishkit/issues/3925)).
 - **The review wizard.** Previous, Finish and Next, short labels in the
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).
