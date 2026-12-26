@@ -1375,6 +1375,9 @@ pk-admin get parishsoft_fixes --text --out data-to-fix.txt
 pk-admin get finish_campaign --text       # what is left after the close
 pk-admin post finish_campaign --form campaign-setup-file \
     --out starting-file.json              # next year's starting file
+pk-admin post campaign_create --form campaign-setup-form start=file \
+    file=@starting-file.json              # on the new site: check and keep it
+pk-admin get campaign_setup_upload --text # what is in the kept file
 ```
 
 What only the retired commands offered went with them, with no

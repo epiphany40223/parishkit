@@ -19,6 +19,7 @@ from ..accounts import (
     campaign_create_views,
     campaign_family_test_views,
     campaign_mail_views,
+    campaign_setup_upload_views,
     campaign_views,
     campaign_wizard_views,
     campaign_work_status,
@@ -70,6 +71,24 @@ patterns = [
         "campaign/first/",
         campaign_create_views.campaign_create,
         name="campaign_create",
+    ),
+    # Last year's starting file for it (#527): what was found in the kept one, its
+    # upload, which runtime_ingress lets be larger than other requests, and Start
+    # fresh, which forgets it.
+    path(
+        "campaign/first/file/",
+        campaign_setup_upload_views.found,
+        name="campaign_setup_upload",
+    ),
+    path(
+        "campaign/first/file/uploads/",
+        campaign_setup_upload_views.upload,
+        name="campaign_setup_check",
+    ),
+    path(
+        "campaign/first/file/removal/",
+        campaign_setup_upload_views.start_fresh,
+        name="campaign_setup_discard",
     ),
     # Its Families count preview (#1393), which the page posts to.
     path(

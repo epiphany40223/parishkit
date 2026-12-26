@@ -295,9 +295,10 @@ OWN_NOTICES = {"denied.html", "open-form-refused.html"}
 OUTSIDE = {"report-export-gone.html", "setup-unavailable.html"}
 # Admin pages a view draws again at a refusal's status, with the reason in
 # place, rather than refusal pages: Mail delivery's controls, when a sender
-# check is missing (409, #1288), say why Resume is unavailable beside it.
+# check is missing (409, #1288), say why Resume is unavailable beside it, and
+# last year's starting file, when one is refused (400, #527), at its field.
 # The spec exempts such redraws, like a form's inline errors.
-REDRAWS = {"delivery-control.html"}
+REDRAWS = {"campaign-setup-check.html", "delivery-control.html"}
 
 PACKAGE = TEMPLATES.parents[2]
 TEMPLATE_NAME = re.compile(r"^stewardship/([\w/-]+\.html)$")

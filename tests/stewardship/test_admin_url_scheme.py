@@ -223,6 +223,7 @@ SLASHLESS_EXPECTED = {
     "/admin/parish": "/admin/parish/",
     "/admin/campaign/settings": "/admin/campaign/settings/",
     "/admin/campaign/first": "/admin/campaign/first/",
+    "/admin/campaign/first/file": "/admin/campaign/first/file/",
     "/admin/campaign/content": "/admin/campaign/content/",
     "/admin/campaign/content/addition": "/admin/campaign/content/addition/",
     "/admin/campaign/content/history": "/admin/campaign/content/history/",

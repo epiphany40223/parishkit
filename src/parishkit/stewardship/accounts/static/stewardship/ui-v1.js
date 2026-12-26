@@ -2160,6 +2160,25 @@
     unreachableNotes.set(form, note);
     if (!note.parentElement.closest("[aria-live=polite], [role=status]")) announce(UNREACHABLE);
   };
+  // An upload that broke off on its way (Create the campaign's starting file, #527):
+  // no answer, or one of the proxy's own. The file field says so in its own words
+  // (data-cut-off) and keeps its file. False for a form without such a field.
+  const sayCutOff = (form) => {
+    const input = form?.querySelector("input[type=file][data-cut-off]");
+    const error = input && document.getElementById(`${input.id}_error`);
+    if (!error) return false;
+    clearUnreachable(form);
+    clearRefusal(form);
+    error.hidden = false;
+    error.replaceChildren(Object.assign(document.createElement("li"), {textContent: input.dataset.cutOff}));
+    const ids = (input.getAttribute("aria-describedby") || "").split(/\s+/)
+      .filter((id) => id && id !== error.id);
+    input.setAttribute("aria-describedby", [...ids, error.id].join(" "));
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("data-field-error", "client");
+    input.focus();
+    return true;
+  };
   const showRefusal = (key, control, status, text) => {
     unmarkRefused(key);
     const level = refusalLevel(status);
@@ -2217,6 +2236,15 @@
   const inPlaceHeaders = (headers) => {
     const drawn = document.querySelector("meta[name=parishkit-answers]")?.content;
     return {...headers, "X-Requested-With": "fetch", ...(drawn ? {[ANSWERS_HEADER]: drawn} : {})};
+  };
+  // A form marked data-csrf-header also sends its token in the X-CSRFToken
+  // header: its server checks only the header, so that an unauthorized upload is
+  // refused before its body is read (Past campaigns' archive Review, #1018; last
+  // year's starting file, #527).
+  const tokenHeader = (form) => {
+    const token = form?.hasAttribute("data-csrf-header")
+      && form.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+    return token ? {"X-CSRFToken": token} : {};
   };
   // Load the page a control leads to and bring this page up to date from it.
   // Success: every region present in both pages is swapped (the one the
@@ -2489,9 +2517,14 @@
     busyRegion = region;
     markWorking(background ? null : control);
     let response, text;
+    // A form that leads to a page of its own when it worked names that page
+    // (data-in-place-leaves, #527): its redirect isn't followed here, since the
+    // browser loads the page anyway and reading it can take seconds.
+    const leavesFor = owner?.dataset?.inPlaceLeaves;
     const read = async () => {
       response = await fetch(url, {
         ...init,
+        ...(leavesFor ? {redirect: "manual"} : {}),
         signal: controller.signal,
         credentials: "same-origin",
         headers: inPlaceHeaders(init.headers),
@@ -2521,8 +2554,12 @@
       // saving POST's note is still shown: beforeunload also fires for a
       // download link, and that page stays.
       if (unloading && !form && !background) return;
-      if (form) showUnreachable(form, control);
+      if (form) sayCutOff(form) || showUnreachable(form, control);
       else leave(fallback);
+      return;
+    }
+    if (response.type === "opaqueredirect") {
+      leave(() => window.location.assign(leavesFor));
       return;
     }
     // A periodic re-read whose region said what it drew (data-reread-seen,
@@ -2574,6 +2611,11 @@
       if (control instanceof HTMLElement && !(control instanceof HTMLFormElement)) {
         control.focus({preventScroll: true});
       }
+      return;
+    }
+    // The proxy's own answer, which is no page of the portal.
+    if (response.status >= 500 && !parsed.querySelector("script[src]") && sayCutOff(owner)) {
+      region.removeAttribute("aria-busy");
       return;
     }
     clearRefusal(noteKey);
@@ -2934,7 +2976,7 @@
       const enctype = (event.submitter?.getAttribute("formenctype")
         ?? form.getAttribute("enctype") ?? "").toLowerCase();
       const body = enctype === "multipart/form-data" ? fields : new URLSearchParams(fields);
-      init = {method: "POST", body};
+      init = {method: "POST", body, headers: tokenHeader(owner)};
       // A read-only table POST that got no answer is submitted natively; a
       // saving POST never is (refreshTable shows a note instead).
       load = clearing ? () => loadCleared(form, written, method)
@@ -5434,8 +5476,17 @@
   const openedValue = (field) => (field instanceof HTMLSelectElement
     ? [...field.options].every((option) => option.selected === option.defaultSelected)
     : field.value === field.defaultValue);
+  // A form marked data-complete-when="name=value" has something to send only
+  // while its control "name" has that value (Create the campaign's Start from last
+  // year's file, #527). Until then its buttons are held with the words in its
+  // data-complete-when-hint.
+  const nothingToSend = (form) => {
+    const [name, value] = (form.dataset.completeWhen || "").split("=");
+    return Boolean(name) && ruleValue(form.elements.namedItem(name)) !== value;
+  };
   const gateComplete = (form) => {
     if (!form || !form.hasAttribute("data-require-complete")) return;
+    const idle = nothingToSend(form);
     requiredWhen(form);
     requireOne(form);
     changeAlone(form);
@@ -5469,8 +5520,9 @@
       // only empties, keeping its line's height (stewardship-parts.css), so it
       // appearing or going never moves what follows it (no layout shift: the
       // System logs table under its filter bar, #953). Any other hint hides.
-      hint.hidden = !missing && hint.dataset.completeHint !== "reserve";
-      hint.textContent = unchanged
+      hint.hidden = !missing && !idle && hint.dataset.completeHint !== "reserve";
+      hint.textContent = idle ? form.dataset.completeWhenHint
+        : unchanged
         ? (unchanged.dataset.unchangedHint || "Change the value to save it.")
         : missing
         ? (missing.dataset.clientError
@@ -5499,7 +5551,7 @@
     }
     submitControls(form).forEach((node) => {
       if (node.formNoValidate) return;
-      if (missing) holdButton(node, "data-complete-gated");
+      if (missing || idle) holdButton(node, "data-complete-gated");
       else releaseButton(node, "data-complete-gated");
     });
   };
@@ -8233,13 +8285,7 @@
     // posts multipart, as it would natively; any other posts its fields
     // URL-encoded.
     const body = form.enctype === "multipart/form-data" ? data : new URLSearchParams(data);
-    // A form marked data-csrf-header also sends its token in the
-    // X-CSRFToken header: its server checks only the header, so that an
-    // unauthorized upload is refused before its body is read (Past
-    // campaigns' archive Review, #1018).
-    const token = form.hasAttribute("data-csrf-header")
-      && form.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
-    const headers = token ? {"X-CSRFToken": token} : {};
+    const headers = tokenHeader(form);
     const opener = submitter || firstSubmit(form) || form;
     form.setAttribute("aria-busy", "true");
     opener.setAttribute("aria-disabled", "true");

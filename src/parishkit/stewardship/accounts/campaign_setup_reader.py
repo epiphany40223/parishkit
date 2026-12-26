@@ -100,6 +100,7 @@ from parishkit.stewardship.web.design_tokens import PALETTES
 from parishkit.stewardship.web.hosted_file_types import FileRefused, detect
 
 from . import campaign_setup_file as setup_file
+from . import page_boxes
 from .artwork_views import SLOT_LABELS
 from .branding_slots import SLOTS
 from .content_schema import validate_content_records
@@ -113,8 +114,9 @@ from .schedule_forms import email_names
 SETTINGS_LIMIT = 4 * setup_file.MIB
 # More than any list of a real setup has.
 LIST_LIMIT = 2000
-# How much of a name is shown, and how many unknown settings.
-SHOWN, UNKNOWN_SHOWN = 80, 20
+# How much of a name is shown, and how many unknown settings: more than a real file
+# can have, so a page can name them all.
+SHOWN, UNKNOWN_SHOWN = 80, LIST_LIMIT
 # Places for an ID where a check wants one and the file has none.
 _NIL, _OTHER = str(UUID(int=0)), str(UUID(int=1))
 
@@ -512,11 +514,6 @@ LABELS = {
     FAMILY_QUESTIONS: gettext_lazy("Your own questions"),
     "artwork": gettext_lazy("Campaign images"),
 }
-_BOX_NAMES = {
-    "cannot_attend": gettext_lazy("Cannot attend Mass"),
-    "cannot_give": gettext_lazy("Cannot contribute"),
-    "cannot_serve": gettext_lazy("Cannot participate"),
-}
 _REFUSED = gettext_lazy("This release doesn't accept it.")
 _GONE = gettext_lazy("This release doesn't have it.")
 _NO_PAGE = gettext_lazy("The page that it was on isn't there.")
@@ -758,7 +755,7 @@ def _on_pages(campaign, left, closing=True):
             and _fits(validate_boxes, campaign, **{FAMILY_BOXES: value})
         ):
             left.add(
-                _("Page of “%(box)s”") % {"box": _BOX_NAMES["cannot_attend"]},
+                _("Page of “%(box)s”") % {"box": page_boxes.NAMES["cannot_attend"]},
                 _NO_PAGE,
                 _("The box is on the Welcome page again."),
             )
@@ -1007,7 +1004,7 @@ def _without_parts(html, text, gone):
 def _part_name(part, asked):
     """What a person calls a form part: a question of the file by its words."""
     if part == "mass":
-        return str(_BOX_NAMES["cannot_attend"])
+        return str(page_boxes.NAMES["cannot_attend"])
     if part in asked:
         return _question(asked[part])
     return "{{ part." + shown_name(part) + " }}"
@@ -1150,7 +1147,7 @@ def _missing_files(lost, rows, given, looks, left):
             _("These texts lose it: %(names)s.") % {"names": ", ".join(names)},
             _(
                 "To keep it, upload it to Hosted files with the placeholder name "
-                "“%(slug)s”, then check this file again."
+                "“%(slug)s”, then open this page again."
             )
             % {"slug": shown_name(slug)},
         )
@@ -1516,7 +1513,10 @@ def _taken(setup, pictures, name):
             list(own_pages(campaign).values()),
         ),
         (LABELS[FAMILY_QUESTIONS], [shown_name(row["words"]) for row in asked]),
-        (LABELS[FAMILY_BOXES], [_BOX_NAMES[one] for one in SWITCHES if one in off]),
+        (
+            LABELS[FAMILY_BOXES],
+            [page_boxes.NAMES[one] for one in SWITCHES if one in off],
+        ),
         (LABELS["share_options"], [row["label"] for row in campaign["share_options"]]),
         (_("Logos and campaign images"), [_picture_label(one.key) for one in looks]),
         (_("Pictures and documents in texts"), [one.name for one in files]),

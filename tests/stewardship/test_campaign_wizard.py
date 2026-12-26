@@ -770,6 +770,10 @@ def test_create_the_campaign_is_step_one_with_every_later_step_unavailable():
         ("campaign_create", "testing", True, True),
         ("campaign_create", "production", True, False),
         ("campaign_create", "testing", False, False),
+        # Last year's starting file for it, and its refused upload (#527).
+        ("campaign_setup_upload", "testing", True, True),
+        ("campaign_setup_check", "testing", True, True),
+        ("campaign_setup_upload", "production", True, False),
         ("index", "testing", True, False),
         ("campaign_settings", "testing", True, False),
     ],

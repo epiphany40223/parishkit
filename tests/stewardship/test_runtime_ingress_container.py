@@ -9,6 +9,7 @@ import ssl
 import subprocess
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -19,6 +20,8 @@ from parishkit.stewardship.runtime_ingress import (
     HOSTED_FILE_UPLOAD,
     HOSTED_FILE_UPLOAD_LIMIT,
     ORDINARY_BODY_LIMIT,
+    SETUP_FILE_UPLOAD,
+    SETUP_FILE_UPLOAD_LIMIT,
     render_caddy,
     render_local_caddy,
 )
@@ -228,7 +231,7 @@ READING_UPSTREAM = (
     "                break\n"
     "        self.send_response(200); self.send_header('Content-Length', '0')\n"
     "        self.end_headers()\n"
-    "h.HTTPServer(('', 8000), R).serve_forever()\n"
+    "h.ThreadingHTTPServer(('', 8000), R).serve_forever()\n"
 )
 
 
@@ -305,6 +308,7 @@ def post_chunked(port, path, total):
     [
         (HOSTED_FILE_UPLOAD, HOSTED_FILE_UPLOAD_LIMIT, "MAX_UPLOAD_REQUEST"),
         (ARCHIVE_REVIEW, ARCHIVE_REVIEW_LIMIT, "MAX_REVIEW_REQUEST"),
+        (SETUP_FILE_UPLOAD, SETUP_FILE_UPLOAD_LIMIT, "MAX_REQUEST"),
         ("/admin/parish/logos/", ORDINARY_BODY_LIMIT, None),
     ],
 )
@@ -320,10 +324,12 @@ def test_stock_caddy_refuses_only_bodies_over_its_own_limit(
     too-large page with its strict headers, not a bare 413.
     """
     # The views' own bounds, imported here as the unit tests do.
+    from parishkit.stewardship.accounts.campaign_setup_upload_views import MAX_REQUEST
     from parishkit.stewardship.accounts.hosted_file_views import MAX_UPLOAD_REQUEST
     from parishkit.stewardship.reports.past_campaign_views import MAX_REVIEW_REQUEST
 
     bounds = {
+        "MAX_REQUEST": MAX_REQUEST,
         "MAX_UPLOAD_REQUEST": MAX_UPLOAD_REQUEST,
         "MAX_REVIEW_REQUEST": MAX_REVIEW_REQUEST,
     }
@@ -364,6 +370,56 @@ def test_stock_caddy_refuses_a_chunked_body_over_its_limit(local_caddy_with_upst
     under = (caddy_bytes(ORDINARY_BODY_LIMIT) >> 20) - 1
     status, _, _ = post_chunked(port, "/admin/parish/logos/", under << 20)
     assert status == 200
+
+
+def post_slowly(port, path, chunk, *, seconds=40):
+    """POST ``chunk`` bytes every two seconds for ``seconds``, then end the body.
+
+    Returns the status, or None if the connection was closed without an answer.
+    """
+    context = ssl._create_unverified_context()
+    raw = socket.create_connection(("127.0.0.1", port), timeout=30)
+    with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
+        try:
+            connection.sendall(
+                (
+                    f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+                    "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                ).encode()
+            )
+            for _ in range(seconds // 2):
+                connection.sendall(b"%x\r\n" % chunk + b"x" * chunk + b"\r\n")
+                time.sleep(2)
+            connection.sendall(b"0\r\n\r\n")
+        except OSError:
+            pass  # Caddy closed it; its answer may still be there.
+        try:
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            return response.status
+        except (OSError, http.client.HTTPException):
+            return None
+
+
+def test_only_the_starting_file_may_take_longer_than_thirty_seconds(
+    local_caddy_with_upstream,
+):
+    """A slow line (#527): 40 seconds are enough for the starting file's route, at half
+    a megabyte a second. The same time on another route is cut off, and so is a body
+    that merely trickles on this one."""
+    cases = {
+        "slow file": (SETUP_FILE_UPLOAD, 1 << 20),
+        "other route": ("/admin/parish/logos/", 100_000),
+        "trickle": (SETUP_FILE_UPLOAD, 1000),
+    }
+    with ThreadPoolExecutor(len(cases)) as pool:
+        found = {
+            name: pool.submit(post_slowly, local_caddy_with_upstream, *case)
+            for name, case in cases.items()
+        }
+        statuses = {name: future.result() for name, future in found.items()}
+    assert statuses.pop("slow file") == 200
+    assert 200 not in statuses.values(), statuses
 
 
 def get_static(port, path, accept_encoding=None, headers=None, method="GET"):

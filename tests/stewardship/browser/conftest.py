@@ -115,6 +115,8 @@ from .campaign_create_components import components as campaign_create_components
 from .campaign_create_components import families_page as campaign_families_page
 from .campaign_settings_components import POSTS as CAMPAIGN_SETTINGS_POSTS
 from .campaign_settings_components import components as campaign_settings_components
+from .campaign_setup_upload_components import POSTS as CAMPAIGN_SETUP_POSTS
+from .campaign_setup_upload_components import components as campaign_setup_components
 from .campaign_test_components import components as campaign_test_components
 from .campaign_test_components import posts as campaign_test_posts
 from .campaign_work_components import components as campaign_work_components
@@ -2498,6 +2500,7 @@ def component_responses():
     responses.update(campaign_settings_components(context, admin))
     responses.update(campaign_work_components(context, admin))
     responses.update(campaign_create_components(context, admin))
+    responses.update(campaign_setup_components(context, admin))
     responses.update(campaign_families_page(context, admin))
     responses.update(menu_components(context, admin))
     responses.update(shell_components(context, admin))
@@ -2557,6 +2560,7 @@ def component_responses():
         | family_test_posts(context, admin)
         | upload_defaults_posts()
         | PAST_CAMPAIGN_POSTS
+        | CAMPAIGN_SETUP_POSTS
         | {
             f"{IN_PLACE_FORM}/refuse": (400, None, responses["/in-place-refused"][1]),
             f"{IN_PLACE_FORM}/invalid": (200, None, responses["/in-place-invalid"][1]),

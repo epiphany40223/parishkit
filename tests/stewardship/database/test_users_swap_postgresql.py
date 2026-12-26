@@ -848,6 +848,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # functions are dropped.
 # 0280 (#1063) creates one definer (``CLOSURE_CREATED`` and
 # runtime_grants.CLOSURE_FUNCTIONS), and replaces nothing.
+# 0281 (#527) creates one table (runtime_grants.CLOSURE_TABLES) with its guard
+# (``CLOSURE_CREATED``), and replaces nothing.
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
     "public.stewardship_family_ids_v1(jsonb,jsonb,jsonb,jsonb)",
@@ -1507,6 +1509,11 @@ CLOSURE_CREATED = {
     "public.stewardship_campaign_archive_questions_v1(uuid,timestamp with time zone)": (
         "stewardship_reports",
         "0071_archive_parish_answers",
+    ),
+    # 0281 (#527): the starting file's guard. Its table is in CLOSURE_TABLES.
+    "public.stewardship_campaign_setup_file_guard_v1()": (
+        "stewardship_accounts",
+        "0051_campaign_setup_file",
     ),
 }
 # 0233's five functions (#3151); see the note above CLOSURE_CREATED.

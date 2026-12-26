@@ -1,0 +1,26 @@
+{% load i18n static stewardship %}{% comment %}
+How to start the first campaign (#527): fresh, or from last year's starting file.
+The first panel of Create the campaign, and all of the starting file's own page
+while no file is kept. ``upload`` is campaign_setup_upload_views.panel's.
+
+Start fresh is chosen, or the file once one is kept. The file field and the button are always drawn and wait for
+the other choice (data-enabled-when, data-complete-when), so choosing moves nothing
+(UI-R-011); the hint and the field's refusal have reserved lines. The upload is in
+place, with its token in the header, since its view refuses before it reads the body
+(data-csrf-header). A kept file opens its page (data-in-place-leaves). A refused one
+draws this region again, with the words at the field, and one that was cut off on its
+way is said there by the page script (data-cut-off).
+{% endcomment %}<div id="campaign-setup-upload" data-in-place-region><form id="campaign-setup-form" method="post" action="{% url 'admin:campaign_setup_check' %}#campaign-setup-upload" enctype="multipart/form-data" class="panel campaign-start form-fields" data-in-place="campaign-setup-upload" data-in-place-leaves="{% url 'admin:campaign_setup_upload' %}" data-csrf-header data-require-complete data-complete-when="start=file" data-complete-when-hint="{% translate 'Choose “Start from last year’s file” to check a file.' %}">{% csrf_token %}
+<div class="panel-header"><h2 id="campaign-start-heading" tabindex="-1">{% translate "How do you want to start?" %}</h2></div>
+<div class="panel-body"><fieldset aria-labelledby="campaign-start-heading">
+<div class="choice-with-help"><input type="radio" id="campaign-start-fresh" name="start" value="fresh" aria-describedby="campaign-start-fresh-help"{% if not upload.error and not upload.kept %} checked{% endif %}><label for="campaign-start-fresh">{% translate "Start fresh" %}</label><p class="help" id="campaign-start-fresh-help">{% translate "Fill in the campaign's settings yourself. Its pages and emails start with the usual texts." %}</p></div>
+<div class="choice-with-help"><input type="radio" id="campaign-start-file" name="start" value="file" aria-describedby="campaign-start-file-help"{% if upload.error or upload.kept %} checked{% endif %}><label for="campaign-start-file">{% translate "Start from last year's file" %}</label><p class="help" id="campaign-start-file-help">{% translate "Bring last year's texts, pictures and settings along. The file comes from last year's site, under Finish the campaign." %}</p></div>
+</fieldset>
+<div class="campaign-start-file" data-missing-hint="{% translate 'Choose the file first.' %}"><label for="campaign-setup-input">{% translate "Last year's starting file" %}</label>
+<p class="helptext" id="campaign-setup-input-help">{% blocktranslate trimmed with start=upload.name_start %}Its name starts with {{ start }}. Up to 28 MB.{% endblocktranslate %}</p>
+<div class="field-error-line"><ul class="errorlist" id="campaign-setup-input_error"{% if not upload.error %} hidden{% endif %}><li>{{ upload.error }}</li></ul></div>
+<input type="file" id="campaign-setup-input" name="file" accept=".json,application/json" required data-enabled-when="start=file" data-max-bytes="{{ upload.max_bytes }}" data-too-large="{% translate 'This file is larger than 28 MB, so it isn’t a starting file.' %}" data-cut-off="{{ upload.cut_off }}" aria-describedby="campaign-setup-input-help{% if upload.error %} campaign-setup-input_error{% endif %}"{% if upload.error %} aria-invalid="true"{% endif %}></div></div>
+<div class="panel-footer">{% button type="submit" variant="secondary" aria-describedby="campaign-setup-hint" %}{% translate "Check this file" %}{% endbutton %}
+<p class="help" id="campaign-setup-hint" data-complete-hint="reserve"></p>
+{% if upload.kept %}<p class="campaign-start-kept">{% blocktranslate trimmed with name=upload.kept.name %}{{ name }} is checked and kept.{% endblocktranslate %} <a href="{% url 'admin:campaign_setup_upload' %}">{% translate "See what is in it" %}</a></p>{% endif %}</div>
+</form></div>

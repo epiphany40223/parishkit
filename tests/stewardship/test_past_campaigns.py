@@ -261,16 +261,12 @@ def test_the_help_topic_names_the_upload_limit_and_the_speed_it_needs():
     upload speed is what that file needs to arrive within the web server's
     body read timeout (#3196: the retired About panel said both), so a
     changed limit or timeout changes the topic."""
-    import inspect
-    import re
-
     from parishkit.stewardship import runtime_ingress
     from parishkit.stewardship.help.topics import DIRECTORY
     from parishkit.stewardship.reports.archive_models import MAX_ARCHIVE_BYTES
 
     text = " ".join((DIRECTORY / "past-campaigns.md").read_text().split())
-    source = inspect.getsource(runtime_ingress._caddyfile)
-    seconds = int(re.search(r"read_body (\d+)s", source).group(1))
+    seconds = runtime_ingress.BODY_READ_SECONDS
     megabytes = MAX_ARCHIVE_BYTES // (1024 * 1024)
 
     def speed(size):

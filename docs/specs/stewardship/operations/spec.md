@@ -321,20 +321,23 @@ in `/access/[redacted]`. Within a request it also scrubs that request's link
 token and its `code`, `state` and `token` query values wherever they appear in
 free text, including exception text.
 Upload/body/time limits protect the app without blocking configured logo/export
-workflows. Every route admits a request body of up to 6 MB. Two routes admit
+workflows. Every route admits a request body of up to 6 MB. Three routes admit
 more: hosted-file uploads, defined with the buffering of `/files/` responses
-by [hosted files](../hosted-files/spec.md#operations), and the past-campaign
+by [hosted files](../hosted-files/spec.md#operations); the past-campaign
 archive Review (one file per request), defined by
-[campaign history](../campaign-history/spec.md#validation). Each of their
+[campaign history](../campaign-history/spec.md#validation); and a new site's
+upload of [last year's starting
+file](../campaign-setup-file/spec.md#a-new-sites-upload)
+([#527](https://github.com/epiphany40223/parishkit/issues/527)). Each of their
 views refuses an oversize `Content-Length` before reading the body, with its
-own plain-language message. Caddy's limit on each of those two routes sits one
-MiB above its view's own, so the view explains a refusal; Caddy stays only a
-backstop for a body over its own limit
+own plain-language message. Caddy's limit on each of those routes sits above
+its view's own, by one MiB or a little less, so the view explains a refusal;
+Caddy stays only a backstop for a body over its own limit
 ([#2435](https://github.com/epiphany40223/parishkit/issues/2435)). The
-bounds are stated once, in the feature specs:
-[hosted files](../hosted-files/spec.md#operations) and
-[campaign history](../campaign-history/spec.md#validation). The
-30-second body-read timeout is shared by every route.
+bounds are stated once, in those feature specs. The
+30-second body-read timeout is shared by every route but the starting file's,
+which has [more time](../campaign-setup-file/spec.md#a-new-sites-upload) as long
+as the file keeps arriving.
 
 Since Caddy 2.11.8, `request_body` refuses a request whose `Content-Length`
 is over its limit at once, with HTTP 413, before anything reads the body.

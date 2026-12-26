@@ -168,22 +168,45 @@ def _error_blocks():
     )
 
 
-# The two routes that admit a request body larger than 6 MB. Their old
+# The three routes that admit a request body larger than 6 MB. Their old
 # addresses are not kept (#864), so only the current ones admit it. Hosted
 # files' upload (#346) takes one 10 MB file; Past campaigns' archive Review
 # (#1018) one 20 MB workbook, whose view refuses an oversize Content-Length
-# and an unauthorized request before it reads the body.
+# and an unauthorized request before it reads the body; Create the campaign's
+# upload of last year's starting file (#527) one 28 MiB file, refused in the same way.
 HOSTED_FILE_UPLOAD = "/admin/parish/files/uploads/"
 ARCHIVE_REVIEW = "/admin/parish/past-campaigns/review/"
+SETUP_FILE_UPLOAD = "/admin/campaign/first/file/uploads/"
+LARGE_BODIES = f"{HOSTED_FILE_UPLOAD} {ARCHIVE_REVIEW} {SETUP_FILE_UPLOAD}"
 # Caddy's limit on each of them sits one MiB above its view's own bound, in
 # the same binary units (#2435): the hosted-file view's MAX_UPLOAD_REQUEST
-# (11 MiB) and the archive Review's MAX_REVIEW_REQUEST (21 MiB). Since Caddy
+# (11 MiB) and the archive Review's MAX_REVIEW_REQUEST (21 MiB). The starting
+# file's (#527) sits almost one above its view's MAX_REQUEST: 28 MiB, the most that a
+# site puts into the file, and room for the form around it. Since Caddy
 # 2.11.8 refuses an over-limit Content-Length before anything reads the
 # body, a limit at or below the view's would answer with Caddy's 413 where
 # the view explains the limit; Caddy stays a backstop for a body over its own limit.
 # A unit test holds each limit above its view's.
 HOSTED_FILE_UPLOAD_LIMIT = "12MiB"
 ARCHIVE_REVIEW_LIMIT = "22MiB"
+SETUP_FILE_UPLOAD_LIMIT = "29MiB"
+# Every body has BODY_READ_SECONDS to arrive, but the starting file's: beyond them its
+# sender gets one second for each 200,000 bytes that arrived, so the largest file may
+# take three minutes, at 1.6 Mbit/s. Caddy doesn't know who sends. That is acceptable:
+# whoever sends less than this is cut off after the same 30 seconds, the time ends with
+# the 29 MiB, and the view refuses a stranger before it reads the body, so no web thread
+# waits for one.
+# The server's own ``read_body`` caps every route, so a route's ``timeouts`` can only
+# shorten it. That is why the server has what the largest file may take, and all other
+# routes get their 30 seconds back from a ``timeouts`` of their own. Its second number,
+# the bytes that earn a second more, is too large to matter; without it the 30 seconds
+# would start again with every byte. A body that nobody reads, as after a 404, holds
+# only an idle connection, for the server's limit at most. Caddy calls the handler
+# experimental: the container test sends slow bodies on both kinds of route over
+# HTTP/1.1, so a Caddy that changes it fails there.
+BODY_READ_SECONDS, NO_EXTRA_TIME = 30, 1_000_000_000
+SETUP_FILE_READ_RATE = 200_000
+LONGEST_READ_SECONDS = 185
 # Every other route. No view there accepts a body this large (the largest,
 # the logo upload, holds its files to 5 MiB together), so nothing the
 # application would explain is cut off; Django's own bound,
@@ -325,7 +348,7 @@ def _caddyfile(configuration, *, site, global_options, tls):
         max_header_size 32KB
         timeouts {{
             read_header 10s
-            read_body 30s
+            read_body {LONGEST_READ_SECONDS}s
             write {budget.proxy_timeout_seconds}s
             idle 60s
         }}
@@ -356,7 +379,18 @@ def _caddyfile(configuration, *, site, global_options, tls):
         request_body @archive_review {{
             max_size {ARCHIVE_REVIEW_LIMIT}
         }}
-        @ordinary_body not path {HOSTED_FILE_UPLOAD} {ARCHIVE_REVIEW}
+        @setup_file_upload path {SETUP_FILE_UPLOAD}
+        request_body @setup_file_upload {{
+            max_size {SETUP_FILE_UPLOAD_LIMIT}
+        }}
+        timeouts @setup_file_upload {{
+            read_timeout {BODY_READ_SECONDS}s {SETUP_FILE_READ_RATE}
+        }}
+        @ordinary_time not path {SETUP_FILE_UPLOAD}
+        timeouts @ordinary_time {{
+            read_timeout {BODY_READ_SECONDS}s {NO_EXTRA_TIME}
+        }}
+        @ordinary_body not path {LARGE_BODIES}
         request_body @ordinary_body {{
             max_size {ORDINARY_BODY_LIMIT}
         }}

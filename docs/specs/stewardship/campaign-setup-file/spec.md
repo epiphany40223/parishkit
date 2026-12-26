@@ -7,10 +7,10 @@ what an Administrator set up on the old site: the pages, texts, emails,
 pictures, colours and campaign settings. The portal calls it **next year's
 starting file**.
 
-Status: the old site writes the file, and the program part that reads and checks
-one is there (`accounts/campaign_setup_reader.py` and
-`campaign_setup_compare.py`). **No page uses it yet.** A new site that starts
-from the file is the next part of the same issue.
+Status: the old site writes the file, and a new site can
+[check it, keep it and show what is in it](#a-new-sites-upload). **No browser is
+offered that yet**, because creating the campaign from the file is the next part
+of the same issue.
 
 The file is for the parish's own next site, but a parish may give it to
 another one. Its settings hold nobody's name or address. What the parish typed
@@ -288,7 +288,7 @@ download too many.
   didn't have the file either. A text loses the links to a file that isn't there
   and keeps their words. The person is told which file and which texts, and that
   the links stay if the file is uploaded to Hosted files under its placeholder
-  name and the setup file checked again.
+  name and the page of the setup file opened again.
 - Match a Ministry, fund or Family group only when both number and name are the
   same in the new site's ParishSoft, with ParishSoft's name cleaned
   [as the writer did](#names-from-parishsoft); show the others for a person to
@@ -297,7 +297,81 @@ download too many.
 - Never apply a date without asking.
 - Show what `left_out` says, so that a person can add it.
 
+## A new site's upload
+
+On a site without a campaign,
+[Create the campaign](../admin-portal/spec.md#create-the-campaign) first asks how
+to start. **Start from last year's file** takes the file, and **Check this file**
+opens **Starting file from last year** (`/admin/campaign/first/file/`), the page
+that says what is in it. The file is sent to `/admin/campaign/first/file/uploads/`,
+and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
+
+- **Not offered yet.** `campaign_setup_upload.OFFERED` is the one switch. While it
+  is off, the choice isn't drawn, and each address answers a browser as Create the
+  campaign does when it is unavailable. `pk-admin`, which works in Testing mode
+  only, reaches both.
+- **Who and when.** Administrators, while Create the campaign admits the first
+  campaign. The page of a kept file, and Start fresh on it, also work while
+  ParishSoft's data isn't loaded or campaign work holds the creation.
+- **What is kept.** One file at most, as its bytes, with its name, SHA-256, version,
+  and who uploaded it and when
+  ([`CampaignSetupUpload`](../data/spec.md#campaign)). What the check found is not
+  stored: each load of the page reads the bytes again, so it follows today's rules
+  and today's ParishSoft. Another file takes the kept one's place, and a refused one
+  leaves it.
+- **Which file is meant.** The version starts again at 1 when a file is kept after
+  one was forgotten. So whatever acts on the kept file that a person saw compares its
+  version and its SHA-256 together, never the version alone: Start fresh does, and
+  creating the campaign from the file must do the same.
+- **Once a campaign exists** the kept file can't be seen or removed any more, also not
+  if the campaign was made by hand. It stays in the database and in each backup.
+  Deleting it belongs to the part that creates the campaign from the file. The
+  database lets a row be deleted at any time, but only the web login has the right.
+- **Limits.** The upload is the third route with a larger body: the proxy admits
+  29 MiB there, and the view 28 MiB for the file. The view refuses the token, the
+  role, the site's state and the `Content-Length` before it reads the body.
+- **Time.** Every body that is read has 30 seconds to arrive. On this route alone each
+  200,000 bytes that arrived add a second, so the largest file may take three minutes
+  and needs an upload speed of about 1.6 Mbit/s. (The proxy's server-wide limit caps
+  every route, so it is 185 seconds, and the other routes get their 30 seconds one by
+  one.) The proxy doesn't know who sends. That is
+  acceptable: a slower sender is cut off after 30 seconds as on any route, the size
+  bounds the rest, and the view refuses a stranger before the body.
+- **A cut-off upload** is said at the file field ("The file didn't arrive whole."),
+  with the file still chosen. The page script says it, as an answer rarely arrives
+  then. It isn't recorded as a refused file.
+- **One at a time.** Two advisory locks let one file be sent and one be read at a
+  time on the whole site. A second upload gets 503, "Another starting file is being
+  checked right now.", and keeps the file chosen. The page of a kept file waits up to
+  five seconds, and only while another file is read, not while one is sent. After that
+  it says that the file is kept and to open the page again, and is no error.
+- **A refused file** is the file field's error on the same panel, in the reader's
+  fixed words. A kept file that a later release no longer accepts is said on its page
+  in words of its own, since it isn't damaged.
+- **The page** shows, in this order: whether the file can be used, **Please check**
+  (each text that holds something from last year or a picture without a
+  description, and the No-reminders WorkGroup), **Not taken over**, **Compared with
+  ParishSoft**, **What comes along**, the campaign settings as they were last year,
+  and colors, dates and logos beside this site's. Nothing under Please check holds
+  anybody up.
+- **Everything is named.** Each setting that comes along is in one of the two lists,
+  and Families in this campaign, which can't change once the campaign is created, is
+  marked so. A long list shows 20 things, and "And N more" opens the others. Without
+  ParishSoft data the page never says that there is nothing to check: it says that
+  the file isn't compared yet, and gives last year's numbers of Ministries and funds.
+- **Its words are a stranger's.** Each is escaped, and a text is named but never
+  drawn.
+- **Start fresh** on that page asks first, then deletes the kept file.
+- **Audit.** `campaign_setup_file_checked` (`file_size`, `file_fingerprint`,
+  `matching_count` for the things to check and `count` for those left out),
+  `campaign_setup_file_refused` (`review_reason`, the reader's code) and
+  `campaign_setup_file_discarded`. Here the fingerprint is that of the whole file.
+  No name or word of the file is recorded, logged or put in an address.
+
 ## Rejected alternatives
+
+- **Storing what the check found.** An update or a refresh from ParishSoft would
+  make it wrong, and the bytes would have to stay anyway for the pictures.
 
 - **The backup.** It carries every Family's answers and the site's secrets, and
   restoring it brings back the old campaign.
