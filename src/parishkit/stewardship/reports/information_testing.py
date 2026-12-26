@@ -206,9 +206,9 @@ def plain(value):
 def testing_document(scope, query, *, history):
     """The rehearsal's requests ``query`` selects, as an export captures them.
 
-    A live export's capture is ``stewardship_information_report_v2``'s
-    document; this is the same selection of the rehearsal's stored requests
-    (``stewardship_information_report_v3``), with their decisions and, with
+    A live export's capture is ``stewardship_information_report_v3``'s
+    document of the live requests; this is the same selection of the
+    rehearsal's stored requests, with their decisions and, with
     ``history``, their earlier versions. The texts sent before migration
     0238 (``matched``) join them as they join the list: chosen by the
     export's filters, and placed among the stored ones by its sort, which

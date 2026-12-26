@@ -335,7 +335,7 @@ def test_freezing_leaves_every_other_access_list_alone(
     closing check, which compares the two, refused it.
     """
     before = access_lists()
-    report = "stewardship_information_report_v1(uuid,jsonb,integer,uuid,integer)"
+    report = "stewardship_limitations_report_v3(uuid,jsonb,text,uuid)"
     assert (report, None) in before
     helper = snapshots()
     assert helper.freeze("roles") is not None

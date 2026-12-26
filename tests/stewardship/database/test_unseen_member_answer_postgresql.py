@@ -50,8 +50,7 @@ MIGRATION = (SCHEMA_FILES / "migrations/0257_unseen_member_answer.sql").read_tex
 )
 CHECK = MIGRATION[MIGRATION.index("DO $check$") :]
 ACL = re.search(r"^SELECT set_config\(.*?\), true\);", MIGRATION, re.M | re.S)[0]
-# The four selections, and each as a leader of both Ministries reads it: the
-# packet for a leave's contact details, the report for a join's.
+# The four selections 0257 replaces, two of which 0276 (#3903) dropped.
 ARGUMENTS = {
     "stewardship_ministry_packet_v1": "uuid,bigint[],boolean,boolean,bigint[]",
     "stewardship_ministry_packet_v2": "uuid,bigint[],boolean,boolean,bigint[],text,"
@@ -61,16 +60,15 @@ ARGUMENTS = {
     "stewardship_ministry_report_v5": "uuid,jsonb,boolean,bigint[],text,uuid,"
     "integer,text,integer,integer",
 }
+# The two that stay, each as a leader of both Ministries reads it: the packet for a
+# leave's contact details, the report for a join's.
 READS = {
-    "stewardship_ministry_packet_v1": "%(c)s,NULL,true,false,ARRAY[9,11]",
     "stewardship_ministry_packet_v2": "%(c)s,NULL,true,false,ARRAY[9,11],%(m)s,"
     "%(e)s::uuid",
-    "stewardship_ministry_report_v3": "%(c)s,%(f)s::jsonb,false,ARRAY[9,11],11,'join'",
     "stewardship_ministry_report_v5": "%(c)s,%(f)s::jsonb,false,ARRAY[9,11],%(m)s,"
     "%(e)s::uuid,11,'join'",
 }
 EARLIER = {name: definition_before("0257", name) for name in ARGUMENTS}
-TWINS = {name for name in ARGUMENTS if name.endswith(("_v2", "_v5"))}
 
 
 def cannot(unable=True):
@@ -140,8 +138,7 @@ def shown(home, browser, state="new"):
 
 
 def sharing(home, response):
-    """The selections that give a leader of both Ministries Member 4's email. The
-    two that read live answers have none of a Testing response's requests."""
+    """The selections that give a leader of both Ministries Member 4's email."""
     values = {
         "c": home.harness.campaign.pk,
         "f": json.dumps(MinistryQuery(history="all", state="any").selection_filters()),
@@ -153,8 +150,7 @@ def sharing(home, response):
         for name, arguments in READS.items():
             cursor.execute(f"SELECT public.{name}({arguments})::text", values)
             (text,) = cursor.fetchone()
-            listed = name in TWINS or response.mode == "live"
-            assert ('"not_published"' in text or EMAIL in text) is listed, name
+            assert '"not_published"' in text or EMAIL in text, name
             if EMAIL in text:
                 found.add(name)
     return found
@@ -183,13 +179,13 @@ def test_a_no_nobody_gave_keeps_the_details_withheld(family, live):
     # The earlier selections took that No for the Member's answer.
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL check_function_bodies = false")
-        for statement in EARLIER.values():
-            cursor.execute(statement)
-        assert sharing(home, response) == (set(ARGUMENTS) if live else set())
+        for name in READS:
+            cursor.execute(EARLIER[name])
+        assert sharing(home, response) == (set(READS) if live else set())
         transaction.set_rollback(True)
     response = home.submit(cannot(False))
     assert response.card_answers is None
-    assert sharing(home, response) == (set(ARGUMENTS) if live else set())
+    assert sharing(home, response) == (set(READS) if live else set())
     assert shown(home, browser) is live
 
 
@@ -221,7 +217,7 @@ def test_a_report_staff_ignored_keeps_the_details_withheld(family, devices):
     assert not sharing(home, response) and not shown(home, browser, "resolved")
     # A No that the Family does give shares them again.
     response = home.submit(cannot(False))
-    assert sharing(home, response) == set(ARGUMENTS)
+    assert sharing(home, response) == set(READS)
     assert shown(home, browser, "resolved")
 
 
@@ -247,7 +243,7 @@ def test_a_no_the_family_gave_shares_again(family):
     cards = {"members": {}, "ministries": {}}
     response, _ = device.submit(card_answers=cards)
     assert response.card_answers == cards
-    assert sharing(home, response) == set(ARGUMENTS) and shown(home, browser)
+    assert sharing(home, response) == set(READS) and shown(home, browser)
 
 
 # --- The migration -------------------------------------------------------------
@@ -290,6 +286,7 @@ def test_only_the_condition_is_new(name):
     assert new.strip() == EARLIER[name].strip()
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_an_upgraded_site_ends_as_a_fresh_install():
     """On the earlier bodies, the whole file installs exactly what migrating an
     empty database installed."""
@@ -327,6 +324,7 @@ REFUSED = {name: (statement, BODY) for name, statement in EARLIER.items()} | {
 
 
 @pytest.mark.parametrize("change", REFUSED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses(change):
     """The check passes as installed, and refuses each other state."""
     statement, message = REFUSED[change]

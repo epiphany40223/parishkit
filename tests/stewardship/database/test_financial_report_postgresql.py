@@ -298,7 +298,8 @@ def test_unproven_giving_and_closed_parameters(response_service):
                 connection.cursor() as cursor,
             ):
                 cursor.execute(
-                    "SELECT stewardship_financial_report_v1(%s,%s::jsonb,1,50)",
+                    "SELECT stewardship_financial_report_v2("
+                    "%s,%s::jsonb,'live',NULL,1,50)",
                     [harness.campaign.pk, json.dumps(parameters)],
                 )
         # Positive control: the neutral object is accepted, in paged and complete
@@ -307,7 +308,8 @@ def test_unproven_giving_and_closed_parameters(response_service):
             # A complete result needs no page size; a page must state one.
             for page_number, page_size in ((1, 50), (1, 1), (1, 200), (None, None)):
                 cursor.execute(
-                    "SELECT stewardship_financial_report_v1(%s,%s::jsonb,%s,%s)"
+                    "SELECT stewardship_financial_report_v2("
+                    "%s,%s::jsonb,'live',NULL,%s,%s)"
                     "->'total'",
                     [harness.campaign.pk, json.dumps(neutral), page_number, page_size],
                 )
@@ -324,7 +326,8 @@ def test_unproven_giving_and_closed_parameters(response_service):
                     transaction.atomic(),
                 ):
                     cursor.execute(
-                        "SELECT stewardship_financial_report_v1(%s,%s::jsonb,%s,%s)",
+                        "SELECT stewardship_financial_report_v2("
+                        "%s,%s::jsonb,'live',NULL,%s,%s)",
                         [
                             harness.campaign.pk,
                             json.dumps(neutral),
@@ -655,7 +658,8 @@ def test_several_families_summary_order_and_pages(response_service, google):
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT stewardship_financial_report_v1(%s,%s::jsonb,NULL,NULL)::text",
+            "SELECT stewardship_financial_report_v2("
+            "%s,%s::jsonb,'live',NULL,NULL,NULL)::text",
             [harness.campaign.pk, json.dumps(neutral)],
         )
         complete = json.loads(cursor.fetchone()[0])

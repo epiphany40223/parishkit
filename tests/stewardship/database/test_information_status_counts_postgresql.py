@@ -145,6 +145,7 @@ def check_refuses(statement, message):
         cursor.execute(CHECK)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_passes_on_the_installed_schema():
     """The check is the one the migration ran; it holds for 0100's body."""
     with transaction.atomic(), connection.cursor() as cursor:
@@ -154,12 +155,14 @@ def test_the_closing_check_passes_on_the_installed_schema():
         transaction.set_rollback(True)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_the_earlier_body():
     """A selection left on 0094's body is not installed as declared."""
     assert "'counts'" not in EARLIER
     check_refuses(EARLIER, "\\(Additional information status counts\\)")
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_changed_grants():
     """CREATE OR REPLACE keeps grants; a change to one is refused."""
     check_refuses(
@@ -169,6 +172,7 @@ def test_the_closing_check_refuses_changed_grants():
     )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_changed_settings():
     """CREATE OR REPLACE names the same settings; a change to one is refused."""
     check_refuses(
@@ -178,6 +182,7 @@ def test_the_closing_check_refuses_changed_settings():
     )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_migration_installs_over_the_earlier_definition():
     """Run whole over 0094's body (the previous schema), the file installs.
 

@@ -105,9 +105,7 @@ SQL_EXEMPT = {
     "stewardship_leaders_without_user_v1": LEADS,
     "stewardship_ministry_leader_list_v1": LEADS,
     "stewardship_current_chair": RETIRED,
-    "stewardship_ministry_packet_v1": RETIRED,
     "stewardship_ministry_packet_v2": RETIRED,
-    "stewardship_ministry_report_v1": RETIRED,
 }
 ASKS = "stewardship_ministry_role_counts_v1("
 
@@ -131,7 +129,6 @@ def test_no_database_reader_of_the_roster_goes_around_the_rule():
     assert {
         "stewardship_response_ministry_current_v1",
         "stewardship_response_ministry_held_v1",
-        "stewardship_ministry_report_v3",
         "stewardship_ministry_report_v5",
     } <= readers.keys() - around
 
@@ -176,6 +173,7 @@ def test_no_python_reader_of_the_roster_goes_around_the_rule():
         ), module
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_migration_checks_what_it_installed():
     """0253's closing check passes as installed and raises when a part is lost."""
     text = FROZEN.read_text(encoding="utf-8")

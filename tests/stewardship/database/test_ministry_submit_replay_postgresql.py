@@ -51,7 +51,7 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 from .. import ministry_submit_model as model
 from .census_decisions import decide as decide_change
 from .census_decisions import mark
-from .earlier_guards import REPLACED_BY_0250, definition_before
+from .earlier_guards import DROPPED_BY_0276, REPLACED_BY_0250, definition_before
 from .response_builders import configure
 from .test_ministry_submit_postgresql import Home, Tab, member
 
@@ -615,16 +615,19 @@ def gives_way(request):
     return request.parish and request.state == "ignored"
 
 
-LISTS = [name for name in REPLACED_BY_0250 if "guard" not in name and "eff" not in name]
+LISTS = [
+    name
+    for name in REPLACED_BY_0250
+    if "guard" not in name and "eff" not in name and name not in DROPPED_BY_0276
+]
 NOBODY = "'{}'::bigint[]"
 
 
 def read_lists(cursor, campaign, scope):
     """What every Ministry list gives now: ``{list: {request id: row}}``, and By
     Ministry's counts. Staff's and a leader's, for the answers that count."""
-    live = scope[0] == "live"
     ids = {"c": campaign, "mode": scope[0], "epoch": scope[1]}
-    answers = "" if live else ",%(mode)s,%(epoch)s::uuid"
+    answers = ",%(mode)s,%(epoch)s::uuid"
     current = FollowupQuery(state="any")
     found, counts = {}, {}
 
@@ -635,7 +638,7 @@ def read_lists(cursor, campaign, scope):
 
     for history in ("current", "all"):
         chosen = selection_filters(replace(current, history=history), every_member=True)
-        function = f"stewardship_ministry_followup_v{1 if live else 3}"
+        function = "stewardship_ministry_followup_v3"
         for who, reader in (("staff", f"true,{NOBODY}"), ("leader", "false,ARRAY[11]")):
             rows, document = read(
                 f"worklist, {history}, {who}",
@@ -645,7 +648,7 @@ def read_lists(cursor, campaign, scope):
             rows |= {row["id"]: row for row in document["rows"]}
         query = MinistryQuery(state="any", history=history)
         chosen = json.dumps(query.selection_filters())
-        function = f"stewardship_ministry_report_v{3 if live else 5}"
+        function = "stewardship_ministry_report_v5"
         for ministry in (4, *model.MINISTRIES):
             for action in ("join", "leave"):
                 rows, document = read(
@@ -658,7 +661,7 @@ def read_lists(cursor, campaign, scope):
             # None for a Ministry not offered any more that has no request.
             for row in document["summaries"]:
                 counts[history, row["duid"]] = row
-    function = f"stewardship_ministry_packet_v{1 if live else 2}"
+    function = "stewardship_ministry_packet_v2"
     rows, document = read(
         "packet", f"{function}(%(c)s,NULL,true,true,{NOBODY}{answers})"
     )

@@ -853,6 +853,7 @@ STALE = {
 
 
 @pytest.mark.parametrize("stale", STALE)
+@pytest.mark.usefixtures("before_0276")
 def test_migration_0236_self_check_refuses_a_stale_install(stale):
     """0236's DO block passes on the installed schema and refuses each part as
     it was before. Each runs in a rolled-back transaction, after the file's

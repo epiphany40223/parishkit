@@ -241,4 +241,5 @@ CREATE INDEX export_information_snapshot ON stewardship_export_request(informati
 
 -- The Limitations report's function, stewardship_limitations_report_v1, is
 -- created by frozen migration 0056 (#970), which also dropped the former
--- Talents and limitations function (stewardship_talent_report_v1).
+-- Talents and limitations function (stewardship_talent_report_v1). 0276 (#3903)
+-- dropped it for stewardship_limitations_report_v3.

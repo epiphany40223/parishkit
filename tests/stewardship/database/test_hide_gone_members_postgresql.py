@@ -14,7 +14,10 @@ from pathlib import Path
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.usefixtures("before_0276"),
+]
 
 SCHEMA_FILES = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema"
 MIGRATION = (SCHEMA_FILES / "migrations/0092_hide_gone_members.sql").read_text(

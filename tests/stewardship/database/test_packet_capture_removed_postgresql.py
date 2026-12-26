@@ -53,6 +53,7 @@ NEUTRAL = {
     "start": "",
     "end": "",
     "sort": "name",
+    "zone": "",
 }
 
 
@@ -141,12 +142,13 @@ def test_the_capture_refuses_a_packet_and_keeps_join_and_leave(response_service)
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT has_function_privilege('public.stewardship_ministry_packet_v1"
-            "(uuid,bigint[],boolean,boolean,bigint[])','EXECUTE')"
+            "SELECT has_function_privilege('public.stewardship_ministry_packet_v2"
+            "(uuid,bigint[],boolean,boolean,bigint[],text,uuid)','EXECUTE')"
         )
         assert cursor.fetchone() == (True,)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_passes_on_the_installed_database():
     """0217's body is installed as declared."""
     with transaction.atomic(), connection.cursor() as cursor:
@@ -163,6 +165,7 @@ def test_the_check_passes_on_the_installed_database():
     ],
     ids=["0109-body", "definer"],
 )
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_the_body_before_it_and_a_definer(change):
     """0109's body or definer's rights cannot commit."""
     with (

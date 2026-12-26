@@ -361,19 +361,19 @@ def before_0246():
     """The selections as the previous release installed them, then today's again."""
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT pg_get_functiondef(p.oid) FROM pg_proc p "
+            "SELECT p.proname, pg_get_functiondef(p.oid) FROM pg_proc p "
             "JOIN pg_namespace n ON n.oid=p.pronamespace "
             "WHERE n.nspname='public' AND p.proname=ANY(%s)",
             [list(SELECTIONS)],
         )
-        installed = [definition for (definition,) in cursor]
-        for name in SELECTIONS:
+        installed = dict(cursor.fetchall())
+        for name in installed:
             cursor.execute(definition_before("0246", name))
     try:
         yield
     finally:
         with connection.cursor() as cursor:
-            for definition in installed:
+            for definition in installed.values():
                 cursor.execute(definition)
 
 
@@ -397,6 +397,7 @@ class Rollback(Exception):
     """Undoes a transaction.atomic() block that passed."""
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_0246_check_refuses_a_missing_rule_and_each_older_selection():
     """Its DO block passes on what it installed, and refuses to commit while
     any selection is the earlier one, the rule differs or a grant changed."""

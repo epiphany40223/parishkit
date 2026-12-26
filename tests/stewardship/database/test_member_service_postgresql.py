@@ -27,10 +27,9 @@ def test_the_retired_talent_functions_are_gone():
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT to_regprocedure('stewardship_talent_defaults_v1()'),"
-            "to_regprocedure('stewardship_talent_report_v1(uuid,jsonb)'),"
-            "to_regprocedure('stewardship_limitations_report_v1(uuid,jsonb)') IS NULL"
+            "to_regprocedure('stewardship_talent_report_v1(uuid,jsonb)')"
         )
-        assert cursor.fetchone() == (None, None, False)
+        assert cursor.fetchone() == (None, None)
 
 
 def test_limitations_round_trip_and_no_talents_are_offered(response_service):

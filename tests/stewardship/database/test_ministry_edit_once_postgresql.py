@@ -276,6 +276,7 @@ def test_an_unedited_request_is_unchanged(response_service):
     assert set(view(harness, actor(harness, {"ministry_leader"}, (4,)))) == {leave}
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_passes_on_its_own_schema():
     """The check is the one the migration ran; it still holds afterwards, with what
     0250 (#3307) changed since put back."""
@@ -288,6 +289,7 @@ def test_the_closing_check_passes_on_its_own_schema():
 
 
 @pytest.mark.parametrize("name", sorted(EARLIER))
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_each_earlier_body(name):
     """A selection left on its real 0131 or 0141 body is refused."""
     body = earlier(name)
@@ -328,6 +330,7 @@ def test_the_closing_check_refuses_each_earlier_body(name):
         ),
     ],
 )
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_each_attribution_put_back(name, new, old):
     """A body with any one of 0198's changes undone, counting, scoping or
     filtering by both Ministries again or a bare operator, is refused."""
@@ -336,6 +339,7 @@ def test_the_closing_check_refuses_each_attribution_put_back(name, new, old):
     check_refuses(own.replace(new, old))
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_a_definer_body():
     """A selection made SECURITY DEFINER is refused."""
     check_refuses(
@@ -345,6 +349,7 @@ def test_the_closing_check_refuses_a_definer_body():
     )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_changed_grants():
     """CREATE OR REPLACE keeps grants; a change to one is refused."""
     check_refuses(
@@ -354,6 +359,7 @@ def test_the_closing_check_refuses_changed_grants():
     )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_migration_installs_over_the_earlier_definitions():
     """Run whole over the 0131 and 0141 bodies, the frozen file installs and
     checks. Rolled back afterwards, so later tests see the installed schema.

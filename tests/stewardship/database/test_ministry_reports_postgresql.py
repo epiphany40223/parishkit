@@ -772,9 +772,9 @@ def sql_report(harness, actor_id, **arguments):
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT stewardship_ministry_report_v4(campaign_uuid => %s, "
-            "filters => %s::jsonb, actor_uuid => %s, ministry_id => %s, "
-            "request_action => %s)::text",
+            "SELECT stewardship_ministry_report_v6(campaign_uuid => %s, "
+            "filters => %s::jsonb, actor_uuid => %s, answers_mode => 'live', "
+            "answers_epoch => NULL, ministry_id => %s, request_action => %s)::text",
             [
                 harness.campaign.pk,
                 json.dumps(MinistryQuery.parse({}, detail=False).selection_filters()),

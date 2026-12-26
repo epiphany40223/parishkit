@@ -8,18 +8,19 @@ back instead, inside a transaction it rolls back.
 """
 
 import re
+from functools import cache
 from pathlib import Path
 
 from django.db import connection
 
-_FILES = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema"
+FILES = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema"
 
 # 0232 (#3151) moved the DELETE of these append-only guards to a retention
 # trigger. Its own text says which, so this list cannot drift from it.
 _MOVED = re.findall(
     r"^CREATE TRIGGER (\w+_guard) BEFORE INSERT OR UPDATE ON public\.(\w+)\n"
     r"    FOR EACH ROW EXECUTE FUNCTION public\.(\w+)\(\);$",
-    (_FILES / "migrations/0232_testing_review_cleanup.sql").read_text(encoding="utf-8"),
+    (FILES / "migrations/0232_testing_review_cleanup.sql").read_text(encoding="utf-8"),
     re.M,
 )
 assert len(_MOVED) == 16
@@ -58,7 +59,7 @@ def definition_before(number, name):
     four digits), as a statement that replaces it, with the SECURITY DEFINER
     that replacing a function drops."""
     files = sorted(
-        path for path in (_FILES / "migrations").glob("*.sql") if path.name < number
+        path for path in (FILES / "migrations").glob("*.sql") if path.name < number
     )
     for path in reversed(files):
         found = re.findall(
@@ -151,7 +152,7 @@ def put_back_0250(cursor):
     Call it first in a transaction that is rolled back.
     """
     assert connection.in_atomic_block, "the caller rolls this back"
-    baseline = (_FILES / "guards.sql").read_text(encoding="utf-8")
+    baseline = (FILES / "guards.sql").read_text(encoding="utf-8")
     cursor.execute("SET LOCAL check_function_bodies = false")
     for name in REPLACED_BY_0250:
         cursor.execute(definition_before("0250", name))
@@ -163,3 +164,54 @@ def put_back_0250(cursor):
         " AFTER INSERT ON public.stewardship_submission DEFERRABLE INITIALLY"
         f" DEFERRED FOR EACH ROW EXECUTE FUNCTION public.{_MINISTRY_CHECK}_v1()"
     )
+
+
+# 0276 (#3903) dropped the report functions that read live answers only, and
+# replaced the four functions that still called them.
+DROPPED_BY_0276 = (
+    "stewardship_directory_report_v1",
+    "stewardship_financial_report_v1",
+    "stewardship_information_report_v1",
+    "stewardship_information_report_v2",
+    "stewardship_limitations_report_v1",
+    "stewardship_limitations_report_v2",
+    "stewardship_ministry_followup_v1",
+    "stewardship_ministry_followup_v2",
+    "stewardship_ministry_packet_v1",
+    "stewardship_ministry_report_v1",
+    "stewardship_ministry_report_v2",
+    "stewardship_ministry_report_v3",
+    "stewardship_ministry_report_v4",
+    # Last defined in the baseline: no frozen file replaces it.
+    "stewardship_information_export_capture_v1",
+)
+REPLACED_BY_0276 = (
+    "stewardship_financial_export_capture_v1",
+    "stewardship_information_export_capture_v2",
+    "stewardship_ministry_export_capture_v2",
+    "stewardship_leader_email_facts_v1",
+)
+
+
+@cache
+def _before_0276():
+    """The statements that make the functions of both lists as 0275 left them."""
+    baseline = (FILES / "information_reports.sql").read_text(encoding="utf-8")
+    start = baseline.index(f"CREATE FUNCTION {DROPPED_BY_0276[-1]}(")
+    return [
+        definition_before("0276", name)
+        for name in (*DROPPED_BY_0276[:-1], *REPLACED_BY_0276)
+    ] + [baseline[start : baseline.index("$$;", start) + len("$$;")]]
+
+
+def put_back_0276(cursor):
+    """The report functions as they were before 0276, for an earlier file whose
+    check or statements name them.
+
+    Call it first in a transaction that is rolled back, or use the ``before_0276``
+    fixture.
+    """
+    assert connection.in_atomic_block, "the caller undoes this"
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    for statement in _before_0276():
+        cursor.execute(statement)

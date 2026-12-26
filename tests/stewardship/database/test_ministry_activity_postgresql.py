@@ -83,6 +83,7 @@ def refused(*statements):
     return str(error.value)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_installed_schema_passes_the_check():
     """A fresh install (baseline, then every frozen file) is what 0091 declares."""
     with transaction.atomic(), connection.cursor() as cursor:
@@ -94,6 +95,7 @@ def test_the_installed_schema_passes_the_check():
 
 
 @pytest.mark.parametrize("name", sorted(OLDER))
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_each_older_body(name):
     """An older body that still reads the dropped table fails the migration."""
     assert "still reads Ministry activity" in refused(older_body(name))
@@ -109,11 +111,13 @@ def test_the_check_refuses_each_older_body(name):
         "RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
     ],
 )
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_what_it_dropped(statement):
     """The table or either trigger function, back again, fails the migration."""
     assert "table or its functions remain" in refused(statement)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_a_definer_that_lost_its_rights():
     """The Users page's leaders list must stay SECURITY DEFINER."""
     message = refused(
@@ -208,6 +212,7 @@ def test_applied_history_with_ministries_records_still_verifies(monkeypatch):
     assert stored.validation_schema == "ministry-activity-v4"
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_changed_grants():
     """A replaced function must keep the grants it had before."""
     message = refused(

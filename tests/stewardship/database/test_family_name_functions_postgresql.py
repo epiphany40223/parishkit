@@ -192,6 +192,7 @@ def statement(path, name):
     )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_0194_check_refuses_each_older_definition():
     """0194's DO block passes on the installed functions and refuses each
     older body: 0045's head part, heads name (the inline "Surname, A and B

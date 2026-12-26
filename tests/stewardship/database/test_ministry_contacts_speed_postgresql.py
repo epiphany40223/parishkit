@@ -13,7 +13,10 @@ from django.db import DatabaseError, connection, transaction
 from .earlier_guards import definition_before
 from .test_hide_gone_members_postgresql import SCHEMA_FILES
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.usefixtures("before_0276"),
+]
 
 MIGRATION = (SCHEMA_FILES / "migrations/0273_ministry_contacts_speed.sql").read_text(
     encoding="utf-8"

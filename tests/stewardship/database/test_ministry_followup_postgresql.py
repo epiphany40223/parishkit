@@ -557,8 +557,9 @@ def test_followup_scope_comes_from_the_actor_not_python(response_service, google
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT stewardship_ministry_followup_v2(campaign_uuid => %s, "
-            "filters => %s::jsonb, actor_uuid => %s, request_uuid => %s)::text",
+            "SELECT stewardship_ministry_followup_v4(campaign_uuid => %s, "
+            "filters => %s::jsonb, actor_uuid => %s, answers_mode => 'live', "
+            "answers_epoch => NULL, request_uuid => %s)::text",
             [
                 harness.campaign.pk,
                 json.dumps(FollowupQuery().form_values() | {"assignee": "any"}),
@@ -568,8 +569,9 @@ def test_followup_scope_comes_from_the_actor_not_python(response_service, google
         )
         outside = json.loads(cursor.fetchone()[0])
         cursor.execute(
-            "SELECT stewardship_ministry_followup_v2(campaign_uuid => %s, "
-            "filters => %s::jsonb, actor_uuid => %s)::text",
+            "SELECT stewardship_ministry_followup_v4(campaign_uuid => %s, "
+            "filters => %s::jsonb, actor_uuid => %s, answers_mode => 'live', "
+            "answers_epoch => NULL)::text",
             [
                 harness.campaign.pk,
                 json.dumps(FollowupQuery().form_values() | {"assignee": "any"}),

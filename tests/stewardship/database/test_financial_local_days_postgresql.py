@@ -6,10 +6,9 @@ page sends (``zone``), not the campaign's zone. These tests submit real
 responses around a daylight-saving change in a browser zone other than the
 campaign's (Europe/London's clocks fall back on 2054-10-25, inside the
 fixture campaign, whose zone is America/New_York), and assert the exact
-Families each filter keeps, on the page, in the export capture and for the
-zone-less filters of a release from before 0110 (a rollback), which keep
-their campaign-zone days. They also run 0110's DO block against the old
-definition.
+Families each filter keeps, on the page, in the export capture and for
+filters without a zone, which mean the campaign's days. They also run 0110's
+DO block against the old definition.
 """
 
 import json
@@ -96,7 +95,8 @@ def selection(harness, filters):
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT stewardship_financial_report_v1(%s,%s::jsonb,NULL,NULL)::text",
+            "SELECT stewardship_financial_report_v2("
+            "%s,%s::jsonb,'live',NULL,NULL,NULL)::text",
             [harness.campaign.pk, json.dumps({"filters": filters, "proof": None})],
         )
         document = json.loads(cursor.fetchone()[0])
@@ -143,7 +143,7 @@ def test_the_export_captures_the_zone_and_its_days(response_service):
 
 
 def test_filters_without_a_zone_keep_the_campaign_days(response_service):
-    """An older release sends no zone key: its days stay the campaign's,
+    """Filters without the zone key, which no page sends: days are the campaign's,
     exactly as the same filters with the campaign's zone now select them."""
     harness = families(response_service)
     for filters, _london, new_york in CASES:
@@ -167,7 +167,7 @@ def test_sql_refuses_a_date_without_a_known_zone(response_service, name, zone):
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT stewardship_financial_report_v1(%s,%s::jsonb,1,50)",
+            "SELECT stewardship_financial_report_v2(%s,%s::jsonb,'live',NULL,1,50)",
             [uuid4(), json.dumps({"filters": filters, "proof": None})],
         )
 
@@ -181,7 +181,7 @@ def test_sql_refuses_an_unknown_zone_even_without_dates(response_service):
         connection.cursor() as cursor,
     ):
         cursor.execute(
-            "SELECT stewardship_financial_report_v1(%s,%s::jsonb,1,50)",
+            "SELECT stewardship_financial_report_v2(%s,%s::jsonb,'live',NULL,1,50)",
             [uuid4(), json.dumps({"filters": neutral, "proof": None})],
         )
         assert cursor.fetchone()[0] is None
@@ -190,7 +190,7 @@ def test_sql_refuses_an_unknown_zone_even_without_dates(response_service):
             transaction.atomic(),
         ):
             cursor.execute(
-                "SELECT stewardship_financial_report_v1(%s,%s::jsonb,1,50)",
+                "SELECT stewardship_financial_report_v2(%s,%s::jsonb,'live',NULL,1,50)",
                 [
                     uuid4(),
                     json.dumps(
@@ -228,6 +228,7 @@ def _old_body():
     return body
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_migration_self_check_refuses_the_old_financial_body():
     """0110's DO block passes on the installed selection and refuses 0094's.
 
@@ -248,6 +249,7 @@ def test_migration_self_check_refuses_the_old_financial_body():
         cursor.execute(_check())
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_migration_self_check_refuses_changed_grants_or_definer_rights():
     """The DO block refuses a selection whose grants or rights changed."""
     with connection.cursor() as cursor:

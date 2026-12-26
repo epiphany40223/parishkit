@@ -1,21 +1,16 @@
-"""Reading live answers through the answers-scoped selections costs no more.
+"""Reading live answers costs no more per Family as a parish grows.
 
-The report selections come in pairs (#3903): one reads live answers only, the
-other takes the answers to read, live or a Testing rehearsal's, and serves live
-pages too. The planner cannot estimate a scope written as
+The report selections take the answers to read, live or a Testing rehearsal's
+(#3903). The planner cannot estimate a scope written as
 ``rehearsal_epoch_id IS NOT DISTINCT FROM answers_epoch`` and takes the
 campaign's responses for one row, which once made such reads grow with the
-square of the campaign's Families (#3151, #3947). So each read is measured
-through both selections, over a parish's Families and over ten times as many,
-by the rows its executed plans visit and the Members it looks up, never by
-time.
-
-The live-only selections stay installed until a later migration drops them;
-their half of this comparison goes then, and the bound per Family stays.
+square of the campaign's Families (#3151, #3947). So each read is measured over
+a parish's Families and over ten times as many, by the rows its executed plans
+visit and the Members it looks up, never by time.
 """
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 
 import pytest
 from django.db import DatabaseError, connection, transaction
@@ -39,9 +34,9 @@ from .test_testing_review_streams_postgresql import everything
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-# The campaign's Ministries, 4, 9 and 1001 onwards. The same at both sizes:
-# both selections of a pair compare every request with every Ministry, so more
-# of them would make a sound read look quadratic.
+# The campaign's Ministries, 4, 9 and 1001 onwards. The same at both sizes: the
+# selections compare every request with every Ministry, so more of them would
+# make a sound read look quadratic.
 MINISTRIES = 60
 # The most rows one read may visit per Family. A Family has 4 requests and 3
 # answered Members. The dearest sound reads compare its 4 requests with the 60
@@ -50,9 +45,6 @@ MINISTRIES = 60
 # Scanning every answered Member for each standing request visits at least
 # 3 x 3 x 900 = 8,100 a Family in a parish, and ten times that in the larger.
 PER_FAMILY = 2000
-# How much more than the live-only selection's a read's visits may be: twice
-# them, and a few rows a Family, so a tiny read is not held to a tiny number.
-TIMES, SPARE = 2, 20
 # The most times a read may look a Member's ParishSoft status up, per Family. It
 # has 4 requests, and the menu reads them twice. These lookups are too quick for
 # the plans above to show, so they are counted apart: once per request and
@@ -189,45 +181,22 @@ SEEDS = (
 )
 
 
-@dataclass(frozen=True)
-class Pair:
-    """One report's two selections and the arguments both take around the
-    answers read (``{scope}``)."""
-
-    before: str
-    scoped: str
-    arguments: str
-
-    def calls(self):
-        """The calls that read live answers, the live-only selection's first."""
-        live = ",'live',NULL"
-        return (
-            f"{self.before}({self.arguments.format(scope='')})",
-            f"{self.scoped}({self.arguments.format(scope=live)})",
-        )
-
-
-ASKED = Pair(
-    "stewardship_ministry_followup_v1",
-    "stewardship_ministry_followup_v3",
-    "%(campaign)s,%(filters)s::jsonb,%(staff)s,%(led)s::bigint[],"
-    "gen_random_uuid(){scope},NULL,%(limit)s,0",
+# Each report's selection, reading live answers.
+ASKED = (
+    "stewardship_ministry_followup_v3(%(campaign)s,%(filters)s::jsonb,%(staff)s,"
+    "%(led)s::bigint[],gen_random_uuid(),'live',NULL,NULL,%(limit)s,0)"
 )
-REPORT = Pair(
-    "stewardship_ministry_report_v3",
-    "stewardship_ministry_report_v5",
-    "%(campaign)s,%(filters)s::jsonb,%(staff)s,%(led)s::bigint[]{scope},"
-    "%(ministry)s,'join',NULL,0",
+REPORT = (
+    "stewardship_ministry_report_v5(%(campaign)s,%(filters)s::jsonb,%(staff)s,"
+    "%(led)s::bigint[],'live',NULL,%(ministry)s,'join',NULL,0)"
 )
-CONTACT = Pair(
-    "stewardship_ministry_packet_v1",
-    "stewardship_ministry_packet_v2",
-    "%(campaign)s,%(chosen)s::bigint[],true,%(staff)s,%(led)s::bigint[]{scope}",
+CONTACT = (
+    "stewardship_ministry_packet_v2(%(campaign)s,%(chosen)s::bigint[],true,"
+    "%(staff)s,%(led)s::bigint[],'live',NULL)"
 )
-PLEDGE = Pair(
-    "stewardship_financial_report_v1",
-    "stewardship_financial_report_v2",
-    "%(campaign)s,%(filters)s::jsonb{scope},%(page)s,%(size)s",
+PLEDGE = (
+    "stewardship_financial_report_v2(%(campaign)s,%(filters)s::jsonb,"
+    "'live',NULL,%(page)s,%(size)s)"
 )
 STAFF, LEADER = {"staff": True, "led": []}, {"staff": False, "led": [9]}
 QUEUE = selection_filters(FollowupQuery())
@@ -326,36 +295,19 @@ def menu_statement(harness, admin):
     return counts and counts[0]["ministry_report"], sql, params
 
 
-def menu_before(sql):
-    """The menu's statement through the live-only selection."""
-    scope = (
-        ", answers_mode => %(answers_mode)s,\n"
-        "        answers_epoch => %(answers_epoch)s::uuid"
-    )
-    call = "stewardship_ministry_followup_v4("
-    assert sql.count(scope) == sql.count(call) == 2
-    return sql.replace(scope, "").replace(call, "stewardship_ministry_followup_v2(")
-
-
-def differs(name, before, scoped, values):
-    """What is wrong with ``name``'s two results over the same live answers:
-    an empty string when they are equal and hold what the read is for."""
+def lacks(name, call, values):
+    """What ``name``'s result lacks: an empty string when it holds what the read is
+    for."""
 
     def read():
-        """Both in one statement, so both say the same observed time."""
+        """The whole document."""
         with connection.cursor() as cursor:
-            cursor.execute(
-                f"SELECT o=n, o::text FROM (SELECT {before} AS o, {scoped} AS n) r",
-                values,
-            )
-            return cursor.fetchone()
+            cursor.execute(f"SELECT {call}::text", values)
+            return json.loads(cursor.fetchone()[0])
 
-    found = limited(read)
-    if found is None:
+    document = limited(read)
+    if document is None:
         return "stopped"
-    same, document = found[0], json.loads(found[1])
-    if not same:
-        return "not equal"
     if not any(document.get(key) for key in ("rows", "sections", "summaries")):
         return "empty"
     if name == "contacts: one leader":
@@ -367,13 +319,11 @@ def differs(name, before, scoped, values):
 
 
 @pytest.mark.parametrize("families", [900, 9000], ids=["a-parish", "ten-times"])
-def test_live_answers_cost_no_more_through_the_scoped_selections(
+def test_live_answers_cost_no_more_as_a_parish_grows(
     response_service, google, capsys, families
 ):
-    """Over a parish's Families, and ten times as many, each selection that
-    serves live pages visits neither ``PER_FAMILY`` rows a Family nor more
-    than its live-only original and the margin (``TIMES``, ``SPARE``), looks
-    no more than ``LOOKUPS`` Members up, and returns the same.
+    """Over a parish's Families, and ten times as many, each selection visits at
+    most ``PER_FAMILY`` rows a Family and looks at most ``LOOKUPS`` Members up.
 
     The seeded tables are rewritten twice, to leave dead rows beside the live
     ones as a campaign's have: on a freshly loaded table the planner chose a
@@ -416,31 +366,28 @@ def test_live_answers_cost_no_more_through_the_scoped_selections(
     analyze_all()
 
     total, sql, params = menu_statement(harness, admin)
-    statements = {MENU: (menu_before(sql), sql, params)}
-    for name, (pair, values) in READS.items():
-        before, scoped = pair.calls()
+    statements = {MENU: (sql, params)}
+    for name, (call, values) in READS.items():
         values = {"campaign": harness.campaign.pk} | values
-        statements[name] = (f"SELECT {before}", f"SELECT {scoped}", values)
+        statements[name] = (f"SELECT {call}", values)
 
-    say(f"\nRows visited a Family, {families} Families: before, now, most allowed")
+    say(f"\nRows visited a Family, {families} Families, {PER_FAMILY} allowed")
     worse, stopped = [], set()
     for plan in PLANS:
-        for name, (before, scoped, values) in statements.items():
+        for name, (statement, values) in statements.items():
             if name in stopped:
                 say(f"  {name}, {plan}: not run, its first call was stopped")
                 continue
-            old = visits(before, values, plan) / families
-            now = visits(scoped, values, plan) / families
-            allowed = min(PER_FAMILY, SPARE + TIMES * old)
-            verdict = "ok" if 0 < now <= allowed and old > 0 else "WORSE"
-            line = f"{name}, {plan}: {old:.0f}, {now:.0f}, {allowed:.0f} {verdict}"
+            visited = visits(statement, values, plan) / families
+            verdict = "ok" if 0 < visited <= PER_FAMILY else "WORSE"
+            line = f"{name}, {plan}: {visited:.0f} {verdict}"
             say(f"  {line}")
             if verdict != "ok":
                 worse.append(line)
-            if float("inf") in (old, now):
+            if visited == float("inf"):
                 stopped.add(name)
-    for name, (_, scoped, values) in statements.items():
-        looked = lookups(scoped, values) / families
+    for name, (statement, values) in statements.items():
+        looked = lookups(statement, values) / families
         line = f"{name}, Members looked up: {looked:.1f}, {LOOKUPS} allowed"
         say(f"  {line}")
         # These two look every Member up, so counting none means that the
@@ -450,11 +397,11 @@ def test_live_answers_cost_no_more_through_the_scoped_selections(
             worse.append(line)
     wrong = {}
     if families < 1000:
-        for name, (pair, values) in READS.items():
+        for name, (call, values) in READS.items():
             values = {"campaign": harness.campaign.pk} | values
-            if why := differs(name, *pair.calls(), values):
+            if why := lacks(name, call, values):
                 wrong[name] = why
-        say(f"  results that differ: {wrong or 'none'}")
+        say(f"  results that lack something: {wrong or 'none'}")
     # Every standing seeded request to review, and the real response's own.
     expected = 1 + sum(
         (family + member) % 5 != 0

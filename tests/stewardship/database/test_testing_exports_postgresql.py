@@ -1314,6 +1314,7 @@ CHANGED = {
 
 
 @pytest.mark.parametrize("stale", [*OLD, *CHANGED])
+@pytest.mark.usefixtures("before_0276")
 def test_migration_0237_self_check_refuses_a_stale_install(db, stale):
     """0237's DO block passes on the installed schema and refuses each
     replaced function as it was, a missing trigger, a purge that is not its
