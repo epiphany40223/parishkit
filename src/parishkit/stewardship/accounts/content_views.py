@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import BANNER_EMAILS
+from parishkit.stewardship.campaigns.family_pages import has_text
 from parishkit.stewardship.campaigns.family_send_stop import stopped_definitions
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import (
@@ -57,7 +58,7 @@ from .admin_editing import (
 )
 from .artwork_views import artwork_patch
 from .authentication import runtime
-from .campaign_views import _scope, _state
+from .campaign_views import _scope, _state, _target
 from .campaign_wizard_models import CampaignSetupReview, item_key
 from .content_defaults import default_initial, drawn_values
 from .content_forms import (
@@ -75,6 +76,7 @@ from .content_forms import (
 from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
+from .page_order import page_list
 from .past_sends import FAMILY_MAIL, past_sends, time_passed
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
@@ -289,6 +291,7 @@ def catalog_entries(configuration, campaign):
                 "label": label,
                 "url": reverse("admin:content_edit", args=["page", slot]),
                 "state": _content_state(record),
+                "has_text": bool(record) and has_text(record["values"]["html"]),
                 # The campaign wizard's Kept as is key, and the row's element
                 # id its editor returns focus to (#1404 PR 6b).
                 "item": item_key("page", slot, record and record["id"]),
@@ -450,7 +453,7 @@ def _kept_items(campaign):
     )
 
 
-def _catalog(request, configuration, campaign):
+def _catalog(request, configuration, campaign, *, movable):
     """List named page slots and independent email revisions for per-mail selection.
 
     The email tables are action tables (#879): their Delete dialogs post the
@@ -458,6 +461,9 @@ def _catalog(request, configuration, campaign):
     redraws them in place from its own address once the change is applied.
     Each row says whether it was kept as is in the campaign wizard
     (``kept``), which the list shows in place of Default text (#1404 PR 6b).
+    The pages a Family opens after signing in are listed in the form's order,
+    which can change while ``movable`` (``page_order.page_list``, #1063); the
+    texts shown outside the form are listed apart.
     """
     pages, emails = catalog_entries(configuration, campaign)
     kept = _kept_items(campaign)
@@ -471,7 +477,10 @@ def _catalog(request, configuration, campaign):
         "stewardship/content-catalog.html",
         {
             "campaign": campaign,
-            "pages": pages,
+            "page_list": page_list(
+                campaign.active_configuration.values, pages, movable=movable
+            ),
+            "order_url": reverse("admin:content_page_order"),
             "emails": emails,
             "base_digest": configuration.active_configuration.digest,
             "delete_url": reverse("admin:content_delete"),
@@ -1136,7 +1145,10 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             state = _state(service)
             configuration, campaign = state[0], _content_campaign(state, campaign_id)
             if kind is None:
-                response = _catalog(request, configuration, campaign)
+                # The order locks as the campaign's other structure does.
+                campaigns, held = state[1], state[3]
+                movable = _target(configuration, campaigns, held, campaign_id)[1]
+                response = _catalog(request, configuration, campaign, movable=movable)
             else:
                 label, previous, note, shown = editor_content(
                     configuration, campaign, kind, slot, revision_id

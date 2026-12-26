@@ -50,6 +50,51 @@
 .content-page .content-create { margin: var(--s2) 0 0; }
 .content-page #email-templates .panel-body > .help { margin-top: var(--s5); }
 
+/* The Family pages in the form's order (page-order-list.html, #1063): each
+   row's position with its drag handle (reorder.css), its name and its texts,
+   whose first lines line up with the menu, or with the words in its place.
+   Where the panel is narrow the texts stand under the name. */
+.content-page .page-order .panel-body > p:not(.status-line, .page-order-usual) { margin: 0 0 var(--s4); font-size: var(--text-md); }
+.content-page .page-order .notice { margin-bottom: var(--s4); }
+.page-order > .panel-body { container: page-order / inline-size; }
+.page-order-head, .page-order-row { display: grid; grid-template-columns: 6.5rem 15rem minmax(0, 1fr); column-gap: var(--s4); }
+.page-order-head { padding-bottom: var(--s2); border-bottom: 1px solid var(--border); font-size: var(--text-md); font-weight: 600; }
+.page-order-rows { margin: 0; padding: 0; list-style: none; }
+.page-order-row { align-items: start; padding: var(--s2) 0; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
+.page-order-position { display: flex; align-items: center; min-height: var(--control-h); }
+.page-order-position > .select { min-width: 0; padding-inline: var(--s3) var(--s6); }
+.page-order-fixed { color: var(--text-muted); font-size: var(--text-sm); }
+.page-order-name, .page-order-texts { margin: 0; padding-block: calc((var(--control-h) - 1lh) / 2); }
+.page-order-name { font-weight: 600; }
+.page-order-texts { min-width: 0; }
+.page-order-texts > .help { margin: 0; }
+.content-page .page-order-texts > .content-items { padding: 0; list-style: none; }
+/* The reason beside Use the usual order keeps its room while the button can
+   be used (UI-R-011, UI-R-013). */
+.page-order-usual { margin: var(--s4) 0 0; }
+.page-order-usual [aria-disabled="false"] + .help { visibility: hidden; }
+@container page-order (width < 44rem) {
+  .page-order-head, .page-order-row { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .page-order-head > :last-child { display: none; }
+  .page-order-texts { grid-column: 2; padding-top: 0; }
+}
+/* Text at twice its size on a phone: a column beside the menu has no room. */
+@container page-order (width < 12rem) {
+  .page-order-head, .page-order-row { grid-template-columns: minmax(0, 1fr); }
+  .page-order-texts { grid-column: 1; }
+  .page-order-texts .content-items { overflow-wrap: anywhere; }
+}
+/* A finger uses the menu, not the handle; the status line may take two. */
+@media (max-width: 40rem) {
+  .page-order-row .reorder-handle { display: none; }
+  .page-order .status-line { align-items: flex-start; min-height: 2lh; }
+}
+/* The review: the order now and after, side by side where there is room. */
+.page-order-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--s4); margin-top: var(--s4); }
+.page-order-compare h3 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+.page-order-compare ol { margin: 0; padding: 0; list-style: none; font-size: var(--text-md); }
+.page-order-compare li + li { margin-top: var(--s1); }
+
 /* ---- The editor ---------------------------------------------------------- */
 
 /* Each field group and the writing area: its label, its control, then room.

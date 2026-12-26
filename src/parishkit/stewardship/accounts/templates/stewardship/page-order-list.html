@@ -1,0 +1,30 @@
+{% load i18n static stewardship %}{% comment %}
+Pages and emails' Family pages (content-catalog.html; #1063): the pages a
+Family opens after signing in, in the form's order, then the texts shown
+outside the form. page_order.page_list builds page_list.
+
+Each row is a page: its Position menu and drag handle, its name, each of its
+texts with a link to its editor (page-text.html), and why it isn't shown now.
+Welcome, Review and Thank you never move and say so where the menu would be
+(UI-R-019). A row's hidden field is its place: the server reads the order of
+the fields, and the change gate sees a move by them (data-change-setting). The
+menus have no name, so they post nothing. page-order-v1.js runs the menus and
+Use the usual order; the family's reorder.js drags.
+
+Save opens the review dialog below, whose Apply redraws every region here. A
+locked campaign shows the same rows with numbers, and why, and no form.
+{% endcomment %}{% with movable=page_list.movable count=page_list.places|length %}<section id="family-pages" data-in-place-region data-refresh-url="{{ refresh_url }}" aria-labelledby="family-pages-title">{% if movable %}<form id="page-order-form" class="panel page-order" method="post" action="{{ order_url }}" autocomplete="off" data-review-open="page-order-review" data-require-change="base_digest" data-page-order data-usual="{{ page_list.usual }}" data-said-moved="{% translate '{name} moved to position {position} of {count}.' %}" data-said-usual="{% translate 'The pages are back in the usual order.' %}">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="base_digest" value="{{ base_digest }}">{% else %}<div class="panel page-order">{% endif %}
+<div class="panel-header"><h2 id="family-pages-title" tabindex="-1">{% translate "Family pages" %}</h2></div>
+<div class="panel-body">{% if movable %}<p>{% translate "Families go through these pages in this order after signing in. Choose a page's text to edit it." %}</p>
+{% else %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg><div class="notice-body"><p>{% translate "The order is locked: it can change only while the campaign is a draft in Testing. You can still edit each page's text." %}</p></div></div>{% endif %}
+<div class="page-order-head" aria-hidden="true"><div>{% translate "Position" %}</div><div>{% translate "Page" %}</div><div>{% translate "Texts" %}</div></div>
+<ol class="page-order-rows" role="list" aria-label="{% translate 'Family pages, in order' %}"{% if movable %} data-reorder{% endif %}>{% for row in page_list.rows %}
+<li class="page-order-row" data-page="{{ row.key }}"{% if movable %} data-reorder-item{% if row.fixed %} data-reorder-{{ row.fixed }}{% endif %}{% endif %}>{% if movable and not row.fixed %}<input type="hidden" name="page" value="{{ row.key }}" data-change-setting>{% endif %}<div class="page-order-position">{% if row.fixed == "first" %}<span class="page-order-fixed">{% translate "Always first" %}</span>{% elif row.fixed %}<span class="page-order-fixed">{% translate "Always last" %}</span>{% elif movable %}<span class="reorder-handle" data-reorder-handle aria-hidden="true" title="{% translate 'Drag to move' %}"></span><label class="visually-hidden" for="page-position-{{ row.key }}">{% blocktranslate with name=row.name %}Position of {{ name }}{% endblocktranslate %}</label><select class="select" id="page-position-{{ row.key }}" data-page-position>{% for place in page_list.places %}<option{% if place == row.position %} selected{% endif %}>{{ place }}</option>{% endfor %}</select>{% else %}<span class="visually-hidden">{% translate "Position" %} </span>{{ row.position }}{% endif %}</div>
+<p class="page-order-name">{{ row.name }}</p>
+<div class="page-order-texts">{% if row.off %}<p class="help">{{ row.off }}</p>{% endif %}{% if row.texts %}<ul class="content-items">{% for page in row.texts %}{% include "stewardship/page-text.html" %}{% endfor %}</ul>{% endif %}</div></li>{% endfor %}</ol>
+{% if movable %}<p class="page-order-usual">{% button type="button" variant="secondary" data-page-order-usual aria-disabled=page_list.is_usual|yesno:"true,false" aria-describedby=page_list.is_usual|yesno:"page-order-usual-hint,"|default:None %}{% translate "Use the usual order" %}{% endbutton %} <span class="help" id="page-order-usual-hint">{% translate "The pages are in the usual order." %}</span></p>
+<p class="status-line" role="status" data-page-order-said></p></div>
+<div class="panel-footer form-footer"><p>{% translate "Save" as save_label %}{% translate "Move a page to save the order." as order_hint %}{% include "stewardship/components/review-changes-button.html" with hint=order_hint label=save_label %}</p></div></form>{% else %}</div></div>{% endif %}</section>{% endwith %}
+{% if page_list.movable %}{% include "stewardship/components/review-outcome.html" with outcome_id="page-order-outcome" %}
+{% translate "Save this order?" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="page-order-review" title=review_title apply_url=order_url outcome_id="page-order-outcome" fallback="family-pages-title" describedby="page-order-summary" %}{% endif %}
+<section class="panel" aria-labelledby="other-pages-title"><div class="panel-header"><h2 id="other-pages-title">{% translate "Pages outside the form" %}</h2></div><div class="panel-body"><p>{% translate "Families see these texts at sign-in, or while the form isn't open to them, so they have no order." %}</p><ul class="content-items">{% for page in page_list.others %}{% include "stewardship/page-text.html" %}{% endfor %}</ul></div></section>

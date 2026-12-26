@@ -187,8 +187,10 @@ def test_delete_selected_stays_unavailable_until_a_box_is_ticked(
     failures = watch(page)
     bulk = page.get_by_role("button", name="Delete selected")
     assert bulk.is_disabled()
-    before = bulk.bounding_box()
     boxes = page.locator("input[data-select-row]")
+    # In view first, so that ticking a box scrolls nothing.
+    boxes.last.scroll_into_view_if_needed()
+    before = bulk.bounding_box()
     assert boxes.count() == 2
     boxes.nth(0).check()
     assert not bulk.is_disabled()

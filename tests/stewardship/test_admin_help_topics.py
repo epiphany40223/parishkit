@@ -984,6 +984,7 @@ PAGE_TEMPLATES = TEMPLATES | {
     "content_edit": "content-settings.html",
     "content_revision": "content-settings.html",
     "content_delete": "content-catalog.html",
+    "content_page_order": "content-catalog.html",
     "schedule_delete": "schedule-settings.html",
 }
 # The POST-only deletions, imports and email reviews of Hosted files and Users,

@@ -50,10 +50,7 @@ PAGE_LABELS = {
     "member_census": _("Member census introduction"),
     "ministry": _("Ministry introduction"),
     "financial": _("Financial stewardship introduction"),
-    "closing": _(
-        "Closing page (shown after the Financial stewardship page; remove it to "
-        "skip the page)"
-    ),
+    "closing": _("Closing page (remove its text to skip the page)"),
     "additional": _("Additional information prompt"),
     "review": _("Review and attestation introduction"),
     # The page draws these itself (#3092), so a text that repeats them, as

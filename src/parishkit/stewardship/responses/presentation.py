@@ -1,12 +1,10 @@
 """A scoped browser projection: effective values only, never competing values."""
 
-import re
-from html import unescape
 from zoneinfo import ZoneInfo
 
 from parishkit.parishsoft import HEAD_MEMBER_TYPES
 from parishkit.stewardship.accounts.branding_context import campaign_artwork
-from parishkit.stewardship.campaigns.family_pages import page_order
+from parishkit.stewardship.campaigns.family_pages import has_text, page_order
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.work_locks import require_work_order
@@ -489,11 +487,6 @@ def _page_content(baseline, campaign, family, names, member_count, financial):
     pages = render_pages(baseline.configuration_id, campaign, slots, substitutions)
     # An Admin skips the optional closing page by removing or emptying its
     # content; markup with no visible text must not add an empty page.
-    if "closing" in pages and not _has_text(pages["closing"]):
+    if "closing" in pages and not has_text(pages["closing"]):
         del pages["closing"]
     return pages
-
-
-def _has_text(html):
-    """True when rendered page HTML shows visible text, not only empty tags."""
-    return bool(unescape(re.sub(r"<[^>]*>", "", html)).strip())
