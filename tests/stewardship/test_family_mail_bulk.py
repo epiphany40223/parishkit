@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from parishkit.stewardship.deployment import (
     BULK_SEND_BATCH_VARIABLE,
     load_deployment,
 )
+from parishkit.stewardship.jobs import family_mail_bulk
 from parishkit.stewardship.jobs.family_mail_bulk import BulkSettings
 from parishkit.stewardship.jobs.scanning import RecentHints
 from parishkit.stewardship.runtime_process import drained_task_types
@@ -158,6 +160,27 @@ def test_bulk_settings_are_validated():
     for batch in (0, 101, "20", True):
         with pytest.raises(ValueError):
             BulkSettings(batch)
+
+
+def test_a_send_goes_on_past_a_batch_that_finishes_nothing(monkeypatch):
+    """Emails a batch skips (their Families just answered) do not end a real
+    send while others are due; each email is tried once (#3933)."""
+    monkeypatch.setattr(family_mail_bulk, "IDLE_POLL_SECONDS", 0)
+    due = ["answered", "answered too", "waiting"]
+    seen = []
+
+    def step(exclude):
+        """One batch of one email; only the last can be sent."""
+        left = [name for name in due if name not in exclude]
+        if not left:
+            stop.set()
+            return 0, ()
+        seen.append(left[0])
+        return int(left[0] == "waiting"), left[:1]
+
+    stop = Event()
+    assert family_mail_bulk._drain(step, stop, None) == 1
+    assert seen == due
 
 
 def test_the_scheduler_drains_delivery_only_with_the_batched_transport():

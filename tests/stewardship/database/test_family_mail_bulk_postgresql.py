@@ -7,6 +7,7 @@ several synthetic Families, with a fake provider standing in for Gmail.
 
 import json
 from datetime import timedelta
+from functools import partial
 from threading import Barrier, Thread
 from time import sleep
 from uuid import uuid4
@@ -88,8 +89,13 @@ def families(request, monkeypatch):
         return data
 
     monkeypatch.setattr(response_builders, "response_source", source)
-    # One pass per call: no idle wait for work that will never come here.
-    monkeypatch.setattr(family_mail_bulk, "IDLE_SECONDS", 0)
+    # One pass per call: every due item is tried once, with no idle wait for
+    # work that will never come here. (IDLE_SECONDS = 0 would also end the pass
+    # at the first batch that finishes nothing, and a slow machine's batch may
+    # hold only items to skip, with others still due: #3933.)
+    monkeypatch.setattr(
+        family_mail_bulk, "_drain", partial(family_mail_bulk._drain, idle_seconds=0)
+    )
     harness, path = request.getfixturevalue("dispatch_worker")
     from parishkit.stewardship.campaigns.credential_keys import (
         initialize_key_inventories,
