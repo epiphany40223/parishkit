@@ -1,7 +1,9 @@
 """Real and hostile sample uploads for the hosted-file tests (#346)."""
 
 import io
+import struct
 import zipfile
+import zlib
 
 from PIL import Image
 
@@ -243,3 +245,34 @@ def duplicate_entries(first, second):
             )
             package.writestr(part.lstrip("/"), "<document/>")
     return stream.getvalue()
+
+
+def png_without_pixels():
+    """A PNG of a header and an end alone, each with its right check sum."""
+    chunks = ((b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)), (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data))
+        for kind, data in chunks
+    )
+
+
+def jpeg_with(tag, kind, value):
+    """A turned photo whose EXIF ``tag`` holds a ``value`` of the wrong ``kind``."""
+    entries = sorted([(0x0112, 3, 1, struct.pack("<HH", 6, 0)), (tag, *kind, value)])
+    exif = b"Exif\0\0II*\0" + struct.pack("<IH", 8, len(entries))
+    exif += b"".join(struct.pack("<HHI", *entry[:3]) + entry[3] for entry in entries)
+    output = io.BytesIO()
+    Image.new("RGB", (4, 2)).save(output, format="JPEG", exif=exif + bytes(4))
+    return output.getvalue()
+
+
+# Each made Pillow raise something other than its own errors.
+BROKEN_PICTURES = {
+    "png-without-pixels": png_without_pixels(),
+    "resolution-in-words": jpeg_with(0x011A, (2, 4), b"abc\0"),
+    "description-in-numbers": jpeg_with(0x010E, (11, 1), bytes(4)),
+    "width-in-words": jpeg_with(0x0100, (2, 4), b"abc\0"),
+}

@@ -18,6 +18,7 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.web.security import FILE_CSP
 
+from ..hosted_file_samples import png_without_pixels
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
@@ -263,7 +264,7 @@ def test_preview_refuses_a_changed_yaml_base(
 
 
 @pytest.mark.parametrize(
-    "kind", ["missing", "signature", "hidden", "repeated", "csrf", "stale"]
+    "kind", ["missing", "signature", "broken", "hidden", "repeated", "csrf", "stale"]
 )
 def test_bad_uploads_never_create_durable_bundles(auth_service, google, media, kind):
     """Invalid bodies and stale configuration are refused before image persistence."""
@@ -273,6 +274,8 @@ def test_bad_uploads_never_create_durable_bundles(auth_service, google, media, k
         data.pop("logo")
     elif kind == "signature":
         data["logo"] = SimpleUploadedFile("private.html", b"<script>private</script>")
+    elif kind == "broken":
+        data["logo"] = SimpleUploadedFile("logo.png", png_without_pixels())
     elif kind == "hidden":
         data["path"] = "/private/directory"
     elif kind == "repeated":
@@ -288,7 +291,7 @@ def test_bad_uploads_never_create_durable_bundles(auth_service, google, media, k
     # page again, its summary linked to the field (#750).
     if kind == "stale":
         assert "This page changed in another tab or session." in refusal(response)
-    elif kind == "signature":
+    elif kind in ("signature", "broken"):
         assert b'href="#id_logo"' in response.content
         assert b"data-review-answer" not in response.content
     assert not BrandingBundle.objects.exists()

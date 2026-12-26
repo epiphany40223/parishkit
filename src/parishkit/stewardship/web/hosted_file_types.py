@@ -14,9 +14,9 @@ import zlib
 from dataclasses import dataclass
 from io import BytesIO
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
-from .content import MAX_IMAGE_PIXELS
+from .content import MAX_IMAGE_PIXELS, UNREADABLE_IMAGE
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_SIDE = 2048
@@ -303,14 +303,7 @@ def _normalized_image(data, image_format):
             kind = "png"
     except FileRefused:
         raise
-    except (
-        OSError,
-        ValueError,
-        SyntaxError,
-        UnidentifiedImageError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-    ):
+    except UNREADABLE_IMAGE:
         raise FileRefused("image") from None
     result = output.getvalue()
     if len(result) > MAX_FILE_BYTES:

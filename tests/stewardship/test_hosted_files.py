@@ -253,6 +253,14 @@ def test_hostile_and_unsupported_uploads_are_refused(data, reason):
     assert refused.value.reason == reason
 
 
+@pytest.mark.parametrize("name", samples.BROKEN_PICTURES)
+def test_a_broken_picture_is_refused_like_any_other(name):
+    """Not an error page: Pillow fails on these with Python's own errors."""
+    with pytest.raises(FileRefused) as refused:
+        detect(samples.BROKEN_PICTURES[name])
+    assert refused.value.reason == "image"
+
+
 @pytest.mark.parametrize(
     ("data", "reason"),
     [
