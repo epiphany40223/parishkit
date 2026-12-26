@@ -245,7 +245,6 @@ def test_new_report_pages_refuse_or_explain_without_a_current_campaign(
     (the menu pages with the menu's "No current campaign", #1128), and no
     form starts an export.
     """
-    from parishkit.stewardship.reports.exact_models import ExactExportRequest
     from parishkit.stewardship.reports.export_models import ExportRequest
 
     archived_campaign(auth_service.store)
@@ -302,7 +301,6 @@ def test_new_report_pages_refuse_or_explain_without_a_current_campaign(
         response = browser.post(reverse(f"admin:{name}", args=args), values)
         assert response.status_code < 500, (name, response.status_code)
     assert not ExportRequest.objects.exists()
-    assert not ExactExportRequest.objects.exists()
 
 
 def test_reports_root_takes_a_ministry_leader_to_ministry_requests(

@@ -1283,7 +1283,9 @@ and the page sends `Cache-Control: no-store`. Top to bottom:
    shown unavailable with the sentence that says why
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)). The
    page no longer offers the latest-data export, and no command requests one
-   (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
+   (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780));
+   the status page of such a request is gone too
+   ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)).
 
 The page shows counts only, never a Family's name or identifier; the
 directory's [Response filters](#response-filters) list the Families behind

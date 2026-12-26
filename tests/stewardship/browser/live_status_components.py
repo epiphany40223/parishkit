@@ -57,11 +57,9 @@ TASK_STAGING_STATUS = "/live-task-staging-status"
 # The same run's page and status while it still waits for a worker (#1947).
 TASK_QUEUED_PAGE = "/live-task-queued"
 TASK_QUEUED_STATUS = "/live-task-queued-status"
-# A report export and a latest-data export, and a configuration change's
-# status, which update themselves (#519 PR 7b, #1586). The two exports share
-# one address form (the view draws whichever the job is).
+# A report export and a configuration change's status, which update
+# themselves (#519 PR 7b, #1586).
 EXPORT = reverse("admin:report_export", args=[UUID(int=720)])
-EXACT = reverse("admin:report_export", args=[UUID(int=721)])
 CHANGE = reverse("admin:configuration_request", args=[UUID(int=722)])
 # Change status of a stuck live end-date change, which offers Cancel this
 # change (#2808); its cancellation's address; the page once the cancellation
@@ -228,32 +226,6 @@ def components(context, admin):
                 "retry_key": UUID(int=723),
                 "report_url": "/participation",
                 "report_name": "Participation",
-            },
-        )
-
-    def exact(state, export_id=None):
-        """A latest-data export's page in ``state``; once its figures are
-        ready, ``export_id`` names the file's export."""
-        job = SimpleNamespace(
-            pk=UUID(int=721),
-            format="xlsx",
-            population_scope="current",
-            submission_watermark=4,
-            through_date=now.date(),
-            timezone_configuration=SimpleNamespace(timezone="America/New_York"),
-            browser_timezone="America/Los_Angeles",
-            created_at=now.isoformat(),
-        )
-        return render_to_string(
-            "stewardship/report-exact.html",
-            page
-            | {
-                "job": job,
-                "status": {"state": state, "export_id": export_id},
-                "source": {"generation": 3, "promoted_at": now.isoformat()},
-                "mutable": True,
-                "retry_key": UUID(int=724),
-                "report_url": "/participation",
             },
         )
 
@@ -450,8 +422,6 @@ def components(context, admin):
                 blocker_started=now - timedelta(minutes=4),
             ),
         ),
-        EXACT: exact("failed"),
-        "/live-exact-ready": exact("succeeded", export_id=UUID(int=725)),
         CHANGE: change("staged"),
         "/live-change-applied": change("applied"),
         CHANGE_STUCK: change("validating", CANCELLING, cancel="offer"),

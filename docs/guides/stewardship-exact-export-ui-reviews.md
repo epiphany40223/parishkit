@@ -1,5 +1,9 @@
 # Native exact-export review ledger
 
+> **Removed:** the latest-data export's status page, Cancel and Retry are gone
+> ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)). This
+> record describes the increment as it was delivered.
+
 Scope and acceptance: [increment guide](stewardship-exact-export-ui.md).
 Follow the [automated delivery cycle](../plans/stewardship/overall.md#automated-phase-delivery-cycle).
 All rounds use exact Claude permission preflights and Pika's independent

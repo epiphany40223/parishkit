@@ -8,8 +8,10 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from django.db import DatabaseError
 from django.http import HttpResponse
 from django.test import RequestFactory
+from django.urls import reverse
 
 from parishkit.stewardship.reports import (
     directory_export_views,
@@ -73,14 +75,56 @@ def test_native_expired_download_says_the_file_is_gone(monkeypatch):
 def test_an_outage_reading_an_expired_export_is_the_503_page(monkeypatch):
     """A database failure while drawing the "no longer available" page is the
     export error page's temporary outage, never a 500."""
-    from django.db import DatabaseError
-
     _failing(monkeypatch, export_ui, ExportExpired("This export has expired."))
     rows = Mock()
     rows.objects.get.side_effect = DatabaseError("private detail")
     monkeypatch.setattr(export_ui, "ExportRequest", rows)
     response = export_ui.command(RequestFactory().post("/"), uuid4(), action="download")
     assert response.status_code == 503 and b"private detail" not in response.content
+
+
+def _ask(action, query=""):
+    """The export page's answer (``detail``), or one of its actions'."""
+    identifier, factory = uuid4(), RequestFactory()
+    if action == "detail":
+        response = export_ui.detail(factory.get("/" + query), identifier)
+    else:
+        response = export_ui.command(
+            factory.post("/" + query), identifier, action=action
+        )
+    return response, reverse("admin:report_export", args=[identifier])
+
+
+@pytest.mark.parametrize("action", ["detail", "cancel", "retry", "download"])
+def test_an_outage_links_back_to_the_export(monkeypatch, action):
+    """A database failure is fixed text, the export's own address and when to
+    try again, on the page and on every action."""
+    _failing(monkeypatch, export_ui, DatabaseError("private detail"))
+    response, address = _ask(action)
+    assert response.status_code == 503
+    assert response["Retry-After"] == "5"
+    assert response["Cache-Control"] == "no-store"
+    assert response.stewardship_safe_error
+    assert address.encode() in response.content
+    assert b"private detail" not in response.content
+
+
+@pytest.mark.parametrize("action", ["detail", "cancel", "retry", "download"])
+def test_a_query_string_is_refused(monkeypatch, action):
+    """Neither the page nor any of its actions takes a query string: 400,
+    before the export is read."""
+    monkeypatch.setattr(export_ui, "runtime", Mock())
+    monkeypatch.setattr(export_ui, "_principal", Mock())
+    monkeypatch.setattr(export_ui, "ExportRequest", None)
+    response, _ = _ask(action, "?x=1")
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("action", ["cancel", "retry", "download"])
+def test_an_export_action_is_never_a_get(action):
+    """A prefetched or reloaded link cannot change an export."""
+    request = RequestFactory().get("/")
+    assert export_ui.command(request, uuid4(), action=action).status_code == 405
 
 
 def test_the_gone_page_links_back_to_its_report():

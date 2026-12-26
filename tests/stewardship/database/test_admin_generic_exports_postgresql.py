@@ -2,8 +2,8 @@
 
 #2780 retires ``export status``, ``export cancel``, ``export retry``,
 ``export download`` and ``export exact status``/``cancel``/``retry``
-(with the host wrapper's ``export fetch``). Every export, report or
-latest-data, has one page (``report_export``), and its whole flow works
+(with the host wrapper's ``export fetch``). Every export has one page
+(``report_export``), and its whole flow works
 through the generic interface (#2779), proved here end to end on the
 restricted web login: an export's state read and followed with ``--watch``
 until its file is ready, the file saved with ``post --out`` (the page's

@@ -18,10 +18,6 @@ import pytest
 
 from .in_place_commands_components import (
     DELIVERY,
-    EXACT_CANCEL,
-    EXACT_FAILED,
-    EXACT_QUEUED,
-    EXACT_RETRY,
     EXPORT_CANCEL,
     EXPORT_FAILED,
     EXPORT_QUEUED,
@@ -124,64 +120,38 @@ def announced(page, text):
     expect(page.locator(LIVE)).to_contain_text(text)
 
 
-@pytest.mark.parametrize(
-    "address, post, name, message, shown",
-    [
-        (
-            EXPORT_FAILED,
-            EXPORT_RETRY,
-            "Retry export",
-            "Export retry started.",
-            "Your file is ready.",
-        ),
-        (
-            EXACT_FAILED,
-            EXACT_RETRY,
-            "Retry export",
-            "Export retry started.",
-            "The export's figures are ready.",
-        ),
-    ],
-)
-def test_export_commands_are_in_place(
-    page, component_origin, address, post, name, message, shown
-):
-    """Retry export and Cancel export post once (a double click included),
-    follow the view's redirect back and swap the status panel in. The button
+def test_export_retry_is_in_place(page, component_origin):
+    """Retry export posts once (a double click included), follows the view's
+    redirect back and swaps the status panel in. The button
     is gone then, so focus falls back into the panel (the page has no
     Refresh status link, #1586) rather than up to the page heading, and the
     address is the redirect's, with the panel's fragment."""
-    open_marked(page, component_origin, address)
-    hold_polls(page, component_origin, address)
-    posts = count_requests(page, "POST", post)
-    button = page.get_by_role("button", name=name, exact=True)
+    open_marked(page, component_origin, EXPORT_FAILED)
+    hold_polls(page, component_origin, EXPORT_FAILED)
+    posts = count_requests(page, "POST", EXPORT_RETRY)
+    button = page.get_by_role("button", name="Retry export", exact=True)
     offset = wheel_to(page, button)
     button.dblclick()
-    announced(page, message)
+    announced(page, "Export retry started.")
     stayed(page, offset)
-    visible(page.locator("#export-status").get_by_text(shown, exact=False))
-    hidden(page.get_by_role("button", name=name, exact=True))
+    visible(page.locator("#export-status").get_by_text("Your file is ready."))
+    hidden(button)
     assert page.evaluate(
         "document.getElementById('export-status').contains(document.activeElement)"
     )
-    assert posts == [component_origin + post]
-    assert page.url.startswith(component_origin + address + "?")
+    assert posts == [component_origin + EXPORT_RETRY]
+    assert page.url.startswith(component_origin + EXPORT_FAILED + "?")
     assert page.url.endswith("#export-status")
 
 
-@pytest.mark.parametrize(
-    "address, post", [(EXPORT_QUEUED, EXPORT_CANCEL), (EXACT_QUEUED, EXACT_CANCEL)]
-)
-def test_cancel_answers_the_no_longer_available_page(
-    page, component_origin, address, post
-):
+def test_cancel_answers_the_no_longer_available_page(page, component_origin):
     """A cancelled export has ended (#1398): Cancel's 303 lands on the status
     page, which now answers the fixed "no longer available" page (410). It
     is shown whole, as a native submission shows it, with its link back to
     the report, and the POST is sent once."""
-    open_marked(page, component_origin, address)
-    hold_polls(page, component_origin, address)
-    posts = count_requests(page, "POST", post)
+    open_marked(page, component_origin, EXPORT_QUEUED)
+    hold_polls(page, component_origin, EXPORT_QUEUED)
+    posts = count_requests(page, "POST", EXPORT_CANCEL)
     button = page.get_by_role("button", name="Cancel export", exact=True)
     wheel_to(page, button)
     button.click()
@@ -189,7 +159,7 @@ def test_cancel_answers_the_no_longer_available_page(
     visible(page.get_by_text("This export is no longer available."))
     visible(page.get_by_role("link", name="Participation", exact=True).last)
     painted(page)
-    assert posts == [component_origin + post]
+    assert posts == [component_origin + EXPORT_CANCEL]
 
 
 def test_refused_export_retry_is_shown_once(page, component_origin):

@@ -1252,7 +1252,7 @@ def test_a_ministry_leaders_export_names_the_dashboard_without_a_link():
     campaign = CAMPAIGNS["active"]
     for role, linked in (("ministry_leader", False), ("staff", True)):
         items = _menu(role, campaign, "production")
-        # Every export, a latest-data one included, shares one page (NAV-12).
+        # Every export shares one page (NAV-12).
         match = _match("report_export", request_id=uuid4())
         _, trail = navigation.build(match, items)
         assert trail[-2]["label"] == navigation.PAGES["response_dashboard"].label

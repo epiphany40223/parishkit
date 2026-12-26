@@ -730,17 +730,16 @@ def test_live_status_pages_update_themselves_and_dismiss_in_place():
 
 
 def test_remaining_live_status_pages_update_themselves():
-    """Background task, Change status and both report export pages have no
+    """Background task, Change status and the report export page have no
     Refresh link (#1586); each region wraps the page's live-status element,
     so live-status-v1.js watches the one an in-place answer brings. The
-    export pages' Retry and Cancel no longer hand focus to a Refresh link.
-    Their campaign-work notice is a region of its own, drawn even when
+    export page's Retry and Cancel no longer hand focus to a Refresh link.
+    Its campaign-work notice is a region of its own, drawn even when
     empty, so it comes and goes with the buttons it explains."""
     for name, region in (
         ("background-task.html", "task-status"),
         ("configuration-request.html", "change-status"),
         ("report-export.html", "export-status"),
-        ("report-exact.html", "export-status"),
     ):
         text = (TEMPLATES / name).read_text()
         assert 'data-in-place="refresh"' not in text, name
@@ -753,8 +752,8 @@ def test_remaining_live_status_pages_update_themselves():
             r"\{% include 'stewardship/[\w-]+-status\.html' %\}", head
         ), name
         if name.startswith("report-"):
-            # Both export pages are converted (#2761, #3072): the lock is a
-            # family warning notice.
+            # The export page is converted (#2761): the lock is a family
+            # warning notice.
             assert (
                 '<div id="export-lock" data-in-place-region>{% if not mutable %}'
                 '<p class="notice notice-warning" id="export-locked">'

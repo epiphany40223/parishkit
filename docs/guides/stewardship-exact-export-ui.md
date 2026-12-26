@@ -1,5 +1,8 @@
 # Native queued exports and regeneration
 
+> **Removed:** the latest-data export's status page, Cancel and Retry are gone
+> ([#3902](https://github.com/epiphany40223/parishkit/issues/3902)).
+>
 > **Superseded:** exports are now point-in-time, with no kept copies and no
 > Regenerate ([point-in-time exports](../specs/stewardship/operations/spec.md#point-in-time-exports),
 > [#1398](https://github.com/epiphany40223/parishkit/issues/1398)). This

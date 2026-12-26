@@ -665,11 +665,10 @@ def test_new_digest_emails_link_their_report_pages():
 
 
 def test_every_export_shares_one_page():
-    """A latest-data export's page is the shared export page (decision 8)."""
+    """One page and its actions, whatever the report (NAV-12)."""
     page = reverse("admin:report_export", args=[TASK])
     for name in ("report_export_cancel", "report_export_retry"):
         assert reverse(f"admin:{name}", args=[TASK]).startswith(page)
-    assert "report_exact" not in navigation.PAGES
     # No old address is kept for them (#864).
     for old in (
         f"/admin/reports/exact-exports/{T}/",

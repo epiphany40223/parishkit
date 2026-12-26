@@ -1607,10 +1607,10 @@ pk-admin post --from delete.json --form report-delete-review-apply --yes
 
 A report export (the Response dashboard's **Export**, and the export of
 every other report page) is a file the server makes in the background,
-which its page follows and then downloads. Every export, report or
-latest-data, has one page, **Report export** (`report_export` with its
-`request_id`), which runs through `get` and `post`: `get` reads its state
-(`--watch` follows it while it is being made), and its forms are
+which its page follows and then downloads. Every export has one page,
+**Report export** (`report_export` with its `request_id`), which runs
+through `get` and `post`: `get` reads its state (`--watch` follows it while
+it is being made), and its forms are
 **Download export** (`export-download`), **Retry export**
 (`export-retry`) and **Cancel export** (`export-cancel`). Every `export`
 command and the wrapper's `export fetch` are retired
@@ -1716,15 +1716,6 @@ pk-admin post information_queue --form table-filters stage=to_handle \
 pk-admin post --from information.json --form table-export --submit format=xlsx \
     history=yes --out landed.json
 ```
-
-#### Latest-data exports
-
-A latest-data export calculates today's figures first and then hands off
-to an ordinary export. No page requests one any more: `export exact
-create` is retired with no replacement (Administrator, 2026-12-07). An
-existing request's page is the shared export page: while the figures are
-calculated it offers Retry export and Cancel export, and once handed off
-it links the export's own page, whose Download saves the file.
 
 ### Limitations download
 

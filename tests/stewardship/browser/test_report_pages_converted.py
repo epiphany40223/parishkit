@@ -1,24 +1,21 @@
 """The last Parish data pages on the converted base (#3072, A6 slice 4).
 
-A6 of #2420, slice 4: Past campaigns, a latest-data export's page and the
-four review worklists' refusal pages stand on admin-page.html in the family
-look. Each state here loads no ui-v1.css and draws no classic body, fits
-1366 and 320 px with no sideways page scroll and nothing past the page
-column (the UI conventions' "Product facts": every page works at 320 px; a
-wide table scrolls inside its own region, UI-R-030), passes axe in light and
-dark (UI-A-002), and keeps the heading the base draws. A refusal
-page draws one family notice at its status's level, its icon beside its
-words (UI-R-025, UI-R-022). Each page's own layout is read too: Past
-campaigns' column a step between its parts, Add an archive file's heading
-at its panel's top as This campaign's archive's is, and at 1366 px every
-column but the last beside the pinned Remove (its headings wrap between
-words); the export's details each a cell, its label over its value; a
-refusal's way back a step below its notice. The Review dialog's card lists
-its figures and notes as labels beside their values (over them on a
-phone), and a long file name with no space in it wraps inside its value.
-What each page does is held by its own tests (``test_past_campaigns.py``,
-``test_report_workspace.py``, ``test_live_status_in_place.py``,
-``test_refusal_notices.py``).
+A6 of #2420, slice 4: Past campaigns and the four review worklists' refusal
+pages stand on admin-page.html in the family look. Each state here loads no
+ui-v1.css and draws no classic body, fits 1366 and 320 px with no sideways
+page scroll and nothing past the page column (the UI conventions' "Product
+facts": every page works at 320 px; a wide table scrolls inside its own
+region, UI-R-030), passes axe in light and dark (UI-A-002), and keeps the
+heading the base draws. A refusal page draws one family notice at its status's
+level, its icon beside its words (UI-R-025, UI-R-022). Each page's own layout
+is read too: Past campaigns' column a step between its parts, Add an archive
+file's heading at its panel's top as This campaign's archive's is, and at 1366
+px every column but the last beside the pinned Remove (its headings wrap
+between words); a refusal's way back a step below its notice. The Review
+dialog's card lists its figures and notes as labels beside their values (over
+them on a phone), and a long file name with no space in it wraps inside its
+value. What each page does is held by its own tests
+(``test_past_campaigns.py``, ``test_refusal_notices.py``).
 """
 
 import pytest
@@ -36,9 +33,7 @@ pytestmark = pytest.mark.parametrize(
 
 # Each state and its heading: Past campaigns with two years, with none,
 # with Review unavailable for an unresolvable year, with the archive
-# unavailable and final, and with a file too large; a latest-data export
-# queued, waiting behind a named task, failed, ready and locked; and each
-# refusal page.
+# unavailable and final, and with a file too large; and each refusal page.
 HEADINGS = {
     past.PAGE: "Past campaigns",
     f"{past.PAGE}-empty": "Past campaigns",
@@ -46,11 +41,6 @@ HEADINGS = {
     f"{past.PAGE}-archive-unavailable": "Past campaigns",
     f"{past.PAGE}-archive-closed": "Past campaigns",
     pages.PAST_TOO_LARGE: "Past campaigns",
-    "/report-exact": "Latest-data export",
-    pages.EXACT_WAITING: "Latest-data export",
-    pages.EXACT_FAILED: "Latest-data export",
-    pages.EXACT_READY: "Latest-data export",
-    pages.EXACT_LOCKED: "Latest-data export",
 } | {path: heading for path, (heading, _level) in pages.REFUSALS.items()}
 # What only that state says, so a fixture that stops drawing its state
 # fails here rather than passing on a page without it.
@@ -60,18 +50,10 @@ SAYS = {
     f"{past.PAGE}-archive-unavailable": "no Family has responded yet",
     f"{past.PAGE}-archive-closed": "A final archive of Stewardship 2027",
     pages.PAST_TOO_LARGE: "This file is larger than 20 MB.",
-    pages.EXACT_WAITING: "the ParishSoft update",
-    pages.EXACT_FAILED: "Calculating this export failed.",
-    pages.EXACT_READY: "The export's figures are ready.",
-    pages.EXACT_LOCKED: "Other campaign work",
     "/information-error-400-item": "Reload this item",
 }
-# The level of each family notice a page draws, in order: a refusal page's
-# one notice, and the failed and locked export's.
-LEVELS = {path: [level] for path, (_heading, level) in pages.REFUSALS.items()} | {
-    pages.EXACT_FAILED: ["danger"],
-    pages.EXACT_LOCKED: ["danger", "warning"],
-}
+# The level of a refusal page's one family notice.
+LEVELS = {path: [level] for path, (_heading, level) in pages.REFUSALS.items()}
 ICONS = {"warning": "i-warning", "danger": "i-error"}
 # The family's steps, in px: a refusal's way back is --s4 below its notice;
 # Past campaigns' parts are --s5 apart.
@@ -86,9 +68,8 @@ S4, S5 = 16, 20
 # the words. Then each page's own parts, where the page has them: the gaps
 # between the visible parts of Past campaigns' column and of a refusal's
 # column, each of Past campaigns' panel headings' offset from its panel's
-# top, the headings of the table's columns that pass the pinned Actions
-# column's left edge (or the scroll box's right edge), and for each of the
-# export's details whether it is one cell with its label over its value.
+# top, and the headings of the table's columns that pass the pinned Actions
+# column's left edge (or the scroll box's right edge).
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -119,20 +100,12 @@ LAYOUT = """() => {
     under = cells.slice(0, -1).filter((th) => box(th).right > edge + 0.5)
       .map((th) => th.querySelector('.sort-link').firstChild.textContent.trim());
   }
-  const facts = document.querySelector('main dl.export-facts');
   return {
     column: gaps(document.querySelector('main .past-campaigns-page')),
     refusal: gaps(document.querySelector('main .refusal-page')),
     // Add an archive file's heading's offset less This campaign's archive's.
     panels: headings.length ? offset(headings[1]) - offset(headings[0]) : null,
     under,
-    facts: facts && [...facts.children].map((cell) => {
-      const dt = cell.querySelector(':scope > dt');
-      const dd = cell.querySelector(':scope > dd');
-      return cell.tagName === 'DIV' && Boolean(dt && dd)
-        && box(dt).bottom <= box(dd).top + 0.5
-        && Math.abs(box(dt).left - box(dd).left) < 0.5;
-    }),
     classic: [...document.styleSheets].some((s) => /ui-v1\\.css/.test(s.href || ''))
       || document.querySelector('.classic-body') !== null,
     sideways: document.documentElement.scrollWidth > window.innerWidth,
@@ -155,7 +128,7 @@ LAYOUT = """() => {
 }"""
 
 
-PARTS = ("column", "refusal", "panels", "under", "facts")
+PARTS = ("column", "refusal", "panels", "under")
 
 
 def expected_parts(path, width):
@@ -164,8 +137,7 @@ def expected_parts(path, width):
     offset from their panel's top, and at 1366 px no column under the
     pinned Remove (#3423) where it has a table (LAYOUT does not read a
     phone's, which scrolls); a refusal's ways back a step below the notice
-    and each other; the export's seven details each one cell, label over
-    value."""
+    and each other."""
     parts = dict.fromkeys(PARTS)
     if path.startswith(past.PAGE):
         parts["column"] = [S5, S5]
@@ -175,8 +147,6 @@ def expected_parts(path, width):
     if path in pages.REFUSALS:
         ways_back = 2 if path == "/information-error-400-item" else 1
         parts["refusal"] = [S4] * ways_back
-    if path.startswith("/report-exact"):
-        parts["facts"] = [True] * 7
     return parts
 
 

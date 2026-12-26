@@ -18,6 +18,7 @@ from psycopg import sql
 from parishkit.stewardship.accounts.auth_incidents import record_incident
 from parishkit.stewardship.accounts.authentication import AuthRuntime
 from parishkit.stewardship.accounts.limiting import Limiter
+from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.export_models import ExportRequest
@@ -137,9 +138,12 @@ def test_export_creation_requires_csrf_and_rejects_arbitrary_inputs(http_scenari
     assert browser.post(path, {}).status_code == 403
     assert post(browser, path, {"report": "system_logs"}).status_code == 400
     request = create(http_scenario)
-    # The page streams under the web role's own login, as in production.
+    # The page streams under the web role's own login, as in production, and
+    # reading it, as it does by itself, never extends the sign-in.
+    activity = list(PortalSession.objects.values_list("id", "last_activity_at"))
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = read(browser, page(request))
+    assert list(PortalSession.objects.values_list("id", "last_activity_at")) == activity
     assert response.status_code == 200 and b"task_id" not in body
     assert response["Cache-Control"] == "no-store"
     # "Return to" keeps the population and time zone the export used, which

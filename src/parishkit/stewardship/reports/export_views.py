@@ -1,6 +1,6 @@
 """Shared export view helpers and the Admin-only export cleanup retry.
 
-The export pages (export_ui, exact_ui and the report export forms) and the
+The export pages (export_ui and the report export forms) and the
 Admin automation command line share the admission (``_principal``), field
 parsing (``_body``) and the guarded one-use download (``download_with_grant``)
 here. The JSON export API that once lived here was retired unused (#758).

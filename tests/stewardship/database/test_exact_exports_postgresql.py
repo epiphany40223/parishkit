@@ -5,20 +5,22 @@ from uuid import uuid4
 import pytest
 from django.db import IntegrityError, transaction
 
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.storage import retry_failed
 from parishkit.stewardship.reports.exact_models import (
+    ExactExportCancellation,
     ExactExportRequest,
     ExactExportResolution,
 )
-from parishkit.stewardship.reports.exact_services import (
+from parishkit.stewardship.reports.exact_tasks import (
     TASK_TYPE,
-    cancel_exact_export,
-    exact_export_status,
+    admit_exact,
+    exact_handler,
 )
-from parishkit.stewardship.reports.exact_tasks import exact_handler
 from parishkit.stewardship.reports.export_models import ExportPublication
 from parishkit.stewardship.reports.export_tasks import export_handler, load_document
 from parishkit.stewardship.reports.facts import fact_inputs
@@ -61,11 +63,30 @@ def run_exact(harness, request):
     )
 
 
+def cancel_exact(request, principal):
+    """Cancel before the handoff, as the page's Cancel did until #3902."""
+    with work_transaction():
+        ExactExportCancellation.objects.create(request=request, actor_id=principal.pk)
+
+
+def retry_exact(harness, request, principal):
+    """Queue a failed calculation again, as the page's Retry did until #3902."""
+    with work_transaction():
+        return retry_failed(
+            run_id=request.task.chain_runs.order_by("-retry_sequence").first().pk,
+            command_id=uuid4(),
+            actor_id=principal.pk,
+            correlation_id=uuid4(),
+            admit=lambda action, status: admit_exact(
+                action, status, store=harness.service.store
+            ),
+        )
+
+
 @pytest.mark.parametrize("scope", ["historical", "current"])
 def test_requester_and_worker_roles_handoff_one_exact_generation(
     response_service,
     tmp_path,
-    monkeypatch,
     scope,
 ):
     harness = response_service
@@ -101,25 +122,7 @@ def test_requester_and_worker_roles_handoff_one_exact_generation(
             },
         )
     assert ExportPublication.objects.get(request=resolution.export).row_count == 1
-    status = exact_export_status(harness.service.store, principal.pk, request.pk)
-    assert status["state"] == "ready"
-    assert status["export_id"] == str(resolution.export_id)
-    assert (
-        status["expires_at"]
-        == ExportPublication.objects.get(
-            request=resolution.export
-        ).expires_at.isoformat()
-    )
     assert not run_exact(harness, request)
-    publication = ExportPublication.objects.get(request=resolution.export)
-    monkeypatch.setattr(
-        "parishkit.stewardship.reports.export_services.database_now",
-        lambda: publication.expires_at,
-    )
-    assert (
-        exact_export_status(harness.service.store, principal.pk, request.pk)["state"]
-        == "expired"
-    )
 
 
 def test_source_pin_is_required_in_same_commit(response_service, monkeypatch):
@@ -137,7 +140,7 @@ def test_cancel_before_build_retains_inputs_without_allocating_generation(
 ):
     principal = user("admin@example.org")
     request = request_exact(response_service, principal)
-    cancel_exact_export(response_service.service.store, principal.pk, request.pk)
+    cancel_exact(request, principal)
     with task_login(ServiceRole.WORKER, exact=True):
         assert run_exact(response_service, request)
     assert TaskRun.objects.get(pk=request.task_id).state == "cancelled"

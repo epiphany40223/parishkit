@@ -216,56 +216,39 @@ def test_the_window_ends_a_file_and_a_failed_exports_retry(
         )
 
 
-def test_a_latest_data_exports_failed_calculation_ends_too(
+def test_an_old_latest_data_request_answers_as_an_unknown_export(
     http_scenario,  # noqa: F811
-    monkeypatch,
 ):
-    """A latest-data export whose calculation failed offers Retry for one
-    window; then it is the 410 page and a new Retry is refused, while a
-    recorded key still replays (#1398)."""
-    from datetime import timedelta
+    """A latest-data export's own page is gone (#3902): the address of a
+    request still stored answers exactly as one naming no export does, and
+    none of its actions records anything."""
+    from parishkit.stewardship.accounts.models import PortalUser
+    from parishkit.stewardship.jobs.models import TaskRun
+    from parishkit.stewardship.reports.exact_models import ExactExportCancellation
 
-    from parishkit.stewardship.jobs.storage import _status
-    from parishkit.stewardship.reports import exact_services, export_services
-    from parishkit.stewardship.reports.exact_models import ExactExportRequest
-
-    from .taskrun_builders import act
+    from .retained_export_builders import create_exact_export
 
     setup, admin = http_scenario
-    store = setup[0]
-    values = {
-        "population_scope": "current",
-        "format": "csv",
-        "browser_timezone": "UTC",
-        "request_key": str(uuid4()),
-    }
-    from .test_exact_export_ui_postgresql import request_exact
-
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        page = request_exact(store, setup[2].campaign_id, values)
-    job = ExactExportRequest.objects.get(request_key=values["request_key"])
-    act(act(_status(job.task), "claim"), "permanent_failure")
-    key = uuid4()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        response, body = read(admin, page)
-        assert response.status_code == 200 and b"Retry is available until" in body
-        exact_services.retry_exact_export(
-            store, job.requester_id, job.pk, request_key=key
+        request = create_exact_export(
+            setup[0],
+            PortalUser.objects.get(email="admin@example.org").pk,
+            campaign_id=setup[2].campaign_id,
+            population_scope="current",
+            format="csv",
+            browser_timezone="UTC",
+            request_key=uuid4(),
         )
-    retried = job.task.chain_runs.get(retry_command_id=key)
-    act(act(_status(retried), "claim"), "permanent_failure")
-    retried.refresh_from_db()
-    later = retried.updated_at + timedelta(minutes=61)
-    monkeypatch.setattr(export_services, "database_now", lambda: later)
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        response, body = read(admin, page)
-        assert response.status_code == 410 and GONE in body
-        with pytest.raises(export_services.ExportExpired):
-            exact_services.retry_exact_export(
-                store, job.requester_id, job.pk, request_key=uuid4()
-            )
-        # The recorded key replays its own retry rather than a refusal.
-        replay = exact_services.retry_exact_export(
-            store, job.requester_id, job.pk, request_key=key
-        )
-    assert replay.run_id == retried.pk
+    runs = TaskRun.objects.count()
+    answers = []
+    for identifier in (request.pk, uuid4()):
+        address = reverse("admin:report_export", args=[identifier])
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page, body = read(admin, address)
+        commands = _commands(admin, address)
+        answers.append((page.status_code, body))
+        assert page.status_code == 403
+        assert {answer.status_code for answer in commands.values()} == {403}
+    assert answers[0] == answers[1]
+    assert not ExactExportCancellation.objects.exists()
+    assert TaskRun.objects.count() == runs

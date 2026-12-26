@@ -1,4 +1,9 @@
-"""Compiled exact-input generation work and atomic handoff to the export owner."""
+"""Compiled exact-input generation work and atomic handoff to the export owner.
+
+Nothing makes a request any more, and its status page, Cancel and Retry are
+gone (#3902). The handler stays only while the database still names its
+task type and tables; it goes with them.
+"""
 
 from functools import partial
 from uuid import uuid4
@@ -22,7 +27,6 @@ from .exact_models import (
     ExactExportRequest,
     ExactExportResolution,
 )
-from .exact_services import TASK_TYPE
 from .export_models import ExportRequest
 from .export_services import admit_campaign, authorize
 from .facts import begin_fact_set, fact_inputs
@@ -30,6 +34,8 @@ from .materialization import materialize_fact_set
 from .models import CampaignDailyFactSet
 from .recovery import recover_fact_set
 from .retention import pin_facts
+
+TASK_TYPE = "report_exact_export"
 
 
 def bound_request(status):

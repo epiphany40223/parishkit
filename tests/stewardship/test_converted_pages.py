@@ -156,10 +156,8 @@ CONVERTED_GROUPS = {
         "report-export.html",
         "report-export-error.html",
         "report-export-gone.html",
-        # A6 slice 4 (#3072): a latest-data export's page, and Past
-        # campaigns, a Parish data page whose files Campaign comparison
-        # reads.
-        "report-exact.html",
+        # A6 slice 4 (#3072): Past campaigns, a Parish data page whose
+        # files Campaign comparison reads.
         "past-campaigns.html",
         # Memberships to renew, new on the new look (#3361).
         "memberships-to-renew.html",

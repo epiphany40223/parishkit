@@ -7,13 +7,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.scanning import collect_hints
 from parishkit.stewardship.reports.exact_models import ExactExportResolution
-from parishkit.stewardship.reports.exact_services import (
-    TASK_TYPE,
-    cancel_exact_export,
-    exact_export_status,
-)
-from parishkit.stewardship.reports.exact_tasks import exact_handler
-from parishkit.stewardship.reports.export_models import ExportCancellation
+from parishkit.stewardship.reports.exact_tasks import TASK_TYPE, exact_handler
 from parishkit.stewardship.reports.export_tasks import load_document
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 
@@ -56,25 +50,6 @@ def test_handoff_preserves_request_configuration_after_policy_revision(
     assert load_document(export).requested_at == request.created_at
 
 
-def test_unrelated_staff_cannot_read_or_cancel_another_request(response_service):
-    harness = response_service
-    admin = user("admin@example.org")
-    add_policy(
-        (harness.service.store, admin, None, None),
-        address("staff@example.org", ("staff",)),
-        address("other@example.org", ("staff",)),
-    )
-    staff, other = user("staff@example.org"), user("other@example.org")
-    request = request_exact(harness, staff)
-    assert (
-        exact_export_status(harness.service.store, admin.pk, request.pk)["state"]
-        == "queued"
-    )
-    for service in (exact_export_status, cancel_exact_export):
-        with pytest.raises(PermissionError):
-            service(harness.service.store, other.pk, request.pk)
-
-
 def test_scheduler_can_hint_exact_work_but_cannot_execute(response_service):
     request = request_exact(response_service, user("admin@example.org"))
     with task_login(ServiceRole.SCHEDULER, exact=True):
@@ -99,21 +74,6 @@ def test_revoked_exact_request_does_not_starve_ordinary_work(response_service):
     for root in produce():
         assert execute(root)
     assert CampaignDailyFactSet.objects.count() == 2
-
-
-def test_cancel_after_handoff_uses_existing_export_outcome(response_service):
-    principal = user("admin@example.org")
-    request = request_exact(response_service, principal)
-    run_exact(response_service, request)
-    export = ExactExportResolution.objects.get(request=request).export
-    cancel_exact_export(response_service.service.store, principal.pk, request.pk)
-    assert ExportCancellation.objects.filter(request=export).exists()
-    assert (
-        exact_export_status(response_service.service.store, principal.pk, request.pk)[
-            "state"
-        ]
-        == "cancelled"
-    )
 
 
 def test_ready_matching_request_prevents_compaction_before_handoff(

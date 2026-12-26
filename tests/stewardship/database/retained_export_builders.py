@@ -2,10 +2,11 @@
 
 A latest-data export (``export exact create``) and one Ministry's join or
 leave list (``export ministry``) were requested only by Admin commands
-that #2780 retired with no replacement page. A request an installation
-already holds keeps its status page, Cancel, Retry and Download, and its
-worker still runs it, so these tests make such requests here, exactly as
-the retired services did: in the same work transaction, with the same
+that #2780 retired with no replacement page. The Ministry list an
+installation already holds keeps its status page, Cancel, Retry and
+Download; the latest-data export's page is gone (#3902), but its worker
+still runs one. So these tests make such requests here, exactly as the
+retired services did: in the same work transaction, with the same
 inputs, task and audit event, so every SQL guard the services met still
 applies. Run them on the web login (``task_login(ServiceRole.WEB)``), as
 the command did.
@@ -22,7 +23,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.jobs.storage import enqueue
 from parishkit.stewardship.reports.exact_models import ExactExportRequest
-from parishkit.stewardship.reports.exact_services import TASK_TYPE as EXACT_TASK
+from parishkit.stewardship.reports.exact_tasks import TASK_TYPE as EXACT_TASK
 from parishkit.stewardship.reports.export_models import (
     ExportRequest,
     MinistryExportSnapshot,
