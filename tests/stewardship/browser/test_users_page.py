@@ -89,7 +89,8 @@ def test_pages_fit_the_screen_and_are_accessible(
 
 
 def test_rows_are_one_line_with_ellipsis_and_tooltips(page, component_origin):
-    """A long address and Name are cut short, whole in the title and text."""
+    """A long address and Name are cut short, whole in the text; the tip that
+    shows them whole is tested in test_cut_values.py."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + LIST)
     assert emails(page) == [
@@ -104,7 +105,7 @@ def test_rows_are_one_line_with_ellipsis_and_tooltips(page, component_origin):
     # One line each: every row is as tall as the others, within a pixel.
     assert max(heights) - min(heights) <= 1, heights
     for value in (LONG_EMAIL, LONG_NAME):
-        cell = page.locator(f'.cell-ellipsis[title="{value}"]')
+        cell = page.locator(".cell-ellipsis", has_text=value)
         assert cell.text_content() == value
         assert cell.evaluate(CUT)
     # Edit is a link to the user's own page. The reader's own row has no
@@ -144,7 +145,7 @@ def test_an_address_is_whole_where_the_table_has_room(page, component_origin, wi
     assert max(heights) - min(heights) <= 1, heights
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     if width == 1366:
-        address = page.locator(f'.cell-ellipsis[title="{PLEDGES_EMAIL}"]')
+        address = page.locator(".cell-ellipsis", has_text=PLEDGES_EMAIL)
         assert address.evaluate("node => node.getBoundingClientRect().width") > 224
         cells = page.locator("#users-table tbody .cell-ellipsis")
         assert not any(cells.evaluate_all(f"cells => cells.map({CUT})"))

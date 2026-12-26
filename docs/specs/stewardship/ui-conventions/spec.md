@@ -1173,7 +1173,9 @@ never scrolls to show it (Administrator, pk-local review of
   again as the page's own was (dates, selections, copy buttons, charts, and
   a form's conditional fields and its
   [complete-before-submit](#prerequisite-gates) gate), and a
-  `parishkit:swap` event on it lets any other script do the same. A refusal
+  `parishkit:swap` event on it lets any other script do the same. A review
+  dialog sends a `parishkit:review-shown` event each time it shows an answer
+  or its second step. A refusal
   shown in place sends a `parishkit:refused` event with its reason from the
   form, for a page script that posted the form itself. A page
   that watches background work (`live-status-v1.js`) stops watching a
@@ -6484,7 +6486,10 @@ which open the review dialog.
   [help panel](../../ui-conventions/spec.md#family-components) open, in the
   panel or on the page, Escape hides only the tip, and the next Escape
   closes the panel
-  ([#3202](https://github.com/epiphany40223/parishkit/issues/3202)).
+  ([#3202](https://github.com/epiphany40223/parishkit/issues/3202)). In a
+  modal dialog, such as a review's, it is the same: the tip shows over the
+  dialog, Escape hides only the tip, and the next Escape closes the dialog
+  ([#3786](https://github.com/epiphany40223/parishkit/issues/3786)).
   The pointer reaching another control hides an unavailable
   control's tip at once; a cut-short name's tip hides 150 ms after the
   pointer leaves the name and its tip. A tapped tip lets the next tap
@@ -7205,14 +7210,19 @@ another page; names are what a reader looks for in a row (Administrator,
 
 Recorded exception: the Users page keeps every row to one line (the
 Administrator asked for one-line rows on #952). A long email or Name is cut
-off with "…"; the full value stays the cell's text, appears in a `title`
-tooltip, and is shown whole on the user's Edit page
+off with "…"; the full value stays the cell's text, shows whole in the
+shared tip on hover, keyboard focus and tap (`data-clip-tip`, below; a tap on a
+linked one opens its page instead;
+[UI-R-030](../../ui-conventions/spec.md#tables),
+[#3786](https://github.com/epiphany40223/parishkit/issues/3786)), and is
+shown whole on the user's Edit page
 ([Users table](../admin-portal/spec.md#users-table), #952, #963).
 The shared `cell-ellipsis` class draws such a value, alike in every table
 that has one: it takes the room its table has, and is cut short only when
 the table runs out of room. A value of up to 10rem is never cut to make
 room for another column (18rem in a narrow window, where the table scrolls
-inside its box). No page sets a width of its own for it
+inside its box): the value given again in `data-room` holds that room. No
+page sets a width of its own for it
 ([#3146](https://github.com/epiphany40223/parishkit/issues/3146)).
 Every name on the [review work tables](#review-work-tables) follows the
 name guideline above
@@ -7224,7 +7234,7 @@ name as long as any in use shows whole; only a name too long even for two lines 
 cut short this way shows whole in a tip on hover, keyboard focus and
 tap (`data-clip-tip`, shown by the
 [one unavailable-control tip](#row-actions-and-confirmation); a cut name
-joins the tab order for that, unless it
+joins the tab order for that while it is cut, unless it
 is a link's text, as on a worklist, where focus on the link shows the
 tip), not in a bare `title`, which keyboard and touch cannot reach; the
 whole name stays the cell's text for screen readers.

@@ -40,9 +40,9 @@ with ``step_blocked`` it adds why no email follows instead.
   <thead><tr><th scope="col">{% translate "Member" %}</th><th scope="col" class="numeric">{% translate "Member DUID" %}</th><th scope="col">{% translate "Email" %}</th><th scope="col">{% translate "Role" %}</th></tr></thead>
   <tbody>
   {% for row in added %}<tr>
-    <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
+    <th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ row.name }}">{{ row.name }}</span></th>
     <td class="numeric">{{ row.member_duid|default_if_none:"" }}</td>
-    <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
+    <td><span class="cell-ellipsis" data-clip-tip data-room="{{ row.email }}">{{ row.email }}</span></td>
     <td class="nowrap">{% translate "Ministry leader" %}</td>
   </tr>{% endfor %}
   </tbody>
@@ -57,7 +57,7 @@ with ``step_blocked`` it adds why no email follows instead.
   <caption id="leader-skipped-caption" class="visually-hidden">{% translate "Skipped" %}</caption>
   <thead><tr><th scope="col">{% translate "Email" %}</th><th scope="col">{% translate "Why" %}</th></tr></thead>
   <tbody>
-  {% for item in skipped %}<tr><th scope="row"><span class="cell-ellipsis" title="{{ item.email }}">{{ item.email }}</span></th><td>{{ item.reason_label }}</td></tr>{% endfor %}
+  {% for item in skipped %}<tr><th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ item.email }}">{{ item.email }}</span></th><td>{{ item.reason_label }}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>{% endif %}

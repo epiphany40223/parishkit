@@ -151,7 +151,7 @@ decides by a page's base template:
   [tabs](../../ui-conventions/spec.md#family-components), as the Timeline
   does: each tab still opens its panel in place, by pointer or keyboard,
   with the chosen tab in the address. Its tables scroll inside their own
-  region, and a name or address cut short shows whole on hover
+  region, and a name or address cut short shows whole on hover and focus
   ([UI-R-030](../../ui-conventions/spec.md#tables)).
 - **A Ministry request's page keeps its compact form.** On the converted
   base, a Ministry request's own page and its refusal page
@@ -259,8 +259,8 @@ decides by a page's base template:
   notice, as it was an error notice. Their session tables fit beside the
   sidebar at laptop width: Approved and Expires share one cell, one over
   the other, under a heading with both sort controls, a long
-  Administrator address or session label is cut short, whole in its
-  title, as on Users, and How it ended wraps between words.
+  Administrator address or session label is cut short, whole in the
+  shared tip, as on Users, and How it ended wraps between words.
 - **Share options is a table editor**
   ([#2995](https://github.com/epiphany40223/parishkit/issues/2995)): one row
   an option, its column headings saying who reads each label, and its rows

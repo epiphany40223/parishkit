@@ -214,8 +214,8 @@ def test_users_and_edit_user_link_the_timeline(people):
     status, page = get(browser, USERS)
     assert status == 200
     assert (
-        f'<a href="{timeline_path(record)}" class="cell-ellipsis" title="{SECOND}">'
-        in page
+        f'<a href="{timeline_path(record)}" class="cell-ellipsis" data-clip-tip '
+        f'data-room="{SECOND}">' in page
     )
     status, page = get(browser, f"/admin/users/{record}/edit/")
     assert status == 200

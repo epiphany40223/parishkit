@@ -11455,7 +11455,9 @@ use word for word), so an Administrator can pass it on (the page's About panel d
 Each row is one line. An email or Name is shown whole while the table has
 room for it, and is otherwise cut short with an ellipsis; the full value
 stays the cell's text for screen readers and
-copying, the cell's `title` attribute shows it whole as a hover tooltip, and
+copying, the shared tip shows it whole on hover, keyboard focus and tap
+([#3786](https://github.com/epiphany40223/parishkit/issues/3786); a tap on a
+linked one opens its page instead), and
 the Edit page shows it whole. This is a recorded exception to
 [table fit and row height](../ui-conventions/spec.md#table-fit-and-row-height),
 whose long text wraps instead, because the Administrator asked for one-line
