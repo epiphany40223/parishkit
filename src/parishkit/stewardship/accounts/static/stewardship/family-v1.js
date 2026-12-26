@@ -145,10 +145,12 @@
     // its start names its part. Welcome's come first, and all that name no part
     // are the people's: Family information and the Member pages. So a repeat or
     // a name this page doesn't know changes nothing, and a part the order left
-    // out would stand after the people: every page is still there, once.
+    // out would stand after the people: every page is still there, once. A page
+    // of the parish's own is found by its whole name: own_10 is not own_1.
     if (!form.page_order) return list;
     const order = ["intro", "cannot", ...form.page_order, "people"];
-    const place = ({key}) => order.indexOf(order.find((part) => key.startsWith(part)) || "people");
+    const place = ({key}) => order.indexOf(order.find((part) =>
+      part.startsWith("own_") ? key === part : key.startsWith(part)) || "people");
     list.sort((a, b) => place(a) - place(b));
     if (parent) list.forEach(({element}) => parent.append(element));
     return list;
@@ -308,13 +310,27 @@
       dialog.showModal();
     });
   }
-  function block(slot, parent) {
+  function block(slot, parent, parts = {}) {
     // Draw the parish's text for one slot; returns it, or null without any.
-    if (!form.content[slot]) return null;
+    // ``parts`` are the page's form parts (#1063), a function each, by name. The
+    // server cuts a text that places one there (page_content.render_pages): HTML,
+    // the part's name, HTML. The parts the text doesn't place come after it. Of
+    // such a text, the HTML above its first part is returned.
+    const drawn = [].concat(form.content[slot] || "").map((piece, index) => {
+      if (index % 2 === 0) return piece ? parishText(piece, parent) : null;
+      parts[piece]?.();
+      delete parts[piece];
+      return null;
+    });
+    Object.values(parts).forEach((draw) => draw());
+    return drawn[0];
+  }
+  function parishText(html, parent) {
+    // Draw one piece of the parish's text, and return it.
     const element = node("div", null, parent, {class: "content-block"});
     // Only the owning server's render_template output is HTML. Every answer,
     // label and error elsewhere in this file is assigned through textContent.
-    element.innerHTML = form.content[slot];
+    element.innerHTML = html;
     demoteHeadings(element);
     // A page link in parish text (online giving, a hosted file) opens in a
     // new tab: iOS Safari has no beforeunload warning, so following it in
@@ -2115,11 +2131,10 @@
   }
   function financialEditor(parent, validators, deferValidation = () => false) {
     if (!form.financial) return;
-    // The parish's words, then one family panel for the pledge (#2681), as
-    // the Member pages put the parish's text above their panels. The panel
-    // is the section's fieldset (Review's Edit focuses it), headed by the
-    // commitment period's years, as Review's "Your 2055 pledge" line.
-    block("financial", parent);
+    // One family panel for the pledge (#2681), after the parish's words or
+    // where they put it. The panel is the section's fieldset (Review's Edit
+    // focuses it), headed by the commitment period's years, as Review's "Your
+    // 2055 pledge" line.
     const group = node("fieldset", null, parent, {class: "panel financial-panel", id: "financial-section",
       tabindex: "-1"});
     node("legend", "Financial stewardship", group, {class: "visually-hidden"});
@@ -2915,14 +2930,15 @@
     // on Financial (Administrator, #3091). Text that opens with its own
     // heading ("Welcome to ...") shows that one; "Welcome" is then only for
     // screen readers and focus, so the page never shows two in a row.
-    const welcome = block("welcome", intro.element);
+    const welcome = block("welcome", intro.element, {mass: () => {
+      // The page's one answer, in a family panel like Financial's pledge, so
+      // it reads as the thing to do here after however long a text.
+      const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
+      node("h2", "Attending Mass and prayer services", worship);
+      limitationBox(worship, "cannot-attend", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.",
+        answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
+    }});
     if (welcome && opensWithHeading(welcome)) intro.element.querySelector("h1").classList.add("visually-hidden");
-    // The page's one answer, in a family panel like Financial's pledge, so
-    // it reads as the thing to do here after however long a text.
-    const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
-    node("h2", "Attending Mass and prayer services", worship);
-    limitationBox(worship, "cannot-attend", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.",
-      answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
     // Closing the browser signs a Family out only where the browser doesn't
     // bring its cookies back with its tabs (#3737). Not for Staff: signing
     // out here leaves their own Admin sign-in as it is. It names no button:
@@ -2933,8 +2949,9 @@
     }
     if (form.household) {
       const household = addPage(editor, HOUSEHOLD, HOUSEHOLD_TITLE, "census");
-      block("census", household.element);
-      household.validators.push(householdEditor(household.element));
+      block("census", household.element, {system: () => {
+        household.validators.push(householdEditor(household.element));
+      }});
       household.validators.push(cards.get(HOUSEHOLD).validate);
     }
     if (form.household || form.ministries) {
@@ -2959,7 +2976,8 @@
     if (form.financial) {
       const financial = addPage(editor, "financial", "Financial stewardship", "financial",
         "financial");
-      financialEditor(financial.element, financial.validators, () => reviewPointerDown);
+      block("financial", financial.element, {system: () =>
+        financialEditor(financial.element, financial.validators, () => reviewPointerDown)});
     }
     // The optional closing page has content only (no answers). The server
     // sends it only when its text is non-empty, so an Admin removes the page
@@ -2974,13 +2992,17 @@
     }
     if (form.additional_enabled) {
       const additional = addPage(editor, "additional", "Additional information", "additional");
-      block("additional", additional.element);
-      node("label", "Additional information (optional)", additional.element, {for: "additional-information"});
-      const extra = node("textarea", null, additional.element, {id: "additional-information", rows: "5",
-        maxlength: String(form.additional_max_length), autocomplete: "off"});
-      extra.value = answers.additional_information;
-      extra.addEventListener("input", () => { answers.additional_information = extra.value; });
+      block("additional", additional.element, {system: () => {
+        node("label", "Additional information (optional)", additional.element, {for: "additional-information"});
+        const extra = node("textarea", null, additional.element, {id: "additional-information", rows: "5",
+          maxlength: String(form.additional_max_length), autocomplete: "off"});
+        extra.value = answers.additional_information;
+        extra.addEventListener("input", () => { answers.additional_information = extra.value; });
+      }});
     }
+    // The parish's own pages (#1063), each a title and its text. All report one
+    // step name, since the names are a closed list.
+    (form.own_pages || []).forEach(({key, title}) => block(key, addPage(editor, key, title, "own").element));
     // Back, Next, the step bar and the checks all read ``pages`` or the
     // document, so they follow this order by themselves (#1063).
     inOrder(pages, editor);

@@ -14,6 +14,7 @@ from django.utils.translation import gettext as _
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.audit.schemas import Action
+from parishkit.stewardship.campaigns.family_pages import own_pages
 
 from . import hosted_file_storage as storage
 from .hosted_file_models import HostedFile
@@ -141,17 +142,20 @@ def file_uses(file_ids):
             [ids],
         )
         rows = cursor.fetchall()
-    names = _campaign_names({row[2] for row in rows if row[2] is not None})
+    campaigns = _campaigns({row[2] for row in rows if row[2] is not None})
     result = {}
     for file_id, source, campaign_id, kind, slot, count in rows:
         result.setdefault(file_id, []).append(
-            Use(source, _describe(source, names.get(campaign_id), kind, slot, count))
+            Use(
+                source,
+                _describe(source, campaigns.get(campaign_id, {}), kind, slot, count),
+            )
         )
     return result
 
 
-def _campaign_names(campaign_ids):
-    """Campaign names from the active configuration, by campaign ID."""
+def _campaigns(campaign_ids):
+    """Campaign values from the active configuration, by campaign ID."""
     if not campaign_ids:
         return {}
     from .runtime_models import SystemConfiguration
@@ -163,22 +167,23 @@ def _campaign_names(campaign_ids):
     )
     campaigns = (configuration or {}).get("sections", {}).get("campaigns", [])
     wanted = {str(value) for value in campaign_ids}
-    return {
-        UUID(row["id"]): row["values"].get("name", "")
-        for row in campaigns
-        if row["id"] in wanted
-    }
+    return {UUID(row["id"]): row["values"] for row in campaigns if row["id"] in wanted}
 
 
 def _describe(source, campaign, kind, slot, count):
-    """One use in plain words, for the Admin page and refusals."""
+    """One use in plain words, for the Admin page and refusals.
+
+    ``campaign`` are its campaign's values, whose own pages (#1063) are named by
+    their titles.
+    """
     from .content_forms import HISTORY_EMAIL_LABELS, PAGE_LABELS
 
     if source == "pending_change":
         return _("A change that is still being applied")
     if source == "unsent_mail":
         return _("%(count)s email(s) waiting to be sent") % {"count": count}
-    labels = PAGE_LABELS if kind == "page" else HISTORY_EMAIL_LABELS
+    pages = PAGE_LABELS | own_pages(campaign)
+    labels = pages if kind == "page" else HISTORY_EMAIL_LABELS
     place = str(labels.get(slot, slot))
     what = _("page") if kind == "page" else _("email")
-    return f"{campaign or _('Campaign')} › {place} ({what})"
+    return f"{campaign.get('name') or _('Campaign')} › {place} ({what})"

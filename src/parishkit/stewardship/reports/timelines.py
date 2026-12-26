@@ -63,6 +63,7 @@ from .timeline_reviews import read_reviews
 # The Family form's steps (``PRESENCE_SECTIONS``), as a reader names them.
 STEPS = {
     "welcome": _("Welcome"),
+    "own": _("Own page"),
     "census": _("Census"),
     "members": _("Family Members"),
     "ministry": _("Ministry stewardship"),

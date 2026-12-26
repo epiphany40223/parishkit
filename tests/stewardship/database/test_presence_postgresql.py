@@ -100,7 +100,7 @@ def test_admin_detail_has_names_and_no_answers_or_credentials(family_service, go
     """The same session appears in the visible count and bounded authorized detail."""
     publish(source())
     family, _ = login(family_service.code)
-    assert beat(family).status_code == 200
+    assert beat(family, section="own").status_code == 200
     browser, _ = signed_in()
     response = browser.get(ADMIN + "?format=json")
     assert response.status_code == 200, response.content
@@ -119,6 +119,7 @@ def test_admin_detail_has_names_and_no_answers_or_credentials(family_service, go
     assert family_service.token.encode() not in response.content
     page = browser.get(ADMIN).content
     assert b"Recently visible Family sessions" in page
+    assert b"<td>Own page</td>" in page
     assert b'class="table-nav"' in page and b'class="data-table"' in page
     assert browser.get(ADMIN + "?size=25").status_code == 200
     assert browser.get(ADMIN + "?size=500").status_code == 400

@@ -89,7 +89,8 @@ Implementation tracking: [plans](../../plans/stewardship/README.md) and
   recipients, which replaced the daily and weekly Admin digests.
 - [Family page designer](family-page-designer/spec.md): a decided design, being
   built in slices, for a parish's own page order, pages and questions on the
-  Family form. The page order is built.
+  Family form. The page order is built, and so is all that own pages need
+  beneath the screens.
 
 ## Terminology
 
@@ -297,7 +298,8 @@ campaign Ministry set, identity/population semantics, and the campaign start
 date and campaign-timezone snapshot. A Production transition at or after the
 closing instant is rejected. Testing activity does not lock them.
 Administrators may continue editing content, future unsent schedules, and the
-end date. An `active` campaign never unlocks structural settings.
+end date. The configuration also admits a change of the
+[Family form's pages](family-page-designer/spec.md#stored-design). An `active` campaign never unlocks structural settings.
 
 A new draft's campaign timezone is any IANA zone the Administrator chooses
 when creating it, starting on the browser's zone (see the admin portal's

@@ -372,7 +372,10 @@ def test_synthetic_parish_eligible_count_matches_the_pinned_e():
 
 
 def test_presence_sections_are_the_real_ones():
-    """The seeder reports presence with the names the heartbeat view admits."""
+    """The seeder reports presence with the names the heartbeat view admits.
+
+    Not ``own`` (#1063): the seeded campaign has no page of its own.
+    """
     from parishkit.stewardship.campaigns.credential_models import PRESENCE_SECTIONS
 
-    assert list(timeline.SECTIONS) == list(PRESENCE_SECTIONS)
+    assert list(timeline.SECTIONS) == [s for s in PRESENCE_SECTIONS if s != "own"]

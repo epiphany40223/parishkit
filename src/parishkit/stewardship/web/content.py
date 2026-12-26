@@ -68,6 +68,13 @@ _FILE_LINK = r"/files/[A-Za-z0-9_-]{43}"
 # What a placeholder for a file that no longer exists expands to: a link
 # that shows the "no longer available" page and is never an image source.
 UNAVAILABLE_FILE_PATH = "/files/unavailable"
+# A form part (#1063): {{ part.<name> }}, what the system draws within a page's
+# text. It counts only alone in a paragraph outside any list or quotation
+# (``cut_at_parts``), and only a page's text may hold one.
+PART_PLACEHOLDER = re.compile(r"{{ *part\.([a-z]+(?:_[1-9][0-9]*)?) *}}")
+_PART_PARAGRAPH = re.compile(rf"<p>\s*{PART_PLACEHOLDER.pattern}\s*</p>")
+# One tag of sanitized HTML, whose attribute values may hold a bare "<" or ">".
+_ANY_TAG = re.compile(r'<(/?)([a-z][a-z0-9]*)(?:[^">]|"[^"]*")*>')
 MAX_ALT = 250
 MAX_IMAGE_WIDTH = 2048
 FAMILY_CREDENTIAL_PLACEHOLDERS = frozenset({"family_code", "family_url"})
@@ -729,6 +736,48 @@ def offered_placeholders(kind, slot):
         # A receipt refuses them (validate_receipt_content).
         names -= FAMILY_CREDENTIAL_PLACEHOLDERS
     return sorted(names)
+
+
+def cut_at_parts(html):
+    """Sanitized HTML cut at its form parts: ``[html, part, html, ...]`` (#1063).
+
+    Every second item is a part's name, and HTML without one is a list of one. A
+    part is a paragraph of its own at the top level, so each piece is whole
+    HTML. The tags are walked, not only searched, so that neither a list's
+    paragraph nor an image's description that looks like one is a part.
+    """
+    pieces, start, depth = [], 0, 0
+    for tag in _ANY_TAG.finditer(html):
+        if tag[2] in _VOID:
+            continue
+        if tag[1]:
+            depth -= 1
+            continue
+        part = None if depth else _PART_PARAGRAPH.match(html, tag.start())
+        if part:
+            pieces += [html[start : tag.start()], part[1]]
+            start = part.end()
+        depth += 1
+    return [*pieces, html[start:]]
+
+
+def without_parts(html, text="", allowed=None):
+    """A page's HTML and generated plain text without its form parts (#1063).
+
+    With ``allowed``, the parts this page may place, another or a second one is
+    refused. A part anywhere else than ``cut_at_parts`` finds it stays, so that
+    ``validate_template`` refuses it as it does any unknown placeholder.
+    """
+    pieces = cut_at_parts(html)
+    names = pieces[1::2]
+    if allowed is not None and (
+        len(names) != len(set(names)) or not allowed.issuperset(names)
+    ):
+        raise ValueError("Unsupported form part.")
+    text = PART_PLACEHOLDER.sub(
+        lambda match: "" if match[1] in names else match[0], text
+    )
+    return "".join(pieces[::2]), text
 
 
 def validate_page_content(html, text):

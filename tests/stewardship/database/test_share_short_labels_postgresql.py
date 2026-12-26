@@ -28,6 +28,7 @@ from parishkit.stewardship.responses.inputs import definition_digest
 
 from .auth_builders import signed_in
 from .campaign_builders import change, command
+from .earlier_guards import definition_before
 from .test_campaign_views_postgresql import apply, post, requested
 from .test_parish_views_postgresql import token
 from .test_share_views_postgresql import setup as financial_draft
@@ -86,6 +87,8 @@ def test_migration_check_refuses_the_old_body_or_a_changed_function():
     capture = capture[: capture.index("true);") + len("true);")]
     check = FROZEN[FROZEN.index("DO $check$") :]
     with transaction.atomic(), connection.cursor() as cursor:
+        # 0274 (#1063) has replaced the pointer guard since.
+        cursor.execute(definition_before("0274", "stewardship_campaign_pointer_v1"))
         cursor.execute(capture)
         cursor.execute(check)
         for change_sql, message in (

@@ -6737,7 +6737,7 @@ while the form isn't open are listed apart, as **Pages outside the form**.
   the form says it. Inside the campaign wizard it is reviewed the same way, as an
   email's deletion is there, since the step's own button only goes on; an order
   applied alone completes the step, as a saved text does.
-- The server takes the four movable pages, each once. A missing, repeated or
+- The server takes every movable page once. A missing, repeated or
   unknown one, an unchanged order and a list drawn before another change are
   refused.
 - Once the campaign's structure is [locked](../spec.md#campaign-lifecycle), the list

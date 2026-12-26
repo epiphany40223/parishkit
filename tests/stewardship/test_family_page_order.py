@@ -5,7 +5,6 @@
 
 import pytest
 
-from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.campaign_wizard import step_keys
 from parishkit.stewardship.accounts.content_forms import page_slots
 from parishkit.stewardship.accounts.page_order import order_review, page_list
@@ -15,7 +14,7 @@ from parishkit.stewardship.campaigns.family_pages import (
     KEY,
     has_text,
     page_order,
-    stored,
+    with_order,
 )
 from parishkit.stewardship.responses.inputs import definition_digest
 
@@ -68,33 +67,9 @@ def test_a_complete_order_is_a_campaign_value():
     """An order names every part once. The usual one is stored as no value, so
     that putting it back gives today's form and digest again."""
     values = campaign_factory.campaign()["values"]
-    campaign_values(values | {KEY: stored(OWN)})
-    assert stored(OWN) == {"order": OWN}
-    assert stored(BUILT_IN) is None
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        None,
-        {},
-        OWN,
-        {"order": list(BUILT_IN)},
-        {"order": OWN[:3]},
-        {"order": [*OWN, "own-1"]},
-        {"order": ["closing", "closing", "people", "financial"]},
-        {"order": ["welcome", *OWN]},
-        {"order": [*OWN[:3], 3]},
-        {"order": tuple(OWN)},
-        {"order": OWN, "titles": {}},
-    ],
-)
-def test_any_other_order_is_refused(value):
-    """The usual order spelled out, a missing, repeated or unknown page, and
-    another shape."""
-    values = campaign_factory.campaign()["values"]
-    with pytest.raises(ConfigError):
-        campaign_values(values | {KEY: value})
+    campaign_values(values | {KEY: with_order(values, OWN)})
+    assert with_order(values, OWN) == {"order": OWN}
+    assert with_order(values, BUILT_IN) is None
 
 
 def listed_pages(values, closing):

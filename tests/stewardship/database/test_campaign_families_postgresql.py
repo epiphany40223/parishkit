@@ -49,6 +49,7 @@ from .campaign_builders import (
     initialized,
 )
 from .credential_builders import keys
+from .earlier_guards import definition_before
 from .refresh_harness import Refreshes
 from .source_builders import permit, reconcile, running_source_task
 
@@ -147,6 +148,8 @@ def test_migration_check_refuses_the_old_body_or_a_changed_function():
     capture = capture[: capture.index("CREATE OR REPLACE FUNCTION")]
     check = FROZEN[FROZEN.index("DO $check$") :]
     with transaction.atomic(), connection.cursor() as cursor:
+        # 0274 (#1063) has replaced the pointer guard since.
+        cursor.execute(definition_before("0274", "stewardship_campaign_pointer_v1"))
         # 0182 (#2196) has replaced the financial selection since, and 0194
         # (#2320) and 0197 (#2335) all three: put 0175's own bodies back,
         # rolled back with the rest, so the check sees what 0175 installed.

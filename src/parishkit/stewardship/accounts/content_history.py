@@ -10,6 +10,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.campaigns.family_pages import own_pages
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.jobs.campaign_mail_values import document_parish
@@ -77,13 +78,15 @@ def retained_content(service, campaign_id, revision_id=None):
             row["values"]["subject"] or "",
         )
     )
+    # An own page (#1063) is named by its title.
+    pages = PAGE_LABELS | own_pages(campaign.active_configuration.values)
     entries = [
         {
             "id": row["id"],
             "kind": row["values"]["kind"],
             "slot": row["values"]["slot"],
             "label": (
-                PAGE_LABELS if row["values"]["kind"] == "page" else HISTORY_EMAIL_LABELS
+                pages if row["values"]["kind"] == "page" else HISTORY_EMAIL_LABELS
             )[row["values"]["slot"]],
             "subject": copy_name(row["values"]["subject"], numbers.get(row["id"])),
         }

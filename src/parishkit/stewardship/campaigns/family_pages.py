@@ -1,49 +1,182 @@
-"""The order of the Family form's pages (#1063).
+"""The Family form's pages that a parish orders, and its own pages (#1063).
 
-The campaign value ``family_pages`` holds a parish's own order, as
-``{"order": ["closing", "people", "financial", "additional"]}`` (the Family page
-designer's spec, "Stored design"). ``campaign_values`` accepts only a complete
-order that differs from the built-in one, so a campaign with the built-in order
-has no such value. Pages and emails sets it (``accounts/page_order_views``), until
-go-live locks it.
+The campaign value ``family_pages`` is, for a parish that only moved pages::
 
-Welcome always comes before these parts, and Review and Thank you after them, so
-no order names those. A part whose module or setting is off keeps its place and
+    {"order": ["closing", "people", "financial", "additional"]}
+
+and once it ever made a page of its own (the Family page designer's spec,
+"Stored design")::
+
+    {"order": ["own_2", "people", "financial", "closing", "additional"],
+     "own": [{"id": 2, "title": "Our building"}], "last_id": 3}
+
+``validate`` holds the one stored form of each design, so a campaign with the
+built-in order that never had an own page has no such value. ``last_id`` is the
+highest ID ever given: it stays when the last own page is deleted, and
+``keeps_ids`` refuses a change that could give an ID again. SQL's
+``stewardship_family_pages_change_v1`` (migration 0274) is the twin of both; one
+list of cases tests the two.
+
+An own page is named ``own_<id>`` everywhere: in ``order``, as the slot of its
+text in the document's ``content`` section, and as its key in the form. That
+name is compared whole, never by its start (``own_10`` isn't ``own_1``).
+
+Welcome always comes before these pages, and Review and Thank you after them, so
+no order names those. A page whose module or setting is off keeps its place and
 isn't shown.
 """
 
 import re
 from html import unescape
 
+from parishkit.stewardship.schema_primitives import invalid, text
+
 KEY = "family_pages"
-# The parts a parish may order, in the built-in order. ``people`` is Family
-# information with every Member's page. family-v1.js knows the others by the start
-# of a page's key, a field's id and an error's path (inOrder).
+# The built-in pages a parish may order, in the built-in order. ``people`` is
+# Family information with every Member's page. family-v1.js knows the others by
+# the start of a page's key, a field's id and an error's path (inOrder).
 BUILT_IN = ("people", "financial", "closing", "additional")
+# At most five, for the Families' sake: each is one more press of Next.
+OWN_LIMIT = 5
+TITLE_LIMIT = 100
+LAST_ID_LIMIT = 999_999
+# A character that is seen: not a space, nor one of those that draw nothing (joiners,
+# direction marks, fillers, variation selectors, tags). SQL's rule has the same list.
+_SEEN = re.compile(
+    r"[^\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+    r"\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f"
+    r"\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0"
+    r"\U000e0000-\U000e0fff]"
+)
+# The form parts that each page's text may place, by the text's slot: what the
+# system adds to that page, and "cannot attend Mass" on Welcome. The other pages
+# have none yet.
+PARTS = {
+    "welcome": frozenset({"mass"}),
+    "census": frozenset({"system"}),
+    "financial": frozenset({"system"}),
+    "additional": frozenset({"system"}),
+}
+
+
+def own_slot(identifier):
+    """The name of the own page with this ID."""
+    return f"own_{identifier}"
+
+
+def _is_id(value):
+    """Whether ``value`` can be an own page's ID."""
+    return type(value) is int and 1 <= value <= LAST_ID_LIMIT
+
+
+def own_pages(values):
+    """Each own page's title by its name, in the order they were made.
+
+    Like ``page_order`` it passes over what it can't read, so that no stored
+    value breaks a Family's form.
+    """
+    stored = values.get(KEY)
+    rows = stored.get("own") if type(stored) is dict else None
+    return {
+        own_slot(row["id"]): row["title"]
+        for row in (rows if type(rows) is list else ())
+        if type(row) is dict
+        and _is_id(row.get("id"))
+        and type(row.get("title")) is str
+        and row["title"]
+    }
+
+
+def usual_order(values):
+    """The built-in pages in the built-in order, then the parish's own."""
+    return (*BUILT_IN, *own_pages(values))
 
 
 def page_order(values):
-    """The parts in the order of a campaign's ``values``, or None if built in.
+    """The pages in the order of a campaign's ``values``, or None if built in.
 
-    Every part is in the result once, whatever is stored, so no Family's form
+    Every page is in the result once, whatever is stored, so no Family's form
     lacks a page or has one twice: an unknown name or a repeat is passed over,
-    and a part that isn't named follows the named ones, in the built-in order. A
+    and a page that isn't named follows the named ones, in the usual order. A
     value of another shape counts as none. None, and not the built-in order
     spelled out, keeps that form and its digest as they were before there was an
     order.
     """
     stored = values.get(KEY)
     named = stored.get("order") if type(stored) is dict else None
-    if type(named) is not list:
-        return None
-    known = [name for name in named if type(name) is str and name in BUILT_IN]
-    order = tuple(dict.fromkeys([*known, *BUILT_IN]))
+    usual = usual_order(values)
+    known = [
+        name
+        for name in (named if type(named) is list else ())
+        if type(name) is str and name in usual
+    ]
+    order = tuple(dict.fromkeys([*known, *usual]))
     return None if order == BUILT_IN else order
 
 
-def stored(order):
-    """The value that keeps ``order``, or None for the built-in order (no value)."""
-    return None if tuple(order) == BUILT_IN else {"order": list(order)}
+def with_order(values, order):
+    """The value that keeps ``order`` beside the own pages and the highest ID.
+
+    None (no value) for the built-in order where no own page was ever made.
+    """
+    kept = {
+        key: item for key, item in (values.get(KEY) or {}).items() if key != "order"
+    }
+    if not kept and tuple(order) == BUILT_IN:
+        return None
+    return {"order": list(order)} | kept
+
+
+def validate(value):
+    """Refuse a present value that isn't the one stored form of a design.
+
+    The order names every built-in page and every own page once, so no page that
+    holds a part of the system's can be left out. In the built-in order it is
+    refused without ``last_id``, since that is stored as no value at all.
+    """
+    if type(value) is not dict or set(value) not in (
+        {"order"},
+        {"order", "own", "last_id"},
+    ):
+        invalid()
+    order, own, last = value["order"], value.get("own", []), value.get("last_id")
+    if type(own) is not list or len(own) > OWN_LIMIT:
+        invalid()
+    if "last_id" in value and not _is_id(last):
+        invalid()
+    before = 0
+    for row in own:
+        if type(row) is not dict or set(row) != {"id", "title"}:
+            invalid()
+        if not _is_id(row["id"]) or not before < row["id"] <= last:
+            invalid()
+        text(row["title"], TITLE_LIMIT)
+        # The page's one heading and its step's name, drawn as it is: so it must be
+        # seen, and a placeholder would show literally.
+        if not _SEEN.search(row["title"]) or re.search(r"[{}]", row["title"]):
+            invalid()
+        before = row["id"]
+    if (
+        type(order) is not list
+        or any(type(name) is not str for name in order)
+        or sorted(order) != sorted((*BUILT_IN, *(own_slot(row["id"]) for row in own)))
+        or (last is None and tuple(order) == BUILT_IN)
+    ):
+        invalid()
+
+
+def keeps_ids(before, after):
+    """Whether a change from ``before`` to ``after`` gives no ID a second time.
+
+    Both are valid values, or None for none. The highest ID never falls or goes,
+    and a page that wasn't there gets a higher one than any before it.
+    """
+    before, after = before or {}, after or {}
+    last = before.get("last_id", 0)
+    old = {row["id"] for row in before.get("own", [])}
+    return after.get("last_id", 0) >= last and all(
+        row["id"] in old or row["id"] > last for row in after.get("own", [])
+    )
 
 
 def has_text(html):
@@ -51,4 +184,15 @@ def has_text(html):
 
     The Closing page is in the form only with such a text.
     """
-    return bool(unescape(re.sub(r"<[^>]*>", "", html)).strip())
+    return bool(_words(html).strip())
+
+
+def has_seen_text(html):
+    """``has_text`` for an own page, whose text must also hold a character that is
+    seen. (Closing keeps the rule that its saved texts were judged by.)"""
+    return bool(_SEEN.search(_words(html)))
+
+
+def _words(html):
+    """The text of page HTML."""
+    return unescape(re.sub(r"<[^>]*>", "", html))

@@ -54,7 +54,8 @@ MASS_BUMP_SHARE = 0.35
 SATURDAY, SUNDAY, MONDAY, TUESDAY, THURSDAY = 5, 6, 0, 1, 3
 # The Family form's sections, in order, as presence reports them: the same
 # names as campaigns.credential_models.PRESENCE_SECTIONS (a test pins this;
-# this module stays importable without Django).
+# this module stays importable without Django), but not ``own``, since the
+# seeded campaign has no page of its own.
 SECTIONS = (
     "welcome",
     "census",

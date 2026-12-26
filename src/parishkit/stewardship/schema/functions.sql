@@ -1246,13 +1246,22 @@ BEGIN
                                public.stewardship_ministry_leader_roles_v1(candidate.values)) leader(name))) END) THEN
             RAISE EXCEPTION 'A Ministry leader role must count as active' USING ERRCODE='23514';
         END IF;
+        -- The Family form's pages (#1063), which a live campaign may change too: a
+        -- changed value names every page once and gives no own page's ID again.
+        -- An unchanged one is never checked.
+        IF NOT public.stewardship_family_pages_change_v1((
+                SELECT old_c.values->'family_pages' FROM stewardship_campaign c
+                JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id WHERE c.id=target),
+                candidate.values->'family_pages') THEN
+            RAISE EXCEPTION 'Invalid Family pages' USING ERRCODE='23514';
+        END IF;
         IF NEW.restore_review_required AND EXISTS (
             SELECT 1 FROM stewardship_campaign c JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id
             WHERE c.id=target AND old_c.values IS DISTINCT FROM candidate.values
         ) THEN RAISE EXCEPTION 'Restore review holds campaign configuration changes' USING ERRCODE='23514'; END IF;
         IF EXISTS (SELECT 1 FROM stewardship_campaign c JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id
             WHERE c.id=target AND c.structural_locked
-              AND (old_c.values - ARRAY['ministry_inactive_roles','name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options']) IS DISTINCT FROM (candidate.values - ARRAY['ministry_inactive_roles','name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options'])) THEN
+              AND (old_c.values - ARRAY['ministry_inactive_roles','name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options','family_pages']) IS DISTINCT FROM (candidate.values - ARRAY['ministry_inactive_roles','name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options','family_pages'])) THEN
             RAISE EXCEPTION 'Live structural settings are locked' USING ERRCODE='23514';
         END IF;
         -- A share option's short label (#1569) is Admin-only wording, outside
@@ -2267,6 +2276,8 @@ BEGIN
                 'census', 'member_census', 'ministry', 'financial', 'closing',
                 'additional', 'review', 'thank_you', 'access_denied',
                 'submission_confirmation'))
+            -- One of the parish's own pages (#1063), by its ID.
+            OR (kind='page' AND slot ~ '^own_[1-9][0-9]{0,5}$')
             OR (kind='email' AND slot IN ('initial', 'reminder', 'confirmation',
                 'daily_digest', 'weekly_digest', 'critical_alert'))
         )) THEN

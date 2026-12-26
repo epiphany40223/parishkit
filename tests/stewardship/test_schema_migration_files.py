@@ -854,6 +854,9 @@ FROZEN = {
     "0273_ministry_contacts_speed.sql": (
         "112ffbad0c7d26d5ae9f3c98eda7f51cc28e19a9ed42b5bbaf97f0a41b9d0098"
     ),
+    "0274_own_family_pages.sql": (
+        "91f5b38ae8ce4bc56b021de962707e273b1fc46be0e6d4ddb8a30cd71741e7f7"
+    ),
 }
 
 

@@ -29,12 +29,16 @@ MIGRATION = import_module(
     "parishkit.stewardship.campaigns.migrations.0002_family_engagement"
 )
 FROZEN = MIGRATION.FROZEN_SQL.read_text()
+# The step names' last definition (#1063).
+STEPS = import_module(
+    "parishkit.stewardship.campaigns.migrations.0032_own_family_pages"
+).FROZEN_SQL.read_text()
 NOW = datetime(2026, 10, 3, 15, 0, tzinfo=UTC)
 
 
 def test_sql_rank_lists_the_presence_sections_in_order():
     """The SQL rank function and the Python constant come from one step order."""
-    match = re.search(r"array_position\(ARRAY\[([^\]]+)\], section\)", FROZEN)
+    match = re.search(r"array_position\(ARRAY\[([^\]]+)\], section\)", STEPS)
     assert match is not None
     assert tuple(name.strip("'") for name in match[1].split(",")) == PRESENCE_SECTIONS
     assert {
@@ -42,7 +46,8 @@ def test_sql_rank_lists_the_presence_sections_in_order():
     } == SECTION_RANK
     assert FIRST_SECTION == "welcome"
     # The shape constraints name the same sections and the same first step.
-    assert all(f"'{name}'::character varying" in FROZEN for name in PRESENCE_SECTIONS)
+    listed = ", ".join(f"'{name}'::character varying" for name in PRESENCE_SECTIONS)
+    assert STEPS.count(f"ARRAY[{listed}]") == 2
     assert "ARRAY[''::character varying, 'welcome'::character varying]" in FROZEN
     assert f'ADD CONSTRAINT "{FAMILY_CONSTRAINT}" FOREIGN KEY' in FROZEN
 

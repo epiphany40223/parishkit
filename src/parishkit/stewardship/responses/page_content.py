@@ -8,6 +8,7 @@ from parishkit.stewardship.accounts.configuration_models import AppliedIntegrati
 from parishkit.stewardship.accounts.content_defaults import drawn_page
 from parishkit.stewardship.accounts.content_forms import LEGACY_PAGE_REFERENCES
 from parishkit.stewardship.accounts.content_models import ContentVersion
+from parishkit.stewardship.campaigns.family_pages import PARTS, own_pages
 from parishkit.stewardship.jobs.campaign_mail_values import (
     document_parish,
     giving_url,
@@ -17,8 +18,10 @@ from parishkit.stewardship.web.buttons import page_buttons
 from parishkit.stewardship.web.content import (
     FAMILY_SEND_PLACEHOLDERS,
     PLACEHOLDERS,
+    cut_at_parts,
     render_template,
     validate_template,
+    without_parts,
 )
 from parishkit.stewardship.web.presentation import campaign_year, parish_date
 from parishkit.stewardship.web.presentation import phone as format_phone
@@ -82,7 +85,7 @@ def family_page_slots(configuration):
         slots.add("member_census")
     if configuration["additional_information"]:
         slots.add("additional")
-    return slots
+    return slots | own_pages(configuration).keys()
 
 
 def public_content_dependencies(document, configuration, campaign_id):
@@ -103,7 +106,7 @@ def public_content_dependencies(document, configuration, campaign_id):
                 value["slot"] not in LEGACY_PAGE_REFERENCES or record["id"] in selected
             )
         ):
-            names.update(validate_template(value["html"]))
+            names.update(validate_template(without_parts(value["html"])[0]))
     if not names:
         return {}
     values = public_values(document_parish(document), configuration)
@@ -118,6 +121,10 @@ def render_pages(configuration_id, campaign, slots, substitutions):
     Hosted-file placeholders (#346) expand to this deployment's public links.
     A revision that is exactly an earlier default of a page whose old text
     no longer fits the form draws today's default (``drawn_page``, #2998).
+
+    Returns each slot's HTML. A text that places form parts (#1063) is instead
+    the list ``cut_at_parts`` gives, for the form's script to draw the parts
+    between: it is cut before anything is filled in, so no value can name one.
     """
     from parishkit.stewardship.accounts.hosted_file_content import links_for
     from parishkit.stewardship.accounts.hosted_files import public_origin
@@ -135,7 +142,19 @@ def render_pages(configuration_id, campaign, slots, substitutions):
     # An untouched earlier default draws as today's (#2998, drawn_page).
     drawn = {row.slot: drawn_page(row.slot, row.html, row.text)[0] for row in rows}
     files = links_for(public_origin(), *drawn.values())
-    return {
-        slot: page_buttons(render_template(html, substitutions, html=True, files=files))
-        for slot, html in drawn.items()
-    }
+
+    def finished(html):
+        """One piece of a text as a Family sees it."""
+        return page_buttons(
+            render_template(html, substitutions, html=True, files=files)
+        )
+
+    result = {}
+    for slot, html in drawn.items():
+        pieces = cut_at_parts(html) if slot in PARTS else [html]
+        if len(pieces) == 1:
+            result[slot] = finished(html)
+            continue
+        pieces[::2] = [finished(piece.strip()) for piece in pieces[::2]]
+        result[slot] = pieces
+    return result
