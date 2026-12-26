@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from parishkit.stewardship.accounts import campaign_setup_file as setup_file
 
 from .content_factory import content
+from .family_pages_cases import asked, choice, tick, written
 from .report_samples import report
 
 SAMPLE = Path(__file__).parent / "fixtures" / "campaign_setup_file.json"
@@ -178,6 +179,12 @@ def document():
             "last_id": 4,
         },
         "family_boxes": {"off": ["cannot_give"], "attend_page": "own_2"},
+        "family_questions": asked(
+            choice(3, 1, 4, last=5, page="own_2", mandatory=True),
+            tick(1),
+            written(6),
+            last=7,
+        ),
     }
     texts = [
         _record(

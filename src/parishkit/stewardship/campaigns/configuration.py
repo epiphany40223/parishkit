@@ -23,6 +23,9 @@ from .family_pages import BOXES as FAMILY_BOXES
 from .family_pages import KEY as FAMILY_PAGES
 from .family_pages import keeps_ids, validate_boxes
 from .family_pages import validate as validate_family_pages
+from .family_questions import KEY as FAMILY_QUESTIONS
+from .family_questions import keeps_ids as keeps_question_ids
+from .family_questions import validate as validate_questions
 from .intervals import campaign_interval, financial_period_end, resolve_local
 
 SCHEMA = "campaign-foundation-v3"
@@ -348,6 +351,7 @@ def optional_campaign_keys():
         FAMILIES,
         FAMILY_PAGES,
         FAMILY_BOXES,
+        FAMILY_QUESTIONS,
     }
 
 
@@ -367,7 +371,8 @@ def campaign_values(values):
     So is ``family_pages`` (#1063), the order of the Family form's pages and the
     parish's own ones; absent means the built-in order and no own page. So is
     ``family_boxes`` (#1063); absent means the three "cannot" boxes where they
-    always were.
+    always were. So is ``family_questions`` (#1063); absent means that the parish never
+    had a question of its own.
     """
     from .campaign_families import KEY as FAMILIES
     from .campaign_families import validate as validate_families
@@ -432,6 +437,8 @@ def campaign_values(values):
         validate_family_pages(values[FAMILY_PAGES])
     if FAMILY_BOXES in values:
         validate_boxes(values)
+    if FAMILY_QUESTIONS in values:
+        validate_questions(values)
     if REMINDER_WORKGROUP in values:
         text(values[REMINDER_WORKGROUP], WORKGROUP_NAME_LIMIT)
     if MINISTRY_LEADER_ROLES in values:
@@ -604,13 +611,16 @@ def validate_campaign_change(before, after):
     them, and the offline conversion (``accounts.reports_upgrade``, which
     does not come through here) is the only change that retypes one. A
     digest record carried unchanged from before the conversion stays valid.
-    No change gives an own page's ID again (#1063).
+    No change gives the ID of an own page, a question or a choice again (#1063).
     """
     old, new = before["sections"], after["sections"]
     prior = {row["id"]: row["values"] for row in old.get("campaigns", [])}
     current = {row["id"]: row["values"] for row in new.get("campaigns", [])}
     if not prior.keys() <= current.keys() or any(
         not keeps_ids(values.get(FAMILY_PAGES), current[key].get(FAMILY_PAGES))
+        or not keeps_question_ids(
+            values.get(FAMILY_QUESTIONS), current[key].get(FAMILY_QUESTIONS)
+        )
         for key, values in prior.items()
     ):
         invalid()

@@ -34,6 +34,9 @@ text's slot::
 It is absent while all three are on and "cannot attend" is on Welcome.
 ``validate_boxes`` is its rule, and SQL's twin is ``stewardship_family_design_v1``
 (migration 0278).
+
+The parish's own questions, each on one of these pages, are in
+``campaigns/family_questions.py``.
 """
 
 import re
@@ -66,6 +69,7 @@ _SEEN = re.compile(
 BOXES = "family_boxes"
 # The three "cannot" boxes, each by its name in a response's answers, as sorted.
 SWITCHES = ("cannot_attend", "cannot_give", "cannot_serve")
+QUESTIONS = "family_questions"
 # What the system adds to a page, as a form part that its text may place.
 _SYSTEM = dict.fromkeys(("census", "financial", "additional"), frozenset({"system"}))
 
@@ -80,18 +84,27 @@ def attend_page(values):
     return (values.get(BOXES) or {"attend_page": "welcome"})["attend_page"]
 
 
+def questions(values):
+    """The parish's own questions (``campaigns/family_questions.py``), in its order."""
+    return (values.get(QUESTIONS) or {"questions": ()})["questions"]
+
+
 def parts(values):
     """The form parts that each page's text may place, by the text's slot: what the
-    system adds to that page, and "cannot attend Mass" on the page that holds it.
+    system adds to that page, "cannot attend Mass" on the page that holds it, and the
+    parish's own questions, each on its page.
 
     A box that is off may still have its place in the text, where it draws nothing,
     so switching it changes no text. A page that isn't named has no part.
     """
-    page = attend_page(values)
-    return _SYSTEM | {page: _SYSTEM.get(page, frozenset()) | {"mass"}}
+    result = dict(_SYSTEM)
+    asked = ((one["page"], f"question_{one['id']}") for one in questions(values))
+    for page, name in ((attend_page(values), "mass"), *asked):
+        result[page] = result.get(page, frozenset()) | {name}
+    return result
 
 
-# The parts of a campaign that keeps "cannot attend Mass" on Welcome.
+# The parts of a campaign without questions that keeps "cannot attend Mass" on Welcome.
 PARTS = parts({})
 
 
@@ -229,6 +242,22 @@ def title_seen(title):
     return bool(_SEEN.search(title))
 
 
+def plain_words(value, limit):
+    """Refuse words of the parish's own that the form can't draw as they are: they must
+    be seen, and a placeholder would show literally."""
+    text(value, limit)
+    if not title_seen(value) or re.search(r"[{}]", value):
+        invalid()
+
+
+def shown_slots(values):
+    """The slots of the pages that every Family has and that may hold a part: not a
+    Member's page, nor one whose module or setting is off."""
+    shown = {"welcome", "closing", *own_pages(values)}
+    shown |= {"census", "financial"} & set(values["modules"])
+    return shown | ({"additional"} if values["additional_information"] else set())
+
+
 def validate(value):
     """Refuse a present value that isn't the one stored form of a design.
 
@@ -252,11 +281,8 @@ def validate(value):
             invalid()
         if not _is_id(row["id"]) or not before < row["id"] <= last:
             invalid()
-        text(row["title"], TITLE_LIMIT)
-        # The page's one heading and its step's name, drawn as it is: so it must be
-        # seen, and a placeholder would show literally.
-        if not _SEEN.search(row["title"]) or re.search(r"[{}]", row["title"]):
-            invalid()
+        # The page's one heading and its step's name.
+        plain_words(row["title"], TITLE_LIMIT)
         before = row["id"]
     if (
         type(order) is not list
@@ -284,12 +310,8 @@ def validate_boxes(values):
         invalid()
     if type(page) is not str or (page == "welcome" and not off):
         invalid()
-    shown = {"welcome", "closing", *own_pages(values)}
-    shown |= {"census", "financial"} & set(values["modules"])
-    if values["additional_information"]:
-        shown.add("additional")
     known = page in _SYSTEM or re.fullmatch(r"own_[1-9][0-9]{0,5}", page)
-    if page not in shown and not (known and "cannot_attend" in off):
+    if page not in shown_slots(values) and not (known and "cannot_attend" in off):
         invalid()
 
 

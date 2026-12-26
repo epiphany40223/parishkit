@@ -841,8 +841,19 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # submission guard, which 0231's, 0240's and 0256's reruns bring back whole: it
 # runs again whole, after its functions are dropped.
 # 0278 (#1063) creates two functions (``BOX_FUNCTIONS``) and replaces two that
-# 0274's and 0277's reruns bring back older: it runs again whole, last of all,
-# after its functions are dropped.
+# 0274's and 0277's reruns bring back older: it runs again whole, after its
+# functions are dropped.
+# 0279 (#1063) creates five functions (``QUESTION_FUNCTIONS``) and replaces two that
+# 0278's rerun brings back older: it runs again whole, last of all, after its
+# functions are dropped.
+QUESTION_FUNCTIONS = (
+    "public.stewardship_family_words_v1(jsonb,integer,boolean)",
+    "public.stewardship_family_ids_v1(jsonb,jsonb,jsonb,jsonb)",
+    "public.stewardship_family_questions_change_v1(jsonb,jsonb)",
+    "public.stewardship_family_page_shown_v1(jsonb,text)",
+    "public.stewardship_question_answers_guard_v1(public.stewardship_submission,"
+    "public.stewardship_campaign_configuration)",
+)
 BOX_FUNCTIONS = (
     "public.stewardship_family_design_v1(jsonb,jsonb)",
     "public.stewardship_box_answers_guard_v1(public.stewardship_submission,"
@@ -3154,8 +3165,9 @@ def swap_pending():
         # 0274's (#1063) with the campaign pointer guard that calls it.
         cursor.execute(definition_before("0274", "stewardship_campaign_pointer_v1"))
         cursor.execute(f"DROP FUNCTION {FAMILY_PAGES_CHANGE}")
-        # 0278's (#1063): the two guards that call them went back older just above.
-        for function in BOX_FUNCTIONS:
+        # 0278's and 0279's (#1063): the two guards that call them went back older just
+        # above.
+        for function in (*BOX_FUNCTIONS, *QUESTION_FUNCTIONS):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
@@ -3517,13 +3529,22 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0278 (#1063) last: 0274's and 0277's reruns put back guards that know no
-            # switched-off box.
+            # 0278 (#1063) after it: 0274's and 0277's reruns put back guards that know
+            # no switched-off box.
             for function in BOX_FUNCTIONS:
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_responses", "0053_family_box_switches")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0279 (#1063) last: 0278's rerun knows no question.
+            for function in QUESTION_FUNCTIONS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_responses", "0054_family_questions")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

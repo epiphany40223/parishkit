@@ -6,6 +6,7 @@ ticked box come from there.
 """
 
 from dataclasses import asdict
+from itertools import product
 from uuid import uuid4
 
 import pytest
@@ -16,7 +17,7 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.family_authentication import lookup
 from parishkit.stewardship.accounts.request_patch import build_candidate
 from parishkit.stewardship.campaigns import admission, configuration
-from parishkit.stewardship.campaigns.family_pages import BOXES
+from parishkit.stewardship.campaigns.family_pages import BOXES, QUESTIONS
 from parishkit.stewardship.local.seed_web import FamilyActor, FamilyWebDriver
 from parishkit.stewardship.responses import submission
 from parishkit.stewardship.responses.models import FamilyFormBaseline, Submission
@@ -28,12 +29,14 @@ from ..family_pages_cases import (
     GIVE,
     ONE,
     SERVE,
+    asked,
     boxes,
     design,
+    written,
 )
 from ..test_financial_answers import OPTIONS
 from .campaign_builders import change
-from .earlier_guards import definition_before
+from .earlier_guards import definition_before, put_back_0279
 from .response_builders import activate_response_service, answers_for
 from .role_grants import web_login
 from .test_financial_source_postgresql import financial_source
@@ -71,14 +74,16 @@ def follows(before, after):
 
 def test_sql_allows_exactly_the_designs_python_does():
     """The list of ``test_family_boxes.py``, for a new campaign and a changed one. A
-    design that stays is never checked, whatever else changes."""
+    design that stays is never checked, whatever else changes. Each is asked again
+    beside a question of the parish's, which must not end the check early."""
     wrong = []
-    for value, others, allowed in DESIGNS:
-        before = campaign_factory.campaign(**others)["values"]
+    question = {QUESTIONS: asked(written(1))}
+    for (value, others, allowed), more in product(DESIGNS, ({}, question)):
+        before = campaign_factory.campaign(**others)["values"] | more
         after = before | {BOXES: value}
         answers = {follows(before, after), follows(None, after)}
         if answers != {allowed}:
-            wrong.append((value, others, answers))
+            wrong.append((value, others, more, answers))
         assert follows(after, after) is True
         assert follows(after, after | {"name": "Renamed", "end_date": "x"}) is True
         assert follows(after, before) is True
@@ -117,6 +122,7 @@ def installed(cursor):
 def test_an_upgraded_site_ends_as_the_file_says():
     """The whole file runs over the guards as they were before it."""
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0279(cursor)
         expected = installed(cursor)
         assert len(expected) == 4
         for name in REPLACED:
@@ -170,6 +176,7 @@ def test_the_closing_check_refuses(damage):
     """The check passes on what the file installed, and refuses each other state."""
     statement, message = REFUSED[damage]
     with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0279(cursor)
         cursor.execute("CREATE ROLE other_1063")
         cursor.execute(ACL)
         cursor.execute(CHECK_BLOCK)

@@ -61,9 +61,9 @@ says it before the download too:
   address, a telephone number, a year from 1900 to 2099 or a link to this
   site, by the name the portal gives it. That is each text that is not a
   default, the titles of the parish's own pages, the campaign's name, the
-  share options with their short names, the role names, the No-reminders
-  WorkGroup, the names and texts of report emails, and the names of hosted
-  files.
+  share options with their short names, the words of the parish's own questions
+  and their choices, the role names, the No-reminders WorkGroup, the names and
+  texts of report emails, and the names of hosted files.
 
 All of these are written as they are. The list is found by pattern in the
 visible words and link targets, without placeholders, so what is not listed may
@@ -129,6 +129,7 @@ doesn't have is absent.
 | `share_options` | In order, each `label`, `short_label` (or null) and `free_text` | Taken, with new IDs |
 | `family_pages` | `order`, and with own pages `own` (each `id` and `title`) and `last_id`. The IDs are kept, because the texts' slots use them | Taken |
 | `family_boxes` | The three "cannot" boxes: `off` (those that are off) and `attend_page` (the slot of the page that holds "cannot attend Mass"). Not there while all are on and in their usual places | Taken |
+| `family_questions` | The parish's own [questions](../family-page-designer/spec.md#own-questions): `questions` in order (each `id`, `page`, `kind`, `words` and `mandatory`, and for the kind `"choice"` also `choices`, each `id` and `words`, and `last_choice_id`) and `last_id`. The IDs are kept, because the texts name them. Not there if the campaign never had a question | Taken |
 | `artwork` | `images` (the picture key of each place that has one) and `hide_banner` (the emails without the banner) | Taken |
 
 Never in the file: `content_versions` and every record's ID, which mean nothing
@@ -139,11 +140,9 @@ The writer names each key that it takes and each that it leaves out. A test
 fails for a key of the configuration, also one inside a setting, and for a
 section of it, that is in neither list.
 
-The boxes and questions of
-[#1063](https://github.com/epiphany40223/parishkit/issues/1063) are not in the
-configuration yet. A site can write a file only once its campaign has closed.
-Until a released site can have done so, their keys join version 1; after that,
-an added key needs a new version.
+A site can write a file only once its campaign has closed. Until a released site
+can have done so, an added key joins version 1; after that, it needs a new
+version.
 
 ### Names from ParishSoft
 

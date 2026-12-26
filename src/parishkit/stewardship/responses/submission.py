@@ -13,7 +13,7 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.campaigns.active_roles import inactive_keys
 from parishkit.stewardship.campaigns.configuration import MINISTRY_INACTIVE_ROLES
-from parishkit.stewardship.campaigns.family_pages import boxes_off
+from parishkit.stewardship.campaigns.family_pages import boxes_off, questions
 from parishkit.stewardship.campaigns.models import (
     CampaignConfiguration,
     CampaignControlChange,
@@ -261,6 +261,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 if onto
                 else frozenset(),
                 boxes_off=off,
+                questions=questions(campaign.active_configuration.values),
             )
 
         try:

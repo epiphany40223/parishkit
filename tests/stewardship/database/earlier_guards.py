@@ -111,6 +111,14 @@ SUBMISSION_PARTS = (
 SUBMISSION_BEFORE_0277 = definition_before("0277", SUBMISSION)
 
 
+def put_back_0279(cursor):
+    """Install the two functions that 0279 (#1063) replaced, as 0278 left them, for
+    0278's own check. Call it first in a transaction that is rolled back."""
+    assert connection.in_atomic_block, "the caller rolls this back"
+    for name in ("stewardship_family_design_v1", SUBMISSION_PARTS[0]):
+        cursor.execute(definition_before("0279", name))
+
+
 def put_back_0238(cursor, names=PLEDGES):
     """Install ``names`` (the pledge selections and guards) as before 0238.
 

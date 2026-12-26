@@ -37,7 +37,9 @@ from parishkit.stewardship.campaigns.configuration import (
 )
 from parishkit.stewardship.campaigns.family_pages import BOXES as FAMILY_BOXES
 from parishkit.stewardship.campaigns.family_pages import KEY as FAMILY_PAGES
+from parishkit.stewardship.campaigns.family_pages import QUESTIONS as FAMILY_QUESTIONS
 from parishkit.stewardship.campaigns.family_pages import own_pages
+from parishkit.stewardship.campaigns.family_questions import CHOICE
 from parishkit.stewardship.web.content import (
     FILE_PLACEHOLDER,
     PLACEHOLDER,
@@ -240,6 +242,22 @@ def _family_boxes(value, sources):
     return {"off": list(value["off"]), "attend_page": value["attend_page"]}
 
 
+def _family_questions(value, sources):
+    """The parish's own questions in order. Their numbers stay: the texts use them."""
+    questions = []
+    for row in value["questions"]:
+        names = ["id", "page", "kind", "words", "mandatory"]
+        question = {name: row[name] for name in names}
+        if row["kind"] == CHOICE:
+            question["choices"] = [
+                {"id": choice["id"], "words": choice["words"]}
+                for choice in row["choices"]
+            ]
+            question["last_choice_id"] = row["last_choice_id"]
+        questions.append(question)
+    return {"questions": questions, "last_id": value["last_id"]}
+
+
 def _artwork(value, sources):
     """Which picture each place has, by the picture's key in the file."""
     images = value.get("images", {})
@@ -284,6 +302,7 @@ CAMPAIGN = {
     "share_options": ("share_options", _share_options),
     FAMILY_PAGES: (FAMILY_PAGES, _family_pages),
     FAMILY_BOXES: (FAMILY_BOXES, _family_boxes),
+    FAMILY_QUESTIONS: (FAMILY_QUESTIONS, _family_questions),
     "artwork": ("artwork", _artwork),
 }
 # The texts' own IDs, which mean nothing on another site, and two retired ones.
@@ -680,11 +699,20 @@ def _notices(content, texts, pictures, own, sources):
         named.append((label, (title, entry["subject"], entry["html"], entry["text"])))
     campaign = content["campaign"]
     options = campaign["share_options"]
+    questions = campaign.get(FAMILY_QUESTIONS, {"questions": []})["questions"]
     named += [
         (_("Campaign name"), [campaign["name"]]),
         (
             _("Share options"),
             [option[key] for option in options for key in ("label", "short_label")],
+        ),
+        (
+            _("Your own questions"),
+            [
+                row["words"]
+                for question in questions
+                for row in (question, *question.get("choices", ()))
+            ],
         ),
         (
             _("Ministry roles"),
