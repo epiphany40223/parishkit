@@ -30,12 +30,16 @@ def campaign(*modules):
 )
 def test_only_slots_whose_family_page_is_shown_take_an_upload(modules, closed):
     """The Financial icon needs Financial stewardship; the Member pages icon
-    needs Census or Ministries; the banner, welcome and closing slots are
-    always available. An unavailable slot carries its plain-language reason."""
-    reasons = {slot: unavailable(campaign(*modules), slot) for slot in ARTWORK_SLOTS}
+    needs Census or Ministries; the closing icon needs a Closing page (#1063); the
+    banner and welcome slots are always available. An unavailable slot carries its
+    plain-language reason."""
+    row = campaign(*modules)
+    reasons = {slot: unavailable(row, slot, closing=True) for slot in ARTWORK_SLOTS}
     assert {slot for slot, reason in reasons.items() if reason} == closed
     for slot in closed:
         assert reasons[slot] == UNAVAILABLE[slot]
+    assert unavailable(row, "closing", closing=False) == UNAVAILABLE["closing"]
+    assert not unavailable(row, "welcome", closing=False)
 
 
 def test_the_image_field_is_required_and_bounded_in_the_browser():

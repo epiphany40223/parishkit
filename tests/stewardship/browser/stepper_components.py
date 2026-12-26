@@ -122,7 +122,7 @@ from parishkit.stewardship.web.tables import whole_table
 
 from . import schedule_list_components as schedule_pages
 from .campaign_settings_components import NOT_APPLIED, VALUES, _form
-from .content_catalog_components import ORDER_VALUES
+from .content_catalog_components import ORDER_VALUES, new_page_values
 from .settings_components import share_preview_words
 
 PATH = "/campaign-stepper"
@@ -134,6 +134,8 @@ TEST_URL = "/admin/campaign/content/test/00000000-0000-0000-0000-000000001522/"
 # Not Pages and emails' real address, which other component tests follow
 # from the menu to a page of their own.
 CONTENT = "/campaign-stepper-content"
+# Add a page (#1063) in that step.
+ADD_PAGE = "/campaign-stepper-page-add"
 EDITOR = "/campaign-stepper-editor"
 DIRECT = "/campaign-stepper-direct"
 DIRECT_RETRY = "/campaign-stepper-direct-retry"
@@ -628,6 +630,7 @@ def components(context, admin):
             sub=True,
             direct=True,
         ),
+        ADD_PAGE: content("own-page-add.html", new_page_values(), sub=True),
         EDITOR_KEEP: content(
             "content-settings.html",
             editor(

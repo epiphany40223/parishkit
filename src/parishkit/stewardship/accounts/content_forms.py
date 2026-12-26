@@ -57,18 +57,22 @@ PAGE_LABELS = {
     "member_census": _("Member census introduction"),
     "ministry": _("Ministry introduction"),
     "financial": _("Financial stewardship introduction"),
-    "closing": _("Closing page (remove its text to skip the page)"),
+    "closing": _("Closing page"),
     "additional": _("Additional information prompt"),
     "review": _("Review and attestation introduction"),
-    # The page draws these itself (#3092), so a text that repeats them, as
-    # the earlier default did, says them twice.
-    "thank_you": _(
-        'Thank You page (the page already shows its "Thank you!" heading and '
-        "the confirmation email line; don't repeat them)"
-    ),
+    "thank_you": _("Thank You page"),
     "access_denied": _("Access-denied contact help"),
     # Retired (#260, see receipt_note): labels history only, never editable.
     "submission_confirmation": _("Confirmation email: closing note (retired)"),
+}
+# What an editor says above a page's text.
+PAGE_NOTES = {
+    # The page draws these itself (#3092), so a text that repeats them, as the
+    # earlier default did, says them twice.
+    "thank_you": _(
+        'The page already shows its "Thank you!" heading and the line about the '
+        "confirmation email, so don't repeat them here."
+    ),
 }
 EMAIL_LABELS = {
     "initial": _("Initial invitation"),
@@ -137,6 +141,14 @@ def is_own_page(kind, slot):
     return kind == "page" and slot is not None and slot not in PAGE_LABELS
 
 
+def goes_without_text(kind, slot):
+    """Whether this page is in the form only with a text: an own page, and Closing.
+
+    So its editor never saves it empty; deleting the page takes its text along.
+    """
+    return is_own_page(kind, slot) or (kind, slot) == ("page", "closing")
+
+
 # Field-level messages for a part whose placeholders are refused (#563) where
 # content_refusals.placeholder_problems can name no mistake (#3268), and for
 # an email subject, whose format rule the browser checks too.
@@ -170,10 +182,10 @@ ACCESS_LABELS = {
     "family_url": _("the Family's link"),
     "family_code": _("the Family's code"),
 }
-# An own page's text (#1063): the configuration is refused without one.
+# A text that its page can't be without (#1063; goes_without_text).
 OWN_TEXT = _("Add a text. Every Family has to open this page.")
 OWN_TEXT_STAYS = _(
-    "Every page of your own needs its text. To take the page away, delete it "
+    "This page needs its text. To take the page away, delete it "
     "under Family pages on Pages and emails."
 )
 # The box beside the plain text, named by the refusals that send a reader
@@ -240,6 +252,11 @@ class ContentForm(AdminForm):
     clear = forms.BooleanField(widget=forms.HiddenInput(), required=False)
     # The family's labels end in no colon.
     label_end = ""
+
+    @property
+    def note(self):
+        """What the page's own editor says above its text, if anything."""
+        return PAGE_NOTES.get(self.slot) if self.kind == "page" else None
 
     def __init__(self, *args, kind, slot=None, banner=None, **kwargs):
         """Page content cannot carry a subject or masquerade as an email template.
@@ -346,8 +363,8 @@ class ContentForm(AdminForm):
         values = super().clean()
         if "subject" in self.fields:
             self._name_subject_problems()
-        own = is_own_page(self.kind, self.slot)
-        if own and values.get("clear"):
+        needed = goes_without_text(self.kind, self.slot)
+        if needed and values.get("clear"):
             self.add_error(
                 None, forms.ValidationError(OWN_TEXT_STAYS, code="own_page_text")
             )
@@ -385,7 +402,7 @@ class ContentForm(AdminForm):
             self.add_error("html", forms.ValidationError(message, code="form_part"))
         if self.kind == "page" and not self.errors:
             html, text = without_parts(html, text, allowed)
-        if own and not self.errors and not has_seen_text(html):
+        if needed and not self.errors and not has_seen_text(html):
             self.add_error("html", forms.ValidationError(OWN_TEXT, code="no_text"))
         parts = [("html", html), ("text", text)]
         if self.kind == "email":

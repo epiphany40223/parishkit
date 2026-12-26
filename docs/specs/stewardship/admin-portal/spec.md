@@ -3315,7 +3315,7 @@ a larger file at the field as it is chosen; the server refuses it on upload
 too. An icon whose
 Family page the campaign does not show (the Financial stewardship page icon while
 Financial stewardship is off; the Member pages icon while Census and
-Ministries are both off) has its upload controls greyed in place, with the
+Ministries are both off; the Closing page icon while Closing has no words) has its upload controls greyed in place, with the
 field and Upload named by that reason, and the server refuses such an upload
 at the field; an image the slot already holds can still be removed (#563).
 The Financial page can still appear, with its icon, for a Family whose
@@ -6728,9 +6728,21 @@ signing in, in the form's order
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063); which pages move,
 and what the form does, are the
 [Family page designer](../family-page-designer/spec.md#the-page-list)'s). Each row
-has its position, its name, its texts with their states, each a link to its
-editor, and, when the page isn't shown, why. The texts Families see at sign-in or
-while the form isn't open are listed apart, as **Pages outside the form**.
+has its position, its name, and its texts with their states, each a link to its
+editor. The texts Families see at sign-in or while the form isn't open are listed
+apart, as **Pages outside the form**.
+
+- **Only pages that are in the form are in the list.** One that a setting asks for
+  stands under it while that is off, as **Switched off in Campaign settings**, one
+  line each with the reason and a link to Campaign settings. Once those settings
+  lock, the reason says so and there is no link. With none off there is no heading.
+- **Closing has Delete,** as an own page has. Its review shows the text that goes and
+  says that the page can't be restored; after Apply
+  [nothing offers it again](../family-page-designer/spec.md#the-page-list).
+- **Every other page says Required** where Delete would be, with a lock and the
+  reason in a [toggletip](../../ui-conventions/spec.md#pages-and-navigation)
+  (UI-R-005): every form has it, or the setting that asks for it. Until those
+  settings lock, the reason says that switching it off there removes the page.
 
 - A row moves by the [shared control](../../ui-conventions/spec.md#controls-and-saving)
   (UI-R-019), or all of them with **Use the usual order**, unavailable, with its
@@ -6741,11 +6753,13 @@ while the form isn't open are listed apart, as **Pages outside the form**.
   the form says it. Inside the campaign wizard it is reviewed the same way, as an
   email's deletion is there, since the step's own button only goes on; an order
   applied alone completes the step, as a saved text does.
-- The server takes every movable page once. A missing, repeated or
-  unknown one, an unchanged order and a list drawn before another change are
-  refused.
-- **[Own pages](../family-page-designer/spec.md#own-pages).** **Add a page**, under
-  the list, opens a page of its own: a title above
+- The list posts the pages it shows, and the server takes each of them once. A
+  missing, repeated or unknown one, an unchanged order and a list drawn before
+  another change are refused. The server itself puts the pages that aren't in the
+  form at [their kept places](../family-page-designer/spec.md#the-page-list). When
+  the usual order moves one of them too, the review names it.
+- **[Own pages](../family-page-designer/spec.md#own-pages).** **Add a page**, at the end
+  of the list's header line, opens a page of its own: a title above
   [the content editor](#the-content-editor), with every tool of a Family page but
   Form part (Administrator, December 26, 2026). Images come from Hosted files, so
   they work before the page exists. Its review says that every Family has to open
@@ -6755,8 +6769,8 @@ while the form isn't open are listed apart, as **Pages outside the form**.
   later as the others are, with no default text to start from and nothing to remove.
   A reload would lose the text, so no refusal or unknown outcome here asks for one:
   the words say to look on Pages and emails in another tab, and that the text stays.
-  The line beside the button counts the pages, and at five says why no more
-  can be added.
+  The line before the button counts the pages, and at five says why no more
+  can be added. A line under it says that such a page can hold text and pictures.
 - The row of an own page has **Rename** and **Delete**
   ([UI-R-032](../../ui-conventions/spec.md#tables)). Rename asks in a dialog;
   Delete goes to its review, which shows the text that goes and says that it can't
@@ -6765,6 +6779,12 @@ while the form isn't open are listed apart, as **Pages outside the form**.
   there: Rename's in its dialog, in a line whose room is kept. The page and its text
   are one change, and the server alone gives a new page its ID. It checks the limit
   of five and the version of the pages at the review, and the version at Apply.
+- **An unsaved move is never lost without a question.** Every link of the page, to a
+  text, an email or Campaign settings, asks first in the shared confirmation dialog
+  while the list holds one: Stay, or Leave without saving. The Admin menu and
+  closing the window leave as they do on every page. Once Save's review was closed
+  [without an answer](../ui-conventions/spec.md#review-dialog), no question is asked:
+  the order may have been saved, and the page says so.
 - Rename and Delete wait while a move isn't saved, with the reason: their
   Apply draws the list anew. Their reviews show the pages now and after, too.
 - The pages can change until the campaign has ended, also while it is live. Then the
@@ -7121,7 +7141,8 @@ while shut:
   [review](../ui-conventions/spec.md#review-dialog), which shows the text that
   goes and what is left, and whose button reads **Delete** or **Remove**, in the
   Campaign setup stepper too, where the editor's other saves are direct. While
-  it can't be used (nothing is saved, or a mail schedule sends the email) it is
+  it can't be used (nothing is saved, a mail schedule sends the email, or the page is
+  Closing or an own page, which is deleted whole) it is
   unavailable, with the reason beside it.
 
 **Why the editor changes the text itself.** The browsers' editing commands

@@ -638,7 +638,8 @@ among them:
    enabled census and Ministry subsections.
 5. Financial stewardship, when enabled.
 6. Closing, a content-only page shown only while the campaign's closing content
-   has visible text; removing or emptying that content removes the step.
+   has visible text; [deleting the page](../family-page-designer/spec.md#the-page-list)
+   removes its text, and so the step.
 7. Additional information, when enabled.
 8. Review and final Submit.
 

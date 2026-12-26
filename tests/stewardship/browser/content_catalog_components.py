@@ -38,7 +38,7 @@ from parishkit.stewardship.accounts.page_order import (
     NewPageForm,
     order_review,
     page_list,
-    shown_parts,
+    shown_order,
 )
 from parishkit.stewardship.accounts.schedule_forms import copy_name, copy_suffix
 from parishkit.stewardship.campaigns.family_pages import (
@@ -77,9 +77,13 @@ ORDER_REVIEW = "/content-order-review"
 ORDER_POST = "/content-order"
 OWN_TWO = "/content-catalog-own-pages"
 OWN_FULL = "/content-catalog-own-pages-full"
+OWN_CLOSED = "/content-catalog-closing-removed"
+OWN_LOCKED = "/content-catalog-settings-locked"
+OWN_EVERY = "/content-catalog-every-page"
 OWN_NEW = "/content-own-page-new"
 OWN_ADDED = "/content-own-page-added"
 OWN_DELETED = "/content-own-page-deleted"
+OWN_CLOSING = "/content-closing-deleted"
 OWN_REFUSED = "/content-own-page-refused"
 OWN_TITLES = (
     "Our new hall",
@@ -132,6 +136,10 @@ def _email(label, slot, revisions, *, scheduled=True, singleton=False):
     }
 
 
+# Closing has a text, so it is in the form.
+CLOSING = [{"slot": "closing"}]
+
+
 def own_values(count):
     """The campaign with ``count`` pages of the parish's own, the first of them
     before Financial stewardship."""
@@ -143,8 +151,9 @@ def own_values(count):
     return values | {KEY: values[KEY] | {"order": order}}
 
 
-def own_review(change, after, **said):
-    """The review of one own page's change, from OWN_TWO's campaign."""
+def own_review(change, after, left=CLOSING, **said):
+    """The review of one page's change, from OWN_TWO's campaign; ``left`` are the
+    texts that it leaves."""
     before = own_values(2)
     text = "<p>The hall opens in spring.</p><p>Come and see it.</p>"
     sample = {"html": text, "text": "The hall opens in spring.", "subject": None}
@@ -154,9 +163,8 @@ def own_review(change, after, **said):
             "stewardship/page-order-review.html",
             {
                 "review": order_review(
-                    before[KEY]["order"],
-                    after["order"],
-                    shown_parts(before, [{"slot": "closing", "has_text": True}]),
+                    shown_order(before, CLOSING),
+                    shown_order(before | {KEY: after}, left),
                     own_pages(before),
                     own_pages({KEY: after}),
                 )
@@ -169,10 +177,18 @@ def own_review(change, after, **said):
 
 
 def family_pages(
-    order=BUILT_IN, *, movable=True, resave=None, kept=False, campaign=None
+    order=BUILT_IN,
+    *,
+    movable=True,
+    resave=None,
+    kept=False,
+    campaign=None,
+    closing=True,
+    locked=False,
 ):
     """The Family pages list as ``content_views`` builds it, from its real rows:
-    a campaign whose Additional information is off, in ``order``, or ``campaign``."""
+    a campaign whose Additional information is off, in ``order``, or ``campaign``.
+    Closing is in the form while its text has words (``closing``)."""
     if campaign is None:
         value = with_order(ORDER_VALUES, order)
         campaign = ORDER_VALUES | ({KEY: value} if value else {})
@@ -184,14 +200,14 @@ def family_pages(
             "state": "edited"
             if slot == "welcome" or slot.startswith("own_")
             else "default",
-            "has_text": True,
             "row_id": f"content-page-{slot}",
             "resave": resave if slot == "welcome" else None,
             "kept": kept,
         }
         for slot, label in page_slots(campaign).items()
+        if closing or slot != "closing"
     ]
-    return page_list(campaign, pages, movable=movable)
+    return page_list(campaign, pages, movable=movable, locked=locked)
 
 
 def _page(
@@ -246,29 +262,31 @@ def _page(
     )
 
 
-def _add_page(values, data=None):
-    """Add a page for a third page of the parish's own, empty or refusing ``data``."""
+def new_page_values(data=None):
+    """What Add a page draws for a third page of the parish's own, empty or refusing
+    ``data``."""
     form = NewPageForm(
         data and {"base_digest": "a" * 64} | data,
         slot="own_3",
         taken=OWN_TITLES[:2],
         initial={"base_digest": "a" * 64},
     )
-    return (
-        "text/html",
-        render_to_string(
-            "stewardship/own-page-add.html",
-            values
-            | {
-                "campaign": {"active_configuration": {"name": "Sample campaign"}},
-                "form": form,
-                "visual": "",
-                "post_url": ORDER_POST,
-                "catalog_url": OWN_FULL,
-                "errors": summary_errors(form) if data else [],
-            },
-        ),
+    return {
+        "campaign": {"active_configuration": {"name": "Sample campaign"}},
+        "form": form,
+        "visual": "",
+        "post_url": ORDER_POST,
+        "catalog_url": OWN_FULL,
+        "errors": summary_errors(form) if data else [],
+    }
+
+
+def _add_page(values, data=None):
+    """Add a page outside the campaign wizard (``stepper_components`` has it inside)."""
+    page = render_to_string(
+        "stewardship/own-page-add.html", values | new_page_values(data)
     )
+    return "text/html", page
 
 
 def _status(values, state, **receipt):
@@ -393,13 +411,7 @@ def components(context, admin):
             render_to_string(
                 "stewardship/page-order-review.html",
                 {
-                    "review": order_review(
-                        BUILT_IN,
-                        OWN,
-                        shown_parts(
-                            ORDER_VALUES, [{"slot": "closing", "has_text": True}]
-                        ),
-                    )
+                    "review": order_review(BUILT_IN[:3], OWN[:3])
                     | {"preview": "synthetic-signed-intent"}
                 },
             ),
@@ -417,6 +429,27 @@ def components(context, admin):
             pages=family_pages(campaign=own_values(5)),
             digest="b" * 64,
         ),
+        OWN_CLOSED: _page(
+            values,
+            rows,
+            refresh_url=OWN_CLOSED,
+            pages=family_pages(campaign=own_values(2), closing=False),
+        ),
+        # The same once the settings are locked, and with every page switched on.
+        OWN_LOCKED: _page(
+            values,
+            rows,
+            refresh_url=OWN_LOCKED,
+            pages=family_pages(campaign=own_values(2), locked=True),
+        ),
+        OWN_EVERY: _page(
+            values,
+            rows,
+            refresh_url=OWN_EVERY,
+            pages=family_pages(
+                campaign=own_values(2) | {"additional_information": True}
+            ),
+        ),
         OWN_ADDED: own_review(
             "add",
             with_page(own_values(2), "Parish picnic")[1],
@@ -425,6 +458,9 @@ def components(context, admin):
         ),
         OWN_DELETED: own_review(
             "delete", without_page(own_values(2), "own_1"), title=OWN_TITLES[0]
+        ),
+        OWN_CLOSING: own_review(
+            "delete", own_values(2)[KEY], left=[], title="Closing page", closing=True
         ),
         OWN_NEW: _add_page(values),
         OWN_REFUSED: _add_page(values, {"title": OWN_TITLES[0], "html": ""}),

@@ -160,10 +160,10 @@ def test_images_belong_to_the_campaign_publish_and_clear(auth_service, google, m
     # exact retry returns the same request.
     again = confirmed(browser, path, review)
     assert requested(again) == requested(accepted)
-    apply(store, select(browser, auth_service, path, "closing", image(600, 600)))
+    apply(store, select(browser, auth_service, path, "welcome", image(600, 600)))
     images = artwork(row)["images"]
     banner = BrandingAsset.objects.get(pk=images["banner"])
-    icon = BrandingAsset.objects.get(pk=images["closing"])
+    icon = BrandingAsset.objects.get(pk=images["welcome"])
     # The page shows exactly the applied images as the slots' current ones.
     shown = browser.get(path).content.decode()
     for asset in (banner, icon):
@@ -180,7 +180,7 @@ def test_images_belong_to_the_campaign_publish_and_clear(auth_service, google, m
         assert b"".join(response.streaming_content).startswith(b"\x89PNG")
     values = row.active_configuration.values
     resolved = campaign_artwork(values, origin=ORIGIN)
-    assert set(resolved) == {"banner", "closing"}
+    assert set(resolved) == {"banner", "welcome"}
     assert resolved["banner"]["url"] == f"{ORIGIN}/branding/{banner.pk}.png"
     assert banner_for_email(values, "initial", origin=ORIGIN) == resolved["banner"]
     # Selected images are pinned against staging cleanup.
@@ -188,21 +188,21 @@ def test_images_belong_to_the_campaign_publish_and_clear(auth_service, google, m
     # The removal's Review is a confirmation (#1356): its question and one
     # sentence, which describes the dialog; nothing is removed yet.
     with task_login(ServiceRole.WEB):
-        asked = removal(browser, auth_service, path, "closing").content.decode()
+        asked = removal(browser, auth_service, path, "welcome").content.decode()
     assert 'data-review-title="Remove this image?"' in asked
     assert 'data-review-describedby="artwork-review-summary"' in asked
     assert (
-        '<p id="artwork-review-summary">Closing page icon: Families will see no'
+        '<p id="artwork-review-summary">Welcome page icon: Families will see no'
         " image there until you upload a new one.</p>"
     ) in asked
     assert "Nothing changes until" not in asked
-    assert "closing" in artwork(row)["images"]
-    removed = remove(browser, auth_service, path, "closing")
+    assert "welcome" in artwork(row)["images"]
+    removed = remove(browser, auth_service, path, "welcome")
     apply(store, removed)
     # The removal can no longer be reviewed (nothing left to remove): a
     # plain refusal, shown in the dialog.
     with task_login(ServiceRole.WEB):
-        gone = removal(browser, auth_service, path, "closing")
+        gone = removal(browser, auth_service, path, "welcome")
     assert gone.status_code == 409
     assert "can no longer be reviewed" in refusal(gone)
     apply(store, remove(browser, auth_service, path, "banner"))
@@ -311,7 +311,8 @@ def test_a_slot_no_family_page_shows_cannot_take_an_upload(
     auth_service, google, media, monkeypatch
 ):
     """The census-only draft shows no Financial page, so its icon's Upload is
-    unavailable, named by why, and the server refuses one at the field (#563).
+    unavailable, named by why, and the server refuses one at the field (#563). It
+    has no Closing page either, as after that page was deleted (#1063).
     Every other slot waits for a chosen image (the complete gate). Inside
     the campaign wizard the slots have no Upload (#1404 PR 4c), and the
     Financial page icon's field is greyed with the same reason."""
@@ -321,7 +322,7 @@ def test_a_slot_no_family_page_shows_cannot_take_an_upload(
     _, path = draft(store)
     browser, _ = signed_in()
     wizard = browser.get(path).content.decode()
-    assert wizard.count('<fieldset class="artwork-upload" disabled>') == 1
+    assert wizard.count('<fieldset class="artwork-upload" disabled>') == 2
     assert "data-require-complete" not in wizard
     assert 'aria-describedby="id_financial_image_helptext artwork-hint-financial"' in (
         wizard
@@ -334,7 +335,7 @@ def test_a_slot_no_family_page_shows_cannot_take_an_upload(
     )
     assert (
         '<fieldset class="artwork-upload" disabled>' in page
-        and page.count('<fieldset class="artwork-upload" disabled>') == 1
+        and page.count('<fieldset class="artwork-upload" disabled>') == 2
     )
     assert f'<p class="help" id="artwork-hint-financial">{reason}' in page
     # The greyed field is named by its help and that reason, as Upload is.
@@ -345,7 +346,7 @@ def test_a_slot_no_family_page_shows_cannot_take_an_upload(
     assert '<p class="help" id="artwork-hint-member" data-complete-hint="reserve">' in (
         page
     )
-    assert page.count("data-require-complete") == 4
+    assert page.count("data-require-complete") == 3
     assert 'data-max-bytes="5242880"' in page
     with task_login(ServiceRole.WEB):
         refused = post(
@@ -356,6 +357,14 @@ def test_a_slot_no_family_page_shows_cannot_take_an_upload(
     assert refused.status_code == 400
     assert reason in refused.content.decode()
     assert 'href="#id_financial_image"' in refused.content.decode()
+    with task_login(ServiceRole.WEB):
+        refused = post(
+            browser,
+            f"{path}closing/",
+            {"base_digest": store.active().digest, "image": image(600, 600)},
+        )
+    assert refused.status_code == 400
+    assert "Families see no Closing page in this campaign" in refused.content.decode()
     assert not BrandingAsset.objects.exists()
 
 
