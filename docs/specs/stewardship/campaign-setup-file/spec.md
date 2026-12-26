@@ -7,9 +7,10 @@ what an Administrator set up on the old site: the pages, texts, emails,
 pictures, colours and campaign settings. The portal calls it **next year's
 starting file**.
 
-Status: the old site writes the file. **Nothing reads one yet.** A new site
-that starts from it is the next part of the same issue; the rules under
-[Rules for a reader](#rules-for-a-reader) bind it.
+Status: the old site writes the file, and the program part that reads and checks
+one is there (`accounts/campaign_setup_reader.py` and
+`campaign_setup_compare.py`). **No page uses it yet.** A new site that starts
+from the file is the next part of the same issue.
 
 The file is for the parish's own next site, but a parish may give it to
 another one. Its settings hold nobody's name or address. What the parish typed
@@ -246,31 +247,53 @@ download too many.
 
 ## Rules for a reader
 
-These bind the reader when it is built.
-
 - **Every later release reads version 1**, and each version after it. The
   frozen example of a version stays, and a test reads it. A `format_version`
   that is newer than the release knows is refused, saying that a newer
   Stewardship made the file.
-- Refuse a file over 28 MiB before parsing it, one whose `format` it
-  doesn't know, one with a duplicate, unknown or missing
-  key, and one whose Base64, `size` or `sha256` is wrong.
+- Refuse a file over 28 MiB before parsing it, one with more than 4 MiB beside
+  its pictures, one whose `format` it doesn't know, one with a duplicate or
+  missing key or a value of the wrong type, one whose keys don't fit each other
+  (a schedule's `text`, a text's `key`), and one whose Base64, `size` or `sha256`
+  is wrong. A refusal is in fixed words, and nothing of the file is logged.
+- List an unknown key by its name and never take it over: a later release may
+  have added it without a new version.
 - Trust nothing: a file may come from another parish and may have been
   edited. Each value passes the same validation as one typed into the portal,
   HTML the same sanitizing, and a picture the same decoding and re-encoding as
-  an upload.
-- A value that was right when the file was made and that this release no longer
-  has doesn't refuse the file: a palette, a date format, a picture's place, a
-  text's slot, a placeholder, or a report's block or its version. Take the
-  default, or leave that part out, and name it to the person.
+  an upload. An image whose size isn't the stated one, or is more than any site
+  stores, isn't decoded. HTML with more than 100 tags that no stored text has
+  isn't sanitized. HTML with more than 100 tags open at once, or that sanitizing
+  makes longer than a text may be, refuses the file: no site wrote it, and each
+  such text would cost the sanitizer seconds.
+- A value of the right type that this release refuses doesn't refuse the file: it
+  may have been right when the file was made. Examples are a palette, a date
+  format, a picture's place, a text's slot, a placeholder, or a report's block or
+  its version. Take the default, or leave that part out, and name it to the
+  person. An own page whose text is refused goes with it, as it has no default.
+- A module that this release lacks takes its Ministries, or its funds and share
+  options, along. All of them are named.
+- A question goes with its page: an own page that is left out, a page whose module
+  is missing, or a Closing page without words. "Cannot attend Mass" then goes back
+  to Welcome. A text that places a question or box that isn't on its page loses
+  that place and keeps its words. All of them are named, a question by its words.
+- If any logo size isn't there, the new site keeps its own logos.
+- Each schedule is checked by itself. The rules that take several together (one
+  invitation, before every reminder, no two at one time) are those of saving the
+  schedules on the new site.
 - `removed` and `default` texts are as [Texts](#texts) says. Never add a default
   for a page that is marked `removed`.
 - Every picture key that a setting names, and every `{{ file.SLUG }}` in a
   text, is in `pictures` or in `left_out.pictures`, or the site that wrote it
-  didn't have the file either.
+  didn't have the file either. A text loses the links to a file that isn't there
+  and keeps their words. The person is told which file and which texts, and that
+  the links stay if the file is uploaded to Hosted files under its placeholder
+  name and the setup file checked again.
 - Match a Ministry, fund or Family group only when both number and name are the
   same in the new site's ParishSoft, with ParishSoft's name cleaned
-  [as the writer did](#names-from-parishsoft); show the others for a person to choose.
+  [as the writer did](#names-from-parishsoft); show the others for a person to
+  choose. Show too what ParishSoft has and the file doesn't. The file can't say
+  which of those are new, since it names only what was chosen.
 - Never apply a date without asking.
 - Show what `left_out` says, so that a person can add it.
 

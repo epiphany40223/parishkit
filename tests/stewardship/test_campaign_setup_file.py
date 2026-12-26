@@ -396,7 +396,7 @@ def test_links_to_hosted_files_become_placeholders():
     content(changed, 40)["text"] += f" {unknown}"
     _body, made = written(planned(changed))
     welcome = made["texts"][0]
-    assert '<a href="{{ file.map }}">' in welcome["html"]
+    assert '<a href="{{ file.map }}" rel=' in welcome["html"]
     assert welcome["text"].endswith(f"the map {{{{ file.map }}}}. {unknown}")
     assert {one["key"] for one in made["pictures"]} >= {"file.guide", "file.map"}
 

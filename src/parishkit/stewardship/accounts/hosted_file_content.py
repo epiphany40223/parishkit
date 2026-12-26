@@ -99,20 +99,21 @@ def draw_images(html, images):
     return redraw_images(html, draw)
 
 
-def content_problems(html, text):
+def content_problems(html, text, kinds=None):
     """Plain-language problems with the hosted files content names.
 
     Used when content is saved: every placeholder must name an existing
     file, an inline image must name an image, and needs alt text that holds
-    no Family code or link.
+    no Family code or link. ``kinds`` are the files' kinds by slug where they
+    are known already; else the library is read.
     """
     slugs = file_references(html) | file_references(text)
     images, missing_alt = image_references(html)
     if not slugs | images:
         return []
-    kinds = dict(
-        HostedFile.objects.filter(slug__in=slugs | images).values_list("slug", "kind")
-    )
+    if kinds is None:
+        rows = HostedFile.objects.filter(slug__in=slugs | images)
+        kinds = dict(rows.values_list("slug", "kind"))
     problems = [
         _(
             "The image %(slug)s is no longer in Hosted files. Choose another "

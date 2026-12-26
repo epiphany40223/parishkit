@@ -26,6 +26,7 @@ from html import unescape
 
 from django.db import connection
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy as _lazy
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import (
@@ -109,7 +110,8 @@ class Sources:
     images by ID, those whose file is there, ``files`` every hosted file and
     ``stored`` the IDs of those whose file is there. ``emails`` are email IDs in
     the order they were written, with the ``names`` that the portal gives them.
-    ``origin`` is the site's public address.
+    ``origin`` is the site's public address, and ``link_words`` what a link to
+    it is called: the reader looks at the texts of another site.
     """
 
     ministries: dict = field(default_factory=dict)
@@ -120,6 +122,7 @@ class Sources:
     emails: tuple = ()
     names: dict = field(default_factory=dict)
     origin: str = ""
+    link_words: str = _lazy("a link to this site")
 
 
 @dataclass(frozen=True)
@@ -558,7 +561,7 @@ def plan(document, campaign_id, sources):
         tuple(kept),
         tuple(gone + dropped),
         fingerprint,
-        _notices(content, texts, pictures, own_pages(values), sources),
+        notices(content, texts, pictures, own_pages(values), sources),
         len(rows.keys() - used),
     )
 
@@ -660,7 +663,7 @@ def holds(sources, *values):
     for value in values:
         value = PLACEHOLDER.sub(" ", FILE_PLACEHOLDER.sub(" ", value or ""))
         links = " ".join(_HREF.findall(value))
-        seen.append(unescape(re.sub(r"<[^>]*>", " ", value) + " " + links))
+        seen.append(unescape(re.sub(r"<[^<>]*>", " ", value) + " " + links))
     text = " ".join(seen)
     host = re.sub(r"^https?://", "", sources.origin).lower()
     numbers = _PHONE.sub(" ", text)
@@ -671,7 +674,7 @@ def holds(sources, *values):
             (_("a telephone number"), _CALL.search(text) or numbers != text),
             (_("a year"), _YEAR.search(numbers)),
             (
-                _("a link to this site"),
+                sources.link_words,
                 FILE_LINK.search(text) or (host and host in text.lower()),
             ),
         )
@@ -679,21 +682,26 @@ def holds(sources, *values):
     )
 
 
-def _notices(content, texts, pictures, own, sources):
-    """``(name, what it holds)`` for everything that a person typed into this site
-    and that holds anything of the sort: texts, titles and names."""
+def text_label(entry, own, name=None):
+    """A text's name for a person: its page's, or its email's with ``name``, which
+    tells an invitation or reminder from the others. ``own`` are the titles of the
+    parish's own pages."""
     short = {"closing": _("Closing page"), "thank_you": _("Thank you")}
-    pages = PAGE_LABELS | short | own
+    labels = PAGE_LABELS | short | own if entry["kind"] == "page" else EMAIL_LABELS
+    label = labels[entry["slot"]]
+    if name is None:
+        return str(label)
+    return _("%(kind)s: %(name)s") % {"kind": label, "name": name}
+
+
+def notices(content, texts, pictures, own, sources):
+    """``(name, what it holds)`` for everything that a person typed into the site
+    and that holds anything of the sort: texts, titles and names."""
     named = []
     for identifier, entry in texts:
         if "html" not in entry:
             continue
-        label = (pages if entry["kind"] == "page" else EMAIL_LABELS)[entry["slot"]]
-        if identifier in sources.names:
-            label = _("%(kind)s: %(name)s") % {
-                "kind": label,
-                "name": sources.names[identifier],
-            }
+        label = text_label(entry, own, sources.names.get(identifier))
         # An own page's title is its label, so it is looked at with its text.
         title = own.get(entry["slot"])
         named.append((label, (title, entry["subject"], entry["html"], entry["text"])))
