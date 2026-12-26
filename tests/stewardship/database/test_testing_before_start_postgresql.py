@@ -60,6 +60,7 @@ from . import response_builders
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, change
 from .credential_builders import family_code, family_link
+from .earlier_guards import SUBMISSION, SUBMISSION_BEFORE_0277, definition_before
 from .family_mail_builders import claim
 from .report_builders import add_report, produce
 from .response_builders import (
@@ -92,8 +93,8 @@ EARLY = timedelta(days=21)
 MIGRATION = Path(__file__).resolve().parents[3] / (
     "src/parishkit/stewardship/schema/migrations/0231_testing_before_start.sql"
 )
-# The later file that replaces one of its five functions last (#3258, #3472).
-LATER = MIGRATION.with_name("0256_nameless_new_member.sql")
+# The one of its five functions that later files replace, as it is now.
+LATER = definition_before("9999", SUBMISSION)
 # The date rule of each function 0231 replaces: its new text and its older one.
 CHANGED = {
     "stewardship_family_mail_epoch_v1": (
@@ -135,13 +136,13 @@ def replaced(text, name):
 
 def upgrade():
     """Put the last release's functions back, then upgrade through 0231 itself,
-    and through 0256, whose submission guard would otherwise stay undone."""
+    and install today's submission guard, which would otherwise stay undone."""
     text = MIGRATION.read_text(encoding="utf-8")
     with connection.cursor() as cursor:
         for name in CHANGED:
             _, older, definer = replaced(text, name)
             cursor.execute(older + definer)
-        for installs in (text, LATER.read_text(encoding="utf-8")):
+        for installs in (text, LATER):
             with transaction.atomic():
                 cursor.execute(installs)
 
@@ -813,8 +814,8 @@ def test_the_drafts_dates_still_change_with_an_early_rehearsal(early, monkeypatc
 
 @pytest.mark.parametrize("name", sorted(CHANGED))
 def test_migration_self_check_refuses_each_older_function(name):
-    """0231's DO block passes on the installed schema and refuses it with any
-    one function's older date rule, or a sign-in without SECURITY DEFINER."""
+    """0231's DO block passes on the schema before 0277 and refuses it with any one
+    function's older date rule, or a sign-in without SECURITY DEFINER."""
     text = MIGRATION.read_text(encoding="utf-8")
     check = re.search(r"^DO \$check\$.*?^\$check\$;", text, re.M | re.S)[0]
     record = re.search(r"^SELECT set_config\(.*?\), true\);", text, re.M | re.S)[0]
@@ -825,6 +826,7 @@ def test_migration_self_check_refuses_each_older_function(name):
     with connection.cursor() as cursor:
         for statement in broken:
             with transaction.atomic():
+                cursor.execute(SUBMISSION_BEFORE_0277)
                 cursor.execute(record)
                 cursor.execute(check)
                 cursor.execute(statement)

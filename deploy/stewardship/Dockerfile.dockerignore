@@ -306,6 +306,7 @@
 !src/parishkit/stewardship/schema/migrations/0274_own_family_pages.sql
 !src/parishkit/stewardship/schema/migrations/0275_bulk_alert_words.sql
 !src/parishkit/stewardship/schema/migrations/0276_one_report_function.sql
+!src/parishkit/stewardship/schema/migrations/0277_split_answer_guard.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

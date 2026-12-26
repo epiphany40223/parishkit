@@ -21,7 +21,7 @@ from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
-from .earlier_guards import definition_before
+from .earlier_guards import SUBMISSION_BEFORE_0277, definition_before
 from .response_builders import activate_response_service
 from .role_grants import web_login
 from .source_builders import prepare, promote
@@ -253,6 +253,8 @@ MIGRATION = (SCHEMA_FILES / "migrations/0256_nameless_new_member.sql").read_text
 )
 BODY = definition(MIGRATION, NAME)
 EARLIER = definition_before("0256", NAME)
+# The guard as it is now: 0277 (#3904) split it.
+CURRENT = definition_before("9999", NAME)
 CHECK = MIGRATION[MIGRATION.index("DO $check$") :]
 _START = MIGRATION.index("SELECT set_config('stewardship.migration_0256_acl'")
 ACL = MIGRATION[_START : MIGRATION.index(", true);", _START) + len(", true);")]
@@ -271,16 +273,17 @@ def installed(cursor):
     return cursor.fetchall()
 
 
-def test_an_upgraded_site_ends_as_a_fresh_install():
-    """Over 0240's guard, the whole file installs exactly what migrating an empty
-    database installed."""
+def test_the_whole_file_installs_over_0240s_guard():
+    """It leaves its own guard, with the owner and grants of the one before. Today's
+    schema has the guard 0277 split, so the schema baseline covers a real install."""
     with transaction.atomic(), connection.cursor() as cursor:
-        fresh = installed(cursor)
-        assert len(fresh) == 1 and BODY.split("$$")[1] in fresh[0][0]
+        cursor.execute(SUBMISSION_BEFORE_0277)
+        expected = installed(cursor)
+        assert len(expected) == 1 and BODY.split("$$")[1] in expected[0][0]
         cursor.execute(EARLIER)
-        assert installed(cursor) != fresh
+        assert installed(cursor) != expected
         cursor.execute(MIGRATION)
-        assert installed(cursor) == fresh
+        assert installed(cursor) == expected
         transaction.set_rollback(True)
 
 
@@ -301,6 +304,7 @@ def test_a_response_from_before_the_upgrade(live_response_service):
     finally:
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(MIGRATION)
+            cursor.execute(CURRENT)
     assert Submission.objects.values().get() == earlier
     with web_login():
         row = submit(harness, form, answers).submission
@@ -331,10 +335,11 @@ REFUSED = {
 
 @pytest.mark.parametrize("change", REFUSED)
 def test_the_closing_check_refuses(change):
-    """The check passes as installed, and refuses each other state."""
+    """The check passes as 0256 left it, and refuses each other state."""
     statement, message = REFUSED[change]
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("CREATE ROLE other_3472")
+        cursor.execute(SUBMISSION_BEFORE_0277)
         cursor.execute(ACL)
         cursor.execute(CHECK)
         cursor.execute(statement)

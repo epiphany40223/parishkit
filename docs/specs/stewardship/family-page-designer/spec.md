@@ -343,7 +343,9 @@ Answers go in the response's answers under one new key, `questions`, by question
 ID. It is present only when the campaign asks some.
 
 - The server checks each answer against the campaign's questions. The database
-  guard, which refuses unknown keys today, checks it again.
+  guard, whose closed list of answers
+  (`stewardship_answer_sections_guard_v1`) refuses unknown keys today, checks
+  it again.
 - The words aren't copied: the response names its configuration version, which
   keeps them for good.
 

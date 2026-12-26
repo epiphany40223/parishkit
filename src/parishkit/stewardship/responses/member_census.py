@@ -180,7 +180,7 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
     ``held`` says that the page never showed the value, which is ParishSoft's
     newer one (#3371). An email address then stands as it is, as a malformed phone
     number does, and so does a required value that ParishSoft does not have
-    (#3472), as the submission guard (frozen file 0256) allows.
+    (#3472), as the database allows (stewardship_household_answers_guard_v1).
     """
     value = clean_text(raw, field.max_length)
     if value is None or any(char in value for char in "\n\r\t\u0085\u2028\u2029"):

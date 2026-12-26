@@ -124,8 +124,18 @@ lines src/parishkit/hosttools '\.py$'; lines . '\.md$'
     Checking only the shape would save more,
     but let a name or an address in under a new key, which the
     [data spec](../../specs/stewardship/data/spec.md) forbids.
-  - `stewardship_response_derived_guard_v1` is one function of 658 lines,
-    stored again 21 times (10,348 lines). Split it by section; medium risk.
+  - `stewardship_submission_guard_v1` checks a Family's answers at every
+    Submit. It had 267 lines, stored whole by four migrations (992 lines). It
+    keeps who may submit, on which form and when;
+    `stewardship_answer_sections_guard_v1` holds the closed list of answers and
+    calls one function for each section, so a new kind of answer stores only
+    what is new
+    ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)).
+  - `stewardship_response_derived_guard_v1` checks what follows from an answer,
+    such as a proposed change. It is one function of 658 lines, stored again 21
+    times (10,348 lines), but has not changed since December 17, and new kinds
+    of answers do not touch it. Split it by section when it must change again,
+    or with D6; medium risk.
 
 ### One container for each credential: do not start the idle nine (D1)
 
@@ -292,7 +302,9 @@ decisions made here, written into the specs (1 PR).
 2. Single campaign (#145): C1, C2, D (3 to 4 PRs).
 3. D3: remove the exact export (2 PRs).
 4. D5: one report function in place of two, and drop the dead ones (3 PRs).
-5. D2: split the audit check, then the answer guard (3 PRs).
+5. D2: split the audit check, then the guard of the answers
+   (`stewardship_submission_guard_v1`), and the guard of the changes when it
+   must change again (3 PRs).
 6. Clusters 3, 4, 6, 7, 8 and 10 (D8) (9 PRs); 9 when Sync's work resumes.
 7. The scripted upgrade, when the updater has replaced it (1 to 2 PRs).
 
