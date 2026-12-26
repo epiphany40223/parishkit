@@ -4,8 +4,8 @@ Everything a product may do in its own way stays with the product: its ring
 of keys, the stored form, the rules for key IDs, limits and error types. The
 caller has checked that a key is 256 bits, since AES-GCM also takes less.
 Values already stored depend on every byte made here: a change of ``pack`` or
-of the nonce makes them unreadable, and each product's
-``test_crypt*_golden.py`` pins those bytes.
+of the nonce makes them unreadable, and Stewardship's link and code digests
+useless; each product's ``test_crypt*_golden.py`` pins those bytes.
 
 Nothing here logs, and no error says more than that a value did not open.
 ``cryptography`` is an optional dependency, so only product code that has it

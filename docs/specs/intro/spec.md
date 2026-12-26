@@ -343,13 +343,13 @@ for human-readable change summaries.
   files and the ParishSoft cache.
 - `parishkit.aead` is the encryption step for secrets a product stores in its
   own database: AES-256-GCM with a fresh random nonce, and the
-  length-prefixed packing of what a value is bound to. The keyring, the
-  stored form, limits and errors are the product's. Sync's
-  [credential store](../sync/credential-store/spec.md) uses it; Stewardship
-  still has its own copy
-  ([#2470](https://github.com/epiphany40223/parishkit/issues/2470)). It needs
-  the optional `cryptography` dependency, so the shared command-line tools
-  and the host tools never import it.
+  length-prefixed packing of what a value is bound to, which Stewardship's
+  link and code digests and sealed boxes use too. The keyring, the
+  stored form, limits and errors are the product's: Sync's
+  [credential store](../sync/credential-store/spec.md) and Stewardship's
+  [application encryption](../stewardship/architecture/spec.md#configuration-and-secrets).
+  It needs the optional `cryptography` dependency, so the shared
+  command-line tools and the host tools never import it.
 - `parishkit.auth` is a documentation package: it codifies that credentials are
   located by path and read at runtime, never baked into code or committed.
 - Secret files (API keys, tokens) are read with whitespace trimmed and kept out

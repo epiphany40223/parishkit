@@ -195,7 +195,10 @@ def test_only_a_products_key_store_imports_the_encryption_core():
         and "aead" in path.read_text(encoding="utf-8")
         and "parishkit.aead" in affected.imported_names(path, ROOT)
     }
-    assert users == {"sync/secrets/crypto.py"}
+    assert users == {
+        "stewardship/accounts/cryptography.py",
+        "sync/secrets/crypto.py",
+    }
 
 
 # ParishSoft's write entry points. Stewardship's publication worker is their

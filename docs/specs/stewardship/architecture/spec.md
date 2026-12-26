@@ -240,6 +240,8 @@ integration secret values remain in credential files. Every ciphertext envelope
 records its algorithm/version and key ID; exactly one key is active, and only
 it writes, while a `decrypt-only` key may still decrypt. The signing keyring
 likewise signs with its one active key, and a `verify-only` key only verifies.
+The encryption step itself is ParishKit's shared `parishkit.aead`
+([secrets and filesystem helpers](../../intro/spec.md#secrets-and-filesystem-helpers)).
 
 Reusable email-link tokens and credential-bearing mail substitutions use a
 separate versioned public/private sealed-box keyring from a maintained
