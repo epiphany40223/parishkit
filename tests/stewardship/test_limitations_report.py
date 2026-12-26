@@ -1,7 +1,7 @@
 """Limitations report shaping and exports (#247 follow-up, #970).
 
 The report was "Talents and limitations"; since #970 it lists only the
-limitations, and its SQL (``stewardship_limitations_report_v2`` since #1685)
+limitations, and its SQL (``stewardship_limitations_report_v3`` since #3151)
 neither lists nor counts older answers' stored talents. Since #1685 the page
 is the cannot-participate stream's review worklist, and each download row
 carries its Stage.

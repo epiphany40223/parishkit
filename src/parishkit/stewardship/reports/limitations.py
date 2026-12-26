@@ -1,16 +1,15 @@
 """Limitations report over effective responses (#247, #970).
 
 The live responses, or, while the site is in Testing mode, the current
-rehearsal's (the answers that count now, #3151), through the selection's
-scoped twin ``stewardship_limitations_report_v3`` (migration 0234). A Member's
-answer is the one in the Family's latest response that answers for them, which can
-be an earlier one (#3497, migration 0259).
+rehearsal's (the answers that count now, #3151). A Member's answer is the one
+in the Family's latest response that answers for them, which can be an earlier
+one (#3497, migration 0259).
 
 Lists Members who cannot participate in ministries, and Families who cannot
 attend Mass or prayer services. The report was "Talents and limitations"
 until talents were retired (#970); its SQL is
-``stewardship_limitations_report_v2`` (migration 0126; v1 with each answer's
-key and latest review decision, #1685), which neither lists nor counts the
+``stewardship_limitations_report_v3`` (migration 0234), with each answer's
+key and latest review decision (#1685), which neither lists nor counts the
 talents older submissions recorded.
 
 A campaign that doesn't ask about Ministries has the Families' answers only
@@ -47,6 +46,7 @@ from parishkit.stewardship.web.exports import csv_cell
 
 from . import testing_files
 from .information_rendering import xlsx_cell
+from .response_metrics import answers_read
 
 # The Show menu's choices: everything, or one of the two limitations.
 SHOW_WORDS = frozenset({"any", "cannot_serve", "cannot_attend"})
@@ -184,17 +184,19 @@ def limitations_report(
     """
     if not allows(principal, Capability.CAMPAIGN_REPORT):
         raise PermissionError("The Limitations report is unavailable.")
-    call, answers = "stewardship_limitations_report_v2(%s,%s::jsonb)", ()
-    if scope is not None and scope.mode == "testing":
-        call = "stewardship_limitations_report_v3(%s,%s::jsonb,%s,%s::uuid)"
-        answers = (scope.response_mode, scope.rehearsal_epoch_id)
     with connection.cursor() as cursor:
         cursor.execute(
             # The campaign's modules come in the same statement (#3895).
-            f"SELECT {call}::text, (SELECT cc.values->'modules' "
-            "FROM stewardship_campaign c JOIN stewardship_campaign_configuration cc "
+            "SELECT stewardship_limitations_report_v3(%s,%s::jsonb,%s,%s::uuid)"
+            "::text, (SELECT cc.values->'modules' FROM stewardship_campaign c "
+            "JOIN stewardship_campaign_configuration cc "
             "ON cc.id=c.active_configuration_id WHERE c.id=%s)::text",
-            [campaign_id, json.dumps(query.form_values()), *answers, campaign_id],
+            [
+                campaign_id,
+                json.dumps(query.form_values()),
+                *answers_read(scope),
+                campaign_id,
+            ],
         )
         value = cursor.fetchone()
     if value is None or value[0] is None:

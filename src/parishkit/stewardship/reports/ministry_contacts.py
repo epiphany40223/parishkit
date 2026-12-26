@@ -9,7 +9,7 @@ already installed, so #1157 needed no schema change:
   Ministry and request kind at a time: a join request's gender, age, email,
   phones and known primary Family address, and a leave request's current
   Ministry role; and
-- ``stewardship_ministry_packet_v1``, the projection the multi-Ministry
+- ``stewardship_ministry_packet_v2``, the projection the multi-Ministry
   follow-up packet read (the packet was removed, #2394; its projection
   stays for this), for a leave request's email and phones, which the report
   gives only for joins.
@@ -29,9 +29,8 @@ which the page and file say, rather than failing.
 
 Each reads live answers by default. While the site is in Testing mode,
 Ministry requests reads the current Testing rehearsal's requests (#3151) and
-passes that answers scope (``scope``) here, so their details come from the
-selections' scoped twins (``stewardship_ministry_report_v6`` and
-``stewardship_ministry_packet_v2``, frozen migration 0233).
+passes that answers scope (``scope``) here, and both reads take it (through
+the selections frozen migration 0233 added).
 
 A request is read under its current Ministry (``current_ministry``): the one
 review's Edit carried forward (#1684), whose leaders now decide it, else the
@@ -66,6 +65,7 @@ from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.web.presentation import contact_read
 
 from .ministries import MinistryQuery, ministry_page, within_principal
+from .response_metrics import answers_read
 
 # Every version and status of one Ministry's requests of one kind, so any
 # request the queue lists (its history option included) is found by id.
@@ -75,9 +75,9 @@ EVERY_REQUEST = MinistryQuery(history="all", state="any")
 def scoped(scope):
     """The keyword a read passes on for the answers scope ``scope``.
 
-    None for live answers (None, or a Production ``ResponseScope``), so a
-    Production read makes exactly the call it made before #3151; else the
-    Testing scope, which the read takes as ``scope``.
+    None for live answers (None, or a Production ``ResponseScope``), which
+    every read takes by default; else the Testing scope, which the read
+    takes as ``scope``.
     """
     return {"scope": scope} if scope is not None and scope.mode == "testing" else {}
 
@@ -106,24 +106,6 @@ def _member_key(row):
     return ("proposed", row["proposed_id"])
 
 
-# The packet projection for the reader, its scope derived in SQL from the
-# signed-in user (takes the campaign, the Ministries, the answers scope for
-# v2 only, then the user). ``packet`` is the call: live answers through
-# v1, or a Testing rehearsal's through its scoped twin v2 (0233, #3151).
-PACKET = (
-    "SELECT public.{packet}::text "
-    "FROM (SELECT public.stewardship_ministry_scope_v1(%s) AS scope) p"
-)
-_PACKET_ARGUMENTS = (
-    "%s, %s::bigint[], true, "
-    "coalesce(p.scope->'operational'='true'::jsonb,false), "
-    "ARRAY(SELECT m.value::bigint FROM jsonb_array_elements_text("
-    "coalesce(p.scope->'ministries','[]'::jsonb)) m(value))"
-)
-PACKET_V1 = f"stewardship_ministry_packet_v1({_PACKET_ARGUMENTS})"
-PACKET_V2 = f"stewardship_ministry_packet_v2({_PACKET_ARGUMENTS}, %s, %s::uuid)"
-
-
 def packet_contacts(campaign_id, principal, ministries, scope=None):
     """Leave requests' emails and phones, by request id and by Member.
 
@@ -134,18 +116,24 @@ def packet_contacts(campaign_id, principal, ministries, scope=None):
     (shown with the queue's history option) takes its Member's values from
     the second map, keyed by Ministry and Member: they are current
     ParishSoft data either way. Returns two empty maps when the packet is
-    unavailable. ``scope`` is the answers read (live ones when None); a
-    Testing rehearsal's is read through the packet's scoped twin (v2, #3151).
+    unavailable. ``scope`` is the answers read (live ones when None).
     """
-    # The twin takes the answers scope after v1's arguments.
-    if scope is not None and scope.mode == "testing":
-        packet, answers = PACKET_V2, (scope.response_mode, scope.rehearsal_epoch_id)
-    else:
-        packet, answers = PACKET_V1, ()
     with connection.cursor() as cursor:
         cursor.execute(
-            PACKET.format(packet=packet),
-            [campaign_id, sorted(ministries), *answers, principal.identity],
+            # The packet projection, its scope derived in SQL from the
+            # signed-in user.
+            "SELECT public.stewardship_ministry_packet_v2(%s, %s::bigint[], true, "
+            "coalesce(p.scope->'operational'='true'::jsonb,false), "
+            "ARRAY(SELECT m.value::bigint FROM jsonb_array_elements_text("
+            "coalesce(p.scope->'ministries','[]'::jsonb)) m(value)), "
+            "%s, %s::uuid)::text "
+            "FROM (SELECT public.stewardship_ministry_scope_v1(%s) AS scope) p",
+            [
+                campaign_id,
+                sorted(ministries),
+                *answers_read(scope),
+                principal.identity,
+            ],
         )
         value = cursor.fetchone()
     result = json.loads(value[0]) if value and value[0] else {}

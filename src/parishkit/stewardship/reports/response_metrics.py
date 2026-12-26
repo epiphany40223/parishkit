@@ -202,6 +202,17 @@ class ResponseScope:
         return MODES[self.mode][1]
 
 
+def answers_read(scope):
+    """The response mode and rehearsal epoch of the answers ``scope`` reads.
+
+    The pair every answers-scoped selection takes: live answers when
+    ``scope`` is None or Production, else one Testing rehearsal's (#3151).
+    """
+    if scope is None:
+        return "live", None
+    return scope.response_mode, scope.rehearsal_epoch_id
+
+
 def counted_scope(campaign_id, site_mode, epoch):
     """The answers that count now (#3151): one ``ResponseScope``, chosen once.
 

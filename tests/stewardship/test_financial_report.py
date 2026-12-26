@@ -369,8 +369,9 @@ def test_rows_are_shaped_with_exact_installments_and_honest_absence(monkeypatch)
     cursor = substitute(monkeypatch, (json.dumps(result()),))
     shaped = page(query=FinancialQuery(search="Example", page=2))
     ((_, parameters),) = cursor.statements
-    # SQL pages with the caller's own size, so the two can never drift apart.
-    assert parameters[2:] == [2, financial.PAGE_SIZE]
+    # Live answers, and SQL pages with the caller's own size, so the two can
+    # never drift apart.
+    assert parameters[2:] == ["live", None, 2, financial.PAGE_SIZE]
     assert json.loads(parameters[1]) == {
         # SQL's own unchanged filters: no scope (#2324).
         "filters": FinancialQuery(search="Example").sql_filters(),

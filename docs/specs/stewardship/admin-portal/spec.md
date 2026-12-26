@@ -13665,7 +13665,7 @@ The tab is drawn only for a reader who may open
 **Slice 3.** The Financial stewardship tab shows the Family's current pledge (its
 current response's financial answers) exactly as
 [Financial stewardship detail](../reports/spec.md#financial-stewardship-detail)
-reads and words it: the same selection (`stewardship_financial_report_v1`,
+reads and words it: the same selection (`stewardship_financial_report_v2`,
 unpaged and narrowed by the Family's DUID, keeping the Family's own row) and
 the same completeness proof before any ParishSoft money is shown
 (`reports.financial.giving_proof`).

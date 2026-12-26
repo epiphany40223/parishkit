@@ -21,6 +21,7 @@ from parishkit.stewardship.reports.response_metrics import (
     FamilyResponse,
     ResponseScope,
     activity_series,
+    answers_read,
     bucket_start,
     counted_scope,
     response_metrics,
@@ -158,12 +159,14 @@ def test_scope_names_production_or_one_rehearsal():
     """Production has no epoch; Testing needs one; nothing else is a scope."""
     campaign, epoch = uuid4(), uuid4()
     production = ResponseScope(campaign)
+    assert answers_read(None) == answers_read(production) == ("live", None)
     assert (production.mode, production.response_mode, production.mail_mode) == (
         "production",
         "live",
         "production",
     )
     testing = ResponseScope(campaign, "testing", epoch)
+    assert answers_read(testing) == ("test", epoch)
     assert (testing.response_mode, testing.mail_mode) == ("test", "testing")
     with pytest.raises(ValueError, match="rehearsal epoch"):
         ResponseScope(campaign, "testing")

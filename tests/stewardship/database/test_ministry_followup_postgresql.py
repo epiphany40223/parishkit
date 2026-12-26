@@ -1203,7 +1203,7 @@ def test_a_leaders_open_count_costs_the_chrome_one_query(
             assert _menu_count(body, "Review in bulk") is None
     counts, plain = runs
     assert len(counts) == len(plain) + 1, (counts, plain)
-    marker = "stewardship_ministry_followup_v2"
+    marker = "stewardship_ministry_followup_v4"
     assert [marker in sql for sql in counts].count(True) == 1
     assert not any(marker in sql for sql in plain)
 
