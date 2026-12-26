@@ -16,6 +16,8 @@
 # Configuration (environment variables), with lib.sh's ssh and psql
 # settings (STEWARDSHIP_PROJECT, STEWARDSHIP_DATABASE, ...):
 #   STEWARDSHIP_HOST      ssh destination (required)
+#   STEWARDSHIP_DOCKER    docker (default) or 'sudo -n docker', where the
+#                         login may use Docker only through sudo
 #   STEWARDSHIP_TIMEZONE  time zone the times are shown in (default UTC)
 
 set -euo pipefail

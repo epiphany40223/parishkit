@@ -99,9 +99,10 @@ MENTIONS = {
         "if [[ $url =~ ^(https://github\\.com/|git@github\\.com:"
         "|ssh://git@github\\.com/)(.+)$ ]]; then",
         f'ops_refuse "Set STEWARDSHIP_HOST to {DESTINATION}"',
-        'if [ "$1" = ssh ]; then stewardship_ssh_failed "$status" || true; fi',
+        'if [ "$1" = ssh ]; then stewardship_ssh_failed "$status" || true; '
+        'ops_docker_failed "$status"; fi',
         'ops_limited "${STEWARDSHIP_REMOTE_SECONDS:-360}" '
-        '"ssh to the host ($1 ${2-})"   "$remote"',
+        '"ssh to the host ($what)"   "$remote"',
     ],
     "tools/stewardship-ops/pk-restore": [
         "rsync or rclone cron job or timer; database.pgdump and files.tar match",

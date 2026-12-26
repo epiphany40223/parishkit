@@ -98,6 +98,8 @@
 #   PK_ADMIN_WEB_CONFIG     the web configuration path inside the container
 #                           (default ROOT/config/services/web.yaml)
 #   PK_ADMIN_MACHINE_ID     the machine identity file (default /etc/machine-id)
+# It calls `docker` as you: the ssh scripts' STEWARDSHIP_DOCKER is not read
+# here, so your login must be able to use Docker without sudo.
 #
 # Exit status: the command's own (0 done, 1 refused, 2 usage or admission,
 # 3 unavailable, 4 confirmation not given, 5 no usable session or pairing not

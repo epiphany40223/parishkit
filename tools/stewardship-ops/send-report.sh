@@ -29,6 +29,8 @@
 # settings (STEWARDSHIP_PROJECT, STEWARDSHIP_DATABASE,
 # STEWARDSHIP_STATEMENT_TIMEOUT, ...):
 #   STEWARDSHIP_HOST      ssh destination (required unless --print-sql)
+#   STEWARDSHIP_DOCKER    docker (default) or 'sudo -n docker', where the
+#                         login may use Docker only through sudo
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)

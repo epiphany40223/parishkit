@@ -22,6 +22,7 @@ script, for example:
 export STEWARDSHIP_HOST=HOST          # ssh destination
 export STEWARDSHIP_UUID=UUID          # deployment UUID (the upgrade script)
 export STEWARDSHIP_TIMEZONE=ZONE      # optional: times in the parish's zone
+export STEWARDSHIP_DOCKER='sudo -n docker'  # only where Docker needs sudo
 ```
 
 `predeploy-check.sh`, `send-monitor.sh` and `send-report.sh` run psql in
@@ -46,6 +47,28 @@ Compose project and database names, are listed in
 Stewardship operator tool's, requires a post-quantum key exchange and fails
 rather than fall back
 ([operator ssh key exchange](../specs/stewardship/operations/spec.md#operator-ssh-key-exchange)).
+
+`STEWARDSHIP_DOCKER` says how those three scripts call Docker on the server:
+`docker`, the default, or `sudo -n docker`, for a server where the ssh login
+may use Docker only through `sudo`. Any other value is refused before
+anything connects. Without the setting such a server answers `permission
+denied while trying to connect`, and the scripts then name the setting,
+once per run; they never try `sudo` by themselves. `-n` makes `sudo` fail rather than
+ask for a password, so the server must let the login run `docker` without
+one. Check it with
+`ssh "$STEWARDSHIP_HOST" 'sudo -n docker ps -q >/dev/null && echo ok'`,
+which must print `ok`.
+
+No other script reads that setting. `pk-admin`, `pk-inspect` and
+`pk-restore` run on the server itself and call `docker` as whoever runs
+them: start `pk-restore` with `sudo`, as the backup runbook does;
+`pk-inspect` may be started with `sudo` too; `pk-admin` keeps its session
+files under your own login, so that login needs Docker without `sudo`. The
+upgrade script has its own setting,
+[`STEWARDSHIP_HOST_SUDO`](stewardship-deployment-runbook.md#scripted-upgrade),
+since it runs its whole host half through `sudo`, and
+`tools/stewardship-dev-deploy.sh` has none: its login must be able to use
+Docker.
 
 The scripts follow the ParishKit
 [process-safety rules](../specs/process-safety/spec.md); `lib.sh`'s

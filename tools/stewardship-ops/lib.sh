@@ -23,6 +23,10 @@
 #                               the database container is
 #                               ${STEWARDSHIP_PROJECT}-postgres-1
 #   STEWARDSHIP_DATABASE        database name (default stewardship)
+#   STEWARDSHIP_DOCKER          how Docker is called on the host: docker (the
+#                               default) or, where the login may use it only
+#                               through sudo, 'sudo -n docker'; nothing else.
+#                               -n fails rather than ask for a password
 #   STEWARDSHIP_REMOTE_SECONDS  limit for one ssh call (default 360, 1 to
 #                               86400)
 #   STEWARDSHIP_GH_SECONDS      limit for one gh call (default 120, 1 to 3600)
@@ -66,6 +70,13 @@ OPS_STOPPED="" OPS_LOOKUP=""
 # environment (such as a calling script's prefix assignment, which bash
 # exports to the commands a function runs) must not change any call here.
 OPS_TIMEOUT_RETURNS=""
+
+# The words that call Docker on the host, set from STEWARDSHIP_DOCKER by
+# ops_require_host. A script passes them, never the setting itself, to
+# ops_ssh: ops_ssh "${OPS_DOCKER[@]}" ps
+OPS_DOCKER=(docker)
+# Set once ops_docker_failed has printed its advice in this run.
+OPS_DOCKER_HINTED=""
 
 # Print a UTC-timestamped progress line on stderr, so stdout stays the
 # script's own output (query results, a digest) and can be redirected.
@@ -121,11 +132,11 @@ ops_require_github_remote() {
     fi
 }
 
-# Refuse unless STEWARDSHIP_HOST is set, and refuse a project, database or
-# limit that is not plainly what it claims to be, or an ssh without a
-# post-quantum key exchange, before anything reaches the host. Values are
-# %q-quoted for the host anyway; this keeps a typo from
-# turning into a confusing remote error.
+# Refuse unless STEWARDSHIP_HOST is set, and refuse a project, database,
+# Docker command or limit that is not plainly what it claims to be, or an
+# ssh without a post-quantum key exchange, before anything reaches the
+# host. Values are %q-quoted for the host anyway; this keeps a typo from
+# turning into a confusing remote error. Sets OPS_DOCKER.
 ops_require_host() {
     if [ -z "${STEWARDSHIP_HOST:-}" ]; then
         ops_refuse "Set STEWARDSHIP_HOST to the ssh destination"
@@ -139,6 +150,11 @@ ops_require_host() {
     if ! [[ ${STEWARDSHIP_DATABASE:-stewardship} =~ ^[a-z_][a-z0-9_]*$ ]]; then
         ops_refuse "STEWARDSHIP_DATABASE must be a plain database name"
     fi
+    case ${STEWARDSHIP_DOCKER:-docker} in
+        docker) OPS_DOCKER=(docker) ;;
+        'sudo -n docker') OPS_DOCKER=(sudo -n docker) ;;
+        *) ops_refuse "STEWARDSHIP_DOCKER must be 'docker' or 'sudo -n docker'" ;;
+    esac
     # From a second to a day, in PostgreSQL's ms, s or min (PS-R-012).
     local timeout=${STEWARDSHIP_STATEMENT_TIMEOUT:-5min} most
     if [[ $timeout =~ ^([1-9][0-9]{0,8})(ms|s|min)$ ]]; then
@@ -388,7 +404,7 @@ ops_limited() {
     OPS_JOB="" OPS_WHAT=""
     # Explained here, not by ops_ssh testing this call's status, which would
     # turn set -e off in all of the above.
-    if [ "$1" = ssh ]; then stewardship_ssh_failed "$status" || true; fi
+    if [ "$1" = ssh ]; then stewardship_ssh_failed "$status" || true; ops_docker_failed "$status"; fi
     return "$status"
 }
 
@@ -533,17 +549,39 @@ ops_keep_line() {
     return 0
 }
 
+# Explain, on stderr, a host call's exit status $1 when it is 1, which
+# docker and sudo return when they may not run (a failed statement of
+# psql's is 3). Every host call runs Docker. The error itself is above it,
+# and only its reader knows which one it is, so this line is conditional,
+# as stewardship_ssh_failed's is. Printed once per run, since a watch may
+# fail at every poll; the errors themselves repeat. The flag lasts because
+# ops_limited runs in the script's own shell, under ops_capture too. Never
+# fails its caller.
+ops_docker_failed() {
+    local hint
+    if [ "$1" -ne 1 ] || [ -n "$OPS_DOCKER_HINTED" ]; then return 0; fi
+    OPS_DOCKER_HINTED=1
+    if [ "${OPS_DOCKER[0]}" = sudo ]; then
+        hint="If sudo refused it or wanted a password, the host must let this login run docker through sudo without one, which STEWARDSHIP_DOCKER='sudo -n docker' needs"
+    else
+        hint="If that is 'permission denied while trying to connect', this login may use Docker only through sudo: set STEWARDSHIP_DOCKER='sudo -n docker'"
+    fi
+    (echo "The host's Docker call exited 1 (its error is above). $hint. If it is 'No such container', check STEWARDSHIP_PROJECT. See docs/guides/stewardship-operator-scripts.md; this is said once." >&2) || true
+}
+
 # Run a command on the host, within STEWARDSHIP_REMOTE_SECONDS. ssh joins
 # its arguments into one string for the remote shell, so each argument is
 # %q-quoted to arrive unchanged. The ssh options require a post-quantum key
 # exchange (ssh-kex.sh) and make a dead network fail within about a minute
 # instead of hanging. ssh stays ops_limited's own child, so a timeout stops
-# ssh itself, and ops_limited explains a failed connection's status 255.
+# ssh itself, and ops_limited explains a failed connection's status 255. A
+# timeout's record names the command after `sudo -n`, not sudo (PS-R-014).
 ops_ssh() {
-    local remote
+    local remote what="$1 ${2-}"
+    if [ "$1" = sudo ]; then what="$1 $2 $3 ${4-}"; fi
     remote=$(printf '%q ' "$@")
     # shellcheck disable=SC2029 # $remote is meant to expand here, %q-quoted
-    ops_limited "${STEWARDSHIP_REMOTE_SECONDS:-360}" "ssh to the host ($1 ${2-})" \
+    ops_limited "${STEWARDSHIP_REMOTE_SECONDS:-360}" "ssh to the host ($what)" \
         ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" \
         -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
         -- "$STEWARDSHIP_HOST" "$remote"
@@ -561,7 +599,7 @@ ops_ssh() {
 ops_psql() {
     local login=$1 project=${STEWARDSHIP_PROJECT:-stewardship}
     shift
-    ops_ssh docker exec -i "${project}-postgres-1" psql -X \
+    ops_ssh "${OPS_DOCKER[@]}" exec -i "${project}-postgres-1" psql -X \
         -U "$login" -d "${STEWARDSHIP_DATABASE:-stewardship}" \
         -v ON_ERROR_STOP=1 "$@" \
         -c "SET statement_timeout = '${STEWARDSHIP_STATEMENT_TIMEOUT:-5min}'" -f -
