@@ -909,6 +909,8 @@
       // above would watch the region again) reaches expire(). Polls answer
       // after the script's main block has run, so expire() is defined.
       expire();
+      // A dialog's note that stood in the region is drawn again (ui-v1.js).
+      region.dispatchEvent(new CustomEvent("parishkit:polled", { bubbles: true }));
     }
 
     function announce() {

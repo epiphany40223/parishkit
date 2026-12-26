@@ -139,7 +139,6 @@ not_yet_specified:
     - runtime_budget.download_pool_per_process
     - runtime_budget.download_seconds
     - runtime_budget.drain_seconds
-    - runtime_budget.proxy_timeout_seconds
     - runtime_budget.replicas
     - runtime_budget.web_processes
     - runtime_budget.web_threads

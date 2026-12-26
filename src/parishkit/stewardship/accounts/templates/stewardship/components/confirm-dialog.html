@@ -48,7 +48,9 @@
   - The status line ("Working…") is reserved under the buttons, and a
     refusal is shown below that, so neither ever moves a button. The dialog
     is anchored to the top of the window (stewardship-parts.css), so a growing
-    dialog grows downwards.
+    dialog grows downwards. A slow answer's words take the refusal's place
+    after a minute, and the dialog may then be closed (ui-v1.js
+    CONFIRM_SLOW, #3785).
   - fallback names the element that takes focus when the control that
     opened the dialog is gone (its row was removed).
   - cancel (optional) replaces the Cancel label, and plain_accept draws

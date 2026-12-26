@@ -2608,10 +2608,48 @@ directly, without the dialog (rule 5).
 - **Apply** posts the dialog's signed preview without a page load, as the
   [Delete dialog](#row-actions-and-confirmation) does: from then on the
   dialog cannot be dismissed (no Escape, no Cancel) until the answer
-  arrives. Once the change is recorded Apply is hidden, and the dialog's
+  arrives or takes too long (next point). Once the change is recorded Apply is hidden, and the dialog's
   reserved status line below the buttons shows its progress (Applying…, then
   Applied), polled from Change status's passive read, which never renews
   idle time. Once the change is applied the dialog closes.
+- **An answer that is slow or never comes.** This holds for Apply and for
+  every [confirmation dialog](#row-actions-and-confirmation) alike. While
+  nobody knows the outcome, no words claim that the change was or was not
+  made.
+  - After a minute (longer than the half minute a recorded change is
+    followed for, and than a busy server's ordinary slow answer) the dialog
+    says, as a warning in its [refusal
+    line](#accessibility-and-client-behavior), that this takes longer than
+    usual, that the outcome is not known yet, where to look, and that
+    closing neither stops nor undoes anything. Escape works again, and so
+    does Cancel, which now reads **Close** at the width it had. Focus stays
+    where it is, no button moves, and the words are said once. Once the
+    server has answered and only showing the change is slow, the words say
+    that it was recorded.
+  - An answer that comes while the dialog is still open is shown as usual.
+  - Closing it leaves a warning on the page at the control used (under its
+    row in a table, under the bulk bar for several rows), scrolled into
+    view: the outcome is not known; wait a few minutes, then reload to
+    check. An answer that comes after closing changes nothing on the page.
+  - Until that answer, the form sends nothing more: a control of it says so
+    in its own place. The page's own reads wait too, since they would show
+    old rows as fresh. A redraw the reader asks for draws the warning
+    again. After the answer, the next redraw or use of the control takes
+    the warning away.
+  - After 400 seconds, past the proxy's own limit
+    (`runtime_budget.proxy_timeout_seconds`), no answer can come: the
+    dialog ends as for an unreachable server, and the browser's console
+    records the limit and how long it ran. The proxy's own answer for a
+    silent or stopped server (a 504, or the maintenance page) is treated
+    the same, never as a refusal.
+  - No request is sent twice. The reads that follow a sent change have
+    limits too, so none can hold the dialog. When the last read of its
+    status had no answer, the words say that the change is saved but that
+    it is not known yet whether it has been applied.
+
+  **Shared code.** `postChange` and `leaveUnanswered` in `ui-v1.js`.
+  **Precedent.**
+  [#3785](https://github.com/epiphany40223/parishkit/issues/3785).
 - **After Apply.** On a page that stays (a settings page, a list editor, a
   table's bulk action), every region of the page is redrawn in place from
   the page's own address at the version the change made, with no reload and
@@ -6502,7 +6540,8 @@ which open the review dialog.
   nothing; focus returns to the control that opened it, or, when that row is
   gone, to the table's heading. Confirming sends the table form's POST with
   the chosen rows, without a page load: the confirm button says it is working
-  and the dialog cannot be dismissed until the answer arrives. When the
+  and the dialog cannot be dismissed until the answer arrives or
+  [takes too long](#review-dialog). When the
   server records a configuration change, the page follows that change's status
   until it is applied; when it acts at once (Hosted files, Automation access)
   it redirects back to the page. Either way the page then redraws every
