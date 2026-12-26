@@ -15,6 +15,8 @@ from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import public_pages
 
+from .family_pages_cases import THREE, asked
+
 PAGES = [
     ("public:about", "/about/", "About this site"),
     ("public:privacy", "/privacy/", "Privacy policy"),
@@ -153,6 +155,7 @@ FINANCIAL = "each Family's pledges and gifts (amount, date and fund)"
 PLEDGE = "make a yearly pledge"
 INTENTION = "A pledge records an intention only."
 ADDITIONAL = "write a note to the parish."
+OWN_QUESTIONS = "answer questions of the parish's own."
 GENERAL = "this page describes everything the site can collect"
 ATTEND = "cannot attend Mass or prayer services because of physical limitations"
 SERVE = "cannot take part in ministries because of physical limitations"
@@ -250,6 +253,20 @@ def test_the_privacy_policy_leaves_out_a_box_that_is_off(
         assert text not in html, text
     for text in {ATTEND, SERVE, SERVE_SEEN, GIVE, MINISTRY, LEADERS, PLEDGE} - {*gone}:
         assert text in html, text
+
+
+def test_the_privacy_policy_names_the_parishs_own_questions(client, monkeypatch):
+    """#1063: only while the campaign asks one, with who sees the answers and how long
+    they are kept; and in general, before there is a campaign."""
+    values = {"modules": ["census"], "additional_information": False}
+    assert OWN_QUESTIONS not in _privacy(client, monkeypatch, values)
+    gone = values | {"family_questions": asked(last=2)}
+    assert OWN_QUESTIONS not in _privacy(client, monkeypatch, gone)
+    html = _privacy(client, monkeypatch, values | {"family_questions": THREE})
+    assert OWN_QUESTIONS in html
+    assert "Administrators see the answers, and Ministry leaders don't" in html
+    assert "keeps the answers in its yearly file of the campaign" in html
+    assert OWN_QUESTIONS in _privacy(client, monkeypatch, None)
 
 
 @pytest.mark.parametrize(

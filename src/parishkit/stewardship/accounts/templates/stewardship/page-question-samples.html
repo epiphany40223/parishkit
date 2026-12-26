@@ -1,0 +1,6 @@
+{% load i18n %}{% comment %}
+The new and changed questions of a review as a Family sees them (page-order-review.html,
+#1063): the look of family-v1.js's drawQuestion, at the Family pages' size (data-density,
+UI-V-004). The boxes are pictures: inert, hidden from screen readers, and unnamed, so
+nothing of them is sent. The words are plain text.
+{% endcomment %}<section class="question-samples" aria-labelledby="question-samples-title"><h3 id="question-samples-title">{% translate "As a Family sees it" %}</h3><div class="question-sample light-card" data-density="comfortable">{% for question in samples %}<div class="question-seen">{% if question.kind == "tick" %}<p class="check"><input type="checkbox" tabindex="-1" aria-hidden="true" inert><span>{{ question.words }}</span></p>{% else %}<p class="question-seen-words">{{ question.words }}{% if question.mandatory %} {% translate "(required)" %}{% endif %}</p>{% if question.kind == "choice" %}<ul role="list">{% for choice in question.choices %}<li class="check"><input type="radio" tabindex="-1" aria-hidden="true" inert><span>{{ choice.words }}</span></li>{% endfor %}</ul>{% else %}<textarea class="textarea" rows="3" tabindex="-1" aria-hidden="true" inert></textarea>{% endif %}{% endif %}</div>{% endfor %}</div></section>

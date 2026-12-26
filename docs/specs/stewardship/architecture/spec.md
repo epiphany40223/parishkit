@@ -1323,6 +1323,8 @@ listing every feature. It reads the current campaign's form modules
 (`additional_information`), as defined in
 the [Campaign](../data/spec.md#campaign) record, which of its
 ["cannot" boxes](../family-page-designer/spec.md#switches-for-the-three-boxes) are on,
+whether it asks
+[questions of the parish's own](../family-page-designer/spec.md#privacy-of-the-answers),
 and the
 deployment's `parishsoft_publication` setting (see the
 [publication guide](../../../guides/stewardship-member-requests.md#parishsoft-publication)). A

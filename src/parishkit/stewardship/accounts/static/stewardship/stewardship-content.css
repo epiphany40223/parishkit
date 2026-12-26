@@ -95,6 +95,68 @@
 .page-order[data-holds-change] .form-boxes-hint { visibility: hidden; }
 .content-page .page-order-boxes { margin: 0; padding-inline-start: var(--s5); font-size: var(--text-md); }
 .page-order-boxes > li + li { margin-top: var(--s2); }
+/* The parish's own questions under the boxes (page-questions.html). A row is a
+   page's, with one wide column for the question; its fields open under it, in line with
+   its words. The header's two notes, and the two lines under Mandatory, share a place,
+   so the taller one keeps its room and neither moves a control (UI-R-011). A note not
+   said is unseen and unread. */
+.question-note { display: grid; flex: 1 1 20rem; align-items: center; max-width: none; text-align: end; }
+.question-note > span, .question-must-notes > span { grid-area: 1 / 1; }
+.question-must-notes { display: grid; }
+:is(.question-note, .question-must-notes) > [data-unsaid] { visibility: hidden; }
+.question-many { color: var(--text); }
+.question-many > .icon { margin-inline-end: var(--s1); color: var(--warning); vertical-align: -.15em; }
+.question-row { grid-template-columns: 7.75rem minmax(0, 1fr) 10rem; }
+.question-row[hidden], .choice-row[hidden] { display: none; }
+.question-said { min-width: 0; padding-bottom: calc((var(--control-h) - 1lh) / 2); overflow-wrap: anywhere; }
+.question-said > .page-order-name { padding-bottom: 0; }
+.content-page .question-said > .help { max-width: none; margin: 0; }
+.question-row .icon-button { min-width: 4rem; }
+.question-row .page-order-actions { justify-content: flex-end; }
+/* Edit and Close are one button, so focus stays on it, and the longer word keeps its
+   width. */
+.question-edit { display: inline-grid; }
+.question-edit > span { grid-area: 1 / 1; }
+.question-edit[aria-expanded="true"] > .question-open, .question-edit[aria-expanded="false"] > .question-close { visibility: hidden; }
+/* The fields of one question: its words, page and Mandatory, then its kind and choices. */
+.question-editor { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4) var(--s6); margin: var(--s2) 0 var(--s4); }
+.question-editor[hidden] { display: none; }
+.question-editor .field { margin-bottom: var(--s4); }
+.question-editor .textarea { min-height: 0; field-sizing: content; min-block-size: 4.5rem; }
+.question-editor .help { max-width: none; }
+.question-kinds { margin-bottom: var(--s4); }
+.question-kinds > .help { margin: 0 0 var(--s2); padding-inline-start: calc(1rem + var(--s2)); }
+.question-kind-fixed { margin: 0; font-size: var(--text-md); }
+.question-choices > .label { margin: 0 0 var(--s1); }
+.choice-rows { margin: 0; padding: 0; list-style: none; }
+.choice-row { display: flex; align-items: center; gap: var(--s1); padding-block: var(--s1); }
+.choice-row > .select { flex: 0 0 4.25rem; min-width: 0; padding-inline: var(--s3) var(--s6); }
+.choice-row > .input { flex: 1 1 0; min-width: 0; }
+.choice-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
+.choice-add > .btn { padding-inline: 0; }
+/* No question yet: what one can be. */
+.question-rows:has(> .question-row:not([hidden])) + .question-empty { display: none; }
+.question-empty { padding-block: var(--s2); color: var(--text-muted); font-size: var(--text-md); }
+.content-page .question-empty > p { max-width: 70ch; margin: 0; }
+.content-page .question-empty > p:first-child { margin-bottom: var(--s1); color: var(--text); font-weight: 600; }
+/* The review's picture of a question, in the Family form's look (stewardship-family-
+   form.css) and size. */
+.question-samples { margin-top: var(--s4); }
+.question-samples > h3:first-child { margin: 0 0 var(--s2); }
+.question-sample { max-width: 38rem; padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-base); overflow-wrap: anywhere; }
+.question-sample ul { margin: 0; padding: 0; list-style: none; }
+.question-seen + .question-seen { margin-top: var(--s5); }
+.question-seen > p { margin: 0; }
+.question-seen > .check, .question-seen-words { font-weight: 600; }
+.question-seen > .question-seen-words { margin-bottom: var(--s2); font-size: var(--text-md); }
+.question-seen .check { cursor: auto; }
+.question-seen .textarea { resize: none; }
+@container page-order (width < 44rem) {
+  .question-row { grid-template-columns: 6.5rem minmax(0, 1fr) 8rem; }
+  .question-editor { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
+}
+/* A phone: Edit and Delete are a line of their own under the question. */
+@container page-order (width < 28rem) { .question-row > .page-order-actions { grid-area: auto / 1 / auto / -1; } }
 /* The pages that aren't in the form, quieter than the list. */
 .page-order-hidden { margin-top: var(--s5); color: var(--text-muted); font-size: var(--text-md); }
 .page-order-hidden h3 { margin: 0 0 var(--s1); font-size: var(--text-md); }

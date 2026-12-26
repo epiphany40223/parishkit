@@ -609,7 +609,7 @@ def test_own_pages_fit_and_pass_axe(page, component_origin, axe_source, width, s
 # What a switch must not move: every row and button of both panels. A hidden input
 # has no place: its box is 0, whatever the scrolling.
 ALL_AROUND = """() => [...document.querySelectorAll(
-    '#family-pages .panel, .page-order-row, .form-boxes-row, '
+    '#family-pages .panel, .page-order-row:not([hidden]), .form-boxes-row, '
     + '.form-boxes-row > :not([type=hidden]), '
     + '#family-pages .panel-footer button, #page-order-outcome')]
   .flatMap((node) => {
@@ -629,11 +629,11 @@ def test_a_box_is_switched_off_in_its_own_panel(page, component_origin):
     answers = answer_reviews(page, component_origin, BOX_OFF_REVIEW, address=ORDER_POST)
     problems = open_page(page, component_origin, OWN_TWO, width=1366)
     saves = page.locator("#page-order-form").get_by_role("button", name="Save")
-    assert saves.count() == 2
-    for each in (saves.first, saves.last):
+    assert saves.count() == 3
+    for each in saves.all():
         greyed(each)
         expect(each).to_have_accessible_description(
-            "Move a page or change a box to save."
+            "Move a page, or change a box or a question, to save."
         )
     around = page.evaluate(ALL_AROUND)
     give = box(page, "Cannot contribute financially")
@@ -645,7 +645,8 @@ def test_a_box_is_switched_off_in_its_own_panel(page, component_origin):
     expect(give).not_to_be_checked()
     focused(give)
     assert saves.first.is_enabled() and saves.last.is_enabled()
-    hidden(page.locator(".form-boxes-hint"))
+    for hint in page.locator(".form-boxes-hint").all():
+        hidden(hint)
     held = page.get_by_role("button", name="Delete Our new hall")
     has_attribute(held, "aria-disabled", "true")
     expect(held).to_have_accessible_description(re.compile("save your changes"))

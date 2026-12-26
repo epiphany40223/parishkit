@@ -7,8 +7,8 @@
 //
 // Rename opens a dialog of the list; its form, and Delete's, ask for the same
 // review. While a move isn't saved they wait and say why: the change redraws the
-// list, which would lose the move. A change of the "cannot" boxes under the list
-// (page-order-boxes.html), which are in the same form, holds them too.
+// list, which would lose the move. A change of the "cannot" boxes and the questions
+// under the list, which are in the same form, holds them too (data-holds-change).
 //
 // Its listeners are on the document, so the list drawn again after a change
 // works with no call.
@@ -31,12 +31,12 @@
 
   // Whether the rows stand as saved.
   const orderOf = (form) => rowsOf(form).map((row) => row.dataset.page).join(" ");
-  // Whether a box, or the page of one that is on, isn't as saved.
-  const boxChanged = (form) => [...form.querySelectorAll("[name=box]:enabled")]
-    .some((box) => box.checked !== box.defaultChecked)
-    || [...form.querySelectorAll("[name=attend_page]:enabled option")]
-      .some((page) => page.selected !== page.defaultSelected);
-  const holdUnsaved = (form) => hold(form, orderOf(form) !== form.dataset.order || boxChanged(form));
+  // The shared gate, whose listeners are first, has just said whether the form is as
+  // saved.
+  ["input", "change"].forEach((type) => document.addEventListener(type, (event) => {
+    const form = event.target instanceof Element && event.target.closest("form[data-page-order]");
+    if (form) hold(form, form.hasAttribute("data-holds-change"));
+  }));
 
   // The rows moved: each menu shows its row's place, and the status line says
   // it once. `change` tells the shared gates, as typing would.
@@ -51,7 +51,6 @@
     if (usual) button.setAttribute("aria-describedby", "page-order-usual-hint");
     else button.removeAttribute("aria-describedby");
     form.querySelector("[data-page-order-said]").textContent = said(rows);
-    holdUnsaved(form);
     form.dispatchEvent(new Event("change", {bubbles: true}));
   };
   const moved = (form, row) => settle(form, (rows) => fill(form.dataset.saidMoved, {
@@ -80,12 +79,11 @@
     if (!form?.matches("[data-page-order]") || !event.target.matches("[name=box], [name=attend_page]")) return;
     const page = form.elements.namedItem("attend_page");
     page.disabled = !form.querySelector("[name=box][value=cannot_attend]").checked;
-    holdUnsaved(form);
     form.dispatchEvent(new Event("change", {bubbles: true}));
   });
   document.addEventListener("parishkit:reorder", (event) => {
     const form = event.target.closest("form[data-page-order]");
-    if (form) moved(form, event.target);
+    if (form && event.target.matches("[data-page]")) moved(form, event.target);
   });
   document.addEventListener("click", (event) => {
     const button = event.target instanceof Element && event.target.closest("[data-page-order-usual]");

@@ -14,6 +14,8 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/own-page-rename.html
   - src/parishkit/stewardship/accounts/templates/stewardship/page-order-boxes.html
   - src/parishkit/stewardship/accounts/templates/stewardship/page-order-list.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-question-row.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/page-questions.html
   - src/parishkit/stewardship/accounts/templates/stewardship/page-text.html
   - src/parishkit/stewardship/accounts/templates/stewardship/text-state.html
 ---
@@ -121,6 +123,8 @@ text.
 The page that holds [“Cannot attend Mass”](help:pages-and-emails#boxes) can't be
 deleted. Its row says Required; choose another page for that box first, or switch it
 off.
+Nor can a page that holds [a question of yours](help:pages-and-emails#questions): move
+or delete the question first.
 
 Rename and Delete wait while a change on the tab isn't saved. Choose Save, or put it
 back. All this works while the campaign is live; a Family with the form open keeps the
@@ -162,6 +166,46 @@ until the Family submits again. Going live deletes all Testing answers.
 The site's public Privacy policy names only the boxes that are on, so it changes too
 when you switch one.
 
+## Ask questions of your own {#questions}
+
+You can ask every Family up to ten questions. Each one makes the form longer for every
+Family, so ask only what the parish will use. Don't ask for ID, bank or card numbers, or
+medical details.
+
+1. On the Family form tab, under the “cannot” boxes, choose **Add a question**.
+2. Type the question, and choose its page. The menu has the pages that every Family sees.
+3. Choose its kind:
+   - **Choose one**: type two to ten choices, such as Yes and No.
+   - **Tick box**: the Family ticks it or not. An unticked box can't tell No from “didn't
+     answer”, so use Choose one if you need to know.
+   - **Short answer**: the Family writes up to 500 characters.
+4. Tick **Mandatory** if no Family may go on without an answer. Staff who fill in the
+   form for a Family must answer it too. A tick box can't be mandatory.
+5. Add the other questions, then choose **Save**. The review shows them as a Family sees
+   them. Choose Save there.
+
+To change a question, choose **Edit** in its row. To move a question or a choice, choose
+its new place in the Position menu, or drag its handle. The trash can removes it, and
+Save deletes it. A question's kind can't change: delete the question and add a new one.
+
+A question stands at the end of its page. To place it within the text, save it, then use
+[Form part](help:pages-and-emails#parts) in that page's editor. When you move or delete
+a question, it also leaves the old page's text. The words there stay: if they mention the
+question, edit them after you save.
+
+While a question is on a page, that page stays in the form: it can't be deleted, and
+Campaign settings doesn't let you switch off what asks for it.
+
+The questions lock when the campaign is scheduled or goes live. Going live deletes the
+answers given in Testing.
+[Next year's starting file](help:finish-the-campaign#starting-file) has the questions,
+without any answers.
+
+Administrators and Staff see the answers under
+[Answers to your questions](help:answers-to-your-questions); Ministry leaders don't. The
+campaign's [archive file](help:after-the-campaign#keep) holds them too. The site's public Privacy
+policy says all this while you ask a question.
+
 ## Write the text {#write}
 
 The white sheet looks like the email or page Families get. Type in it, and use
@@ -201,7 +245,8 @@ campaign work is running.
 Some texts share their page with a part that the form draws itself: Family information
 has the household's details, Financial stewardship the pledge, and Additional
 information its box to write in. “Cannot attend Mass” is a part of Welcome, or of
-[the page you chose](help:pages-and-emails#boxes).
+[the page you chose](help:pages-and-emails#boxes). Each of
+[your own questions](help:pages-and-emails#questions) is a part of its page.
 
 A part stands after your text, and the editor shows a picture of it under the sheet.
 
@@ -210,7 +255,8 @@ The part goes there, on a line of its own. Choose Form part again elsewhere to m
 it. To send it back to the end, choose the picture and press Delete. A Family always
 has the part, wherever it stands.
 
-A page with two parts has a button for each, with its name.
+A page with more than one part has a button for each, with its name. A question's is
+its first words.
 
 While “Cannot attend Mass” is switched off, no Family sees it. Its place in a text
 stays, so it is back there when you switch it on.

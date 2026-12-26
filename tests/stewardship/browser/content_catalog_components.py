@@ -31,6 +31,7 @@ import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from django.http import QueryDict
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
@@ -40,7 +41,7 @@ from parishkit.stewardship.accounts.content_tabs import (
     content_tabs,
     outcome_id,
 )
-from parishkit.stewardship.accounts.page_boxes import box_changes
+from parishkit.stewardship.accounts.page_boxes import attend_pages, box_changes
 from parishkit.stewardship.accounts.page_order import (
     NAMES,
     NewPageForm,
@@ -48,11 +49,19 @@ from parishkit.stewardship.accounts.page_order import (
     page_list,
     shown_order,
 )
+from parishkit.stewardship.accounts.page_questions import (
+    QuestionsRefused,
+    posted_questions,
+    question_changes,
+    question_list,
+    refused_summary,
+)
 from parishkit.stewardship.accounts.schedule_forms import copy_name, copy_suffix
 from parishkit.stewardship.campaigns.family_pages import (
     BOXES,
     BUILT_IN,
     KEY,
+    QUESTIONS,
     own_pages,
     with_boxes,
     with_order,
@@ -60,6 +69,8 @@ from parishkit.stewardship.campaigns.family_pages import (
     without_page,
 )
 from parishkit.stewardship.help import rendering
+
+from ..family_pages_cases import asked, choice, tick, written
 
 CATALOG = "/content-catalog"
 COPIES = "/content-catalog-copies"
@@ -102,6 +113,17 @@ BOX_MOVED = "/content-catalog-box-moved"
 BOX_LOCKED = "/content-catalog-box-locked"
 BOX_OFF_REVIEW = "/content-box-off-review"
 BOX_MOVE_REVIEW = "/content-box-move-review"
+# The parish's own questions under the boxes, on OWN_TWO's campaign: three and five
+# of them, and five once the settings are locked; the review of the three as new ones
+# and of them changed; the refusal of a new one whose choices are the same, and of a
+# saved one left with a single choice.
+ASK_THREE = "/content-catalog-questions"
+ASK_FIVE = "/content-catalog-five-questions"
+ASK_LOCKED = "/content-catalog-questions-locked"
+ASK_NEW_REVIEW = "/content-questions-new-review"
+ASK_REVIEW = "/content-questions-review"
+ASK_REFUSED = "/content-questions-refused"
+ASK_SHORT = "/content-questions-one-choice"
 OWN_TITLES = (
     "Our new hall",
     "Thank you from the food pantry",
@@ -217,6 +239,72 @@ def box_review(after, *, left_text=False):
             "stewardship/page-order-review.html",
             {"review": review | {"preview": "synthetic-signed-intent"}},
         ),
+    )
+
+
+HOW = choice(
+    2,
+    1,
+    2,
+    3,
+    words="How do you usually come to Mass?",
+    page="census",
+    mandatory=True,
+    choices=[
+        {"id": number, "words": words}
+        for number, words in enumerate(("By car", "On foot", "By bus"), start=1)
+    ],
+)
+ASKED_THREE = asked(
+    tick(1, words="I would like a visit from a priest"),
+    HOW,
+    written(3, "own_1", words="What would you like to see in our new hall?"),
+)
+ASKED_FIVE = asked(
+    *ASKED_THREE["questions"],
+    tick(4, "closing", words="Please send me the parish bulletin by email"),
+    written(5, "closing", words="Is there anything else we should know?"),
+)
+
+
+def asking(questions):
+    """OWN_TWO's campaign with these questions of the parish's own."""
+    return own_values(2) | {QUESTIONS: questions}
+
+
+def question_review(before, after, **options):
+    """The review of the questions alone."""
+    said = question_changes(before, after, NAMES | own_pages(before), **options)
+    review = {"change": "order", "questions": said, "reordered": False}
+    return (
+        "text/html",
+        render_to_string(
+            "stewardship/page-order-review.html",
+            {"review": review | {"preview": "synthetic-signed-intent"}},
+        ),
+    )
+
+
+def questions_refused(fields, questions=None):
+    """The answer to a Save of OWN_TWO's tab with these fields of a new question, or
+    of these saved ``questions``."""
+    values = asking(questions) if questions else own_values(2)
+    posted = QueryDict(mutable=True)
+    for name, value in fields.items():
+        posted.setlist(name, value if isinstance(value, list) else [value])
+    pages = [{"slot": slot, "unseen": False} for slot in page_slots(values)]
+    slots = attend_pages(values, pages, shown_order(values, pages))
+    try:
+        posted_questions(posted, values, slots, locked=False)
+    except QuestionsRefused as refused:
+        rows = refused.rows
+    drawn = question_list(
+        values, slots, NAMES | own_pages(values), locked=False, rows=rows
+    )
+    context = {"errors": refused_summary(rows), "questions": drawn}
+    return (
+        "text/html",
+        render_to_string("stewardship/page-questions-refused.html", context),
     )
 
 
@@ -527,6 +615,60 @@ def components(context, admin):
             pages=family_pages(
                 campaign=boxed_values("cannot_give", page="own_1"), locked=True
             ),
+        ),
+        **{
+            address: drawn
+            for path, questions, locked, digest in (
+                (ASK_THREE, ASKED_THREE, False, "a"),
+                (ASK_FIVE, ASKED_FIVE, False, "b"),
+                (ASK_LOCKED, ASKED_FIVE, True, "a"),
+            )
+            for address, drawn in _page(
+                path,
+                values,
+                rows,
+                # Applying a change of three shows the five.
+                refresh_url=ASK_LOCKED if locked else ASK_FIVE,
+                pages=family_pages(campaign=asking(questions), locked=locked),
+                digest=digest * 64,
+            ).items()
+        },
+        ASK_NEW_REVIEW: question_review(own_values(2), asking(ASKED_THREE)),
+        ASK_REVIEW: question_review(
+            asking(ASKED_THREE),
+            asking(
+                asked(
+                    HOW | {"page": "own_1", "mandatory": False},
+                    tick(1, words="I would like a visit"),
+                    last=3,
+                )
+            ),
+            left={"question_2"},
+        ),
+        ASK_REFUSED: questions_refused(
+            {
+                "question": "1",
+                "q1-kind": "choice",
+                "q1-words": "",
+                "q1-page": "welcome",
+                "q1-choice": [str(number) for number in range(1, 11)],
+                "q1-c1": "By car",
+                "q1-c2": "by car",
+            }
+        ),
+        ASK_SHORT: questions_refused(
+            {
+                "question": ["1", "2", "3"],
+                **{
+                    f"q{one['id']}-{name}": one[name]
+                    for one in ASKED_THREE["questions"]
+                    for name in ("words", "page")
+                },
+                "q2-choice": [str(number) for number in range(1, 11)],
+                "q2-drop": ["2", "3"],
+                "q2-c1": "By car",
+            },
+            ASKED_THREE,
         ),
         BOX_OFF_REVIEW: box_review(boxed_values("cannot_give", page="welcome")),
         BOX_MOVE_REVIEW: box_review(boxed_values(page="own_1"), left_text=True),

@@ -8,7 +8,8 @@ roles: [administrator, staff]
 phase: during
 ---
 
-A parish can ask questions of its own on the Family form. This page lists what
+A parish can ask
+[questions of its own](help:pages-and-emails#questions) on the Family form. This page lists what
 each Family answered. It is in the menu only while the campaign has such
 questions.
 

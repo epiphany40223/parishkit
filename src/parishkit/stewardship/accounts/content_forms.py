@@ -402,9 +402,11 @@ class ContentForm(AdminForm):
         # A page's form parts (#1063) are checked first, then left out: they are
         # no placeholders.
         html, text = prepared.html, prepared.text
-        placed = parts(self.campaign) if self.kind == "page" else {}
-        allowed = placed.get(self.slot, frozenset())
-        for message in part_problems(html, allowed):
+        placed = parts(self.campaign)
+        allowed = placed.get(self.slot, frozenset()) if self.kind == "page" else ()
+        for message in part_problems(
+            html, allowed, frozenset().union(*placed.values())
+        ):
             self.add_error("html", forms.ValidationError(message, code="form_part"))
         if self.kind == "page" and not self.errors:
             html, text = without_parts(html, text, allowed)

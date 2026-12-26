@@ -291,3 +291,36 @@ def test_a_campaign_image_is_removed_through_post(
     [request_id] = set(requests()) - set(known)
     applied(auth_service, request_id)
     assert "banner" not in artwork(row).get("images", {})
+
+
+def test_the_parishs_own_questions_are_set_through_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """One added in the spare row, then reworded with another choice, then deleted, each
+    by the tab's review."""
+    emails(auth_service.store)
+    run, secret, _ = generic(auth_service, monkeypatch, tmp_path)
+
+    def change(*fields):
+        """Post the tab's form, then its review's Apply; the stored questions."""
+        code, page, _ = run("get", "content_catalog", secret=secret)
+        assert code == 0, page
+        known = requests()
+        submit = ("--submit", "save=questions")
+        review = reviewed(run, secret, page, "page-order-form", *fields, *submit)
+        apply(run, secret, review, "page-order-review-apply")
+        [request_id] = set(requests()) - set(known)
+        applied(auth_service, request_id)
+        values = Campaign.objects.get().active_configuration.values
+        return values["family_questions"]
+
+    ways = ("q1-c1=By car", "q1-c2=On foot")
+    value = change("q1-words=How do you come?", *ways, "q1-mandatory=on")
+    [question] = value["questions"]
+    assert question["kind"] == "choice" and question["mandatory"] is True
+    assert [one["words"] for one in question["choices"]] == ["By car", "On foot"]
+    value = change("q1-words=How?", "q1-c3=By bus", "q1-drop=1", "q1-mandatory=")
+    [question] = value["questions"]
+    assert question["words"] == "How?" and question["mandatory"] is False
+    assert [one["id"] for one in question["choices"]] == [2, 3]
+    assert change("question_drop=1") == {"last_id": 1, "questions": []}

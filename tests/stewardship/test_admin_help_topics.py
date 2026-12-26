@@ -29,6 +29,7 @@ from parishkit.stewardship.accounts.integration_forms import (
     KEY_FIELDS,
     IntegrationForm,
 )
+from parishkit.stewardship.accounts.page_questions import KINDS
 from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal, role_level
 from parishkit.stewardship.accounts.setup_forms import STEP_FORMS
@@ -1217,6 +1218,9 @@ TABLE_LABELS["campaign_settings"] = {
     str(NO_ROLE),
     *(str(field.label) for field in CampaignSettingsForm.base_fields.values()),
 }
+
+# The kinds of the parish's own questions (#1063).
+TABLE_LABELS["content_catalog"] = {str(name) for name in KINDS.values()}
 
 # The template of each page outside the registry that has help (#3196,
 # help.control.OUTSIDE): the setup wizard's and the Restore review's.

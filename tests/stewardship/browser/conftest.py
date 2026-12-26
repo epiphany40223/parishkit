@@ -2601,6 +2601,7 @@ def component_responses():
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
         ("page-order-v1.js", "application/javascript"),
+        ("question-editor-v1.js", "application/javascript"),
         ("share-preview-v1.js", "application/javascript"),
         ("chart-v1.js", "application/javascript"),
         ("chart-v1.css", "text/css"),

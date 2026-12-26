@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Pages and emails" %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}"><link rel="stylesheet" href="{% static 'parishkit/reorder.css' %}"><script src="{% static 'parishkit/reorder.js' %}" defer></script><script src="{% static 'stewardship/page-order-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}"><link rel="stylesheet" href="{% static 'parishkit/comfortable.css' %}"><link rel="stylesheet" href="{% static 'parishkit/reorder.css' %}"><script src="{% static 'parishkit/reorder.js' %}" defer></script><script src="{% static 'stewardship/page-order-v1.js' %}" defer></script><script src="{% static 'stewardship/question-editor-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Pages and emails" %}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}{% comment %}
