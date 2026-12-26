@@ -116,5 +116,12 @@ ops_require_host
 
 # ops_psql feeds the report to psql on stdin, after setting
 # statement_timeout, so a runaway query on a big outbox ends on its own.
+# A call that passes its limit is recorded and ends the script in
+# ops_limited, with 3, so any status that comes back is ssh's or psql's own
+# (psql's 3 is a failed statement): a failure, with 1 (#3954).
+status=0
 ops_psql pk_stewardship_operator -v since="$since" -v until="$until" \
-    -v purpose="$purpose" -v definition="$definition" <<<"$sql"
+    -v purpose="$purpose" -v definition="$definition" <<<"$sql" || status=$?
+if [ "$status" != 0 ]; then
+    ops_refuse "The report did not run to its end (ssh or psql exited $status; its error is above)"
+fi

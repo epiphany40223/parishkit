@@ -41,11 +41,10 @@ tz=$(ops_timezone)
 
 status=0 output=""
 # Captured in this shell, not in $(...), so a signal stops the query at once
-# (lib.sh's ops_capture); a timeout is recorded and exits 3.
+# (lib.sh's ops_capture). A call that passes its limit is recorded and ends
+# the script there, with 3 (ops_limited), so a 3 that comes back here is
+# psql's own, a failed statement, and a refusal like any other (#3954).
 ops_capture output ops_psql pk_stewardship_inspect -q -v tz="$tz" <"$here/predeploy.sql" || status=$?
-if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
-    exit "$OPS_TIMEOUT_STATUS"
-fi
 printf '%s\n' "$output"
 if [ "$status" != 0 ]; then
     ops_refuse "The checks did not run (ssh or psql exited $status; its error is above), so the deployment is not known to be clear"

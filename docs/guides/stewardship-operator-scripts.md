@@ -35,14 +35,17 @@ For `predeploy-check.sh` and `send-monitor.sh`, `LOGIN` is
 write. Their queries fail with `role "pk_stewardship_inspect" does not exist`
 on a deployment older than that login, and with `permission denied` after a
 restore of a set from before it, until `database-grants` runs.
-`predeploy-check.sh` then stops; `send-monitor.sh` prints `query failed` at
-every poll until its time limit, so stop it and mend the cause.
+`predeploy-check.sh` then says `The checks did not run`; `send-monitor.sh`
+prints `query failed` at every poll until its time limit, so stop it and mend
+the cause.
 `send-report.sh` uses `pk_stewardship_operator`, the operator (superuser)
 login, because its report needs a temporary view, which the inspection login
 may not create. It changes nothing only because it runs in a transaction
-that is rolled back, and read-only after that view. Every query
-also runs under a `statement_timeout`. The shared settings, such as the
-Compose project and database names, are listed in
+that is rolled back, and read-only after that view. A failed query or
+connection makes `predeploy-check.sh` and `send-report.sh` exit 1; their
+exit 3 is only the time limit. Every query also runs under a
+`statement_timeout`. The shared settings, such as the Compose project and
+database names, are listed in
 [`lib.sh`](../../tools/stewardship-ops/lib.sh). Their ssh, like every
 Stewardship operator tool's, requires a post-quantum key exchange and fails
 rather than fall back
