@@ -1940,8 +1940,16 @@ frequency, share-option stable IDs and optional Other text, and additional
 information. Share-option labels are snapshotted so later edits cannot change
 the meaning of prior answers.
 
-The submission guard (`stewardship_submission_guard_v1`) checks a Member's
-answers again in SQL, for existing and proposed Members alike. First name,
+The submission guard (`stewardship_submission_guard_v1`), a trigger, checks
+each response again in SQL. It holds who may submit, on which form and when,
+and the response's numbers. `stewardship_answer_sections_guard_v1`, which it
+calls, holds the closed list of answers and calls one function for each
+section: financial, household, Ministries and "cannot participate"
+([#3904](https://github.com/epiphany40223/parishkit/issues/3904)). A new kind
+of answer gets a function of its own and a call there.
+
+`stewardship_household_answers_guard_v1` checks a Member's answers, for
+existing and proposed Members alike. First name,
 last name and gender are never blank, but for a Member whom ParishSoft listed
 without them while the form was open ([below](#last-submit-wins)). Every other
 Member field may be:

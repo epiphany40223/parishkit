@@ -32,6 +32,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import Submission
 
 from .auth_builders import signed_in, unguarded
+from .earlier_guards import SUBMISSION_BEFORE_0277
 from .response_builders import login
 from .task_logins import task_login
 from .test_report_workspace_postgresql import read as get
@@ -1049,7 +1050,8 @@ def test_migration_0188_self_check_refuses_a_stale_install(stale):
     """0188's DO block passes on its own schema and fails when any one
     replaced body lacks #2294's change, or a replaced definer lost SECURITY
     DEFINER. Each stale install runs in a rolled-back transaction, with
-    0188's own Open form sign-in, which 0215 (#205) replaced."""
+    0188's own Open form sign-in, which 0215 (#205) replaced, and the submission
+    guard as before 0277 (#3904) split it."""
     text = (MIGRATIONS / "0188_staff_open_after_close.sql").read_text(encoding="utf-8")
     check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
     sign_in = frozen_body(
@@ -1062,6 +1064,7 @@ def test_migration_0188_self_check_refuses_a_stale_install(stale):
             "ALTER FUNCTION public.stewardship_family_assisted_login_v1("
             "character varying, uuid, uuid, jsonb, uuid) SECURITY DEFINER"
         )
+        cursor.execute(SUBMISSION_BEFORE_0277)
         cursor.execute(check)
         with transaction.atomic():
             if stale in INVOKERS_0188:

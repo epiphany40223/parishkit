@@ -22,6 +22,7 @@ from parishkit.stewardship.responses.models import (
 )
 
 from ..census_factory import member
+from .earlier_guards import SUBMISSION, SUBMISSION_BEFORE_0277, definition_before
 from .response_builders import answers_for, load_form, post, response_source
 from .role_grants import web_login
 from .source_builders import prepare, promote
@@ -45,8 +46,8 @@ OLDER = GUARD.search(
     (MIGRATIONS / "0231_testing_before_start.sql").read_text(encoding="utf-8")
 )[0]
 NEWER = GUARD.search(OPTIONAL)[0]
-# The guard as the schema has it now: 0256 (#3472) is the last to replace it.
-CURRENT = (MIGRATIONS / "0256_nameless_new_member.sql").read_text(encoding="utf-8")
+# The guard as the schema has it now.
+CURRENT = definition_before("9999", SUBMISSION)
 MISSING = object()
 
 
@@ -214,12 +215,13 @@ BLANK_LIST = "(field_name IN ('first_name','last_name','gender') AND display_val
     ids=["0231", "null-list", "blank-list", "no-required", "definer", "search-path"],
 )
 def test_the_migrations_check_refuses_a_stale_guard(stale):
-    """0240's DO block passes on the installed schema, and fails over 0239's
+    """0240's DO block passes on the guard before 0277 split it, and fails over 0239's
     guard, one with only half the rule, or one that changed its rights."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", OPTIONAL, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", OPTIONAL, re.M | re.S)[0]
     assert stale != NEWER
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(SUBMISSION_BEFORE_0277)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(stale)

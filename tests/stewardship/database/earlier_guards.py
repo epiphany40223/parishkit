@@ -98,6 +98,19 @@ def context_check():
     )
 
 
+# 0277 (#3904) moved the rules of the answers themselves out of the submission
+# guard to these parts.
+SUBMISSION = "stewardship_submission_guard_v1"
+SUBMISSION_PARTS = (
+    "stewardship_answer_sections_guard_v1",
+    "stewardship_household_answers_guard_v1",
+)
+# The guard whole, as 0256 left it. The closing checks of the files up to 0256
+# read its text, so their tests install this first, in a transaction that is
+# rolled back.
+SUBMISSION_BEFORE_0277 = definition_before("0277", SUBMISSION)
+
+
 def put_back_0238(cursor, names=PLEDGES):
     """Install ``names`` (the pledge selections and guards) as before 0238.
 
