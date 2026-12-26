@@ -405,6 +405,9 @@ CONVERTED_PARTS_GROUPS = {
         "production-cancel-review.html",
         # Preview and test email's test states as badges (#3227).
         "components/mail-test-badge.html",
+        # The Family pages in the form's order, and one text's line (#1063).
+        "page-order-list.html",
+        "page-text.html",
     },
     # A7: Automation access's notices region (part 2); the leader reviews
     # are answers the dialog draws, not includes (#3073). The Users page's

@@ -1,0 +1,8 @@
+{% load i18n %}{% comment %}
+One Family page's text in Pages and emails' lists (page-order-list.html): its
+link and its one state (#1404 PR 6b): Default text, Edited, or Empty, and,
+while the campaign wizard applies, Kept as is in place of Default text for a
+text its editor's Keep as is and go back marked (kept, for the exact saved
+revision). The id and tabindex=-1 are where that editor, or its Save and go
+back, returns focus (ui-v1.js).
+{% endcomment %}<li id="{{ page.row_id }}" tabindex="-1"><a href="{{ page.url }}">{{ page.label }}</a> — {% if page.state == 'default' %}{% if wizard and page.kept %}{% translate "Kept as is" %}{% else %}{% translate "Default text" %}{% endif %}{% elif page.state == 'edited' %}{% translate "Edited" %}{% else %}{% translate "Empty" %}{% endif %}{% if page.resave %} {% include "stewardship/resave-state.html" with blocked=page.resave.blocked %}{% endif %}</li>

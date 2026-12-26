@@ -30,6 +30,7 @@ from ..accounts import (
     go_live_confirm_views,
     go_live_prepare_views,
     go_live_views,
+    page_order_views,
     reminder_workgroup_views,
     repeat_dates_preview,
     schedule_calendar_views,
@@ -90,6 +91,12 @@ patterns = [
         "campaign/content/deletion/",
         content_delete_views.content_delete,
         "content_delete",
+    ),
+    # Save for the Family pages list (#1063), POST only.
+    _page(
+        "campaign/content/order/",
+        page_order_views.content_page_order,
+        "content_page_order",
     ),
     # History before the editor: "history/<revision>/" also has two segments.
     _page(

@@ -418,12 +418,15 @@ the specs do, so copies cannot drift:
     and moves nothing.
   - Nothing slides or fades, so reduced motion ([UI-A-007](#accessibility))
     needs no second path.
-  - A row that must stay last keeps its place: it has no menu and no handle,
-    and says so where its menu would be ("Always last"). No other row can be
-    put after it, so the menus offer, and the status line counts, only the
-    places before it, and a drag that goes past it shows its line before it.
-    Added 2026-12-16
-    ([#3279](https://github.com/epiphany40223/parishkit/issues/3279)).
+  - A row that must stay first or last keeps its place: it has no menu and no
+    handle, and says so where its menu would be ("Always first", "Always
+    last"). No other row can be put past it, so the menus offer, and the status
+    line counts, only the places between, and a drag that goes past it shows
+    its line on its near side. A list may have several of each. Last was added
+    2026-12-16
+    ([#3279](https://github.com/epiphany40223/parishkit/issues/3279)), first
+    2026-12-25
+    ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)).
   - A move or a drop changes only the page; saving is still the person's
     ([UI-R-016](#controls-and-saving)).
   - **Shared code:** `reorder.css` and `reorder.js`
@@ -1012,13 +1015,14 @@ A page whose list can be dragged into order loads `reorder.css` after
   list), and `data-reorder-handle` the handle. A hidden row takes no part. The
   script's listeners are on the document, so rows drawn later work with no
   call.
-- `data-reorder-last` marks a row that must stay last, with no handle. No drop
-  and no `move` puts a row after it.
+- `data-reorder-first` and `data-reorder-last` mark a row that must stay first or
+  last, with no handle. No drop and no `move` puts a row past it. Those rows stand
+  together at their end of the list.
 - A drop moves the row in the page and sends `parishkit:reorder`, which
   bubbles, from it. The page then renumbers its menus and says the move.
 - The page's own control moves a row with
   `ParishKitReorder.move(row, before)`, where `before` is the child of the
-  list to stand before, or null for the end (before a row that stays last).
+  list to stand before, or null for the end (before the rows that stay last).
   The rows around a row that holds focus move instead of it, so focus and the
   caret are never lost.
 - The sheet draws the handle's dots itself, in the text colour. It marks the

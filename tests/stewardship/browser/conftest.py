@@ -2596,6 +2596,7 @@ def component_responses():
         ("session-v1.css", "text/css"),
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
+        ("page-order-v1.js", "application/javascript"),
         ("share-preview-v1.js", "application/javascript"),
         ("chart-v1.js", "application/javascript"),
         ("chart-v1.css", "text/css"),

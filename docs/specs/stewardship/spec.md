@@ -89,7 +89,7 @@ Implementation tracking: [plans](../../plans/stewardship/README.md) and
   recipients, which replaced the daily and weekly Admin digests.
 - [Family page designer](family-page-designer/spec.md): a decided design, being
   built in slices, for a parish's own page order, pages and questions on the
-  Family form. No parish can use it yet.
+  Family form. The page order is built.
 
 ## Terminology
 

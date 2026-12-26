@@ -108,6 +108,7 @@ from parishkit.stewardship.accounts import (
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.option_editing import option_changes
+from parishkit.stewardship.accounts.page_order import page_list
 from parishkit.stewardship.accounts.schedule_forms import email_names
 from parishkit.stewardship.accounts.schedule_table import SORTING
 from parishkit.stewardship.accounts.share_forms import (
@@ -121,6 +122,7 @@ from parishkit.stewardship.web.tables import whole_table
 
 from . import schedule_list_components as schedule_pages
 from .campaign_settings_components import NOT_APPLIED, VALUES, _form
+from .content_catalog_components import ORDER_VALUES
 from .settings_components import share_preview_words
 
 PATH = "/campaign-stepper"
@@ -581,15 +583,21 @@ def components(context, admin):
         CONTENT: content(
             "content-catalog.html",
             {
-                "pages": [
-                    {
-                        "label": "Welcome page",
-                        "url": EDITOR_KEEP,
-                        "state": "default",
-                        "kept": True,
-                        "row_id": "content-page-welcome",
-                    }
-                ],
+                "page_list": page_list(
+                    ORDER_VALUES,
+                    [
+                        {
+                            "slot": "welcome",
+                            "label": "Welcome page",
+                            "url": EDITOR_KEEP,
+                            "state": "default",
+                            "kept": True,
+                            "row_id": "content-page-welcome",
+                        }
+                    ],
+                    movable=True,
+                ),
+                "order_url": CONTENT,
                 "emails": [],
                 "base_digest": "a" * 64,
                 "refresh_url": CONTENT,

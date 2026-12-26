@@ -797,6 +797,8 @@ pk-admin get content_history
   each chosen `revision_id`) is the table's Delete, a destructive
   confirmation, so it needs `--yes`. It offers only unused emails; a
   schedule's email and the confirmation email are not offered.
+- **The order of the Family pages** can't be changed with `pk-admin`; use the
+  page.
 - **Content history** lists the campaign's retained pages and emails as
   links to their fictional samples.
 

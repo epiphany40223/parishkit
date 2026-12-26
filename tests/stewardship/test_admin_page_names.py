@@ -141,7 +141,8 @@ VIEW_NAMED = {"reports", "daily_digest_snapshot", "ministry_report"}
 # Delete scheduled emails and Delete user answer their list's dialog with a
 # change's status page, as does Delete email templates for Pages and emails'
 # tables, and Delete hosted files the library's dialog with a redirect or a
-# refusal (#879), never a page of their own. Import Ministry leaders answers
+# refusal (#879), never a page of their own. The Family pages list's Save answers
+# with its review's fragment (#1063). Import Ministry leaders answers
 # Users' review dialog with the review's fragment (#750), and so does Email
 # Ministry leaders (#1592).
 NOT_PAGES = {
@@ -149,6 +150,7 @@ NOT_PAGES = {
     "user_delete",
     "hosted_file_delete",
     "content_delete",
+    "content_page_order",
     "user_leader_import",
     "user_leader_emails",
 }

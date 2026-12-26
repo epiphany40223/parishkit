@@ -1,10 +1,10 @@
 # Family page designer
 
 **Status: decided design, being built in [slices](#delivery-slices).** It doesn't
-wait for the running campaign to end (Administrator, December 25, 2026). Of slice 1,
-the form can follow [an order given to it](#how-the-form-reads-an-order), but nothing
-can set one yet; the rest isn't built. [Today](#today) describes what a parish has;
-everything after it is the design, on the Administrator's [decisions](#decisions)
+wait for the running campaign to end (Administrator, December 25, 2026). Slice 1,
+[the order](#the-page-list), is built; the rest isn't. [Today](#today) describes
+what a parish has; everything after it is the design, on the Administrator's
+[decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
 new settings are working names.
 
@@ -20,9 +20,10 @@ stay built in. Nothing here is ever written to ParishSoft.
 
 ### Pages and their order
 
-The order is the built-in one, and no parish can change it. The
+An Administrator can [change the order](#the-page-list) until go-live. This is the
+built-in one, whose steps the
 [parishioner portal](../parishioner-portal/spec.md#form-state-and-navigation)
-lists the steps:
+lists:
 
 | Page | Shown | Parish text | What the system adds |
 | --- | --- | --- | --- |
@@ -37,7 +38,7 @@ lists the steps:
 - Each page's text stands above the system's part. Only the Ministry
   introduction stands inside it.
 - A parish can already remove Closing (by emptying it), Additional information
-  and whole modules. It can't move, add or rename a page.
+  and whole modules, and move pages. It can't add or rename one.
 
 ### Editing and previews
 
@@ -57,8 +58,8 @@ lists the steps:
 
 Every change is a new immutable configuration version, reviewed before it is
 applied. After go-live, a page's text and the images stay editable. The
-modules, the Additional information setting and the share options' meaning are
-[locked](../spec.md#campaign-lifecycle), in Python and again in SQL.
+order, the modules, the Additional information setting and the share options'
+meaning are [locked](../spec.md#campaign-lifecycle), in Python and again in SQL.
 
 Unsent answers live only in the browser. A form open during a change is still
 accepted, under [Last Submit wins](../data/spec.md#last-submit-wins).
@@ -112,8 +113,7 @@ row is a page, moved with the shared
 (UI-R-019). Pages shown before sign-in are listed apart, without an order.
 
 - **Welcome is always first; Review and Thank you are always last.** Each says
-  so in place of its position menu. "Always first" is new to the shared control,
-  so slice 1 adds it to UI-R-019 and `reorder.js`.
+  so in place of its position menu.
 - **Family information and people** is one row. The census and the Member pages
   belong together: adding a person starts there and makes a page.
 - **Financial, Closing, Additional information and own pages** go anywhere
@@ -121,6 +121,14 @@ row is a page, moved with the shared
 - A page whose module is off is listed as not shown, with the reason, and keeps
   its place.
 - Review's sections follow the same order.
+- **Use the usual order** puts the rows back in the built-in order. Like a move, it
+  waits for Save.
+
+Until slice 2, the order locks at go-live, and the list then shows it without
+controls. How the list saves is in the
+[admin portal spec](../admin-portal/spec.md#default-content). A form that is open
+in Testing while the order changes keeps the order it has, and its Submit is
+accepted without a word; the next time it opens, it has the new order.
 
 One limit is accepted: the Timeline's furthest page is ranked by the built-in
 order, in SQL too.
@@ -298,7 +306,8 @@ with the choices they switch off. Off means:
 Three optional campaign settings, and more page texts:
 
 - `family_pages`: the pages in order (`people`, `financial`, `closing` and
-  `additional`, under `order`), and in slice 2 each own page's ID and title. The
+  `additional`, under `order`), and in slice 2 each own page's ID and title. An
+  order names every page once. Without own pages, and with none ever made, the
   built-in order is stored as no value;
 - `family_boxes`: the three switches, and the page of "cannot attend Mass"; and
 - `family_questions`: each question's ID, page, kind, words, choices with their

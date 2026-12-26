@@ -8,6 +8,7 @@ last in it, so Add a household member and Next to Review share a page.
 
 import pytest
 
+from .test_family_card_required import ASK
 from .test_family_pages import next_page, paged_form, step_text, step_titles
 from .test_family_response import expect, prepare, review, show
 from .test_member_requests import fill_new
@@ -58,6 +59,11 @@ def test_pages_and_review_follow_the_order_on_a_phone(page, component_origin):
             page.locator("#additional-information").fill("A note")
         if title == "Financial stewardship":
             page.get_by_label("Annual pledge in dollars").fill("0")
+        if title == "Alex Sample":
+            # The last page now, and Next still stops at its unanswered card.
+            page.get_by_role("button", name="Next", exact=True).click()
+            expect(page.locator("#member-3-card-error")).to_have_text(ASK)
+            assert step_text(page) == f"Step {number} of {total}: {title}"
         next_page(page)
     expect(page.get_by_role("heading", name="Review and submit")).to_be_focused()
     expect(page.locator(".review-panel h2")).to_have_text(

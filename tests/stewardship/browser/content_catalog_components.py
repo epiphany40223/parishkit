@@ -32,7 +32,14 @@ from uuid import uuid4
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.content_forms import page_slots
+from parishkit.stewardship.accounts.page_order import (
+    order_review,
+    page_list,
+    shown_parts,
+)
 from parishkit.stewardship.accounts.schedule_forms import copy_name, copy_suffix
+from parishkit.stewardship.campaigns.family_pages import BUILT_IN, KEY, stored
 from parishkit.stewardship.help import rendering
 
 CATALOG = "/content-catalog"
@@ -49,6 +56,19 @@ APPLIED = "/content-change-applied"
 NOT_APPLIED = "/content-change-failed"
 # The refusal's own explanation, which the dialog shows.
 REFUSAL = "This email is used by a mail schedule, so it can't be removed."
+# The Family pages list (#1063): in the usual order, whose refresh address shows
+# another one applied; in that one; and on a locked campaign; with its Save's
+# address and review.
+ORDER = "/content-catalog-order"
+ORDER_OWN = "/content-catalog-own-order"
+ORDER_LOCKED = "/content-catalog-locked-order"
+ORDER_REVIEW = "/content-order-review"
+ORDER_POST = "/content-order"
+OWN = ("closing", "people", "financial", "additional")
+ORDER_VALUES = {
+    "modules": ["census", "ministry", "financial"],
+    "additional_information": False,
+}
 POSTS = {}
 # The rows' revision IDs, which the Delete controls post.
 USED, SPARE, OTHER, THIRD = (str(uuid4()) for _ in range(4))
@@ -88,7 +108,36 @@ def _email(label, slot, revisions, *, scheduled=True, singleton=False):
     }
 
 
-def _page(values, reminders, *, refresh_url, delete_url=DELETE, resave=None):
+def family_pages(order=BUILT_IN, *, movable=True, resave=None, kept=False):
+    """The Family pages list as ``content_views`` builds it, from its real rows:
+    a campaign whose Additional information is off, in ``order``."""
+    campaign = ORDER_VALUES | ({KEY: stored(order)} if stored(order) else {})
+    pages = [
+        {
+            "slot": slot,
+            "label": label,
+            "url": "/content-edit",
+            "state": "edited" if slot == "welcome" else "default",
+            "has_text": True,
+            "row_id": f"content-page-{slot}",
+            "resave": resave if slot == "welcome" else None,
+            "kept": kept,
+        }
+        for slot, label in page_slots(campaign).items()
+    ]
+    return page_list(campaign, pages, movable=movable)
+
+
+def _page(
+    values,
+    reminders,
+    *,
+    refresh_url,
+    delete_url=DELETE,
+    resave=None,
+    pages=None,
+    digest="a" * 64,
+):
     """Pages and emails listing ``reminders`` and the confirmation email;
     ``resave`` is the welcome page's mark."""
     confirmation = {
@@ -108,14 +157,8 @@ def _page(values, reminders, *, refresh_url, delete_url=DELETE, resave=None):
             "pk": uuid4(),
             "active_configuration": {"name": "Sample campaign"},
         },
-        "pages": [
-            {
-                "label": "Welcome",
-                "url": "/content-edit",
-                "state": "edited",
-                "resave": resave,
-            }
-        ],
+        "page_list": pages or family_pages(resave=resave),
+        "order_url": ORDER_POST,
         "emails": [
             _email("Reminder", "reminder", reminders),
             _email(
@@ -126,7 +169,7 @@ def _page(values, reminders, *, refresh_url, delete_url=DELETE, resave=None):
                 singleton=True,
             ),
         ],
-        "base_digest": "a" * 64,
+        "base_digest": digest,
         "delete_url": delete_url,
         "refresh_url": refresh_url,
     }
@@ -162,6 +205,7 @@ def components(context, admin):
     POSTS.update(
         {
             DELETE: (303, APPLIED, ""),
+            ORDER_POST: (303, APPLIED, ""),
             f"{BULK}/deletion": (303, APPLIED, ""),
             f"{REFUSED}/deletion": (
                 400,
@@ -238,6 +282,36 @@ def components(context, admin):
             )
             for status in (404, 410)
         },
+        ORDER: _page(values, rows, refresh_url=ORDER_OWN),
+        ORDER_OWN: _page(
+            values,
+            rows,
+            refresh_url=ORDER_OWN,
+            pages=family_pages(OWN),
+            digest="b" * 64,
+        ),
+        ORDER_LOCKED: _page(
+            values,
+            rows,
+            refresh_url=ORDER_LOCKED,
+            pages=family_pages(OWN, movable=False),
+        ),
+        ORDER_REVIEW: (
+            "text/html",
+            render_to_string(
+                "stewardship/page-order-review.html",
+                {
+                    "review": order_review(
+                        BUILT_IN,
+                        OWN,
+                        shown_parts(
+                            ORDER_VALUES, [{"slot": "closing", "has_text": True}]
+                        ),
+                    )
+                    | {"preview": "synthetic-signed-intent"}
+                },
+            ),
+        ),
         APPLIED: _status(values, "applied"),
         NOT_APPLIED: _status(values, "failed", failure_code="stale_base"),
     }

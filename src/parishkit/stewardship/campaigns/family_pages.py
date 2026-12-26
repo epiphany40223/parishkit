@@ -1,14 +1,19 @@
 """The order of the Family form's pages (#1063).
 
-The campaign value ``family_pages`` is to hold a parish's own order, as
+The campaign value ``family_pages`` holds a parish's own order, as
 ``{"order": ["closing", "people", "financial", "additional"]}`` (the Family page
-designer's spec, "Stored design"). Nothing can set it yet: ``campaign_values``
-refuses it. A campaign without it has the built-in order.
+designer's spec, "Stored design"). ``campaign_values`` accepts only a complete
+order that differs from the built-in one, so a campaign with the built-in order
+has no such value. Pages and emails sets it (``accounts/page_order_views``), until
+go-live locks it.
 
 Welcome always comes before these parts, and Review and Thank you after them, so
 no order names those. A part whose module or setting is off keeps its place and
 isn't shown.
 """
+
+import re
+from html import unescape
 
 KEY = "family_pages"
 # The parts a parish may order, in the built-in order. ``people`` is Family
@@ -34,3 +39,16 @@ def page_order(values):
     known = [name for name in named if type(name) is str and name in BUILT_IN]
     order = tuple(dict.fromkeys([*known, *BUILT_IN]))
     return None if order == BUILT_IN else order
+
+
+def stored(order):
+    """The value that keeps ``order``, or None for the built-in order (no value)."""
+    return None if tuple(order) == BUILT_IN else {"order": list(order)}
+
+
+def has_text(html):
+    """True when page HTML shows visible text, not only empty tags.
+
+    The Closing page is in the form only with such a text.
+    """
+    return bool(unescape(re.sub(r"<[^>]*>", "", html)).strip())

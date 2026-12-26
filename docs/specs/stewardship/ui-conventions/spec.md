@@ -514,9 +514,11 @@ Dragging a row to put a list in order is the family's rule and shared code,
 [UI-R-019](../../ui-conventions/spec.md#controls-and-saving), on every Admin
 page; its users are
 [Share options](../admin-portal/spec.md#campaign-configuration)
-([#2995](https://github.com/epiphany40223/parishkit/issues/2995)) and the
+([#2995](https://github.com/epiphany40223/parishkit/issues/2995)), the
 report email editor's [blocks](../report-emails/spec.md#blocks-field)
-([#3279](https://github.com/epiphany40223/parishkit/issues/3279)).
+([#3279](https://github.com/epiphany40223/parishkit/issues/3279)) and the
+[Family pages](../admin-portal/spec.md#default-content)
+([#1063](https://github.com/epiphany40223/parishkit/issues/1063)).
 
 A checkbox or radio button sits on the same line as its own label, the
 box or circle first and the words beside it, and any help or reason for

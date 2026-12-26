@@ -2548,6 +2548,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `content_edit` | _page or email name_ | Pages and emails | Administrator | Edit page or email | `/admin/campaign/content/<kind>/<slot>/` | (same) | Object-named (exception). |
 | `content_revision` | _email name_ | Pages and emails | Administrator | _email template name_; Content revision | `/admin/campaign/content/email/<slot>/<revision>/` | (same) | Object-named (exception); links its own test page. |
 | `content_delete` | Delete email templates | Pages and emails | Administrator | (new, #879) | `/admin/campaign/content/deletion/` (POST only) | (same) | The email tables' confirmation dialog posts here. |
+| `content_page_order` | Order of the Family pages | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/order/` (POST only) | (same) | The Family pages list's Save and its review post here. |
 | `campaign_mail` | Preview and test email | _email name_ | Administrator | Campaign email test | `/admin/campaign/content/test/<revision>/` | (same) | Returns to the page it was opened from (Go live, Pause and resume mail). |
 | `campaign_mail_families` | Try this email as real Families | Preview and test email | Administrator | Send this email to chosen Families; Send to chosen Families | `/admin/campaign/content/test/<revision>/families/` | (same) | Renamed by [#3227](https://github.com/epiphany40223/parishkit/issues/3227); Preview and test email links it as Choose Families to try. |
 | `artwork_settings` | Campaign images | Menu: Campaign images | Administrator | (same) | `/admin/campaign/images/` | (same) |  |
@@ -6689,8 +6690,32 @@ list marks every slot as default, edited or empty, and
 Each default passes the normal content validation described under
 [content and email templates](../data/spec.md#content-and-email-templates).
 
-On Pages and emails, each mail type's emails are a short Admin table shown
-whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
+On Pages and emails, **Family pages** lists the pages a Family opens after
+signing in, in the form's order
+([#1063](https://github.com/epiphany40223/parishkit/issues/1063); which pages move,
+and what the form does, are the
+[Family page designer](../family-page-designer/spec.md#the-page-list)'s). Each row
+has its position, its name, its texts with their states, each a link to its
+editor, and, when the page isn't shown, why. The texts Families see at sign-in or
+while the form isn't open are listed apart, as **Pages outside the form**.
+
+- A row moves by the [shared control](../../ui-conventions/spec.md#controls-and-saving)
+  (UI-R-019), or all of them with **Use the usual order**, unavailable, with its
+  reason, while the rows stand so. Either changes only the page.
+- **Save** waits for a change. It opens the shared
+  [review dialog](../ui-conventions/spec.md#review-dialog) with the whole order now
+  and after, in words. Apply redraws the lists in place, and the status line under
+  the form says it. Inside the campaign wizard it is reviewed the same way, as an
+  email's deletion is there, since the step's own button only goes on; an order
+  applied alone completes the step, as a saved text does.
+- The server takes the four movable pages, each once. A missing, repeated or
+  unknown one, an unchanged order and a list drawn before another change are
+  refused.
+- Once the campaign's structure is [locked](../spec.md#campaign-lifecycle), the list
+  has no controls and a notice says why. A list opened before then is refused at
+  Save, and at Apply.
+
+Each mail type's emails are a short Admin table shown whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
 subject (with its copy number when an earlier email
 of that type has the same subject, the name a schedule's **Email to send**
 list uses, [#3421](https://github.com/epiphany40223/parishkit/issues/3421)),

@@ -154,6 +154,13 @@ PAGES = {
         "content_catalog",
         linkable=False,
     ),
+    # Answers only the Family pages list's Save and its review (#1063).
+    "content_page_order": Page(
+        "campaign",
+        _("Order of the Family pages"),
+        "content_catalog",
+        linkable=False,
+    ),
     # Retained content can belong to an earlier campaign, which the editing
     # catalog refuses, so its trail runs through Campaign settings instead.
     "content_history": Page("campaign", _("Content history"), "campaign_settings"),

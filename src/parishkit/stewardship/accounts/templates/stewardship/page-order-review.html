@@ -1,0 +1,13 @@
+{% load i18n stewardship %}{% comment %}
+The review of a new order of the Family pages (#1063; page_order_views),
+drawn in the shared review dialog of Pages and emails: the whole order now and
+after, in words, without numbers, since the list's own count leaves out
+Welcome. A page that isn't shown now says so, since
+it keeps its place. The signed preview is what the dialog's Apply posts, and
+data-review-done starts the status line once the change is applied.
+{% endcomment %}<div data-review-answer data-review-done="{% translate 'Order of the Family pages changed.' %}">
+<p id="page-order-summary">{% translate "Families will see the pages in the new order the next time they open the form." %}</p>
+<div class="page-order-compare"><section><h3>{% translate "Now" %}</h3><ol role="list">{% for page in review.now %}<li>{{ page.name }}{% if page.off %} <span class="help">{% translate "(not shown)" %}</span>{% endif %}</li>{% endfor %}</ol></section>
+<section><h3>{% translate "After" %}</h3><ol role="list">{% for page in review.after %}<li>{{ page.name }}{% if page.off %} <span class="help">{% translate "(not shown)" %}</span>{% endif %}</li>{% endfor %}</ol></section></div>
+{% reviewapply id="page-order-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
+</div>

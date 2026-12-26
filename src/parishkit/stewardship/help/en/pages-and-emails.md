@@ -3,7 +3,7 @@ title: Pages and emails
 audience: staff
 group: page
 summary: Write the Family pages and the emails, and send yourself a test.
-pages: [content_catalog, content_edit, content_revision, content_delete, campaign_mail#test, campaign_mail_families#chosen]
+pages: [content_catalog, content_edit, content_revision, content_delete, content_page_order, campaign_mail#test, campaign_mail_families#chosen]
 roles: [administrator]
 phase: before
 ---
@@ -14,7 +14,9 @@ page, and the confirmation email, has one current text.
 
 ## Edit a page or email {#edit}
 
-Choose a Family page's name, or Edit in an email's Actions column. Choose
+Choose one of a Family page's texts, or Edit in an email's Actions column. The
+texts for sign-in, and for before and after the campaign, are under **Pages
+outside the form**. Choose
 **Preview changes** to see a fictional sample, with sample links that open
 nothing, then choose Apply.
 
@@ -42,6 +44,30 @@ schedule sends another.
 On Pages and emails, an email no schedule sends has Delete in its Actions
 column too, or tick several and choose **Delete selected**. Either asks first,
 and deletes nothing if any chosen email is now sent by a schedule.
+
+## Change the order of the pages {#order}
+
+**Family pages** lists the pages a Family opens after signing in, in order. While
+the campaign is a draft in Testing, you can move them:
+
+1. Choose a page's new place in its **Position** menu, or drag its handle. Welcome
+   is always first, and Review and submit and Thank you are always last. Family
+   information and people is one row: the household's page, then a page for each
+   person.
+2. Choose **Save**, check the order now and after, then choose Apply.
+
+**Use the usual order** puts the pages back as they were at first; choose Save to
+keep it.
+
+A page marked Not shown keeps its place, for when you turn it on. Its line says
+what is off.
+
+Review and submit shows a Family's answers in the same order. A Family with the
+form open keeps the order it has, and can still submit; the new order shows the
+next time it opens the form.
+
+The order locks when the campaign is scheduled or goes live. You can still edit
+each page's text.
 
 ## Write the text {#write}
 
