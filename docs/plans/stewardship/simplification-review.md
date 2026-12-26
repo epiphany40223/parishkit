@@ -124,8 +124,18 @@ lines src/parishkit/hosttools '\.py$'; lines . '\.md$'
     Checking only the shape would save more,
     but let a name or an address in under a new key, which the
     [data spec](../../specs/stewardship/data/spec.md) forbids.
-  - `stewardship_response_derived_guard_v1` is one function of 658 lines,
-    stored again 21 times (10,348 lines). Split it by section; medium risk.
+  - `stewardship_submission_guard_v1` checks a Family's answers at every
+    Submit. It had 267 lines, stored whole by four migrations (992 lines). It
+    keeps who may submit, on which form and when;
+    `stewardship_answer_sections_guard_v1` holds the closed list of answers and
+    calls one function for each section, so a new kind of answer stores only
+    what is new
+    ([#3904](https://github.com/epiphany40223/parishkit/issues/3904)).
+  - `stewardship_response_derived_guard_v1` checks what follows from an answer,
+    such as a proposed change. It is one function of 658 lines, stored again 21
+    times (10,348 lines), but has not changed since December 17, and new kinds
+    of answers do not touch it. Split it by section when it must change again,
+    or with D6; medium risk.
 
 ### One container for each credential: do not start the idle nine (D1)
 
@@ -228,7 +238,7 @@ functions of 15 lines or more. Lines saved are estimates.
 
 | # | What is repeated | Where | Saves | Deliberate differences, home and risk |
 | --- | --- | --- | ---: | --- |
-| 1 | Report functions for live and Testing answers, 90 to 98% equal (D5) | `stewardship_financial_report_v1`/`v2`, `ministry_report_v3`/`v5`, `ministry_packet_v1`/`v2`, `ministry_followup_v1`/`v3`, `information_report_v1`/`v3` | 1,400 | The second takes the mode and the rehearsal; a Testing request never counts as consent. Keep the second and call it with `live`, also from the export triggers and the leader email function, which call the first. `information_report_v3` also needs a time zone and counts days in it; `financial_report_v2` finds each response singly, so time it on a full-size campaign. Medium risk: compare results on the same data first. 3 PRs |
+| 1 | Report functions for live and Testing answers, 90 to 98% equal (D5) | `stewardship_financial_report_v1`/`v2`, `ministry_report_v3`/`v5`, `ministry_packet_v1`/`v2`, `ministry_followup_v1`/`v3`, `information_report_v1`/`v3` | 1,400 | The second takes the mode and the rehearsal; a Testing request never counts as consent. Keep the second and call it with `live`, also from the export triggers and the leader email function, which call the first. `information_report_v3` also needs a time zone and counts days in it; `financial_report_v2` finds each response singly, so time it on a full-size campaign. Medium risk: compare results on the same data first. Done ([#3903](https://github.com/epiphany40223/parishkit/issues/3903)), 2 PRs |
 | 2 | "Historical records are append-only" trigger functions | 60 of 81 have one body, spacing aside | 460 | None but the name. One function, only as part of D6: replacing the triggers on a live site gains nothing. Low risk |
 | 3 | Report and review page plumbing: `_error`, `_audit`, `_principal`, `paging_values`, page building | `reports/*_views.py`, 8 to 10 places | 350 | Template, words and audit action differ: pass them in. New `reports/view_support.py`. Low risk. 2 PRs |
 | 4 | Task handlers, `deliver_*`, worker `main` | Nine `*_handler` functions in `reports/`, `campaigns/`, `jobs/`, `source/`, `accounts/`; five `*_delivery.py`; five workers | 230 | Admission rules differ and stay. Shared part in `jobs/`. Medium risk: mail. 2 PRs |
@@ -243,7 +253,7 @@ Also dead: `stewardship_directory_report_v1`, `ministry_report_v2` and
 `limitations_report_v1` have no caller but tests, and `ministry_report_v1` only
 a branch of `stewardship_ministry_export_capture_v2` that the application no
 longer reaches. Drop all four (609 lines) with cluster 1, and replace that
-trigger function in the same migration.
+trigger function in the same migration. Done, with the cluster.
 
 **Alike, but best left apart:**
 
@@ -292,7 +302,9 @@ decisions made here, written into the specs (1 PR).
 2. Single campaign (#145): C1, C2, D (3 to 4 PRs).
 3. D3: remove the exact export (2 PRs).
 4. D5: one report function in place of two, and drop the dead ones (3 PRs).
-5. D2: split the audit check, then the answer guard (3 PRs).
+5. D2: split the audit check, then the guard of the answers
+   (`stewardship_submission_guard_v1`), and the guard of the changes when it
+   must change again (3 PRs).
 6. Clusters 3, 4, 6, 7, 8 and 10 (D8) (9 PRs); 9 when Sync's work resumes.
 7. The scripted upgrade, when the updater has replaced it (1 to 2 PRs).
 

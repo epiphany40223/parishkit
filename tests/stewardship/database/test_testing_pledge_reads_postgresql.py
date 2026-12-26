@@ -1,13 +1,11 @@
 """Frozen migration 0234: the answers-scoped pledge and Limitations reads (#3151).
 
-0234 adds scoped twins of the Financial stewardship selection (0197) and the
-Limitations selection (0126), each a copy that reads one answers scope where
-its original reads live answers only. Pledges, Financial stewardship, the
-Family hub and Limitations read them while the site is in Testing mode
-(``test_testing_pledges_postgresql.py``), and for live answers too since
-#3903. Given live answers, each twin returns exactly its original's result,
-an Edit and a decision in force included, read through the restricted web
-login, also before any answer and archived. 0234's closing check passes on
+0234 adds the Financial stewardship and Limitations selections that take the
+answers to read, live ones or a Testing rehearsal's
+(``test_testing_pledges_postgresql.py``). Since 0276 (#3903) they are the only
+ones. Here they read live answers, an Edit and a decision in force included,
+through the restricted web login, also before any answer and archived. 0234's
+closing check passes on
 the installed schema and refuses a twin with its original's live-only body,
 one made SECURITY DEFINER, one with other grants and a missing one, each in a
 transaction rolled back.
@@ -45,20 +43,13 @@ from .test_pledge_review_postgresql import decide as decide_pledge
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-FINANCIAL, SCOPED_FINANCIAL = (
-    "stewardship_financial_report_v1",
-    "stewardship_financial_report_v2",
-)
-LIMITATIONS, SCOPED_LIMITATIONS = (
-    "stewardship_limitations_report_v2",
-    "stewardship_limitations_report_v3",
-)
+SCOPED_FINANCIAL = "stewardship_financial_report_v2"
+SCOPED_LIMITATIONS = "stewardship_limitations_report_v3"
 
 
-def test_the_scoped_twins_read_live_answers_as_their_originals(response_service):
-    """Given live answers the twins return their originals' results, in one
-    statement so the observed time agrees, with a pledge Edit and a
-    Limitations decision in force; given another scope, nothing of them."""
+def test_the_selections_read_the_answers_they_are_given(response_service):
+    """Given live answers, both return them, with a pledge Edit and a Limitations
+    decision in force, also once archived; given a rehearsal, nothing of them."""
     harness = response_service
     financial_source(
         harness,
@@ -67,7 +58,7 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
         selected=(4, 9),
     )
     harness = activate_response_service(harness)
-    assert agreed(harness) == []
+    assert pledges(harness) == []
     with web_login():
         form = load_form(harness)
         answers = answers_for(form)
@@ -105,8 +96,8 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
         {"filters": FinancialQuery(scope="historical").sql_filters(), "proof": None}
     )
 
-    def pair(sql, parameters):
-        """Both results of one statement, decoded."""
+    def read(sql, parameters):
+        """One statement's results, decoded."""
         with (
             task_login(ServiceRole.WEB, exact=True, reconnect=True),
             transaction.atomic(),
@@ -116,32 +107,28 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
             return [json.loads(value) for value in cursor.fetchone()]
 
     for page in ("NULL,NULL", "1,50"):
-        old, new = pair(
-            f"SELECT {FINANCIAL}(%(c)s,%(p)s::jsonb,{page})::text,"
-            f"{SCOPED_FINANCIAL}(%(c)s,%(p)s::jsonb,'live',NULL,{page})::text",
+        (found,) = read(
+            f"SELECT {SCOPED_FINANCIAL}(%(c)s,%(p)s::jsonb,'live',NULL,{page})::text",
             filters,
         )
-        assert old == new
-        (row,) = old["rows"]
+        (row,) = found["rows"]
         assert row["edited"] and Decimal(row["annual_pledge"]) == 900
     shown = json.dumps(LimitationsQuery().form_values())
-    old, new = pair(
-        f"SELECT {LIMITATIONS}(%(c)s,%(p)s::jsonb)::text,"
-        f"{SCOPED_LIMITATIONS}(%(c)s,%(p)s::jsonb,'live',NULL)::text",
-        shown,
+    (found,) = read(
+        f"SELECT {SCOPED_LIMITATIONS}(%(c)s,%(p)s::jsonb,'live',NULL)::text", shown
     )
-    assert old == new and old["members"]
-    assert old["families"][0]["decision"] == "accepted"
-    assert old["families"][0]["in_force"]
+    assert found["members"]
+    assert found["families"][0]["decision"] == "accepted"
+    assert found["families"][0]["in_force"]
     # Another scope reads none of the live answers.
-    pledges, limited = pair(
+    pledged, limited = read(
         f"SELECT {SCOPED_FINANCIAL}(%(c)s,%(p)s::jsonb,'test',gen_random_uuid(),"
         f"NULL,NULL)::text,{SCOPED_LIMITATIONS}(%(c)s,"
         f"'{shown}'::jsonb,'test',gen_random_uuid())::text",
         filters,
     )
-    assert pledges["rows"] == limited["members"] == limited["families"] == []
-    pledged = agreed(harness)
+    assert pledged["rows"] == limited["members"] == limited["families"] == []
+    pledged = pledges(harness)
     assert pledged
     # Archived, the campaign reads its own source once there is no current one.
     with unguarded(), connection.cursor() as cursor:
@@ -157,12 +144,11 @@ def test_the_scoped_twins_read_live_answers_as_their_originals(response_service)
             "UPDATE stewardship_source_current "
             "SET generation=0,organization_id=NULL,snapshot_id=NULL"
         )
-    assert agreed(harness) == pledged
+    assert pledges(harness) == pledged
 
 
-def agreed(harness):
-    """Every Financial read, in each order, population and filter, is the same
-    through both selections; returns the rows of them all."""
+def pledges(harness):
+    """The rows of every Financial read: each order, population, filter and page."""
     queries = [
         *(FinancialQuery(scope="historical", sort=s) for s in FINANCIAL_SORTING.tokens),
         FinancialQuery(),
@@ -175,13 +161,11 @@ def agreed(harness):
             parameters = json.dumps({"filters": query.sql_filters(), "proof": None})
             for page in ("NULL,NULL", "1,1", "2,1"):
                 cursor.execute(
-                    f"SELECT {FINANCIAL}(%(c)s,%(p)s::jsonb,{page})::text,"
-                    f"{SCOPED_FINANCIAL}(%(c)s,%(p)s::jsonb,'live',NULL,{page})::text",
+                    f"SELECT {SCOPED_FINANCIAL}"
+                    f"(%(c)s,%(p)s::jsonb,'live',NULL,{page})::text",
                     {"c": harness.campaign.pk, "p": parameters},
                 )
-                old, new = cursor.fetchone()
-                assert old == new, (query, page)
-                rows += json.loads(new)["rows"]
+                rows += json.loads(cursor.fetchone()[0])["rows"]
     return rows
 
 
@@ -219,6 +203,7 @@ def check_refuses(statement, message):
         cursor.execute(CHECK)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_migration_0234_check_passes_and_refuses_broken_twins():
     """0234's closing check passes on the schema as it installed it (0238,
     #3151, replaced both twins since) and refuses a twin

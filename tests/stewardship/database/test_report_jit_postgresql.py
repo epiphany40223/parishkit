@@ -12,21 +12,11 @@ from parishkit.stewardship.reports.statistics_selection import capture_statistic
 pytestmark = pytest.mark.django_db(transaction=True)
 
 REPORTS = (
-    "stewardship_directory_report_v1",
-    # The directory selection the application calls since #933.
     "stewardship_directory_report_v2",
-    "stewardship_financial_report_v1",
-    # The answers-scoped twins (#3151, migration 0234).
     "stewardship_financial_report_v2",
     "stewardship_limitations_report_v3",
-    "stewardship_information_report_v1",
-    # The browser-zone report day selection (#558, migration 0064).
-    "stewardship_information_report_v2",
-    "stewardship_limitations_report_v1",
-    # The Limitations worklist's selection (#1685, migration 0126).
-    "stewardship_limitations_report_v2",
-    "stewardship_ministry_report_v1",
-    "stewardship_ministry_report_v3",
+    "stewardship_information_report_v3",
+    "stewardship_ministry_report_v5",
 )
 
 

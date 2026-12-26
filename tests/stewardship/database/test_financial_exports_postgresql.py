@@ -497,6 +497,7 @@ MIGRATIONS = Path(__file__).resolve().parents[3] / (
 )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_migration_self_check_refuses_the_old_financial_body():
     """0066's DO block fails on 0045's financial projection (the latest body
     before it, without staff_entered); on the installed body it passes.

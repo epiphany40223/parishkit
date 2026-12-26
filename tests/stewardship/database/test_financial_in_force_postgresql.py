@@ -292,6 +292,7 @@ def own_body(cursor):
     cursor.execute(statement(FROZEN.read_text(encoding="utf-8")))
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_passes_as_installed():
     """0182's body, as 0182 installed it, passes, and the selection runs."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
@@ -300,6 +301,7 @@ def test_the_check_passes_as_installed():
         raise Rollback
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_the_previous_body():
     """The selection put back to 0175's body fails the check."""
     with (
@@ -311,6 +313,7 @@ def test_the_check_refuses_the_previous_body():
         cursor.execute(check())
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_changed_grants():
     """A grant changed between the recorded state and the check fails it."""
     text = check()
@@ -329,6 +332,7 @@ def test_the_check_refuses_changed_grants():
         cursor.execute(block)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_runs_the_selection_so_a_missing_column_fails():
     """The check runs the whole selection, so a column it reads that is
     missing (0181's reviewed_shares) fails the file, not a later page."""
@@ -382,6 +386,7 @@ def test_the_new_body_is_the_previous_one_plus_the_values_in_force():
     assert expected == new
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_file_installs_its_body_over_the_previous_one():
     """On a database as it was before 0182, the file installs the body and
     its check passes; rolled back."""

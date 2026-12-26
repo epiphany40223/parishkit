@@ -860,6 +860,12 @@ FROZEN = {
     "0275_bulk_alert_words.sql": (
         "c279aef12c279197ab73413fce2fe6a1203d8f22c7087a4ba9420ed58b03790e"
     ),
+    "0276_one_report_function.sql": (
+        "4d78b2feee0585b1a6f25e184e6a83e9681352c2b02d3ad1154edac851934776"
+    ),
+    "0277_split_answer_guard.sql": (
+        "416390dd1775e1be3f3a71203a75fd7d766dbc3a6c8787d9d1d91bf6133cf6da"
+    ),
 }
 
 

@@ -77,6 +77,7 @@ def check():
     return recorded + text[text.index("DO $check$") :]
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_passes_as_installed():
     """A fresh install has 0197's bodies, and each whole selection runs."""
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
@@ -86,6 +87,7 @@ def test_the_check_passes_as_installed():
 
 
 @pytest.mark.parametrize("name", sorted(NAMES))
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_each_previous_body(name):
     """Each selection put back to 0194's body (the OLD definition, with the
     legacy branch) fails the check, naming that selection."""
@@ -100,6 +102,7 @@ def test_the_check_refuses_each_previous_body(name):
 
 
 @pytest.mark.parametrize("name", sorted(NAMES))
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_refuses_changed_grants(name):
     """A grant changed between the recorded state and the check fails it."""
     text = check()
@@ -129,6 +132,7 @@ def test_the_check_refuses_changed_grants(name):
         ("stewardship_information_revision", "followed_up_by_id"),
     ),
 )
+@pytest.mark.usefixtures("before_0276")
 def test_the_check_runs_the_selections_so_a_missing_column_fails(table, column):
     """The check runs each whole selection, so a column the Financial or the
     Additional information selections read that is missing fails the file,
@@ -156,6 +160,7 @@ def test_each_new_body_is_the_previous_one_but_its_active_column(name):
     assert old.replace(OLD_ACTIVE, NEW_ACTIVE) == normalized(new_text)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_file_installs_its_bodies_over_the_previous_ones():
     """On a database as it was before 0197, the file installs the bodies and
     its check passes, keeping each function an invoker; rolled back."""
@@ -177,9 +182,8 @@ def test_additional_information_reads_eligibility_under_the_legacy_rule(
     live_response_service,
 ):
     """A legacy-rule Family active in ParishSoft but not eligible (registered
-    at another parish) is no longer in this campaign on both Additional
-    information selections, as on Financial stewardship and the dashboard;
-    0194's bodies (the OLD definitions) still read it as in the campaign."""
+    at another parish) is no longer in this campaign on Additional information,
+    as on Financial stewardship and the dashboard."""
     harness = live_response_service
     respond(harness, "Please call about the new choir")
     duid = AdditionalInformationItem.objects.get().submission.family.family_duid
@@ -195,30 +199,18 @@ def test_additional_information_reads_eligibility_under_the_legacy_rule(
             "portal_eligible": False,
         },
     )
-    legacy = InformationQuery(disposition="all", zone=None).form_values()
-    zoned = InformationQuery(disposition="all", zone="Etc/UTC").form_values()
-
-    def statuses(cursor):
-        """Each selection's one row's ``active``, v1 then v2."""
+    with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT stewardship_information_report_v1(%s,%s::jsonb),"
-            "stewardship_information_report_v2(%s,%s::jsonb)",
+            "SELECT stewardship_information_report_v3(%s,%s::jsonb,'live',NULL)",
             [
                 harness.campaign.pk,
-                json.dumps({"filters": legacy, "history": True}),
-                harness.campaign.pk,
-                json.dumps({"filters": zoned, "history": True}),
+                json.dumps(
+                    {
+                        "filters": InformationQuery(disposition="all").form_values(),
+                        "history": True,
+                    }
+                ),
             ],
         )
-        return [
-            [row["active"] for row in json.loads(value)["rows"]]
-            for value in cursor.fetchone()
-        ]
-
-    with connection.cursor() as cursor:
-        assert statuses(cursor) == [[False], [False]]
-        with pytest.raises(Rollback), transaction.atomic():
-            for name in NAMES:
-                cursor.execute(statement(PREVIOUS, name))
-            assert statuses(cursor) == [[True], [True]]
-            raise Rollback
+        (row,) = json.loads(cursor.fetchone()[0])["rows"]
+    assert row["active"] is False

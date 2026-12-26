@@ -605,6 +605,7 @@ BROKEN = {name: definition_before("0251", name) for name in REPLACED} | {
 
 
 @pytest.mark.parametrize("stale", BROKEN)
+@pytest.mark.usefixtures("before_0276")
 def test_the_migrations_check_refuses_a_stale_schema(stale):
     """0251's DO block passes on the installed schema, and fails over any earlier
     function, changed rights or a disabled trigger."""

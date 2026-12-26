@@ -61,23 +61,6 @@ def test_date_filters_need_the_browsers_zone_and_an_unused_one_is_dropped():
     assert query.form_values()["zone"] == "Pacific/Auckland"
 
 
-def test_a_retained_capture_from_before_zones_is_retried_unchanged():
-    """A pre-0064 capture's filters have no zone; its retry asks for the same."""
-    legacy = {
-        "search": "",
-        "disposition": "all",
-        "needed": "any",
-        "completed": "any",
-        "start": "2026-01-01",
-        "end": "2026-01-31",
-        "sort": "newest",
-    }
-    query = InformationQuery.retained(legacy)
-    assert query.zone is None and query.form_values() == legacy
-    zoned = legacy | {"zone": "America/Chicago"}
-    assert InformationQuery.retained(zoned).form_values() == zoned
-
-
 @pytest.mark.parametrize("action", ["queue", "detail"])
 def test_information_outage_recovery_has_no_private_values(monkeypatch, action):
     """Recovery works even if database-backed layout context cannot be loaded."""

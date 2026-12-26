@@ -1079,6 +1079,7 @@ def joined_through_case(name):
         "jit",
     ],
 )
+@pytest.mark.usefixtures("before_0276")
 def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
     """0238's DO block passes on the installed schema, and refuses each
     function as it was before (the report emails' and the export's readers
@@ -1117,6 +1118,7 @@ def test_migration_0238_self_check_refuses_the_old_definitions(db, stale):
         transaction.set_rollback(True)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_live_selections_read_as_they_did_before_0238(response_service, google):
     """On one live campaign with decisions of every stream in force, each
     selection 0238 replaced returns exactly what its earlier body returns."""
@@ -1352,7 +1354,7 @@ def test_live_reads_find_each_familys_response_by_itself(response_service, googl
     reads = {
         "menu": statements[0],
         "limitations": (
-            "SELECT stewardship_limitations_report_v2(%s,%s::jsonb)",
+            "SELECT stewardship_limitations_report_v3(%s,%s::jsonb,'live',NULL)",
             [harness.campaign.pk, json.dumps(LimitationsQuery().form_values())],
         ),
         "financial": (

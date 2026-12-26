@@ -116,6 +116,7 @@ def test_the_body_is_0166s_with_only_the_families_checks_added():
     assert MARK in added and "Invalid campaign Families rule" in added
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_file_replaces_the_old_definition():
     """Over 0166's body the file installs the new one and its check passes."""
     with transaction.atomic(), connection.cursor() as cursor:
@@ -142,6 +143,7 @@ def test_the_report_copies_change_only_the_active_expression():
         assert "? 'campaign_families'" in added and "portal_eligible" in added
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_migration_check_refuses_the_old_body_or_a_changed_function():
     """0175's DO block passes as installed and refuses each regression."""
     capture = FROZEN[FROZEN.index("SELECT set_config(") :]
