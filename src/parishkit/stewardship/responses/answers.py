@@ -39,6 +39,22 @@ def _held(key, held, unasked):
     return fields | ({"first_name", "last_name", "gender"} if key in unasked else set())
 
 
+def ticked_boxes(answers):
+    """The names of the "cannot" boxes (``family_pages.SWITCHES``) ticked in a
+    response's answers, for anybody."""
+    service, financial = answers.get("service") or {}, answers.get("financial")
+    ticked = {
+        "cannot_attend": answers.get("cannot_attend"),
+        "cannot_give": type(financial) is dict and financial.get("cannot_give"),
+        "cannot_serve": any(
+            entry.get("cannot_serve") is True
+            for people in service.values()
+            for entry in people.values()
+        ),
+    }
+    return {name for name, value in ticked.items() if value is True}
+
+
 def validate_answers(
     payload,
     inputs,
@@ -48,6 +64,7 @@ def validate_answers(
     retained_terminal_members=frozenset(),
     held=frozenset(),
     unasked=frozenset(),
+    boxes_off=frozenset(),
 ):
     """Validate all active Members' answers without persisting.
 
@@ -56,6 +73,8 @@ def validate_answers(
     address there stands as ParishSoft has it, valid or not.
     ``unasked`` are the Members that page did not have: each may stay without a
     name or gender where ParishSoft has none either (#3472).
+    ``boxes_off`` are the "cannot" boxes that the campaign switched off (#1063), so
+    that no form asks them: a Yes to one is refused.
 
     Text limits are part of the server-owned form definition. Known source
     multiple-address email fields remain usable; every nonblank address must
@@ -134,7 +153,7 @@ def validate_answers(
         if item.entity == "member"
     }
     if type(payload["cannot_attend"]) is not bool:
-        errors["cannot_attend"] = "Review the welcome page choice."
+        errors["cannot_attend"] = "Review the answer about attending Mass."
     for identifier in inputs.member_duids:
         key, member = str(identifier), members[str(identifier)]
         if not census:
@@ -225,4 +244,8 @@ def validate_answers(
     }
     if financial_enabled:
         result["financial"] = financial
+    if boxes_off & ticked_boxes(result):
+        raise InvalidAnswers(
+            {"form": "Reload the authorized form and review its fields."}
+        )
     return result

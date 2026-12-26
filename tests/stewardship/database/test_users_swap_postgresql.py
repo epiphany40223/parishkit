@@ -839,7 +839,15 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # (``put_back_0276``); its file runs again whole, after 0274.
 # 0277 (#3904) creates two functions (``ANSWER_GUARD_PARTS``) and replaces the
 # submission guard, which 0231's, 0240's and 0256's reruns bring back whole: it
-# runs again whole, last of all, after its functions are dropped.
+# runs again whole, after its functions are dropped.
+# 0278 (#1063) creates two functions (``BOX_FUNCTIONS``) and replaces two that
+# 0274's and 0277's reruns bring back older: it runs again whole, last of all,
+# after its functions are dropped.
+BOX_FUNCTIONS = (
+    "public.stewardship_family_design_v1(jsonb,jsonb)",
+    "public.stewardship_box_answers_guard_v1(public.stewardship_submission,"
+    "public.stewardship_campaign_configuration)",
+)
 ANSWER_GUARD_PARTS = tuple(
     f"public.{name}(public.stewardship_submission,"
     "public.stewardship_campaign_configuration,uuid)"
@@ -3146,6 +3154,9 @@ def swap_pending():
         # 0274's (#1063) with the campaign pointer guard that calls it.
         cursor.execute(definition_before("0274", "stewardship_campaign_pointer_v1"))
         cursor.execute(f"DROP FUNCTION {FAMILY_PAGES_CHANGE}")
+        # 0278's (#1063): the two guards that call them went back older just above.
+        for function in BOX_FUNCTIONS:
+            cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
@@ -3496,13 +3507,23 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0277 (#3904) last: the reruns above put back the whole submission
+            # 0277 (#3904) after it: the reruns above put back the whole submission
             # guard.
             for function in ANSWER_GUARD_PARTS:
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_responses", "0052_split_answer_guard")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0278 (#1063) last: 0274's and 0277's reruns put back guards that know no
+            # switched-off box.
+            for function in BOX_FUNCTIONS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_responses", "0053_family_box_switches")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

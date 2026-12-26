@@ -167,6 +167,11 @@ def update(**values):
             {"content"},
         ),
         ([{"operation": "remove", "section": "content", "id": "a"}], {"content"}),
+        # The Family form's pages and boxes, alone or together (#1063).
+        ([update(family_pages=None)], {"content"}),
+        ([update(family_boxes=None)], {"content"}),
+        ([update(family_pages=None, family_boxes=None)], {"content"}),
+        ([update(family_boxes=None, name="New")], set()),
         # Dates and mail schedules, even when it adds the email it sends.
         (
             [

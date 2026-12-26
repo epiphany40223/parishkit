@@ -421,6 +421,8 @@ class FamilyWebDriver:
 
     def submission(self, family_id, data):
         """Submit the form with answers built from its own authorized projection."""
+        from parishkit.stewardship.campaigns.family_pages import boxes_off
+        from parishkit.stewardship.campaigns.models import Campaign
         from parishkit.stewardship.campaigns.work_locks import work_transaction
         from parishkit.stewardship.responses.submission import submit_family
 
@@ -429,7 +431,15 @@ class FamilyWebDriver:
             self.baseline(family_id, data)
         request = self._request(family_id, "/family/submit", method="post")
         for _attempt in range(2):
-            payload = build_answers(actor.form, data.get("answers", {}))
+            campaign = Campaign.objects.get(pk=actor.form.baseline.family.campaign_id)
+            off = boxes_off(campaign.active_configuration.values)
+            # The timeline names each "cannot" box as the answers do.
+            answers = {
+                name: value
+                for name, value in data.get("answers", {}).items()
+                if name not in off
+            }
+            payload = build_answers(actor.form, answers)
             with work_transaction():
                 result = submit_family(
                     request,

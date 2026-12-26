@@ -391,7 +391,7 @@ keeps as a note.
 | `families` | `pledge_status`, `annual_pledge` | The last version's financial answer: `cannot_give` (with `0`) when the "cannot contribute" box was ticked, `pledged` above zero, `zero` at zero; `no_answer`, with every financial column blank, when the version holds no financial answer (its `annual_pledge` is null, as for every version when the campaign has no financial module) |
 | `families` | `frequency`, `frequency_detail` | The answer's frequency word, blank when the answer has none; the detail is blank, since this system offers only the fixed choices |
 | `families` | `installment_amount`, `installment_source` | The installment the Family form showed (annual ÷ 52, 12, 4 or 1, rounded half up) and `computed`; both blank without a frequency |
-| `families` | `cannot_give` | The box's value, `TRUE` or `FALSE`; blank when the version holds no financial answer |
+| `families` | `cannot_give` | The box's value, `TRUE` or `FALSE`; blank when the version holds no financial answer, or when the campaign [switched the box off](../family-page-designer/spec.md#switches-for-the-three-boxes) |
 | `families` | `prior_year_pledge`, `prior_year_contributions`, `pledge_parse_note` | Blank (old-system columns; [open question 2](#open-questions)) |
 | `submissions` | every column | One row per live version under the pins; `row_id` ordered by `submitted_at`, then campaign sequence; `form` `combined`; `attributed` `TRUE`, since every version has its Family |
 | `daily` | every column | Derived from `submissions` by the format's own rule, with `source` naming `stewardship_daily_fact` once [checked](#checks-before-a-file-is-offered) against it |

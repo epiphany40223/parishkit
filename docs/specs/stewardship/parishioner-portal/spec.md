@@ -655,6 +655,10 @@ in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
+A parish can [switch off](../family-page-designer/spec.md#switches-for-the-three-boxes)
+each of the form's three "cannot" boxes, and have "cannot attend" on another page.
+This spec describes the form with all three on and that one here.
+
 The page shows its "Welcome" heading, then the parish's welcome text,
 always in full, then the page's one answer in a panel headed "Attending Mass
 and prayer services"
@@ -1444,7 +1448,8 @@ height, but never squashed).
 
 ### Cannot participate in ministries
 
-Straight after the heading of the Ministry participation card, above the
+Unless the parish [switched this box off](../family-page-designer/spec.md#switches-for-the-three-boxes):
+straight after the heading of the Ministry participation card, above the
 facts, each Member may check "Because of physical limitations, *first name*
 cannot participate in any ministries at this time."; Review says "Cannot
 participate in any ministries" under the person's name. The sentence is
@@ -1513,7 +1518,8 @@ then one panel headed "Your *year* pledge" (the commitment period's years, as
 on Review) that reads
 ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
-1. the "cannot contribute" checkbox (below), straight after the heading;
+1. the "cannot contribute" checkbox (below), straight after the heading, unless
+   the parish [switched it off](../family-page-designer/spec.md#switches-for-the-three-boxes);
 2. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
    your *comparison year* pledge of *prior pledge*.", or "… *amount* in
@@ -1659,7 +1665,9 @@ in one box at the start of its section; what they left alone is behind
 "Show unchanged details".** No fact is in both, and there is no separate
 summary of changes. Below the parish's Review text the sections follow the
 form's order: Attending Mass (only when "cannot attend" is given or taken
-back), Family information, each person, Financial stewardship and Additional
+back; after the section of
+[its page](../family-page-designer/spec.md#switches-for-the-three-boxes) when that isn't
+Welcome), Family information, each person, Financial stewardship and Additional
 information. Each is a panel with, in this order:
 
 1. **Its heading row,** which ends with its Edit button. The button shows

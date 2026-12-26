@@ -13,6 +13,7 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 from parishkit.stewardship.campaigns.active_roles import inactive_keys
 from parishkit.stewardship.campaigns.configuration import MINISTRY_INACTIVE_ROLES
+from parishkit.stewardship.campaigns.family_pages import boxes_off
 from parishkit.stewardship.campaigns.models import (
     CampaignConfiguration,
     CampaignControlChange,
@@ -24,7 +25,7 @@ from parishkit.stewardship.reports.inputs import FactInputs
 from parishkit.stewardship.reports.pledge_refresh import answered_pledge
 from parishkit.stewardship.source.pins import pin_snapshot
 
-from .answers import InvalidAnswers, validate_answers
+from .answers import InvalidAnswers, ticked_boxes, validate_answers
 from .baselines import (
     FamilyAdmissionDenied,
     FormBaseline,
@@ -199,6 +200,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             )
             return checked, household, stale
 
+        off = boxes_off(campaign.active_configuration.values)
         validated, household, stale = validate(baseline_id, payload)
         sent, refreshed, onto = payload, None, None
         if stale:
@@ -213,6 +215,10 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             )
             check_page(payload, shown)
             refreshed = issue_baseline(request, service, replacing=opened, sent=payload)
+            if off & ticked_boxes(payload):
+                # Testing switched the box off meanwhile (#1063). What the Family
+                # said with it, such as no pledge, is no answer to this form.
+                return _refused(request, service, refreshed)
             current = form_presentation(refreshed, earlier_boxes=False)
             new_members = [person["id"] for person in shown["proposed_members"]]
             onto = rebased(
@@ -254,6 +260,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 unasked=frozenset(payload["members"]) - set(sent["members"])
                 if onto
                 else frozenset(),
+                boxes_off=off,
             )
 
         try:

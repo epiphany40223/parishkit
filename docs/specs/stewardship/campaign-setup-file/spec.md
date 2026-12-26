@@ -128,6 +128,7 @@ doesn't have is absent.
 | `financial` | Null, or `start`, `end`, `comparison_start`, `comparison_end` (ISO dates), `funds` and `comparison_funds` (as `ministries`) | Dates suggested a year later; funds compared by number and name |
 | `share_options` | In order, each `label`, `short_label` (or null) and `free_text` | Taken, with new IDs |
 | `family_pages` | `order`, and with own pages `own` (each `id` and `title`) and `last_id`. The IDs are kept, because the texts' slots use them | Taken |
+| `family_boxes` | The three "cannot" boxes: `off` (those that are off) and `attend_page` (the slot of the page that holds "cannot attend Mass"). Not there while all are on and in their usual places | Taken |
 | `artwork` | `images` (the picture key of each place that has one) and `hide_banner` (the emails without the banner) | Taken |
 
 Never in the file: `content_versions` and every record's ID, which mean nothing

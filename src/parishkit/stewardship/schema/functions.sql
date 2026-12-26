@@ -1246,14 +1246,14 @@ BEGIN
                                public.stewardship_ministry_leader_roles_v1(candidate.values)) leader(name))) END) THEN
             RAISE EXCEPTION 'A Ministry leader role must count as active' USING ERRCODE='23514';
         END IF;
-        -- The Family form's pages (#1063), which a live campaign may change too: a
-        -- changed value names every page once and gives no own page's ID again.
-        -- An unchanged one is never checked.
-        IF NOT public.stewardship_family_pages_change_v1((
-                SELECT old_c.values->'family_pages' FROM stewardship_campaign c
+        -- The design of the Family form (#1063): its pages, which a live campaign may
+        -- change too, and its three "cannot" boxes. A design that no change touches is
+        -- never checked.
+        IF NOT public.stewardship_family_design_v1((
+                SELECT old_c.values FROM stewardship_campaign c
                 JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id WHERE c.id=target),
-                candidate.values->'family_pages') THEN
-            RAISE EXCEPTION 'Invalid Family pages' USING ERRCODE='23514';
+                candidate.values) THEN
+            RAISE EXCEPTION 'Invalid Family form design' USING ERRCODE='23514';
         END IF;
         IF NEW.restore_review_required AND EXISTS (
             SELECT 1 FROM stewardship_campaign c JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id

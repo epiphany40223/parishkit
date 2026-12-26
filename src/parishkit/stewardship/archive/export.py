@@ -78,7 +78,8 @@ class Version:
     """One live submission version, reduced to what the archive writes.
 
     ``annual_pledge`` is None when the version holds no financial answer;
-    then ``frequency`` and ``cannot_give`` are None too. ``ministries`` is
+    then ``frequency`` and ``cannot_give`` are None too. The latter is also None
+    where the form had no such box. ``ministries`` is
     the answer's normalized Ministry choices, and ``ministry_names`` maps a
     chosen Ministry DUID (text) to its name in the version's reviewed
     baseline source snapshot.
@@ -516,7 +517,7 @@ def write_source(source, *, check, on_timeout=None):
 # --- The database read ------------------------------------------------------------
 
 
-def _version(row, answer, edit=None):
+def _version(row, answer, edit=None, *, box=True):
     """A ``Version`` from one submission row and its answer's archive parts.
 
     ``answer`` is the row of ``stewardship_campaign_archive_answers_v1`` for
@@ -526,7 +527,9 @@ def _version(row, answer, edit=None):
     (#2202): from the response it reviewed on, the version carries the
     value in force, as the reviewed Family form shows it (the Edit's amount
     and frequency; an edited zero pledge has no frequency and keeps the
-    Family's Cannot contribute answer), as the fact rows count it.
+    Family's Cannot contribute answer), as the fact rows count it. Without the
+    ``box``, on a form whose campaign switched it off (#1063), nobody was asked,
+    so ``cannot_give`` is None.
     """
     amount = row["annual_pledge"]
     if amount is None or answer["cannot_give"] is None:
@@ -545,7 +548,7 @@ def _version(row, answer, edit=None):
         row["submitted_at"],
         annual,
         frequency,
-        cannot_give,
+        cannot_give if box else None,
         answer["ministries"] if isinstance(answer["ministries"], dict) else {},
         answer["ministry_names"] if isinstance(answer["ministry_names"], dict) else {},
     )
@@ -606,6 +609,7 @@ def read_source(fact_set_id, *, cutoff_date, final, converted_at):
 
     from parishkit.stewardship.archive.imports import ArchiveRefusal, year_from_values
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+    from parishkit.stewardship.campaigns.family_pages import boxes_off
     from parishkit.stewardship.campaigns.models import Campaign, CampaignConfiguration
     from parishkit.stewardship.reports.facts import pledge_edits
     from parishkit.stewardship.reports.models import (
@@ -686,8 +690,14 @@ def read_source(fact_set_id, *, cutoff_date, final, converted_at):
         raise FactUnavailable("The archive's answers disagree with its versions.")
     outside = {row["family_id"] for row in rows if row["family_id"] not in cohort}
     edits = pledge_edits(record)
+    box = "cannot_give" not in boxes_off(active.values)
     versions = tuple(
-        _version(row, answers[row["campaign_sequence"]], edits.get(row["family_id"]))
+        _version(
+            row,
+            answers[row["campaign_sequence"]],
+            edits.get(row["family_id"]),
+            box=box,
+        )
         for row in rows
         if row["family_id"] in cohort
     )

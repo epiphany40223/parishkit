@@ -5,9 +5,12 @@ from zoneinfo import ZoneInfo
 from parishkit.parishsoft import HEAD_MEMBER_TYPES
 from parishkit.stewardship.accounts.branding_context import campaign_artwork
 from parishkit.stewardship.campaigns.family_pages import (
+    attend_page,
+    boxes_off,
     has_text,
     own_pages,
     page_order,
+    usual_order,
 )
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.campaigns.runtime import _now
@@ -231,10 +234,25 @@ def form_presentation(
         if census
         else composition.member_count
     )
-    order = page_order(campaign.values)
+    # The parish's design of the three "cannot" boxes (#1063). One that is off is
+    # not asked, and an earlier Yes to it is passed over with all it caused.
+    off = boxes_off(campaign.values)
+    service = _service_presentation(
+        ministries, prior, earlier=earlier_boxes, box="cannot_serve" not in off
+    )
     content = _page_content(
         baseline, campaign, family, names, member_count, form.inputs.financial
     )
+    attend = "welcome" if "cannot_attend" in off else attend_page(campaign.values)
+    if attend == "closing" and "closing" not in content:
+        # Closing's only words were placeholders without a value now, so the form has
+        # no such page. The box must still be asked.
+        attend = "welcome"
+    order = page_order(campaign.values)
+    if attend != "welcome":
+        # Review has the box's section where its page stands, so the script needs
+        # the order, also the usual one.
+        order = order or usual_order(campaign.values)
     own = [
         {"key": slot, "title": title}
         for slot, title in own_pages(campaign.values).items()
@@ -252,7 +270,7 @@ def form_presentation(
         "members": members,
         "proposed_members": proposed,
         "ministries": ministries,
-        "service": _service_presentation(ministries, prior, earlier=earlier_boxes),
+        "service": service,
         # What the Family answered on the cards last time (#3319, #3376).
         "card_answers": earlier_card_answers(
             census_prior,
@@ -266,7 +284,9 @@ def form_presentation(
             },
             ministries=ministries,
         ),
-        "cannot_attend": bool(prior and prior.answers.get("cannot_attend")),
+        "cannot_attend": bool(
+            "cannot_attend" not in off and prior and prior.answers.get("cannot_attend")
+        ),
         "financial": financial_presentation(
             form.inputs.financial,
             prior,
@@ -274,6 +294,7 @@ def form_presentation(
             shown=financial_draw(entries_of(reviewed, FINANCIAL), prior)
             if reviewed is not None
             else None,
+            cannot_give="cannot_give" not in off,
         ),
         # A line for each person the parish entered whom the form does not list
         # yet (#3738), for the page for adding people.
@@ -316,24 +337,43 @@ def form_presentation(
         **({"page_order": order} if order else {}),
         # The parish's own pages; absent without any.
         **({"own_pages": own} if own else {}),
+        # The "cannot" boxes it switched off, and the page of "cannot attend", by
+        # its text's slot; each absent unless the parish changed it.
+        **({"boxes_off": sorted(off)} if off else {}),
+        **({"attend_page": attend} if attend != "welcome" else {}),
     }
 
 
-def _service_presentation(ministries, prior, *, earlier=True):
+def _service_presentation(ministries, prior, *, earlier=True, box=True):
     """ "Cannot participate" for each Member on the Ministry page: the Family's last
     answer, not only its latest response's (``last_answers``, #3491).
 
     Kept apart from the Ministry entries (whose shape is the Ministry answer)
     but keyed by the same identities. Stored talents (#970) are never shown.
+
+    Without the ``box``, which the campaign switched off (#1063), nobody is checked.
+    Whoever was then stopped every Ministry by that alone, so those stops are taken out
+    of ``ministries``, as if the Family had unchecked the box: the form draws each as
+    going on, and its Submit takes the Family's own requests back. (One that the
+    parish added stays, as after unchecking.) They stay in the form's shown
+    items, which that needs (``ministry_rule.judge``). An older Yes counts here too, for
+    a stale Submit's form as well: it takes stops back and asks for none.
     """
     if ministries is None:
         return None
     people = {(kind, key) for group, kind in PEOPLE for key in ministries[group]}
     checked = {
         person
-        for person, (unable, _) in last_answers(prior, people, earlier=earlier).items()
-        if unable
+        for person, (unable, _) in last_answers(
+            prior, people, earlier=earlier or not box
+        ).items()
+        if unable and person in people
     }
+    if not box:
+        for kind, key in checked:
+            if kind == "member":
+                ministries["members"][key]["leave"] = []
+        checked = set()
     # A tab loaded before #970 runs the old family-v1.js, which reads this
     # list whenever it takes a refreshed form; it must stay an empty list
     # until no such tab can remain open.
@@ -499,6 +539,8 @@ def _page_content(baseline, campaign, family, names, member_count, financial):
     pages = render_pages(baseline.configuration_id, campaign, slots, substitutions)
     # An Admin takes the optional Closing page out by deleting it, which removes
     # its text (#1063); markup with no visible text must not add an empty page.
-    if "closing" in pages and not has_text(pages["closing"]):
-        del pages["closing"]
+    # A text that places a form part comes in pieces, of which every second is a name.
+    closing = pages.get("closing", "")
+    if not has_text(closing if type(closing) is str else "".join(closing[::2])):
+        pages.pop("closing", None)
     return pages

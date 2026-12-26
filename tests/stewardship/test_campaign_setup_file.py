@@ -146,6 +146,7 @@ NESTED = {
     f"{CAMPAIGN_PATH}.artwork": (configuration.ARTWORK_KEYS, set()),
     f"{CAMPAIGN_PATH}.family_pages": (family_pages.DESIGN_KEYS, set()),
     f"{CAMPAIGN_PATH}.family_pages.own[]": (family_pages.OWN_KEYS, set()),
+    f"{CAMPAIGN_PATH}.family_boxes": (family_pages.BOXES_KEYS, set()),
     f"{CAMPAIGN_PATH}.campaign_families": (campaign_families.RULE_KEYS, set()),
     f"{CAMPAIGN_PATH}.campaign_families.family_groups[]": (
         campaign_families.GROUP_KEYS,
@@ -241,6 +242,7 @@ def test_an_unknown_setting_never_gets_out():
         campaign["campaign_families"]["family_groups"][0],
         campaign["family_pages"],
         campaign["family_pages"]["own"][0],
+        campaign["family_boxes"],
         campaign["artwork"],
         campaign["artwork"]["images"],
         values(changed, "parish"),
