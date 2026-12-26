@@ -7,7 +7,12 @@ value; ``page_order_views`` saves a change.
 
 from django.utils.translation import gettext_lazy as _
 
-from parishkit.stewardship.campaigns.family_pages import BUILT_IN, page_order
+from parishkit.stewardship.campaigns.family_pages import (
+    BUILT_IN,
+    own_pages,
+    page_order,
+    usual_order,
+)
 
 # The pages that never move: Welcome carries the form's notices, and Submit
 # needs Review.
@@ -38,7 +43,8 @@ WHY_OFF = {
 
 def shown_parts(values, pages):
     """The movable parts a Family's form has now. ``pages`` are the texts' rows:
-    Closing is shown while its text has words, as the form itself decides."""
+    Closing is shown while its text has words, as the form itself decides, and a
+    page of the parish's own always."""
     modules = set(values["modules"])
     shown = {
         "people": bool(modules & {"census", "ministry"}),
@@ -46,7 +52,7 @@ def shown_parts(values, pages):
         "closing": any(p["slot"] == "closing" and p["has_text"] for p in pages),
         "additional": values["additional_information"],
     }
-    return {part for part in BUILT_IN if shown[part]}
+    return {part for part in BUILT_IN if shown[part]} | own_pages(values).keys()
 
 
 def page_list(values, pages, *, movable):
@@ -60,7 +66,9 @@ def page_list(values, pages, *, movable):
     ``movable`` is False once the campaign's structure is locked.
     """
     by_slot = {page["slot"]: page for page in pages}
-    order = page_order(values) or BUILT_IN
+    usual = usual_order(values)
+    order = page_order(values) or usual
+    names = NAMES | own_pages(values)
     shown = shown_parts(values, pages)
 
     def row(key, fixed=None):
@@ -68,7 +76,7 @@ def page_list(values, pages, *, movable):
         texts = [by_slot.pop(slot, None) for slot in TEXTS.get(key, (key,))]
         return {
             "key": key,
-            "name": NAMES[key],
+            "name": names[key],
             "texts": [text for text in texts if text],
             "fixed": fixed,
             "position": None if fixed else order.index(key) + 1,
@@ -83,24 +91,28 @@ def page_list(values, pages, *, movable):
     return {
         "rows": rows,
         "others": list(by_slot.values()),
-        "places": range(1, len(BUILT_IN) + 1),
-        "usual": " ".join(BUILT_IN),
-        "is_usual": tuple(order) == BUILT_IN,
+        "places": range(1, len(usual) + 1),
+        "usual": " ".join(usual),
+        "is_usual": tuple(order) == usual,
         "movable": movable,
     }
 
 
-def order_review(before, after, shown):
+def order_review(before, after, shown, own=()):
     """The whole form's pages in order, now and after a change, in words.
+
+    ``own`` are the titles of the parish's own pages by their names.
 
     A page that isn't ``shown`` now is in both, since it keeps its place, and
     ``off`` says so.
     """
 
+    names = NAMES | dict(own)
+
     def lines(order):
         """Every page of the form in one order."""
         return [
-            {"name": NAMES[key], "off": key in BUILT_IN and key not in shown}
+            {"name": names[key], "off": key in BUILT_IN and key not in shown}
             for key in (*FIRST, *order, *LAST)
         ]
 

@@ -65,6 +65,8 @@ def validate_installation(document, *, request_id=None):
 
     from .campaign_families import KEY as FAMILIES
     from .configuration import DIGEST_KINDS
+    from .family_pages import KEY as FAMILY_PAGES
+    from .family_pages import keeps_ids
     from .models import (
         Campaign,
         CampaignConfigurationIntent,
@@ -134,11 +136,18 @@ def validate_installation(document, *, request_id=None):
         # SQL's stewardship_campaign_pointer_v1 requires (migration 0175).
         if values.get(FAMILIES) != row.active_configuration.values.get(FAMILIES):
             raise ConfigError("The campaign's Families cannot be changed.")
+        # An own page's ID is never given again (#1063), in any state, as the
+        # same trigger requires (migration 0274).
+        if not keeps_ids(
+            row.active_configuration.values.get(FAMILY_PAGES), values.get(FAMILY_PAGES)
+        ):
+            raise ConfigError("A Family page's ID cannot be used again.")
         # Campaign artwork (#248) is presentation, so it stays editable live,
         # and so does the Reminder WorkGroup (#861): staff mark Families in
         # ParishSoft while the campaign runs. So are the Ministry leader roles
         # (#922): which ParishSoft roles lead may change while it runs, and
-        # which count as active in a Ministry (#3369).
+        # which count as active in a Ministry (#3369). So are the Family form's
+        # pages (#1063): a complete order keeps each page that holds a part.
         editable = {
             "name",
             "year_label",
@@ -147,6 +156,7 @@ def validate_installation(document, *, request_id=None):
             "reminder_workgroup",
             "ministry_leader_roles",
             "ministry_inactive_roles",
+            FAMILY_PAGES,
         }
         if intent and intent.campaign_id == row.pk:
             editable.add("end_date")

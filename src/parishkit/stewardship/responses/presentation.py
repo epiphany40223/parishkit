@@ -4,7 +4,11 @@ from zoneinfo import ZoneInfo
 
 from parishkit.parishsoft import HEAD_MEMBER_TYPES
 from parishkit.stewardship.accounts.branding_context import campaign_artwork
-from parishkit.stewardship.campaigns.family_pages import has_text, page_order
+from parishkit.stewardship.campaigns.family_pages import (
+    has_text,
+    own_pages,
+    page_order,
+)
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.work_locks import require_work_order
@@ -228,6 +232,14 @@ def form_presentation(
         else composition.member_count
     )
     order = page_order(campaign.values)
+    content = _page_content(
+        baseline, campaign, family, names, member_count, form.inputs.financial
+    )
+    own = [
+        {"key": slot, "title": title}
+        for slot, title in own_pages(campaign.values).items()
+        if slot in content
+    ]
     return {
         "baseline": str(baseline.pk),
         "testing": baseline.mode == "test",
@@ -297,13 +309,13 @@ def form_presentation(
         "last_submitted_display": parish_instant(prior.submitted_at, campaign.timezone)
         if prior
         else None,
-        "content": _page_content(
-            baseline, campaign, family, names, member_count, form.inputs.financial
-        ),
+        "content": content,
         # Optional campaign banner and page icons (#248); absent when unset.
         "images": campaign_artwork(campaign.values),
         # The parish's own page order (#1063); absent for the built-in one.
         **({"page_order": order} if order else {}),
+        # The parish's own pages; absent without any.
+        **({"own_pages": own} if own else {}),
     }
 
 

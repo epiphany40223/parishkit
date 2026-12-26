@@ -298,8 +298,11 @@ class CampaignCredentialState(MutableRecord):
         db_table = "stewardship_campaign_credentials"
 
 
+# ``own`` is any of the parish's own pages (#1063). It is second, so that reaching
+# one is progress but never moves the furthest step back.
 PRESENCE_SECTIONS = (
     "welcome",
+    "own",
     "census",
     "members",
     "ministry",

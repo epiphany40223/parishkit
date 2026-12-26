@@ -19,8 +19,9 @@ from parishkit.stewardship.schema_primitives import (
 from parishkit.stewardship.web.content import validate_share_label
 
 from .domain import EnabledModules
-from .family_pages import BUILT_IN
 from .family_pages import KEY as FAMILY_PAGES
+from .family_pages import keeps_ids
+from .family_pages import validate as validate_family_pages
 from .intervals import campaign_interval, financial_period_end, resolve_local
 
 SCHEMA = "campaign-foundation-v3"
@@ -274,24 +275,6 @@ def _artwork(artwork):
             invalid()
 
 
-def _family_pages(pages):
-    """Validate the optional ``family_pages`` value: the Family form's page order.
-
-    Every part once, by its closed name, and not in the built-in order, which is
-    stored as no value at all: so one order has one stored form (#1063).
-    """
-    if type(pages) is not dict or set(pages) != {"order"}:
-        invalid()
-    order = pages["order"]
-    if (
-        type(order) is not list
-        or any(type(name) is not str for name in order)
-        or sorted(order) != sorted(BUILT_IN)
-        or tuple(order) == BUILT_IN
-    ):
-        invalid()
-
-
 def commitment_start(values):
     """The first day of a campaign's commitment period, or None without one.
 
@@ -318,8 +301,8 @@ def campaign_values(values):
     So is ``ministry_inactive_roles`` (#3369); absent means every role counts.
     So is ``campaign_families`` (#1393), the Families rule; absent means the
     legacy rule, which only campaigns created before the rule existed use.
-    So is ``family_pages`` (#1063), the order of the Family form's pages; absent
-    means the built-in order.
+    So is ``family_pages`` (#1063), the order of the Family form's pages and the
+    parish's own ones; absent means the built-in order and no own page.
     """
     from .campaign_families import KEY as FAMILIES
     from .campaign_families import validate as validate_families
@@ -411,7 +394,7 @@ def campaign_values(values):
     if "artwork" in values:
         _artwork(values["artwork"])
     if FAMILY_PAGES in values:
-        _family_pages(values[FAMILY_PAGES])
+        validate_family_pages(values[FAMILY_PAGES])
     if REMINDER_WORKGROUP in values:
         text(values[REMINDER_WORKGROUP], WORKGROUP_NAME_LIMIT)
     if MINISTRY_LEADER_ROLES in values:
@@ -593,10 +576,15 @@ def validate_campaign_change(before, after):
     them, and the offline conversion (``accounts.reports_upgrade``, which
     does not come through here) is the only change that retypes one. A
     digest record carried unchanged from before the conversion stays valid.
+    No change gives an own page's ID again (#1063).
     """
     old, new = before["sections"], after["sections"]
-    prior = {row["id"] for row in old.get("campaigns", [])}
-    if not prior <= {row["id"] for row in new.get("campaigns", [])}:
+    prior = {row["id"]: row["values"] for row in old.get("campaigns", [])}
+    current = {row["id"]: row["values"] for row in new.get("campaigns", [])}
+    if not prior.keys() <= current.keys() or any(
+        not keeps_ids(values.get(FAMILY_PAGES), current[key].get(FAMILY_PAGES))
+        for key, values in prior.items()
+    ):
         invalid()
     definitions = {row["id"]: row["values"] for row in old.get("schedules", [])}
     for row in new.get("schedules", []):

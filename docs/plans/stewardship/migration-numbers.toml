@@ -368,3 +368,9 @@ number = 273
 issue = 3947
 branch = "pr/ministry-contacts-speed"
 status = "reserved"
+
+[[reservation]]
+number = 274
+issue = 1063
+branch = "pr/own-pages"
+status = "reserved"

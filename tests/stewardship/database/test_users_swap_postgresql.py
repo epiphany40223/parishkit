@@ -826,6 +826,10 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0273 (#3947) creates nothing: it replaces the two contact selections and the
 # answers-scoped By Ministry report, which 0257's rerun brings back older, so it
 # runs again whole, after 0268.
+# 0274 (#1063) creates one function and replaces the campaign pointer and content
+# guards, which 0253's and 0161's reruns bring back older, so it runs again whole,
+# after its function is dropped.
+FAMILY_PAGES_CHANGE = "public.stewardship_family_pages_change_v1(jsonb,jsonb)"
 AUDIT_CHECK_PARTS = tuple(
     f"public.{name}({'text,jsonb' if name.endswith('_value_v1') else 'jsonb'})"
     for name in CONTEXT_PARTS
@@ -3116,6 +3120,9 @@ def swap_pending():
         # 0272's (#3904) too; the safe context goes back older below.
         for function in AUDIT_CHECK_PARTS:
             cursor.execute(f"DROP FUNCTION {function}")
+        # 0274's (#1063) with the campaign pointer guard that calls it.
+        cursor.execute(definition_before("0274", "stewardship_campaign_pointer_v1"))
+        cursor.execute(f"DROP FUNCTION {FAMILY_PAGES_CHANGE}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
@@ -3429,13 +3436,22 @@ def swap_pending():
             restore_exact_exports(
                 cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
             )
-            # 0272 (#3904) last of all: the reruns above put back the whole safe
+            # 0272 (#3904) after it: the reruns above put back the whole safe
             # context.
             for function in AUDIT_CHECK_PARTS:
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_audit", "0016_split_audit_check")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0274 (#1063), after 0253's and 0161's reruns, which put back the
+            # campaign pointer and content guards that know no own page.
+            cursor.execute(f"DROP FUNCTION IF EXISTS {FAMILY_PAGES_CHANGE}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0032_own_family_pages")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

@@ -10,6 +10,7 @@ import hashlib
 import json
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.campaigns.family_pages import PARTS, has_seen_text, own_pages
 from parishkit.stewardship.schema_primitives import invalid, typed
 from parishkit.stewardship.web.content import (
     prepare_content,
@@ -18,6 +19,7 @@ from parishkit.stewardship.web.content import (
     validate_page_content,
     validate_receipt_content,
     validate_template,
+    without_parts,
 )
 
 from .content_trust import is_trusted
@@ -61,9 +63,14 @@ RETIRED_ALERT = ("email", "critical_alert")
 
 
 def validate_content_records(document):
-    """Validate canonical sanitized text and campaign/slot/template relationships."""
+    """Validate canonical sanitized text and campaign/slot/template relationships.
+
+    A page's text may place that page's form parts, and each own page of a
+    campaign (#1063) has one text, with words of its own beside any part.
+    """
     sections = document["sections"]
     campaigns = {row["id"]: row["values"] for row in sections.get("campaigns", [])}
+    own = {(key, slot) for key, row in campaigns.items() for slot in own_pages(row)}
     content, selected = {}, set()
     for record in sections.get("content", []):
         value = record["values"]
@@ -77,7 +84,10 @@ def validate_content_records(document):
             or type(kind) is not str
             or kind not in {"page", "email"}
             or type(slot) is not str
-            or slot not in (PAGE_SLOTS if kind == "page" else EMAIL_SLOTS)
+            or (
+                slot not in (PAGE_SLOTS if kind == "page" else EMAIL_SLOTS)
+                and (kind != "page" or (owner, slot) not in own)
+            )
         ):
             invalid()
         identity = (owner, kind, slot)
@@ -99,8 +109,11 @@ def validate_content_records(document):
             prepared = prepare_content(value["html"], text=value["text"])
             if prepared.html != value["html"] or prepared.text != value["text"]:
                 invalid()
-            validate_template(value["html"])
-            validate_template(value["text"])
+            html, text = value["html"], value["text"]
+            if kind == "page":
+                html, text = without_parts(html, text, PARTS.get(slot, frozenset()))
+            validate_template(html)
+            validate_template(text)
             if kind == "email":
                 if type(value["subject"]) is not str or not value["subject"].strip():
                     invalid()
@@ -112,7 +125,9 @@ def validate_content_records(document):
             elif value["subject"] is not None:
                 invalid()
             else:
-                validate_page_content(value["html"], value["text"])
+                validate_page_content(html, text)
+                if (owner, slot) in own and not has_seen_text(html):
+                    invalid()
             if (kind, slot) == ("email", "confirmation"):
                 validate_receipt_content(
                     value["subject"] or "", value["html"], value["text"]
@@ -124,6 +139,8 @@ def validate_content_records(document):
         except (ValueError, TypeError):
             invalid()
         content[record["id"]] = value
+    if any((owner, "page", slot) not in selected for owner, slot in own):
+        invalid()
     for owner, campaign in campaigns.items():
         for slot, reference in campaign["content_versions"].items():
             value = content.get(reference)

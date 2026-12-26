@@ -1053,7 +1053,7 @@ CREATE TABLE public.stewardship_family_session (
     credential_epoch uuid NOT NULL,
     presence_at timestamp with time zone,
     presence_section character varying(24) NOT NULL,
-    CONSTRAINT family_presence_shape CHECK ((((presence_at IS NULL) AND ((presence_section)::text = ''::text)) OR ((presence_at >= authenticated_at) AND (presence_at IS NOT NULL) AND (presence_at < expires_at) AND ((presence_section)::text = ANY ((ARRAY['welcome'::character varying, 'census'::character varying, 'members'::character varying, 'ministry'::character varying, 'financial'::character varying, 'closing'::character varying, 'additional'::character varying, 'review'::character varying])::text[]))))),
+    CONSTRAINT family_presence_shape CHECK ((((presence_at IS NULL) AND ((presence_section)::text = ''::text)) OR ((presence_at >= authenticated_at) AND (presence_at IS NOT NULL) AND (presence_at < expires_at) AND ((presence_section)::text = ANY ((ARRAY['welcome'::character varying, 'own'::character varying, 'census'::character varying, 'members'::character varying, 'ministry'::character varying, 'financial'::character varying, 'closing'::character varying, 'additional'::character varying, 'review'::character varying])::text[]))))),
     CONSTRAINT family_session_chronology CHECK (((last_activity_at >= authenticated_at) AND (expires_at > last_activity_at))),
     CONSTRAINT family_session_mode_epoch CHECK (((((mode)::text = 'production'::text) AND (rehearsal_epoch_id IS NULL)) OR (((mode)::text = 'testing'::text) AND (rehearsal_epoch_id IS NOT NULL)))),
     CONSTRAINT stewardship_campaigns_familysession_positive_version CHECK ((version >= 1)),

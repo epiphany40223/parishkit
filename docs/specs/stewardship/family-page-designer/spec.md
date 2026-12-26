@@ -2,7 +2,8 @@
 
 **Status: decided design, being built in [slices](#delivery-slices).** It doesn't
 wait for the running campaign to end (Administrator, December 25, 2026). Slice 1,
-[the order](#the-page-list), is built; the rest isn't. [Today](#today) describes
+[the order](#the-page-list), is built, and so is what slice 2 needs beneath the
+screens: no screen makes an own page or places a form part yet. [Today](#today) describes
 what a parish has; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -99,8 +100,7 @@ privacy page. A test compares the form, its stored response, its digest and the
 archive file with those from before each slice.
 
 Once saved, the order, the switches, each question and each own page's title and
-text revision enter that digest, whose list of texts is fixed today. A test
-changes each in turn: one left out would leave open forms looking up to date. The
+text revision enter that digest. A test changes each in turn: one left out would leave open forms looking up to date. The
 projection version stays the same.
 
 ## The design
@@ -124,8 +124,8 @@ row is a page, moved with the shared
 - **Use the usual order** puts the rows back in the built-in order. Like a move, it
   waits for Save.
 
-Until slice 2, the order locks at go-live, and the list then shows it without
-controls. How the list saves is in the
+Until slice 2's screens are in, the order locks at go-live, and the list then shows
+it without controls. The configuration's own rules already allow a live change. How the list saves is in the
 [admin portal spec](../admin-portal/spec.md#default-content). A form that is open
 in Testing while the order changes keeps the order it has, and its Submit is
 accepted without a word; the next time it opens, it has the new order.
@@ -139,7 +139,10 @@ Whatever is stored, every page is in the form once, so no order can break a
 Family's form. The server's rule:
 
 - an unknown name, or a page named again, is passed over;
-- a page that isn't named follows the named ones, in the built-in order; and
+- a page that isn't named follows the named ones, in the built-in order, with own
+  pages last;
+- an own page is found by its whole name (`own_10` isn't `own_1`), and shows only
+  with a text; and
 - a value of another shape counts as no order.
 
 So the form is sent every name once, and only when the order differs from the
@@ -153,7 +156,8 @@ sections and the list of errors after a refused Submit all follow the order.
 **Add a page** makes a page of the parish's own, up to five of them. Its title is
 required and is the page's one first-level heading. Its text has the same editor,
 rules and size limit as every page, and it can hold own questions. It can be
-deleted; built-in pages can only be left out as today.
+deleted; built-in pages can only be left out as today. A title or a text of nothing
+but spaces and characters that draw nothing is refused.
 
 - **Every own page is one more press of Next** for every Family, each time:
   Review opens only when every page was visited, on a repeat visit too. Add a
@@ -208,7 +212,8 @@ Save refuses, as it does a wrong placeholder, one that is unknown, doubled, of
 another page, or not alone in a paragraph outside any list or quotation; and any
 in an email or on another kind of page. The server cuts the sanitized text at the
 tokens and the form's own code draws the parts between, so no form field ever
-comes from a text.
+comes from a text. It cuts before it fills in any placeholder, so no value can name
+a part. A form that is open passes over a part its script doesn't know.
 
 ### Own questions
 
@@ -305,26 +310,32 @@ with the choices they switch off. Off means:
 
 Three optional campaign settings, and more page texts:
 
-- `family_pages`: the pages in order (`people`, `financial`, `closing` and
-  `additional`, under `order`), and in slice 2 each own page's ID and title. An
-  order names every page once. Without own pages, and with none ever made, the
-  built-in order is stored as no value;
+- `family_pages`: the pages in order (`people`, `financial`, `closing`,
+  `additional` and own pages, under `order`), each own page's ID and title (`own`),
+  and the highest ID ever given (`last_id`). An order names every page once. Without
+  own pages, and with none ever made, the built-in order is stored as no value and
+  the last two keys are absent. Once a page was made they stay, also with none left;
 - `family_boxes`: the three switches, and the page of "cannot attend Mass"; and
 - `family_questions`: each question's ID, page, kind, words, choices with their
   IDs, and whether it is mandatory.
 
 An own page's text is an ordinary immutable content revision, so the sanitizer,
 the review, history and hosted files' "Used in" work as now, and the last two show
-its title. Its slot is named from the page's ID. The database's content guard must
-learn that form of name; the fixed slot list, which the setup draft's frozen check
-is built from, stays as it is.
+its title. Its slot is `own_` and the page's ID, which is also the page's name in the
+order. The database's content guard knows that form of name; the fixed slot list,
+which the setup draft's frozen check is built from, stays as it is. A configuration
+with an own page but no text for it, or a text for no page, is refused.
 
 **The ID of a page, question or choice is never used again,** so the highest one
-given is stored too. No history or answer can pass to another.
+given is stored too. No history or answer can pass to another. Python and the
+database's `stewardship_family_pages_change_v1` hold the same rule for each change of
+`family_pages`, and one list of cases tests both.
 
 A new setting is locked at go-live unless the database names it as editable. Only
-`family_pages` becomes so, in slice 2. So a live question or box keeps its page,
-but may move within that page's text.
+`family_pages` is. So a live question or box keeps its page, but may move within that
+page's text. No page with a system part can go, since an order names every built-in
+page. In slice 2 no own page holds a part, so any can be deleted; the slices that
+let one hold a part add [their refusal](#form-parts-in-the-text) to that function.
 
 ### Stored answers
 
@@ -391,9 +402,9 @@ settings can't be saved until its last one is in.
 | Slice | What a parish gets | Migration | Risk | Size |
 | --- | --- | --- | --- | --- |
 | 1. Order | Re-order the pages. Locked at go-live | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
-| 2. Own pages and form parts | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
-| 3. The three boxes | The switches; "cannot attend Mass" on another page | One: the response guard refuses a Yes to a box that is off | Medium: every Submit passes this guard, but the change is small | Medium |
-| 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | One: the response guard again, and the download's audit entry | High: every Submit passes this guard | Large |
+| 2. Own pages and form parts (all beneath the screens is built) | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
+| 3. The three boxes | The switches; "cannot attend Mass" on another page | One: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
+| 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | One: the response guard again, no deletion of an own page that holds a question, and the download's audit entry | High: every Submit passes this guard | Large |
 
 **Then stop.** Questions about each person wait until a parish asks: they are large
 and risky (added, moved and deceased people, and which response counts).

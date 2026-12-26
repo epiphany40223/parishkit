@@ -39,7 +39,7 @@ from parishkit.stewardship.accounts.page_order import (
     shown_parts,
 )
 from parishkit.stewardship.accounts.schedule_forms import copy_name, copy_suffix
-from parishkit.stewardship.campaigns.family_pages import BUILT_IN, KEY, stored
+from parishkit.stewardship.campaigns.family_pages import BUILT_IN, KEY, with_order
 from parishkit.stewardship.help import rendering
 
 CATALOG = "/content-catalog"
@@ -111,7 +111,8 @@ def _email(label, slot, revisions, *, scheduled=True, singleton=False):
 def family_pages(order=BUILT_IN, *, movable=True, resave=None, kept=False):
     """The Family pages list as ``content_views`` builds it, from its real rows:
     a campaign whose Additional information is off, in ``order``."""
-    campaign = ORDER_VALUES | ({KEY: stored(order)} if stored(order) else {})
+    value = with_order(ORDER_VALUES, order)
+    campaign = ORDER_VALUES | ({KEY: value} if value else {})
     pages = [
         {
             "slot": slot,

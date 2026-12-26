@@ -27,6 +27,7 @@ from parishkit.stewardship.web.content import (
     validate_admin_digest_content,
     validate_receipt_content,
     validate_template,
+    without_parts,
 )
 from parishkit.stewardship.web.field_rules import (
     FieldRule,
@@ -967,12 +968,14 @@ def _sample_render(
             files=files,
         )
     # Cleaned as the send cleans it (#385), so preview and send match even
-    # for content the sanitizer would now change.
+    # for content the sanitizer would now change. A page's form parts (#1063) are
+    # left out: nobody can place one yet.
+    html, text = prepare_content(value["html"]).html, value["text"]
+    if value.get("kind") == "page":
+        html, text = without_parts(html, text)
     return {
-        "html": render_template(
-            prepare_content(value["html"]).html, substitutions, html=True, files=files
-        ),
-        "text": render_template(value["text"], substitutions, files=files),
+        "html": render_template(html, substitutions, html=True, files=files),
+        "text": render_template(text, substitutions, files=files),
         "subject": render_template(value["subject"], substitutions, subject=True)
         if value["subject"] is not None
         else None,

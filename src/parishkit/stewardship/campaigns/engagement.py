@@ -41,7 +41,7 @@ from parishkit.stewardship.observability import (
 from .credential_models import PRESENCE_SECTIONS
 
 # Step order of the form; welcome is 1. ``stewardship_engagement_rank_v1`` in
-# the schema lists the same names in the same order.
+# the schema (migration 0274) lists the same names in the same order.
 SECTION_RANK = {name: index + 1 for index, name in enumerate(PRESENCE_SECTIONS)}
 FIRST_SECTION = PRESENCE_SECTIONS[0]
 # Django's generated name for the family foreign key; the schema SQL and the

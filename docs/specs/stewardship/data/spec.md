@@ -249,6 +249,8 @@ A `Campaign` includes:
   fund DUIDs;
 - configurable share-option versions;
 - additional-information enabled flag;
+- the Family form's pages (`family_pages`), absent for the usual ones
+  ([stored design](../family-page-designer/spec.md#stored-design));
 - [report email](../report-emails/spec.md) schedules (which replaced the
   daily/weekly Admin digest schedules); and
 - theme `artwork` and `reminder_workgroup` (described under
@@ -1482,7 +1484,9 @@ The row stores:
   (`first_progress_at`);
 - the furthest form step reached and when it was first reached
   (`furthest_section`, `furthest_at`), ranked by the presence section order of
-  the [parishioner portal](../parishioner-portal/spec.md#form-state-and-navigation);
+  the [parishioner portal](../parishioner-portal/spec.md#form-state-and-navigation),
+  with a parish's [own pages](../family-page-designer/spec.md#own-pages) as one step
+  after Welcome;
 - the latest instant any of these paths saw the Family (`last_seen_at`); and
 - for a `test` row, the rehearsal epoch it belongs to; a `live` row has none.
   One row exists per Family, mode and epoch.
@@ -2217,7 +2221,9 @@ and access-denied contact help. Empty optional
 slots render nothing. The optional `closing` slot is a content-only Family page
 between Financial stewardship and Additional information; a campaign without
 closing content, or whose closing content has no visible text, has no closing
-step.
+step. Each of a parish's
+[own pages](../family-page-designer/spec.md#stored-design) has a slot too, named from
+its ID.
 
 The receipt email is the confirmation email template alone (see
 [submission confirmation](../background-processing/spec.md#submission-confirmation)),

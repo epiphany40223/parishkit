@@ -4,8 +4,10 @@ The Family pages list posts here. A Review (``preview``) is answered with the
 shared review dialog's fragment, the order now and after; its Apply (``confirm``)
 with the change's status, which the dialog follows before it redraws the list in
 place. The order becomes the campaign's ``family_pages`` value, or no value for
-the usual order. It can change on an unlocked Testing draft only: from go-live
-on ``campaigns.admission`` and SQL's campaign pointer guard refuse it too.
+the usual order. The parish's own pages and their highest ID stay as they are.
+It can change on an unlocked Testing draft only: this list refuses it from
+go-live on, though ``campaigns.admission`` and SQL's campaign pointer guard let
+a live campaign change its pages (#1063).
 """
 
 from uuid import uuid4
@@ -20,10 +22,11 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.family_pages import (
-    BUILT_IN,
     KEY,
+    own_pages,
     page_order,
-    stored,
+    usual_order,
+    with_order,
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.storage import StaleRecordError
@@ -65,9 +68,9 @@ def locked():
     )
 
 
-def posted_order(names):
-    """The parts in the order the list posted: each of the four exactly once."""
-    if sorted(names) != sorted(BUILT_IN):
+def posted_order(names, usual):
+    """The pages in the order the list posted: each of ``usual`` exactly once."""
+    if sorted(names) != sorted(usual):
         raise UserFacingError(
             _("The list of pages isn't complete."),
             fix=_("Nothing was changed. Reload the page and try again."),
@@ -85,9 +88,10 @@ def _review(request, service, actor, state, campaign_id, salt):
     digest = configuration.active_configuration.digest
     if base is None or not request.POST.get("base_digest") == base.digest == digest:
         raise stale_page()
-    order = posted_order(request.POST.getlist("page"))
     values = campaign.active_configuration.values
-    before = page_order(values) or BUILT_IN
+    usual = usual_order(values)
+    order = posted_order(request.POST.getlist("page"), usual)
+    before = page_order(values) or usual
     if order == before:
         # Save waits for a change (data-require-change), so only a request
         # that bypasses the page script meets this.
@@ -97,12 +101,13 @@ def _review(request, service, actor, state, campaign_id, salt):
             "operation": "update",
             "section": "campaigns",
             "id": str(campaign.pk),
-            "values": {KEY: stored(order)},
+            "values": {KEY: with_order(values, order)},
         }
     ]
     build_candidate(base, patch, candidate_id=uuid4())
     pages, _emails = catalog_entries(configuration, campaign)
-    return order_review(before, order, shown_parts(values, pages)) | {
+    shown = shown_parts(values, pages)
+    return order_review(before, order, shown, own_pages(values)) | {
         "preview": sign_preview(
             actor=actor,
             configuration=configuration,

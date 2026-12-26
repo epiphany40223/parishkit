@@ -3,6 +3,7 @@
 import json
 
 from parishkit.stewardship.campaigns.active_roles import inactive_keys
+from parishkit.stewardship.campaigns.family_pages import own_pages
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.version_models import (
     SnapshotAddress,
@@ -157,7 +158,8 @@ def load_census_inputs(
                 for row in (document or {}).get("sections", {}).get("content", [])
                 if row["values"]["campaign_id"] == str(campaign_id)
                 and row["values"]["kind"] == "page"
-                and row["values"]["slot"] == "member_census"
+                and row["values"]["slot"]
+                in {"member_census", *own_pages(configuration)}
             },
         },
         parish_name=parish_name,
