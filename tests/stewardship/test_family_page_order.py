@@ -120,7 +120,8 @@ def test_the_list_has_the_pages_in_the_form_and_the_others_apart():
         "access_denied",
     ]
     listed = listed_pages(values)
-    assert (listed["order"], listed["usual"]) == ("closing people", "people closing")
+    moved = [row["key"] for row in listed["rows"] if not row["fixed"]]
+    assert (moved, listed["usual"]) == (["closing", "people"], "people closing")
     assert list(listed["places"]) == [1, 2] and not listed["is_usual"]
 
 

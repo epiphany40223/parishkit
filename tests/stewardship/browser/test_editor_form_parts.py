@@ -7,6 +7,7 @@ source holds only its token, alone in a paragraph, whatever is done round it.
 
 import pytest
 
+from ..family_pages_cases import asked, choice, tick
 from .editor_tool_helpers import ImageLibrary, open_editor
 from .test_components import axe_violations
 from .waits import has_attribute, has_count, has_text, hidden, visible
@@ -154,5 +155,61 @@ def test_a_page_with_two_parts_names_each(page, component_origin, axe_source):
     page.keyboard.press("Delete")
     has_text(editor.status, BACK)
     assert editor.stored() == placed
+    has_count(page.locator("[data-editor-part-end]:visible"), 1)
+    assert editor.failures == []
+
+
+@pytest.mark.parametrize("width", [1366, 320])
+def test_ten_questions_fit_the_toolbar(page, component_origin, width):
+    """Each on one line, cut, with its whole name for a screen reader and the pointer.
+    On a phone the tools scroll away, so that they don't cover the text."""
+    words = "Which of our Masses do you usually come to on a Sunday, number"
+    ten = asked(
+        *(tick(each, "own_1", words=f"{words} {each}?") for each in range(11)[1:])
+    )
+    editor = opened(
+        page,
+        component_origin,
+        LINES * 30,
+        slot="own_1",
+        values={"family_questions": ten},
+        width=width,
+    )
+    tools = page.locator("[data-part]")
+    has_count(tools, 10)
+    last = page.get_by_role("button", name=f"Form part: “{words} 10?”")
+    has_attribute(last, "title", f"Form part: “{words} 10?”")
+    measured = page.evaluate(
+        """() => ({
+          wide: document.documentElement.scrollWidth - innerWidth,
+          tall: Math.max(...[...document.querySelectorAll('[data-part]')]
+            .map((node) => node.getBoundingClientRect().height)),
+          out: [...document.querySelectorAll('.editor-tools button')].filter((node) =>
+            node.getBoundingClientRect().right
+              > node.closest('.editor-tools').getBoundingClientRect().right).length,
+        })"""
+    )
+    assert measured["wide"] <= 0 and measured["tall"] <= 45 and measured["out"] == 0
+    editor.pane.get_by_text("Two").last.scroll_into_view_if_needed()
+    covers = page.locator(".editor-tools").evaluate(
+        "(node) => node.getBoundingClientRect().bottom > 0"
+    )
+    assert covers == (width == 1366)
+    assert editor.failures == []
+
+
+def test_a_question_of_the_parishs_own_is_placed_by_its_words(page, component_origin):
+    """Each question of the page has a tool and a picture of its own."""
+    questions = asked(tick(1, "own_1"), choice(2, page="own_1"), tick(3, "census"))
+    values = {"family_questions": questions}
+    editor = opened(page, component_origin, LINES, slot="own_1", values=values)
+    has_count(page.locator("[data-part]"), 2)
+    has_count(page.locator("[data-editor-part-end]:visible"), 2)
+    editor.caret("One")
+    how = "Form part: “How do you come to Mass?”"
+    page.get_by_role("button", name=how).click()
+    placed = "<p>One</p><p>{{ part.question_2 }}</p><p> more</p><p>Two</p>"
+    assert editor.stored() == placed
+    visible(editor.pane.get_by_role("img", name=how))
     has_count(page.locator("[data-editor-part-end]:visible"), 1)
     assert editor.failures == []

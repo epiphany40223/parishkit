@@ -1,11 +1,12 @@
 """Change the Family form's pages, from Pages and emails (#1063).
 
-The Family pages list posts three changes to ``content_page_order``: its order and the
-three "cannot" boxes under it (Save), and a page of the parish's own renamed or
-deleted. Delete also takes Closing out of the form for good, by removing its text. Add a
-page has a page of its own, ``content_page_add``: the content editor with a title, where
-nothing is stored before Apply. A Review (``preview``) is answered with the shared
-review dialog's fragment, the pages now and after; its Apply (``confirm``) with the
+The Family pages list posts three changes to ``content_page_order``: its order, the
+three "cannot" boxes and the parish's own questions under it (Save), and a page of
+the parish's own renamed or deleted. Delete also takes Closing out of the form for
+good, by removing its text. Add a page has a page of its own, ``content_page_add``:
+the content editor with a title, where nothing is stored before Apply. A Review
+(``preview``) is answered with the shared review dialog's fragment, the pages now and
+after; its Apply (``confirm``) with the
 change's status, which the dialog follows. A title or a text that can't be used is
 answered with its form again (status 400), so what was typed stays where it was typed.
 
@@ -15,9 +16,10 @@ configuration is refused with either alone. The server alone gives a new page it
 ID (``family_pages.with_page``). The pages can change until the campaign has
 ended, also while it is live (``page_order.pages_changeable``).
 
-The boxes become its ``family_boxes`` value (``page_boxes``), which is locked at
-go-live. When "cannot attend Mass" goes to another page, its place goes out of the
-text of the page that it leaves, in the same change.
+The boxes become its ``family_boxes`` value (``page_boxes``) and the questions its
+``family_questions`` value (``page_questions``); both are locked at go-live. When
+"cannot attend Mass" or a question goes to another page, or a question is deleted,
+its place goes out of the text of the page that it leaves, in the same change.
 """
 
 from uuid import uuid4
@@ -35,11 +37,12 @@ from parishkit.stewardship.campaigns.family_pages import (
     BOXES,
     KEY,
     OWN_LIMIT,
+    QUESTIONS,
     attend_page,
     boxes_off,
-    holds_attend,
     own_pages,
     page_order,
+    parts,
     usual_order,
     with_boxes,
     with_page,
@@ -87,7 +90,7 @@ from .content_views import (
     writing_area,
 )
 from .limiting import LimiterUnavailable
-from .page_boxes import HELD, HELD_LOCKED, attend_pages, box_changes, posted_boxes
+from .page_boxes import attend_pages, box_changes, posted_boxes
 from .page_order import (
     NAMES,
     NewPageForm,
@@ -97,17 +100,29 @@ from .page_order import (
     shown_order,
     taken_titles,
 )
+from .page_questions import (
+    QuestionsRefused,
+    held,
+    posted_questions,
+    question_changes,
+    question_fields,
+    question_list,
+    refused_summary,
+)
 from .policy import Capability, allows
 from .request_patch import build_candidate
 from .sessions import authenticated_admin
 
 SALT = "stewardship-page-order-preview-v1"
-UNCHANGED = _("The pages are already in this order, and the boxes are as saved.")
+UNCHANGED = _(
+    "The pages are already in this order, and the boxes and questions are as saved."
+)
 
 
 # What each change of the list posts, besides the page's version and the action. A
-# change that names none is the Save of the order and the boxes; ``save`` is the
-# second button's name, and says nothing.
+# change that names none is the Save of the order, the boxes and the questions, whose
+# own fields ``question_fields`` names; ``save`` is the name of the later buttons, and
+# says nothing.
 FIELDS = {
     "order": {"page", "box", "box_offered", "attend_page", "save"},
     "rename": {"page", "title"},
@@ -243,64 +258,82 @@ def _without_closing(document, campaign, shown, records):
     return {}, patch, said
 
 
-def _box_left(document, campaign, records):
-    """The patch that takes the place of "cannot attend Mass" out of the text of the
-    page that it leaves; none when that text doesn't place it.
+def _parts_left(document, campaign, records, after):
+    """The patch that takes each form part that leaves its page out of that page's text,
+    with the names of the parts it takes out. ``after`` are the campaign's new values.
 
     A page whose module or setting was switched off since keeps its text, but the
     campaign no longer refers to it (``CampaignForm.values``) and may not, so then the
     text changes alone."""
     before = campaign.active_configuration.values
-    page = attend_page(before)
-    record = _page_text(records, page)
-    if record is None or "mass" not in cut_at_parts(record["values"]["html"])[1::2]:
-        return []
-    text = prepare_content(without_part(record["values"]["html"], "mass"))
-    values = record["values"] | {"html": text.html, "text": text.text}
-    patch = revision_patch(document, campaign, record, values)[0]
-    if page in before["content_versions"]:
-        return patch
-    return [item for item in patch if item["section"] != "campaigns"]
+    stay, versions = parts(after), dict(before["content_versions"])
+    patch, left = [], set()
+    for page, names in parts(before).items():
+        if (record := _page_text(records, page)) is None:
+            continue
+        html = record["values"]["html"]
+        gone = set(cut_at_parts(html)[1::2]) & (names - stay.get(page, frozenset()))
+        if not gone:
+            continue
+        for name in gone:
+            html = without_part(html, name)
+        text = prepare_content(html)
+        values = record["values"] | {"html": text.html, "text": text.text}
+        for item in revision_patch(document, campaign, record, values)[0]:
+            if item["section"] != "campaigns":
+                patch.append(item)
+            elif page in versions:
+                versions[page] = item["values"]["content_versions"][page]
+        left |= gone
+    if versions != before["content_versions"]:
+        update = {"operation": "update", "section": "campaigns", "id": str(campaign.pk)}
+        patch.append(update | {"values": {"content_versions": versions}})
+    return patch, left
 
 
 def _saved(posted, document, campaign, records, shown, pages):
-    """Save: the order of the ``shown`` pages and the "cannot" boxes, either or both."""
+    """Save: the order of the ``shown`` pages, the "cannot" boxes and the parish's own
+    questions, any of them or all."""
     values = campaign.active_configuration.values
     order = posted_order(posted.getlist("page"), shown)
     slots = attend_pages(values, pages, shown)
-    boxes = posted_boxes(posted, values, slots, locked=campaign.structural_locked)
-    fields, said, patch = {}, {"moved_too": [], "reordered": order != shown}, []
+    locked = campaign.structural_locked
+    boxes = posted_boxes(posted, values, slots, locked=locked)
+    asked = posted_questions(posted, values, slots, locked=locked)
+    fields, said = {}, {"moved_too": [], "reordered": order != shown}
     if order != shown:
         fields[KEY] = with_shown_order(values, order)
         said["moved_too"] = _moved_too(values, fields[KEY], shown)
     if boxes != values.get(BOXES):
         fields[BOXES] = boxes
-        after = values | fields
-        if attend_page(after) != attend_page(values):
-            patch = _box_left(document, campaign, records)
-        names = NAMES | own_pages(values)
+    if asked != values.get(QUESTIONS):
+        fields[QUESTIONS] = asked
+    if not fields:
+        raise _unchanged(UNCHANGED)
+    after, names = values | fields, NAMES | own_pages(values)
+    patch, left = _parts_left(document, campaign, records, after)
+    if BOXES in fields:
         said["boxes"] = box_changes(
             values,
             after,
             names,
-            left_text=bool(patch),
+            left_text="mass" in left,
             left_shown=attend_page(values) in slots,
         )
-    if not fields:
-        raise _unchanged(UNCHANGED)
+    if QUESTIONS in fields:
+        said["questions"] = question_changes(values, after, names, left=left)
     return fields, patch, said
 
 
 def _refuse_held(campaign, page):
-    """Refuse to delete Closing or an own page while "cannot attend Mass" is on it. The
-    list offers no Delete there, so only one drawn before the box came meets this."""
+    """Refuse to delete Closing or an own page while "cannot attend Mass" or a question
+    is on it. The list offers no Delete there, so only one drawn before that came meets
+    this."""
     values = campaign.active_configuration.values
     can_go = page == "closing" or page in own_pages(values)
-    if can_go and holds_attend(values, page):
-        raise UserFacingError(
-            _("This page can't be deleted."),
-            fix=HELD_LOCKED if campaign.structural_locked else HELD,
-        )
+    why = held(values, page, locked=campaign.structural_locked) if can_go else None
+    if why:
+        raise UserFacingError(_("This page can't be deleted."), fix=why)
 
 
 def _box_home(campaign, page):
@@ -459,6 +492,23 @@ def _refused_title(request, form):
     )
 
 
+def _refused_questions(request, state, campaign_id, rows):
+    """The questions again with what is wrong, which the page script reads into the
+    rows that are open. ``state`` is the one the Save was checked against."""
+    configuration, campaign = state[0], _content_campaign(state, campaign_id)
+    values = campaign.active_configuration.values
+    pages, _emails = catalog_entries(configuration, campaign)
+    slots = attend_pages(values, pages, shown_order(values, pages))
+    names = NAMES | own_pages(values)
+    context = {
+        "errors": refused_summary(rows),
+        "questions": question_list(values, slots, names, locked=False, rows=rows),
+    }
+    return _refused(
+        render(request, "stewardship/page-questions-refused.html", context, status=400)
+    )
+
+
 def _add_page(request, form, campaign, *, status=200):
     """Add a page, drawn for its GET, and again to refuse its Review: the page
     script then reads the errors into the page that is open."""
@@ -519,6 +569,8 @@ def _reviewed(request, service, actor, campaign_id, change, salt):
                 request.POST, change, service, actor, state, campaign_id, salt
             )
         return render(request, "stewardship/page-order-review.html", {"review": review})
+    except QuestionsRefused as refused:
+        return _refused_questions(request, state, campaign_id, refused.rows)
     except Refused as refused:
         if change == "rename":
             return _refused_title(request, refused.form)
@@ -565,11 +617,12 @@ def content_page_order(request, campaign_id):
         if change not in FIELDS:
             # No sources: an unknown change value, not an unexpected field.
             raise unexpected_fields()
-        action = form_action(
-            request.POST,
-            preview_fields={"base_digest", "change"} | FIELDS[change],
-            multiple_fields={"page", "box", "box_offered"} if change == "order" else (),
-        )
+        fields, many = {"base_digest", "change"} | FIELDS[change], set()
+        if change == "order":
+            asked, many = question_fields(request.POST)
+            fields |= asked
+            many |= {"page", "box", "box_offered"}
+        action = form_action(request.POST, preview_fields=fields, multiple_fields=many)
         salt = f"{SALT}:{campaign_id}"
         if action == "confirm":
             listing = catalog_url(tab="form")

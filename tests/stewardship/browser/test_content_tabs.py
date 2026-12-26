@@ -63,7 +63,7 @@ def test_the_family_form_moves_when_it_was_not_the_first_tab(page, component_ori
     eventually(page, FIRST_MOVABLE + " === 'closing'")
     assert menu.input_value() == "1"
     saves = page.locator("#page-order-form").get_by_role("button", name="Save")
-    assert saves.count() == 2 and saves.first.is_enabled()
+    assert saves.count() == 3 and saves.first.is_enabled()
     assert problems == []
 
 

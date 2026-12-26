@@ -14,7 +14,6 @@ from parishkit.stewardship.campaigns.family_pages import (
     BUILT_IN,
     OWN_LIMIT,
     TITLE_LIMIT,
-    holds_attend,
     own_pages,
     page_order,
     title_seen,
@@ -23,7 +22,8 @@ from parishkit.stewardship.campaigns.family_pages import (
 from parishkit.stewardship.web.admin_forms import AdminForm
 
 from .content_forms import ContentForm
-from .page_boxes import HELD, HELD_LOCKED, box_list
+from .page_boxes import attend_pages, box_list
+from .page_questions import held, question_list
 
 # The pages that never move: Welcome carries the form's notices, and Submit
 # needs Review.
@@ -149,9 +149,10 @@ def page_list(values, pages, *, movable, locked=False):
     texts, ``fixed`` ("first" or "last") for one that never moves, with the
     ``fixed_label`` that says so, and its ``position`` among those that can.
     ``deletable`` marks one that can be taken away here: a page of the parish's own
-    (``own``) or Closing, unless it holds "cannot attend Mass". Any other says why it
-    is ``required``; ``locked`` is whether the settings that ask for one, and the
-    "cannot" boxes, can no longer change.
+    (``own``) or Closing, unless it holds "cannot attend Mass" or a question
+    (``page_questions.held``). Any other says why it is ``required``; ``locked`` is
+    whether the settings that ask for one, the "cannot" boxes and the questions can
+    no longer change.
 
     ``hidden`` are the pages that a setting keeps out of the form, each with the
     reason; the stored order keeps their places (``family_pages.with_shown_order``).
@@ -160,7 +161,8 @@ def page_list(values, pages, *, movable, locked=False):
     pages can no longer change (``pages_changeable``). There are ``own_count`` own
     pages, at most ``own_limit`` (``is_full``). ``order`` is the saved order and
     ``usual`` the usual one, of the shown pages, by which the page script knows an
-    unsaved move. ``boxes`` are the "cannot" boxes (``page_boxes.box_list``).
+    unsaved move. ``boxes`` are the "cannot" boxes (``page_boxes.box_list``) and
+    ``questions`` the parish's own questions (``page_questions.question_list``).
     """
     by_slot = {page["slot"]: page for page in pages}
     order = shown_order(values, pages)
@@ -176,14 +178,15 @@ def page_list(values, pages, *, movable, locked=False):
 
     def row(key, fixed=None):
         """One page's row."""
-        held = holds_attend(values, key) and (key in own or key == "closing")
+        can_go = key in own or key == "closing"
+        why = held(values, key, locked=locked) if can_go else reasons.get(key)
         return {
             "key": key,
             "name": names[key],
             "texts": texts_of(key),
             "own": key in own,
-            "deletable": not held and (key in own or key == "closing"),
-            "required": (HELD_LOCKED if locked else HELD) if held else reasons.get(key),
+            "deletable": can_go and not why,
+            "required": why,
             "fixed": fixed,
             "fixed_label": FIXED.get(key),
             "position": None if fixed else order.index(key) + 1,
@@ -206,13 +209,18 @@ def page_list(values, pages, *, movable, locked=False):
         "places": range(1, len(usual) + 1),
         "usual": " ".join(usual),
         "is_usual": order == usual,
-        "order": " ".join(order),
         "own_count": len(own),
         "own_limit": OWN_LIMIT,
         "is_full": len(own) >= OWN_LIMIT,
         "title_limit": TITLE_LIMIT,
         "movable": movable,
         "boxes": box_list(values, pages, order, names, locked=locked or not movable),
+        "questions": question_list(
+            values,
+            attend_pages(values, pages, order),
+            names,
+            locked=locked or not movable,
+        ),
         # Whether Campaign settings can bring a hidden page back.
         "switchable": movable and not locked,
     }

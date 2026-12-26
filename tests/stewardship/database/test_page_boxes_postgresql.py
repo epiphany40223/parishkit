@@ -99,7 +99,7 @@ def test_the_boxes_and_the_order_are_one_change(auth_service, google):
     assert "Cannot participate in Ministries" not in text
 
     same = boxes(browser, store, *ASKED)
-    assert same.status_code == 400 and b"the boxes are as saved" in same.content
+    assert same.status_code == 400 and b"questions are as saved" in same.content
     preview = boxes(browser, store, "cannot_attend", order=OWN, page="census")
     answer = preview.content.decode()
     assert "Save the order and the boxes?" in answer

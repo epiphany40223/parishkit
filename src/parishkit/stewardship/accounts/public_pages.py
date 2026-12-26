@@ -26,7 +26,7 @@ from django.shortcuts import render
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
-from parishkit.stewardship.campaigns.family_pages import SWITCHES, boxes_off
+from parishkit.stewardship.campaigns.family_pages import SWITCHES, boxes_off, questions
 from parishkit.stewardship.web.presentation import parish_date
 
 from .branding_context import display_parish
@@ -96,6 +96,7 @@ def campaign_facts(request):
     - ``additional``: whether the form offers a note to the parish;
     - ``cannot_attend``, ``cannot_serve``, ``cannot_give``: whether the form has that
       box (its module is on and the Administrator didn't switch it off);
+    - ``questions``: whether the parish asks questions of its own;
     - ``publication``: whether the deployment's ``parishsoft_publication``
       setting lets an Administrator copy approved changes into ParishSoft;
     - ``general``: True when there is no current campaign to read (before
@@ -111,7 +112,10 @@ def campaign_facts(request):
     values = current_campaign_values() if display_parish(request) else None
     if not values:
         return facts | dict.fromkeys(
-            ("general", "census", "ministry", "financial", "additional", *SWITCHES),
+            (
+                *("general", "census", "ministry", "financial", "additional"),
+                *("questions", *SWITCHES),
+            ),
             True,
         )
     modules, off = set(values.get("modules", ())), boxes_off(values)
@@ -121,6 +125,7 @@ def campaign_facts(request):
         "ministry": "ministry" in modules,
         "financial": "financial" in modules,
         "additional": values.get("additional_information") is True,
+        "questions": bool(questions(values)),
         "cannot_attend": "cannot_attend" not in off,
         "cannot_serve": "ministry" in modules and "cannot_serve" not in off,
         "cannot_give": "financial" in modules and "cannot_give" not in off,
