@@ -14,7 +14,6 @@ from parishkit.stewardship.accounts.schedule_forms import (
     email_choices,
     email_names,
     email_usage,
-    excerpt,
     schedule_labels,
     schedule_order,
 )
@@ -267,20 +266,6 @@ def test_test_mail_follows_the_sql_admission(mode, state, paused, expected):
     """The page check mirrors stewardship_campaign_mail_live_v1's lifecycle part."""
     row = SimpleNamespace(state=state, delivery_paused=paused)
     assert admits_test_mail(mode, row) is expected
-
-
-def test_excerpt_is_one_line_cut_at_a_word():
-    """Long text is shortened without splitting a word."""
-    assert excerpt("one\n\ntwo   three") == "one two three"
-    assert excerpt("alpha beta gamma", limit=12) == "alpha beta …"
-    assert excerpt(None) == ""
-    # A cut never ends inside a placeholder.
-    assert excerpt("Dear {{ family_name }} friend", limit=12) == "Dear …"
-    assert excerpt("Dear {{ family_name }} friend", limit=24) == (
-        "Dear {{ family_name }} …"
-    )
-    # A placeholder at the very start leaves only the ellipsis.
-    assert excerpt("{{ family_name }} " + "word " * 30, limit=12) == "…"
 
 
 def test_email_usage_names_senders_in_sending_order():

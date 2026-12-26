@@ -41,6 +41,7 @@ from . import admin_navigation, schedule_suggestions, suggested_reports
 from .admin_editing import confirm, error_response, principal
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
+from .content_tabs import catalog_url
 from .content_views import _records
 from .email_order import creation_order, schedulable
 from .limiting import LimiterUnavailable
@@ -270,7 +271,7 @@ def _page(
             # browser's, so the command line's post sends a matching zone.
             "zone": (request.POST.get("zone") if request.method == "POST" else None)
             or campaign.active_configuration.values["timezone"],
-            "templates_url": reverse("admin:content_catalog"),
+            "templates_url": catalog_url(tab="emails"),
             # Proposed dates arrive in the query string from campaign
             # settings, but POSTs with a query string are refused, so the
             # form posts to the clean path and carries the dates as fields.

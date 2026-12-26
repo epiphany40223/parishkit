@@ -16,6 +16,7 @@ from django.urls import get_resolver, reverse
 
 from parishkit.stewardship.accounts import admin_context
 from parishkit.stewardship.accounts import admin_navigation as navigation
+from parishkit.stewardship.accounts.content_tabs import tab_query
 
 
 @pytest.fixture(autouse=True)
@@ -128,9 +129,16 @@ def test_every_admin_page_renders_a_breadcrumb_trail(name):
     for ancestor, crumb in zip(chain[:-1], trail[-len(chain) : -1], strict=True):
         assert crumb["label"] == navigation.PAGES[ancestor].label
         needed = navigation.route_parameters()[ancestor]
+        # Pages and emails opens at the tab that lists the page's subject (#1063).
+        query = (
+            "?" + tab_query(arguments["kind"], arguments["slot"])
+            if ancestor == "content_catalog" and "slot" in arguments
+            else ""
+        )
         # A POST-only review page is named but never linked.
         assert crumb["url"] == (
             reverse(f"admin:{ancestor}", kwargs={key: arguments[key] for key in needed})
+            + query
             if navigation.PAGES[ancestor].linkable
             else None
         )
@@ -166,7 +174,7 @@ def test_current_item_and_section_follow_the_page_chain():
         navigation.PAGES["content_catalog"].label,
         navigation.PAGES["content_edit"].label,
     ]
-    assert trail[2]["url"] == reverse("admin:content_catalog")
+    assert trail[2]["url"] == reverse("admin:content_catalog") + "?tab=emails"
 
 
 def test_sections_without_visible_entries_are_omitted():

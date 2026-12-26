@@ -2127,7 +2127,8 @@
   // earlier press left there, and of the warning of another form in the
   // same row (Confirm beside Cancel).
   const BUTTON_ROWS = ".actions, .setup-actions, .campaign-step-actions, p, label, "
-    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action, .bulk-bar";
+    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action, .bulk-bar, "
+    + ".page-order-actions, [data-own-page-dialog] .dialog-actions";
   const afterButtons = (control) => {
     let place = control;
     for (let row = control.closest(BUTTON_ROWS); row;
@@ -3104,6 +3105,24 @@
       if (popped) window.history.pushState(null, "", settledAddress);
       return;
     }
+    // A form in the shown panel that waits for its own Save and holds a change
+    // (data-discard-form, below; the order of the Family pages, #1063) would go
+    // out of sight with it, so the shared dialog asks first. Leaving empties the
+    // panel, which is then read again, as saved, when its tab is next chosen.
+    const by = row.closest("[data-discard-form]");
+    const unsaved = by && document.getElementById(by.dataset.discardForm);
+    const asks = by && document.getElementById(by.dataset.discardDialog);
+    const left = shown && tabPanel(shown);
+    if (unsaved && left?.contains(unsaved) && asks instanceof HTMLDialogElement && holdsChange(unsaved)) {
+      if (popped) window.history.pushState(null, "", settledAddress);
+      askBeforeDiscard(asks, tab, () => {
+        left.replaceChildren();
+        left.removeAttribute("data-tab-loaded");
+        gateChanges();
+        chooseTab(tab);
+      });
+      return;
+    }
     // Not on Back or Forward: the address is already the entry popped to.
     if (!popped && shown && tabPanel(shown)) panelAddresses.set(tabPanel(shown), window.location.href);
     const address = new URL(panelAddresses.get(panel) || tab.href);
@@ -3832,13 +3851,18 @@
     label.querySelector("[data-label-keep]").hidden = changed;
     label.querySelector("[data-label-save]").hidden = !changed;
   };
+  // Not once its review was closed without an outcome (leaveUnanswered): the
+  // change may have been made, so no question may call it unsaved. A text that
+  // is saved nowhere (data-check-words) would be lost all the same.
+  const holdsChange = (form) => (Boolean(form.dataset.checkWords) || !leftDialogs.has(leftKey(form)))
+    && (form.hasAttribute("data-require-change")
+      ? form.hasAttribute("data-holds-change")
+      : changedNames(form, formState(form, true)).size > 0);
   const stepHoldsChange = () => chosenUploads().length > 0
-    || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")]
-      .some((form) => (form.hasAttribute("data-require-change")
-        ? form.hasAttribute("data-holds-change")
-        : changedNames(form, formState(form, true)).size > 0))
+    || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")].some(holdsChange)
     || [...document.querySelectorAll("form[data-setup-save]")].some(setupHoldsChange);
-  const askBeforeDiscard = (dialog, link) => {
+  // `go` replaces following the link (a tab, chooseTab).
+  const askBeforeDiscard = (dialog, link, go = null) => {
     wireDialog(dialog);
     if (!dialog.parishDiscard) {
       dialog.parishDiscard = {link, leaving: false};
@@ -3846,7 +3870,8 @@
         const state = dialog.parishDiscard;
         state.leaving = true;
         dialog.close();
-        window.location.assign(state.link.href);
+        if (state.go) state.go();
+        else window.location.assign(state.link.href);
       });
       dialog.addEventListener("close", () => {
         const state = dialog.parishDiscard;
@@ -3859,6 +3884,7 @@
       });
     }
     dialog.parishDiscard.link = link;
+    dialog.parishDiscard.go = go;
     dialog.parishDiscard.leaving = false;
     dialog.parishDiscard.before = document.activeElement;
     dialog.showModal();
@@ -3868,14 +3894,17 @@
   // A link that replaces what a form holds (the content editor's Reset to
   // the default text, #3268) asks the same way: data-discard-form names the
   // form, and data-discard-dialog the dialog that asks while it holds typing.
+  // On an element round links both stand for every link in it that leaves the
+  // page (Pages and emails, whose order of the pages waits for its Save, #1063).
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
-    const link = event.target.closest("a[href][data-discard-form]");
-    const form = link && document.getElementById(link.dataset.discardForm);
-    const dialog = link && document.getElementById(link.dataset.discardDialog);
-    if (!form || !(dialog instanceof HTMLDialogElement)
-      || !changedNames(form, formState(form, true)).size) return;
+    const link = event.target.closest("a[href]");
+    const by = link?.closest("[data-discard-form]");
+    if (!by || link.target === "_blank" || link.getAttribute("href").startsWith("#")) return;
+    const form = document.getElementById(by.dataset.discardForm);
+    const dialog = document.getElementById(by.dataset.discardDialog);
+    if (!form || !(dialog instanceof HTMLDialogElement) || !holdsChange(form)) return;
     event.preventDefault();
     askBeforeDiscard(dialog, link);
   });
@@ -6727,6 +6756,12 @@
   // the dialog may be closed; lost, when no answer came; left, once it was
   // closed without one, after which nothing may act on a late answer.
   let confirming = null;
+  // ``words`` of an unknown outcome (CONFIRM_UNREACHABLE to CONFIRM_HELD) for
+  // ``form``. Their first sentence says what happened, the rest to reload the
+  // page. That would lose the text of a form with nothing saved behind it (Add
+  // a page, #1063), so such a form says where to look (data-check-words).
+  const wordsFor = (form, words) => (form?.dataset.checkWords
+    ? `${words.slice(0, words.indexOf(".") + 1)} ${form.dataset.checkWords}` : words);
   // Draw ``words`` as a warning at ``control`` for a dialog left without its
   // outcome (``entry``, of leftDialogs): in a row of its own under a table
   // row, since the Actions column is too narrow, else after the control's
@@ -6735,7 +6770,7 @@
   const drawLeft = (entry, control, words) => {
     const note = document.createElement("div");
     const line = document.createElement("p");
-    line.textContent = words;
+    line.textContent = wordsFor(entry.state.form, words);
     drawRefusal(note, REFUSAL_WARNING, [line]);
     note.removeAttribute("role"); // said by announce, once
     note.setAttribute("data-in-place-error", "");
@@ -7151,7 +7186,10 @@
     const error = state.dialog.querySelector("[data-confirm-error]");
     const drawn = Array.isArray(text);
     const nodes = drawn ? [...text] : [document.createElement("p")];
-    if (!drawn) nodes[0].textContent = text;
+    if (!drawn) {
+      const unknown = still || text === CONFIRM_UNREACHABLE.text;
+      nodes[0].textContent = unknown ? wordsFor(state.form, text) : text;
+    }
     const words = squeeze(nodes.map((node) => node.textContent).join(" "));
     if (link && sameOrigin(link.href)) {
       const line = document.createElement("p");
@@ -7362,6 +7400,15 @@
   const leaveUnanswered = (state) => {
     state.left = true;
     window.clearTimeout(state.slowTimer);
+    // A review asked for in another dialog (Rename an own page, #1063): that
+    // one closes too, so the words stand on the page, at what opened it.
+    const outer = state.opener.closest("dialog[data-own-page-dialog]");
+    const by = outer && document.querySelector(`[data-own-page-open="${outer.id}"]`);
+    if (by) {
+      outer.close();
+      by.focus();
+      state.opener = by;
+    }
     const key = leftKey(state.form);
     clearLeft(key);
     const entry = {state, notes: new Map(), region: state.opener.closest(REGIONS)?.id || ""};
@@ -7782,9 +7829,10 @@
     };
   };
   // A kept line may also name the element focus moves to (focus: an id):
-  // a campaign wizard sub-page's return focuses its item's row on Pages and
-  // emails (#1404 PR 6b; UX conventions, "Wizards", rule 10), after the
-  // line is written, so the line is still read as a status.
+  // the return from Pages and emails' editor, in the campaign wizard or not
+  // (data-review-return-focus), focuses its item's row (#1404 PR 6b; UX
+  // conventions, "Wizards", rule 10), after the line is written, so the line
+  // is still read as a status.
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(REVIEW_OUTCOME) || "null");
     window.sessionStorage.removeItem(REVIEW_OUTCOME);
@@ -8146,7 +8194,9 @@
         // page's status line (Create the campaign opens the next Campaign
         // setup step, #1404), in place of the dialog's own.
         back: answer?.getAttribute("data-review-return") || "",
-        backOutcome: answer?.getAttribute("data-review-return-outcome") || ""}};
+        backOutcome: answer?.getAttribute("data-review-return-outcome") || "",
+        // And the element there that takes focus: Add a page's new row (#1063).
+        backFocus: answer?.getAttribute("data-review-return-focus") || ""}};
     gateReview(dialog);
     if (unavailable) {
       const status = dialog.querySelector("[data-confirm-status]");
@@ -8371,7 +8421,8 @@
       const target = new URL(back, document.baseURI);
       try {
         window.sessionStorage.setItem(REVIEW_OUTCOME, JSON.stringify(
-          {path: target.pathname, id: outcome, text, at: Date.now()}));
+          {path: target.pathname, id: outcome, text,
+            focus: review.backFocus || (own ? "" : dialog.dataset.reviewReturnFocus), at: Date.now()}));
       } catch { /* No storage: Users shows no status line. */ }
       state.done = true;
       dialog.close();

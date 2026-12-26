@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="132" viewBox="0 0 640 132" font-family="system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif" font-size="15" fill="currentColor">
+<!-- A form part's sample (accounts/form_parts.py), always shown on a light sheet. -->
+<text x="0" y="18" font-weight="600">Additional information (optional)</text>
+<rect x="0.5" y="30.5" width="639" height="100" rx="6" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="14" y="56" fill-opacity=".75">Is there anything else you would like us to know?</text>
+<path d="M624 124l6-6M618 124l12-12" stroke="currentColor" stroke-opacity=".5"/>
+</svg>

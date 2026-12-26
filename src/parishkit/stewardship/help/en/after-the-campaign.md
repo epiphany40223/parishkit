@@ -40,9 +40,10 @@ receipts and report emails wait until an Administrator
 
 A form opened in the last hours says until when it can be submitted. A Family
 still filling it in at the end is told that the campaign has closed and that
-answers it had not submitted were not saved. It also sees the "After the
-campaign" text from [Pages and emails](page:content_catalog), so keep the
-parish's contact details there.
+answers it had not submitted were not saved.
+
+It also sees the "After the campaign" text from [Pages and emails](page:content_catalog), under **Outside the
+form**, so keep the parish's contact details there.
 
 ## See what is left {#left roles=administrator}
 

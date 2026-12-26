@@ -72,7 +72,7 @@ def test_the_editor_saves_directly_and_goes_back(auth_service, google):
     browser, _ = signed_in()
     with web():
         body = browser.get(EDITOR).content.decode()
-    assert_direct(body, "content-form", CATALOG)
+    assert_direct(body, "content-form", CATALOG + "?tab=form")
     assert ">Preview changes</button>" not in body
     assert 'data-direct-save data-direct-saved="Family welcome saved."' in body
     data = fields(base_digest=store.active().digest, html="<p>Saved directly</p>") | {

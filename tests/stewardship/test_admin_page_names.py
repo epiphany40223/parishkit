@@ -47,6 +47,7 @@ TEMPLATES = {
     "campaign_mail_families": "campaign-mail-families.html",
     "schedule_settings": "schedule-settings.html",
     "schedule_new": "schedule-entry.html",
+    "content_page_add": "own-page-add.html",
     "schedule_edit": "schedule-entry.html",
     "schedule_calendar": "schedule-calendar.html",
     "share_settings": "share-settings.html",

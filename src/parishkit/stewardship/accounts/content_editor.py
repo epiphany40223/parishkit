@@ -6,8 +6,8 @@ draws (the email's, the Family page's or the report email's width and type),
 whether a paragraph that is only one bold link is drawn as a button
 (``web.buttons``), which its Button tool makes, the placeholders its
 Placeholder button lists, every placeholder name the text accepts, the sizes
-its Image tool offers, where its Link and Button tools can lead, and what the
-text must include.
+its Image tool offers, where its Link and Button tools can lead, the form parts
+its Form part tool places (``form_parts``), and what the text must include.
 
 The list holds only placeholders that show something where the text is used.
 One the server accepts but fills in empty there (a Family's names on a page
@@ -28,9 +28,12 @@ from parishkit.stewardship.web.content import (
 )
 from parishkit.stewardship.web.hosted_file_types import MAX_FILE_BYTES
 
+from .content_tabs import OUTSIDE
+from .form_parts import page_parts
+
 # The pages shown before anyone signs in, drawn on the sign-in card: no
 # Family is known there (responses.availability).
-SIGNED_OUT_PAGES = frozenset({"login_help", "access_denied", "pre_start", "post_end"})
+SIGNED_OUT_PAGES = frozenset(OUTSIDE)
 
 # An image's sizes (#3268), as widths in pixels. Full width is the text's own:
 # an email's column (the 600-pixel sheet less its sides; mail_layout), and a
@@ -139,6 +142,8 @@ class EditorTools:
     max_image_bytes: int = MAX_FILE_BYTES
     # What a link or a button can lead to, of the Link dialog's choices.
     links: tuple = ("web", "mail")
+    # A Family page's form parts (#1063); without any no Form part tool is drawn.
+    parts: tuple = ()
 
 
 def _accepted(kind, slot):
@@ -193,6 +198,7 @@ def editor_tools(kind, slot):
         groups=groups,
         known=tuple(sorted(accepted)),
         links=tuple(links),
+        parts=page_parts(slot) if kind == "page" else (),
         needs=(
             ("family_url", _("Family's link")),
             ("family_code", _("Family's code")),

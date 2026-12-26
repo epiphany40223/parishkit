@@ -2,6 +2,7 @@
 
 import pytest
 
+from .content_catalog_components import EMAILS
 from .content_catalog_components import RESAVE as CATALOG_RESAVE
 from .content_page_components import EDITOR_BLOCKED, EDITOR_STALE
 from .go_live_components import RESAVE
@@ -95,16 +96,16 @@ def test_pages_and_emails_and_the_editor_draw_the_same_icons(
     """Each state has one icon in the list a row is reached from, on Pages
     and emails and in the editor it opens (UI-R-022, #3416)."""
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + CATALOG_RESAVE)
-    for words, blocked in (
-        ("Re-save recommended", False),
-        ("Can't be sent until fixed", True),
+    for tab, words, blocked in (
+        ("", "Re-save recommended", False),
+        (EMAILS, "Can't be sent until fixed", True),
     ):
+        page.goto(component_origin + CATALOG_RESAVE + tab)
         badge = page.locator("main .badge").filter(has_text=words)
         expect(badge).to_have_count(1)
         _check_state(badge, blocked)
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert axe_violations(page, axe_source) == []
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert axe_violations(page, axe_source) == []
     for path, blocked in ((EDITOR_STALE, False), (EDITOR_BLOCKED, True)):
         page.goto(component_origin + path)
         _check_state(page.locator("[data-resave-notice]"), blocked)

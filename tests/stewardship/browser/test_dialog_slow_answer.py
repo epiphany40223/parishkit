@@ -124,11 +124,11 @@ def hold_posts(page):
     return held
 
 
-def close_slow(page, held):
-    """Wait until the open dialog may be closed, and close it."""
+def close_slow(page, held, words=SLOW):
+    """Wait until the open dialog says ``words`` and may be closed, and close it."""
     eventually(page, "document.querySelector('dialog[open] [aria-busy]') !== null")
     page.clock.fast_forward(61_000)
-    check_line(page, WARNING, SLOW)
+    check_line(page, WARNING, words)
     page.locator("dialog[open]").get_by_role("button", name="Close").click()
     has_count(page.locator("dialog[open]"), 0)
     assert len(held) == 1

@@ -35,6 +35,7 @@ from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAM
 from parishkit.stewardship.web.error_pages import ERROR_PAGE_ATTRIBUTE
 from parishkit.stewardship.web.refusals import UserFacingUnavailable
 
+from .content_tabs import tab_query
 from .policy import Capability
 
 NAMESPACE = "admin"
@@ -154,10 +155,12 @@ PAGES = {
         "content_catalog",
         linkable=False,
     ),
-    # Answers only the Family pages list's Save and its review (#1063).
+    # A new page of the parish's own, in the content editor (#1063).
+    "content_page_add": Page("campaign", _("Add a page"), "content_catalog"),
+    # Answers only the Family pages list's changes and their reviews (#1063).
     "content_page_order": Page(
         "campaign",
-        _("Order of the Family pages"),
+        _("Change the Family pages"),
         "content_catalog",
         linkable=False,
     ),
@@ -1017,7 +1020,8 @@ def remember_origin(request, request_id, path=None):
 
     ``request.path`` is the editor's own URL (every editor confirms by
     posting to itself); an action that posts elsewhere, such as the
-    scheduled emails table's Delete (#878), names its page as ``path``. Only
+    scheduled emails table's Delete (#878), names its page as ``path``, with
+    its query if it has one (``change_query``). Only
     the most recent changes are kept, so the session stays small.
     """
     session = getattr(request, "session", None)
@@ -1047,7 +1051,7 @@ def change_origin(request, request_id, *, others=False):
     if not isinstance(path, str):
         return None
     try:
-        match = resolve(path)
+        match = resolve(path.partition("?")[0])
     except Resolver404:
         return None
     name = match.url_name
@@ -1059,6 +1063,13 @@ def change_origin(request, request_id, *, others=False):
         return None
     needed = route_parameters().get(name, ())
     return name, {key: match.kwargs[key] for key in needed if key in match.kwargs}
+
+
+def change_query(request, request_id):
+    """The query of the page ``change_origin`` names, or an empty text."""
+    session = getattr(request, "session", None)
+    path = session.get(ORIGINS_KEY, {}).get(str(request_id)) if session else None
+    return path.partition("?")[2] if isinstance(path, str) else ""
 
 
 @cache
@@ -1193,7 +1204,7 @@ def back(match, placed=None, items=None):
     """
     _name, chain, arguments = _resolved(match, placed)
     labels = _names(items) | (placed.labels if placed else {})
-    queries = placed.queries if placed else {}
+    queries = _queries(placed, arguments)
     offered = _offered(items)
     for ancestor in reversed(chain[:-1]):
         url = _with_query(_link(ancestor, arguments, offered), queries.get(ancestor))
@@ -1254,10 +1265,20 @@ def build(match, items, placed=None):
                 }
             )
     labels = _names(items) | (placed.labels if placed else {})
-    queries = placed.queries if placed else {}
+    queries = _queries(placed, arguments)
     return sections, _breadcrumbs(
         name, chain, arguments, sections, labels, _offered(items), queries
     )
+
+
+def _queries(placed, arguments):
+    """Each ancestor's query, by URL name. Pages and emails opens at the tab that
+    lists the page or email a trail is about (``content_tabs``)."""
+    queries = dict(placed.queries) if placed else {}
+    if "kind" in arguments and "slot" in arguments:
+        tab = tab_query(arguments["kind"], arguments["slot"])
+        queries.setdefault("content_catalog", tab)
+    return queries
 
 
 def _with_query(url, query):

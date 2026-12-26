@@ -25,8 +25,9 @@ an out-of-date preview) is raised and shown in the dialog.
 
 An icon whose Family page this campaign does not show (the Financial page
 while Financial stewardship is off; the Member pages while both Census and
-Ministries are) cannot be uploaded: its slot shows Upload unavailable, named
-by the reason, and the server refuses such an upload at the field (#563).
+Ministries are; the Closing page once it was deleted) cannot be uploaded: its
+slot shows Upload unavailable, named by the reason, and the server refuses such
+an upload at the field (#563).
 The Financial page can still appear for a Family whose earlier financial
 answers await a decision after the module was turned off (family-v1.js's
 unresolved ``financial.removed`` conflict); that page is transitional, so
@@ -51,6 +52,7 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import ARTWORK_SLOTS
+from parishkit.stewardship.campaigns.family_pages import has_text
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.admin_forms import AdminForm
@@ -161,7 +163,7 @@ SLOT_LABELS = {
 }
 
 # Why a slot's icon would not be seen, by slot, for the slots that belong to
-# a Family page only some campaign modules show (#563).
+# a Family page only some campaign modules show (#563), and for Closing's (#1063).
 UNAVAILABLE = {
     "financial": _(
         "Families see no Financial stewardship page while Financial stewardship is off "
@@ -171,6 +173,10 @@ UNAVAILABLE = {
         "Families see no Member pages while Census and Ministries are both "
         "off for this campaign, so this icon cannot be uploaded."
     ),
+    "closing": _(
+        "Families see no Closing page in this campaign, so this icon cannot be "
+        "uploaded."
+    ),
 }
 # The campaign modules that show each such slot's Family page (family-v1.js:
 # the Member pages need Census or Ministries; the Financial page, Financial,
@@ -179,15 +185,24 @@ UNAVAILABLE = {
 SLOT_MODULES = {"financial": {"financial"}, "member": {"census", "ministry"}}
 
 
-def unavailable(campaign, slot):
+def shows_closing(configuration, campaign):
+    """Whether Families see a Closing page: while its text has words."""
+    from .content_views import _records, closing_html
+
+    return has_text(closing_html(_records(configuration, campaign.pk)))
+
+
+def unavailable(campaign, slot, *, closing):
     """Why ``slot`` cannot take an image for ``campaign``, or None when it can.
 
     A slot whose Family page the campaign's modules do not show would hold an
     image Families almost never see (only the Financial page of an unresolved
     financial.removed conflict), so its upload is shown unavailable with this reason
     and refused by the server (#563). Its current image, if any, can still
-    be removed.
+    be removed. ``closing`` is ``shows_closing``.
     """
+    if slot == "closing" and not closing:
+        return UNAVAILABLE[slot]
     modules = set(campaign.active_configuration.values.get("modules", ()))
     if slot in SLOT_MODULES and not modules & SLOT_MODULES[slot]:
         return UNAVAILABLE[slot]
@@ -327,13 +342,14 @@ def _page(request, service, configuration, campaign, forms_by_slot, *, status=20
     whose errors are marked on its field and summarized above the heading.
     """
     images = current_images(campaign)
+    closing = shows_closing(configuration, campaign)
     slots = []
     for slot in ARTWORK_SLOTS:
         form = forms_by_slot.get(slot) or ArtworkForm(
             initial={"base_digest": configuration.active_configuration.digest},
             auto_id=f"id_{slot}_%s",
         )
-        reason = unavailable(campaign, slot)
+        reason = unavailable(campaign, slot, closing=closing)
         if reason is not None:
             name_unavailable(form, slot)
         slots.append(
@@ -555,10 +571,11 @@ def _save(request, service, actor, campaign_id):
     campaign = _campaign(configuration, campaign_id)
     if request.POST.get("base_digest") != configuration.active_configuration.digest:
         raise stale_page()
+    closing = shows_closing(configuration, campaign)
     for slot in staged:
-        if reason := unavailable(campaign, slot):
+        if reason := unavailable(campaign, slot, closing=closing):
             # The page greys such a slot's field and its staging refuses it,
-            # and modules changed meanwhile move the version (refused above),
+            # and modules or a text changed meanwhile move the version (refused above),
             # so only a request that skips the page lands here.
             raise UserFacingError(reason, fix=_("Nothing was saved."))
     artwork = dict(campaign.active_configuration.values.get("artwork", {}))
@@ -688,7 +705,8 @@ def artwork_upload(request, campaign_id, slot):
                 allowed={"base_digest", "csrfmiddlewaretoken", "image"},
             )
         form = ArtworkForm(request.POST, request.FILES, auto_id=f"id_{slot}_%s")
-        reason = unavailable(campaign, slot)
+        closing = shows_closing(configuration, campaign)
+        reason = unavailable(campaign, slot, closing=closing)
         if reason is not None:
             # The page shows this upload unavailable; a request that skips it
             # is refused at the field like any other upload error (#563).

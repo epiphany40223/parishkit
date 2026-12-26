@@ -1,6 +1,7 @@
 """A parish's own pages (#1063, migration 0274) in SQL and through the installer.
 
-No screen saves one yet, so the changes here are patches given to the installer.
+The changes here are patches given to the installer; Pages and emails' own requests
+are in ``test_page_order_postgresql.py``.
 """
 
 from importlib import import_module
@@ -216,7 +217,11 @@ def test_an_own_page_in_the_form_its_history_and_its_end(
     assert labels["own_1"] == "Our building"
     census = next(row for row in history["entries"] if row["slot"] == "census")
     shown = retained_content(auth_service, harness.campaign.pk, census["id"])
-    assert shown["sample"]["html"] == "<p>Above</p><p>Below</p>"
+    # Its sample shows the form's part in its place.
+    above, _part, below = shown["sample"]["html"].partition(
+        '<p><img src="/static/stewardship/form-parts/household.svg"'
+    )
+    assert above == "<p>Above</p>" and below.endswith("</p><p>Below</p>")
 
     # Deleted with its text. The highest ID stays, though the order is the usual.
     install(harness, design(last=1), own_1=None)

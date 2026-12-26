@@ -2551,7 +2551,8 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `content_edit` | _page or email name_ | Pages and emails | Administrator | Edit page or email | `/admin/campaign/content/<kind>/<slot>/` | (same) | Object-named (exception). |
 | `content_revision` | _email name_ | Pages and emails | Administrator | _email template name_; Content revision | `/admin/campaign/content/email/<slot>/<revision>/` | (same) | Object-named (exception); links its own test page. |
 | `content_delete` | Delete email templates | Pages and emails | Administrator | (new, #879) | `/admin/campaign/content/deletion/` (POST only) | (same) | The email tables' confirmation dialog posts here. |
-| `content_page_order` | Order of the Family pages | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/order/` (POST only) | (same) | The Family pages list's Save and its review post here. |
+| `content_page_order` | Change the Family pages | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/order/` (POST only) | (same) | The Family pages list's Save, Rename and Delete, and their reviews, post here. |
+| `content_page_add` | Add a page | Pages and emails | Administrator | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/campaign/content/addition/` | (same) | The content editor of a new Family page, with its title; its review and Apply post here. |
 | `campaign_mail` | Preview and test email | _email name_ | Administrator | Campaign email test | `/admin/campaign/content/test/<revision>/` | (same) | Returns to the page it was opened from (Go live, Pause and resume mail). |
 | `campaign_mail_families` | Try this email as real Families | Preview and test email | Administrator | Send this email to chosen Families; Send to chosen Families | `/admin/campaign/content/test/<revision>/families/` | (same) | Renamed by [#3227](https://github.com/epiphany40223/parishkit/issues/3227); Preview and test email links it as Choose Families to try. |
 | `artwork_settings` | Campaign images | Menu: Campaign images | Administrator | (same) | `/admin/campaign/images/` | (same) |  |
@@ -3314,7 +3315,7 @@ a larger file at the field as it is chosen; the server refuses it on upload
 too. An icon whose
 Family page the campaign does not show (the Financial stewardship page icon while
 Financial stewardship is off; the Member pages icon while Census and
-Ministries are both off) has its upload controls greyed in place, with the
+Ministries are both off; the Closing page icon while Closing has no words) has its upload controls greyed in place, with the
 field and Upload named by that reason, and the server refuses such an upload
 at the field; an image the slot already holds can still be removed (#563).
 The Financial page can still appear, with its icon, for a Family whose
@@ -6722,14 +6723,47 @@ list marks every slot as default, edited or empty, and
 Each default passes the normal content validation described under
 [content and email templates](../data/spec.md#content-and-email-templates).
 
-On Pages and emails, **Family pages** lists the pages a Family opens after
+Pages and emails has three [tabs](../ui-conventions/spec.md#tabs), since it does three
+jobs that have little to do with each other (Administrator, December 26, 2026):
+
+| Tab | `?tab=` | What it holds |
+| --- | --- | --- |
+| **Family form** (first) | `form` | The pages of the form, in order |
+| **Outside the form** | `outside` | The texts Families see at sign-in, or while the form isn't open to them, each with when it shows |
+| **Emails** | `emails` | A panel for each mail type |
+
+They are tabs and not a
+[section navigation](../../ui-conventions/spec.md#family-components): nothing is
+edited on them that has a Save of its own but the order of the pages, the page is one
+step of the campaign wizard with one Continue, and one address keeps one menu entry
+and one place in the breadcrumb. What a tab holds is `content_tabs`, which also builds
+the address of a tab for every link: an editor, its breadcrumb and its review's Apply,
+a change's status page, the wizard, Go live and the schedule pages all lead back to
+the tab that lists the page or email. An editor's Apply also puts the focus on its row.
+Each tab has one status
+line for applied changes; Family form has another beside its list, for moves that
+aren't saved yet.
+
+**Family form** lists the pages a Family opens after
 signing in, in the form's order
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063); which pages move,
 and what the form does, are the
 [Family page designer](../family-page-designer/spec.md#the-page-list)'s). Each row
-has its position, its name, its texts with their states, each a link to its
-editor, and, when the page isn't shown, why. The texts Families see at sign-in or
-while the form isn't open are listed apart, as **Pages outside the form**.
+has its position, its name, and its texts with their states, each a link to its
+editor. **Outside the form** is a table: each text, when Families see it, and its
+state.
+
+- **Only pages that are in the form are in the list.** One that a setting asks for
+  stands under it while that is off, as **Switched off in Campaign settings**, one
+  line each with the reason and a link to Campaign settings. Once those settings
+  lock, the reason says so and there is no link. With none off there is no heading.
+- **Closing has Delete,** as an own page has. Its review shows the text that goes and
+  says that the page can't be restored; after Apply
+  [nothing offers it again](../family-page-designer/spec.md#the-page-list).
+- **Every other page says Required** where Delete would be, with a lock and the
+  reason in a [toggletip](../../ui-conventions/spec.md#pages-and-navigation)
+  (UI-R-005): every form has it, or the setting that asks for it. Until those
+  settings lock, the reason says that switching it off there removes the page.
 
 - A row moves by the [shared control](../../ui-conventions/spec.md#controls-and-saving)
   (UI-R-019), or all of them with **Use the usual order**, unavailable, with its
@@ -6740,21 +6774,55 @@ while the form isn't open are listed apart, as **Pages outside the form**.
   the form says it. Inside the campaign wizard it is reviewed the same way, as an
   email's deletion is there, since the step's own button only goes on; an order
   applied alone completes the step, as a saved text does.
-- The server takes every movable page once. A missing, repeated or
-  unknown one, an unchanged order and a list drawn before another change are
-  refused.
-- Once the campaign's structure is [locked](../spec.md#campaign-lifecycle), the list
-  has no controls and a notice says why. A list opened before then is refused at
-  Save, and at Apply.
+- The list posts the pages it shows, and the server takes each of them once. A
+  missing, repeated or unknown one, an unchanged order and a list drawn before
+  another change are refused. The server itself puts the pages that aren't in the
+  form at [their kept places](../family-page-designer/spec.md#the-page-list). When
+  the usual order moves one of them too, the review names it.
+- **[Own pages](../family-page-designer/spec.md#own-pages).** **Add a page**, at the end
+  of the list's header line, opens a page of its own: a title above
+  [the content editor](#the-content-editor), with every tool of a Family page but
+  Form part (Administrator, December 26, 2026). Images come from Hosted files, so
+  they work before the page exists. Its review says that every Family has to open
+  the page, and shows the pages now and after, and the text. Nothing is stored
+  before its Apply, which then opens Pages and emails at the new page's row. Inside the campaign wizard it is
+  reviewed the same way. The page goes last, before Review; its text is edited
+  later as the others are, with no default text to start from and nothing to remove.
+  A reload would lose the text, so no refusal or unknown outcome here asks for one:
+  the words say to look on Pages and emails in another tab, and that the text stays.
+  The line before the button counts the pages, and at five says why no more
+  can be added. A line under it says that such a page can hold text and pictures.
+- The row of an own page has **Rename** and **Delete**
+  ([UI-R-032](../../ui-conventions/spec.md#tables)). Rename asks in a dialog;
+  Delete goes to its review, which shows the text that goes and says that it can't
+  be restored.
+- A title or a text that can't be used is refused where it was typed, and stays
+  there: Rename's in its dialog, in a line whose room is kept. The page and its text
+  are one change, and the server alone gives a new page its ID. It checks the limit
+  of five and the version of the pages at the review, and the version at Apply.
+- **An unsaved move is never lost without a question.** Every link of the page, to a
+  text or to Campaign settings, and every other tab, Back and Forward among them, asks
+  first in the shared confirmation dialog
+  while the list holds one: Stay, or Leave without saving. The Admin menu and
+  closing the window leave as they do on every page. Once Save's review was closed
+  [without an answer](../ui-conventions/spec.md#review-dialog), no question is asked:
+  the order may have been saved, and the page says so.
+- Rename and Delete wait while a move isn't saved, with the reason: their
+  Apply draws the list anew. Their reviews show the pages now and after, too.
+- The pages can change until the campaign has ended, also while it is live. Then the
+  list has no controls and a notice says why. A list opened before is refused at
+  its review, and at Apply.
 
-Each mail type's emails are a short Admin table shown whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
+On **Emails**, each mail type's emails are a panel with a short Admin table shown whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
 subject (with its copy number when an earlier email
 of that type has the same subject, the name a schedule's **Email to send**
 list uses, [#3421](https://github.com/epiphany40223/parishkit/issues/3421)),
-the start of its plain text, the saved schedules that
-send it, named as on Dates and mail schedules ("No schedule" when none
-does), default or edited text, and its test page (Preview and send
-test, a link). Each table is an action table
+the saved schedules that
+send it, named as on Dates and mail schedules, each with its date and time
+("No schedule" when none
+does; the confirmation email says "Each Submit, right away"), default or edited text, and its test page (Preview and send
+test, a link). The panel's header has **Add an invitation** or **Add a reminder**. Each
+table is an action table
 ([row actions](../ui-conventions/spec.md#row-actions-and-confirmation),
 [#879](https://github.com/epiphany40223/parishkit/issues/879)): Edit opens
 the email's editor, and an email no schedule sends also has Delete and a
@@ -6914,6 +6982,12 @@ show nothing there: a Family's names on a page shown before sign-in, and the
 Family's code and the two site addresses on a page. In an invitation or
 reminder it also offers **Button to the Family's form**, which puts the green
 button with the Family's own link on a line of its own.
+
+**Form part** puts a part that the Family form draws itself, such as the pledge,
+at the caret, or moves it there. It is there only on a page that has one. What the
+block does, and what a save refuses, is in the
+[Family page designer](../family-page-designer/spec.md#form-parts-in-the-text). It
+is drawn as an image is, with nothing to choose, so it opens no dialog.
 
 **Image** opens a dialog that inserts an image from
 [Hosted files](../hosted-files/spec.md), and changes or removes one in the
@@ -7091,7 +7165,8 @@ while shut:
   [review](../ui-conventions/spec.md#review-dialog), which shows the text that
   goes and what is left, and whose button reads **Delete** or **Remove**, in the
   Campaign setup stepper too, where the editor's other saves are direct. While
-  it can't be used (nothing is saved, or a mail schedule sends the email) it is
+  it can't be used (nothing is saved, a mail schedule sends the email, or the page is
+  Closing or an own page, which is deleted whole) it is
   unavailable, with the reason beside it.
 
 **Why the editor changes the text itself.** The browsers' editing commands
@@ -7416,8 +7491,8 @@ live.
   it discards a file ([wizard rule 5](../ui-conventions/spec.md#wizards));
   once it is applied the slots are redrawn in place and the page stays on
   its step, as outside the wizard.
-- **Pages and emails** (#1404 PR 6b). The list keeps its order (pages, then
-  emails) and gives each item one state, as text: **Default text**,
+- **Pages and emails** (#1404 PR 6b). Its three tabs are one step with one
+  Continue. The page gives each item one state, as text: **Default text**,
   **Edited**, **Kept as is** (reviewed in the wizard without a change) or
   **Empty** (a slot of a module turned on later). Kept as is is shown only
   while the wizard applies, and only in place of Default text: an Edited or
@@ -7429,8 +7504,8 @@ live.
   the longer label, so the switch moves nothing). Where the editor offers
   saving what is shown as it is (a started default text, a re-save notice,
   a folded closing note) it offers Save and go back only, and a new email
-  (Create template) has nothing to keep, so it offers Save and go back
-  only. Either returns to the list with focus on the item's row (a saved
+  (Add an invitation, Add a reminder) has nothing to keep, so it offers Save and go back
+  only. Either returns to the tab that lists the item, with focus on the item's row (a saved
   email is a new revision, so focus goes to its mail type's heading) and a
   status line ("Family welcome kept as is.", "Family welcome saved.
   Applied at 3:04 PM."). The mark is stored

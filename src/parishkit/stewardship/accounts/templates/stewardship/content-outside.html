@@ -1,0 +1,8 @@
+{% load i18n %}{% comment %}
+Pages and emails' Outside the form tab (content-catalog.html; #1063): the texts
+Families see at sign-in or while the form isn't open to them, with when each one
+shows (content_tabs.OUTSIDE). They have no order, so each is a line whose name
+links its editor.
+{% endcomment %}{% include "stewardship/components/review-outcome.html" with outcome_id=outcome_id %}
+<section class="panel" aria-labelledby="content-outside-title"><div class="panel-header"><h2 id="content-outside-title">{% translate "Outside the form" %}</h2></div><div class="panel-body"><p class="content-lead">{% translate "Families see these texts at sign-in, or while the form isn't open to them." %}</p>
+<div class="table-scroll" tabindex="0" role="region" aria-labelledby="content-outside-title"><table class="data-table"><thead><tr><th scope="col">{% translate "Text" %}</th><th scope="col">{% translate "When Families see it" %}</th><th scope="col">{% translate "State" %}</th></tr></thead><tbody>{% for page in outside %}<tr id="{{ page.row_id }}" tabindex="-1"><th scope="row"><a href="{{ page.url }}">{{ page.label }}</a></th><td>{{ page.when }}</td><td>{% include "stewardship/text-state.html" with item=page %}</td></tr>{% endfor %}</tbody></table></div></div></section>

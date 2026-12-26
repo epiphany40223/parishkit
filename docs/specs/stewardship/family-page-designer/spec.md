@@ -1,10 +1,10 @@
 # Family page designer
 
 **Status: decided design, being built in [slices](#delivery-slices).** It doesn't
-wait for the running campaign to end (Administrator, December 25, 2026). Slice 1,
-[the order](#the-page-list), is built, and so is what slice 2 needs beneath the
-screens: no screen makes an own page or places a form part yet. [Today](#today) describes
-what a parish has; everything after it is the design, on the Administrator's
+wait for the running campaign to end (Administrator, December 25, 2026). Slices 1
+and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
+system's [form parts](#form-parts-in-the-text) in the text. [Today](#today) describes
+what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
 new settings are working names.
@@ -21,8 +21,7 @@ stay built in. Nothing here is ever written to ParishSoft.
 
 ### Pages and their order
 
-An Administrator can [change the order](#the-page-list) until go-live. This is the
-built-in one, whose steps the
+This is the built-in order, whose steps the
 [parishioner portal](../parishioner-portal/spec.md#form-state-and-navigation)
 lists:
 
@@ -38,7 +37,7 @@ lists:
 
 - Each page's text stands above the system's part. Only the Ministry
   introduction stands inside it.
-- A parish can already remove Closing (by emptying it), Additional information
+- A parish can already remove Closing, Additional information
   and whole modules, and move pages. It can't add or rename one.
 
 ### Editing and previews
@@ -107,28 +106,47 @@ projection version stays the same.
 
 ### The page list
 
-The **Family pages** list on Pages and emails becomes the form's order. Each
+The **Family form** tab of Pages and emails lists the pages in the form's order. Each
 row is a page, moved with the shared
 [reordering control](../../ui-conventions/spec.md#controls-and-saving)
-(UI-R-019). Pages shown before sign-in are listed apart, without an order.
+(UI-R-019). The texts shown outside the form
+have a [tab of their own](../admin-portal/spec.md#default-content), without an order.
 
-- **Welcome is always first; Review and Thank you are always last.** Each says
+- **Welcome is always first, Review next to last and Thank you last.** Each says
   so in place of its position menu.
 - **Family information and people** is one row. The census and the Member pages
   belong together: adding a person starts there and makes a page.
 - **Financial, Closing, Additional information and own pages** go anywhere
   between.
-- A page whose module is off is listed as not shown, with the reason, and keeps
-  its place.
+- **A page that isn't in the form isn't in the list** (Administrator, December 26,
+  2026). One whose module or setting is off stands under the list with the reason
+  and, until the settings lock, a link to them. The positions count only the pages
+  that are in the form.
+- **It keeps its place,** counted from the first page of the whole order: the others
+  are moved round it, and it comes back there. Only when the pages in the form stand
+  in the usual order does every page go back to it.
+- **Closing can be deleted from its row, for good,** as an own page is
+  (Administrator, December 26, 2026). Whoever wants such a page again adds one.
+  Every other built-in page says that it is required, and why.
+- **A deleted Closing is a Closing without words.** Its text leaves the
+  configuration; its name stays in the stored order, which names every built-in
+  page, and is read by nobody. While its text holds nothing, however that came about,
+  the page has no row, no line, no editor and no default text to start from, and the
+  form leaves it out. So neither the usual order, the campaign wizard nor a change of
+  settings brings it back. Its editor refuses to save it without words, and so has
+  no Remove this page's text to use. A new campaign starts with every default text, so with a
+  Closing page too. An own page may then be called Closing.
+- **A Closing page with only a picture,** which an older release could save, is in no
+  Family's form. It keeps its row, so that it can get words or be deleted.
 - Review's sections follow the same order.
 - **Use the usual order** puts the rows back in the built-in order. Like a move, it
   waits for Save.
 
-Until slice 2's screens are in, the order locks at go-live, and the list then shows
-it without controls. The configuration's own rules already allow a live change. How the list saves is in the
+The pages can change until the campaign has ended, also while it is live; the list
+then shows them without controls. How the list saves is in the
 [admin portal spec](../admin-portal/spec.md#default-content). A form that is open
-in Testing while the order changes keeps the order it has, and its Submit is
-accepted without a word; the next time it opens, it has the new order.
+while the pages change keeps the ones it has, and its Submit is accepted without a
+word; the next time it opens, it has the new ones.
 
 One limit is accepted: the Timeline's furthest page is ranked by the built-in
 order, in SQL too.
@@ -155,9 +173,12 @@ sections and the list of errors after a refused Submit all follow the order.
 
 **Add a page** makes a page of the parish's own, up to five of them. Its title is
 required and is the page's one first-level heading. Its text has the same editor,
-rules and size limit as every page, and it can hold own questions. It can be
-deleted; built-in pages can only be left out as today. A title or a text of nothing
-but spaces and characters that draw nothing is refused.
+rules and size limit as every page, from the first draft on: Add a page is that
+editor with a title above it, and stores nothing before its review is applied. It
+can hold own questions. It can be deleted; of the built-in pages only Closing can.
+A title or a text of nothing
+but spaces and characters that draw nothing is refused, and so is a title that
+another page has, a built-in one's included: a Family couldn't tell them apart.
 
 - **Every own page is one more press of Next** for every Family, each time:
   Review opens only when every page was visited, on a repeat visit too. Add a
@@ -196,16 +217,22 @@ page, or deleting a question, takes its token out of the old text in the same sa
   or delete it first." While live, such a page stays. Closing shows while it has a
   text or a part. A box that is switched off doesn't count here.
 
-**In the editor,** the insert tools get **Form part**, which lists this page's
-parts. Each is a locked block with a sample of what the Family will see, drawn
-from its token as an [image](../admin-portal/spec.md#the-content-editor) is.
+**In the editor,** the insert tools get **Form part**, one button for each of this
+page's parts; in slice 2 no page has more than one. A part is a locked block with a sample
+of what the Family will see, drawn from its token as an
+[image](../admin-portal/spec.md#the-content-editor) is.
 
 - A part without a token is drawn at the end of the sheet, outside the text.
   Inserting it puts it on a line of its own at the caret; Delete or Backspace
-  sends it back to the end, and the status line says so.
-- A block takes no typing, is one step for Undo and the arrow keys, and has a name
-  for screen readers ("Form part: your pledge").
-- A paste drops a part that the text already holds or that is another page's.
+  sends it back to the end, from the block or from the line beside it, and the
+  status line says so.
+- A block takes no typing: letters typed while it is chosen go below it. It is one
+  step for Undo and the arrow keys, and has a name for screen readers ("Form part:
+  your pledge").
+- A paste drops a part that the text already holds or that is another page's, and
+  says so.
+- Samples of a page, in a review and in its history, draw the same picture, where
+  the part stands or after the text.
 
 **What is accepted.** The sanitizer's tags don't change: a token is plain text.
 Save refuses, as it does a wrong placeholder, one that is unknown, doubled, of
@@ -402,7 +429,7 @@ settings can't be saved until its last one is in.
 | Slice | What a parish gets | Migration | Risk | Size |
 | --- | --- | --- | --- | --- |
 | 1. Order | Re-order the pages. Locked at go-live | None expected | Low: Review, Back and Next, and phones must follow the order | Medium |
-| 2. Own pages and form parts (all beneath the screens is built) | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
+| 2. Own pages and form parts | Add, rename, delete and move own pages, also while live; Form part in the editor, for the system's part | One: the content guard; the name `own` in two checks and the rank function; the page list editable while live | Medium: it replaces the guard on every configuration change, and the editor gets its first locked block | Large |
 | 3. The three boxes | The switches; "cannot attend Mass" on another page | One: the response guard refuses a Yes to a box that is off; no deletion of an own page that holds "cannot attend Mass" | Medium: every Submit passes this guard, but the change is small | Medium |
 | 4. Own questions | Questions, optional or mandatory, placed in the text; their list and downloads; the archive's sheet | One: the response guard again, no deletion of an own page that holds a question, and the download's audit entry | High: every Submit passes this guard | Large |
 

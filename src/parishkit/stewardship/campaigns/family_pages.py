@@ -23,7 +23,7 @@ name is compared whole, never by its start (``own_10`` isn't ``own_1``).
 
 Welcome always comes before these pages, and Review and Thank you after them, so
 no order names those. A page whose module or setting is off keeps its place and
-isn't shown.
+isn't shown (``with_shown_order``).
 """
 
 import re
@@ -125,6 +125,72 @@ def with_order(values, order):
     if not kept and tuple(order) == BUILT_IN:
         return None
     return {"order": list(order)} | kept
+
+
+def with_shown_order(values, shown):
+    """``with_order`` for a new order of the ``shown`` pages alone, each once.
+
+    A page that isn't shown keeps its stored place, counted from the first page:
+    the shown ones fill the other places in their new order. So it comes back
+    where it stood, and a move that is taken back leaves nothing changed. Once the
+    shown pages stand in the usual order, every page does, so the usual order is
+    whole and not only as far as it is seen.
+    """
+    usual = usual_order(values)
+    if tuple(shown) == tuple(page for page in usual if page in shown):
+        return with_order(values, usual)
+    moved = iter(shown)
+    return with_order(
+        values,
+        [
+            next(moved) if page in shown else page
+            for page in page_order(values) or usual
+        ],
+    )
+
+
+def with_page(values, title):
+    """``(name, value)``: a new own page's name, and the value that has it too.
+
+    Its ID is the highest one ever given, plus one, so it is always computed here
+    from the applied value: ``last_id`` never falls, and one wrong ID would end
+    Add a page for good. The page goes last. ValueError when no page can be added.
+    """
+    stored = values.get(KEY) or {}
+    identifier = stored.get("last_id", 0) + 1
+    if len(own_pages(values)) >= OWN_LIMIT or identifier > LAST_ID_LIMIT:
+        raise ValueError("No page can be added.")
+    name = own_slot(identifier)
+    return name, {
+        "order": [*(page_order(values) or usual_order(values)), name],
+        "own": [*stored.get("own", []), {"id": identifier, "title": title}],
+        "last_id": identifier,
+    }
+
+
+def with_title(values, name, title):
+    """The value in which the own page ``name`` has ``title``."""
+    stored = values[KEY]
+    return stored | {
+        "own": [
+            row | {"title": title} if own_slot(row["id"]) == name else row
+            for row in stored["own"]
+        ]
+    }
+
+
+def without_page(values, name):
+    """The value without the own page ``name``, whose ID stays taken."""
+    stored = values[KEY]
+    return stored | {
+        "order": [page for page in stored["order"] if page != name],
+        "own": [row for row in stored["own"] if own_slot(row["id"]) != name],
+    }
+
+
+def title_seen(title):
+    """Whether a title holds a character that is seen."""
+    return bool(_SEEN.search(title))
 
 
 def validate(value):

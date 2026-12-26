@@ -50,14 +50,19 @@ def test_slots_and_module_visibility():
     assert "retired" in str(PAGE_LABELS["submission_confirmation"])
 
 
-def test_the_thank_you_label_says_what_the_page_already_shows():
-    """The page draws its own heading and email line (#3092), so the editor's
-    label tells the Administrator not to repeat them, as the Closing page's
-    label says how its page is shown. It no longer has a recap (#3627)."""
-    assert str(PAGE_LABELS["thank_you"]) == (
-        'Thank You page (the page already shows its "Thank you!" heading and '
-        "the confirmation email line; don't repeat them)"
-    )
+def test_the_thank_you_editor_says_what_the_page_already_shows():
+    """The page draws its own heading and email line (#3092), so its editor tells
+    the Administrator not to repeat them, as Closing's says how its page is shown.
+    Neither is part of the page's name, which links use (#1063)."""
+
+    def note(slot, kind="page"):
+        """What stands above one text."""
+        return ContentForm(kind=kind, slot=slot).note
+
+    assert "don't repeat them here" in note("thank_you")
+    assert note("welcome") is None and note("thank_you", "email") is None
+    assert str(PAGE_LABELS["thank_you"]) == "Thank You page"
+    assert str(PAGE_LABELS["closing"]) == "Closing page"
 
 
 @pytest.mark.parametrize("generate", [False, True])

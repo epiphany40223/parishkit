@@ -92,7 +92,13 @@ patterns = [
         content_delete_views.content_delete,
         "content_delete",
     ),
-    # Save for the Family pages list (#1063), POST only.
+    # Add a page (#1063): the editor of a new page of the parish's own.
+    _page(
+        "campaign/content/addition/",
+        page_order_views.content_page_add,
+        "content_page_add",
+    ),
+    # The Family pages list's changes (#1063), POST only.
     _page(
         "campaign/content/order/",
         page_order_views.content_page_order,

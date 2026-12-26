@@ -5,6 +5,10 @@
 // (UI-R-019). Saving, the review and the change gate are ui-v1.js's, which
 // this only tells of a move. A page that is always first or last has no menu.
 //
+// Rename opens a dialog of the list; its form, and Delete's, ask for the same
+// review. While a move isn't saved they wait and say why: the change redraws the
+// list, which would lose the move.
+//
 // Its listeners are on the document, so the list drawn again after a change
 // works with no call.
 (() => {
@@ -12,6 +16,17 @@
     .filter((row) => row.querySelector("[data-page-position]"));
   const fill = (text, values) =>
     text.replace(/\{(\w+)\}/g, (whole, key) => String(values[key] ?? whole));
+
+  // Rename and Delete: held while a move is `unsaved`. The reason shares its room
+  // with the count of the pages, so nothing moves.
+  const hold = (form, unsaved) => {
+    form.toggleAttribute("data-unsaved", unsaved);
+    form.querySelectorAll("[data-own-page-action]").forEach((button) => {
+      button.setAttribute("aria-disabled", String(unsaved));
+      if (unsaved) button.setAttribute("aria-describedby", "own-page-wait");
+      else button.removeAttribute("aria-describedby");
+    });
+  };
 
   // The rows moved: each menu shows its row's place, and the status line says
   // it once. `change` tells the shared gates, as typing would.
@@ -26,6 +41,7 @@
     if (usual) button.setAttribute("aria-describedby", "page-order-usual-hint");
     else button.removeAttribute("aria-describedby");
     form.querySelector("[data-page-order-said]").textContent = said(rows);
+    hold(form, rows.map((row) => row.dataset.page).join(" ") !== form.dataset.order);
     form.dispatchEvent(new Event("change", {bubbles: true}));
   };
   const moved = (form, row) => settle(form, (rows) => fill(form.dataset.saidMoved, {
@@ -59,4 +75,35 @@
     form.dataset.usual.split(" ").forEach((page) => window.ParishKitReorder.move(rows.get(page), null));
     settle(form, () => form.dataset.saidUsual);
   });
+
+  // The dialogs. A held button does nothing: Delete's would submit. Cancel and
+  // Escape put the saved title back, and focus returns to the button.
+  document.addEventListener("click", (event) => {
+    const at = event.target instanceof Element ? event.target : null;
+    const button = at?.closest("[data-own-page-action]");
+    if (button?.getAttribute("aria-disabled") === "true") {
+      event.preventDefault();
+      return;
+    }
+    const dialog = button?.dataset.ownPageOpen && document.getElementById(button.dataset.ownPageOpen);
+    if (dialog) {
+      dialog.showModal();
+      const title = dialog.querySelector("[name=title]");
+      title.focus();
+      title.select();
+    }
+    at?.closest("[data-own-page-cancel]")?.closest("dialog").close();
+  });
+  const ours = (node) => node instanceof HTMLDialogElement && node.matches("[data-own-page-dialog]");
+  // Not while its review is being prepared.
+  document.addEventListener("cancel", (event) => {
+    if (ours(event.target) && event.target.querySelector("form[aria-busy=true]")) event.preventDefault();
+  }, true);
+  document.addEventListener("close", (event) => {
+    if (!ours(event.target)) return;
+    const form = event.target.querySelector("form");
+    form.reset();
+    // The shared script clears its refusal and sets its gates by this.
+    form.elements.namedItem("title").dispatchEvent(new Event("change", {bubbles: true}));
+  }, true);
 })();

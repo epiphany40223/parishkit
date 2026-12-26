@@ -19,11 +19,23 @@ from .content_catalog_components import (
     ORDER_OWN,
     ORDER_POST,
     ORDER_REVIEW,
+    OWN_ADDED,
+    OWN_CLOSED,
+    OWN_CLOSING,
+    OWN_DELETED,
+    OWN_EVERY,
+    OWN_FULL,
+    OWN_LOCKED,
+    OWN_NEW,
+    OWN_REFUSED,
+    OWN_TWO,
 )
 from .review_helpers import answer_reviews
+from .stepper_components import ADD_PAGE
 from .test_admin_notices import open_page
 from .test_components import axe_violations
 from .test_content_pages import EXPECTED, LAYOUT
+from .test_dialog_slow_answer import HELD, LEFT, SLOW, close_slow, hold_posts, in_view
 from .waits import (
     focused,
     greyed,
@@ -40,15 +52,22 @@ EVERY = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 SAID = "[data-page-order-said]"
-USUAL = ["welcome", *BUILT_IN, "review", "thank_you"]
+# Add a page's words for an outcome nobody knows: a reload would lose the text.
+LOOK = (
+    "Look on Pages and emails, in another tab, whether the page is there. Your title "
+    "and text stay here."
+)
+# Additional information is off here, so it isn't among them.
+USUAL = ["welcome", *BUILT_IN[:3], "review", "thank_you"]
 # The rows as they stand, and what the form would post for them.
 SHOWN = "() => [...document.querySelectorAll('[data-page]')].map((r) => r.dataset.page)"
 POSTED = """() => new FormData(document.getElementById('page-order-form'))
   .getAll('page')"""
 # What a move must not move: the list's edges, its headings, Save and what
 # follows the panel.
-AROUND = """() => ['.page-order-head', '.page-order-rows', '#other-pages-title',
-    '#page-order-form [type=submit]', '[data-page-order-usual]', '#page-order-outcome']
+AROUND = """() => ['.page-order-head', '.page-order-rows',
+    '#page-order-form .panel-footer [type=submit]', '[data-page-order-usual]',
+    '#own-page-add', '#page-order-outcome']
   .flatMap((name) => {
     const box = document.querySelector(name).getBoundingClientRect();
     return [box.left + scrollX, box.top + scrollY, box.bottom + scrollY];
@@ -94,27 +113,27 @@ def test_a_page_moves_by_its_menu_and_the_order_is_saved(page, component_origin)
     problems = open_page(page, component_origin, ORDER, width=1366)
     greyed(save(page))
     closing = menu(page, "Closing page")
-    assert closing.locator("option").all_inner_texts() == ["1", "2", "3", "4"]
+    assert closing.locator("option").all_inner_texts() == ["1", "2", "3"]
     for name in ("Welcome", "Review and submit", "Thank you"):
         assert menu(page, name).count() == 0
     around = page.evaluate(AROUND)
     closing.focus()
     closing.select_option("1")
     focused(closing)
-    has_text(page.locator(SAID), "Closing page moved to position 1 of 4.")
-    moved = ["welcome", "closing", "people", "financial", "additional"]
+    has_text(page.locator(SAID), "Closing page moved to position 1 of 3.")
+    moved = ["welcome", "closing", "people", "financial"]
     assert page.evaluate(SHOWN) == [*moved, "review", "thank_you"]
     assert page.evaluate(POSTED) == moved[1:]
-    assert menu(page, "Additional information").input_value() == "4"
+    assert menu(page, "Financial stewardship").input_value() == "3"
     assert same_place(page.evaluate(AROUND), around)
     save(page).click()
     dialog = page.get_by_role("dialog", name="Save this order?")
     visible(dialog)
     after = dialog.locator("ol").nth(1).locator("li").all_inner_texts()
     assert after[:3] == ["Welcome", "Closing page", "Family information and people"]
-    assert after[4] == "Additional information (not shown)"
+    assert after[4:] == ["Review and submit", "Thank you"]
     page.evaluate("window.notReloaded = true")
-    dialog.get_by_role("button", name="Apply").click()
+    dialog.get_by_role("button", name="Save").click()
     hidden(dialog)
     has_attribute(
         page.locator("#page-order-form [name=base_digest]"), "value", "b" * 64
@@ -124,8 +143,8 @@ def test_a_page_moves_by_its_menu_and_the_order_is_saved(page, component_origin)
     focused(line)
     greyed(save(page))
     # The list drawn anew still moves.
-    menu(page, "Closing page").select_option("4")
-    has_text(page.locator(SAID), "Closing page moved to position 4 of 4.")
+    menu(page, "Closing page").select_option("3")
+    has_text(page.locator(SAID), "Closing page moved to position 3 of 3.")
     assert page.evaluate("window.notReloaded")
     assert problems == []
 
@@ -137,13 +156,12 @@ def test_a_drag_goes_past_no_page_that_stays_first_or_last(page, component_origi
     problems = open_page(page, component_origin, ORDER, width=1366)
     page.set_viewport_size({"width": 1366, "height": 1200})
     assert drag(page, "closing", "welcome", 0.2) == ["people", "before"]
-    has_text(page.locator(SAID), "Closing page moved to position 1 of 4.")
+    has_text(page.locator(SAID), "Closing page moved to position 1 of 3.")
     assert drag(page, "closing", "welcome", 0.2) is None
     assert drag(page, "closing", "thank_you", 0.8) == ["review", "before"]
-    has_text(page.locator(SAID), "Closing page moved to position 4 of 4.")
+    has_text(page.locator(SAID), "Closing page moved to position 3 of 3.")
     assert page.evaluate(SHOWN) == [
-        *("welcome", "people", "financial", "additional", "closing"),
-        *("review", "thank_you"),
+        *("welcome", "people", "financial", "closing", "review", "thank_you")
     ]
     assert page.locator("[data-reorder-first] [data-reorder-handle]").count() == 0
     # The page's own move holds to the same ends.
@@ -190,31 +208,377 @@ def test_the_usual_order_comes_back_in_the_page(page, component_origin):
 
 @CHROMIUM
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_changed_and_a_locked_list_fit_and_pass_axe(
+def test_a_changed_and_an_ended_list_fit_and_pass_axe(
     page, component_origin, axe_source, scheme
 ):
-    """UI-R-030 and UI-A-002 at 1366 px, with the review open too. A locked
-    list says why, and has numbers and no control."""
+    """UI-R-030 and UI-A-002 at 1366 px, with the review open too. Once the campaign
+    has ended the list says so, and has numbers and no control."""
     answer_reviews(page, component_origin, ORDER_REVIEW, address=ORDER_POST)
     layout = EXPECTED | {"heading": "Pages and emails"}
     problems = open_page(page, component_origin, ORDER_OWN, width=1366, scheme=scheme)
     assert page.evaluate(LAYOUT) == layout
-    assert "Not shown: Collect additional information is off" in (
-        page.locator('[data-page="additional"]').inner_text()
-    )
     menu(page, "Closing page").select_option("3")
     assert axe_violations(page, axe_source) == []
     save(page).click()
     visible(page.get_by_role("dialog", name="Save this order?"))
     assert axe_violations(page, axe_source) == []
     page.goto(component_origin + ORDER_LOCKED)
-    visible(page.get_by_text("The order is locked"))
+    visible(page.get_by_text("The campaign has ended"))
     assert page.evaluate(LAYOUT) == layout
     listing = page.locator("#family-pages")
     assert listing.locator("select, button, [data-reorder-handle]").count() == 0
     rows = page.locator(".page-order-position").all_inner_texts()
     assert [row.split()[-1] for row in rows] == [
-        *("first", "1", "2", "3", "4", "last", "last")
+        *("first", "1", "2", "3", "last", "last")
     ]
     assert axe_violations(page, axe_source) == []
+    assert problems == []
+
+
+def add_page(page, role="link"):
+    """Add a page: a link to its editor, or a held button at the most pages."""
+    return page.get_by_role(role, name="Add a page")
+
+
+def write(page, words):
+    """Type ``words`` in the editor's writing area."""
+    page.locator("[data-content-editor]").click()
+    page.keyboard.type(words)
+
+
+@EVERY
+def test_a_page_is_added_in_the_editor(page, component_origin):
+    """The title and the whole editor. A refusal is said at both and keeps what was
+    typed; the review says what the page costs; and the applied page opens the list
+    at its row, here with the most pages there can be."""
+    from playwright.sync_api import expect
+
+    answers = answer_reviews(
+        page, component_origin, OWN_REFUSED, status=400, address=ORDER_POST
+    )
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    opener = add_page(page)
+    expect(opener).to_have_accessible_description("2 of 5 pages of your own.")
+    opener.click()
+    page.wait_for_url("**" + OWN_NEW)
+    tools = page.get_by_role("toolbar", name="Text tools")
+    for name in ("Bold", "Heading", "Bulleted list", "Image", "Link", "Button"):
+        visible(tools.get_by_role("button", name=name, exact=True))
+    visible(tools.get_by_role("button", name="Placeholder"))
+    assert tools.get_by_role("button", name="Form part").count() == 0
+    review = page.get_by_role("button", name="Review the page")
+    title = page.get_by_label("Title", exact=True)
+    greyed(review)
+    write(page, "Sing with us.")
+    greyed(review)
+    expect(review).to_have_accessible_description(re.compile("Type a title."))
+    title.fill("Our new hall")
+    assert review.is_enabled()
+    review.click()
+    visible(page.locator("#id_title_error"))
+    has_attribute(title, "aria-invalid", "true")
+    assert title.input_value() == "Our new hall"
+    has_text(page.locator("[data-content-editor]"), "Sing with us.")
+    title.fill("Parish picnic")
+    page.unroute_all()
+    answer_reviews(page, component_origin, OWN_ADDED, address=ORDER_POST)
+    review.click()
+    asked = page.get_by_role("dialog", name="Add this page?")
+    visible(asked)
+    visible(asked.get_by_text("one more press of Next"))
+    after = asked.locator("ol").nth(1).locator("li").all_inner_texts()
+    assert after[-3:] == ["Parish picnic", "Review and submit", "Thank you"]
+    # Cancel goes back to the text.
+    asked.get_by_role("button", name="Cancel").click()
+    has_text(page.locator("[data-content-editor]"), "Sing with us.")
+    review.click()
+    asked.get_by_role("button", name="Add the page").click()
+    page.wait_for_url("**" + OWN_FULL)
+    has_text(
+        page.locator("#page-order-outcome"), re.compile("^Page “Parish picnic” added")
+    )
+    focused(page.locator("#content-page-own_3"))
+    # Now there are five, and the reason stands where the count stood.
+    opener = add_page(page, "button")
+    has_attribute(opener, "aria-disabled", "true")
+    expect(opener).to_have_accessible_description(re.compile("^You have 5 pages"))
+    opener.click(force=True)
+    assert page.url.endswith(OWN_FULL)
+    assert "title=Our+new+hall" in answers[0] and "own_" not in answers[0]
+    # Nothing but the 400 of the refusal, which a browser may log.
+    assert [each for each in problems if "400" not in str(each)] == []
+
+
+@EVERY
+def test_a_page_is_added_inside_the_campaign_wizard(page, component_origin):
+    """Leaving asks before what was typed is lost; the review and its Apply are those
+    outside the wizard, and lead back to the new row."""
+    answer_reviews(page, component_origin, OWN_ADDED, address=ORDER_POST)
+    problems = open_page(page, component_origin, ADD_PAGE, width=1366)
+    page.get_by_label("Title", exact=True).fill("Parish picnic")
+    write(page, "Sing with us.")
+    page.locator("[data-campaign-step-back]").click()
+    asks = page.get_by_role("dialog", name="Discard your changes and go back?")
+    visible(asks)
+    asks.get_by_role("button", name="Stay").click()
+    hidden(asks)
+    has_text(page.locator("[data-content-editor]"), "Sing with us.")
+    page.get_by_role("button", name="Review the page").click()
+    page.get_by_role("button", name="Add the page").click()
+    page.wait_for_url("**" + OWN_FULL)
+    focused(page.locator("#content-page-own_3"))
+    assert problems == []
+
+
+@EVERY
+def test_a_page_is_renamed_and_deleted_from_its_row(page, component_origin):
+    """Rename opens with the title and waits for another; Cancel puts it back.
+    Delete goes straight to its review. Closing alone of the others has Delete."""
+    answers = answer_reviews(page, component_origin, OWN_DELETED, address=ORDER_POST)
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    assert page.get_by_role("button", name=re.compile("^Rename ")).count() == 2
+    deletes = page.locator(".page-order-row").get_by_role("button", name="Delete ")
+    assert deletes.count() == 3
+    # One under the other.
+    assert len({deletes.nth(n).bounding_box()["x"] for n in range(3)}) == 1
+    rename = page.get_by_role("button", name="Rename Our new hall")
+    rename.click()
+    dialog = page.get_by_role("dialog", name="Rename Our new hall")
+    title = dialog.get_by_label("Title")
+    has_text(dialog.locator("h2"), "Rename Our new hall")
+    assert title.input_value() == "Our new hall"
+    review = dialog.get_by_role("button", name="Review the title")
+    greyed(review)
+    title.fill("Our hall")
+    assert review.is_enabled()
+    page.keyboard.press("Escape")
+    hidden(dialog)
+    focused(rename)
+    rename.click()
+    assert title.input_value() == "Our new hall"
+    greyed(review)
+    dialog.get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="Delete Our new hall").click()
+    asked = page.get_by_role("dialog", name="Delete this page?")
+    visible(asked.get_by_text("A deleted page cannot be restored."))
+    visible(asked.get_by_text("The hall opens in spring.").first)
+    assert "change=delete" in answers[0] and "page=own_1" in answers[0]
+    asked.get_by_role("button", name="Delete").click()
+    has_text(
+        page.locator("#page-order-outcome"), re.compile("^Page “Our new hall” deleted")
+    )
+    assert problems == []
+
+
+@CHROMIUM
+def test_closing_is_deleted_for_good(page, component_origin):
+    """Its dialog says what an own page's says, and names no way back."""
+    answers = answer_reviews(page, component_origin, OWN_CLOSING, address=ORDER_POST)
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    page.get_by_role("button", name="Delete Closing page").click()
+    asked = page.get_by_role("dialog", name="Delete this page?")
+    visible(asked.get_by_text("A deleted page cannot be restored."))
+    visible(asked.get_by_text("its text goes with it"))
+    after = asked.locator("ol").nth(1).locator("li").all_inner_texts()
+    assert "Closing page" not in after and "Our new hall" in after
+    assert "page=closing" in answers[0] and "add it back" not in asked.inner_text()
+    assert problems == []
+
+
+@EVERY
+@pytest.mark.parametrize("change", ["Delete", "Rename", "Save", "Add"])
+def test_a_change_without_an_answer_says_so_on_the_page(page, component_origin, change):
+    """Its review may be closed after a minute (#3785). The words then stand on the
+    page at the control used, under its row in the list, and the same change is not
+    sent again. A link no longer asks about an order that may have been saved. Add a
+    page, here in the campaign wizard, keeps its text and asks for no reload."""
+    fixture = {"Save": ORDER_REVIEW, "Add": OWN_ADDED}.get(change, OWN_DELETED)
+    answer_reviews(page, component_origin, fixture, address=ORDER_POST)
+    page.clock.install()
+    address = ADD_PAGE if change == "Add" else OWN_TWO
+    open_page(page, component_origin, address, width=1366)
+    if change == "Save":
+        menu(page, "Our new hall").select_option("1")
+        opener = again = save(page)
+    elif change == "Add":
+        page.get_by_label("Title", exact=True).fill("Parish picnic")
+        write(page, "Sing with us.")
+        opener = again = page.get_by_role("button", name="Review the page")
+    else:
+        opener = again = page.get_by_role("button", name=f"{change} Our new hall")
+    if change == "Rename":
+        opener.click()
+        page.locator("dialog[open]").get_by_label("Title").fill("Our hall")
+        again = page.get_by_role("button", name="Review the title")
+    again.click()
+    review = page.locator("#own-page-add-review, #page-order-review")
+    visible(review)
+    held = hold_posts(page)
+    review.locator("[data-confirm-accept]").click()
+    left = LEFT
+    if change == "Add":
+        close_slow(page, held, f"{SLOW.split('.')[0]}. {LOOK}")
+        left = f"{LEFT.split('.')[0]}. {LOOK}"
+    else:
+        close_slow(page, held)
+    focused(opener)
+    note = page.locator("main [data-in-place-error]", has_text=left)
+    visible(note)
+    in_view(note)
+    if change in ("Delete", "Rename"):
+        row = page.locator('[data-page="own_1"]')
+        assert row.locator("> [data-in-place-error]").count() == 1
+        assert note.bounding_box()["width"] > 0.9 * row.bounding_box()["width"]
+    opener.click()
+    if change == "Rename":
+        page.locator("dialog[open]").get_by_label("Title").fill("Our hall")
+        again.click()
+        visible(page.locator("dialog[open]").get_by_text(HELD))
+    page.clock.run_for(1_000)
+    hidden(review)
+    assert len(held) == 1
+    if change == "Add":
+        assert "Reload" not in note.inner_text() and "reload" not in note.inner_text()
+        page.locator("[data-campaign-step-back]").click()
+        visible(page.get_by_role("dialog", name="Discard your changes and go back?"))
+        page.get_by_role("button", name="Stay").click()
+        has_text(page.locator("[data-content-editor]"), "Sing with us.")
+    if change == "Save":
+        page.route("**/content-edit", lambda route: route.fulfill(body="<p>The editor"))
+        page.get_by_role("link", name="Our new hall").click()
+        visible(page.get_by_text("The editor"))
+
+
+@EVERY
+def test_a_page_that_stays_says_why(page, component_origin, axe_source):
+    """By pointer or key, in a note over the page; nothing moves as it opens."""
+    from playwright.sync_api import expect
+
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    required = page.locator("[data-page] .page-order-required")
+    assert required.count() == 5
+    around = page.evaluate(AROUND)
+    for name, words in (
+        ("welcome", "Every form starts with this page."),
+        ("financial", "Switch it off there to remove it."),
+    ):
+        button = page.locator(f'[data-page="{name}"]').get_by_role(
+            "button", name="More information"
+        )
+        expect(button).to_have_accessible_description(re.compile("^Required "))
+        button.focus()
+        page.keyboard.press("Enter")
+        tip = page.locator(f"#page-required-why-{name}")
+        visible(tip)
+        assert words in tip.inner_text()
+        assert same_place(page.evaluate(AROUND), around)
+        assert axe_violations(page, axe_source) == []
+        page.keyboard.press("Escape")
+        hidden(tip)
+        focused(button)
+    fixed = page.locator(".page-order-fixed").all_inner_texts()
+    assert fixed == ["Always first", "Always next to last", "Always last"]
+    assert problems == []
+
+
+@CHROMIUM
+def test_a_page_that_is_switched_off_says_so_under_the_list(page, component_origin):
+    """Under the list, not in it, with its setting's link until that is locked. A
+    deleted Closing is nowhere, and with nothing switched off there is no heading."""
+    problems = open_page(page, component_origin, OWN_CLOSED, width=1366)
+    assert page.locator('[data-page="closing"], [data-page="additional"]').count() == 0
+    assert page.get_by_text("Closing").count() == 0
+    group = page.get_by_role("group", name="Switched off in Campaign settings")
+    lines = group.get_by_role("listitem").all_inner_texts()
+    assert [line.split(" — ")[0] for line in lines] == ["Additional information"]
+    settings = group.get_by_role("link", name="Campaign settings")
+    has_attribute(settings, "href", "/admin/campaign/settings/")
+    page.goto(component_origin + OWN_LOCKED)
+    visible(group.get_by_text("can't change once the campaign is scheduled or live"))
+    assert group.get_by_role("link").count() == 0
+    page.goto(component_origin + OWN_EVERY)
+    assert page.locator('[data-page="additional"]').count() == 1
+    assert group.count() == 0
+    assert problems == []
+
+
+@EVERY
+def test_a_link_asks_before_an_unsaved_move_is_lost(page, component_origin, axe_source):
+    """A link in the list and one under it. Stay keeps the move and gives
+    the link focus; an unmoved list, or one moved back, asks nothing."""
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    page.route("**/content-edit", lambda route: route.fulfill(body="<p>The editor"))
+    menu(page, "Our new hall").select_option("1")
+    dialog = page.get_by_role("dialog", name="Leave without saving the order?")
+    for link in (
+        page.get_by_role("link", name="Our new hall"),
+        page.get_by_role("link", name="Campaign settings"),
+    ):
+        link.click()
+        visible(dialog)
+        focused(dialog.get_by_role("button", name="Stay"))
+        assert axe_violations(page, axe_source) == []
+        page.keyboard.press("Escape")
+        hidden(dialog)
+        focused(link)
+    assert menu(page, "Our new hall").input_value() == "1"
+    page.get_by_role("link", name="Our new hall").click()
+    dialog.get_by_role("button", name="Leave without saving").click()
+    visible(page.get_by_text("The editor"))
+    page.goto(component_origin + OWN_TWO)
+    menu(page, "Our new hall").select_option("1")
+    menu(page, "Our new hall").select_option("2")
+    page.get_by_role("link", name="Our new hall").click()
+    visible(page.get_by_text("The editor"))
+    assert problems == []
+
+
+@CHROMIUM
+def test_own_pages_wait_while_a_move_is_unsaved(page, component_origin):
+    """A redraw would lose the move, so the buttons say what to do first; nothing
+    moves as they change, and they come back with the saved order. Add a page asks
+    first, as every link does."""
+    from playwright.sync_api import expect
+
+    answers = answer_reviews(page, component_origin, OWN_DELETED, address=ORDER_POST)
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    around = page.evaluate(AROUND)
+    menu(page, "Our new hall").select_option("1")
+    for name in ("Rename Our", "Delete Our"):
+        button = page.get_by_role("button", name=name)
+        has_attribute(button, "aria-disabled", "true")
+        expect(button).to_have_accessible_description(
+            "Before you rename or delete a page, save your moves or put them back."
+        )
+        button.click(force=True)
+    assert page.locator("dialog[open]").count() == 0 and answers == []
+    assert same_place(page.evaluate(AROUND), around)
+    add_page(page).click()
+    asked = page.get_by_role("dialog", name="Leave without saving the order?")
+    visible(asked)
+    asked.get_by_role("button", name="Stay").click()
+    menu(page, "Our new hall").select_option("2")
+    button = page.get_by_role("button", name="Delete Our")
+    has_attribute(button, "aria-disabled", "false")
+    assert problems == []
+
+
+@CHROMIUM
+@pytest.mark.parametrize(("width", "scheme"), [(1366, "dark"), (320, "light")])
+def test_own_pages_fit_and_pass_axe(page, component_origin, axe_source, width, scheme):
+    """UI-R-030 and UI-A-002: the full list, Rename, then Add a page and its review."""
+    answer_reviews(page, component_origin, OWN_ADDED, address=ORDER_POST)
+    wide = "document.documentElement.scrollWidth <= innerWidth"
+    problems = open_page(page, component_origin, OWN_FULL, width=width, scheme=scheme)
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    page.get_by_role("button", name="Rename Our new hall").click()
+    visible(page.get_by_role("dialog", name="Rename Our new hall"))
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    page.goto(component_origin + OWN_NEW)
+    write(page, "Come along.")
+    page.get_by_label("Title", exact=True).fill("Parish picnic")
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    page.get_by_role("button", name="Review the page").click()
+    visible(page.get_by_role("dialog", name="Add this page?"))
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
     assert problems == []

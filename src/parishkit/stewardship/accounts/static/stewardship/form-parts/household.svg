@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="236" viewBox="0 0 640 236" font-family="system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif" font-size="15" fill="currentColor">
+<!-- A form part's sample (accounts/form_parts.py), always shown on a light sheet. -->
+<rect x=".5" y=".5" width="639" height="235" rx="8" fill-opacity=".03" stroke="currentColor" stroke-opacity=".15"/>
+<text x="16" y="32" font-weight="600" font-size="17">Your household</text>
+<text x="16" y="64" font-weight="600">Address</text>
+<rect x="16.5" y="74.5" width="607" height="38" rx="6" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="28" y="99">12 Sample Street</text>
+<text x="16" y="142" font-weight="600">Phone</text>
+<rect x="16.5" y="152.5" width="295" height="38" rx="6" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="28" y="177">555-0100</text>
+<text x="328" y="142" font-weight="600">Email</text>
+<rect x="328.5" y="152.5" width="295" height="38" rx="6" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="340" y="177">family@example.org</text>
+<text x="16" y="218" fill-opacity=".75" font-size="14">Each Family sees its own details here.</text>
+</svg>

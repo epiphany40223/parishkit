@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from .content_catalog_components import CATALOG
+from .content_catalog_components import CATALOG, EMAILS
 from .content_review_components import EDITOR, REFUSED, REVIEW, STOPPED, UNCHANGED
 from .review_helpers import answer_reviews
 from .test_components import axe_violations
@@ -103,13 +103,16 @@ def test_preview_changes_reviews_in_the_dialog_and_returns_to_the_list(
     assert not failures
     with page.expect_navigation():
         dialog.get_by_role("button", name="Apply").click()
-    assert page.url == component_origin + CATALOG
-    line = page.locator("#content-outcome")
-    eventually(page, "document.getElementById('content-outcome').textContent !== ''")
+    # The tab that lists the emails, with focus on the email's heading (#1063).
+    assert page.url == component_origin + CATALOG + EMAILS
+    line = page.locator("#content-outcome-emails")
+    eventually(
+        page, "document.getElementById('content-outcome-emails').textContent !== ''"
+    )
     assert re.search(
         r"^Reminder changed\. Applied at \d{1,2}:\d{2}\s?[AP]M\.$", line.inner_text()
     ), line.inner_text()
-    assert page.evaluate(FOCUSED) == "content-outcome"
+    assert page.evaluate(FOCUSED) == "email-reminder-title"
 
 
 @pytest.mark.parametrize("width", [1280, 320])

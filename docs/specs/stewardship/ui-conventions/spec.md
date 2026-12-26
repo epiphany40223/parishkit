@@ -2647,6 +2647,11 @@ directly, without the dialog (rule 5).
     status had no answer, the words say that the change is saved but that
     it is not known yet whether it has been applied.
 
+  - A form whose text is saved nowhere yet, so that a reload would lose it,
+    names in `data-check-words` where to look instead of reloading. Leaving it
+    in the campaign wizard still asks first. The first is
+    [Add a page](../admin-portal/spec.md#default-content).
+
   **Shared code.** `postChange` and `leaveUnanswered` in `ui-v1.js`.
   **Precedent.**
   [#3785](https://github.com/epiphany40223/parishkit/issues/3785).
@@ -3183,6 +3188,11 @@ tests in `browser/test_tabs.py` and
   chosen, at the address it was last shown at: its table keeps its page,
   size and sort, and a ticked row it still lists stays ticked. The shared
   script does this for every page with tabs (#3146).
+- **A form with its own Save.** A panel whose form holds an unsaved change asks before
+  another tab is chosen, by Back and Forward too, in the page's shared discard dialog
+  (`data-discard-form`, `data-discard-dialog`). Leave without saving drops the change,
+  and the tab is drawn as saved when it is next chosen. The first is Pages and emails'
+  Family form ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)).
 - **Dialogs.** A dialog belongs to its tab and is never open on a tab that
   is not shown, where it would hold the page unseen. While one is open,
   Back and Forward leave the tab as it is; and a review whose tab the

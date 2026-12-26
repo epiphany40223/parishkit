@@ -769,7 +769,7 @@ session reads the pages; they need an Administrator, and posting needs a
 full-scope session.
 
 ```sh
-pk-admin get content_catalog > catalog.json
+pk-admin get content_catalog tab=emails > catalog.json
 pk-admin get content_edit kind=page slot=welcome > editor.json
 pk-admin post --from editor.json --form content-form html=- \
     < welcome.html > review.json
@@ -780,6 +780,10 @@ pk-admin post --from catalog.json --form email-initial-actions \
     revision_id=REVISION_ID --yes
 pk-admin get content_history
 ```
+
+The page has three tabs, chosen by `tab=`: `form` (Family form, also without a
+`tab=`), `outside` (Outside the form) and `emails`. An answer has the forms of its
+own tab only.
 
 - **The editor.** `content-form` holds the page's or email's fields as the
   editor draws them (`subject`, `html`, `generate_text`, `text`,
@@ -797,8 +801,13 @@ pk-admin get content_history
   each chosen `revision_id`) is the table's Delete, a destructive
   confirmation, so it needs `--yes`. It offers only unused emails; a
   schedule's email and the confirmation email are not offered.
-- **The order of the Family pages** can't be changed with `pk-admin`; use the
-  page.
+- **Family pages.** Add a page is `content_page_add`, whose form
+  `own-page-add-form` takes `title` and `html`. On `content_catalog`'s
+  Family form tab, `own-page-rename-own_N` takes a new `title`, and `own-page-delete-own_N` (or
+  `own-page-delete-closing`) is posted as drawn. Each answers with its review,
+  whose Apply form is `own-page-add-review-apply` for Add a page and
+  `page-order-review-apply` for the others; a deletion's needs `--yes`. The order
+  can't be changed with `pk-admin`; use the page.
 - **Content history** lists the campaign's retained pages and emails as
   links to their fictional samples.
 

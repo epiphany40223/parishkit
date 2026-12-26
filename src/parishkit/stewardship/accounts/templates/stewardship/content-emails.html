@@ -1,0 +1,44 @@
+{% load i18n static stewardship %}{% comment %}
+Pages and emails' Emails tab (content-catalog.html): a panel for each mail type,
+in the order they are sent, with a short Admin table shown whole (#446): which
+saved schedules send each email (named as on Dates and mail schedules) and when,
+its state, its test page and its actions. The tables are action tables
+(admin-portal spec, "Row actions and confirmation", #879): Edit opens the email's
+editor, and an email no schedule sends also has Delete and a selection box, so
+Delete or Delete selected asks in that table's dialog and posts to content_delete.
+The section (id email-templates) is the region ui-v1.js redraws from
+data-refresh-url (this tab's address) once the deletion is applied. When the
+redraw gives a row left another name (data-row-name: a later copy of a deleted
+email's subject, #3421), the success message says so (done_moved). The server
+refuses to delete an email a schedule sends, or the confirmation email, anyway
+(content_delete_views).
+{% endcomment %}{% include "stewardship/components/review-outcome.html" with outcome_id=outcome_id %}
+<p class="content-lead">{% translate "Set when they go out on" %} <a href="{% url 'admin:schedule_settings' %}">{% translate "Dates and mail schedules" %}</a>.</p>
+{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} emails?" as title_many %}{% translate "Deleting removes the email from this campaign's email templates. A past campaign still shows the text it actually used." as body %}{% translate "Email already sent is never changed. If any chosen email is now sent by a schedule, nothing is deleted." as plain_note %}{% translate "Delete" as accept %}
+<section id="email-templates" class="page-stack" data-table-region data-refresh-url="{{ refresh_url }}" aria-label="{% translate 'Emails' %}">{% for email in emails %}<section class="panel" aria-labelledby="{{ email.heading_id }}"><div class="panel-header"><h2 id="{{ email.heading_id }}" tabindex="-1">{{ email.label }}</h2>{% if not email.singleton or not email.revisions %}{% button href=email.url variant="secondary" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-plus"/></svg>{% if email.slot == "initial" %}{% translate "Add an invitation" %}{% elif email.slot == "reminder" %}{% translate "Add a reminder" %}{% else %}{% translate "Write the email" %}{% endif %}{% endbutton %}{% endif %}</div><div class="panel-body">
+{% if email.revisions %}{% if email.deletable %}<form method="post" action="{{ delete_url }}" id="{{ email.form_id }}" data-select-table data-row-actions data-missing-hint="{% translate 'Select at least one email to delete.' %}">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
+<div class="bulk-bar">{% button type="button" variant="secondary" data-bulk-action data-confirm-open=email.dialog_id %}{% translate "Delete selected" %}{% endbutton %}{% include "stewardship/table-selection.html" %}</div>
+{% endif %}<div class="table-scroll" tabindex="0" role="region" aria-labelledby="email-table-{{ forloop.counter }}">
+<table class="data-table">
+  <caption id="email-table-{{ forloop.counter }}" class="visually-hidden">{{ email.label }}</caption>
+  <thead><tr>
+    {% if email.deletable %}<th scope="col" class="select-col"><input type="checkbox" data-select-all aria-label="{% blocktranslate with label=email.label %}Select every {{ label }} email that can be deleted{% endblocktranslate %}"></th>{% endif %}
+    <th scope="col">{% translate "Subject" %}</th>
+    <th scope="col">{% translate "Sent by" %}</th>
+    <th scope="col">{% translate "State" %}</th>
+    <th scope="col">{% translate "Test email" %}</th>
+    <th scope="col">{% translate "Actions" %}</th>
+  </tr></thead>
+  <tbody>{% for revision in email.revisions %}<tr{% if revision.id %} id="{{ revision.row_id }}" tabindex="-1" data-row-name="{{ revision.name }}"{% endif %}>
+    {% if email.deletable %}<td class="select-col">{% if revision.deletable %}<input type="checkbox" name="revision_id" value="{{ revision.id }}" data-select-row data-confirm-name="{{ revision.name }}" aria-label="{% blocktranslate with name=revision.name %}Select {{ name }}{% endblocktranslate %}">{% endif %}</td>{% endif %}
+    <th scope="row">{{ revision.subject }}{% if revision.copy %} <span class="help">{{ revision.copy }}</span>{% endif %}</th>
+    <td>{% if not email.scheduled %}{% translate "Each Submit, right away" %}{% else %}{% for send in revision.sends %}<span class="content-send">{{ send.name }}{% if send.due %}, <time datetime="{{ send.due|instant }}" data-local-instant data-compact>{{ send.due|instant }}</time>{% endif %}</span>{% empty %}{% translate "No schedule" %}{% endfor %}{% endif %}</td>
+    <td>{% include "stewardship/text-state.html" with item=revision %}</td>
+    <td>{% if revision.test_url %}<a href="{{ revision.test_url }}">{% translate "Preview and send test" %}<span class="visually-hidden"> {{ revision.name }}</span></a>{% endif %}</td>
+    {% if revision.deletable %}{% table_actions name=revision.name edit=revision.url delete=revision.id confirm=email.dialog_id field="revision_id" %}{% else %}{% table_actions name=revision.name edit=revision.url %}{% endif %}
+  </tr>{% endfor %}</tbody>
+</table>
+</div>{% if email.deletable %}</form>
+{% include "stewardship/components/confirm-dialog.html" with dialog_id=email.dialog_id form_id=email.form_id fallback=email.heading_id title_one=title_one title_many=title_many body=body plain_note=plain_note accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} emails.") done_moved=_("Later copies moved down to fill the gap.") %}{% endif %}{% else %}<p>{% if email.slot == "initial" %}{% translate "No invitation yet." %}{% elif email.slot == "reminder" %}{% translate "No reminder yet." %}{% else %}{% translate "Nothing is saved yet." %}{% endif %}</p>{% endif %}
+</div></section>{% endfor %}
+<p class="help">{% translate "An email a schedule sends can't be deleted; choose another email for that schedule first. Deleting one doesn't change campaigns that already used it." %}</p></section>

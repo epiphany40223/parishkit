@@ -1,6 +1,7 @@
 """Approved default page and email text passes every real content validator."""
 
 import hashlib
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -110,7 +111,9 @@ def test_default_renders_every_placeholder_with_sample_values(kind, slot):
     rendered = sample_render(saved(kind, slot), parish=PARISH, campaign=CAMPAIGN)
     for part in rendered.values():
         assert part is None or not PLACEHOLDER.search(part)
-    assert rendered["html"] == sanitize_html(rendered["html"])
+    # A form part's picture (#1063) is the program's own, never saved.
+    saved_html = re.sub(r'<p><img src="/static/[^>]*></p>', "", rendered["html"])
+    assert saved_html == sanitize_html(saved_html)
     assert "Sample Parish" in rendered["html"] or slot in {
         "census",
         "member_census",
