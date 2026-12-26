@@ -1,8 +1,10 @@
 # Family page designer
 
-**Status: decided design, built after the running campaign.** Nothing here is
-built yet. [Today](#today) describes the code; everything after it is the design,
-on the Administrator's [decisions](#decisions)
+**Status: decided design, being built in [slices](#delivery-slices).** It doesn't
+wait for the running campaign to end (Administrator, December 25, 2026). Of slice 1,
+the form can follow [an order given to it](#how-the-form-reads-an-order), but nothing
+can set one yet; the rest isn't built. [Today](#today) describes what a parish has;
+everything after it is the design, on the Administrator's [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
 new settings are working names.
 
@@ -18,7 +20,7 @@ stay built in. Nothing here is ever written to ParishSoft.
 
 ### Pages and their order
 
-The order is fixed in the Family form's script. The
+The order is the built-in one, and no parish can change it. The
 [parishioner portal](../parishioner-portal/spec.md#form-state-and-navigation)
 lists the steps:
 
@@ -122,6 +124,21 @@ row is a page, moved with the shared
 
 One limit is accepted: the Timeline's furthest page is ranked by the built-in
 order, in SQL too.
+
+#### How the form reads an order
+
+Whatever is stored, every page is in the form once, so no order can break a
+Family's form. The server's rule:
+
+- an unknown name, or a page named again, is passed over;
+- a page that isn't named follows the named ones, in the built-in order; and
+- a value of another shape counts as no order.
+
+So the form is sent every name once, and only when the order differs from the
+built-in one; only then is it in the form's definition digest too. The script only
+sorts the pages it has drawn, so a name it doesn't know, as in a tab left open
+over an update, adds and removes nothing. The step bar, Next and Back, Review's
+sections and the list of errors after a refused Submit all follow the order.
 
 ### Own pages
 
@@ -280,7 +297,9 @@ with the choices they switch off. Off means:
 
 Three optional campaign settings, and more page texts:
 
-- `family_pages`: the ordered rows, with an own page's ID and title;
+- `family_pages`: the pages in order (`people`, `financial`, `closing` and
+  `additional`, under `order`), and in slice 2 each own page's ID and title. The
+  built-in order is stored as no value;
 - `family_boxes`: the three switches, and the page of "cannot attend Mass"; and
 - `family_questions`: each question's ID, page, kind, words, choices with their
   IDs, and whether it is mandatory.

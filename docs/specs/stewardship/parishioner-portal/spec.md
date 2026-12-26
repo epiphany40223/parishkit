@@ -584,7 +584,9 @@ The wide campaign banner is used in emails only, not on the Family pages. They a
 decorative (empty text alternatives), since the headings and text already carry
 their meaning, and scale down to fit a phone screen.
 
-Steps are assembled from enabled modules:
+Steps are assembled from enabled modules, in this built-in order. The form can
+follow [another order](../family-page-designer/spec.md#how-the-form-reads-an-order)
+of steps 2 to 7, with steps 2 to 4 as one block, but nothing can set one yet:
 
 1. Welcome and prior-submission status.
 2. Family census, when enabled.

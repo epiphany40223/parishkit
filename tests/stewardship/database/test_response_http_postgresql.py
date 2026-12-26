@@ -115,6 +115,8 @@ def test_live_additional_question_cannot_be_hidden_or_withdraw_followup(
         assert response.status_code == 302
         form = load_form(harness)
         assert form["additional_enabled"]
+        # A campaign without an order of its own sends none (#1063).
+        assert "page_order" not in form
         assert form["additional_information"] == "Preserve this request"
         response = post(
             harness.client,

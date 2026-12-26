@@ -135,6 +135,24 @@
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.
   let currentPage = null, pages = [];
+  function inOrder(list, parent) {
+    // Put ``list`` in the parish's own page order (#1063) and return it; with
+    // ``parent``, its elements go to the end of that, in the order. The server
+    // sends an order, naming every part (campaigns/family_pages.py), only when
+    // it isn't the built-in one; without one, all stays as it was drawn.
+    //
+    // An item's ``key`` is a page's key, a field's id or an error's path, and
+    // its start names its part. Welcome's come first, and all that name no part
+    // are the people's: Family information and the Member pages. So a repeat or
+    // a name this page doesn't know changes nothing, and a part the order left
+    // out would stand after the people: every page is still there, once.
+    if (!form.page_order) return list;
+    const order = ["intro", "cannot", ...form.page_order, "people"];
+    const place = ({key}) => order.indexOf(order.find((part) => key.startsWith(part)) || "people");
+    list.sort((a, b) => place(a) - place(b));
+    if (parent) list.forEach(({element}) => parent.append(element));
+    return list;
+  }
   // Pages opened at least once this visit; the step bar shows them as done
   // and lets the Family move freely among them, but never ahead of them.
   const visited = new Set();
@@ -679,7 +697,7 @@
     let first = null;
     say("Please correct the indicated fields, then review your response again.");
     const list = node("ul", null, message.querySelector(".notice-body"));
-    Object.entries(errors).forEach(([path, text]) => {
+    inOrder(Object.entries(errors).map(([key, text]) => ({key, text}))).forEach(({key: path, text}) => {
       const match = /^(?:members|proposed_members)\.([0-9a-f-]+)\.([a-z_]+)$/.exec(path);
       const household = /^family\.([a-z_]+)(?:\.([a-z0-9_]+))?$/.exec(path);
       const financial = /^financial\.(annual_pledge|frequency|shares\.([0-9a-f-]+))$/.exec(path);
@@ -2963,6 +2981,9 @@
       extra.value = answers.additional_information;
       extra.addEventListener("input", () => { answers.additional_information = extra.value; });
     }
+    // Back, Next, the step bar and the checks all read ``pages`` or the
+    // document, so they follow this order by themselves (#1063).
+    inOrder(pages, editor);
     // The row is drawn outside the form, at the end of main (#2063), so its
     // buttons join the form by its id, as Review's Submit does.
     const nav = node("div", null, actions, {class: "actions family-nav"});
@@ -3121,6 +3142,8 @@
       pushPage({familyPage: currentPage}, "");
     });
   }
+  // Review's panels as they are drawn, each by its Edit button's target.
+  let reviewed = [];
   function reviewPanel(title, target, parent = root) {
     // One Review section (#2681): a family panel whose heading row holds the
     // section's name and its Edit button. Returns the panel for its facts.
@@ -3128,6 +3151,7 @@
     const header = node("div", null, panel, {class: "review-header"});
     node("h2", title, header);
     editControl(header, title, target);
+    reviewed.push({key: target, element: panel});
     return panel;
   }
   // The words Review shows for an empty value, drawn quieter than a value.
@@ -3408,6 +3432,7 @@
     lines.slice(1).forEach((text) => node("p", text, body));
   }
   function review() {
+    reviewed = [];
     frame("review");
     const step = stepHeader(root);
     stepText(step, pages.length + 1, pages.length + 1, "Review and submit");
@@ -3462,6 +3487,8 @@
         [{term: TAKEN_BACK, text: "Your earlier note"}] : [],
       reviewPanel("Additional information", "additional-information"), "No note");
     }
+    // Nothing follows the panels yet, so they can go to the end again.
+    inOrder(reviewed, root);
     // "Submit" shows alone on a phone; the rest joins it on wider screens.
     const submitRest = testing ? " test response" : " to " + form.parish_name;
     const confirmation = node("form", null, root, {autocomplete: "off", id: "family-confirmation"});
