@@ -4007,7 +4007,9 @@ refusing the response, the Family sees that it did not go through and
 nothing is saved, so Administrators are told
 ([#3317](https://github.com/epiphany40223/parishkit/issues/3317)). A stale
 form, a validation error, an ended session and a closed campaign are
-ordinary refusals and record nothing. Neither does a browser that goes away
+ordinary refusals and record nothing. Neither does a Submit whose
+[wait for the work order or a settings change](../parishioner-portal/spec.md#form-state-and-navigation)
+ran out, which is logged as a timeout, a browser that goes away
 while sending its answers, nor a Member the form cannot use, which has its
 own entry (`source_member_unusable`).
 

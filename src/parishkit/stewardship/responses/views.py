@@ -9,13 +9,16 @@ from django.http import JsonResponse, RawPostDataException
 from django.views.decorators.http import require_POST
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.accounts.authority import AuthorityChanging
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     campaign_closed,
     runtime,
 )
 from parishkit.stewardship.accounts.limiting import LimiterUnavailable
-from parishkit.stewardship.campaigns.work_locks import work_transaction
+from parishkit.stewardship.campaigns.work_locks import WorkOrderBusy
+from parishkit.stewardship.family_waits import FamilyWaits
+from parishkit.stewardship.request_scope import ACTIVATION_HOLD
 
 from .answers import InvalidAnswers
 from .baselines import (
@@ -82,20 +85,43 @@ def _failure(request, error):
     return _json({"error": "temporarily_unavailable"}, status=503)
 
 
+def _busy(waits, error):
+    """The "please try again" answer of a request whose wait ran out (#3753).
+
+    The same definite refusal as any other 503: nothing was saved. The wait
+    has its own WARNING, so the answer is marked as an expected one, which
+    keeps it out of the server's error log.
+    """
+    if isinstance(error, WorkOrderBusy):
+        waits.record_ended(error)
+    response = _json({"error": "temporarily_unavailable"}, status=503)
+    setattr(response, ACTIVATION_HOLD, True)
+    return response
+
+
 @require_POST
 def start(request):
     """Start the form with an empty request; the response is an answer-free baseline.
 
     No request data is passed to persistence. The Testing-mode banner, not a
     checkbox, tells a tester which mode they are in (#243). Values returned to
-    the tab are transient materialization of trusted retained data.
+    the tab are transient materialization of trusted retained data. Its waits
+    are bounded (``family_waits``).
     """
+    waits = FamilyWaits("family_form_lock")
+
+    def opened():
+        """One whole try; a failed one leaves nothing behind."""
+        with waits.transaction():
+            form = issue_baseline(request, runtime())
+            return _json({"form": form_presentation(form)})
+
     try:
         if _body(request, maximum=128) != {}:
             raise InvalidAnswers({"form": "Reload the form and try again."})
-        with work_transaction():
-            form = issue_baseline(request, runtime())
-            return _json({"form": form_presentation(form)})
+        return waits.through_change(opened)
+    except (WorkOrderBusy, AuthorityChanging) as error:
+        return _busy(waits, error)
     except (
         *UNAVAILABLE,
         InvalidAnswers,
@@ -112,9 +138,13 @@ def submit(request):
     (#3317) once its transaction has rolled back. The Family's answer is the
     same whether or not that works. A refused out-of-date form, a validation
     error and an ended session are refusals, not failures, and record nothing.
+    Neither is a wait that ran out (``family_waits``), before anything was saved.
     """
+    waits = FamilyWaits("family_submit_lock")
     try:
-        return _submit(request)
+        return _submit(request, waits)
+    except (WorkOrderBusy, AuthorityChanging) as error:
+        return _busy(waits, error)
     except UNAVAILABLE as error:
         record_submit_failure(request, error)
         return _failure(request, error)
@@ -123,7 +153,7 @@ def submit(request):
         raise
 
 
-def _submit(request):
+def _submit(request, waits):
     """Answer one submit; an internal error leaves as its own exception."""
     try:
         body = _body(request, maximum=MAX_SUBMIT_BYTES)
@@ -138,26 +168,31 @@ def _submit(request):
             identifier = UUID(body["baseline"])
         except ValueError:
             raise BaselineUnavailable from None
-        with work_transaction():
-            result = submit_family(
-                request,
-                runtime(),
-                baseline_id=identifier,
-                payload=body["answers"],
-                card_answers=body.get("card_answers"),
-            )
-            if result.refreshed is not None:
+
+        def saved():
+            """One whole try: all of it commits, or none of it."""
+            with waits.transaction():
+                result = submit_family(
+                    request,
+                    runtime(),
+                    baseline_id=identifier,
+                    payload=body["answers"],
+                    card_answers=body.get("card_answers"),
+                )
                 # Nothing was saved: the current form needs an answer the
                 # out-of-date one did not ask for (#3371). The page shows
-                # this, the current form, instead. The name stays as before,
-                # so a tab loaded before this release still takes the form.
-                return _json(
-                    {
-                        "error": "review_required",
-                        "form": form_presentation(result.refreshed),
-                    },
-                    status=409,
+                # this, the current form, instead.
+                return result, (
+                    None
+                    if result.refreshed is None
+                    else form_presentation(result.refreshed)
                 )
+
+        result, current = waits.through_change(saved)
+        if current is not None:
+            # The name stays as before, so a tab loaded before this release
+            # still takes the form.
+            return _json({"error": "review_required", "form": current}, status=409)
         unsaved = result.ministry_refusal
         if unsaved is not None:
             # The response is committed without its Ministry changes (#3307).

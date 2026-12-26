@@ -78,7 +78,7 @@ def _submit(monkeypatch, result):
 
     monkeypatch.setattr(views, "submit_family", submit_family)
     monkeypatch.setattr(views, "runtime", lambda: None)
-    monkeypatch.setattr(views, "work_transaction", nullcontext)
+    monkeypatch.setattr(views.FamilyWaits, "transaction", nullcontext)
     body = {
         "baseline": "00000000-0000-4000-8000-000000000001",
         "answers": {"members": {}},

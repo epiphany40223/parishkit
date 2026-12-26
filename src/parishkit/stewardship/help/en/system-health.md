@@ -307,7 +307,9 @@ more than half took longer than 5 seconds. It leaves out the newest requests,
 so it can come up to five minutes after the figures. No email or Slack alert
 goes out.
 
-A response is saved once the Family sees the Thank You page.
+A response is saved once the Family sees the Thank You page. A try that has
+to wait 25 seconds for its turn ends before anything is saved: the Family is
+asked to try again, and any answers stay on their page.
 
 1. Look at whether invitations or reminders are going out. If so, wait: the
    form is usually quicker once they are sent. Until then, don't change

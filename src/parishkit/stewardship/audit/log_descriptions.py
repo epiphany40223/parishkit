@@ -45,8 +45,10 @@ DESCRIPTIONS = {
         "to retry it once the cause is fixed."
     ),
     "task_timed_out": _(
-        "Work was stopped because it ran longer than its time limit. It is "
-        "retried automatically; if this keeps happening, tell the server operator."
+        "Work was stopped because it ran or waited longer than its time limit. "
+        "Background work is tried again automatically; a Family whose request "
+        "waited too long is asked to try again. If this keeps happening, tell "
+        "the server operator."
     ),
     "helper_timed_out": _(
         "A helper process was stopped because it ran longer than its time "
