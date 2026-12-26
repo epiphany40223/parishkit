@@ -40,7 +40,9 @@ from parishkit.stewardship.accounts.content_tabs import (
     content_tabs,
     outcome_id,
 )
+from parishkit.stewardship.accounts.page_boxes import box_changes
 from parishkit.stewardship.accounts.page_order import (
+    NAMES,
     NewPageForm,
     order_review,
     page_list,
@@ -48,9 +50,11 @@ from parishkit.stewardship.accounts.page_order import (
 )
 from parishkit.stewardship.accounts.schedule_forms import copy_name, copy_suffix
 from parishkit.stewardship.campaigns.family_pages import (
+    BOXES,
     BUILT_IN,
     KEY,
     own_pages,
+    with_boxes,
     with_order,
     with_page,
     without_page,
@@ -91,6 +95,13 @@ OWN_ADDED = "/content-own-page-added"
 OWN_DELETED = "/content-own-page-deleted"
 OWN_CLOSING = "/content-closing-deleted"
 OWN_REFUSED = "/content-own-page-refused"
+# The "cannot" boxes under the list: OWN_TWO's campaign with "cannot contribute" off and
+# "cannot attend Mass" on the first own page, before and after go-live; and the reviews
+# of one switched off, and of "cannot attend Mass" taken out of Welcome's text.
+BOX_MOVED = "/content-catalog-box-moved"
+BOX_LOCKED = "/content-catalog-box-locked"
+BOX_OFF_REVIEW = "/content-box-off-review"
+BOX_MOVE_REVIEW = "/content-box-move-review"
 OWN_TITLES = (
     "Our new hall",
     "Thank you from the food pantry",
@@ -186,6 +197,25 @@ def own_review(change, after, left=CLOSING, **said):
                 | {"preview": "synthetic-signed-intent"}
                 | said
             },
+        ),
+    )
+
+
+def boxed_values(*off, page):
+    """OWN_TWO's campaign with these boxes off and "cannot attend Mass" on ``page``."""
+    return own_values(2) | {BOXES: with_boxes(off, page)}
+
+
+def box_review(after, *, left_text=False):
+    """The review of the boxes alone, from OWN_TWO's campaign."""
+    before = own_values(2)
+    lines = box_changes(before, after, NAMES | own_pages(before), left_text=left_text)
+    review = {"change": "order", "boxes": lines, "reordered": False}
+    return (
+        "text/html",
+        render_to_string(
+            "stewardship/page-order-review.html",
+            {"review": review | {"preview": "synthetic-signed-intent"}},
         ),
     )
 
@@ -477,9 +507,29 @@ def components(context, admin):
                 {
                     "review": order_review(BUILT_IN[:3], OWN[:3])
                     | {"preview": "synthetic-signed-intent"}
+                    | {"change": "order", "reordered": True}
                 },
             ),
         ),
+        **_page(
+            BOX_MOVED,
+            values,
+            rows,
+            refresh_url=BOX_MOVED,
+            pages=family_pages(campaign=boxed_values("cannot_give", page="own_1")),
+            digest="b" * 64,
+        ),
+        **_page(
+            BOX_LOCKED,
+            values,
+            rows,
+            refresh_url=BOX_LOCKED,
+            pages=family_pages(
+                campaign=boxed_values("cannot_give", page="own_1"), locked=True
+            ),
+        ),
+        BOX_OFF_REVIEW: box_review(boxed_values("cannot_give", page="welcome")),
+        BOX_MOVE_REVIEW: box_review(boxed_values(page="own_1"), left_text=True),
         **_page(
             OWN_TWO,
             values,

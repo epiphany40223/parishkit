@@ -21,10 +21,11 @@ PASTED = "A form part in the pasted text was left out. Place it with Form part."
 BACK = "The form part is back at the end of the page."
 
 
-def opened(page, origin, html, slot="financial"):
+def opened(page, origin, html, slot="financial", **options):
     """The editor of one page's text."""
-    library = ImageLibrary(("picnic", 1600, 840))
-    return open_editor(page, origin, html, kind="page", slot=slot, library=library)
+    options |= {"kind": "page", "slot": slot}
+    options["library"] = ImageLibrary(("picnic", 1600, 840))
+    return open_editor(page, origin, html, **options)
 
 
 def tool(page):
@@ -131,3 +132,27 @@ def test_a_page_without_parts_has_no_tool(page, component_origin):
     editor = opened(page, component_origin, LINES, slot="own_1")
     assert page.locator("[data-part], [data-editor-part-end]").count() == 0
     assert editor.stored() == LINES
+
+
+def test_a_page_with_two_parts_names_each(page, component_origin, axe_source):
+    """The pledge and "cannot attend Mass", which this campaign put there: two tools
+    and two pictures, and each is placed and sent back alone."""
+    values = {"family_boxes": {"off": [], "attend_page": "financial"}}
+    editor = opened(page, component_origin, LINES, values=values)
+    mass = page.get_by_role("button", name="Form part: cannot attend Mass")
+    has_text(mass, "Form part: cannot attend Mass")
+    has_text(tool(page), "Form part: your pledge")
+    editor.caret("One")
+    mass.click()
+    editor.caret("Two")
+    tool(page).click()
+    placed = "<p>One</p><p>{{ part.mass }}</p><p> more</p><p>Two</p>"
+    assert editor.stored() == placed + PART
+    has_count(page.locator("[data-editor-part-end]:visible"), 0)
+    assert axe_violations(page, axe_source) == []
+    editor.pane.get_by_role("img", name="Form part: your pledge").click()
+    page.keyboard.press("Delete")
+    has_text(editor.status, BACK)
+    assert editor.stored() == placed
+    has_count(page.locator("[data-editor-part-end]:visible"), 1)
+    assert editor.failures == []

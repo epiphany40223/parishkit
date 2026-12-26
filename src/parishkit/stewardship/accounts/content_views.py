@@ -33,6 +33,7 @@ from parishkit.stewardship.web.content import (
     prepare_content,
     removed_markup,
     sanitize_html,
+    without_parts,
 )
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
@@ -353,6 +354,9 @@ def catalog_entries(configuration, campaign):
                 "item": item_key("page", slot, record and record["id"]),
                 "row_id": f"content-page-{slot}",
                 "resave": stale_markup(record and record["values"]),
+                # A Closing page with only a picture, which no form has.
+                "unseen": slot == "closing"
+                and not has_text(without_parts(record["values"]["html"])[0]),
             }
         )
     # Which saved schedules send each email, named as on Dates and mail
@@ -1247,6 +1251,7 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                     slot=slot,
                     initial=initial,
                     banner=_shows_banner(campaign, kind, slot),
+                    campaign=campaign.active_configuration.values,
                 )
                 # The same plain-language field help the setup wizard shows;
                 # long help opens from an "i" beside the label.

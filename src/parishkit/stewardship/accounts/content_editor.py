@@ -166,9 +166,10 @@ def _listed(kind, slot):
     return names
 
 
-def editor_tools(kind, slot):
+def editor_tools(kind, slot, campaign=None, html=""):
     """The editor's tools for a "page", an "email" or a "report" (its
-    Introduction, which has no slot)."""
+    Introduction, which has no slot). A page's form parts depend on the ``campaign``'s
+    values and on the text it opens with (``form_parts.page_parts``)."""
     listed = _listed(kind, slot)
     access = kind == "email" and slot in FAMILY_SEND_EMAILS
     groups = tuple(
@@ -198,7 +199,7 @@ def editor_tools(kind, slot):
         groups=groups,
         known=tuple(sorted(accepted)),
         links=tuple(links),
-        parts=page_parts(slot) if kind == "page" else (),
+        parts=page_parts(slot, campaign, html) if kind == "page" else (),
         needs=(
             ("family_url", _("Family's link")),
             ("family_code", _("Family's code")),

@@ -27,6 +27,13 @@ idle or 4 hours after signing in, so keep it short.
 Choose **Reopen the Family portal** when you are done. Reopening takes effect
 within a few seconds.
 
+## Change what is on the form {#form}
+
+The form's pages, their order and its three “cannot” boxes are on
+[Pages and emails](page:content_catalog), on its Family form tab. See
+[Change the order of the pages](help:pages-and-emails#order) and
+[Choose the “cannot” boxes](help:pages-and-emails#boxes).
+
 ## See who is on the form {#presence}
 
 [Families on the form now](page:presence) lists the Families whose form was

@@ -3,10 +3,9 @@
 **Status: decided design, being built in [slices](#delivery-slices).** It doesn't
 wait for the running campaign to end (Administrator, December 25, 2026). Slices 1
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
-system's [form parts](#form-parts-in-the-text) in the text. Of slice 3, the server
-and the Family form know the [switches](#switches-for-the-three-boxes); nothing on
-the site can set one yet. Of slice 4, the server knows the
-[questions](#own-questions) and their answers; nothing can set one either, and the
+system's [form parts](#form-parts-in-the-text) in the text. So is slice 3, the
+[switches](#switches-for-the-three-boxes). Of slice 4, the server knows the
+[questions](#own-questions) and their answers; nothing can set one yet, and the
 form doesn't draw them yet. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
@@ -84,7 +83,7 @@ The server and the database guard both enforce these rules.
 the third on [Pledges](../reports/spec.md#pledges). Reports and their downloads
 use them too, and Ministry leaders see only "cannot participate". The
 [archive workbook](../campaign-history/spec.md#archive-workbook-format) holds only
-`cannot_give`. The public privacy page names all but the third. No email holds any.
+`cannot_give`. The public privacy page named all but the third. No email holds any.
 
 ## A parish that changes nothing
 
@@ -223,11 +222,13 @@ page, or deleting a question, takes its token out of the old text in the same sa
   no value, the form has no Closing page, and the box and the page's questions are
   drawn on Welcome.
 - **A box that is switched off holds no page.** Its token stays in the text and draws
-  nothing, and its page can be deleted, also while live. Its setting, locked by then,
-  goes on naming that page, which no other page can become.
+  nothing, and its page can be deleted, also while live. In Testing the same save
+  puts the box back on Welcome. While live its setting is locked, and goes on naming
+  that page, which no other page can become. The editor of a text that still has the
+  token shows its block, as switched off; samples draw nothing.
 
 **In the editor,** the insert tools get **Form part**, one button for each of this
-page's parts; in slice 2 no page has more than one. A part is a locked block with a sample
+page's parts, which says the part's name when there are two. A part is a locked block with a sample
 of what the Family will see, drawn from its token as an
 [image](../admin-portal/spec.md#the-content-editor) is.
 
@@ -318,7 +319,18 @@ with the choices they switch off. Off means:
 - **The archive file** leaves `cannot_give` blank, which its
   [format](../campaign-history/spec.md#archive-workbook-format) uses for a form
   without that box. A No would say that Families were asked.
-- **The public privacy page** names only the boxes that are on.
+- **The public privacy page** names only the boxes that are on, "cannot contribute"
+  among them. Without "cannot participate" it doesn't say that Ministry leaders see it.
+
+**On the site** the switches are a panel of their own on the **Family form** tab,
+[under the pages](../admin-portal/spec.md#default-content). A box whose module is off
+isn't there, and keeps its switch. "Cannot attend Mass" has a menu of the pages that
+every Family has now: Welcome, Family information, Financial, Closing if it has words,
+Additional information and own pages. Turning off the module or setting of the page
+that holds it is refused in Campaign settings, at that setting. While the box is off it
+isn't refused. The text of that page is then kept, with the box's place, and the
+campaign refers to it no more. Switching the box on again, on a page that is there,
+takes the place out of that text and leaves the campaign without a reference to it.
 
 ## The issue's other questions
 

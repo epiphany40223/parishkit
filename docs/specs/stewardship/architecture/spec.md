@@ -1321,7 +1321,9 @@ deployment does, so its wording follows the configuration rather than
 listing every feature. It reads the current campaign's form modules
 (`census`, `ministry`, `financial`) and its note-to-the-parish switch
 (`additional_information`), as defined in
-the [Campaign](../data/spec.md#campaign) record, and the
+the [Campaign](../data/spec.md#campaign) record, which of its
+["cannot" boxes](../family-page-designer/spec.md#switches-for-the-three-boxes) are on,
+and the
 deployment's `parishsoft_publication` setting (see the
 [publication guide](../../../guides/stewardship-member-requests.md#parishsoft-publication)). A
 paragraph about a form step, the pledge and giving history read, the

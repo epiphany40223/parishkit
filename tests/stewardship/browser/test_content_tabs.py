@@ -12,7 +12,7 @@ from .waits import eventually, has_count, hidden, visible
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
-ASKS = "Leave without saving the order?"
+ASKS = "Leave without saving your changes?"
 FIRST_MOVABLE = "document.querySelectorAll('[data-page]')[1].dataset.page"
 CHOSEN = """() => document.querySelector(
     '#content-tabs [role=tab][aria-selected=true]').dataset.tab"""
@@ -62,7 +62,8 @@ def test_the_family_form_moves_when_it_was_not_the_first_tab(page, component_ori
     menu = move(page)
     eventually(page, FIRST_MOVABLE + " === 'closing'")
     assert menu.input_value() == "1"
-    assert page.locator("#page-order-form [type=submit]", has_text="Save").is_enabled()
+    saves = page.locator("#page-order-form").get_by_role("button", name="Save")
+    assert saves.count() == 2 and saves.first.is_enabled()
     assert problems == []
 
 

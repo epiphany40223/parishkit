@@ -14,6 +14,10 @@ import pytest
 from parishkit.stewardship.campaigns.family_pages import BUILT_IN
 
 from .content_catalog_components import (
+    BOX_LOCKED,
+    BOX_MOVE_REVIEW,
+    BOX_MOVED,
+    BOX_OFF_REVIEW,
     ORDER,
     ORDER_LOCKED,
     ORDER_OWN,
@@ -80,8 +84,24 @@ def menu(page, name):
 
 
 def save(page):
-    """The list's Save button."""
-    return page.locator("#page-order-form").get_by_role("button", name="Save")
+    """The Save under the list; the boxes' panel has one too."""
+    return page.locator("#page-order-form .panel-footer").first.get_by_role("button")
+
+
+def boxes(page):
+    """The panel of the three "cannot" boxes."""
+    return page.get_by_role("group", name="“Cannot” boxes")
+
+
+def box(page, name):
+    """One box's switch."""
+    name = f"{name}, on the form"
+    return boxes(page).get_by_role("checkbox", name=name, exact=True)
+
+
+def attend_page(page):
+    """The menu of the page that "cannot attend Mass" is on."""
+    return page.get_by_role("combobox", name="Page of Cannot attend Mass")
 
 
 def drag(page, name, target, part):
@@ -212,7 +232,7 @@ def test_a_changed_and_an_ended_list_fit_and_pass_axe(
     page, component_origin, axe_source, scheme
 ):
     """UI-R-030 and UI-A-002 at 1366 px, with the review open too. Once the campaign
-    has ended the list says so, and has numbers and no control."""
+    has ended the list says so, and has numbers and no control; the boxes are greyed."""
     answer_reviews(page, component_origin, ORDER_REVIEW, address=ORDER_POST)
     layout = EXPECTED | {"heading": "Pages and emails"}
     problems = open_page(page, component_origin, ORDER_OWN, width=1366, scheme=scheme)
@@ -226,7 +246,9 @@ def test_a_changed_and_an_ended_list_fit_and_pass_axe(
     visible(page.get_by_text("The campaign has ended"))
     assert page.evaluate(LAYOUT) == layout
     listing = page.locator("#family-pages")
-    assert listing.locator("select, button, [data-reorder-handle]").count() == 0
+    usable = "select:enabled, input:enabled, button, [data-reorder-handle]"
+    assert listing.locator(usable).count() == 0
+    assert page.locator(".page-order-rows select").count() == 0
     rows = page.locator(".page-order-position").all_inner_texts()
     assert [row.split()[-1] for row in rows] == [
         *("first", "1", "2", "3", "last", "last")
@@ -509,7 +531,7 @@ def test_a_link_asks_before_an_unsaved_move_is_lost(page, component_origin, axe_
     problems = open_page(page, component_origin, OWN_TWO, width=1366)
     page.route("**/content-edit", lambda route: route.fulfill(body="<p>The editor"))
     menu(page, "Our new hall").select_option("1")
-    dialog = page.get_by_role("dialog", name="Leave without saving the order?")
+    dialog = page.get_by_role("dialog", name="Leave without saving your changes?")
     for link in (
         page.get_by_role("link", name="Our new hall"),
         page.get_by_role("link", name="Campaign settings"),
@@ -548,13 +570,13 @@ def test_own_pages_wait_while_a_move_is_unsaved(page, component_origin):
         button = page.get_by_role("button", name=name)
         has_attribute(button, "aria-disabled", "true")
         expect(button).to_have_accessible_description(
-            "Before you rename or delete a page, save your moves or put them back."
+            "Before you rename or delete a page, save your changes or put them back."
         )
         button.click(force=True)
     assert page.locator("dialog[open]").count() == 0 and answers == []
     assert same_place(page.evaluate(AROUND), around)
     add_page(page).click()
-    asked = page.get_by_role("dialog", name="Leave without saving the order?")
+    asked = page.get_by_role("dialog", name="Leave without saving your changes?")
     visible(asked)
     asked.get_by_role("button", name="Stay").click()
     menu(page, "Our new hall").select_option("2")
@@ -581,4 +603,155 @@ def test_own_pages_fit_and_pass_axe(page, component_origin, axe_source, width, s
     page.get_by_role("button", name="Review the page").click()
     visible(page.get_by_role("dialog", name="Add this page?"))
     assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    assert problems == []
+
+
+# What a switch must not move: every row and button of both panels. A hidden input
+# has no place: its box is 0, whatever the scrolling.
+ALL_AROUND = """() => [...document.querySelectorAll(
+    '#family-pages .panel, .page-order-row, .form-boxes-row, '
+    + '.form-boxes-row > :not([type=hidden]), '
+    + '#family-pages .panel-footer button, #page-order-outcome')]
+  .flatMap((node) => {
+    const box = node.getBoundingClientRect();
+    return [box.left + scrollX, box.top + scrollY,
+            box.right + scrollX, box.bottom + scrollY];
+  })"""
+
+
+@EVERY
+def test_a_box_is_switched_off_in_its_own_panel(page, component_origin):
+    """By keyboard; nothing moves, either Save is ready, Rename and Delete wait, and
+    the review says what it means without comparing the pages. A box put back asks
+    nothing, and somebody who only orders pages has Save where it was."""
+    from playwright.sync_api import expect
+
+    answers = answer_reviews(page, component_origin, BOX_OFF_REVIEW, address=ORDER_POST)
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    saves = page.locator("#page-order-form").get_by_role("button", name="Save")
+    assert saves.count() == 2
+    for each in (saves.first, saves.last):
+        greyed(each)
+        expect(each).to_have_accessible_description(
+            "Move a page or change a box to save."
+        )
+    around = page.evaluate(ALL_AROUND)
+    give = box(page, "Cannot contribute financially")
+    expect(give).to_have_accessible_description(
+        "While it is off, each Family has to fill in a pledge. 0 is allowed."
+    )
+    give.focus()
+    page.keyboard.press("Space")
+    expect(give).not_to_be_checked()
+    focused(give)
+    assert saves.first.is_enabled() and saves.last.is_enabled()
+    hidden(page.locator(".form-boxes-hint"))
+    held = page.get_by_role("button", name="Delete Our new hall")
+    has_attribute(held, "aria-disabled", "true")
+    expect(held).to_have_accessible_description(re.compile("save your changes"))
+    assert same_place(page.evaluate(ALL_AROUND), around)
+    page.keyboard.press("Space")
+    greyed(saves.last)
+    has_attribute(held, "aria-disabled", "false")
+    page.keyboard.press("Space")
+    saves.last.click()
+    dialog = page.get_by_role("dialog", name="Save the boxes?")
+    visible(dialog.get_by_text("have to fill in a pledge"))
+    assert dialog.locator("ol").count() == 0
+    dialog.get_by_role("button", name="Cancel").click()
+    focused(saves.last)
+    sent = answers[0]
+    assert "box=cannot_attend&" in sent and "box=cannot_give" not in sent
+    assert sent.count("box_offered=") == 3 and "attend_page=welcome" in sent
+    assert problems == []
+
+
+@EVERY
+def test_the_box_goes_to_another_page_only_while_it_is_on(page, component_origin):
+    """Its menu waits while the box is off, and keeps its place and its choice."""
+    from playwright.sync_api import expect
+
+    answer_reviews(page, component_origin, BOX_MOVE_REVIEW, address=ORDER_POST)
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    menu_of = attend_page(page)
+    assert menu_of.locator("option").all_inner_texts() == [
+        "Welcome",
+        "Family information",
+        "Our new hall",
+        "Financial stewardship",
+        "Closing page",
+        "Thank you from the food pantry",
+    ]
+    around = page.evaluate(ALL_AROUND)
+    attend = box(page, "Cannot attend Mass")
+    menu_of.select_option("own_1")
+    assert save(page).is_enabled()
+    attend.uncheck()
+    expect(menu_of).to_be_disabled()
+    attend.check()
+    expect(menu_of).to_be_enabled()
+    assert menu_of.input_value() == "own_1" and save(page).is_enabled()
+    assert same_place(page.evaluate(ALL_AROUND), around)
+    page.get_by_role("link", name="Our new hall").click()
+    asked = page.get_by_role("dialog", name="Leave without saving your changes?")
+    visible(asked)
+    asked.get_by_role("button", name="Stay").click()
+    save(page).click()
+    dialog = page.get_by_role("dialog", name="Save the boxes?")
+    visible(dialog.get_by_text("taken out of the text of “Welcome”"))
+    dialog.get_by_role("button", name="Save").click()
+    has_text(page.locator("#page-order-outcome"), re.compile("^“Cannot” boxes changed"))
+    assert problems == []
+
+
+@CHROMIUM
+def test_the_page_of_the_box_has_no_delete(page, component_origin):
+    """It says Required, with what to do, and can still be renamed."""
+    problems = open_page(page, component_origin, BOX_MOVED, width=1366)
+    row = page.locator('[data-page="own_1"]')
+    assert row.get_by_role("button", name="Delete Our new hall").count() == 0
+    visible(row.get_by_role("button", name="Rename Our new hall"))
+    row.get_by_role("button", name="More information").click()
+    visible(row.get_by_text("first choose another page for that box"))
+    assert attend_page(page).input_value() == "own_1"
+    assert not box(page, "Cannot contribute financially").is_checked()
+    assert problems == []
+
+
+@CHROMIUM
+@pytest.mark.parametrize(("width", "scheme"), [(1366, "light"), (320, "dark")])
+def test_the_boxes_fit_and_pass_axe_open_and_locked(
+    page, component_origin, axe_source, width, scheme
+):
+    """UI-R-030 and UI-A-002. After go-live the boxes are greyed with the reason, no
+    second Save stands there, and the pages still move."""
+    from playwright.sync_api import expect
+
+    answer_reviews(page, component_origin, BOX_MOVE_REVIEW, address=ORDER_POST)
+    wide = "document.documentElement.scrollWidth <= innerWidth"
+    problems = open_page(page, component_origin, BOX_MOVED, width=width, scheme=scheme)
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    # "Page:" stands where the columns have no headings, and is spoken anyway.
+    words = page.locator(".form-boxes-word")
+    assert words.count() == 3
+    for at in range(3):
+        assert words.nth(at).is_visible() is (width == 320)
+    box(page, "Cannot attend Mass").uncheck()
+    assert axe_violations(page, axe_source) == []
+    save(page).click()
+    visible(page.get_by_role("dialog", name="Save the boxes?"))
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    page.goto(component_origin + BOX_LOCKED)
+    assert page.evaluate(wide) and axe_violations(page, axe_source) == []
+    controls = boxes(page).locator("input:not([type=hidden]), select")
+    assert controls.count() == 4
+    for at in range(4):
+        expect(controls.nth(at)).to_be_disabled()
+        expect(controls.nth(at)).to_have_accessible_description(
+            "These boxes can't change once the campaign is scheduled or live."
+        )
+    assert boxes(page).get_by_role("button").count() == 0
+    visible(boxes(page).get_by_text("each Family has to fill in a pledge"))
+    menu(page, "Our new hall").select_option("1")
+    assert save(page).is_enabled()
     assert problems == []

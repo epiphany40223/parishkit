@@ -7,7 +7,8 @@
 //
 // Rename opens a dialog of the list; its form, and Delete's, ask for the same
 // review. While a move isn't saved they wait and say why: the change redraws the
-// list, which would lose the move.
+// list, which would lose the move. A change of the "cannot" boxes under the list
+// (page-order-boxes.html), which are in the same form, holds them too.
 //
 // Its listeners are on the document, so the list drawn again after a change
 // works with no call.
@@ -28,12 +29,21 @@
     });
   };
 
+  // Whether the rows stand as saved.
+  const orderOf = (form) => rowsOf(form).map((row) => row.dataset.page).join(" ");
+  // Whether a box, or the page of one that is on, isn't as saved.
+  const boxChanged = (form) => [...form.querySelectorAll("[name=box]:enabled")]
+    .some((box) => box.checked !== box.defaultChecked)
+    || [...form.querySelectorAll("[name=attend_page]:enabled option")]
+      .some((page) => page.selected !== page.defaultSelected);
+  const holdUnsaved = (form) => hold(form, orderOf(form) !== form.dataset.order || boxChanged(form));
+
   // The rows moved: each menu shows its row's place, and the status line says
   // it once. `change` tells the shared gates, as typing would.
   const settle = (form, said) => {
     const rows = rowsOf(form);
     rows.forEach((row, at) => { row.querySelector("[data-page-position]").selectedIndex = at; });
-    const usual = rows.map((row) => row.dataset.page).join(" ") === form.dataset.usual;
+    const usual = orderOf(form) === form.dataset.usual;
     const button = form.querySelector("[data-page-order-usual]");
     button.setAttribute("aria-disabled", String(usual));
     // The reason describes the button only while it is true: a screen reader
@@ -41,7 +51,7 @@
     if (usual) button.setAttribute("aria-describedby", "page-order-usual-hint");
     else button.removeAttribute("aria-describedby");
     form.querySelector("[data-page-order-said]").textContent = said(rows);
-    hold(form, rows.map((row) => row.dataset.page).join(" ") !== form.dataset.order);
+    holdUnsaved(form);
     form.dispatchEvent(new Event("change", {bubbles: true}));
   };
   const moved = (form, row) => settle(form, (rows) => fill(form.dataset.saidMoved, {
@@ -62,6 +72,16 @@
     moved(form, row);
     // The page moves only if the row went out of view.
     row.scrollIntoView({block: "nearest", behavior: "instant"});
+  });
+  // A box, or its page: the page's menu waits while "cannot attend Mass" is off.
+  // The gates are told again, since the menu counts only while it can be used.
+  document.addEventListener("change", (event) => {
+    const form = event.target.form;
+    if (!form?.matches("[data-page-order]") || !event.target.matches("[name=box], [name=attend_page]")) return;
+    const page = form.elements.namedItem("attend_page");
+    page.disabled = !form.querySelector("[name=box][value=cannot_attend]").checked;
+    holdUnsaved(form);
+    form.dispatchEvent(new Event("change", {bubbles: true}));
   });
   document.addEventListener("parishkit:reorder", (event) => {
     const form = event.target.closest("form[data-page-order]");

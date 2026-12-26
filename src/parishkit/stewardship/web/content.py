@@ -796,6 +796,15 @@ def without_parts(html, text="", allowed=None):
     return "".join(pieces[::2]), text
 
 
+def without_part(html, name):
+    """A page's HTML without the one form part ``name``; the others keep their place."""
+    first, *rest = cut_at_parts(html)
+    return first + "".join(
+        ("" if part == name else f"<p>{{{{ part.{part} }}}}</p>") + piece
+        for part, piece in zip(rest[::2], rest[1::2], strict=True)
+    )
+
+
 def validate_page_content(html, text):
     """A Family page belongs to no send, so it has no facts of one (#3261)."""
     if any(validate_template(part) & FAMILY_SEND_PLACEHOLDERS for part in (html, text)):
