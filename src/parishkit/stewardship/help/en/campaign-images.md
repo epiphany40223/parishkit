@@ -26,8 +26,8 @@ choose Apply. **Remove this image** also asks first.
 In the campaign wizard, choose an image for each slot you want to change,
 then **Save and continue** saves them all at once.
 
-An icon for a page this campaign doesn't show, the Financial stewardship page
-or the Member pages, can't be uploaded.
+An icon for a page this campaign doesn't show, the Financial stewardship page,
+the Member pages or a deleted Closing page, can't be uploaded.
 
 ## Related {#related}
 

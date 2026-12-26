@@ -497,8 +497,8 @@ def _page_content(baseline, campaign, family, names, member_count, financial):
         )
     slots = family_page_slots(campaign.values)
     pages = render_pages(baseline.configuration_id, campaign, slots, substitutions)
-    # An Admin skips the optional closing page by removing or emptying its
-    # content; markup with no visible text must not add an empty page.
+    # An Admin takes the optional Closing page out by deleting it, which removes
+    # its text (#1063); markup with no visible text must not add an empty page.
     if "closing" in pages and not has_text(pages["closing"]):
         del pages["closing"]
     return pages

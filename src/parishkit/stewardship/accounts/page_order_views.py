@@ -1,9 +1,10 @@
 """Change the Family form's pages, from Pages and emails (#1063).
 
 The Family pages list posts three changes to ``content_page_order``: its order
-(Save), and a page of the parish's own renamed or deleted. Add a page has a page of
-its own, ``content_page_add``: the content editor with a title, where nothing is
-stored before Apply. A Review (``preview``) is answered with the shared review dialog's
+(Save), and a page of the parish's own renamed or deleted. Delete also takes Closing
+out of the form for good, by removing its text. Add a page has a page of its own,
+``content_page_add``: the content editor with a title, where nothing is stored
+before Apply. A Review (``preview``) is answered with the shared review dialog's
 fragment, the pages now and after; its Apply (``confirm``) with the change's status,
 which the dialog follows. A title or a text that can't be used is answered with its
 form again (status 400), so what was typed stays where it was typed.
@@ -32,8 +33,8 @@ from parishkit.stewardship.campaigns.family_pages import (
     own_pages,
     page_order,
     usual_order,
-    with_order,
     with_page,
+    with_shown_order,
     with_title,
     without_page,
 )
@@ -63,7 +64,7 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_views import _scope, _state
-from .content_forms import sample_render
+from .content_forms import revision_patch, sample_render
 from .content_views import (
     _content_campaign,
     _records,
@@ -72,11 +73,13 @@ from .content_views import (
 )
 from .limiting import LimiterUnavailable
 from .page_order import (
+    NAMES,
     NewPageForm,
     RenameForm,
     order_review,
     pages_changeable,
-    shown_parts,
+    shown_order,
+    taken_titles,
 )
 from .policy import Capability, allows
 from .request_patch import build_candidate
@@ -145,9 +148,9 @@ def stale_new():
     )
 
 
-def posted_order(names, usual):
-    """The pages in the order the list posted: each of ``usual`` exactly once."""
-    if sorted(names) != sorted(usual):
+def posted_order(names, shown):
+    """The pages in the order the list posted: each of ``shown`` exactly once."""
+    if sorted(names) != sorted(shown):
         raise UserFacingError(
             _("The list of pages isn't complete."),
             fix=_("Nothing was changed. Reload the page and try again."),
@@ -166,14 +169,28 @@ def _page_named(posted, values):
     name = posted.get("page", "")
     title = own_pages(values).get(name)
     if title is None:
-        raise UserFacingError(
-            _("This page is no longer there."),
-            fix=_("Nothing was changed. Reload the page."),
-        )
+        raise _gone()
     return name, title
 
 
-def _new_page(posted, values, digest):
+def _gone():
+    """The refusal of a page that the list no longer has."""
+    return UserFacingError(
+        _("This page is no longer there."),
+        fix=_("Nothing was changed. Reload the page."),
+    )
+
+
+def _page_text(records, slot):
+    """The saved text of one page."""
+    return next(
+        row
+        for row in records
+        if (row["values"]["kind"], row["values"]["slot"]) == ("page", slot)
+    )
+
+
+def _new_page(posted, values, shown, digest):
     """The form of a new page: ``posted``, or empty (None) at version ``digest``.
 
     The server alone gives its name, from the applied value; a request can't."""
@@ -188,25 +205,53 @@ def _new_page(posted, values, digest):
     form = NewPageForm(
         posted,
         slot=slot,
-        taken=own_pages(values).values(),
+        taken=taken_titles(values, shown),
         initial={"base_digest": digest},
     )
     setup_help.apply(form, setup_help.CONTENT)
     return form
 
 
-def _changed(change, posted, campaign, records):
-    """One change: the new ``family_pages`` value, the text records that go or
-    come with it, and what its review says."""
+def _without_closing(document, campaign, shown, records):
+    """Delete on Closing's row: its text goes. No list or editor has the page then
+    (``content_views.catalog_entries``), and only a new campaign starts with one."""
+    if "closing" not in shown:
+        raise _gone()
+    record = _page_text(records, "closing")
+    said = {"title": NAMES["closing"], "text": record["values"], "closing": True}
+    patch, _schedules = revision_patch(document, campaign, record, None)
+    return campaign.active_configuration.values.get(KEY), patch, said
+
+
+def _moved_too(values, value, shown):
+    """The names of the pages that a setting keeps out of the form and that go back
+    to their usual place with a new order. Otherwise each keeps its place."""
+    before = page_order(values) or usual_order(values)
+    after = page_order({KEY: value}) or usual_order(values)
+    return [
+        name
+        for key, name in NAMES.items()
+        if key in before
+        and key not in (*shown, "closing")
+        and before.index(key) != after.index(key)
+    ]
+
+
+def _changed(change, posted, document, campaign, records, shown):
+    """One change: the new ``family_pages`` value, the patch of the text that goes
+    or comes with it, and what its review says. ``shown`` are the movable pages in
+    the form, in order: Save orders these alone."""
     values = campaign.active_configuration.values
     if change == "order":
-        usual = usual_order(values)
-        order = posted_order(posted.getlist("page"), usual)
-        if order == (page_order(values) or usual):
+        order = posted_order(posted.getlist("page"), shown)
+        if order == shown:
             raise _unchanged(UNCHANGED)
-        return with_order(values, order), [], {}
+        value = with_shown_order(values, order)
+        return value, [], {"moved_too": _moved_too(values, value, shown)}
+    if change == "delete" and posted.get("page") == "closing":
+        return _without_closing(document, campaign, shown, records)
     if change == "add":
-        form = _new_page(posted, values, posted["base_digest"])
+        form = _new_page(posted, values, shown, posted["base_digest"])
         if not form.is_valid():
             raise Refused(form)
         title = form.cleaned_data["title"]
@@ -220,8 +265,7 @@ def _changed(change, posted, campaign, records):
         )
     page, title = _page_named(posted, values)
     if change == "rename":
-        taken = [name for slot, name in own_pages(values).items() if slot != page]
-        form = RenameForm(posted, taken=taken)
+        form = RenameForm(posted, taken=taken_titles(values, shown, page))
         form.page = page
         if not form.is_valid():
             raise Refused(form)
@@ -229,11 +273,7 @@ def _changed(change, posted, campaign, records):
         if new == title:
             raise _unchanged(_("The page already has this title."))
         return with_title(values, page, new), [], {"title": title, "new": new}
-    record = next(
-        row
-        for row in records
-        if (row["values"]["kind"], row["values"]["slot"]) == ("page", page)
-    )
+    record = _page_text(records, page)
     return (
         without_page(values, page),
         [{"operation": "remove", "section": "content", "id": record["id"]}],
@@ -252,32 +292,38 @@ def _review(posted, change, service, actor, state, campaign_id, salt):
     if base is None or not posted.get("base_digest") == base.digest == digest:
         raise stale_new() if change == "add" else stale_page()
     values = campaign.active_configuration.values
-    value, texts, said = _changed(
-        change, posted, campaign, _records(configuration, campaign.pk)
-    )
-    patch = [
-        *texts,
-        {
-            "operation": "update",
-            "section": "campaigns",
-            "id": str(campaign.pk),
-            "values": {KEY: value},
-        },
-    ]
+    pages, _emails = catalog_entries(configuration, campaign)
+    shown = shown_order(values, pages)
+    records = _records(configuration, campaign.pk)
+    document = base.document()
+    value, patch, said = _changed(change, posted, document, campaign, records, shown)
+    if value != values.get(KEY):
+        patch = [
+            *patch,
+            {
+                "operation": "update",
+                "section": "campaigns",
+                "id": str(campaign.pk),
+                "values": {KEY: value},
+            },
+        ]
     build_candidate(base, patch, candidate_id=uuid4())
     after = values | {KEY: value}
-    pages, _emails = catalog_entries(configuration, campaign)
+    left = [
+        page
+        for page in pages
+        if not (said.get("closing") and page["slot"] == "closing")
+    ]
     sample = "text" in said and sample_render(
         said["text"],
-        parish=document_parish(base.document()),
+        parish=document_parish(document),
         campaign=values,
         mark=True,
     )
     return (
         order_review(
-            page_order(values) or usual_order(values),
-            page_order(after) or usual_order(after),
-            shown_parts(values, pages),
+            shown,
+            shown_order(after, left),
             own_pages(values),
             own_pages(after),
         )
@@ -341,7 +387,10 @@ def _new(state, campaign_id):
     if not pages_changeable(campaign):
         raise ended_new(typed=False)
     values = campaign.active_configuration.values
-    return _new_page(None, values, configuration.active_configuration.digest), campaign
+    pages, _emails = catalog_entries(configuration, campaign)
+    digest = configuration.active_configuration.digest
+    form = _new_page(None, values, shown_order(values, pages), digest)
+    return form, campaign
 
 
 def _confirmed(request, service, actor, salt, *, link=None):

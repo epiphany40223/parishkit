@@ -14,7 +14,7 @@ reload the page say data-check-words instead (ui-v1.js, wordsFor). Inside the ca
 every change of the Family pages list is, and leaving by the stepper asks first.
 {% endcomment %}<div class="content-page page-stack">
 <form id="own-page-add-form" method="post" action="{{ post_url }}" class="panel content-form form-fields" autocomplete="off" data-content-form data-review-open="own-page-add-review" data-require-complete data-require-change="base_digest" data-check-words="{% translate 'Look on Pages and emails, in another tab, whether the page is there. Your title and text stay here.' %}">{% csrf_token %}<input type="hidden" name="action" value="preview">
-<div class="panel-body"><p class="help">{% translate "Every Family has to open this page: it is one more press of Next for each of them, each time. Nothing is saved until you have reviewed it." %}</p>
+<div class="panel-body"><p class="help">{% translate "Every Family has to open this page: one more press of Next, each time." %}</p>
 <div>{{ form.title.as_field_group }}</div>
 {% translate "Review the page" as review_label %}{% include "stewardship/content-fields.html" with review_action=review_label %}</div>
 <div class="panel-footer form-footer"><p>{% translate "Type a title and a text to review the page." as unchanged_hint %}{% include "stewardship/components/review-changes-button.html" with describedby="own-page-add-hint" label=review_label hint=unchanged_hint %}</p><p class="help" id="own-page-add-hint" data-complete-hint="reserve"></p></div></form>

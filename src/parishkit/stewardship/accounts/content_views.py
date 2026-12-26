@@ -66,6 +66,7 @@ from .content_forms import (
     OWN_TEXT_STAYS,
     ContentForm,
     counts_now,
+    goes_without_text,
     is_own_page,
     matches_default,
     page_slots,
@@ -145,6 +146,32 @@ def _records(configuration, campaign_id):
     ]
 
 
+def closing_html(records):
+    """The Closing page's saved text, empty when there is none. Families see the page
+    only while it has words (``has_text``)."""
+    for row in records:
+        if (row["values"]["kind"], row["values"]["slot"]) == ("page", "closing"):
+            return row["values"]["html"]
+    return ""
+
+
+def _pages_with_editor(campaign, records):
+    """The campaign's page slots and their names, without a Closing page that was
+    deleted: its text holds nothing (#1063).
+
+    The list, the wizard's counts, the checks of saved texts and the editor all
+    read the slots here, so nothing offers the page, or its default text, again.
+    A Closing page with only a picture, which an older release could save, keeps its
+    row, though no Family sees it: else nothing could edit or delete its text, and
+    Hosted files would keep the picture for it.
+    """
+    slots = page_slots(campaign.active_configuration.values)
+    closing = closing_html(records)
+    if not has_text(closing) and "<img" not in closing:
+        slots.pop("closing", None)
+    return slots
+
+
 def editor_content(configuration, campaign, kind, slot, revision_id=None):
     """The editor's saved text for one slot, without the request.
 
@@ -154,12 +181,14 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
     the values the editor shows, with that note folded in. An email of a
     mail type other than the confirmation opens only with ``revision_id``;
     without it the editor is a new, empty email. An unknown kind or slot, a
-    page slot the campaign does not show, ``revision_id`` on a page, or a
-    revision the campaign does not hold raises ``LookupError``. The page
-    reads through here (``pk-admin content show`` did too, until #2780).
+    page slot the campaign does not show (a deleted Closing among them),
+    ``revision_id`` on a page, or a revision the campaign does not hold raises
+    ``LookupError``. The page reads through here (``pk-admin content show`` did
+    too, until #2780).
     """
+    records = _records(configuration, campaign.pk)
     labels = (
-        page_slots(campaign.active_configuration.values)
+        _pages_with_editor(campaign, records)
         if kind == "page"
         else OFFERED_EMAIL_LABELS
     )
@@ -169,7 +198,6 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
         or (revision_id and kind != "email")
     ):
         raise LookupError("Content slot is unavailable.")
-    records = _records(configuration, campaign.pk)
     previous = next(
         (
             row
@@ -232,11 +260,13 @@ def removal_reason(configuration, campaign, previous, note):
     is nothing to remove, and an email a mail schedule still sends can't be
     deleted until that schedule sends another (revision_patch). The editor
     shows the button unavailable with this reason instead of refusing
-    afterwards. An own page's text (#1063) goes only with its page.
+    afterwards. An own page's text and Closing's (#1063) go only with the page.
     A retired receipt closing note (``note``) is saved text the removal
     takes away, so it counts as something to remove.
     """
-    if previous and is_own_page(previous["values"]["kind"], previous["values"]["slot"]):
+    if previous and goes_without_text(
+        previous["values"]["kind"], previous["values"]["slot"]
+    ):
         return OWN_TEXT_STAYS
     if previous is None:
         if note is None:
@@ -279,7 +309,7 @@ def catalog_entries(configuration, campaign):
     # A retired closing note counts as part of the confirmation email (#260).
     note = legacy_note(records, campaign.pk)
     pages = []
-    for slot, label in page_slots(campaign.active_configuration.values).items():
+    for slot, label in _pages_with_editor(campaign, records).items():
         record = next(
             (
                 row
@@ -295,7 +325,6 @@ def catalog_entries(configuration, campaign):
                 "label": label,
                 "url": reverse("admin:content_edit", args=["page", slot]),
                 "state": _content_state(record),
-                "has_text": bool(record) and has_text(record["values"]["html"]),
                 # The campaign wizard's Kept as is key, and the row's element
                 # id its editor returns focus to (#1404 PR 6b).
                 "item": item_key("page", slot, record and record["id"]),
@@ -485,6 +514,7 @@ def _catalog(request, configuration, campaign):
                 campaign.active_configuration.values,
                 pages,
                 movable=pages_changeable(campaign),
+                locked=campaign.structural_locked,
             ),
             "order_url": reverse("admin:content_page_order"),
             "add_url": reverse("admin:content_page_add"),

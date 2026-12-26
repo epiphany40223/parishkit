@@ -799,8 +799,8 @@ pk-admin get content_history
   schedule's email and the confirmation email are not offered.
 - **Family pages.** Add a page is `content_page_add`, whose form
   `own-page-add-form` takes `title` and `html`. On `content_catalog`,
-  `own-page-rename-own_N` takes a new `title`, and `own-page-delete-own_N` is
-  posted as drawn. Each answers with its review,
+  `own-page-rename-own_N` takes a new `title`, and `own-page-delete-own_N` (or
+  `own-page-delete-closing`) is posted as drawn. Each answers with its review,
   whose Apply form is `own-page-add-review-apply` for Add a page and
   `page-order-review-apply` for the others; a deletion's needs `--yes`. The order
   can't be changed with `pk-admin`; use the page.

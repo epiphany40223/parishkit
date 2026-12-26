@@ -41,6 +41,9 @@ Family page it is Remove this page's text. You see what goes before anything
 changes. An email that a mail schedule sends can't be deleted until the
 schedule sends another.
 
+The Closing page and your own pages always need a text. To take one of them away,
+delete the page under Family pages.
+
 On Pages and emails, an email no schedule sends has Delete in its Actions
 column too, or tick several and choose **Delete selected**. Either asks first,
 and deletes nothing if any chosen email is now sent by a schedule.
@@ -51,16 +54,26 @@ and deletes nothing if any chosen email is now sent by a schedule.
 move them until the campaign has ended, also while it is live:
 
 1. Choose a page's new place in its **Position** menu, or drag its handle. Welcome
-   is always first, and Review and submit and Thank you are always last. Family
+   is always first, Review and submit next to last and Thank you last. Family
    information and people is one row: the household's page, then a page for each
    person.
 2. Choose **Save**, check the order now and after, then choose Apply.
 
 **Use the usual order** puts the pages back as they were at first; choose Save to
-keep it.
+keep it. If you choose a link before you save, the page asks first, so a move isn't
+lost.
 
-A page marked Not shown keeps its place, for when you turn it on. Its line says
-what is off.
+The list has only the pages that Families see. A page marked Required is in every
+form, or a choice in Campaign settings asks for it; choose the "i" beside the word
+to see which. Those choices lock when the campaign is scheduled or goes live.
+
+A page whose choice is off stands under the list, as **Switched off in Campaign
+settings**, and keeps its place. Until those choices lock, its line has a link to
+Campaign settings, where you can switch it on.
+
+To take the Closing page out, choose the trash can in its row. The page and its text
+are deleted and can't be restored. If you want such a page later,
+[add one of your own](help:pages-and-emails#own).
 
 Review and submit shows a Family's answers in the same order. A Family with the
 form open keeps the order it has, and can still submit; the new order shows the
@@ -72,7 +85,7 @@ You can add up to five pages, such as one about a building project. Every Family
 has to open each of them, every time it fills in the form: that is one more press
 of Next for each page. So add one only for what every Family should read.
 
-1. Under Family pages, choose **Add a page**.
+1. At the top right of Family pages, choose **Add a page**.
 2. Type its title, then its text. You have all the tools of
    [the other pages](help:pages-and-emails#write): headings, lists, images, links
    and buttons.
@@ -83,9 +96,10 @@ of Next for each page. So add one only for what every Family should read.
 
 A title is plain words, up to 100 characters, and can't be another page's title.
 
-In the Actions column, the pencil renames one of your pages and the trash can
-deletes it with its text. A deleted page can't be restored. The other pages can't
-be renamed or deleted, and your own page always needs a text.
+In the Actions column, **Rename** changes the title of one of your pages, and the
+trash can deletes it with its text. A deleted page can't be restored. The other pages can't
+be renamed, and only the Closing page can be deleted. Your own page always needs a
+text.
 
 Rename and Delete wait while a move isn't saved. Choose Save, or put the page back. All this works while the campaign is live; a Family with the form open
 keeps the pages it has.

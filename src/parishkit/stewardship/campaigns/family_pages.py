@@ -23,7 +23,7 @@ name is compared whole, never by its start (``own_10`` isn't ``own_1``).
 
 Welcome always comes before these pages, and Review and Thank you after them, so
 no order names those. A page whose module or setting is off keeps its place and
-isn't shown.
+isn't shown (``with_shown_order``).
 """
 
 import re
@@ -125,6 +125,28 @@ def with_order(values, order):
     if not kept and tuple(order) == BUILT_IN:
         return None
     return {"order": list(order)} | kept
+
+
+def with_shown_order(values, shown):
+    """``with_order`` for a new order of the ``shown`` pages alone, each once.
+
+    A page that isn't shown keeps its stored place, counted from the first page:
+    the shown ones fill the other places in their new order. So it comes back
+    where it stood, and a move that is taken back leaves nothing changed. Once the
+    shown pages stand in the usual order, every page does, so the usual order is
+    whole and not only as far as it is seen.
+    """
+    usual = usual_order(values)
+    if tuple(shown) == tuple(page for page in usual if page in shown):
+        return with_order(values, usual)
+    moved = iter(shown)
+    return with_order(
+        values,
+        [
+            next(moved) if page in shown else page
+            for page in page_order(values) or usual
+        ],
+    )
 
 
 def with_page(values, title):

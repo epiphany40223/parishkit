@@ -37,7 +37,7 @@ lists:
 
 - Each page's text stands above the system's part. Only the Ministry
   introduction stands inside it.
-- A parish can already remove Closing (by emptying it), Additional information
+- A parish can already remove Closing, Additional information
   and whole modules, and move pages. It can't add or rename one.
 
 ### Editing and previews
@@ -111,14 +111,32 @@ row is a page, moved with the shared
 [reordering control](../../ui-conventions/spec.md#controls-and-saving)
 (UI-R-019). Pages shown before sign-in are listed apart, without an order.
 
-- **Welcome is always first; Review and Thank you are always last.** Each says
+- **Welcome is always first, Review next to last and Thank you last.** Each says
   so in place of its position menu.
 - **Family information and people** is one row. The census and the Member pages
   belong together: adding a person starts there and makes a page.
 - **Financial, Closing, Additional information and own pages** go anywhere
   between.
-- A page whose module is off is listed as not shown, with the reason, and keeps
-  its place.
+- **A page that isn't in the form isn't in the list** (Administrator, December 26,
+  2026). One whose module or setting is off stands under the list with the reason
+  and, until the settings lock, a link to them. The positions count only the pages
+  that are in the form.
+- **It keeps its place,** counted from the first page of the whole order: the others
+  are moved round it, and it comes back there. Only when the pages in the form stand
+  in the usual order does every page go back to it.
+- **Closing can be deleted from its row, for good,** as an own page is
+  (Administrator, December 26, 2026). Whoever wants such a page again adds one.
+  Every other built-in page says that it is required, and why.
+- **A deleted Closing is a Closing without words.** Its text leaves the
+  configuration; its name stays in the stored order, which names every built-in
+  page, and is read by nobody. While its text holds nothing, however that came about,
+  the page has no row, no line, no editor and no default text to start from, and the
+  form leaves it out. So neither the usual order, the campaign wizard nor a change of
+  settings brings it back. Its editor refuses to save it without words, and so has
+  no Remove this page's text to use. A new campaign starts with every default text, so with a
+  Closing page too. An own page may then be called Closing.
+- **A Closing page with only a picture,** which an older release could save, is in no
+  Family's form. It keeps its row, so that it can get words or be deleted.
 - Review's sections follow the same order.
 - **Use the usual order** puts the rows back in the built-in order. Like a move, it
   waits for Save.
@@ -154,10 +172,10 @@ sections and the list of errors after a refused Submit all follow the order.
 
 **Add a page** makes a page of the parish's own, up to five of them. Its title is
 required and is the page's one first-level heading. Its text has the same editor,
-rules and size limit as every page, from the first draft on: Add a page is that editor
-with a title above it, and stores nothing before its review is applied. It can hold
-own questions. It can be
-deleted; built-in pages can only be left out as today. A title or a text of nothing
+rules and size limit as every page, from the first draft on: Add a page is that
+editor with a title above it, and stores nothing before its review is applied. It
+can hold own questions. It can be deleted; of the built-in pages only Closing can.
+A title or a text of nothing
 but spaces and characters that draw nothing is refused, and so is a title that
 another page has, a built-in one's included: a Family couldn't tell them apart.
 

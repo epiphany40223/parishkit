@@ -275,13 +275,13 @@ def test_the_list_and_its_review_name_an_own_page_by_its_title():
     """A campaign with own pages, however it came by them, keeps its list."""
     value = design(1, last=1, order=["closing", "own_1", *BUILT_IN[:2], "additional"])
     values = campaign_factory.campaign()["values"] | {KEY: value}
-    listed = page_list(values, [], movable=True)
+    listed = page_list(values, [{"slot": "closing"}], movable=True)
     assert [str(row["name"]) for row in listed["rows"]][1:4] == [
         "Closing page",
         "Our building",
         "Family information and people",
     ]
-    assert listed["rows"][2]["off"] is None
-    assert listed["usual"].split() == [*BUILT_IN, "own_1"]
-    review = order_review(value["order"], BUILT_IN, set(), own_pages(values))
-    assert str(review["now"][2]["name"]) == "Our building"
+    # Financial stewardship is off in this campaign.
+    assert listed["usual"].split() == ["people", "closing", "additional", "own_1"]
+    review = order_review(value["order"], BUILT_IN, own_pages(values))
+    assert str(review["now"][2]) == "Our building"

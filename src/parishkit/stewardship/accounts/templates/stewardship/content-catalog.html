@@ -13,7 +13,10 @@ tables draw (the selection bar, row actions and the confirmation dialog)
 keep their markup, drawn by stewardship-parts.css. The heading's Help
 control opens the pages-and-emails topic (#3196: no About panel).
 {% endcomment %}
-<div class="content-page page-stack">
+{% comment %}
+Every link of the page asks first while the order of the Family pages holds an
+unsaved move (data-discard-form on the page, page-order-discard).
+{% endcomment %}<div class="content-page page-stack" data-discard-form="page-order-form" data-discard-dialog="page-order-discard">
 {# The status line a page or email's editor returns to once its change, reviewed in the editor's review dialog, is applied (#750; components/review-outcome.html): above the lists the editor was opened from, outside the email tables' region so a Delete's redraw never wipes it. #}{% include "stewardship/components/review-outcome.html" with outcome_id="content-outcome" %}
 {% comment %}
 Each page and email says one text state (#1404 PR 6b): Default text,

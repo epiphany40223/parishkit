@@ -3833,11 +3833,15 @@
     label.querySelector("[data-label-keep]").hidden = changed;
     label.querySelector("[data-label-save]").hidden = !changed;
   };
+  // Not once its review was closed without an outcome (leaveUnanswered): the
+  // change may have been made, so no question may call it unsaved. A text that
+  // is saved nowhere (data-check-words) would be lost all the same.
+  const holdsChange = (form) => (Boolean(form.dataset.checkWords) || !leftDialogs.has(leftKey(form)))
+    && (form.hasAttribute("data-require-change")
+      ? form.hasAttribute("data-holds-change")
+      : changedNames(form, formState(form, true)).size > 0);
   const stepHoldsChange = () => chosenUploads().length > 0
-    || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")]
-      .some((form) => (form.hasAttribute("data-require-change")
-        ? form.hasAttribute("data-holds-change")
-        : changedNames(form, formState(form, true)).size > 0))
+    || [...document.querySelectorAll("form[data-require-change], form[data-direct-save]")].some(holdsChange)
     || [...document.querySelectorAll("form[data-setup-save]")].some(setupHoldsChange);
   const askBeforeDiscard = (dialog, link) => {
     wireDialog(dialog);
@@ -3869,14 +3873,17 @@
   // A link that replaces what a form holds (the content editor's Reset to
   // the default text, #3268) asks the same way: data-discard-form names the
   // form, and data-discard-dialog the dialog that asks while it holds typing.
+  // On an element round links both stand for every link in it that leaves the
+  // page (Pages and emails, whose order of the pages waits for its Save, #1063).
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
-    const link = event.target.closest("a[href][data-discard-form]");
-    const form = link && document.getElementById(link.dataset.discardForm);
-    const dialog = link && document.getElementById(link.dataset.discardDialog);
-    if (!form || !(dialog instanceof HTMLDialogElement)
-      || !changedNames(form, formState(form, true)).size) return;
+    const link = event.target.closest("a[href]");
+    const by = link?.closest("[data-discard-form]");
+    if (!by || link.target === "_blank" || link.getAttribute("href").startsWith("#")) return;
+    const form = document.getElementById(by.dataset.discardForm);
+    const dialog = document.getElementById(by.dataset.discardDialog);
+    if (!form || !(dialog instanceof HTMLDialogElement) || !holdsChange(form)) return;
     event.preventDefault();
     askBeforeDiscard(dialog, link);
   });

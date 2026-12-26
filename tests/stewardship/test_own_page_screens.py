@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.accounts import content_views
 from parishkit.stewardship.accounts.content_forms import (
     OWN_TEXT,
     OWN_TEXT_STAYS,
@@ -19,12 +20,17 @@ from parishkit.stewardship.accounts.content_forms import (
     matches_default,
     page_slots,
 )
-from parishkit.stewardship.accounts.content_views import removal_reason
+from parishkit.stewardship.accounts.content_views import (
+    catalog_entries,
+    editor_content,
+    removal_reason,
+)
 from parishkit.stewardship.accounts.page_order import (
     NewPageForm,
     RenameForm,
     page_list,
     pages_changeable,
+    taken_titles,
 )
 from parishkit.stewardship.campaigns.family_pages import (
     KEY,
@@ -92,12 +98,14 @@ def test_a_sixth_page_and_an_id_past_the_last_are_refused(value):
         ("welcome", "title_taken"),
         ("Family  Information", "title_taken"),
         ("Thank you!", "title_taken"),
+        ("closing", "title_taken"),
         ("our BUILDING", "title_taken"),
     ],
 )
 def test_a_title_that_cannot_be_used_says_why(title, code):
     """In words, before the configuration would refuse it."""
-    form = RenameForm({"title": title}, taken=["Our building"])
+    taken = taken_titles(OWN_VALUES, ["closing"])
+    form = RenameForm({"title": title}, taken=taken)
     assert not form.is_valid()
     assert [error.code for error in form.errors.as_data()["title"]] == [code]
 
@@ -126,14 +134,53 @@ def test_a_new_page_has_the_editor_and_its_rules():
     assert not good and "can't be used in this text" in form.errors["html"][0]
 
 
-def test_the_editor_wants_an_own_pages_words():
-    """The configuration is refused without them, so they can't be removed."""
-    assert edited("<p>Words</p>", slot="own_1").is_valid()
-    empty = edited("<p><br></p>", slot="own_1")
+@pytest.mark.parametrize("slot", ["own_1", "closing"])
+def test_the_editor_wants_words_where_the_page_goes_without_them(slot):
+    """An own page's configuration is refused without them, and Closing would be
+    gone: either is deleted in the list."""
+    assert edited("<p>Words</p>", slot=slot).is_valid()
+    empty = edited("<p><br></p>", slot=slot)
     assert not empty.is_valid() and str(OWN_TEXT) in empty.errors["html"]
-    cleared = edited("<p>Words</p>", slot="own_1", clear="yes")
+    cleared = edited("<p>Words</p>", slot=slot, clear="yes")
     assert not cleared.is_valid()
     assert cleared.non_field_errors() == [str(OWN_TEXT_STAYS)]
+
+
+@pytest.mark.parametrize(
+    ("html", "there"),
+    [
+        (None, False),
+        ("<p>&nbsp;</p>", False),
+        # From an older release: no Family sees it, but it can still be deleted.
+        ('<p><img src="{{ file.roof }}" alt="Roof"></p>', True),
+        ("<p>Bye</p>", True),
+    ],
+)
+def test_nothing_offers_an_empty_closing_page(monkeypatch, html, there):
+    """However it lost its text: no row, no editor, no default text to start from, and
+    its name is free for an own page."""
+    monkeypatch.setattr(content_views, "creation_order", lambda *args: args[-1])
+    owner = uuid4()
+    rows = [content(str(owner), slot="closing", html=html)] if html else []
+    document = {"sections": {"content": rows, "schedules": []}}
+    configuration = SimpleNamespace(
+        active_configuration=SimpleNamespace(canonical_document=document)
+    )
+    campaign = SimpleNamespace(
+        pk=owner, active_configuration=SimpleNamespace(values=OWN_VALUES)
+    )
+    pages, _emails = catalog_entries(configuration, campaign)
+    assert ("closing" in [page["slot"] for page in pages]) is there
+    listed = page_list(OWN_VALUES, pages, movable=True)
+    assert ("closing" in [row["key"] for row in listed["rows"]]) is there
+    assert "closing" not in [page["key"] for page in listed["hidden"]]
+    assert "closing" not in [page["slot"] for page in listed["others"]]
+    assert ("Closing" in taken_titles(OWN_VALUES, listed["order"].split())) is there
+    if there:
+        assert editor_content(configuration, campaign, "page", "closing")[1]
+    else:
+        with pytest.raises(LookupError):
+            editor_content(configuration, campaign, "page", "closing")
 
 
 def test_an_own_page_has_no_default_and_keeps_its_text():
