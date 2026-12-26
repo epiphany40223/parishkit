@@ -56,11 +56,9 @@ def create_information_export(
         raise ValueError(
             "Information export requires typed filters and history choice."
         )
-    # Re-parsed, so only the closed grammar's own values are captured;
-    # retained() also keeps filters that carry no zone (as an older release
-    # wrote them), which SQL reads as campaign days.
+    # Re-parsed, so only the closed grammar's own values are captured.
     parameters = {
-        "filters": InformationQuery.retained(query.form_values()).form_values(),
+        "filters": InformationQuery.parse(query.form_values()).form_values(),
         "history": history,
     } | marker(scope)
     if type(format) is not str or format not in {"csv", "xlsx", "pdf"}:

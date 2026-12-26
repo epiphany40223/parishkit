@@ -799,9 +799,10 @@ BROKEN = {name: definition_before("0250", name) for name in REPLACED_BY_0250} | 
 }
 
 
+@pytest.mark.usefixtures("before_0276")
 @pytest.mark.parametrize("stale", BROKEN)
 def test_the_migrations_check_refuses_a_stale_schema(stale):
-    """0250's DO block passes on the installed schema, and fails over any earlier
+    """0250's DO block passes on the schema before 0276, and fails over any earlier
     function, changed rights or a disabled trigger."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", FROZEN, re.M | re.S)[0]

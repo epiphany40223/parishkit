@@ -436,7 +436,14 @@ rehearsal epoch); in every other case they are the live answers (mode
 `live`, no epoch). The rule is defined once (`response_metrics.counted_scope`,
 read by `response_dashboard.counted_now`), and every page that follows it
 reads through that one scope, chosen once per page, so a page, count or
-file never mixes Testing and live answers. Everyone who may open the page
+file never mixes Testing and live answers. Financial stewardship, By Ministry,
+Ministry requests with their contact details, Limitations and Additional
+information each have one SQL selection, which takes the answers to read; the
+captures of their live exports and the
+[Ministry leader emails](../admin-portal/spec.md#email-ministry-leaders)'
+counts read through it too (frozen migration 0276 dropped the live-only ones,
+[#3903](https://github.com/epiphany40223/parishkit/issues/3903)).
+Everyone who may open the page
 sees them; no page has a Testing or Production control of its own
 ([#2324](https://github.com/epiphany40223/parishkit/issues/2324)). A page
 that shows Testing answers says so. Go-live deletes the Testing
@@ -2265,8 +2272,8 @@ this section adds only what is particular to the stream. While the site is
 in Testing mode, the rows are the current rehearsal's requests, reviewed
 as live ones are
 ([Testing answers on a worklist](../review-pipeline/spec.md#testing-answers-on-a-worklist)),
-through the selection's answers-scoped form
-`stewardship_information_report_v3` (frozen migration 0238).
+through the same selection, `stewardship_information_report_v3` (frozen
+migration 0238).
 One row per `AdditionalInformationItem` shows, in the Admin table
 [column order](../admin-portal/spec.md#table-column-order): Family (surname,
 then heads, as on the
@@ -2431,11 +2438,12 @@ retired `export information` and `report information` (Administrator, 2026-12-07
 whole days in the given zone, as the
 [Logs screen's date filters](../admin-portal/spec.md#logs) are in the
 browser's, and a date without a known zone is refused, never read in another
-zone. An export captures the filters with their zone, and its retry asks for
-exactly those filters; a capture made before schema migration 0064 has no
-zone, keeps its campaign-zone days and is retried unchanged. The export pane
-posts no dates; a pane drawn before #1888 still posts its empty ones, which
-are dropped unread. A file whose capture has no dates names no date range:
+zone. An export captures the filters with their zone, blank when there are no
+dates, and a retry draws the file from that capture. A capture made before
+schema migration 0064 has no zone and keeps the campaign-zone days it was made
+with; a new one without a zone is refused (frozen migration 0276). The export
+pane posts no dates; a pane drawn before #1888 still posts its empty ones,
+which are dropped unread. A file whose capture has no dates names no date range:
 its "Filters and sort" leaves out the empty days and zone, and it has no
 "Campaign date-filter time zone" line; a dated capture keeps both.
 
@@ -2881,9 +2889,9 @@ search is cleared.
 
 The selection is `stewardship_directory_report_v2` (migration 0050). It reads
 the funnel through `stewardship_family_response_v1`, so the directory and the
-dashboard share one definition. Version 1 stays installed and unused. The
-selection also takes an optional mode and rehearsal epoch, which the
-Testing responses above use to read one rehearsal's funnel. An export's captured parameters keep the Response,
+dashboard share one definition. The selection also takes an optional mode and
+rehearsal epoch, which the Testing responses above use to read one rehearsal's
+funnel. An export's captured parameters keep the Response,
 data check and response columns choices, and its report details add
 **Responses counted at** and name each applied choice. Each view is audited
 with the closed values `directory_response`, `directory_data_check`,
@@ -3389,7 +3397,7 @@ show as on a live request. A leader's page says so once where the details
 are, under the list's Testing answers notice and in the request's Contact
 details: "Contact details the Member hasn't published aren't shown in
 Testing." Staff and Administrators see what they see in Production. The
-rule is in the answers-scoped selections (`stewardship_ministry_report_v5`
+rule is in the selections themselves (`stewardship_ministry_report_v5`
 and `stewardship_ministry_packet_v2`, frozen migration 0233).
 **Rejected:** sharing them as on a live request, which would show leaders
 real Members' unpublished details because a tester ticked a box.
@@ -3541,9 +3549,9 @@ forward migration, per the
 [post-launch schema policy](../operations/spec.md#post-launch-schema-policy)),
 so it accepts only one Ministry's join or leave list, and the campaign-wide
 summary that nothing has sent since
-[#1126](https://github.com/epiphany40223/parishkit/issues/1126). Packet
-captures and export requests made before it are
-ordinary export history.
+[#1126](https://github.com/epiphany40223/parishkit/issues/1126). Since frozen
+migration 0276 it also refuses filters without a zone. Packet captures and
+export requests made before 0217 are ordinary export history.
 
 ## Pending census changes
 

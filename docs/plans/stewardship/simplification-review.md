@@ -228,7 +228,7 @@ functions of 15 lines or more. Lines saved are estimates.
 
 | # | What is repeated | Where | Saves | Deliberate differences, home and risk |
 | --- | --- | --- | ---: | --- |
-| 1 | Report functions for live and Testing answers, 90 to 98% equal (D5) | `stewardship_financial_report_v1`/`v2`, `ministry_report_v3`/`v5`, `ministry_packet_v1`/`v2`, `ministry_followup_v1`/`v3`, `information_report_v1`/`v3` | 1,400 | The second takes the mode and the rehearsal; a Testing request never counts as consent. Keep the second and call it with `live`, also from the export triggers and the leader email function, which call the first. `information_report_v3` also needs a time zone and counts days in it; `financial_report_v2` finds each response singly, so time it on a full-size campaign. Medium risk: compare results on the same data first. 3 PRs |
+| 1 | Report functions for live and Testing answers, 90 to 98% equal (D5) | `stewardship_financial_report_v1`/`v2`, `ministry_report_v3`/`v5`, `ministry_packet_v1`/`v2`, `ministry_followup_v1`/`v3`, `information_report_v1`/`v3` | 1,400 | The second takes the mode and the rehearsal; a Testing request never counts as consent. Keep the second and call it with `live`, also from the export triggers and the leader email function, which call the first. `information_report_v3` also needs a time zone and counts days in it; `financial_report_v2` finds each response singly, so time it on a full-size campaign. Medium risk: compare results on the same data first. Done ([#3903](https://github.com/epiphany40223/parishkit/issues/3903)), 2 PRs |
 | 2 | "Historical records are append-only" trigger functions | 60 of 81 have one body, spacing aside | 460 | None but the name. One function, only as part of D6: replacing the triggers on a live site gains nothing. Low risk |
 | 3 | Report and review page plumbing: `_error`, `_audit`, `_principal`, `paging_values`, page building | `reports/*_views.py`, 8 to 10 places | 350 | Template, words and audit action differ: pass them in. New `reports/view_support.py`. Low risk. 2 PRs |
 | 4 | Task handlers, `deliver_*`, worker `main` | Nine `*_handler` functions in `reports/`, `campaigns/`, `jobs/`, `source/`, `accounts/`; five `*_delivery.py`; five workers | 230 | Admission rules differ and stay. Shared part in `jobs/`. Medium risk: mail. 2 PRs |
@@ -243,7 +243,7 @@ Also dead: `stewardship_directory_report_v1`, `ministry_report_v2` and
 `limitations_report_v1` have no caller but tests, and `ministry_report_v1` only
 a branch of `stewardship_ministry_export_capture_v2` that the application no
 longer reaches. Drop all four (609 lines) with cluster 1, and replace that
-trigger function in the same migration.
+trigger function in the same migration. Done, with the cluster.
 
 **Alike, but best left apart:**
 

@@ -1,14 +1,11 @@
 """Frozen migration 0233: the answers-scoped Ministry selections (#3151).
 
-0233 adds scoped twins of the follow-up selection, the Ministry report
-selection and the follow-up packet, each a copy of its newest definition
-(0198) that reads one answers scope where its original reads live answers
-only. Ministry requests reads them while the site is in Testing mode
-(``test_testing_ministry_postgresql.py``). Given live answers, each twin
-returns exactly its original's result, read through the restricted web login,
-at every point of a campaign's life; which of them live pages read through,
-and what that costs, is ``test_live_read_work_postgresql.py``'s. 0233's
-closing check passes on the installed schema and refuses a twin that still
+0233 adds the follow-up selection, the Ministry report selection and the
+contact details' packet that take the answers to read: live ones, or a Testing
+rehearsal's (``test_testing_ministry_postgresql.py``). Since 0276 (#3903) they
+are the only ones. These tests read live answers through them at every point of
+a campaign's life; what that costs is ``test_live_read_work_postgresql.py``'s.
+0233's closing check passes on the installed schema and refuses a twin that still
 reads live answers only, one that shares an unpublished contact detail on a
 Testing request, one made SECURITY DEFINER, one with other grants and a
 missing one, each in a transaction that is rolled back.
@@ -21,7 +18,6 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.ministries import DETAIL_SORTING, MinistryQuery
 from parishkit.stewardship.reports.ministry_followup import (
     NOT_IN_SOURCE,
@@ -44,9 +40,8 @@ from .response_builders import (
     start,
 )
 from .source_builders import promote
-from .task_logins import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES
-from .test_ministry_reports_postgresql import actor, prepare, setup
+from .test_ministry_reports_postgresql import actor, prepare
 from .test_ministry_review_postgresql import decide
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -55,101 +50,30 @@ pytestmark = pytest.mark.django_db(transaction=True)
 EMAIL = "valid@example.org"
 
 
-def test_the_scoped_twins_read_live_answers_as_their_originals(response_service):
-    """The scoped selections (0233) given live answers return their live-only
-    originals' result, in one statement so the observed time agrees: the
-    copies change only the scope."""
-    harness = setup(response_service)
-    campaign_id = harness.campaign.pk
-    staff = actor(harness, ("staff",), ())
-    # Food pantry's leader, who sees the Member's unpublished email on the
-    # live request: the copies share it on a live one only.
-    pantry = actor(harness, ("ministry_leader",), (9,))
-    # Every request, every version, any Member presence; and the report's
-    # whole history.
-    followup = selection_filters(
-        FollowupQuery(state="any", history="all"), every_member=True
-    )
-    report = json.dumps(MinistryQuery(history="all", state="any").selection_filters())
-
-    def pair(sql, filters=followup, reader=staff):
-        """Both results of one statement, decoded."""
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            transaction.atomic(),
-            connection.cursor() as cursor,
-        ):
-            cursor.execute(sql, {"c": campaign_id, "f": filters, "a": reader.identity})
-            old, new = cursor.fetchone()
-        return json.loads(old), json.loads(new)
-
-    old, new = pair(
-        "SELECT stewardship_ministry_followup_v2(%(c)s,%(f)s::jsonb,%(a)s)::text,"
-        "stewardship_ministry_followup_v4(%(c)s,%(f)s::jsonb,%(a)s,'live',NULL)::text"
-    )
-    assert old == new and old["rows"]
-    for action in ("join", "leave"):
-        old, new = pair(
-            "SELECT stewardship_ministry_report_v4(%(c)s,%(f)s::jsonb,%(a)s,"
-            f"9,'{action}')::text,"
-            "stewardship_ministry_report_v6(%(c)s,%(f)s::jsonb,%(a)s,'live',NULL,"
-            f"9,'{action}')::text",
-            report,
-        )
-        assert old == new and old["summaries"]
-    old, new = pair(
-        "SELECT stewardship_ministry_report_v4(%(c)s,%(f)s::jsonb,%(a)s,"
-        "9,'join')::text,"
-        "stewardship_ministry_report_v6(%(c)s,%(f)s::jsonb,%(a)s,'live',NULL,"
-        "9,'join')::text",
-        report,
-        pantry,
-    )
-    assert old == new and EMAIL in json.dumps(old["rows"])
-    old, new = pair(
-        "SELECT stewardship_ministry_packet_v1(%(c)s,NULL,true,false,"
-        "ARRAY[4,9]::bigint[])::text,"
-        "stewardship_ministry_packet_v2(%(c)s,NULL,true,false,"
-        "ARRAY[4,9]::bigint[],'live',NULL)::text"
-    )
-    assert old == new and EMAIL in json.dumps(old["sections"])
-    old, new = pair(
-        "SELECT stewardship_ministry_packet_v1(%(c)s,ARRAY[4,9]::bigint[],true,true,"
-        "'{}'::bigint[])::text,"
-        "stewardship_ministry_packet_v2(%(c)s,ARRAY[4,9]::bigint[],true,true,"
-        "'{}'::bigint[],'live',NULL)::text"
-    )
-    assert old == new and old["sections"]
-    # The scoped twins given another scope read none of the live requests.
-    _old, new = pair(
-        "SELECT stewardship_ministry_followup_v2(%(c)s,%(f)s::jsonb,%(a)s)::text,"
-        "stewardship_ministry_followup_v4(%(c)s,%(f)s::jsonb,%(a)s,'test',"
-        "gen_random_uuid())::text"
-    )
-    assert new["rows"] == []
-
-
 # Every reader: Staff, a leader of one Ministry each way, of both, and of none.
 READERS = ((True, []), (False, [9]), (False, [4]), (False, [4, 9]), (False, []))
 # The selections' calls, with the answers read where ``{scope}`` is.
 FOLLOWUP = (
-    "stewardship_ministry_followup_{version}(%(c)s,%(f)s::jsonb,%(staff)s,"
-    "%(led)s::bigint[],%(viewer)s::uuid{scope},%(request)s::uuid,%(limit)s,%(skip)s)"
+    "stewardship_ministry_followup_v3(%(c)s,%(f)s::jsonb,%(staff)s,"
+    "%(led)s::bigint[],%(viewer)s::uuid,{scope},%(request)s::uuid,%(limit)s,%(skip)s)"
 )
 REPORT = (
-    "stewardship_ministry_report_{version}(%(c)s,%(f)s::jsonb,%(staff)s,"
-    "%(led)s::bigint[]{scope},%(ministry)s,%(action)s,%(limit)s,%(skip)s)"
+    "stewardship_ministry_report_v5(%(c)s,%(f)s::jsonb,%(staff)s,"
+    "%(led)s::bigint[],{scope},%(ministry)s,%(action)s,%(limit)s,%(skip)s)"
 )
 PACKET = (
-    "stewardship_ministry_packet_{version}(%(c)s,%(chosen)s::bigint[],"
-    "%(history)s,%(staff)s,%(led)s::bigint[]{scope})"
+    "stewardship_ministry_packet_v2(%(c)s,%(chosen)s::bigint[],"
+    "%(history)s,%(staff)s,%(led)s::bigint[],{scope})"
 )
+LIVE = "'live',NULL"
+# The answers of a rehearsal that has none.
+ELSEWHERE = "'test',gen_random_uuid()"
 # Every row, and the second row alone.
 WHOLE, SECOND = {"limit": None, "skip": 0}, {"limit": 1, "skip": 1}
 
 
 def reads(request):
-    """Each read of the three selections: its name, call, versions and values.
+    """Each read of the three selections: its name, call and values.
 
     ``request`` is a request's id, for the follow-up page's read of one.
     """
@@ -159,13 +83,13 @@ def reads(request):
         """One read of the follow-up selection."""
         filters = selection_filters(FollowupQuery(**fields), every_member=every)
         values = {"f": filters, "request": one} | page
-        return "requests", FOLLOWUP, ("v1", "v3"), values
+        return "requests", FOLLOWUP, values
 
     def report(fields, ministry=None, action="join", page=WHOLE):
         """One read of the Ministry report selection."""
         filters = json.dumps(MinistryQuery(**fields).selection_filters())
         values = {"f": filters, "ministry": ministry, "action": action} | page
-        return "report", REPORT, ("v3", "v5"), values
+        return "report", REPORT, values
 
     yield queue({}, SECOND)
     yield queue(whole, SECOND)
@@ -209,25 +133,20 @@ def reads(request):
     for chosen in (None, [9]):
         for history in (False, True):
             values = {"chosen": chosen, "history": history}
-            yield "contacts", PACKET, ("v1", "v2"), values
+            yield "contacts", PACKET, values
 
 
-def compared(harness, request=None):
-    """Every read of live answers, through both versions at once, for every
-    reader: they are equal, and each selection's results, without the time
-    they were read, are returned in order."""
+def everything(harness, request=None, scope=LIVE):
+    """Every read, for every reader: each selection's results in order, without the
+    time they were read."""
     results = {}
     with connection.cursor() as cursor:
-        for name, call, (old, new), values in reads(request or uuid4()):
-            before = call.format(version=old, scope="")
-            now = call.format(version=new, scope=",'live',NULL")
+        for name, call, values in reads(request or uuid4()):
             for staff, led in READERS:
                 given = {"c": harness.campaign.pk, "viewer": uuid4()}
                 given |= {"staff": staff, "led": led} | values
-                cursor.execute(f"SELECT {before}::text,{now}::text", given)
-                before_text, now_text = cursor.fetchone()
-                assert before_text == now_text, (name, given)
-                document = json.loads(now_text)
+                cursor.execute(f"SELECT {call.format(scope=scope)}::text", given)
+                document = json.loads(cursor.fetchone()[0])
                 document["metadata"].pop("observed_at")
                 results.setdefault(name, []).append(document)
     return results
@@ -245,7 +164,7 @@ def listed(results, name):
 def shares(harness, ministry):
     """Whose email ``ministry``'s leader sees: each request's kind of Member
     with its email's visibility."""
-    call = PACKET.format(version="v2", scope=",'live',NULL")
+    call = PACKET.format(scope=LIVE)
     values = {"c": harness.campaign.pk, "staff": False, "led": [ministry]}
     with connection.cursor() as cursor:
         cursor.execute(
@@ -278,18 +197,18 @@ REHEARSED = (
 )
 
 
-def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
-    """Every filter, order and page of the three selections, for Staff and
-    each kind of leader, is the same through both versions at every point of a
-    campaign: before any answer, answered, withdrawn and edited, with a Member
-    who cannot serve and is linked to one the Family added, beside Testing
-    answers, for a Member no longer in ParishSoft, and archived."""
+def test_live_ministry_reads_through_a_campaigns_life(response_service):
+    """Every filter, order and page of the three selections, for Staff and each
+    kind of leader, at every point of a campaign: before any answer, answered,
+    withdrawn and edited, with a Member who cannot serve and is linked to one the
+    Family added. Testing answers beside the live ones, and the archive, change
+    none of them; a leader sees the contact details each state shares."""
     harness = response_service
     start(harness)
     snapshot, claim = prepare(ministry_source())
     promote(snapshot, claim, harness.campaign, harness.rings)
     harness = activate_response_service(harness)
-    empty = compared(harness)
+    empty = everything(harness)
     assert not any(listed(empty, name) for name in empty)
 
     added = str(uuid4())
@@ -299,9 +218,12 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
     answers["ministries"]["proposed_members"][added] = {"join": [9]}
     answers["ministries"]["members"]["3"] = {"join": [9], "leave": [4]}
     respond(harness, form, answers)
-    answered = compared(harness, MinistryRequest.objects.first().pk)
+    answered = everything(harness, MinistryRequest.objects.first().pk)
     assert all(listed(answered, name) for name in answered)
     assert EMAIL in json.dumps(answered)
+    # No live answer is read for a rehearsal.
+    none = everything(harness, scope=ELSEWHERE)
+    assert not any(listed(none, name) for name in none)
 
     # The leave is withdrawn, and Staff edit the join into Ministry 4.
     form = revisit(harness)
@@ -320,7 +242,7 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
         fields={"value": ["4"]},
     )
     assert join.reviewed_ministry_duid == 4
-    edited = compared(harness, join.pk)
+    edited = everything(harness, join.pk)
     assert edited != answered
     # The edited join shares the Member's email with Ministry 4's leaders; the
     # withdrawn leave beside it does not.
@@ -341,7 +263,7 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
             "jsonb_set(answers,'{service}',%s::jsonb) WHERE id=%s",
             [json.dumps(service), latest.pk],
         )
-    unable = compared(harness, join.pk)
+    unable = everything(harness, join.pk)
     assert unable != edited
     assert shares(harness, 4) == {("member", "not_published")}
     assert shares(harness, 9) == {("proposed_member", "available")}
@@ -352,7 +274,7 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
             "(gen_random_uuid(),gen_random_uuid(),%s,%s,'3',gen_random_uuid(),%s)",
             [latest.family_id, added, snapshot.pk],
         )
-    linked = compared(harness, join.pk)
+    linked = everything(harness, join.pk)
     assert linked != unable
     assert shares(harness, 9) == {("proposed_member", "not_published")}
 
@@ -362,7 +284,7 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
         for statement in REHEARSED:
             cursor.execute(statement, {"epoch": epoch})
             assert cursor.rowcount > 0
-    assert compared(harness, join.pk) == linked
+    assert everything(harness, join.pk) == linked
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT jsonb_array_length(stewardship_ministry_followup_v3("
@@ -388,7 +310,7 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
             "UPDATE stewardship_source_current "
             "SET generation=0,organization_id=NULL,snapshot_id=NULL"
         )
-    assert compared(harness, join.pk) == linked
+    assert everything(harness, join.pk) == linked
 
     # Member 3 is gone from ParishSoft: only Staff's readers still list them.
     with unguarded(), connection.cursor() as cursor:
@@ -398,7 +320,7 @@ def test_live_ministry_reads_agree_through_a_campaigns_life(response_service):
             [snapshot.pk],
         )
         assert cursor.rowcount == 1
-    gone = compared(harness, join.pk)
+    gone = everything(harness, join.pk)
     assert gone != linked and listed(gone, "requests")
 
 
@@ -428,6 +350,7 @@ def check_refuses(statement, message):
         cursor.execute(CHECK)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_migration_0233_check_passes_and_refuses_broken_twins():
     """0233's closing check passes on its own schema (with what 0250, #3307,
     changed since put back) and refuses a twin

@@ -195,6 +195,27 @@ def jit_on(transactional_db):
             cursor.execute("RESET jit")
 
 
+@pytest.fixture
+def before_0276(transactional_db):
+    """The report functions 0276 (#3903) dropped or changed, as before it.
+
+    For the tests of an earlier frozen file that names them. Afterwards 0276's own
+    file runs again, which also proves that it installs over that state.
+    """
+    from django.db import connection, transaction
+
+    from .earlier_guards import FILES, put_back_0276
+
+    text = (FILES / "migrations/0276_one_report_function.sql").read_text("utf-8")
+    with transaction.atomic(), connection.cursor() as cursor:
+        put_back_0276(cursor)
+    try:
+        yield
+    finally:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(text)
+
+
 _SCHEMA_GUARD = SchemaGuard()
 
 

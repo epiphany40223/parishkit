@@ -394,6 +394,7 @@ def check_refuses(statement, message):
         cursor.execute(CHECK)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_passes_on_the_installed_schema():
     """The check is the one the migration ran; it still holds afterwards,
     but for what 0250 (#3307) changed and the guard's DELETE, which 0232
@@ -411,6 +412,7 @@ def test_the_closing_check_passes_on_the_installed_schema():
 
 
 @pytest.mark.parametrize("name", REPLACED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_each_earlier_body(name):
     """A selection left on its 0140 body (no links read) is refused."""
     earlier = definition(EARLIER, name)
@@ -450,6 +452,7 @@ def test_the_closing_check_refuses_each_earlier_body(name):
         ),
     ],
 )
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_a_changed_install(statement, message):
     """A definer made invoker, PUBLIC execute, a disabled guard, a dropped
     constraint and changed selection grants are each refused."""

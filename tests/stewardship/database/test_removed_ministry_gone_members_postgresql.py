@@ -15,7 +15,10 @@ from django.db import DatabaseError, connection, transaction
 
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.usefixtures("before_0276"),
+]
 
 MIGRATION = (
     SCHEMA_FILES / "migrations/0093_removed_ministry_gone_members.sql"
