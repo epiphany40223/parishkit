@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from parishkit.parishsoft import HEAD_MEMBER_TYPES
 from parishkit.stewardship.accounts.branding_context import campaign_artwork
+from parishkit.stewardship.campaigns.family_pages import page_order
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.work_locks import require_work_order
@@ -228,6 +229,7 @@ def form_presentation(
         if census
         else composition.member_count
     )
+    order = page_order(campaign.values)
     return {
         "baseline": str(baseline.pk),
         "testing": baseline.mode == "test",
@@ -302,6 +304,8 @@ def form_presentation(
         ),
         # Optional campaign banner and page icons (#248); absent when unset.
         "images": campaign_artwork(campaign.values),
+        # The parish's own page order (#1063); absent for the built-in one.
+        **({"page_order": order} if order else {}),
     }
 
 
