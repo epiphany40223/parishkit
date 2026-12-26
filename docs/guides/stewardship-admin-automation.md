@@ -662,7 +662,7 @@ The page offers `close` (with the optional `message`) while the portal is
 open and `open` while it is closed. The message follows the page's rules:
 at most 500 characters and no email address; anything else is the page's
 refusal at the field (exit 1, `invalid`). Leave out personal details: the
-message is also kept in System logs. Wait about 10 seconds after closing
+message is also kept in System logs. Wait about a minute after closing
 before changing data, and remember that closing does not stop email, as
 the page says. Each switch is a privileged action, so it needs `--yes`:
 Automation access shows an automation notice, and System logs show

@@ -97,6 +97,14 @@ def test_the_page_says_what_else_stops_and_when_a_session_ends(closed):
     assert "after 60 minutes without activity, and 4 hours after they signed in" in page
 
 
+@pytest.mark.parametrize("closed", [False, True])
+def test_the_page_names_a_wait_that_a_waiting_submit_fits_in(closed):
+    """A Submit may wait some 31 seconds and then save (#3753, #3956)."""
+    page = switch_page(closed)
+    assert "wait about a minute before changing any data" in page
+    assert "10 seconds" not in page
+
+
 @pytest.mark.parametrize(("closed", "name"), [(False, "close"), (True, "open")])
 def test_the_command_line_names_and_posts_each_switch_as_before(closed, name):
     """``--form close`` and ``--form open`` stay, privileged, and send the action."""
