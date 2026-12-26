@@ -7513,7 +7513,8 @@ an export page draws a count, scope or column-list line other than a
 download step's line it names.
 
 Not covered: a ready file's own Download button on its export status page,
-the campaign archive download, and hosted files, which are one file each,
+the campaign archive download, next year's starting file, and hosted files,
+which are one file each,
 not a choice of formats. **Why.** Exports are common across the portal, and a
 format menu and a button (with a zone menu, and often inside a disclosure)
 took vertical and horizontal space beside every table for a one-click choice
@@ -7614,7 +7615,8 @@ opens a separate "prepare, then download" page. This holds for both kinds:
   says the file is taking longer than usual.
 - **In-memory exports** (Limitations, Census changes, Pledges, Memberships
   to renew, Ministry requests' Export these requests and My review work's
-  download of them, the Ministries page's leaders tabs and System logs) answer
+  download of them, the Ministries page's leaders tabs, System logs and
+  [next year's starting file](../campaign-setup-file/spec.md)) answer
   the request with the file, which is downloaded in place too. The
   button stays busy until the file arrives, not for a fixed time.
 

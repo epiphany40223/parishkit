@@ -1,0 +1,289 @@
+# Stewardship campaign setup file
+
+A site runs one campaign, and next year's campaign gets a new site
+([#527](https://github.com/epiphany40223/parishkit/issues/527)). This
+specification fixes the format of the **campaign setup file**, which carries
+what an Administrator set up on the old site: the pages, texts, emails,
+pictures, colours and campaign settings. The portal calls it **next year's
+starting file**.
+
+Status: the old site writes the file. **Nothing reads one yet.** A new site
+that starts from it is the next part of the same issue; the rules under
+[Rules for a reader](#rules-for-a-reader) bind it.
+
+The file is for the parish's own next site, but a parish may give it to
+another one. Its settings hold nobody's name or address. What the parish typed
+or uploaded itself (texts, titles, names, pictures and documents) is in it as
+it is, and may name a person or the parish.
+
+## Getting the file
+
+**Download next year's starting file** is in the last row of
+[Finish the campaign](../admin-portal/spec.md#finish-the-campaign). It is an
+in-memory download
+([Downloaded files](../ui-conventions/spec.md#downloaded-files)).
+
+- **Who and when.** Administrators, once the campaign has closed. Before that
+  the page and the download give the menu's reason. While a
+  [restore is under review](../operations/spec.md#restore) both are
+  refused. Access is checked again once the file is made.
+- **What is read.** The applied configuration, the names that ParishSoft gives
+  the chosen Ministries and funds, and the pictures. Making the file changes
+  nothing.
+- **One at a time.** Making a file takes some 60 MB in the process that serves
+  Families, so a PostgreSQL advisory lock lets one be made at a time. A second
+  request gets 409 and is told to try again in a moment.
+- **Audit.** Each download records `campaign_setup_file_downloaded` on the
+  campaign: `matching_count` (pictures and documents in the file), `count`
+  (those that were missing), `file_size` and `file_fingerprint` (the
+  [digest](#digest)). It records no text and no name.
+- **The row's state.** Look, with when and by whom, once the file is
+  downloaded and as long as nothing is missing from it. To do until then,
+  again once the digest of the setup differs from that of the last download,
+  and while a picture or document is missing now or was missing at the last
+  download. The page can't know whether the file was kept.
+- **`pk-admin`** saves the same file:
+  `pk-admin post finish_campaign --form campaign-setup-file --out FILE`
+  (route `campaign_setup_file`, `/admin/campaign/finish/setup-file/`).
+
+## What the row says
+
+The answer to the download is the file itself, so the page says the rest, and
+says it before the download too:
+
+- each picture or document that is [left out](#limits), by name. The page
+  looks whether each is there with its recorded size, and reads none. Bytes
+  that changed are found by the download, so the row says how many after it;
+- how many hosted files no text uses, and so are not in the file. Their names
+  are on Hosted files and not in the file;
+- how many people and addresses the report emails lose;
+- **the texts to check next year**: whatever a person typed that holds an email
+  address, a telephone number, a year from 1900 to 2099 or a link to this
+  site, by the name the portal gives it. That is each text that is not a
+  default, the titles of the parish's own pages, the campaign's name, the
+  share options with their short names, the role names, the No-reminders
+  WorkGroup, the names and texts of report emails, and the names of hosted
+  files.
+
+All of these are written as they are. The list is found by pattern in the
+visible words and link targets, without placeholders, so what is not listed may
+still name somebody, and so may a picture or a document.
+
+## Form of the file
+
+One JSON document (RFC 8259) in UTF-8 without a byte-order mark, indented by one
+space, ending in one newline. Object keys come in the order given here and
+lists in the stated order, so the same setup gives the same bytes but for
+`made_by` and `made_on`. The name is `stewardship-campaign-setup-YEAR.json`,
+where `YEAR` is `campaign_year` with each run of other characters than ASCII
+letters and digits as one hyphen. It never holds the parish's name.
+
+| Key | Value |
+| --- | --- |
+| `format` | `"stewardship-campaign-setup"` |
+| `format_version` | `1` |
+| `made_by` | The Stewardship version that wrote it, `"1.57.0"` |
+| `made_on` | The day it was made, in the campaign's time zone, `"2054-11-03"` |
+| `campaign_year` | The campaign's year as the portal shows it, a string |
+| `parish` | [The parish's look](#the-parishs-look) |
+| `campaign` | [Campaign settings](#campaign-settings) |
+| `texts` | [Texts](#texts) |
+| `schedules` | [Schedules and reports](#schedules-and-reports) |
+| `reports` | [Schedules and reports](#schedules-and-reports) |
+| `pictures` | [Pictures and documents](#pictures-and-documents) |
+| `left_out` | [What is left out](#what-is-left-out) |
+
+`tests/stewardship/fixtures/campaign_setup_file.json` is a whole example with
+made-up names. It is frozen: a test compares the writer with it byte for byte.
+
+## The parish's look
+
+| Key | Value |
+| --- | --- |
+| `palette` | The colour palette's code, or null for the default |
+| `date_format` | The date format's code, or null for the default |
+| `logos` | The picture key of each logo size: `favicon`, `icon`, `menu`, `large` |
+
+The parish's name, website, telephone number, time zone and online giving
+address are not in the file: setup asks each site for its own.
+
+## Campaign settings
+
+A key stands for the setting of the same meaning in
+[the campaign's configuration](../data/spec.md#campaign) and has
+its form there unless the table says otherwise. A setting that the campaign
+doesn't have is absent.
+
+| Key | Value | For the new site |
+| --- | --- | --- |
+| `name`, `year_label` | Strings; `year_label` may be null | Suggested |
+| `timezone` | IANA name | Suggested |
+| `start_date`, `end_date` | ISO dates | Suggested, a year later |
+| `modules` | The modules that are on | Taken |
+| `additional_information` | True or false | Taken |
+| `families` | The Families rule: `rule`, and for `"advanced"` also `registered`, `family_groups` (each `number` and `name`) and `member_statuses` | Taken; groups compared by number and name |
+| `ministries` | The chosen Ministries, each `number` (its ParishSoft DUID) and `name` ([below](#names-from-parishsoft)) | Suggested; compared by number and name |
+| `ministry_leader_roles`, `ministry_inactive_roles` | Lists of role names | Taken |
+| `reminder_workgroup` | A ParishSoft WorkGroup's name | Suggested |
+| `financial` | Null, or `start`, `end`, `comparison_start`, `comparison_end` (ISO dates), `funds` and `comparison_funds` (as `ministries`) | Dates suggested a year later; funds compared by number and name |
+| `share_options` | In order, each `label`, `short_label` (or null) and `free_text` | Taken, with new IDs |
+| `family_pages` | `order`, and with own pages `own` (each `id` and `title`) and `last_id`. The IDs are kept, because the texts' slots use them | Taken |
+| `artwork` | `images` (the picture key of each place that has one) and `hide_banner` (the emails without the banner) | Taken |
+
+Never in the file: `content_versions` and every record's ID, which mean nothing
+elsewhere; the retired `talent_options`; and `overlap_confirmed`, which a
+person confirms for each campaign's own dates.
+
+The writer names each key that it takes and each that it leaves out. A test
+fails for a key of the configuration, also one inside a setting, and for a
+section of it, that is in neither list.
+
+The boxes and questions of
+[#1063](https://github.com/epiphany40223/parishkit/issues/1063) are not in the
+configuration yet. A site can write a file only once its campaign has closed.
+Until a released site can have done so, their keys join version 1; after that,
+an added key needs a new version.
+
+### Names from ParishSoft
+
+`name` of a Ministry or fund is ParishSoft's name with control characters and
+surplus spaces removed, as the portal shows it. For one that ParishSoft no
+longer sends it is the last name that the site knew. A blank name is written
+`Ministry NUMBER` or `Fund NUMBER`, and null means that the site never knew
+one. A Family group's `name` is the one that the campaign stored.
+
+## Texts
+
+One entry for each saved text: the Family pages in the order that Pages and
+emails lists them, the parish's own pages by ID, the confirmation email, then
+the invitations and the reminders, each in the order they were written.
+
+| Key | Value |
+| --- | --- |
+| `key` | Unique: `page.SLOT`, `email.confirmation`, `email.initial.N` or `email.reminder.N`, with `N` from 1 |
+| `kind`, `slot` | As in [content records](../data/spec.md#content-and-email-templates); an own page's slot is `own_ID` |
+| `removed` | True when this campaign could show the page but its text was taken away. The entry then ends here, and the new site has no text there either: the Closing page is skipped this way |
+| `default` | True when the text is still a built-in default. The entry then ends here, and the new site uses its own release's default |
+| `subject` | An email's subject; null for a page |
+| `html`, `text` | The two bodies, with their placeholders |
+
+- A page without an entry has no text and belongs to a module, or to Additional
+  information, that is off. If the new campaign turns it on, the page gets its
+  default. Without an entry for the confirmation email, receipts used the
+  built-in text, and the new site's default stands.
+- A page text that is saved but that the campaign doesn't use is not in the
+  file, as no Family sees it.
+- A raw link to one of the site's [hosted files](../hosted-files/spec.md) is
+  written as its `{{ file.SLUG }}` placeholder, because the address ends with
+  the site. A link to a file that isn't there stays as it is.
+- The retired closing note is folded into the confirmation email, as that
+  email's editor does.
+- The texts of retired emails that nothing sends are not in the file.
+
+## Schedules and reports
+
+`schedules` has the invitations and reminders by date and time, each with
+`kind` (`initial` or `reminder`), `date`, `time` and `text`, the `key` of the
+email it sends. The dates are this year's: a new site suggests them moved to
+its own campaign. That some reminders came from one repeating rule is not kept.
+
+`reports` has the [report emails](../report-emails/spec.md#stored-form) by
+name, each with `name`, `subject`, `intro_html`, `intro_text`, `recipients`,
+`schedule`, `as_of`, `slot_basis`, `content_required` and `blocks` (each
+`block`, `version` and `options`). `recipients` lists only the groups
+`administrators` and `staff`. Users and addresses are left out and counted; a
+report with neither group goes to `administrators`. Skipped days and pauses are
+this year's and are left out. An introduction can't use a file's placeholder, so a
+raw link in one stays as it is. It stops working with the site, the row lists it
+as a link to this site, and its document counts as one that no text uses.
+
+## Pictures and documents
+
+In the order logos, campaign images, then the hosted files that a text uses, by
+slug. Each has:
+
+| Key | Value |
+| --- | --- |
+| `key` | `logo.SIZE`, `artwork.PLACE` or `file.SLUG`, as the settings and placeholders name it |
+| `name` | A hosted file's original name; null for a logo or campaign image |
+| `kind` | `png` for a logo or campaign image; a hosted file's [kind](../hosted-files/spec.md#accepted-types-and-validation) |
+| `width`, `height` | In pixels; null for a document |
+| `size`, `sha256` | Of the decoded bytes; the digest in lower-case hexadecimal |
+| `data` | The bytes in Base64 (RFC 4648, section 4, with padding) |
+
+A picture is written only if its stored bytes match its receipt.
+
+## Limits
+
+Pictures and documents take at most 20 MiB together before Base64, and the file
+at most 28 MiB, so long texts leave the pictures less. When something doesn't
+fit, documents are left out first, the largest before the others, and then the
+pictures in texts. Logos, campaign images and texts are always in the file. A
+picture whose bytes are missing or don't match is left out too, and the file is
+still made.
+
+## What is left out
+
+| Key | Value |
+| --- | --- |
+| `pictures` | Each `key` that isn't in `pictures` although a setting or text names it, with `name`, `size` (null when unknown) and `reason`: `no_room` or `missing` |
+| `report_recipients` | Each report that lost people or addresses: `report` (its name) and `count` |
+
+Families, answers, codes, users, sign-in rules, connections, credentials, the
+ParishSoft refresh times and the campaign's history are never in the file and
+are not listed.
+
+## Digest
+
+The digest in the audit event is not in the file. It is the SHA-256 of the
+setup alone: every key but `made_by` and `made_on`, and each picture by its
+`key`, `name` and `sha256`, before anything is left out for its size. The page
+can therefore work it out without reading a picture. It differs when a new
+download would set up something else. `left_out` is not part of it, so another
+person who gets a report email changes the file and not the digest. Another release that changes
+the writer, or a default text, may change it as well; the row then asks for a
+download too many.
+
+## Rules for a reader
+
+These bind the reader when it is built.
+
+- **Every later release reads version 1**, and each version after it. The
+  frozen example of a version stays, and a test reads it. A `format_version`
+  that is newer than the release knows is refused, saying that a newer
+  Stewardship made the file.
+- Refuse a file over 28 MiB before parsing it, one whose `format` it
+  doesn't know, one with a duplicate, unknown or missing
+  key, and one whose Base64, `size` or `sha256` is wrong.
+- Trust nothing: a file may come from another parish and may have been
+  edited. Each value passes the same validation as one typed into the portal,
+  HTML the same sanitizing, and a picture the same decoding and re-encoding as
+  an upload.
+- A value that was right when the file was made and that this release no longer
+  has doesn't refuse the file: a palette, a date format, a picture's place, a
+  text's slot, a placeholder, or a report's block or its version. Take the
+  default, or leave that part out, and name it to the person.
+- `removed` and `default` texts are as [Texts](#texts) says. Never add a default
+  for a page that is marked `removed`.
+- Every picture key that a setting names, and every `{{ file.SLUG }}` in a
+  text, is in `pictures` or in `left_out.pictures`, or the site that wrote it
+  didn't have the file either.
+- Match a Ministry, fund or Family group only when both number and name are the
+  same in the new site's ParishSoft, with ParishSoft's name cleaned
+  [as the writer did](#names-from-parishsoft); show the others for a person to choose.
+- Never apply a date without asking.
+- Show what `left_out` says, so that a person can add it.
+
+## Rejected alternatives
+
+- **The backup.** It carries every Family's answers and the site's secrets, and
+  restoring it brings back the old campaign.
+- **The configuration file itself.** It holds sign-in rules, connections, IDs
+  and addresses, and its schema changes with each release.
+- **A ZIP archive.** One JSON document needs no unpacking rules, can be read in
+  any editor, and compares by its bytes. Base64 costs a third more, within the
+  limit.
+- **Copying everything except a list of secrets.** A new setting would then
+  leave the site before anybody had decided about it.
+- **Changing or removing names in the texts.** No rule finds them all, and a
+  text changed by a rule is no longer what the parish wrote.

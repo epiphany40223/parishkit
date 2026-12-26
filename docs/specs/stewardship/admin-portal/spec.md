@@ -2572,7 +2572,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `go_live_confirm` | Go live | Go live (its Check step) | Administrator | Confirm Production; Final Production confirmation | `/admin/campaign/go-live/confirmation/` | (same) | The Go live page's Confirm Production step (#1585 slice 4); its trail is Campaign setup › Go live and it marks the Go live menu entry. |
 | `production_confirmation` | (retired) | (retired) | Administrator | Confirm Production | `/admin/campaign/go-live/cleanup/<request>/links/<preparation>/confirmation/` | (retired; 404) | Retired with no redirect (#1585 slice 4): the Confirm Production step replaced it. |
 | `production_progress` | Production activation | Menu: Production activation | Administrator | Production activation progress | `/admin/campaign/production/` | (same) | The Go live page's Activation step (#1585 slice 5); links Sent mail; its Retry posts in place and Cancel go-live opens the review dialog. |
-| `finish_campaign` | Finish the campaign | Menu: Finish the campaign | Administrator | (new, [#527](https://github.com/epiphany40223/parishkit/issues/527)) | `/admin/campaign/finish/` | (same) | What is left once the campaign has closed ([Finish the campaign](#finish-the-campaign)); reads and links only. |
+| `finish_campaign` | Finish the campaign | Menu: Finish the campaign | Administrator | (new, [#527](https://github.com/epiphany40223/parishkit/issues/527)) | `/admin/campaign/finish/` | (same) | What is left once the campaign has closed ([Finish the campaign](#finish-the-campaign)); reads, links and downloads next year's starting file. |
 | `production_withdrawal` | (retired) | (retired) | Administrator | Cancel go-live; Withdraw from Production; Return to Testing | `/admin/campaign/production/cancellation/` | (retired; 404) | Only the page retired, with no redirect (#1585 slice 5); the action did not. Cancel go-live, which returns a scheduled campaign that has not started to a Testing draft, is a review dialog on Production activation (`production_progress`), which links Pause and resume mail and Sent mail where it names them. Go live's greyed menu entry and its Check step point to it ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). |
 | `delivery_control` | Pause and resume mail | Menu: Pause and resume mail | Administrator | Campaign delivery controls; Delivery controls | `/admin/mail/controls/` | (same) |  |
 | `mail_queue` | Mail queue | Menu: Mail queue | Administrator | Family email progress | `/admin/mail/queue/` | (same) | Replaces Family email progress (`family_email_progress`); its address `/admin/mail/family-progress/` and `status/` fragment answer 404 ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)). See [Mail queue](#mail-queue). |
@@ -11093,8 +11093,9 @@ Status: built ([#527](https://github.com/epiphany40223/parishkit/issues/527)).
 **Finish the campaign**, last in the Campaign setup
 [menu group](#menu-groups) at `/admin/campaign/finish/`, lists what is left
 before the site can be taken down. It is the Administrator's. It reads and
-links only: it stores nothing, has no form and changes no state, so it can be
-opened and left at will. Until the campaign has closed, the menu entry is
+links, and its one form downloads
+[next year's starting file](../campaign-setup-file/spec.md). It stores nothing
+and changes no state, so it can be opened and left at will. Until the campaign has closed, the menu entry is
 greyed with its reason
 ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 
@@ -11117,6 +11118,7 @@ their counts:
 | Finish the mail | Report emails still scheduled | The reports on Report emails with a next send; a paused one has none | Look |
 | Keep a copy | Final archive file | No count: To do until a final file is downloaded, and again when an answer or a pledge decision came after it; otherwise Look, with when and by whom. Done when no Family answered | |
 | Keep a copy | Off-site backup | No count: Look when System health's Backups tile has no problem and the newest copy succeeded, otherwise To do with that tile's or the copy's own words; with when the last copy was made | |
+| Keep a copy | Next year's starting file | No count: To do until the [campaign setup file](../campaign-setup-file/spec.md) is downloaded, again when the setup has changed since, and while a picture or document is missing from it; otherwise Look, with when and by whom. Its button downloads the file, and the row says [what is not in it and which texts to check](../campaign-setup-file/spec.md#what-the-row-says) | |
 
 - **States.** To do must be cleared before the site is taken down, except Off-site
   backup on a site without copies to Google Drive: it stays at To do, and the
@@ -11147,12 +11149,17 @@ their counts:
 - **Reading again.** The page reads itself again when its tab is shown again
   ([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)), without
   extending the sign-in, and never on a timer, because the memberships are
-  read from whole rosters. Every row and link is always drawn and changing
-  words have reserved room, so nothing moves
-  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  read from whole rosters. It does so too once the starting file is
+  downloaded. Every row and link is always drawn and changing words have
+  reserved room, so nothing moves
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). What the
+  starting file's row lists follows the setup, not the reading, and that row is
+  the last.
 - **Privacy and audit.** It shows no Family's name, contact detail or pledge.
-  The one name on it is that of the portal user who downloaded the archive.
-  It records no event of its own; the pages that it links record theirs.
+  The only names on it are those of the portal users who downloaded the
+  archive and the starting file. Reading it records no event; the starting
+  file's download records `campaign_setup_file_downloaded`, and the pages that
+  it links record theirs.
 - **Failures.** A failed read is logged as a `report_shaping_failed` warning
   whose shaping step names the row (`finish_<row>`), and the other rows still
   count.

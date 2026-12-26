@@ -1,7 +1,8 @@
 """Finish the campaign: what is left before the site can be taken down (#527).
 
-The page (admin-portal spec, "Finish the campaign") reads and links; it
-stores nothing and changes nothing. ``checklist`` builds its rows from two
+The page (admin-portal spec, "Finish the campaign") reads, links and gives one
+file, next year's starting file (``campaign_setup_file``); it stores nothing and
+changes nothing. ``checklist`` builds its rows from two
 sources, and no count has a query of its own here:
 
 - The review rows are the cards of Home's Review work (``review_work.
@@ -96,6 +97,7 @@ class Row:
 
     ``found`` holds the values of the row's own line (an end date, who
     downloaded the archive), which the template words by ``key``.
+    ``setup_file`` has a download button beside its links.
     """
 
     key: str
@@ -389,6 +391,68 @@ def _backup(configuration, campaign, now):
     }
 
 
+def _setup_file(configuration, campaign, now):
+    """Next year's starting file: when and by whom it was last downloaded, and
+    whether the setup has changed since.
+
+    Told from the newest download's own event, which keeps the digest of the
+    setup it wrote. ``no_room`` and ``missing`` are the pictures and documents
+    that aren't in the file now, each ``(name, size in words)``; ``unused`` is
+    how many hosted files no text uses, ``people`` how many people and addresses
+    its report emails leave out, and ``notices`` the texts to check for next
+    year. All of it is worked out again here, so the page says it before a
+    download as well as after. ``lost`` is what only a download can find: how
+    many could not be read then, when that is more than are missing now.
+    """
+    from parishkit.stewardship.audit.models import AuditContext
+    from parishkit.stewardship.audit.schemas import Action
+
+    from . import campaign_setup_file as files
+    from .actor_names import actor_names
+    from .artwork_views import SLOT_LABELS
+    from .branding_slots import SLOTS, file_size
+
+    setup = files.current_setup(configuration, campaign)
+    last = (
+        AuditContext.objects.filter(
+            event__event_type=Action.CAMPAIGN_SETUP_FILE_DOWNLOADED.value,
+            event__subject_id=campaign.pk,
+        )
+        .order_by("-event__created_at")
+        .values("event__created_at", "event__actor_id", "context")
+        .first()
+    )
+    look = {f"logo.{size}": slot.title for size, slot in SLOTS.items()}
+    look |= {f"artwork.{slot}": label for slot, label in SLOT_LABELS.items()}
+
+    def dropped(reason):
+        """What is left out for ``reason``, named as the portal names it."""
+        return [
+            (
+                str(picture.name or look.get(picture.key) or picture.key),
+                file_size(picture.size) if picture.size else None,
+            )
+            for picture, why in setup.dropped
+            if why == reason
+        ]
+
+    who = last and last["event__actor_id"]
+    lost = last["context"].get("count", 0) if last else 0
+    people = setup.content["left_out"]["report_recipients"]
+    return {
+        "at": last and last["event__created_at"],
+        "by": actor_names([who]).get(str(who)) if who else None,
+        "changed": bool(last)
+        and last["context"].get("file_fingerprint") != setup.fingerprint,
+        "no_room": dropped(files.NO_ROOM),
+        "missing": dropped(files.MISSING),
+        "lost": lost if lost > setup.missing else 0,
+        "unused": setup.unused,
+        "people": sum(row["count"] for row in people),
+        "notices": [(name, ", ".join(words)) for name, words in setup.notices],
+    }
+
+
 READS = {
     "mismatched": _refreshed,
     "held": _held,
@@ -396,6 +460,7 @@ READS = {
     "reports": _reports,
     "archive": _archive,
     "backup": _backup,
+    "setup_file": _setup_file,
 }
 
 
@@ -645,12 +710,13 @@ def _mail(entries, facts):
 
 
 def _keep(entries, facts):
-    """Group 3: the archive file and the off-site backup.
+    """Group 3: the archive file, the off-site backup and next year's file.
 
-    Neither is Done at its best: only a person can say whether the archive
-    file was kept, and a copy never holds what changed after it was made.
+    None is Done at its best: only a person can say whether a downloaded file
+    was kept, and a copy never holds what changed after it was made.
     """
     archive, backup = facts["archive"], facts["backup"]
+    setup = facts["setup_file"]
     if archive is None:
         archived = UNKNOWN
     elif not archive["answered"]:
@@ -665,6 +731,12 @@ def _keep(entries, facts):
         copied = LOOK
     else:
         copied = TODO
+    if setup is None:
+        started = UNKNOWN
+    else:
+        # A file that lacks a picture is not the one to keep.
+        short = setup["changed"] or setup["missing"] or setup["lost"]
+        started = LOOK if setup["at"] and not short else TODO
     health = Part(
         str(admin_navigation.PAGES["system_health"].label),
         f"{reverse('admin:system_health')}#health-backups",
@@ -676,4 +748,12 @@ def _keep(entries, facts):
     return (
         Row("archive", _("Final archive file"), archived, (past,), archive),
         Row("backup", _("Off-site backup"), copied, (health,), backup),
+        # Where its texts can be read.
+        Row(
+            "setup_file",
+            _("Next year's starting file"),
+            started,
+            (_page(entries, "content_catalog", counted=False),),
+            setup,
+        ),
     )

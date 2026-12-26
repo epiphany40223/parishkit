@@ -10,7 +10,7 @@ phase: after
 
 This page opens once the campaign has closed. It lists what is left before
 the site can be taken down. Nothing on it changes anything: each link opens
-the page where the work is done.
+the page where the work is done, and its one button downloads a file.
 
 ## Work down the list {#list}
 
@@ -58,6 +58,34 @@ can't be sure: they stay at **Look** and say what to check.
 
 One Family's answer can be on two lists: a Cannot contribute answer is on both
 Pledges and Limitations.
+
+## Download next year's starting file {#starting-file}
+
+Next year's campaign gets a new site. This file holds what it can start from:
+your pages, texts, emails, pictures, colors and campaign settings. Choose
+**Download next year's starting file** and keep the file until then. The new
+site can't read it yet, so also keep what the
+[take-down steps](help:after-the-campaign#keep) name.
+
+- Families, answers, users, passwords, connections and the ParishSoft refresh
+  times are never in it. A person or an address that gets a report email is
+  left out too.
+- The row names each picture or document that is not in the file. If one is
+  missing from the site, upload it again and download the file again: the row
+  stays at **To do** until then. If one didn't fit, save it from
+  [Hosted files](page:hosted_files) yourself.
+- Hosted files that no page or email uses are not in it. The row says how many
+  there are.
+- The texts are in it as you wrote them. The row lists those to check next
+  year, because they hold an email address, a telephone number, a year or a
+  link to this site.
+
+The row goes back to **To do** when the setup changes after the download. If
+it says that another download is being made, try again in a moment.
+
+You can also give the file to another parish. Read all its texts first, and
+look at its pictures and documents: any of them may name a person, listed or
+not.
 
 ## If a row says Could not check {#unknown}
 

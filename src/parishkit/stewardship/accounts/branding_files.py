@@ -180,8 +180,10 @@ def create_bundle(media_root, bundle_id, graphics):
     return tuple(metadata for metadata, _ in inventory)
 
 
-def read_variant(media_root, bundle_id, metadata):
-    """Serve only bytes matching the durable receipt; reject links and changed files."""
+@contextmanager
+def _open_variant(media_root, bundle_id, metadata):
+    """The open file that a durable receipt names, once its size, owner and mode
+    match; a link or a changed file is refused."""
     _identifier(bundle_id)
     if (
         not isinstance(metadata, BrandingFile)
@@ -209,15 +211,30 @@ def read_variant(media_root, bundle_id, metadata):
                     or inode.st_size != metadata.size
                 ):
                     raise ConfigError("Branding file does not match its receipt.")
-                data = stream.read(MAX_BYTES + 1)
-        if (
-            len(data) != metadata.size
-            or hashlib.sha256(data).hexdigest() != metadata.sha256
-        ):
-            raise ConfigError("Branding file does not match its receipt.")
-        return data
+                yield stream
     except OSError:
         raise ConfigError("Branding file is unavailable.") from None
+
+
+def read_variant(media_root, bundle_id, metadata):
+    """Serve only bytes matching the durable receipt; reject links and changed files."""
+    with _open_variant(media_root, bundle_id, metadata) as stream:
+        data = stream.read(MAX_BYTES + 1)
+    if (
+        len(data) != metadata.size
+        or hashlib.sha256(data).hexdigest() != metadata.sha256
+    ):
+        raise ConfigError("Branding file does not match its receipt.")
+    return data
+
+
+def has_variant(media_root, bundle_id, metadata):
+    """Whether the file is there with its receipt's size, without reading it."""
+    try:
+        with _open_variant(media_root, bundle_id, metadata):
+            return True
+    except (ConfigError, ValueError):
+        return False
 
 
 def remove_bundle(media_root, bundle_id):

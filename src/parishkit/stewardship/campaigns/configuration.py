@@ -113,11 +113,10 @@ def _options(options, *, short_labels=False):
         invalid()
     seen = set()
     shorts = set()
-    base = {"id", "label", "free_text"}
     for option in options:
         if type(option) is not dict or not (
-            set(option) == base
-            or (short_labels and set(option) == base | {SHORT_LABEL})
+            set(option) == OPTION_KEYS
+            or (short_labels and set(option) == OPTION_KEYS | {SHORT_LABEL})
         ):
             invalid()
         if SHORT_LABEL in option:
@@ -257,7 +256,7 @@ def _artwork(artwork):
     """
     if type(artwork) is not dict or not artwork:
         invalid()
-    if set(artwork) - {"images", "hide_banner"}:
+    if set(artwork) - ARTWORK_KEYS:
         invalid()
     images = artwork.get("images", {"banner": None})
     if type(images) is not dict or not images or not set(images) <= set(ARTWORK_SLOTS):
@@ -288,6 +287,68 @@ def commitment_start(values):
     return date.fromisoformat(financial["start"]) if financial else None
 
 
+# Every key of a campaign's values and of one Family mailing's schedule. The
+# campaign setup file (accounts/campaign_setup_file.py) decides about each one,
+# so a key added here fails its test until somebody has.
+CAMPAIGN_KEYS = frozenset(
+    {
+        "name",
+        "year_label",
+        "timezone",
+        "start_date",
+        "end_date",
+        "modules",
+        "ministry_duids",
+        "financial",
+        "share_options",
+        "content_versions",
+        "additional_information",
+    }
+)
+FINANCIAL_KEYS = frozenset(
+    {
+        "start",
+        "end",
+        "comparison_start",
+        "comparison_end",
+        "fund_duids",
+        "comparison_fund_duids",
+        "overlap_confirmed",
+    }
+)
+SCHEDULE_KEYS = frozenset(
+    {
+        "campaign_id",
+        "kind",
+        "date",
+        "time",
+        "weekday",
+        "subject",
+        "template_version",
+    }
+)
+
+
+# A share option's keys beside its ``SHORT_LABEL``, and the campaign images'.
+OPTION_KEYS = frozenset({"id", "label", "free_text"})
+ARTWORK_KEYS = frozenset({"images", "hide_banner"})
+
+
+def optional_campaign_keys():
+    """The keys a campaign's values may have beside ``CAMPAIGN_KEYS``."""
+    from .campaign_families import KEY as FAMILIES
+
+    return {
+        "talent_options",
+        "artwork",
+        REMINDER_WORKGROUP,
+        MINISTRY_LEADER_ROLES,
+        MINISTRY_INACTIVE_ROLES,
+        FAMILIES,
+        FAMILY_PAGES,
+    }
+
+
 def campaign_values(values):
     """Validate the full draft structure and return its canonical UTC interval.
 
@@ -307,28 +368,7 @@ def campaign_values(values):
     from .campaign_families import KEY as FAMILIES
     from .campaign_families import validate as validate_families
 
-    optional = {
-        "talent_options",
-        "artwork",
-        REMINDER_WORKGROUP,
-        MINISTRY_LEADER_ROLES,
-        MINISTRY_INACTIVE_ROLES,
-        FAMILIES,
-        FAMILY_PAGES,
-    }
-    if set(values) - optional != {
-        "name",
-        "year_label",
-        "timezone",
-        "start_date",
-        "end_date",
-        "modules",
-        "ministry_duids",
-        "financial",
-        "share_options",
-        "content_versions",
-        "additional_information",
-    }:
+    if set(values) - optional_campaign_keys() != CAMPAIGN_KEYS:
         invalid()
     text(values["name"])
     if values["year_label"] is not None:
@@ -355,16 +395,7 @@ def campaign_values(values):
         if (
             "financial" not in modules
             or type(financial) is not dict
-            or set(financial)
-            != {
-                "start",
-                "end",
-                "comparison_start",
-                "comparison_end",
-                "fund_duids",
-                "comparison_fund_duids",
-                "overlap_confirmed",
-            }
+            or set(financial) != FINANCIAL_KEYS
         ):
             invalid()
         for prefix in ("", "comparison_"):
@@ -439,16 +470,7 @@ def schedule_values(values, campaign, *, interval=None):
     slots it never sends, absent (or, once dropped, empty) when there are
     none.
     """
-    keys = {
-        "campaign_id",
-        "kind",
-        "date",
-        "time",
-        "weekday",
-        "subject",
-        "template_version",
-    }
-    if set(values) - {"comparison", "skip_dates"} != keys:
+    if set(values) - {"comparison", "skip_dates"} != SCHEDULE_KEYS:
         invalid()
     if "comparison" in values and (
         values["comparison"] is not True or values.get("kind") != "daily_digest"

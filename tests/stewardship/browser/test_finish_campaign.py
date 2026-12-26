@@ -45,6 +45,16 @@ ROWS = """() => [...document.querySelectorAll('[data-finish-row]')].map((node) =
 })"""
 
 
+# The starting file's button, and with it the texts to check and their link.
+FILE_BOXES = """() => [...document.querySelectorAll(
+  '.finish-file button, .finish-check summary, .finish-check a'
+)].map((node) => {
+  const box = node.getBoundingClientRect();
+  return [box.x + scrollX, box.y + scrollY, box.width, box.height];
+})"""
+BUTTON_BOX = FILE_BOXES.replace(", .finish-check a", "")
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 390, 1024, 1280, 1366])
 @pytest.mark.parametrize("path", [PATH, LATER])
@@ -74,7 +84,7 @@ def test_the_rows_say_their_state_and_link_their_pages(page, component_origin):
     expect(backup.get_by_role("link")).to_be_visible()
     has_text(
         page.locator(SENTENCE),
-        "4 things are left before this site can be taken down. "
+        "5 things are left before this site can be taken down. "
         "Start with Memberships to renew, then do the rows marked To do. "
         "1 thing could not be checked.",
     )
@@ -106,6 +116,98 @@ def test_coming_back_reads_it_again_and_moves_nothing(page, component_origin, wi
     assert page.evaluate(MARKED) == "kept"
     expect(link).to_be_focused()
     assert len(reads) == 1
+
+
+@pytest.mark.parametrize("width", [320, 390, 1024, 1210, 1366])
+def test_the_starting_file_downloads_in_place(page, component_origin, width):
+    """The file is saved without leaving the page, which then reads itself
+    again: the row says who has it, nothing moves, and the keyboard stays."""
+    open_page(page, component_origin, PATH, width=width)
+    page.evaluate(MARK)
+    styled(page)
+    row = page.locator('[data-finish-row="setup_file"]')
+    expect(row.locator(".badge")).to_have_text("To do")
+    reads = answer_reads(page, component_origin, PATH, LATER)
+    page.route(
+        "**/admin/campaign/finish/setup-file/",
+        lambda route: route.fulfill(
+            body="{}",
+            headers={
+                "Content-Type": "application/json",
+                "Content-Disposition": 'attachment; filename="starting-file.json"',
+            },
+        ),
+    )
+    before = page.evaluate(FILE_BOXES)
+    button = row.get_by_role("button", name="Download next year's starting file")
+    with page.expect_download() as download:
+        button.click()
+    assert download.value.suggested_filename == "starting-file.json"
+    expect(row.locator(".badge")).to_have_text("Look")
+    expect(row.locator(".finish-line-file")).to_contain_text("Downloaded by")
+    painted(page)
+    assert same_place(page.evaluate(FILE_BOXES), before)
+    assert page.evaluate(MARKED) == "kept"
+    expect(button).to_be_focused()
+    assert len(reads) == 1
+
+
+@pytest.mark.parametrize("width", [390, 1366])
+def test_opening_the_texts_to_check_moves_nothing_above(page, component_origin, width):
+    """On a desktop the link beside them stays too; a phone has it below."""
+    open_page(page, component_origin, PATH, width=width)
+    styled(page)
+    boxes = FILE_BOXES if width > 1000 else BUTTON_BOX
+    before = page.evaluate(boxes)
+    page.locator("#finish-setup-notices summary").click()
+    expect(page.get_by_text("Look at the pictures and documents too.")).to_be_visible()
+    painted(page)
+    assert same_place(page.evaluate(boxes), before)
+
+
+def test_a_failed_reading_after_the_download_loads_the_page(page, component_origin):
+    """The file is saved by then. The page loads again, as when its tab is shown
+    again and the reading fails, so no old state is left to believe."""
+    open_page(page, component_origin, PATH, width=1366)
+    page.evaluate(MARK)
+    page.route(
+        lambda url: url.split("#")[0] == component_origin + PATH,
+        lambda route: (
+            route.continue_()
+            if route.request.resource_type == "document"
+            else route.fulfill(status=503, body="", content_type="text/html")
+        ),
+    )
+    page.route(
+        "**/admin/campaign/finish/setup-file/",
+        lambda route: route.fulfill(
+            body="{}",
+            headers={
+                "Content-Type": "application/json",
+                "Content-Disposition": 'attachment; filename="starting-file.json"',
+            },
+        ),
+    )
+    with page.expect_download():
+        page.get_by_role("button", name="Download next year's starting file").click()
+    expect(page.locator("h1[data-mark]")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Finish the campaign")).to_be_visible()
+
+
+def test_a_refused_starting_file_says_why_and_reads_nothing(page, component_origin):
+    """The status line under the button keeps its room and names the refusal."""
+    open_page(page, component_origin, PATH, width=1366)
+    styled(page)
+    reads = answer_reads(page, component_origin, PATH, LATER)
+    page.route(
+        "**/admin/campaign/finish/setup-file/",
+        lambda route: route.fulfill(status=503, body="", content_type="text/html"),
+    )
+    before = page.evaluate(ROWS)
+    page.get_by_role("button", name="Download next year's starting file").click()
+    expect(page.locator("#campaign-setup-file [data-export-status]")).not_to_be_empty()
+    assert same_place(page.evaluate(ROWS), before)
+    assert reads == []
 
 
 def test_nothing_moves_on_hover_or_focus(page, component_origin):

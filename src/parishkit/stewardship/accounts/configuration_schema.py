@@ -37,6 +37,10 @@ from .ministry_activity import SCHEMA as MINISTRY_SCHEMA
 from .ministry_activity import validate_records as validate_ministry_records
 
 VALIDATION_SCHEMA = "parish-integrations-v1"
+# Every key of the parish's values. The campaign setup file decides about each
+# one (campaign_setup_file.PARISH), so a new one fails its test until somebody has.
+PARISH_KEYS = frozenset({"name", "website", "timezone", "phone", "branding"})
+OPTIONAL_PARISH_KEYS = frozenset({"online_giving_url", "date_format", "palette"})
 FINGERPRINT_PATTERN = r"[0-9a-f]{64}"
 INTEGRATION_FIELDS = {
     "parishsoft": {"organization_id": "text"},
@@ -70,8 +74,7 @@ def _validate_v1_sections(document):
     if len(parishes) != 1:
         invalid()
     parish = parishes[0]["values"]
-    required = {"name", "website", "timezone", "phone", "branding"}
-    if set(parish) - {"online_giving_url", "date_format", "palette"} != required:
+    if set(parish) - OPTIONAL_PARISH_KEYS != PARISH_KEYS:
         invalid()
     text(parish["name"])
     typed(parish["website"], "url")

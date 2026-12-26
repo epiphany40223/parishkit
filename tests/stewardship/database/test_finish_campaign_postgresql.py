@@ -11,6 +11,10 @@ after the archive was downloaded turns its row back to To do. A session of
 
 # ruff: noqa: F811 -- pytest resolves the imported fixtures by name.
 
+import base64
+import hashlib
+import io
+import json
 import re
 from dataclasses import asdict, replace
 from datetime import timedelta
@@ -20,15 +24,29 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection
+from django.db.models import F
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
+from PIL import Image
 
+from parishkit.stewardship.accounts import (
+    campaign_setup_file,
+    family_maintenance,
+    hosted_file_storage,
+)
 from parishkit.stewardship.accounts import delivery_control_commands as commands
-from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts import finish_campaign as finish
+from parishkit.stewardship.accounts.branding_files import create_bundle
+from parishkit.stewardship.accounts.branding_models import BrandingAsset, BrandingBundle
+from parishkit.stewardship.accounts.configuration_models import (
+    AppliedConfigurationVersion,
+)
+from parishkit.stewardship.accounts.hosted_file_models import HostedFile
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.accounts.sessions import database_now
+from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
@@ -37,13 +55,15 @@ from parishkit.stewardship.jobs.mail_queue import read_queue
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.reports.export_models import ExportRequest
 from parishkit.stewardship.responses.models import Submission
+from parishkit.stewardship.web.content import prepare_content, prepare_graphics
 
 from ..census_factory import address
+from ..content_factory import content
 from ..export_urls import export_action
 from ..test_financial_answers import CHECK, OPTIONS
 from .admin_cli_helpers.generic import from_browser, out
 from .auth_builders import signed_in
-from .campaign_builders import campaign_clock, close_campaign
+from .campaign_builders import campaign_clock, change, close_campaign, restored_runtime
 from .report_builders import weekly_allocated
 from .response_builders import (
     activate_response_service,
@@ -92,7 +112,16 @@ from .test_withdrawal_postgresql import (  # noqa: F401
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
+
+@pytest.fixture(autouse=True)
+def media(settings, tmp_path):
+    """The deployment's media folder, which every real site has."""
+    settings.STEWARDSHIP_MEDIA_ROOT = tmp_path / "site-media"
+    settings.STEWARDSHIP_MEDIA_ROOT.mkdir(mode=0o700)
+
+
 URL = "/admin/campaign/finish/"
+SETUP_FILE = URL + "setup-file/"
 REVIEW_ROWS = ("review", "accepted", "mismatched")
 
 
@@ -276,8 +305,278 @@ def test_the_page_names_no_family_and_records_nothing(closed):
     assert "Requested" not in main and "9 Census Way" not in main
     assert "Please call" not in main and harness.code not in main
     assert "/admin/reports/families/" not in main
-    assert "<form" not in main[: main.index("</main>")]
+    # Its one form downloads next year's starting file.
+    assert main[: main.index("</main>")].count("<form") == 1
     assert AuditEvent.objects.count() == before
+
+
+def download(browser):
+    """Post the starting file's form as the web login serves it."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        return post(browser, SETUP_FILE)
+
+
+def setup_events():
+    """The context of each recorded download of the starting file, in order."""
+    return list(
+        AuditContext.objects.filter(event__event_type="campaign_setup_file_downloaded")
+        .order_by("event__created_at")
+        .values_list("context", flat=True)
+    )
+
+
+def logos(store, media):
+    """Choose stored logos for the parish, as the installer does; their bundle."""
+    actor, version = uuid4(), store.active()
+    bundle = BrandingBundle.objects.create(
+        owner_id=actor,
+        actor_id=actor,
+        session_id=uuid4(),
+        base=AppliedConfigurationVersion.objects.get(digest=version.digest),
+        expires_at=database_now() + timedelta(hours=1),
+        correlation_id=uuid4(),
+    )
+    drawn = io.BytesIO()
+    Image.new("RGB", (150, 80), "blue").save(drawn, format="PNG")
+    drawn.seek(0)
+    receipts = create_bundle(media, bundle.pk, prepare_graphics(drawn))
+    for one in receipts:
+        BrandingAsset.objects.create(
+            id=one.reference,
+            bundle=bundle,
+            label=one.label,
+            width=one.width,
+            height=one.height,
+            size=one.size,
+            sha256=one.sha256,
+            actor_id=actor,
+            correlation_id=uuid4(),
+        )
+    BrandingBundle.objects.filter(pk=bundle.pk).update(
+        state="ready", version=F("version") + 1, actor_id=actor
+    )
+    parish = store.active().document()["sections"]["parish"][0]
+    patch = {
+        "operation": "update",
+        "section": "parish",
+        "id": parish["id"],
+        "values": {"branding": {one.label: str(one.reference) for one in receipts}},
+    }
+    assert change(store, store.active(), actor, [patch]).state == "applied"
+    return media / "branding" / bundle.pk.hex
+
+
+@pytest.fixture
+def with_texts(response_service, google, settings):
+    """A campaign whose Welcome page links a stored document and says a year,
+    with logos. Returns the harness, the Administrator's browser, the document's
+    bytes and the logos' folder."""
+    data = b"%PDF-1.4 made up"
+    row = HostedFile.objects.create(
+        slug="guide",
+        original_name="Guide.pdf",
+        kind="pdf",
+        size=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+        token="g" * 43,
+        uploaded_by_id=uuid4(),
+    )
+    media = settings.STEWARDSHIP_MEDIA_ROOT
+    hosted_file_storage.write(media, row.pk, data)
+    harness = response_service
+    harness.snapshot = refresh(harness, "2099-12-31")
+    configure(harness)
+    link = f"https://campaign.example.org/files/{row.token}"
+    prepared = prepare_content(
+        f'<p>Since 1950. <a href="{link}">Guide</a></p>',
+        text=f"Since 1950. Guide: {link}",
+    )
+    owner = str(harness.campaign.pk)
+    welcome = content(owner, html=prepared.html, text=prepared.text)
+    patch = [
+        {"operation": "add", "section": "content", **welcome},
+        {
+            "operation": "update",
+            "section": "campaigns",
+            "id": owner,
+            "values": {"content_versions": {"welcome": welcome["id"]}},
+        },
+    ]
+    store = harness.service.store
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    folder = logos(store, media)
+    harness = activate_response_service(harness)
+    close_campaign(harness.campaign, uuid4())
+    browser, signed = signed_in()
+    assert signed.status_code == 302
+    return harness, browser, data, folder
+
+
+def test_the_starting_file_downloads_and_the_row_says_so(with_texts):
+    """The web login makes the file, records it by counts and digest alone, and
+    the page then says who has it."""
+    harness, browser, data, _ = with_texts
+    before = rows(view(browser))["setup_file"].words
+    assert before.startswith("To do") and "Not downloaded yet." in before
+    assert "Family welcome: a year" in before
+    response = download(browser)
+    assert response.status_code == 200
+    assert response["Content-Type"] == "application/json"
+    assert response["Cache-Control"] == "no-store"
+    assert response["Content-Disposition"].startswith(
+        'attachment; filename="stewardship-campaign-setup-2055.json"'
+    )
+    made = json.loads(response.content)
+    # The Ministries' names are ParishSoft's, read by the web login.
+    assert [one["number"] for one in made["campaign"]["ministries"]] == [4, 9]
+    assert all(one["name"] for one in made["campaign"]["ministries"])
+    found = {one["key"]: one for one in made["pictures"]}
+    assert set(found) == {
+        "file.guide",
+        *(f"logo.{size}" for size in ("large", "menu", "icon", "favicon")),
+    }
+    assert base64.b64decode(found["file.guide"]["data"]) == data
+    welcome = next(one for one in made["texts"] if one["key"] == "page.welcome")
+    assert "{{ file.guide }}" in welcome["html"] and "/files/" not in welcome["text"]
+    text = response.content.decode()
+    for private in (str(harness.campaign.pk), harness.code, "admin@example.org"):
+        assert private not in text
+    (event,) = setup_events()
+    assert event["count"] == 0 and event["matching_count"] == 5
+    assert event["file_size"] == len(response.content)
+    assert set(event) == {
+        "outcome",
+        "count",
+        "matching_count",
+        "file_size",
+        "file_fingerprint",
+    }
+    after = rows(view(browser))["setup_file"].words
+    assert after.startswith("Look") and "Downloaded by" in after
+
+
+def test_a_changed_setup_is_to_do_again(with_texts):
+    """A text saved after the download, read by the page from the setup now."""
+    harness, browser, *_ = with_texts
+    assert download(browser).status_code == 200
+    assert rows(view(browser))["setup_file"].words.startswith("Look")
+    receipt = prepare_content("<p>Thank you.</p>", text="Thank you.")
+    added = content(
+        str(harness.campaign.pk),
+        kind="email",
+        slot="confirmation",
+        html=receipt.html,
+        text=receipt.text,
+    )
+    store = harness.service.store
+    patch = [{"operation": "add", "section": "content", **added}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    words = rows(view(browser))["setup_file"].words
+    assert words.startswith("To do")
+    assert "The setup has changed since the last download." in words
+    made = json.loads(download(browser).content)
+    assert "Thank you." in {one.get("text") for one in made["texts"]}
+    assert rows(view(browser))["setup_file"].words.startswith("Look")
+
+
+def test_a_lost_picture_is_named_and_never_looks_finished(with_texts):
+    """A file that is gone shows before a download. One whose bytes changed shows
+    after it, and again once it is put right, as the kept file lacks it."""
+    _, browser, _, folder = with_texts
+    menu, icon = folder / "menu.png", folder / "icon.png"
+    kept = menu.read_bytes()
+    menu.unlink()
+    words = rows(view(browser))["setup_file"].words
+    assert words.startswith("To do") and "then download the file: Menu" in words
+    menu.write_bytes(kept)
+    menu.chmod(0o600)
+    whole = icon.read_bytes()
+    icon.write_bytes(bytes(len(whole)))
+    assert "at the last download" not in rows(view(browser))["setup_file"].words
+    made = json.loads(download(browser).content)
+    assert [one["key"] for one in made["left_out"]["pictures"]] == ["logo.icon"]
+    assert setup_events()[-1]["count"] == 1
+    words = rows(view(browser))["setup_file"].words
+    assert words.startswith("To do")
+    assert "1 picture or document could not be read at the last download" in words
+    icon.write_bytes(whole)
+    assert rows(view(browser))["setup_file"].words.startswith("To do")
+    assert download(browser).status_code == 200
+    assert rows(view(browser))["setup_file"].words.startswith("Look")
+
+
+def test_one_starting_file_is_made_at_a_time(closed):
+    """A second download, from any process, is told to try again in a moment."""
+    _, browser = closed
+    other = connection.copy()
+    try:
+        with other.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_lock(%s,%s)", campaign_setup_file.SETUP_FILE_LOCK
+            )
+        response = download(browser)
+        assert response.status_code == 409
+        assert b"Try again in a moment." in response.content
+        assert setup_events() == []
+    finally:
+        other.close()
+    assert download(browser).status_code == 200
+
+
+def test_the_starting_file_is_refused_before_the_close(response_service, google):
+    """While the campaign runs: the menu's reason, no file and no event."""
+    setup(response_service)
+    browser, _ = signed_in()
+    response = download(browser)
+    assert response.status_code == 409
+    assert b"The campaign has not closed yet." in response.content
+    assert setup_events() == []
+
+
+@pytest.mark.parametrize("role", ["staff", "ministry_leader"])
+def test_only_an_administrator_may_download_it(response_service, google, role):
+    """Staff and Ministry leaders are refused, and nothing is recorded."""
+    harness = setup(response_service)
+    browser, _, _, _ = leader(harness, google, roles=(role,))
+    close_campaign(harness.campaign, uuid4())
+    assert download(browser).status_code == 403
+    assert setup_events() == []
+
+
+def test_a_restore_under_review_gives_no_starting_file(closed, monkeypatch):
+    """Refused by the gate, and by the view when the restore begins while the
+    file is made."""
+    _, browser = closed
+    write = campaign_setup_file.write
+    began = []
+
+    def restored(*args, **values):
+        """A restore begins once the file is made."""
+        review = restored_runtime(timezone.now())
+        review.__enter__()
+        began.append(review)
+        return write(*args, **values)
+
+    monkeypatch.setattr(campaign_setup_file, "write", restored)
+    try:
+        # The test's own login: the fixture needs the schema's owner.
+        assert post(browser, SETUP_FILE).status_code == 503
+        assert len(began) == 1
+        assert download(browser).status_code == 503
+        assert len(began) == 1
+    finally:
+        for review in began:
+            review.__exit__(None, None, None)
+    assert setup_events() == []
+
+
+def test_the_starting_file_is_a_post_without_filters(closed):
+    """A link or another tab's address never makes it."""
+    _, browser = closed
+    assert browser.get(SETUP_FILE).status_code == 405
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        assert post(browser, SETUP_FILE + "?campaign=1").status_code == 400
+    assert setup_events() == []
 
 
 def test_before_the_close_the_page_says_why(response_service, google):
@@ -499,6 +798,19 @@ def test_pk_admin_reads_the_page(closed, monkeypatch, tmp_path):
     code, text, err = run.raw("get", "finish_campaign", "--text", secret=secret)
     assert code == 0, err
     assert b"Finish the answers" in text and b"Final archive file" in text
+
+
+def test_pk_admin_saves_the_starting_file(closed, monkeypatch, tmp_path):
+    """``pk-admin post`` of the page's form writes the browser's own file."""
+    run, secret = from_browser(monkeypatch, tmp_path)
+    code, payload, err = run.raw(
+        *("post", "finish_campaign", "--form", "campaign-setup-file"),
+        *("--out", "-"),
+        secret=secret,
+    )
+    assert code == 0, err
+    assert json.loads(payload)["format"] == campaign_setup_file.FORMAT
+    assert len(setup_events()) == 1
 
 
 def test_pk_admin_is_told_why_before_the_close(

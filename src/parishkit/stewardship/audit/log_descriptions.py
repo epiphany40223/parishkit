@@ -1013,6 +1013,10 @@ DESCRIPTIONS = {
     "talents_report_exported": _(
         "Someone downloaded the Limitations report (formerly Talents and limitations)."
     ),
+    "campaign_setup_file_downloaded": _(
+        "An Administrator downloaded next year's starting file from Finish the "
+        "campaign."
+    ),
     "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
     "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),
     "census_changes_viewed": _("Someone opened the Census changes worklist."),

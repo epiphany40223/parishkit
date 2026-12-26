@@ -1358,6 +1358,8 @@ pk-admin post ministry_report --form table-filters stage=to_enter_by_hand \
 pk-admin get source_form --out source-form.json
 pk-admin get parishsoft_fixes --text --out data-to-fix.txt
 pk-admin get finish_campaign --text       # what is left after the close
+pk-admin post finish_campaign --form campaign-setup-file \
+    --out starting-file.json              # next year's starting file
 ```
 
 What only the retired commands offered went with them, with no

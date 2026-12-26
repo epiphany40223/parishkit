@@ -1,0 +1,456 @@
+{
+ "format": "stewardship-campaign-setup",
+ "format_version": 1,
+ "made_by": "1.2.3",
+ "made_on": "2054-11-03",
+ "campaign_year": "2055",
+ "parish": {
+  "palette": "blue",
+  "date_format": "%Y-%m-%d",
+  "logos": {
+   "favicon": "logo.favicon",
+   "icon": "logo.icon",
+   "menu": "logo.menu",
+   "large": "logo.large"
+  }
+ },
+ "campaign": {
+  "name": "Synthetic stewardship",
+  "year_label": "2055",
+  "timezone": "America/New_York",
+  "start_date": "2054-10-01",
+  "end_date": "2054-10-31",
+  "modules": [
+   "census",
+   "financial",
+   "ministry"
+  ],
+  "additional_information": true,
+  "families": {
+   "rule": "advanced",
+   "registered": true,
+   "family_groups": [
+    {
+     "number": 3,
+     "name": "Parishioners"
+    }
+   ],
+   "member_statuses": [
+    "Active"
+   ]
+  },
+  "ministries": [
+   {
+    "number": 7,
+    "name": "Choir"
+   },
+   {
+    "number": 12,
+    "name": "Greeters"
+   }
+  ],
+  "ministry_leader_roles": [
+   "Leader"
+  ],
+  "ministry_inactive_roles": [
+   "Past member"
+  ],
+  "reminder_workgroup": "No reminders",
+  "financial": {
+   "start": "2055-01-01",
+   "end": "2055-12-31",
+   "comparison_start": "2054-01-01",
+   "comparison_end": "2054-12-31",
+   "funds": [
+    {
+     "number": 1,
+     "name": "Offertory"
+    }
+   ],
+   "comparison_funds": [
+    {
+     "number": 1,
+     "name": "Offertory"
+    },
+    {
+     "number": 2,
+     "name": null
+    }
+   ]
+  },
+  "share_options": [
+   {
+    "label": "Online",
+    "short_label": "Web",
+    "free_text": false
+   },
+   {
+    "label": "Another way",
+    "short_label": null,
+    "free_text": true
+   }
+  ],
+  "family_pages": {
+   "order": [
+    "own_2",
+    "people",
+    "financial",
+    "closing",
+    "additional"
+   ],
+   "own": [
+    {
+     "id": 2,
+     "title": "Our building"
+    }
+   ],
+   "last_id": 4
+  },
+  "artwork": {
+   "images": {
+    "banner": "artwork.banner",
+    "welcome": "artwork.welcome",
+    "member": "artwork.member",
+    "financial": "artwork.financial",
+    "closing": "artwork.closing"
+   },
+   "hide_banner": [
+    "reminder"
+   ]
+  }
+ },
+ "texts": [
+  {
+   "key": "page.welcome",
+   "kind": "page",
+   "slot": "welcome",
+   "removed": false,
+   "default": false,
+   "subject": null,
+   "html": "<p>See the <a href=\"{{ file.guide }}\">guide</a> and the <a href=\"{{ file.map }}\">map</a>.</p>",
+   "text": "See the guide {{ file.guide }} and the map {{ file.map }}."
+  },
+  {
+   "key": "page.login_help",
+   "kind": "page",
+   "slot": "login_help",
+   "removed": true
+  },
+  {
+   "key": "page.pre_start",
+   "kind": "page",
+   "slot": "pre_start",
+   "removed": true
+  },
+  {
+   "key": "page.post_end",
+   "kind": "page",
+   "slot": "post_end",
+   "removed": true
+  },
+  {
+   "key": "page.census",
+   "kind": "page",
+   "slot": "census",
+   "removed": true
+  },
+  {
+   "key": "page.member_census",
+   "kind": "page",
+   "slot": "member_census",
+   "removed": true
+  },
+  {
+   "key": "page.ministry",
+   "kind": "page",
+   "slot": "ministry",
+   "removed": true
+  },
+  {
+   "key": "page.financial",
+   "kind": "page",
+   "slot": "financial",
+   "removed": true
+  },
+  {
+   "key": "page.closing",
+   "kind": "page",
+   "slot": "closing",
+   "removed": true
+  },
+  {
+   "key": "page.additional",
+   "kind": "page",
+   "slot": "additional",
+   "removed": true
+  },
+  {
+   "key": "page.review",
+   "kind": "page",
+   "slot": "review",
+   "removed": true
+  },
+  {
+   "key": "page.thank_you",
+   "kind": "page",
+   "slot": "thank_you",
+   "removed": true
+  },
+  {
+   "key": "page.access_denied",
+   "kind": "page",
+   "slot": "access_denied",
+   "removed": true
+  },
+  {
+   "key": "page.own_2",
+   "kind": "page",
+   "slot": "own_2",
+   "removed": false,
+   "default": false,
+   "subject": null,
+   "html": "<p>We began in 1950. Call 202-555-0199.</p>",
+   "text": "We began in 1950. Call 202-555-0199."
+  },
+  {
+   "key": "email.confirmation",
+   "kind": "email",
+   "slot": "confirmation",
+   "removed": false,
+   "default": false,
+   "subject": "{{ parish_name }} campaign",
+   "html": "<p>Welcome to {{ parish_name }}.</p><p>Bye.</p>",
+   "text": "Welcome to {{ parish_name }}.\n\nBye."
+  },
+  {
+   "key": "email.initial.1",
+   "kind": "email",
+   "slot": "initial",
+   "removed": false,
+   "default": false,
+   "subject": "{{ parish_name }} campaign",
+   "html": "<p>Welcome to {{ parish_name }}. {{ family_code }} {{ family_url }}</p>",
+   "text": "Welcome to {{ parish_name }}. {{ family_code }} {{ family_url }}"
+  },
+  {
+   "key": "email.reminder.1",
+   "kind": "email",
+   "slot": "reminder",
+   "removed": false,
+   "default": false,
+   "subject": "{{ parish_name }} campaign",
+   "html": "<p>Welcome to {{ parish_name }}. {{ family_code }} {{ family_url }}</p>",
+   "text": "Welcome to {{ parish_name }}. {{ family_code }} {{ family_url }}"
+  },
+  {
+   "key": "email.reminder.2",
+   "kind": "email",
+   "slot": "reminder",
+   "removed": false,
+   "default": false,
+   "subject": "Last days",
+   "html": "<p>Welcome to {{ parish_name }}. {{ family_code }} {{ family_url }}</p>",
+   "text": "Welcome to {{ parish_name }}. {{ family_code }} {{ family_url }}"
+  }
+ ],
+ "schedules": [
+  {
+   "kind": "initial",
+   "date": "2054-10-01",
+   "time": "09:00:00",
+   "text": "email.initial.1"
+  },
+  {
+   "kind": "reminder",
+   "date": "2054-10-10",
+   "time": "09:00:00",
+   "text": "email.reminder.1"
+  },
+  {
+   "kind": "reminder",
+   "date": "2054-10-20",
+   "time": "09:00:00",
+   "text": "email.reminder.2"
+  }
+ ],
+ "reports": [
+  {
+   "name": "Council report",
+   "subject": "",
+   "intro_html": "<p>For the council.</p>",
+   "intro_text": "For the council.",
+   "recipients": [
+    "administrators"
+   ],
+   "schedule": {
+    "type": "once",
+    "date": "2054-10-15",
+    "time": "07:00:00"
+   },
+   "as_of": "send_time",
+   "slot_basis": "send_date",
+   "content_required": false,
+   "blocks": [
+    {
+     "block": "response_funnel",
+     "version": 1,
+     "options": {}
+    }
+   ]
+  },
+  {
+   "name": "Weekly report",
+   "subject": "",
+   "intro_html": "",
+   "intro_text": "",
+   "recipients": [
+    "staff"
+   ],
+   "schedule": {
+    "type": "repeat",
+    "frequency": "weekly",
+    "weekdays": [
+     0
+    ],
+    "from": "campaign_start",
+    "until": "campaign_end",
+    "time": "07:00:00"
+   },
+   "as_of": "send_time",
+   "slot_basis": "send_date",
+   "content_required": false,
+   "blocks": [
+    {
+     "block": "response_funnel",
+     "version": 1,
+     "options": {}
+    }
+   ]
+  }
+ ],
+ "pictures": [
+  {
+   "key": "logo.favicon",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "686593006ba0db476865efa25ff90ccde940772284aa95d79ebef425e65394c7",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AAAAAgABfgUN0gAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "logo.icon",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "816b82fec8dbf5f9f65b95eff21b92584b18c6c47b7c4626a152570ababffb16",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/ABQAFgAV6pDjQQAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "logo.menu",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "312874d86a7ba62559ebe68cb4409de2b299ccb5544d45cf9a936efcf757d5af",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/ACgAKgApjF/WtQAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "logo.large",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "bffa38460c74a70e6be08a834fac425092e6d8e5f9abe16ce8bfb53142274141",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/ADwAPgA9GMo4JgAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "artwork.banner",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "194e37d84f608080df6a9c2f5369cbaf07c5045af3edda96b05cd40cf9f5af0d",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AFAAUgBRQcG9XQAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "artwork.welcome",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "163d9b8d7886c32c6482a05c41e996c3b0f1f9c656ece94e4ae66c5db9a60b01",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AGQAZgBlF7Ya4gAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "artwork.member",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "14b4a54bc442c27cf15b359fa5f2804ada79e210a02788b62af4e0cacea44d8a",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AHgAegB5s5tmOgAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "artwork.financial",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "e9a2531ec5529270f96d592c30b77947de04805a6bb13a6197b220f6abad40ac",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AIwAjgCNBjJ9rgAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "artwork.closing",
+   "name": null,
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "71d0bf7765d4f8977b207b6190af827e6c1618c2ec5393b0ad1cf4e42c2a6fc3",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/AKAAogChAYxszAAAAABJRU5ErkJggg=="
+  },
+  {
+   "key": "file.guide",
+   "name": "Guide to giving.pdf",
+   "kind": "pdf",
+   "width": null,
+   "height": null,
+   "size": 24,
+   "sha256": "8e551028cde978f71336876002864d33dd693643065c9cdc35d50f060d4e77b1",
+   "data": "JVBERi0xLjQKJW1hZGUgdXAKJSVFT0YK"
+  },
+  {
+   "key": "file.map",
+   "name": "Parish map.png",
+   "kind": "png",
+   "width": 1,
+   "height": 1,
+   "size": 70,
+   "sha256": "085cbf42a60de7a1371c3110e83d79e86f63a69e3af4651d18f8119c367a1072",
+   "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAADUlEQVR4AQECAP3/APAA8gDxPkjcQwAAAABJRU5ErkJggg=="
+  }
+ ],
+ "left_out": {
+  "pictures": [],
+  "report_recipients": [
+   {
+    "report": "Council report",
+    "count": 1
+   },
+   {
+    "report": "Weekly report",
+    "count": 2
+   }
+  ]
+ }
+}

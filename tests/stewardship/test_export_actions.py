@@ -50,6 +50,7 @@ ZONE_CHOICE = {("logs.html", "admin:logs_export")}
 SINGLE_FILE = {
     ("report-export.html", "admin:report_export_download"),
     ("past-campaigns.html", "admin:past_campaign_archive"),
+    ("finish-campaign.html", "admin:campaign_setup_file"),
 }
 
 COMMENT = re.compile(r"{% comment %}.*?{% endcomment %}|{#.*?#}", re.S)

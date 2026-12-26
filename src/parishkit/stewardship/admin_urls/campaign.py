@@ -211,11 +211,17 @@ patterns = [
     # Production activation, the Activation step (#1585 slice 5), holds
     # Cancel go-live's review dialog; its old page retired with no redirect.
     _page("campaign/production/", confirmation_views.progress, "production_progress"),
-    # What is left once the campaign has closed (#527), read-only. It finds
-    # the current campaign itself, in its own snapshot.
+    # What is left once the campaign has closed (#527), and its download of
+    # next year's starting file, POST only. Both find the current campaign
+    # themselves, in their own snapshot, and change nothing.
     path(
         "campaign/finish/",
         finish_campaign_views.finish_campaign,
         name="finish_campaign",
+    ),
+    path(
+        "campaign/finish/setup-file/",
+        finish_campaign_views.campaign_setup_file_download,
+        name="campaign_setup_file",
     ),
 ]

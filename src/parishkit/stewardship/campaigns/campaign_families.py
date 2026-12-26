@@ -34,6 +34,9 @@ DEFAULT = {"rule": "active_parishioners"}
 # name, which is not ParishSoft's own screen label, so it reads as a choice.
 NO_GROUP = {"id": NO_FAMILY_GROUP_ID, "name": "(No Family Group)"}
 GROUP_NAME_LIMIT = 200
+# The keys of an Advanced rule and of each of its groups.
+RULE_KEYS = frozenset({"rule", "registered", "family_groups", "member_statuses"})
+GROUP_KEYS = frozenset({"id", "name"})
 
 
 def validate(value):
@@ -50,12 +53,7 @@ def validate(value):
         if set(value) != {"rule"}:
             invalid()
         return
-    if value["rule"] != ADVANCED or set(value) != {
-        "rule",
-        "registered",
-        "family_groups",
-        "member_statuses",
-    }:
+    if value["rule"] != ADVANCED or set(value) != RULE_KEYS:
         invalid()
     if type(value["registered"]) is not bool:
         invalid()
@@ -65,7 +63,7 @@ def validate(value):
     for group in groups:
         if (
             type(group) is not dict
-            or set(group) != {"id", "name"}
+            or set(group) != GROUP_KEYS
             or type(group["id"]) is not int
             or not 0 <= group["id"] < 2**31
             or type(group["name"]) is not str

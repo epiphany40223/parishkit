@@ -331,6 +331,9 @@ NOT_PERSONAL = frozenset(
         # Finish the campaign (#527): counts, links and the name of the
         # portal user who downloaded the archive.
         "finish_campaign",
+        # Its download of next year's starting file: the campaign's settings
+        # and texts, as the pages above show them, and nobody's answers.
+        "campaign_setup_file",
         # Dashboards and comparisons: totals only; export requests.
         "reports",
         "response_dashboard",

@@ -36,6 +36,10 @@ KEY = "family_pages"
 # Family information with every Member's page. family-v1.js knows the others by
 # the start of a page's key, a field's id and an error's path (inOrder).
 BUILT_IN = ("people", "financial", "closing", "additional")
+# The keys of a design with own pages, and of each own page. The campaign
+# setup file's test holds its writer to them.
+DESIGN_KEYS = frozenset({"order", "own", "last_id"})
+OWN_KEYS = frozenset({"id", "title"})
 # At most five, for the Families' sake: each is one more press of Next.
 OWN_LIMIT = 5
 TITLE_LIMIT = 100
@@ -136,7 +140,7 @@ def validate(value):
     """
     if type(value) is not dict or set(value) not in (
         {"order"},
-        {"order", "own", "last_id"},
+        DESIGN_KEYS,
     ):
         invalid()
     order, own, last = value["order"], value.get("own", []), value.get("last_id")
@@ -146,7 +150,7 @@ def validate(value):
         invalid()
     before = 0
     for row in own:
-        if type(row) is not dict or set(row) != {"id", "title"}:
+        if type(row) is not dict or set(row) != OWN_KEYS:
             invalid()
         if not _is_id(row["id"]) or not before < row["id"] <= last:
             invalid()
