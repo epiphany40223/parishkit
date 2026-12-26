@@ -39,6 +39,7 @@ from parishkit.stewardship.reports import (
     pledge_review_views,
     renewal_views,
 )
+from parishkit.stewardship.runtime_budget import RuntimeBudget
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.web import error_pages, refusal_levels
 from parishkit.stewardship.web.contracts import (
@@ -722,7 +723,9 @@ def test_a_save_without_an_answer_is_a_warning_after_its_buttons():
     show = script_function("showUnreachable")
     assert "drawRefusal(note, REFUSAL_WARNING, [line]);" in show
     assert 'note.removeAttribute("role");' in show
-    assert "row = row.parentElement?.closest(BUTTON_ROWS)) place = row;" in show
+    assert "const place = afterButtons(control);" in show
+    after = script_function("afterButtons")
+    assert "row = row.parentElement?.closest(BUTTON_ROWS)) place = row;" in after
     assert "place.after(note);" in show
     assert "prepend" not in show
     assert show.count("announce(UNREACHABLE);") == 1
@@ -789,6 +792,9 @@ def test_a_dialogs_warning_words_are_filled_beside_its_icon():
 # a change that did not apply are not.
 STATUSLESS = {
     "CONFIRM_UNREACHABLE": (WARNING, "The server could not be reached. Reload"),
+    "CONFIRM_SLOW": (WARNING, "This is taking longer than usual, and it is not"),
+    "CONFIRM_SLOW_RECORDED": (WARNING, "The server has recorded this, but it is"),
+    "CONFIRM_UNREAD": (WARNING, "The change is saved, but it is not known yet"),
     "REVIEW_UNREACHABLE": (WARNING, "The server could not be reached, so nothing"),
     "CONFIRM_WAITING": (WARNING, "The change is saved but not applied yet, so"),
     "CONFIRM_STATUS_LOST": (ERROR, "The change was saved, but its status can no"),
@@ -848,8 +854,11 @@ def test_every_dialog_refusal_comes_with_a_level():
     script = UI_SCRIPT.read_text(encoding="utf-8")
     calls = re.findall(r"\brefuseConfirm\(\w+,\s*(\{level: \w+|\w+)", script)
     assert sorted(set(calls)) == [
+        "CONFIRM_SLOW",
+        "CONFIRM_SLOW_RECORDED",
         "CONFIRM_STATUS_LOST",
         "CONFIRM_UNREACHABLE",
+        "CONFIRM_UNREAD",
         "CONFIRM_WAITING",
         "REVIEW_UNREACHABLE",
         "answerRefusal",
@@ -865,6 +874,38 @@ def test_every_dialog_refusal_comes_with_a_level():
         "answer ? answerRefusal(answer) : REVIEW_UNREACHABLE, step",
         "answerRefusal(answer)",
     ]
+
+
+def test_a_dialogs_answer_is_waited_for_past_the_proxys_limit():
+    """The dialog gives up on an answer only once none can come (#3785):
+    after the proxy's own limit. The proxy's answers for a silent server are
+    no refusal, and the change is posted from one place, once."""
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    [seconds] = re.findall(r"const CONFIRM_ANSWER_MS = (\d+) \* 1000;", script)
+    assert int(seconds) > RuntimeBudget().proxy_timeout_seconds
+    lost = script_function("answerLost")
+    assert "if (response.status !== 503) return response.status === 504;" in lost
+    assert "JSON.parse(text);" in lost and "return !refusalMarkup(text);" in lost
+    post = script_function("postChange")
+    assert post.count('method: "POST"') == 1
+    assert "!answerLost(answer)" in post
+    for name in ("followChange", "acceptKey"):
+        assert script_function(name).count("await postChange(state, ") == 1
+        assert '"POST"' not in script_function(name)
+
+
+def test_a_slow_answers_words_claim_no_outcome():
+    """Neither the dialog's words nor the page's say that the change was or
+    was not done, and both say where to look."""
+    script = UI_SCRIPT.read_text(encoding="utf-8")
+    slow = re.search(r'const CONFIRM_SLOW = \{[^}]*?text: "([^"]+)"', script)[1]
+    left = "".join(
+        re.search(r'const CONFIRM_LEFT = "([^"]+)"\s*\+ "([^"]+)";', script).groups()
+    )
+    for words in (slow, left):
+        assert "not known" in words and "eload the page" in words
+        assert "was not done" not in words and "Nothing was" not in words
+    assert "Closing does not stop or undo anything." in slow
 
 
 @pytest.mark.parametrize("review", [False, True], ids=["confirm", "review"])

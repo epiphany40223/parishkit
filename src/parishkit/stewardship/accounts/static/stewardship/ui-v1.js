@@ -1361,15 +1361,16 @@
   // Each read after an ended one gets twice as long, up to READ_MAX_MS,
   // until one is answered, so a slow server is neither flooded nor asked
   // for ever for an answer it cannot give in time (as live-status-v1.js's
-  // checks, #3781). A window timer, not AbortSignal.timeout, so a test's
-  // fake clock can run it out.
+  // checks, #3781). A ``first`` over READ_MAX_MS stays as it is
+  // (postChange). A window timer, not AbortSignal.timeout, so a test's fake
+  // clock can run it out.
   const READ_MS = 60 * 1000;
   const READ_MAX_MS = 4 * 60 * 1000;
   const limitedReads = (what, first = READ_MS) => {
     let ended = 0; // since one was last answered
     return async (read, controller = new AbortController()) => {
       const sent = Date.now();
-      const limit = Math.min(first * 2 ** ended, READ_MAX_MS);
+      const limit = Math.min(first * 2 ** ended, Math.max(first, READ_MAX_MS));
       let late = false;
       const timer = window.setTimeout(() => {
         if (controller.signal.aborted) return;
@@ -1934,6 +1935,12 @@
   document.addEventListener("parishkit:swap", () => {
     [...unreachableNotes.keys()].filter((form) => !form.isConnected).forEach(clearUnreachable);
   });
+  // Dialogs closed before their outcome was known (leaveUnanswered), by
+  // their form's id, or its address when it has none, so a redrawn form is
+  // the same one: {state, notes}, the notes by the control each stands at.
+  const leftDialogs = new Map();
+  const leftKey = (form) => form.id || formUrl(form);
+  const awaitingLeft = () => [...leftDialogs.values()].some(({state}) => state.waiting);
   // What the live region says for a refusal: its summary's messages, each
   // read as a sentence (focus on the summary already reads its heading), or
   // this when it has no summary.
@@ -2120,7 +2127,15 @@
   // earlier press left there, and of the warning of another form in the
   // same row (Confirm beside Cancel).
   const BUTTON_ROWS = ".actions, .setup-actions, .campaign-step-actions, p, label, "
-    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action";
+    + ".panel-footer, .notice:has(> .notice-action), .campaign-load-action, .bulk-bar";
+  const afterButtons = (control) => {
+    let place = control;
+    for (let row = control.closest(BUTTON_ROWS); row;
+      row = row.parentElement?.closest(BUTTON_ROWS)) place = row;
+    // Buttons in no row of their own: after the last of them.
+    while (place.nextElementSibling?.matches("button")) place = place.nextElementSibling;
+    return place;
+  };
   const showUnreachable = (form, control) => {
     clearUnreachable(form);
     clearRefusal(form);
@@ -2131,11 +2146,7 @@
     note.removeAttribute("role");
     note.setAttribute("data-in-place-error", "");
     if (control instanceof Element && control !== form && control.isConnected) {
-      let place = control;
-      for (let row = control.closest(BUTTON_ROWS); row;
-        row = row.parentElement?.closest(BUTTON_ROWS)) place = row;
-      // Buttons in no row of their own: after the last of them.
-      while (place.nextElementSibling?.matches("button")) place = place.nextElementSibling;
+      const place = afterButtons(control);
       const other = place.nextElementSibling;
       if (other?.matches("[data-in-place-error]")) {
         holdRoom(other);
@@ -4654,12 +4665,13 @@
     // Whether a periodic re-read would get in the reader's way now: another
     // in-place request is in flight, the reader is mid-edit in a region the
     // re-read replaces (focus in a text-entry field there, or a control
-    // there with an unapplied change), text is selected, or a dialog is
-    // open. Controls outside the regions are never replaced, so they never
-    // hold a read (UX conventions, "Pages that update themselves").
+    // there with an unapplied change), text is selected, a dialog is open, or
+    // one was closed and its change is still unanswered (leaveUnanswered).
+    // Controls outside the regions are never replaced, so they never hold a
+    // read (UX conventions, "Pages that update themselves").
     const active = document.activeElement;
     const selection = window.getSelection ? window.getSelection() : null;
-    return Boolean(tableRequest || saving
+    return Boolean(tableRequest || saving || awaitingLeft()
       || (active && active.closest(REGIONS) && isTextEntry(active) && !inHiddenTab(active))
       || unapplied()
       || (selection && !selection.isCollapsed
@@ -6644,6 +6656,44 @@
     level: REFUSAL_WARNING,
     text: "The server could not be reached. Reload the page to check whether this was done.",
   };
+  // An answer that has not come after CONFIRM_SLOW_MS: longer than the half
+  // minute a recorded change is followed for (CONFIRM_WAIT_MS) and than a
+  // busy server's ordinary slow answer (READ_MS). The dialog may be closed
+  // from then on. Nobody knows the outcome, so the words claim neither.
+  const CONFIRM_SLOW_MS = READ_MS;
+  const CONFIRM_SLOW = {
+    level: REFUSAL_WARNING,
+    text: "This is taking longer than usual, and it is not known yet whether it was done. You can keep waiting, or close this and reload the page later to check. Closing does not stop or undo anything.",
+  };
+  // The same once the server has answered, while the change is followed and
+  // the page is read again.
+  const CONFIRM_SLOW_RECORDED = {
+    level: REFUSAL_WARNING,
+    text: "The server has recorded this, but it is taking longer than usual to show it. You can keep waiting, or close this and reload the page.",
+  };
+  // What stays on the page once such a dialog is closed: without an answer,
+  // or with one; and at a control used again before the answer.
+  const CONFIRM_LEFT = "This had no answer yet when you closed it, so it is not known whether it was done. "
+    + "Wait a few minutes, then reload the page to check before you try again.";
+  const CONFIRM_LEFT_RECORDED = "The server had recorded this when you closed it, but this page may not show it yet. "
+    + "Reload the page to check.";
+  const CONFIRM_HELD = "An earlier change here has no answer yet, so nothing was sent now. "
+    + "Wait a few minutes, then reload the page to check.";
+  // No answer can come after this: the proxy gives up on the server after
+  // runtime_budget.proxy_timeout_seconds (380 s; test_refusal_levels.py
+  // holds this above it), so only a dead connection is still silent.
+  const CONFIRM_ANSWER_MS = 400 * 1000;
+  // The proxy's own answer when the server's never came: a 504, or its
+  // maintenance page, a 503 that is no answer of the application's (which
+  // is JSON, or draws its refusal). The server may have stopped after it
+  // made the change (runtime_ingress._error_blocks), so it is no refusal.
+  const answerLost = ({response, text}) => {
+    if (response.status !== 503) return response.status === 504;
+    try {
+      JSON.parse(text);
+      return false;
+    } catch { return !refusalMarkup(text); }
+  };
   const REVIEW_UNREACHABLE = {
     level: REFUSAL_WARNING,
     text: "The server could not be reached, so nothing was reviewed. Try again in a moment.",
@@ -6651,6 +6701,11 @@
   const CONFIRM_WAITING = {
     level: REFUSAL_WARNING,
     text: "The change is saved but not applied yet, so the list is unchanged for now.",
+  };
+  // The last read of the status had no answer, so nobody knows (#3785).
+  const CONFIRM_UNREAD = {
+    level: REFUSAL_WARNING,
+    text: "The change is saved, but it is not known yet whether it has been applied.",
   };
   const CONFIRM_STATUS_LOST = {
     level: REFUSAL_ERROR,
@@ -6668,8 +6723,81 @@
     .filter((node) => !node.disabled && !node.hidden && node.getClientRects().length);
   // The open dialog's request: {dialog, opener, form, chosen, values, busy,
   // done}, and for a review dialog (below) review: {apply, done} instead of
-  // chosen and values.
+  // chosen and values. While its answer is awaited (postChange): slow, once
+  // the dialog may be closed; lost, when no answer came; left, once it was
+  // closed without one, after which nothing may act on a late answer.
   let confirming = null;
+  // Draw ``words`` as a warning at ``control`` for a dialog left without its
+  // outcome (``entry``, of leftDialogs): in a row of its own under a table
+  // row, since the Actions column is too narrow, else after the control's
+  // row of buttons, so nothing above it moves (UI-R-011). A control that
+  // a redraw took away has its note at the top of its region.
+  const drawLeft = (entry, control, words) => {
+    const note = document.createElement("div");
+    const line = document.createElement("p");
+    line.textContent = words;
+    drawRefusal(note, REFUSAL_WARNING, [line]);
+    note.removeAttribute("role"); // said by announce, once
+    note.setAttribute("data-in-place-error", "");
+    let placed = note;
+    const row = control.closest("tbody > tr");
+    if (!control.isConnected) {
+      (document.getElementById(entry.region) || document.querySelector("main")).prepend(note);
+    } else if (row) {
+      placed = document.createElement("tr");
+      const cell = placed.insertCell();
+      cell.colSpan = row.cells.length;
+      cell.append(note);
+      row.after(placed);
+    } else {
+      afterButtons(control).after(note);
+    }
+    entry.notes.set(control, placed);
+    return placed;
+  };
+  // Show the note at ``control``, drawing it only if none stands there, and
+  // say it.
+  const showLeft = (entry, control, words) => {
+    const old = entry.notes.get(control);
+    const note = old?.isConnected ? old : drawLeft(entry, control, words);
+    note.scrollIntoView({block: "nearest"});
+    announce(squeeze(note.textContent));
+  };
+  const clearLeft = (key) => {
+    leftDialogs.get(key)?.notes.forEach((note) => note.remove());
+    leftDialogs.delete(key);
+  };
+  // Whether ``form``'s earlier change still has no answer: the same is then
+  // not asked for again, since only after the answer can the server see
+  // what the first one did. ``control`` says why.
+  const heldUnanswered = (form, control) => {
+    const entry = leftDialogs.get(leftKey(form));
+    if (!entry?.state.waiting) return false;
+    showLeft(entry, control, CONFIRM_HELD);
+    return true;
+  };
+  // A redraw replaces the note with the rows. While the change is unanswered
+  // the page is no fresher for it, so the note is drawn again, unsaid, at
+  // the same control's new copy; after the answer the redraw is fresh and
+  // the note goes. live-status-v1.js says parishkit:polled for its own.
+  ["parishkit:swap", "parishkit:polled"].forEach((type) => document.addEventListener(type, () => {
+    leftDialogs.forEach((entry, key) => {
+      const {state, notes} = entry;
+      if (!state.waiting) {
+        if (!state.form.isConnected) clearLeft(key);
+        return;
+      }
+      if (state.review?.step || [...notes.values()].some((note) => note.isConnected)) return;
+      notes.clear();
+      const was = state.opener;
+      state.opener = [...document.querySelectorAll("button, input[type=submit]")].find((node) =>
+        (was.id ? node.id === was.id : !node.id) && node.name === was.name && node.value === was.value
+        && node.dataset.confirmOpen === was.dataset.confirmOpen
+        && node.getAttribute("form") === was.getAttribute("form")
+        && node.textContent === was.textContent) || was;
+      drawLeft(entry, state.opener, CONFIRM_LEFT);
+    });
+  }));
   // True while a two-step review's second step is being read (openNext,
   // #2419): the page's review forms and confirmation openers do nothing
   // until it is shown, so no other dialog can open while it is prepared.
@@ -6682,8 +6810,9 @@
     // change may already be under way. The keydown is refused too: Chromium
     // closes a dialog on a second Escape even when its cancel event was
     // refused, unless the key itself is. Should the dialog close anyway,
-    // it opens again until the answer arrives.
-    const busy = () => confirming?.dialog === dialog && confirming.busy;
+    // it opens again until the answer arrives, or until that takes so long
+    // that the dialog says it may be closed (state.slow).
+    const busy = () => confirming?.dialog === dialog && confirming.busy && !confirming.slow;
     dialog.addEventListener("cancel", (event) => {
       if (busy()) event.preventDefault();
     });
@@ -6692,7 +6821,7 @@
     });
     dialog.addEventListener("close", () => {
       const state = confirming?.dialog === dialog ? confirming : null;
-      if (state?.busy && !state.done) {
+      if (state?.busy && !state.slow && !state.done) {
         dialog.showModal();
         return;
       }
@@ -6714,6 +6843,7 @@
       const back = state.opener.isConnected ? state.opener
         : document.getElementById(dialog.dataset.confirmFallback || "");
       back?.focus();
+      if (state.slow || state.lost) leaveUnanswered(state);
       // A review with nothing left to apply brings the lists up to date in
       // place when it closes (data-review-refresh), rather than asking for
       // a reload; focus then goes to the region's heading if the redraw
@@ -6755,7 +6885,7 @@
       }
     });
     dialog.querySelector("[data-confirm-cancel]")?.addEventListener("click", () => {
-      if (!confirming?.busy) dialog.close();
+      if (!busy()) dialog.close();
     });
     // A review answer's typed field (data-review-require, the Confirm
     // Production dialog's "Type Production to confirm", #1585) is gated
@@ -6858,7 +6988,7 @@
   const openConfirm = (dialog, opener) => {
     const form = (opener.hasAttribute("form") && opener.form)
       || document.getElementById(dialog.dataset.confirmForm || "");
-    if (!(form instanceof HTMLFormElement)) return;
+    if (!(form instanceof HTMLFormElement) || heldUnanswered(form, opener)) return;
     const bulk = opener.hasAttribute("data-bulk-action");
     // form.elements, not the form's descendants: a table whose headings are
     // forms of their own ties its row boxes to the form by their form
@@ -6907,8 +7037,12 @@
       warning.hidden = !words;
     }
     clearConfirmRefusal(dialog);
+    clearLeft(leftKey(form));
     dialog.querySelector("[data-confirm-status]").textContent = "";
     dialog.querySelectorAll("[data-confirm-accept], [data-confirm-cancel]").forEach((button) => {
+      // Cancel read Close if the last answer was slow (refuseConfirm).
+      if (button.dataset.labelDefault) button.textContent = button.dataset.labelDefault;
+      button.style.minWidth = "";
       button.disabled = false;
       button.removeAttribute("aria-disabled");
       button.removeAttribute("aria-busy");
@@ -7009,8 +7143,11 @@
   // (CONFIRM_UNREACHABLE and the others beside it). Its text is a sentence,
   // or the nodes of a refusal the server drew (refusalMarkup), shown as
   // drawn. ``link`` is an optional same-origin {href, text} (a change's
-  // status page).
-  const refuseConfirm = (state, {level, text}, link) => {
+  // status page). ``still`` is for words said while the answer is awaited
+  // (CONFIRM_SLOW): the request, the status line and focus stay as they
+  // are, and Cancel comes alive as Close, since it cancels nothing, at
+  // the width it had.
+  const refuseConfirm = (state, {level, text}, link, still = false) => {
     const error = state.dialog.querySelector("[data-confirm-error]");
     const drawn = Array.isArray(text);
     const nodes = drawn ? [...text] : [document.createElement("p")];
@@ -7039,6 +7176,7 @@
       });
     }
     if (warning) sayInDialog(state, words);
+    else state.dialog.querySelector("[data-confirm-said]").textContent = "";
     // A review dialog's body keeps its height while the refusal shows
     // (#1482): its height limit then rises by the refusal's room
     // (stewardship-parts.css), and the body, flexing, would otherwise take
@@ -7047,16 +7185,27 @@
     const body = state.review && state.dialog.querySelector("[data-review-body]");
     if (body && error.hidden) body.style.maxHeight = `${body.getBoundingClientRect().height}px`;
     error.hidden = false;
+    const cancel = state.dialog.querySelector("[data-confirm-cancel]");
+    if (still) {
+      cancel.dataset.labelDefault ??= cancel.textContent;
+      cancel.style.minWidth = `${cancel.getBoundingClientRect().width}px`;
+      cancel.textContent = "Close";
+      cancel.disabled = false;
+      return;
+    }
     state.dialog.querySelector("[data-confirm-status]").textContent = "";
     const accept = state.dialog.querySelector("[data-confirm-accept]");
+    // Its spinner goes; its room stays if the reader may be about to press
+    // Close, which would otherwise move.
+    if (state.slow) accept.style.minWidth = `${accept.getBoundingClientRect().width}px`;
     accept.classList.remove("is-busy");
     accept.removeAttribute("aria-disabled");
     accept.removeAttribute("aria-busy");
     // The same request would be refused again; Cancel stays.
     accept.disabled = true;
-    const cancel = state.dialog.querySelector("[data-confirm-cancel]");
     cancel.disabled = false;
     state.busy = false;
+    state.slow = false;
     cancel.focus();
   };
   // A refusal whose errors name fields in the dialog (field_id: the bulk
@@ -7107,6 +7256,7 @@
     describe(accept);
     state.dialog.querySelector("[data-confirm-cancel]").disabled = false;
     state.busy = false;
+    state.slow = false;
     // In the capture phase on the form, so the button stops naming the
     // line before wireValidity's clearFieldError (on the field) runs:
     // that would otherwise mark the button aria-invalid too.
@@ -7168,6 +7318,66 @@
       headers: inPlaceHeaders(init?.headers)});
     return {response, text: await response.text()};
   };
+  // Say in an open dialog that it still waits, and for what.
+  const sayStill = (state) => {
+    if (state.recorded) refuseConfirm(state, CONFIRM_SLOW_RECORDED, null, true);
+    else refuseConfirm(state, CONFIRM_SLOW, null, true);
+  };
+  // Send a dialog's one POST and wait for its answer ({response, text}); null
+  // when there is none to act on: none came (said here), or the reader closed
+  // the dialog first, and a late answer then changes nothing on the page. The
+  // request itself is never ended by closing, and never sent again.
+  const postChange = async (state, url, body) => {
+    // Runs on past the answer, while the change is followed and the page is
+    // read again: all of it is one wait to the reader. A change sent again
+    // from the same dialog (refuseAtFields) starts its own.
+    window.clearTimeout(state.slowTimer);
+    state.slowTimer = window.setTimeout(() => {
+      if (confirming !== state || !state.busy || state.done) return;
+      state.slow = true;
+      state.reached = true;
+      sayStill(state);
+    }, CONFIRM_SLOW_MS);
+    state.waiting = true;
+    let answer = null;
+    try {
+      answer = await limitedReads("the wait for a confirmed change's answer", CONFIRM_ANSWER_MS)(
+        (signal) => readPage(url, {method: "POST", body, signal}));
+    } catch { /* no answer: said below */ }
+    state.waiting = false;
+    if (state.left) return null;
+    if (answer && !answerLost(answer)) return answer;
+    // It may have reached the server: never send it again (state.reached
+    // words a two-step review's kept line so, #2419).
+    state.reached = true;
+    state.lost = true;
+    refuseConfirm(state, CONFIRM_UNREACHABLE);
+    return null;
+  };
+  // The reader closed a dialog whose outcome is not known. What the page
+  // shows may be out of date, so it says so at the control used, until it is
+  // redrawn after the answer or the control is used again (a two-step
+  // review's second step has its own kept line, offerAgain). Called once
+  // focus is back, so the page then moves only as far as shows the note.
+  const leaveUnanswered = (state) => {
+    state.left = true;
+    window.clearTimeout(state.slowTimer);
+    const key = leftKey(state.form);
+    clearLeft(key);
+    const entry = {state, notes: new Map(), region: state.opener.closest(REGIONS)?.id || ""};
+    leftDialogs.set(key, entry);
+    if (state.review?.step) return;
+    showLeft(entry, state.opener, state.recorded ? CONFIRM_LEFT_RECORDED : CONFIRM_LEFT);
+  };
+  // The wait is over but the dialog goes on (a two-step review's next step,
+  // which has a limit of its own): it cannot be closed meanwhile.
+  const endSlow = (state) => {
+    window.clearTimeout(state.slowTimer);
+    if (!state.slow) return;
+    state.slow = false;
+    clearConfirmRefusal(state.dialog);
+    state.dialog.querySelector("[data-confirm-cancel]").disabled = true;
+  };
   // Post one confirmed change (url, body) from the open dialog and follow its
   // status until it is applied. The dialog is busy from the start: Cancel
   // and Escape do nothing until the answer. onRecorded runs once the server
@@ -7178,20 +7388,28 @@
   // Follow a recorded change's status (statusUrl, a passive read) from its
   // first reading, status, until it settles or CONFIRM_WAIT_MS passes.
   // Returns {status, outcome}: "settled" (applied, failed or cancelled, or
-  // no status to follow), "waiting" (still pending at the deadline) or
+  // no status to follow), "waiting" (still pending at the deadline),
+  // "unread" (the same, but the last read had no answer) or
   // "lost" (signed out or no longer allowed to read the status, such as
   // after a change that removed the reader's own access: waiting cannot
   // help, so it ends at once, #952). The review dialog's Apply and a
   // campaign wizard step's direct save (#1404 PR 4) both follow with it.
   const settleChange = async (statusUrl, status) => {
     const deadline = Date.now() + CONFIRM_WAIT_MS;
+    // A hung read is ended, so the deadline is always reached (#3785).
+    const read = limitedReads("the read of a change's status");
+    let unread = false; // the last read had no answer
     while (status && !["applied", "failed", "cancelled"].includes(status.state)) {
-      if (Date.now() >= deadline) return {status, outcome: "waiting"};
+      if (Date.now() >= deadline) return {status, outcome: unread ? "unread" : "waiting"};
       await pause(CONFIRM_POLL_MS);
       let next;
       try {
-        next = await readPage(statusUrl, {method: "GET"});
-      } catch { continue; /* keep waiting until the deadline */ }
+        next = await read((signal) => readPage(statusUrl, {method: "GET", signal}));
+        unread = false;
+      } catch {
+        unread = true;
+        continue; // keep waiting until the deadline
+      }
       if ([401, 403, 404].includes(next.response.status) || next.response.redirected) {
         return {status, outcome: "lost"};
       }
@@ -7211,16 +7429,8 @@
     dialog.querySelector("[data-confirm-cancel]").disabled = true;
     clearConfirmRefusal(dialog);
     dialog.querySelector("[data-confirm-status]").textContent = dialog.dataset.working || "Working…";
-    let answer;
-    try {
-      answer = await readPage(url, {method: "POST", body});
-    } catch {
-      // It may have reached the server: never send it again (state.reached
-      // words a two-step review's kept line so, #2419).
-      state.reached = true;
-      refuseConfirm(state, CONFIRM_UNREACHABLE);
-      return false;
-    }
+    const answer = await postChange(state, url, body);
+    if (!answer) return false;
     if (!answer.response.ok) {
       // A refusal the server draws (data-review-refusal, #1364) is shown as
       // drawn; any other is marked at its fields when it names them (z27),
@@ -7231,6 +7441,8 @@
       }
       return false;
     }
+    state.recorded = true;
+    if (state.slow) sayStill(state);
     onRecorded?.();
     // Follow the change until it is applied (a passive status read). A
     // review dialog that leaves for the page Apply's answer redirected to
@@ -7244,8 +7456,13 @@
       || dialog.hasAttribute("data-confirm-no-follow");
     const {status, outcome} = await settleChange(statusUrl,
       unfollowed ? null : changeStatus(answer.text));
+    if (state.left) return false;
     if (outcome === "waiting") {
       refuseConfirm(state, CONFIRM_WAITING, {href: statusUrl, text: "See the change's status"});
+      return false;
+    }
+    if (outcome === "unread") {
+      refuseConfirm(state, CONFIRM_UNREAD, {href: statusUrl, text: "See the change's status"});
       return false;
     }
     if (outcome === "lost") {
@@ -7262,14 +7479,21 @@
   };
   // The page at address after an applied change, parsed, or null when it
   // could not be read: the change is applied, so an ordinary load of the
-  // address shows it instead.
-  const freshPage = async (address) => {
+  // address shows it instead; not once the reader closed the dialog
+  // (``state``.left), when it is null and nothing else happens.
+  const freshPage = async (address, state = null) => {
     try {
-      const page = await readPage(address, {method: "GET"});
+      const page = await limitedReads("the read of the page after a change")(
+        (signal) => readPage(address, {method: "GET", signal}));
+      if (state?.left) return null;
       if (!page.response.ok) throw new Error("refresh refused");
       return new DOMParser().parseFromString(page.text, "text/html");
     } catch {
-      window.location.assign(address);
+      if (state?.left) return null;
+      // Assigning this page's own address with a fragment only scrolls.
+      const [here, there] = [window.location.href, new URL(address, document.baseURI).href];
+      if (there.includes("#") && here.split("#")[0] === there.split("#")[0]) window.location.reload();
+      else window.location.assign(address);
       return null;
     }
   };
@@ -7379,7 +7603,7 @@
     const kind = state.opener.dataset.focusAction || state.opener.dataset.rowAction || "";
     const fresh = dialog.hasAttribute("data-confirm-answer-page")
       ? new DOMParser().parseFromString(answer.text, "text/html")
-      : await freshPage(region?.dataset.refreshUrl || window.location.href);
+      : await freshPage(region?.dataset.refreshUrl || window.location.href, state);
     if (!fresh) return;
     state.done = true;
     dialog.close();
@@ -7874,7 +8098,9 @@
     said.textContent = "";
     // Focusable only while it holds focus between a two-step review's steps.
     said.removeAttribute("tabindex");
+    clearLeft(leftKey(form));
     dialog.querySelectorAll("[data-confirm-accept], [data-confirm-cancel]").forEach((button) => {
+      button.style.minWidth = "";
       button.disabled = false;
       button.removeAttribute("aria-disabled");
       button.removeAttribute("aria-busy");
@@ -8040,7 +8266,8 @@
     // While a two-step review's second step is read (stepping) none opens
     // either: its answer would replace this one's dialog.
     if (reviewing.has(form) || stepping
-      || (confirming?.dialog.open && !confirming.dialog.contains(form))) return;
+      || (confirming?.dialog.open && !confirming.dialog.contains(form))
+      || heldUnanswered(form, event.submitter || firstSubmit(form) || form)) return;
     prepareReview(form, dialog, event.submitter);
   }, true);
   // Two views of one thing in a dialog, a binary choice (UX conventions,
@@ -8077,14 +8304,8 @@
     dialog.querySelector("[data-confirm-cancel]").disabled = true;
     clearConfirmRefusal(dialog);
     dialog.querySelector("[data-confirm-status]").textContent = dialog.dataset.working || "Working…";
-    let answer;
-    try {
-      answer = await readPage(formUrl(form), {method: "POST", body: new URLSearchParams(new FormData(form))});
-    } catch {
-      // It may have reached the server: never send it again.
-      refuseConfirm(state, CONFIRM_UNREACHABLE);
-      return;
-    }
+    const answer = await postChange(state, formUrl(form), new URLSearchParams(new FormData(form)));
+    if (!answer) return;
     const parsed = new DOMParser().parseFromString(answer.text, "text/html");
     if (answer.response.status === 400 && form.id && parsed.getElementById(form.id)) {
       // Refused for a value: back to the form, which keeps what was typed.
@@ -8170,7 +8391,7 @@
     const fresh = dialog.dataset.reviewRedraw === "body"
       ? new DOMParser().parseFromString(answer.text, "text/html")
       : await freshPage(fromAnswer || region?.dataset.refreshUrl
-        || window.location.href);
+        || window.location.href, state);
     if (!fresh) return;
     // An answer that counts what Apply did says so in its own words
     // (data-review-applied, in place of the review's data-review-done):
@@ -8210,6 +8431,7 @@
   // first step's dialog state.
   const beginNext = async (first, fresh, region, step, text) => {
     const {dialog} = step;
+    endSlow(first);
     redrawFrom(fresh, region);
     const line = step.outcome ? document.getElementById(step.outcome) : null;
     if (line) {
@@ -8579,6 +8801,10 @@
     status = settled.status;
     if (settled.outcome === "waiting") {
       await keep("Your change is saved but not applied yet.", statusLink, REFUSAL_WARNING);
+      return;
+    }
+    if (settled.outcome === "unread") {
+      await keep(CONFIRM_UNREAD.text, statusLink, CONFIRM_UNREAD.level);
       return;
     }
     if (settled.outcome === "lost") {
