@@ -71,10 +71,29 @@ COLORS = PALETTE_COLORS["teal"]
 
 
 def test_every_palette_but_teal_has_its_two_sheets():
-    """Teal's values are in the sheets every page loads."""
+    """Teal's values are in the sheets every page loads. Beside them is only
+    the sheet of the previews in Parish settings."""
     assert {path.name for path in (STATIC / "palettes").iterdir()} == {
         f"{part}-{code}.css" for part in ("accent", "charts-editor") for code in OTHERS
-    }
+    } | {"previews.css"}
+
+
+def test_the_previews_have_each_palettes_own_colours():
+    """Whole file: every palette, teal too, in both schemes, set on its own
+    preview in plain values, so none depends on the palette in force."""
+    names = [name for name in TIED if name != "focus"]
+    assert (
+        read(STATIC / "palettes/previews.css").split()
+        == "".join(
+            f'[data-palette="{code}"] > [data-scheme="{scheme}"] {{\n'
+            + "".join(f"  --{n}: {values[TIED[n][half]]};\n" for n in names)
+            + "}\n"
+            for code, palette in tokens.PALETTES.items()
+            for half, (scheme, values) in enumerate(
+                (("light", palette.light), ("dark", palette.dark))
+            )
+        ).split()
+    )
 
 
 @pytest.mark.parametrize("code", CODES)

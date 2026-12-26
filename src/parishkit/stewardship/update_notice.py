@@ -70,6 +70,7 @@ from .jobs.update_facts import (
     plain_cause,
 )
 from .observability import Event, configure_logging, emit, emit_failure
+from .web.design_tokens import using_palette
 
 EXIT_SENT, EXIT_REFUSED, EXIT_UNDELIVERED, EXIT_ALREADY = 0, 2, 3, 4
 EXIT_UNCONFIRMED = 5
@@ -190,6 +191,8 @@ class Telling:
         # something may have arrived that nobody confirmed.
         self.mine = self.in_flight = self.uncertain = False
         self.told, self.recipients = {"email": 0, "slack": 0}, 0
+        # The parish's palette, which the emails are drawn in (#3012).
+        self.palette = None
         self.mail_failures, self.mail_stopped = 0, False
 
     def run(self):
@@ -198,7 +201,8 @@ class Telling:
             answer, jobs = self._begin()
             if answer is not None:
                 return answer
-            self._send(jobs)
+            with using_palette(self.palette):
+                self._send(jobs)
         except BaseException as error:
             # Also a helper that could not be stopped, no Exception either.
             if not isinstance(error, Stopped):
@@ -248,6 +252,7 @@ class Telling:
         """Each message to send, as a call that sends it. The recipients, the
         channel and the mode are every operational alert's own (``_route``)."""
         from .accounts.authority import AuthorityStore
+        from .accounts.branding_context import active_palette
         from .accounts.configuration_schema import validate_sections
         from .jobs.operational_content import (
             AlertPhase,
@@ -272,6 +277,7 @@ class Telling:
             *parish_clock(route.configuration_id),
             self.facts,
         )
+        self.palette = active_palette()
         jobs, self.recipients = [], len(route.admins)
         workspace = self.configuration.secrets.get("google_workspace")
         installed = _installed("google_workspace", workspace, route)

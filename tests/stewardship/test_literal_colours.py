@@ -72,6 +72,12 @@ for _code in PALETTES.keys() - {"teal"}:
         ":root",
         'html[data-theme="dark"]',
     }
+# Each palette's preview in Parish settings, in its own colours.
+FILE_TOKEN_BLOCKS["previews.css"] = {
+    f'[data-palette="{_code}"] > [data-scheme="{_scheme}"]'
+    for _code in PALETTES
+    for _scheme in ("light", "dark")
+}
 
 
 def css_declarations(css):

@@ -1,0 +1,13 @@
+{% load i18n %}{% comment %}
+  Parish settings' colour palette (#3012): six radio buttons, each with a
+  Light and a Dark preview, all always drawn, so choosing moves nothing
+  (UI-R-011). The previews' colours are palettes/previews.css's, never the
+  page's own. They are for the eye alone; the name says the choice.
+{% endcomment %}<fieldset class="palette-field" aria-describedby="{{ field.auto_id }}_helptext{% if field.errors %} {{ field.auto_id }}_error{% endif %}">
+<legend>{{ field.label }}:</legend>
+<div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>
+{{ field.errors }}
+<div class="palette-options">{% for radio in field %}
+<label class="palette-option" for="{{ radio.id_for_label }}">{{ radio.tag }}<span class="palette-name">{{ radio.choice_label }}</span>
+<span class="theme-pair" data-on="surface" data-palette="{{ radio.data.value }}" aria-hidden="true">{% include "stewardship/palette-panel.html" with scheme="light" words=_("Light") only %}{% include "stewardship/palette-panel.html" with scheme="dark" words=_("Dark") only %}</span></label>{% endfor %}
+</div></fieldset>

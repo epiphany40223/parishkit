@@ -183,6 +183,7 @@ from .not_found_components import components as not_found_components
 from .notice_components import components as notice_components
 from .option_page_components import components as option_page_components
 from .page_help_components import components as page_help_components
+from .palette_components import components as palette_components
 from .past_campaign_components import POSTS as PAST_CAMPAIGN_POSTS
 from .past_campaign_components import components as past_campaign_components
 from .pause_components import components as pause_components
@@ -2493,6 +2494,7 @@ def component_responses():
     responses.update(family_test_components(context, admin))
     responses.update(upload_defaults_components(context, admin))
     responses.update(settings_components(context, admin))
+    responses.update(palette_components(context, admin))
     responses.update(campaign_settings_components(context, admin))
     responses.update(campaign_work_components(context, admin))
     responses.update(campaign_create_components(context, admin))
@@ -2606,8 +2608,11 @@ def component_responses():
     # partials' and each converted group's page sheet, #2420), by name, so a
     # group that converts adds no line here.
     sheets = Path(finders.find("stewardship/stewardship-admin.css")).parent
-    for path in sorted(sheets.glob("stewardship-*.css")):
-        asset = f"stewardship/{path.name}"
+    # The palettes' own (#3012) are beside them.
+    for path in sorted(
+        (*sheets.glob("stewardship-*.css"), *sheets.glob("palettes/*.css"))
+    ):
+        asset = f"stewardship/{path.relative_to(sheets).as_posix()}"
         responses[f"/static/{asset}"] = ("text/css", shipped(asset, path))
     # The shared family layer (#2615), its shell (#2627) and its toggletip,
     # which every page with a tip runs (#2728).

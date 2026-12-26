@@ -64,6 +64,9 @@ def consumer_lines(monkeypatch, caplog, error):
         raise error
 
     monkeypatch.setattr(broker, "consume_hint", consume)
+    monkeypatch.setattr(
+        "parishkit.stewardship.accounts.branding_context.active_palette", lambda: None
+    )
     runtime = broker.build_broker(
         endpoint=ValkeyConfiguration("valkey", 6379, 0, None),
         password="synthetic-password",

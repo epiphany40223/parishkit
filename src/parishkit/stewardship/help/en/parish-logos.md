@@ -28,4 +28,4 @@ and their metadata are not kept.
 ## Related {#related}
 
 - [Before the campaign: set up the system](help:before-the-campaign#set-up)
-- [Parish settings](help:parish-settings)
+- [Choose the colors](help:parish-settings#colors)

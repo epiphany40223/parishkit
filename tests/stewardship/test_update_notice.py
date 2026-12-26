@@ -590,6 +590,10 @@ def test_slack_comes_straight_after_the_first_email(monkeypatch, tmp_path, setti
     clock = ("America/New_York", "us_long")
     monkeypatch.setattr(routing + "parish_clock", lambda configuration: clock)
     monkeypatch.setattr(
+        "parishkit.stewardship.accounts.branding_context.active_palette",
+        lambda: "purple",
+    )
+    monkeypatch.setattr(
         "parishkit.stewardship.sender_name.configured_sender_name", lambda given: "P"
     )
     installed = {"google_workspace": (b"key", {}), "slack": (b"key", {})}
@@ -599,7 +603,10 @@ def test_slack_comes_straight_after_the_first_email(monkeypatch, tmp_path, setti
     config = SimpleNamespace(paths={"authority": tmp_path}, secrets={})
 
     def order():
-        jobs = Telling(config, FACTS)._jobs(datetime(2054, 10, 2, 7, 5, tzinfo=UTC))
+        telling = Telling(config, FACTS)
+        jobs = telling._jobs(datetime(2054, 10, 2, 7, 5, tzinfo=UTC))
+        # Read with the rest, for the emails drawn once nothing is read (#3012).
+        assert telling.palette == "purple"
         # No link, although the address is known: the site may be down (#3766).
         assert all(job.args[-1].origin is None for job in jobs)
         return [job.func.__name__ for job in jobs]

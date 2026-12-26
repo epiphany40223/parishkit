@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from django import template
 from django.template.loader import render_to_string
 from django.template.loader_tags import BlockNode, ExtendsNode, IncludeNode
+from django.templatetags.static import static
 from django.urls import Resolver404, resolve, reverse
 from django.utils.html import conditional_escape, format_html, json_script, strip_tags
 from django.utils.safestring import mark_safe
@@ -52,6 +53,34 @@ for name in (
     "instant",
 ):
     register.filter(name, getattr(presentation, name))
+
+
+@register.simple_tag
+def accent_sheet():
+    """The address of the one accent sheet a page loads: the parish's palette's.
+
+    Every base template links it (#3012). The palette is the one lent to the
+    request (``design_tokens.current_palette``), not a context value, so a
+    page drawn without the request has it too.
+    """
+    palette = design_tokens.current_palette()
+    if palette is design_tokens.TEAL:
+        return static("stewardship/stewardship-accent.css")
+    return static(f"stewardship/palettes/accent-{palette.code}.css")
+
+
+@register.simple_tag
+def palette_sheet():
+    """The link to the palette's chart and content editor colours, or nothing
+    in teal, whose values are the ones ``chart-v1.css`` and
+    ``content-editor-v1.css`` hold. It comes right after either (#3012)."""
+    palette = design_tokens.current_palette()
+    if palette is design_tokens.TEAL:
+        return ""
+    return format_html(
+        '<link rel="stylesheet" href="{}">',
+        static(f"stewardship/palettes/charts-editor-{palette.code}.css"),
+    )
 
 
 @register.simple_tag

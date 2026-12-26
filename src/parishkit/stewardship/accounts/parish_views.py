@@ -16,6 +16,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.design_tokens import PALETTES, TEAL
 from parishkit.stewardship.web.field_rules import (
     HOST,
     SPACE,
@@ -51,6 +52,10 @@ from .timezone_field import TimezoneField
 SALT = "stewardship-parish-profile-preview-v1"
 # The refusal of a Review with nothing changed.
 UNCHANGED = _("No settings have changed.")
+# The review's note when the change includes the colors (#3012).
+PALETTE_NOTE = _(
+    "This page, and any other page already open, keeps its colors until it is reloaded."
+)
 # The review's note when the change includes the timezone.
 TIMEZONE_NOTE = _(
     "This time zone change is prospective. Existing campaign time zones, "
@@ -63,9 +68,11 @@ PROFILE_FIELDS = (
     "phone",
     "online_giving_url",
     "date_format",
+    "palette",
 )
 # Values an older canonical document omits; unset means the default.
-DEFAULTS = {"date_format": dates.DEFAULT}
+DEFAULTS = {"date_format": dates.DEFAULT, "palette": TEAL.code}
+PALETTE_CHOICES = tuple((code, palette.name) for code, palette in PALETTES.items())
 
 
 # A US telephone typed any common way: an optional +1 or 1, a ten-digit
@@ -221,6 +228,15 @@ class ParishForm(AdminForm):
             "format, and CSV files always use ISO 8601 (2027-01-31)."
         ),
     )
+    # Drawn with a preview of each (palette-field.html).
+    palette = forms.ChoiceField(
+        label=_("Colors"),
+        choices=PALETTE_CHOICES,
+        required=False,
+        widget=forms.RadioSelect,
+        template_name="stewardship/palette-field.html",
+        help_text=_("For every page, email, chart, PDF and Excel file."),
+    )
     base_digest = forms.RegexField(
         regex=r"^[0-9a-f]{64}$", max_length=64, widget=forms.HiddenInput
     )
@@ -250,6 +266,10 @@ class ParishForm(AdminForm):
     def clean_date_format(self):
         """A blank choice (an older form post) keeps the default style."""
         return self.cleaned_data["date_format"] or dates.DEFAULT
+
+    def clean_palette(self):
+        """A blank choice (an older form post) keeps the default, teal."""
+        return self.cleaned_data["palette"] or TEAL.code
 
     def clean_online_giving_url(self):
         """Accept only the HTTPS, credential-free links the configuration stores."""
@@ -323,13 +343,15 @@ def _initial_form(configuration):
 def _shown(name, value):
     """A setting's value in words for the review's "Field: old → new" line.
 
-    Telephone and date-format values are shown the way people will read
-    them. The online giving address is the only setting that can be empty
+    Telephone, date-format and palette values are shown the way people will
+    read them. The online giving address is the only setting that can be empty
     (the website is required); unset, it reads "Not set", as in Campaign
     settings' compact review, so the line never has an empty side.
     """
     if name == "date_format":
         return dict(dates.CHOICES).get(value, value)
+    if name == "palette":
+        return dict(PALETTE_CHOICES).get(value, value)
     return (phone(value) if name == "phone" else value) or _("Not set")
 
 
@@ -405,7 +427,11 @@ def review_change(service, actor, configuration, form):
             name: (record["values"].get(name, DEFAULTS.get(name)), value)
             for name, value in values.items()
         },
-        "notes": [TIMEZONE_NOTE] if "timezone" in values else [],
+        "notes": [
+            note
+            for name, note in (("timezone", TIMEZONE_NOTE), ("palette", PALETTE_NOTE))
+            if name in values
+        ],
         "preview": sign_preview(
             actor=actor, configuration=configuration, patch=patch, salt=SALT
         ),

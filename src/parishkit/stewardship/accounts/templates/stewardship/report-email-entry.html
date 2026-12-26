@@ -1,6 +1,6 @@
 {% extends 'stewardship/admin-page.html' %}{% load static i18n stewardship %}
 {% block title %}{% if new %}{% translate "New report email" %}{% else %}{{ saved.name }}{% endif %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'parishkit/reorder.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}"><link rel="stylesheet" href="{% static 'stewardship/content-editor-v1.css' %}"><script src="{% static 'parishkit/reorder.js' %}" defer></script><script src="{% static 'stewardship/link-dialog-v1.js' %}" defer></script><script src="{% static 'stewardship/content-editor-v1.js' %}" defer></script><script src="{% static 'stewardship/report-email-editor-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'parishkit/reorder.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}"><link rel="stylesheet" href="{% static 'stewardship/content-editor-v1.css' %}">{% palette_sheet %}<script src="{% static 'parishkit/reorder.js' %}" defer></script><script src="{% static 'stewardship/link-dialog-v1.js' %}" defer></script><script src="{% static 'stewardship/content-editor-v1.js' %}" defer></script><script src="{% static 'stewardship/report-email-editor-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% if new %}{% translate "New report email" %}{% else %}{{ saved.name }}{% endif %}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}{% comment %}

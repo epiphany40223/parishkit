@@ -806,6 +806,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
 # 0268 (#3717) creates nothing: it replaces 0249's reading of a value and its
 # reading of a value taken back, so it runs again whole, last of all.
+# 0269 (#3012) adds only a check to the configurations
+# (``before_configuration_palette``), and runs again unless it is there.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -2592,6 +2594,16 @@ def before_card_answers():
     return ["ALTER TABLE public.stewardship_submission DROP COLUMN card_answers"]
 
 
+def before_configuration_palette():
+    """The statement that puts configurations back as before 0269 (#3012),
+    which adds only this check; its frozen file (or the full migration) adds
+    it again."""
+    return [
+        "ALTER TABLE public.stewardship_configuration_version "
+        "DROP CONSTRAINT configuration_palette"
+    ]
+
+
 def before_branding_bundle_mode():
     """The statement that puts branding bundles back as they were before 0082.
 
@@ -2975,7 +2987,8 @@ def swap_pending():
     charts as they were before 0083 (``before_digest_funnel_charts``), and
     form baselines and submissions as they were before 0143
     (``before_reviewed_form_shown_items``) and before 0247
-    (``before_card_answers``), and the functions and views 0161
+    (``before_card_answers``), and configurations as they were before 0269
+    (``before_configuration_palette``), and the functions and views 0161
     replaced as they were before 0156 (``before_report_conversion``), and
     the digest write functions and triggers 0171 drops
     (``before_retire_digests``), and the retired rehearsal credential tables
@@ -3071,6 +3084,7 @@ def swap_pending():
             *before_submission_upcoming_pledge(),
             *before_reviewed_form_shown_items(),
             *before_card_answers(),
+            *before_configuration_palette(),
             *before_setup_source_check(),
             *before_series_in_force(),
         ):
@@ -3128,6 +3142,14 @@ def swap_pending():
                 if cursor.fetchone() is None:
                     module = sys.modules[loader.disk_migrations[key].__module__]
                     cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            cursor.execute(
+                "SELECT 1 FROM pg_constraint WHERE conname='configuration_palette' "
+                "AND conrelid='public.stewardship_configuration_version'::regclass"
+            )
+            if cursor.fetchone() is None:
+                key = ("stewardship_accounts", "0050_configuration_palette")
+                module = sys.modules[loader.disk_migrations[key].__module__]
+                cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
             # After both: a created function's earlier body, made again
             # above, gets the later file's replacement back.
             for function, (key, phrase) in (

@@ -34,6 +34,7 @@ class SetupParishForm(ParishForm):
     base_digest = None
     # Set later in Parish settings; the wizard keeps its fixed field list.
     date_format = None
+    palette = None
 
     def __init__(self, *args, **kwargs):
         """Explain each profile field; a new zone starts on the browser's."""
