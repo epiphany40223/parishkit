@@ -209,7 +209,12 @@ def set_roster_entered(
             .get(answers_open("submission__"), pk=request_id)
         )
         admit_campaign(target.submission.campaign_id, mutating=True)
-        if set_aside([target.pk]):
+        # A mark recorded before the Ignore, and undone since, is answered as
+        # any repeat is, by ``_record`` (#3841).
+        recorded = MinistryRosterEntry.objects.filter(
+            actor_id=actor_id, request_key=request_key, request_id=request_id
+        )
+        if set_aside([target.pk]) and not recorded.exists():
             raise RequestSetAside(target.pk)
         return _record(
             actor_id,

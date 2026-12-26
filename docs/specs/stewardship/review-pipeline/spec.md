@@ -787,7 +787,8 @@ somebody the parish said no to (Administrator, 2026-12-16,
   Ignored."
   A repeat of a post that was recorded before the Ignore is no new decision: it gets
   the first one's notice again and writes nothing, as after a Member left
-  ParishSoft (#3836).
+  ParishSoft (#3836). So does one on the request's own page: it answers as the first
+  post did (#3841).
 - **Where it shows.** It leaves To review and every other stage, the leaders' lists,
   By Ministry, the counts, every download but History's and the contact details a
   request shares.
@@ -2810,7 +2811,10 @@ worklist's notice line `data-pk-outcome="saved"`, since it answers in place
 with 200. One that
 was not recorded, because the item changed first, marks it `refused`, so
 `pk-admin post` exits 1 with the reason `stale_version`
-([markers](../admin-automation/spec.md#in-process-dispatch), #3836). The
+([markers](../admin-automation/spec.md#in-process-dispatch), #3836). On Ministry
+requests a repeated Accept, Edit, Ignore or Back to review is compared with what was
+first posted, never with the request as it is now, also for a reader who has since
+lost its Ministry; the key of one with another of them is refused (#3841). The
 Family hub and Review one at a time post to the same pages.
 
 ### Selected-state icons

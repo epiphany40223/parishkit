@@ -44,6 +44,7 @@ from parishkit.stewardship.workflows.models import (
     MinistryRosterEntry,
     MinistryWorkflowRevision,
 )
+from parishkit.stewardship.workflows.review import undo_entered
 from parishkit.stewardship.workflows.roster import set_roster_entered
 
 from .earlier_guards import definition_before
@@ -277,6 +278,54 @@ def test_a_repeat_of_a_recorded_decision_is_not_refused(response_service):
     with pytest.raises(PermissionError):
         post(choir, "accept", [one], alone)
     assert MinistryWorkflowRevision.objects.count() == revisions
+    assert AuditEvent.objects.count() == events
+
+
+def test_a_repeat_on_the_requests_own_page_is_not_refused(response_service):
+    """A follow-up save, a mark and its undo recorded before the Ignore, posted
+    again with their keys, return what they recorded (#3841). With a new key each
+    is still refused, and so is a used key that asks something else."""
+    home = with_leaders(response_service)
+    key = home.add(4, 9)
+    waiting, marked = home.request(key, 9), home.request(key, 4)
+    home.decide_request(marked, "accept")
+    store, staff = home.harness.service.store, home.staff.identity
+
+    def save(used, notes="Called"):
+        """The follow-up form, drawn at the first version."""
+        change = WorkflowChange("in_progress", None, notes)
+        with web():
+            return update_request(
+                store,
+                staff,
+                waiting.pk,
+                expected_version=1,
+                request_key=used,
+                change=change,
+            )
+
+    def mark(used, sequence=1):
+        """Entered by hand, as the request's first mark."""
+        options = dict(sequence=sequence, entered=True, request_key=used)
+        with web():
+            return set_roster_entered(store, staff, marked.pk, **options)
+
+    def undo(used, sequence=2):
+        """Back to review of that mark."""
+        options = dict(sequence=sequence, note="Typo", request_key=used)
+        with web():
+            return undo_entered(store, staff, marked.pk, **options)
+
+    posts = [(post, uuid4()) for post in (save, mark, undo)]
+    recorded = [post(used).pk for post, used in posts]
+    home.decide_person(key, "ignore")
+    events = AuditEvent.objects.count()
+    assert [post(used).pk for post, used in posts] == recorded
+    for post, used in posts:
+        with pytest.raises(RequestSetAside):
+            post(uuid4())
+        with pytest.raises(ValueError, match="already bound"):
+            post(used, "Wrote" if post is save else 3)
     assert AuditEvent.objects.count() == events
 
 

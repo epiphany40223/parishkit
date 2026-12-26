@@ -207,6 +207,39 @@ def test_an_older_page_and_a_replay_still_record(response_service):
     assert join.version == version + 1
 
 
+def test_a_repeat_is_compared_with_what_was_first_posted(response_service):
+    """Each post of a request's history, repeated once later decisions changed
+    it, reads as recorded; its key with any other decision is refused, though
+    an Accept and the undo of a mark leave the same outcome (#3841)."""
+    harness, staff, join = accepted(response_service)
+    decide(harness, staff, "back_to_review", join)
+    posts = []
+    for action, note in (
+        ("accept", "Typo"),
+        ("entered_by_hand", ""),
+        ("back_to_review", "Typo"),
+        ("back_to_review", ""),
+        ("ignore", ""),
+    ):
+        key, version = uuid4(), join.version
+        notice = decide(harness, staff, action, join, note=note, key=key)
+        posts.append((action, note, key, version, notice))
+    assert (join.state, join.outcome) == ("resolved", "declined")
+    count = MinistryWorkflowRevision.objects.count()
+    for action, note, key, version, notice in posts:
+        join.version = version
+        assert decide(harness, staff, action, join, note=note, key=key) == notice
+        # A mark is no revision: its key with another decision is stale.
+        if action == "entered_by_hand":
+            continue
+        for other in {"accept", "back_to_review", "ignore"} - {action}:
+            join.version = version
+            with pytest.raises(ValueError, match="already bound"):
+                decide(harness, staff, other, join, note=note, key=key)
+    assert MinistryWorkflowRevision.objects.count() == count
+    assert MinistryRosterEntry.objects.count() == 2
+
+
 def test_a_leaders_own_undo_works_from_the_accepted_they_see(response_service):
     """A Ministry leader's rows say Accepted for the update phase's stages
     (#1160), so that is what their form sends. It undoes their Accept, and

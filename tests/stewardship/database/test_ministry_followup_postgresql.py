@@ -1751,6 +1751,25 @@ def test_a_repeat_after_the_member_left_gets_its_notice_again(response_service, 
     assert AuditEvent.objects.count() == events
 
 
+def test_a_repeated_save_after_the_member_left_is_answered(response_service):
+    """A follow-up save recorded before the Member left ParishSoft, posted again
+    with its key, returns its revision (#3841); another save is still refused, and
+    so is the key with other notes."""
+    harness = setup(response_service)
+    staff = actor(harness, {"staff"}, ()).identity
+    join, _ = requests()
+    key = uuid4()
+    first = edit(harness, staff, join, key=key, notes="Called")
+    member_gone(harness, "missing")
+    assert edit(harness, staff, join, key=key, notes="Called").pk == first.pk
+    with pytest.raises(ValueError, match="already bound"):
+        edit(harness, staff, join, key=key, notes="Wrote")
+    join.refresh_from_db()
+    with pytest.raises(MemberNotInSource):
+        edit(harness, staff, join, notes="Called")
+    assert MinistryWorkflowRevision.objects.count() == 1
+
+
 def test_save_and_next_skips_members_no_longer_in_parishsoft(response_service, google):
     """Save and next opens the next request there is something to record
     for: once ParishSoft marks Member 3 inactive, a request page's next

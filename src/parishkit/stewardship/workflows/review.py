@@ -87,15 +87,6 @@ from .models import (
 # What Accept records for each kind of request, and what Ignore records.
 ACCEPT_OUTCOME = {"join": "joined", "leave": "leave_confirmed"}
 IGNORE_OUTCOME = "declined"
-# What a replayed decision must ask the same (its revision's own fields);
-# notes and contacts recorded since may differ.
-REPLAYED = (
-    "expected_version",
-    "state",
-    "outcome",
-    "reviewed_ministry_duid",
-    "decision_note",
-)
 MAX_NOTE = 2000
 
 
@@ -222,12 +213,17 @@ def _ids(posted):
     return {UUID(identity): value for identity, value in posted.items()}
 
 
-def _ministry(fields, name, campaign_id):
-    """A posted Ministry number the campaign asks about, else ValueError."""
+def _number(fields, name):
+    """A posted Ministry number, else ValueError."""
     values = fields.get(name) or []
     if len(values) != 1 or not values[0].isascii() or not values[0].isdecimal():
         raise ValueError("Choose a Ministry.")
-    duid = int(values[0])
+    return int(values[0])
+
+
+def _ministry(fields, name, campaign_id):
+    """A posted Ministry number the campaign asks about, else ValueError."""
+    duid = _number(fields, name)
     if duid not in campaign_ministries(campaign_id):
         raise ValueError("That Ministry is not part of this campaign.")
     return duid
@@ -241,6 +237,54 @@ def campaign_ministries(campaign_id):
         .active_configuration
     )
     return frozenset(int(duid) for duid in configuration.values["ministry_duids"])
+
+
+def _posted(revision):
+    """The worklist decision a recorded revision was posted as, or None.
+
+    Read from the request's revisions alone, never from the request as it is
+    now. Only the undo of a terminal step leaves an accepted request
+    accepted (``undo_intent``; the SQL guard admits no other), so the
+    revision before tells it from an Accept or Edit.
+    """
+    if revision.state == "in_progress":
+        return Action.BACK_TO_REVIEW
+    if revision.outcome == IGNORE_OUTCOME:
+        return Action.IGNORE
+    if revision.outcome not in ACCEPTED_OUTCOMES:
+        return None
+    before = (
+        MinistryWorkflowRevision.objects.filter(
+            request_id=revision.request_id,
+            expected_version__lt=revision.expected_version,
+        )
+        .order_by("-expected_version")
+        .first()
+    )
+    if before is not None and before.state == "resolved":
+        return Action.BACK_TO_REVIEW
+    return Action.EDIT if revision.reviewed_ministry_duid else Action.ACCEPT
+
+
+def _check_repeat(previous, version, decision):
+    """Refuse ``decision`` if its key recorded another one, in ``previous``.
+
+    The one check of every repeated revision (#3841): it compares with what
+    was first posted, whatever became of the request since. A roster entry holds no
+    version or note, so a repeated mark needs only to have been a mark.
+    """
+    if decision.action is Action.ENTERED_BY_HAND:
+        same = previous.entered
+    else:
+        same = (previous.expected_version, previous.decision_note) == (
+            version,
+            decision.note,
+        ) and _posted(previous) is decision.action
+        if same and decision.action is Action.EDIT:
+            chosen = _number(decision.fields, "value")
+            same = previous.reviewed_ministry_duid == chosen
+    if not same:
+        raise ValueError("This request key is already bound.")
 
 
 # The Ministry actions whose decision records no note: a roster tick has
@@ -366,10 +410,11 @@ class MinistryDecisions:
         return self._notice(decision, targets)
 
     def _replayed(self, actor, decision, versions):
-        """Whether this actor already recorded every request of ``decision``.
+        """Whether this actor already recorded ``decision`` on every request.
 
         Each under its own key: a key bound to another request says nothing
-        about these.
+        about these, and one that recorded another decision is refused
+        (``_check_repeat``).
         """
         keys = [
             bulk_key_for(decision.key, request) if decision.bulk else decision.key
@@ -380,10 +425,16 @@ class MinistryDecisions:
             if decision.action is Action.ENTERED_BY_HAND
             else MinistryWorkflowRevision
         )
-        found = written.objects.filter(
-            actor_id=actor, request_key__in=keys, request_id__in=versions
+        found = list(
+            written.objects.filter(
+                actor_id=actor, request_key__in=keys, request_id__in=versions
+            )
         )
-        return found.count() == len(versions)
+        if len(found) != len(versions):
+            return False
+        for previous in found:
+            _check_repeat(previous, versions[previous.request_id], decision)
+        return True
 
     def _one(
         self, principal, roles, target, version, seen, key, decision, notes, system
@@ -411,22 +462,9 @@ class MinistryDecisions:
             actor_id=principal.identity, request_key=key
         ).first()
         if previous is not None:
-            # A replay: the revision this key wrote, compared with what the
-            # post asks, before any rule about the request as it is now
-            # (which that revision itself changed).
-            # Notes and contacts recorded since may differ; the decision
-            # itself must not.
-            # A Back to review that kept the request resolved undid a
-            # terminal step (#1840), so its intent keeps the decision.
-            intent = self._intent(
-                previous.request,
-                version,
-                decision,
-                notes,
-                kept=previous.state == "resolved",
-            )
-            if any(getattr(previous, name) != intent[name] for name in REPLAYED):
-                raise ValueError("This request key is already bound.")
+            # A replay, before any rule about the request as it is now
+            # (which this key's own revision changed).
+            _check_repeat(previous, version, decision)
             return 0
         # A newer request for the same Ministry changes nothing here: this one
         # counts until somebody closes it (#3325).
@@ -457,18 +495,15 @@ class MinistryDecisions:
         write_revision(principal.identity, target, intent, key, system)
         return 1
 
-    def _intent(self, target, version, decision, notes, *, kept=False):
+    def _intent(self, target, version, decision, notes):
         """The resulting workflow a decision records on ``target``.
 
         Notes carry forward unchanged (they are the request page's); the
         decision's own note is ``decision_note``. Back to review reopens a
         request as In progress, one the parish added included (#2173; its
-        note is optional, #1889); ``kept`` is Back to review of a terminal step,
-        which keeps the decision in force (``undo_intent``).
+        note is optional, #1889); of a terminal step it is ``_undo``'s.
         """
         action = decision.action
-        if action is Action.BACK_TO_REVIEW and kept:
-            return undo_intent(target, version, decision.note, notes, kept=True)
         state, outcome, reviewed = "resolved", None, None
         if action is Action.ACCEPT:
             outcome = ACCEPT_OUTCOME[target.action]
@@ -725,10 +760,18 @@ def undo_entered(
             raise PermissionError("The roster tick is unavailable.")
         if not note.strip():
             raise NoteRequired("Undoing Entered by hand needs a note.")
-        (target,) = _targets(store, actor_id, {request_id: None}, gone_ok=True)
-        previous = MinistryRosterEntry.objects.filter(
+        recorded = MinistryRosterEntry.objects.filter(
             actor_id=actor_id, request_key=request_key
-        ).first()
+        )
+        (target,) = _targets(
+            store,
+            actor_id,
+            {request_id: None},
+            gone_ok=True,
+            # An undo recorded before the New Member was Ignored (#3841).
+            recorded=recorded.filter(request_id=request_id).exists,
+        )
+        previous = recorded.first()
         if previous is not None:
             if (previous.request_id, previous.sequence, previous.entered) != (
                 target.pk,
