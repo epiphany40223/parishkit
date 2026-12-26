@@ -183,6 +183,21 @@ def test_no_oauth2client_imports():
         assert "oauth2client" not in path.read_text(encoding="utf-8"), path
 
 
+def test_only_a_products_key_store_imports_the_encryption_core():
+    """``parishkit.aead`` needs ``cryptography``, which the base package, the
+    shared command-line tools and the host tools' zipapps do not have (#2470).
+    The text is checked first, since parsing every file takes seconds."""
+    package = ROOT / "src" / "parishkit"
+    users = {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*.py")
+        if "node_modules" not in path.parts
+        and "aead" in path.read_text(encoding="utf-8")
+        and "parishkit.aead" in affected.imported_names(path, ROOT)
+    }
+    assert users == {"sync/secrets/crypto.py"}
+
+
 # ParishSoft's write entry points. Stewardship's publication worker is their
 # only caller, which tests/stewardship/test_publication_worker.py pins over
 # the whole source tree; Stewardship's tests do not run for a Sync-only

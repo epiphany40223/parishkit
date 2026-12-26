@@ -1226,6 +1226,7 @@ SYNC_CLASSES = [
     ("src/parishkit/sync/core/static/sync/sync.js", True, True, True),
     ("src/parishkit/ui/static/parishkit/parishkit.css", True, True, True),
     ("src/parishkit/config.py", True, True, True),
+    ("src/parishkit/aead.py", True, True, True),
     ("tests/sync/browser/test_axe.py", True, True, True),
     ("tests/sync/browser/package.json", True, True, True),
     ("tests/sync/wizard_client.py", True, True, True),
