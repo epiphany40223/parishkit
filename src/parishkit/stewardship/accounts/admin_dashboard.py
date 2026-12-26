@@ -180,10 +180,16 @@ def summary(actor, configuration, now):
         from .integration_forms import LABELS
 
         # A new key installed but not selected stops its integration (and
-        # holds email) until an Administrator finishes the switch (#307).
+        # holds email) until an Administrator finishes the switch (#307), and
+        # so does one whose change was given up on, until it is undone (#3795).
         result["unfinished_keys"] = [
-            {"target": target, "label": LABELS[target], "stopped": STOPPED[target]}
-            for target in unfinished_switches(configuration)
+            {
+                "target": target,
+                "label": LABELS[target],
+                "stopped": STOPPED[target],
+                "kind": kind,
+            }
+            for target, kind in unfinished_switches(configuration).items()
         ]
         from parishkit.stewardship.source.ministry_catalog import catalog_notice
 

@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid5
 
 from django.db import transaction
+from django.db.models.functions import Now
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -28,11 +29,13 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.service_boundaries import ALLOWED_SECRETS
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.refusals import UserFacingStale
 
 from .configuration_requests import _status, record_request
 from .integration_selection import (
     NOT_KEY_SCOPE,
     SELECTION_NAMESPACE,
+    abandoned,
     authentication_scope,
     integration_records,
     selection_key,
@@ -44,7 +47,7 @@ from .provider_models import ProviderValidationContext
 from .request_models import ConfigurationChangeRequest
 from .request_patch import OPTIONAL_INTEGRATIONS, credential_request_schema
 from .secret_models import SECRET_PENDING, SecretReplacementRequest
-from .secret_requests import cancel_secret_request, initial_staging_reference
+from .secret_requests import _now, cancel_secret_request, initial_staging_reference
 from .sessions import authenticated_admin, record_policy_change, sign_in_instant
 from .setup_credentials import admit_candidate
 
@@ -357,6 +360,39 @@ def _saved_settings(row, current):
     return (None if made else status.state), at
 
 
+def _stops(row, in_use):
+    """Whether an unfinished key change may have stopped its integration.
+
+    Once the new key was tested, its file may be in place while the settings
+    still name the key ``in_use``. The same key pasted again stops nothing,
+    and nor does a first key: nothing uses it yet.
+    """
+    return in_use is not None and row.resulting_fingerprint not in (None, in_use)
+
+
+def _abandoned_message(target, row, in_use):
+    """Say that a key change was given up on, what stops, and what to do (#3795).
+
+    The page doesn't follow this state, so it asks for a reload.
+    """
+    parts = [
+        _("The key change did not finish within an hour, and it is not undone yet.")
+    ]
+    if _stops(row, in_use):
+        parts.append(_("Until it is, %(stopped)s.") % {"stopped": STOPPED[target]})
+    if target != "parishsoft":
+        # Its mailbox or channel is saved with the key.
+        parts.append(_("Nothing saved with the key was applied."))
+    parts.append(
+        _(
+            "Ask the server operator now to check the part of Stewardship that "
+            "installs keys for this integration. Then reload this page, and save "
+            "the key again once it says that the change was undone."
+        )
+    )
+    return " ".join(str(part) for part in parts)
+
+
 def summary(target, record):
     """Describe the latest key change for ``target`` in plain language.
 
@@ -394,6 +430,15 @@ def summary(target, record):
     finished = row.state not in SECRET_PENDING and not needs_action
     if finished and (_settled_long_ago(settled_at) or _dismissed(row)):
         return None
+    if row.state in SECRET_PENDING and abandoned(row, _now()):
+        # Shown until the installer runs again and ends the change: no new key
+        # can be staged before that.
+        return CredentialSummary(
+            "abandoned",
+            row.expires_at,
+            _abandoned_message(target, row, record["values"]["credential_fingerprint"]),
+            row.pk,
+        )
     if row.state in SECRET_PENDING:
         return CredentialSummary(
             "pending",
@@ -468,24 +513,27 @@ def changes_in_progress():
     it in the queue (#456 M4). The queue is not reordered: a later change
     shares the key's base settings, so whichever applies second fails, and
     failing the key's selection would stop its consumers. Admin pages say so
-    instead (``admin_context``). One small indexed query.
+    instead (``admin_context``). One small indexed query. A change that the
+    configuration installer gave up on (``abandoned``) holds nothing any more.
     """
     return sorted(
-        SecretReplacementRequest.objects.filter(
+        row.target
+        for row in SecretReplacementRequest.objects.filter(
             target__in=STOPPED, state__in=SECRET_PENDING
         )
-        .values_list("target", flat=True)
-        .distinct()
+        if not abandoned(row, _now())
     )
 
 
 def unfinished_switches(configuration):
-    """Integrations whose new key is installed but whose switch did not finish.
+    """Integrations that an unfinished key change stops, by its line's kind.
 
-    The Admin home page lists these, because their consumers are stopped or
-    holding mail until an Administrator selects Finish switching, and nobody
-    may open the integration's own page for days. Normally one small query:
-    the latest key change per integration, all already in use.
+    ``unselected``: the new key is installed, but the switch did not finish.
+    ``abandoned``: the change was given up on, with its new key perhaps still
+    in place (#3795). The Admin home page and the Integrations list say so,
+    because their consumers are stopped or holding mail until somebody acts,
+    and nobody may open the integration's own page for days. Normally one
+    small query: the latest key change per integration, all already in use.
     """
     records = integration_records(configuration.active_configuration.canonical_document)
     latest = (
@@ -493,9 +541,14 @@ def unfinished_switches(configuration):
         .order_by("target", "-created_at", "-pk")
         .distinct("target")
     )
-    stuck = []
+    stuck = {}
     for row in latest:
         record = records.get(row.target)
+        if row.state in SECRET_PENDING:
+            in_use = record and record["values"]["credential_fingerprint"]
+            if _stops(row, in_use) and abandoned(row, _now()):
+                stuck[row.target] = "abandoned"
+            continue
         if row.state != "applied" or (
             record is not None
             and record["values"]["credential_fingerprint"] == row.resulting_fingerprint
@@ -504,7 +557,7 @@ def unfinished_switches(configuration):
         unset = {"id": None, "values": {"credential_fingerprint": None}}
         line = summary(row.target, record or unset)
         if line is not None and line.kind == "unselected":
-            stuck.append(row.target)
+            stuck[row.target] = line.kind
     return stuck
 
 
@@ -514,6 +567,45 @@ def _current_base(service, intent):
     if base is None or base.digest != intent["base"]:
         raise StaleRecordError("The integration settings changed.")
     return base
+
+
+class KeyClockBehind(UserFacingStale):
+    """No key can be saved before ``until``, the last key change's time (#3795).
+
+    ``until`` is not in the text, which can't show a time in the reader's own
+    zone; the settings page's dialog draws it (``integration_views``).
+    """
+
+    def __init__(self, until):
+        """Keep the time beside the reviewed text."""
+        super().__init__(
+            _(
+                "The server's clock is behind the time when this integration's "
+                "key was last saved, so a new key can't be saved yet."
+            ),
+            fix=_(
+                "Ask the server operator to check the server's date and time. If "
+                "they are right, wait until that time has passed."
+            ),
+        )
+        self.until = until
+
+
+def refuse_clock_set_back(target):
+    """Refuse a new key while the database clock is behind the last key's save.
+
+    The latest key change is the one with the latest time, so a key saved now
+    would sort before the older one: its check would pass and its file would be
+    installed, but its selection would be refused and the integration would
+    stop (#3795). The refusal ends when the clock passes that time.
+    """
+    latest = (
+        SecretReplacementRequest.objects.filter(target=target, created_at__gt=Now())
+        .order_by("-created_at")
+        .first()
+    )
+    if latest is not None:
+        raise KeyClockBehind(latest.created_at)
 
 
 def save_credential(
@@ -576,6 +668,7 @@ def save_credential(
     # check a moment ago, before anything is sealed. It protects nothing by
     # itself: the comparison after the staging does (#3795).
     _current_base(service, intent)
+    refuse_clock_set_back(target)
     records = integration_records(configuration.active_configuration.canonical_document)
     identifier = UUID(intent["request"])
     adding = record is None

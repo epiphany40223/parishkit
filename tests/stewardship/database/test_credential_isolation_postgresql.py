@@ -663,6 +663,33 @@ def test_crash_after_ack_decision_completes_even_after_deadline(installer, monke
     assert read_private(installer.files.path) == b"synthetic-candidate"
 
 
+@pytest.mark.parametrize("restored", [True, False])
+def test_an_applied_decision_without_its_journal_needs_its_own_key(
+    installer, monkeypatch, restored
+):
+    """A restored backup can hold the decision and the later files (#3795).
+
+    The change is finished only when the working file is that request's key;
+    any other file is left alone and the change stays pending.
+    """
+    identifier = stage_for(installer)
+    assert run(installer).state == "awaiting_ack"
+    acknowledge(identifier)
+    with monkeypatch.context() as patch:
+        patch.setattr(installer, "_cleanup", lambda row: row)
+        assert run(installer).state == "cleanup_pending"
+    installer.files.journal_path.unlink()
+    if not restored:
+        write_private(installer.files.path, b"synthetic-other")
+        with pytest.raises(CryptographicError, match="evidence is missing"):
+            run(installer)
+        assert read_private(installer.files.path) == b"synthetic-other"
+        return
+    assert run(installer).state == "applied"
+    assert read_private(installer.files.path) == b"synthetic-candidate"
+    assert run(installer) is None
+
+
 def wait_for_database_deadline(deadline):
     """Wait until PostgreSQL's clock passes deadline, failing if it never does.
 

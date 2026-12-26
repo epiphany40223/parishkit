@@ -24,6 +24,7 @@ from .secret_models import (
     CredentialConsumerAcknowledgement,
     SecretReplacementRequest,
 )
+from .secret_requests import _now, initial_staging_reference
 
 TARGETS = frozenset({"parishsoft", "google_workspace", "slack"})
 # Derives the selection request's key from the secret request's identity, so
@@ -45,6 +46,17 @@ NOT_KEY_SCOPE = frozenset(
         "sender_name",
     }
 )
+
+
+# How long after a key change's own deadline (``expires_at``, an hour after the
+# save) settings changes stop waiting for its installer (#3795). A running
+# installer ends the change itself on its next pass after the deadline: at most
+# a 60-second back-off (``runtime_process.bounded_loop``), one provider check
+# (30 seconds, ``provider_checks``) and one off-site folder check (about 75
+# seconds, ``backup_probes``) later. The length is no safety limit, since the
+# key can't be applied after the deadline anyway: it only spares a healthy
+# installer a message that it did not finish.
+INSTALLER_GRACE = timedelta(minutes=5)
 
 
 class OrganizationLocked(ConfigError):
@@ -120,13 +132,40 @@ def authentication_scope(target, records, *, recipient=None):
     return validated_context(target, selected)
 
 
-def current_receipt(target, fingerprint, records):
-    """Require the latest completed target replacement and every consumer ACK."""
+def abandoned(row, now):
+    """Whether the pending key change ``row`` can no longer install its key (#3795).
+
+    After its deadline the database takes no acknowledgement and no decision
+    that the key is applied: an installer that comes back later only undoes
+    the change, putting the previous file back if the new one was in place.
+    So nothing has to wait for it. Two kinds of change still end as applied
+    after their deadline, and are waited for: one whose consumers had all
+    acknowledged the key in time (only its cleanup is left), and one of the
+    setup wizard's keys, which follow the wizard's own deadline.
+    """
+    return (
+        row.state in SECRET_PENDING
+        and now >= row.expires_at + INSTALLER_GRACE
+        and not (row.state == "cleanup_pending" and row.cleanup_reason == "applied")
+        and row.staging_reference != initial_staging_reference(row.pk)
+    )
+
+
+def current_receipt(target, fingerprint, records, *, give_up=False):
+    """Require the latest completed target replacement and every consumer ACK.
+
+    A key change in progress is waited for. With ``give_up``, one that is
+    ``abandoned`` is passed over instead, as if it had already been undone.
+    Only the configuration installer asks for that, so that its queue moves
+    on; go-live still waits, since the abandoned key's file may be in place.
+    """
     if target not in TARGETS or target not in records or fingerprint is None:
         raise ConfigError("An acknowledged integration credential is required.")
-    if SecretReplacementRequest.objects.filter(
+    # A partial unique index allows one pending change per target.
+    pending = SecretReplacementRequest.objects.filter(
         target=target, state__in=SECRET_PENDING
-    ).exists():
+    ).first()
+    if pending is not None and not (give_up and abandoned(pending, _now())):
         raise ConfigurationReadinessUnavailable(
             "A credential replacement is still in progress."
         )
@@ -216,6 +255,10 @@ def validate_installation(document, *, request=None):
     change's. With an unchanged fingerprint an earlier receipt, for the same
     key and the same settings, could otherwise admit a key change that the
     provider has just refused.
+
+    A key change whose installer is stopped is waited for only for a limited
+    time (``abandoned``, #3795). Its own request is then refused for good, so
+    the changes queued behind it are applied.
     """
     if document["predecessor_digest"] is None:
         return
@@ -241,7 +284,7 @@ def validate_installation(document, *, request=None):
         )
         proposed = after[target]["values"]["credential_fingerprint"]
         if old != proposed or target in selected:
-            receipt = current_receipt(target, proposed, after)
+            receipt = current_receipt(target, proposed, after, give_up=True)
             own = _own_replacement(target, request)
             if own is not None and own != receipt.pk:
                 raise StaleCredentialReceipt("This request's own key was not accepted.")
@@ -274,22 +317,24 @@ def switching(target, fingerprint):
 
     A key that stays installed but unselected past ``SWITCH_ALERT_AFTER`` is
     also logged as an ERROR, so held work is noticed even when nobody opens
-    the integration's page; the Admin home page shows it too.
+    the integration's page; the Admin home page shows it too. So is a change
+    that was given up on (``abandoned``) with its new key still in place.
     """
     latest = (
         SecretReplacementRequest.objects.filter(target=target)
         .order_by("-created_at", "-pk")
-        .values_list("pk", "state", "resulting_fingerprint", "updated_at")
         .first()
     )
     if latest is None:
         return False
-    identifier, state, installed, changed_at = latest
-    if state in SECRET_PENDING:
+    installed = latest.resulting_fingerprint == fingerprint
+    if latest.state in SECRET_PENDING:
+        if installed and abandoned(latest, _now()):
+            _alert_unfinished(latest.pk, latest.updated_at)
         return True
-    if state != "applied" or installed != fingerprint:
+    if latest.state != "applied" or not installed:
         return False
-    _alert_unfinished(identifier, changed_at)
+    _alert_unfinished(latest.pk, latest.updated_at)
     return True
 
 

@@ -11,6 +11,9 @@ beside the views.
 """
 
 import re
+from datetime import UTC, datetime
+from html import unescape
+from types import SimpleNamespace
 
 import pytest
 from django import forms
@@ -189,6 +192,31 @@ def test_slack_save_is_unavailable_while_its_key_cannot_be_stored():
     save = tag(configured, r"<button[^>]*>(?=Save<)")
     assert "disabled" not in save
     assert "You can still change the other settings." in configured
+
+
+def test_a_key_change_not_undone_is_explained_once_on_the_page():
+    """The status line says what to do; the key field's place only says why
+    there is none, and Slack's Save is named by it (#3795)."""
+    summary = SimpleNamespace(
+        kind="abandoned",
+        message="It is not undone yet.",
+        at=datetime(2026, 12, 25, tzinfo=UTC),
+        request_id="",
+    )
+    state = {"summary": summary, "key_held": True, "change_gate": True}
+    configured = settings_page("slack", configured=True, **state)
+    assert "You can't save a new key until" in unescape(configured)
+    assert "disabled" not in tag(configured, r"<button[^>]*>(?=Save<)")
+    setup = settings_page("slack", configured=False, **state)
+    save = tag(setup, r"<button[^>]*>(?=Save<)")
+    assert " disabled data-server-disabled" in save
+    assert 'aria-describedby="integration-key-unavailable"' in save
+    reason = re.search(r'<p id="integration-key-unavailable">([^<]*)<', setup)
+    assert "You can't set up Slack until" in unescape(reason.group(1))
+    for html in (configured, setup):
+        assert "It is not undone yet." in html
+        assert "has not started yet" not in html and "server operator" not in html
+        assert 'name="candidate"' not in html
 
 
 def content_page(change_gate):

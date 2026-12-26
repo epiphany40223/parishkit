@@ -94,10 +94,29 @@ def test_a_key_change_is_followed_and_redrawn_in_place(kind, is_pending, text):
     else:
         (link,) = follow
         assert "data-in-place " in link and "data-in-place-quiet" in link
-        assert 'data-in-place-only="integration-editor"' in link
+        # The banner that other changes wait goes with it (#3795).
+        assert 'data-in-place-only="integration-editor key-changes"' in link
         address = "/admin/system/integrations/parishsoft/#integration-status"
         assert f'href="{address}"' in link
-    assert "key-changes" not in html
+    assert "/key-changes/" not in html
+
+
+def test_a_key_change_given_up_on_is_an_error_without_an_action():
+    """Only the installer can end it, so nothing can be dismissed (#3795)."""
+    html = render_to_string(
+        "stewardship/integration-summary.html",
+        {
+            "target": "parishsoft",
+            "summary": SimpleNamespace(
+                kind="abandoned",
+                message="Not changed.",
+                at=datetime(2026, 10, 18, tzinfo=UTC),
+                request_id=REQUEST,
+            ),
+        },
+    )
+    assert "notice-danger" in html and "Not changed." in html
+    assert "<form" not in html and "still in use" not in html
 
 
 @pytest.mark.parametrize("target", ["google_workspace", "slack"])

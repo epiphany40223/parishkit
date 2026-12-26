@@ -45,6 +45,13 @@ If the page says in red that switching to a new key did not finish, choose
 **Finish switching to the new key** at once: the integration stops until you
 do. The confirmation lists any other setting that changes too.
 
+If the page says in red that a key change did not finish and is not undone yet,
+ask the server operator to check that integration's key installer. If it also
+says that email or alerts are stopped, ask at once.
+
+You can change other settings meanwhile. Reload the page to check, and save the
+key again once it says that the change was undone.
+
 ## Google Workspace mail {#workspace}
 
 **Delegated mailbox** is a licensed Workspace user, not the service account.

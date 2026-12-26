@@ -116,10 +116,23 @@ do not stage a replacement under a new UUID or delete the pending receipt. Its
 normal reconciliation handles crashes in `testing`, `installing`, `awaiting_ack`
 and `cleanup_pending`, including expiry, without a privileged SQL state bypass.
 
-If required journal/key material is missing, or the working file has an unknown
-fingerprint, stop target replacement and recover the matching files and database
-from the operator's consistent backup/escrow evidence. Preserve the unexpected
-files for investigation. Never force `applied`, clear the uniqueness reservation,
+One change needs no journal: an `applied` decision in `cleanup_pending`, with
+the working file already holding that request's own key. A backup set made
+before 1.56.0 can hold it, because its database and its credential files could
+be from different moments; since then a backup starts again when a credential
+file changes under it. The installer then only records the outcome.
+
+Such an old set can also hold a working file that is a key which its database
+had not finished recording. The installer refuses that file on every pass, and
+the change is never undone by itself. The
+[runbook](stewardship-launch-runbooks.md#replacing-a-provider-credential) says
+how to put the previous key's file back; the installer then records the change
+as expired.
+
+Otherwise, if required journal/key material is missing, or the working file has
+an unknown fingerprint, stop target replacement and recover the matching files
+and database from the operator's consistent backup/escrow evidence. Preserve
+the unexpected files for investigation. Never force `applied`, clear the uniqueness reservation,
 disable triggers, or overwrite an unrecognized working credential to unblock the
 UI. Operational command assembly and its restore runbook remain OPS-04/OPS-06.
 
@@ -209,7 +222,8 @@ lists any other setting saved with it; **Apply** then sends the key:
 3. The target's installer checks the key with the provider, using exactly those
    settings, and renames it into place (`awaiting_ack`). A rejected key fails
    the request; the previous key stays in use, and the settings saved with
-   the rejected key are not applied.
+   the rejected key are not applied. A check that has not finished an hour
+   after the save expires, and the installer undoes it.
 4. `worker` and `mail-dispatch` mount these three targets' credential
    subdirectories read-only, not the single file, and every task rereads the
    file. Each consumer checks every 30 seconds for an installed request it
@@ -224,13 +238,23 @@ lists any other setting saved with it; **Apply** then sends the key:
    progress, applies the new fingerprint and settings. It holds and refuses
    them the same way when the fingerprint is unchanged, that is, when the
    current key is pasted again with a new mailbox or channel. The receipt it
-   needs is that save's own, never an earlier one for the same key.
+   needs is that save's own, never an earlier one for the same key. It stops
+   waiting five minutes after the key change's deadline
+   (`integration_selection.INSTALLER_GRACE`): a running installer has undone
+   the change by then, so this one's is stopped or failing. It then refuses
+   the selection request (`invalid_candidate`) and goes on with its queue. The
+   key change itself stays pending until its installer runs again. That
+   installer can no longer install the key, since after the deadline the
+   database takes no acknowledgement and no decision that the key is applied;
+   it puts the previous file back if the new one was in place. A change that
+   is already `cleanup_pending` as `applied` is the exception: it is final, so
+   its selection waits for the installer to record it.
 
 The settings page shows one plain-language line about the latest change:
-checking, switching, updated, or not accepted (that save changed nothing),
-and it updates by itself while the key is checked. When the current key was
-accepted but the settings saved with it could not be applied, it asks for that
-change again. Request states and fingerprints are in the audit log. `pk-admin
+checking, switching, updated, not accepted (that save changed nothing) or
+given up on because the installer did not finish. It updates by itself while
+the key is checked. When the current key was accepted but the settings saved
+with it could not be applied, it asks for that change again. Request states and fingerprints are in the audit log. `pk-admin
 get integration_status target=parishsoft` (or `target=google_workspace`,
 `target=slack`) reads the same line as the page.
 
@@ -262,10 +286,10 @@ file's fingerprint but not selected, a message is deferred in the
 `RECONCILING` phase without charging its attempt budget, like a sending-limit
 hold. The hold is not silent: the Admin home page shows the same error for
 every integration in this state, and once a key has been installed but
-unselected for 15 minutes the consumer holding for it logs
-`installer_request_failed` at ERROR with `failure_kind`
-`credential_switch_unfinished`, at most hourly per key in each process. That
-is the structured process log: the mail-dispatch login may write only timeout
+unselected for 15 minutes, or its change was given up on with the new key
+still in place, the consumer holding for it logs `installer_request_failed`
+at ERROR with `failure_kind` `credential_switch_unfinished`, at most hourly
+per key in each process. That is the structured process log: the mail-dispatch login may write only timeout
 events to the operational log table, and widening that is a schema change
 (each login's list is in the operations specification).
 ParishSoft refreshes are refused (`SOURCE_CREDENTIAL_FAILED`) and run

@@ -29,6 +29,7 @@ from .integration_dialog_components import (
     SCHEDULE_REVIEW,
     SLACK,
     SLACK_FINISH,
+    SLACK_KEY_LATER,
     SLACK_KEY_REVIEW,
     SLACK_KEYED,
     SLACK_PENDING,
@@ -266,6 +267,21 @@ def test_a_pasted_key_is_confirmed_and_installed_in_place(page, component_origin
     assert page.url == component_origin + SLACK
     assert page.evaluate(MARKED) == "kept"
     assert len(applies) == 1
+    assert not failures
+
+
+def test_a_key_refused_for_the_clock_says_when_in_local_time(page, component_origin):
+    """The dialog shows the drawn refusal, its time in the browser's own zone
+    (#3795)."""
+    answer(page, component_origin, SLACK, "preview", SLACK_KEY_LATER, status=409)
+    page.goto(component_origin + SLACK)
+    failures = watch(page)
+    page.locator("#id_candidate").fill(SECRET)
+    page.get_by_role("button", name="Save", exact=True).click()
+    error = page.locator("#integration-review [data-confirm-error]")
+    visible(error.get_by_text("you can save a new key after"))
+    shown = error.locator("time[data-local-instant]")
+    assert re.search(r"\d{1,2}:\d{2}\s?[AP]M", shown.inner_text()), shown.inner_text()
     assert not failures
 
 

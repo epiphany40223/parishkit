@@ -1,0 +1,7 @@
+{% load i18n %}{% comment %}
+  Why no new key can be saved yet, for the review dialog of an integration's
+  settings page (integration_views.integration_settings), which shows it as
+  drawn (data-review-refusal): the server's clock is behind the last key
+  change's time, given here as a time in the reader's own zone (#3795).
+{% endcomment %}<div data-review-refusal><p>{{ message }}</p>
+<p>{% translate "Ask the server operator to check the server's date and time. If they are right, you can save a new key after" %} <time datetime="{{ until|date:'c' }}" data-local-instant>{{ until|date:'c' }}</time>.</p></div>

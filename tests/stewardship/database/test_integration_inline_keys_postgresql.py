@@ -2,11 +2,14 @@
 
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from html import unescape
 from types import MappingProxyType
 from uuid import UUID, uuid4
 
 import pytest
+from django.db import connection, transaction
+from django.db.models import Value
 from django.utils import timezone
 
 from parishkit.stewardship.accounts import integration_credentials as credentials
@@ -15,6 +18,7 @@ from parishkit.stewardship.accounts.configuration_errors import (
     ConfigurationReadinessUnavailable,
 )
 from parishkit.stewardship.accounts.configuration_installation import install_request
+from parishkit.stewardship.accounts.configuration_requests import record_request
 from parishkit.stewardship.accounts.credential_errors import (
     CredentialOrganizationMismatch,
 )
@@ -39,6 +43,7 @@ from parishkit.stewardship.accounts.secret_models import (
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.credential_runtime import acknowledge_rotations
 from parishkit.stewardship.deployment import ServiceRole, load_deployment
+from parishkit.stewardship.runtime_process import next_configuration_request
 
 from ..schedule_rows import rows, shown
 from . import campaign_builders
@@ -627,6 +632,138 @@ def test_key_change_banner_stays_until_an_accepted_key_is_installed(working):
     assert not banner()
 
 
+def review_key(value, **headers):
+    """Review a pasted key as the page script does: without the key."""
+    browser = value["browser"]
+    fields = {
+        "action": "preview",
+        "base_digest": value["service"].store.active().digest,
+        "intent": hidden(browser.get(URL), "intent"),
+        "candidate": "",
+        "key_review": "yes",
+        "csrfmiddlewaretoken": browser.cookies["pk_admin_csrf"].value,
+    }
+    return browser.post(URL, fields, headers=headers)
+
+
+def test_a_key_saved_behind_the_last_ones_time_is_refused(working, monkeypatch):
+    """A clock set back would install the key and never select it (#3795).
+
+    Review says so already, and from when a key can be saved again.
+    """
+    rejected(working)
+    row = SecretReplacementRequest.objects.get()
+    assert review_key(working).status_code == 200
+    behind = Value(row.created_at - timedelta(minutes=1))
+    monkeypatch.setattr(credentials, "Now", lambda: behind)
+    for response in (save(working), review_key(working)):
+        assert response.status_code == 409
+        assert "clock is behind" in response.content.decode()
+    drawn = review_key(working, **{"X-Requested-With": "fetch"})
+    assert drawn.status_code == 409 and drawn["Cache-Control"] == "no-store"
+    html = drawn.content.decode()
+    assert "data-review-refusal" in html and "clock is behind" in html
+    stamp = re.search(r'<time datetime="([^"]+)" data-local-instant>', html).group(1)
+    assert abs(datetime.fromisoformat(stamp) - row.created_at) < timedelta(seconds=1)
+    assert SecretReplacementRequest.objects.get() == row
+
+
+def set_back(row, by):
+    """Make a key change ``by`` older, so no test waits for its deadline."""
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL session_replication_role = replica")
+        cursor.execute(
+            "UPDATE stewardship_secret_request SET created_at=created_at-%s,"
+            "updated_at=updated_at-%s,expires_at=expires_at-%s,"
+            "reauthenticated_at=reauthenticated_at-%s WHERE id=%s",
+            [by, by, by, by, row.pk],
+        )
+
+
+@pytest.mark.parametrize("installed_first", [False, True])
+def test_a_stopped_installer_does_not_hold_the_queue_for_ever(working, installed_first):
+    """Its request is refused, and coming back it only undoes the key (#3795).
+
+    A settings change queued behind it is then applied.
+    """
+    browser, path = working["browser"], working["installer"].files.path
+    stale = browser.get(URL)
+    assert save(working).status_code == 302
+    row = SecretReplacementRequest.objects.get()
+    selection = ConfigurationChangeRequest.objects.get(
+        request_key=selection_key(row.pk)
+    )
+    base = working["service"].store.active()
+    later = record_request(
+        base_digest=base.digest,
+        patch=[
+            {
+                "operation": "update",
+                "section": "parish",
+                "id": base.document()["sections"]["parish"][0]["id"],
+                "values": {"name": "Renamed later"},
+            }
+        ],
+        actor_id=uuid4(),
+        request_key=uuid4(),
+        correlation_id=uuid4(),
+    )
+    if installed_first:
+        with identity("pk_stewardship_credential_parishsoft"):
+            assert working["installer"].run_once().state == "awaiting_ack"
+        assert path.read_bytes() == CANDIDATE
+    with pytest.raises(ConfigurationReadinessUnavailable):
+        install(working, selection.pk)
+    assert b"data-live-pending" in browser.get(URL + "status/").content
+    set_back(row, timedelta(hours=2))
+    # The open page's status read ends its wait, and its follow-up link
+    # redraws the editor and drops the banner.
+    status = browser.get(URL + "status/").content.decode()
+    assert "data-live-pending" not in status and "it is not undone yet" in status
+    assert 'data-in-place-only="integration-editor key-changes"' in status
+    # The queue moves on: the key's own request, then the later change.
+    assert next_configuration_request() == selection.pk
+    assert install(working, selection.pk).state == "failed"
+    assert next_configuration_request() == later.request_id
+    assert install(working, later.request_id).state == "applied"
+    document = working["service"].store.active().document()
+    assert document["sections"]["parish"][0]["values"]["name"] == "Renamed later"
+    fingerprint = _record(working)["values"]["credential_fingerprint"]
+    assert fingerprint == file_fingerprint(PRIOR)
+    page = unescape(browser.get(URL).content.decode())
+    assert "it is not undone yet" in page
+    assert ("ParishSoft refreshes are stopped" in page) == installed_first
+    # The settings form is back, with one line where the key field was.
+    assert 'name="base_digest"' in page and 'name="candidate"' not in page
+    assert "You can't save a new key until" in page
+    assert "has not started yet" not in page
+    home = browser.get("/admin/").content.decode()
+    assert "data-key-changes" not in home
+    assert ("ParishSoft: a key change did not finish" in home) == installed_first
+    integrations = browser.get("/admin/system/integrations/").content.decode()
+    assert ("Check it on its page" in integrations) == installed_first
+    # A tab still open from before the save is told why, at Review.
+    refused = post(
+        browser,
+        URL,
+        {
+            "action": "preview",
+            "base_digest": base.digest,
+            "intent": hidden(stale, "intent"),
+            "candidate": "",
+            "key_review": "yes",
+        },
+    )
+    assert refused.status_code == 409
+    assert "is not undone yet" in refused.content.decode()
+    # The late installer ends the change with the previous key in place.
+    with identity("pk_stewardship_credential_parishsoft"):
+        assert working["installer"].run_once().state == "expired"
+    assert path.read_bytes() == PRIOR
+    page = browser.get(URL).content.decode()
+    assert "so it was undone" in page and 'name="candidate"' in page
+
+
 def test_worker_acknowledges_only_bytes_it_reads_from_its_mount(working, tmp_path):
     """A consumer whose folder still holds the old key does not acknowledge."""
     save(working)
@@ -738,7 +875,7 @@ def test_pending_key_status_is_passive_and_cannot_outlive_the_idle_limit(
     # Its one follow-up redraws the status line and editor in place (#1568).
     assert (
         b"<a hidden data-live-follow data-in-place data-in-place-quiet "
-        b'data-in-place-only="integration-editor" href="'
+        b'data-in-place-only="integration-editor key-changes" href="'
         + URL.encode()
         + b'#integration-status">'
     ) in finished

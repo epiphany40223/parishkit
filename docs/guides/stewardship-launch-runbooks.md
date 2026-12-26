@@ -809,8 +809,29 @@ describes the design.
    new key" for longer, check that its service
    (`credential-installer-google-workspace`, `credential-installer-parishsoft`
    or `credential-installer-slack`) is running, and start it. Until the check
-   ends, no settings change can be applied, not even a correction of the
-   mailbox or channel saved with the key.
+   ends, or until five minutes after that hour, no settings change can be
+   applied, not even a correction of the mailbox or channel saved with the key.
+
+   After that the page says in red that the key change did not finish and is
+   not undone yet, and other settings changes go through. Start the service
+   then too, at once if the page says that refreshes, email or alerts are
+   stopped: only the service puts the previous key back. It never installs the
+   late key. No new key can be saved until the page says that the change was
+   undone; then paste the key again.
+
+   If the service runs and the red line stays, read that service's log. After a
+   restore of a backup set made before 1.56.0, the working file can be a key
+   that the restored database had not finished recording. The service refuses it
+   on every pass, and the integration stays stopped. If no `.replacement.json`
+   is beside the file, stop that service, put back
+   `credentials/<target>/credential` unchanged from a backup set made before
+   that key was saved (owner `10001:10001`, mode `0600`), and start the
+   service: it records the change as undone. Otherwise restore another set.
+
+   If a new key is refused because the server's clock is behind, correct the
+   server's date and time. If they are right, the clock was ahead when the last
+   key was saved, and the refusal says from when a key can be saved again. If
+   that is far ahead, nothing on the server shortens it: report it as an issue.
 3. If the page (or the Admin home page) instead says in red that switching to
    the new key did not finish, select **Finish switching to the new key** right
    away and confirm. After 15 minutes in this state `mail-dispatch` also logs

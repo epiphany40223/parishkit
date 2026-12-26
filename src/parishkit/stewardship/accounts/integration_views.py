@@ -27,6 +27,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
+    annotate,
     unexpected_fields,
     with_default_code,
 )
@@ -44,7 +45,9 @@ from .authentication import runtime
 from .campaign_mail import PAUSED_STATES
 from .handoff_discovery import public_handoff
 from .integration_credentials import (
+    KeyClockBehind,
     dismiss,
+    refuse_clock_set_back,
     save_credential,
     summary,
     unfinished_switches,
@@ -499,9 +502,12 @@ def _page(
     latest = summary(target, record) if target in ROTATING_TARGETS else None
     pending = latest is not None and latest.kind == "pending"
     unavailable = False
+    # A key change given up on (#3795) still reserves its target until the
+    # installer runs again, so no key can be stored; settings can be changed.
+    held = latest is not None and latest.kind == "abandoned"
     if organization is _LOOKUP:
         organization = _organization(configuration, target)
-    if target in ROTATING_TARGETS and credential is None and not pending:
+    if target in ROTATING_TARGETS and credential is None and not (pending or held):
         try:
             credential = _inline_credential_form(
                 configuration,
@@ -523,6 +529,7 @@ def _page(
             "form": form,
             "credential": None if pending else credential,
             "credential_unavailable": unavailable,
+            "key_held": held,
             "target": target,
             "label": LABELS[target],
             # Names the integration in the Admin breadcrumb trail.
@@ -914,7 +921,8 @@ def _key_review(request, configuration, actor, target):
     change is the settings page again with status 400, at its field, with
     the dialog shut; an out-of-date page or a key field's request that is
     expired, altered or another Administrator's, or an earlier key change
-    still installing (409), raises its refusal, which the dialog shows.
+    not finished or undone, or a clock behind the last key change's time
+    (409), raises its refusal, which the dialog shows.
     Otherwise the answer is ``integration-review.html``'s
     key confirmation, listing any other setting saved with the key, old
     -> new. The browser names the key by its last characters; the server
@@ -930,6 +938,12 @@ def _key_review(request, configuration, actor, target):
             _("A new key is already being installed."),
             fix=_("Reload the page to follow it, then paste the key again."),
         )
+    if latest is not None and latest.kind == "abandoned":
+        raise UserFacingStale(
+            _("The last key change is not undone yet, so a new key can't be saved."),
+            fix=_("Reload the page to see what to do."),
+        )
+    refuse_clock_set_back(target)
     form = _form(target, request.POST, stored=record)
     # The key field's own form, without the key: only its signed request.
     credential = InlineCredentialForm(
@@ -1404,8 +1418,29 @@ def integration_settings(request, target=None):
         # A reused page carrying a different key: correctable input, not an
         # outage. The key itself is never echoed.
         return error_response(ValueError("Credential intake identity has changed."))
+    except KeyClockBehind as error:
+        return _clock_refusal(request, error)
     except ERRORS as error:
         return error_response(error)
+
+
+def _clock_refusal(request, error):
+    """The refusal of a key while the clock is behind, with when it ends (#3795).
+
+    The page script's Review and Apply get it drawn, since only markup can show
+    a time in the reader's own zone. Any other caller gets the shared refusal.
+    """
+    if request.headers.get("X-Requested-With") != "fetch":
+        return error_response(error)
+    response = render(
+        request,
+        "stewardship/integration-key-refused.html",
+        {"message": error.refusal.message, "until": error.until},
+        status=409,
+    )
+    response.stewardship_safe_error = True
+    response["Cache-Control"] = "no-store"
+    return with_default_code(annotate(response, error))
 
 
 def _handoff(target):

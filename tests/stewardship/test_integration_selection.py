@@ -252,6 +252,10 @@ SETTINGS = {
 }
 
 
+# When the key changes of these tests expire.
+DEADLINE = timezone.now()
+
+
 class Rows(list):
     """The few query methods the receipt check uses, over plain rows."""
 
@@ -328,6 +332,8 @@ class Install:
             "ProviderValidationContext": self.contexts,
         }.items():
             monkeypatch.setattr(selection, name, rows)
+        self.now = DEADLINE - timedelta(minutes=59)
+        monkeypatch.setattr(selection, "_now", lambda: self.now)
 
     def document(self, side, fingerprint=KEY):
         """The configuration with the target's old (0) or new (1) settings."""
@@ -356,7 +362,7 @@ class Install:
             },
         }
 
-    def save(self, state, *, expected=KEY, fingerprint=KEY, side=1):
+    def save(self, state, *, expected=KEY, fingerprint=KEY, side=1, reason=""):
         """Record one key change in ``state``; return its selection request."""
         records = selection.integration_records(self.document(side, fingerprint))
         applied = state == "applied"
@@ -365,6 +371,9 @@ class Install:
             target=self.target,
             requested_by_id=self.actor,
             state=state,
+            cleanup_reason=reason,
+            staging_reference=uuid4(),
+            expires_at=DEADLINE,
             expected_fingerprint=expected,
             resulting_fingerprint=fingerprint if applied else None,
             required_consumers=[
@@ -433,6 +442,152 @@ def test_a_key_pasted_again_waits_for_its_own_check(monkeypatch, target):
     install.check(install.save("applied"))
 
 
+@pytest.mark.parametrize("fingerprint", [KEY, "c" * 64])
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [
+        ("staged", ""),
+        ("testing", ""),
+        ("installing", ""),
+        ("awaiting_ack", ""),
+        ("cleanup_pending", "expired"),
+        ("cleanup_pending", "failed"),
+        ("cleanup_pending", "cancelled"),
+    ],
+)
+def test_a_stopped_installer_is_waited_for_only_for_a_time(
+    monkeypatch, state, reason, fingerprint
+):
+    """Its request is then refused for good, so the queue moves on (#3795)."""
+    install = Install(monkeypatch, "google_workspace")
+    install.save("applied", expected=OLDER, side=0)
+    request = install.save(state, reason=reason, fingerprint=fingerprint)
+    # A running installer ends the change by itself just after its deadline.
+    install.now = DEADLINE + selection.INSTALLER_GRACE - timedelta(seconds=1)
+    with pytest.raises(ConfigurationReadinessUnavailable):
+        install.check(request, fingerprint=fingerprint)
+    install.now += timedelta(seconds=1)
+    with pytest.raises(selection.StaleCredentialReceipt):
+        install.check(request, fingerprint=fingerprint)
+
+
+def test_an_earlier_save_applies_once_a_later_key_is_given_up_on(monkeypatch):
+    """A save whose own key was accepted does not wait for the next one's."""
+    install = Install(monkeypatch, "slack")
+    first = install.save("applied")
+    install.save("testing")
+    install.now = DEADLINE + selection.INSTALLER_GRACE
+    install.check(first)
+
+
+@pytest.mark.parametrize("case", ["decided", "setup"])
+def test_a_key_that_still_ends_as_applied_is_always_waited_for(monkeypatch, case):
+    """Refusing it would leave its key installed but never selected (#3795)."""
+    install = Install(monkeypatch, "slack")
+    if case == "decided":
+        request = install.save("cleanup_pending", reason="applied")
+    else:
+        request = install.save("awaiting_ack")
+        change = install.changes[-1]
+        change.staging_reference = initial_staging_reference(change.pk)
+    install.now = DEADLINE + timedelta(days=30)
+    with pytest.raises(ConfigurationReadinessUnavailable):
+        install.check(request)
+
+
+def test_only_the_configuration_installer_gives_up(monkeypatch):
+    """Go-live still waits: the abandoned key's file may be in place (#3795)."""
+    install = Install(monkeypatch, "slack")
+    install.save("applied", side=0)
+    install.save("awaiting_ack")
+    install.now = DEADLINE + timedelta(days=30)
+    records = selection.integration_records(install.before)
+    with pytest.raises(ConfigurationReadinessUnavailable):
+        selection.current_receipt("slack", KEY, records)
+
+
+def pending_change(target, state, tested, *, now, late=True):
+    """A key change in ``state``, given up on at ``now`` if ``late``."""
+    past = selection.INSTALLER_GRACE if late else -selection.INSTALLER_GRACE
+    return SimpleNamespace(
+        pk=uuid4(),
+        target=target,
+        staging_reference=uuid4(),
+        state=state,
+        cleanup_reason="",
+        resulting_fingerprint=tested,
+        created_at=now - timedelta(hours=1),
+        updated_at=now - timedelta(hours=1),
+        expires_at=now - past,
+    )
+
+
+@pytest.mark.parametrize(
+    ("late", "state", "tested", "stops"),
+    [
+        (False, "awaiting_ack", "c" * 64, False),
+        (True, "testing", None, False),
+        # The new key's file may be in place, so its integration has stopped.
+        (True, "awaiting_ack", "c" * 64, True),
+        # The same key pasted again stops nothing.
+        (True, "awaiting_ack", KEY, False),
+    ],
+)
+@pytest.mark.parametrize("target", sorted(SETTINGS))
+def test_the_page_says_when_a_key_change_was_given_up_on(
+    monkeypatch, target, late, state, tested, stops
+):
+    """The page, the banner, Home and the list agree on what waits (#3795)."""
+    now = timezone.now()
+    rows = Rows([pending_change(target, state, tested, now=now, late=late)])
+    rows.distinct = lambda *names: rows
+    monkeypatch.setattr(rows, "order_by", lambda *names: rows, raising=False)
+    monkeypatch.setattr(rows, "filter", lambda **wanted: rows, raising=False)
+    monkeypatch.setattr(credentials, "SecretReplacementRequest", rows)
+    monkeypatch.setattr(credentials, "_now", lambda: now)
+    record = {
+        "id": str(uuid4()),
+        "values": {"kind": target, "credential_fingerprint": KEY, "settings": {}},
+    }
+    line = credentials.summary(target, record)
+    words = str(line.message)
+    assert line.kind == ("abandoned" if late else "pending")
+    assert ("it is not undone yet" in words) == late
+    assert (str(credentials.STOPPED[target]) in words) == stops
+    # A mailbox or channel is saved with these keys.
+    saved = late and target != "parishsoft"
+    assert ("Nothing saved with the key was applied." in words) == saved
+    assert credentials.changes_in_progress() == ([] if late else [target])
+    document = {"sections": {"integrations": [record]}}
+    configuration = SimpleNamespace(
+        active_configuration=SimpleNamespace(canonical_document=document)
+    )
+    unfinished = credentials.unfinished_switches(configuration)
+    assert unfinished == ({target: "abandoned"} if stops else {})
+    # It stays until the installer has run, so it cannot be dismissed.
+    assert "abandoned" not in credentials.DISMISSIBLE
+
+
+@pytest.mark.parametrize(
+    ("late", "installed", "logged"),
+    [(True, True, 1), (True, False, 0), (False, True, 0)],
+)
+def test_mail_held_by_a_key_change_given_up_on_is_logged(
+    monkeypatch, late, installed, logged
+):
+    """As an unfinished switch is: at most hourly, and mail still waits (#3795)."""
+    now, new = timezone.now(), "c" * 64
+    change = pending_change("google_workspace", "awaiting_ack", new, now=now, late=late)
+    alerts = []
+    monkeypatch.setattr(selection, "SecretReplacementRequest", Rows([change]))
+    monkeypatch.setattr(selection, "_now", lambda: now)
+    monkeypatch.setattr(selection, "_alerted", {})
+    monkeypatch.setattr(selection, "emit", lambda *a, **k: alerts.append(k))
+    for _ in range(2):
+        assert selection.switching("google_workspace", new if installed else KEY)
+    assert len(alerts) == logged
+
+
 @pytest.mark.parametrize("target", sorted(SETTINGS))
 def test_an_earlier_receipt_does_not_admit_a_refused_check(monkeypatch, target):
     """The same key and settings passed once before; this save's check failed."""
@@ -489,7 +644,7 @@ def test_finish_switching_needs_no_key_change_of_its_own(monkeypatch):
 def test_settings_alone_and_setup_look_up_no_receipt(monkeypatch):
     """A change without a key, and setup's own keys, are as before."""
 
-    def refuse(*args):
+    def refuse(*args, **kwargs):
         """No receipt may be asked for."""
         raise AssertionError("A receipt was looked up.")
 
@@ -801,8 +956,11 @@ class Save:
     configuration file as each read finds it, the last one repeated.
     """
 
-    def __init__(self, monkeypatch, files, *, refusal=None):
-        """``refusal`` is what recording the selection request raises."""
+    def __init__(self, monkeypatch, files, *, refusal=None, newer=False):
+        """``refusal`` is what recording the selection request raises.
+
+        ``newer``: a key change with a later time than the clock's is recorded.
+        """
         self.steps, self.files, self.refusal = [], list(files), refusal
         self.identifier = uuid4()
         handoff = SimpleNamespace(seal=self.step("sealed"))
@@ -814,6 +972,13 @@ class Save:
             "sealed_secret_request": self.step("staged"),
             "record_request": self.record,
             "cancel_secret_request": self.step("cancelled"),
+            "SecretReplacementRequest": SimpleNamespace(
+                objects=SimpleNamespace(
+                    filter=lambda **wanted: Rows(
+                        [SimpleNamespace(created_at=DEADLINE)] if newer else []
+                    )
+                )
+            ),
         }.items():
             monkeypatch.setattr(credentials, name, stand_in)
         monkeypatch.setattr(
@@ -880,6 +1045,15 @@ def test_a_save_that_meets_another_change_seals_nothing(monkeypatch):
     save = Save(monkeypatch, ["newer"])
     with pytest.raises(StaleRecordError):
         save.run()
+    assert save.steps == []
+
+
+def test_a_save_behind_the_last_keys_time_seals_nothing(monkeypatch):
+    """After the clock was set back, a new key would never be selected (#3795)."""
+    save = Save(monkeypatch, ["base"], newer=True)
+    with pytest.raises(credentials.KeyClockBehind, match="clock") as refused:
+        save.run()
+    assert refused.value.until == DEADLINE
     assert save.steps == []
 
 

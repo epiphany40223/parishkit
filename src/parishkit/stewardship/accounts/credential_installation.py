@@ -309,7 +309,11 @@ class CredentialInstaller:
         return True
 
     def _cleanup(self, row):
-        """Failure/expiry restores the prior file before recording completion."""
+        """Failure/expiry restores the prior file before recording completion.
+
+        A key is never moved without its journal; a file that matches neither
+        outcome is left as it is, and the change stays pending.
+        """
         if self.files.pending_request() is not None:
             if row.cleanup_reason == "applied":
                 acknowledgements = dict(
@@ -340,15 +344,26 @@ class CredentialInstaller:
                 record_terminal=lambda receipt: self._terminal(row.pk, receipt),
             )
         else:
-            if row.cleanup_reason == "applied":
-                raise CryptographicError("Applied credential file evidence is missing.")
+            # Without a journal, the working file itself must show the outcome.
+            # An applied change has none after a restore of a backup set made
+            # before 1.56.0, which can hold the database from just before the
+            # change finished and the files from just after (#3795; a later set
+            # holds one instant, #3805). Every consumer had acknowledged the
+            # key, and the file holds it, so only the record is left to
+            # finish. For the metrics key the receipt compared is the file's
+            # own public label, not a hash of its bytes.
             selected = self.files._selected()
             actual = (
                 credential_receipt(selected, self.target)
                 if selected is not None
                 else None
             )
-            if actual != row.expected_fingerprint:
+            if row.cleanup_reason == "applied":
+                if actual != row.resulting_fingerprint:
+                    raise CryptographicError(
+                        "Applied credential file evidence is missing."
+                    )
+            elif actual != row.expected_fingerprint:
                 raise CryptographicError("Working credential fingerprint has changed.")
             self._terminal(row.pk)
         return self._read(row.pk)
