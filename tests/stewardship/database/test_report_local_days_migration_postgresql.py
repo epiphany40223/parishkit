@@ -19,7 +19,10 @@ from django.db import DatabaseError, connection, transaction
 
 from .earlier_guards import put_back_0238
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.usefixtures("before_0276"),
+]
 
 SCHEMA = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/schema"
 TEXT = (SCHEMA / "migrations/0064_report_local_days.sql").read_text(encoding="utf-8")

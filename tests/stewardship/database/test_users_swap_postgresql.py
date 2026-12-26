@@ -43,6 +43,7 @@ from .earlier_guards import (
     CONTEXT_PARTS,
     definition_before,
     put_back_0250,
+    put_back_0276,
 )
 from .task_logins import task_login
 from .test_portal_identity_guards_postgresql import forge, refused
@@ -831,6 +832,9 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # after its function is dropped.
 # 0275 (#3938) creates nothing: it replaces 0266's alert content, so it runs again
 # whole, after 0266.
+# 0276 (#3903) creates nothing: it drops the live-only report functions and replaces
+# their four callers. While the swap is pending the base has them
+# (``put_back_0276``); its file runs again whole, last of all.
 FAMILY_PAGES_CHANGE = "public.stewardship_family_pages_change_v1(jsonb,jsonb)"
 AUDIT_CHECK_PARTS = tuple(
     f"public.{name}({'text,jsonb' if name.endswith('_value_v1') else 'jsonb'})"
@@ -3045,7 +3049,8 @@ def swap_pending():
     (``before_retire_digests``), and the retired rehearsal credential tables
     and every definition 0215 replaces as they were before it
     (``before_testing_credentials``), and the latest-data export's tables and
-    functions 0271 drops (``before_exact_exports``).
+    functions 0271 drops (``before_exact_exports``), and the live-only report
+    functions 0276 drops (``put_back_0276``).
     """
     from django.db.migrations.loader import MigrationLoader
 
@@ -3070,6 +3075,8 @@ def swap_pending():
     with transaction.atomic(), connection.cursor() as cursor:
         views_before = public_views(cursor)
         # Latest first: the steps below then undo the files before 0215.
+        put_back_0276(cursor)
+        cursor.execute("SET LOCAL check_function_bodies = true")
         before_exact_exports(cursor)
         before_ministry_submit_rule(cursor)
         before_testing_credentials(cursor)
@@ -3155,6 +3162,14 @@ def swap_pending():
     finally:
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute("RESET SESSION AUTHORIZATION")
+            # A test that ran the full migration has none of the functions 0276
+            # dropped, which the files run again below replace or compare.
+            cursor.execute(
+                "SELECT 1 FROM pg_proc WHERE proname='stewardship_financial_report_v1'"
+            )
+            if cursor.fetchone() is None:
+                put_back_0276(cursor)
+                cursor.execute("SET LOCAL check_function_bodies = true")
             cursor.execute(SWAP[: SWAP.index("DO $check$")])
             before_ministry_submit_rule(cursor)
             # A test that ran the full migration has 0238's live selections,
@@ -3456,6 +3471,14 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0032_own_family_pages")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0276 (#3903) last: the reruns above made the live-only report
+            # functions again, and the captures that call them.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0070_one_report_function")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

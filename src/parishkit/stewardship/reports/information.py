@@ -46,8 +46,7 @@ INFORMATION_SORTING = Sorting(
 )
 # What each date filter says when the server refuses it at its field
 # (#1332). The page has no date fields (#1888), and #2780 retired the
-# command options that set them, but a retained export's recorded filters
-# (``InformationQuery.retained``) and an old page address may still carry
+# command options that set them, but an old page address may still carry
 # them, so they are still checked. The end's message covers both its own
 # date and its order after the start.
 FIELD_MESSAGES = {
@@ -68,9 +67,8 @@ class InformationQuery:
     end: str = ""
     sort: str = "newest"
     # The browser's IANA time zone, which the page script fills (#558): Start
-    # and End are whole days there. None only for a retained export capture
-    # from before migration 0064, whose days are the campaign's zone.
-    zone: str | None = ""
+    # and End are whole days there.
+    zone: str = ""
     page: int = 1
 
     @classmethod
@@ -118,26 +116,12 @@ class InformationQuery:
             query = replace(query, zone="")
         return query
 
-    @classmethod
-    def retained(cls, values):
-        """Rebuild filters recorded without a ``zone`` key, unchanged.
-
-        Filters from before migration 0064 (an older release, as a rollback
-        would write them) have no zone: their days are the campaign's, so
-        the zone stays None and :meth:`form_values` leaves it out.
-        """
-        if "zone" in values:
-            return cls.parse(values)
-        # Any catalog zone lets the old dates through validation; it is then
-        # dropped, so the rebuilt filters equal the recorded ones.
-        return replace(cls.parse(values | {"zone": "Etc/UTC"}), zone=None)
-
     def form_values(self):
         """Return escaped-by-template values for CSRF-protected page navigation."""
         return {
             key: getattr(self, key)
             for key in self.__dataclass_fields__
-            if key != "page" and not (key == "zone" and self.zone is None)
+            if key != "page"
         }
 
 

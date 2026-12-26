@@ -458,7 +458,8 @@ BEGIN
             NEW.parameters-ARRAY['mode','epoch'],'test',
             stewardship_export_rehearsal_v1(NEW.parameters),NULL,NULL);
     ELSE
-        NEW.document:=stewardship_financial_report_v1(NEW.campaign_id,NEW.parameters,NULL,NULL);
+        NEW.document:=stewardship_financial_report_v2(NEW.campaign_id,NEW.parameters,
+            'live',NULL,NULL,NULL);
     END IF;
     IF NEW.document IS NULL OR NEW.document OPERATOR(pg_catalog.?|) ARRAY['disabled','unavailable'] THEN
         RAISE EXCEPTION 'Financial export inputs are unavailable' USING ERRCODE='23514';

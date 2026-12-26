@@ -96,6 +96,7 @@ def check_refuses(statement, message):
         cursor.execute(CHECK)
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_passes_on_the_installed_schema():
     """The check is the one the migration ran; it holds on its own bodies."""
     assert sorted(REPLACED) == [
@@ -111,6 +112,7 @@ def test_the_closing_check_passes_on_the_installed_schema():
 
 
 @pytest.mark.parametrize("name", REPLACED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_each_earlier_body(name):
     """A selection left on its 0094 body (publish flags only) is refused."""
     earlier = definition(EARLIER, name)
@@ -120,6 +122,7 @@ def test_the_closing_check_refuses_each_earlier_body(name):
 
 @pytest.mark.parametrize("kind", ["email", "phone"])
 @pytest.mark.parametrize("name", REPLACED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_a_half_applied_rule(name, kind):
     """Consent in the visibility but not the value, or the reverse, is
     refused, so a leader never reads "available" beside a missing value or a
@@ -141,6 +144,7 @@ def test_the_closing_check_refuses_a_half_applied_rule(name, kind):
         check_refuses(changed, "\\(leaders see")
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_a_report_without_the_exclusion():
     """A report v3 whose consent forgets the cannot-participate exclusion is
     refused, so no row of such a Member shows unpublished contacts."""
@@ -155,6 +159,7 @@ def test_the_closing_check_refuses_a_report_without_the_exclusion():
     check_refuses(changed, "\\(leaders see")
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_a_packet_without_the_exclusion():
     """A packet whose consent forgets the cannot-participate exclusion is
     refused, so such a Member's requests never show unpublished contacts."""
@@ -171,6 +176,7 @@ def test_the_closing_check_refuses_a_packet_without_the_exclusion():
 
 
 @pytest.mark.parametrize("name", REPLACED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_the_requests_own_answer(name):
     """Reading the cannot-participate answer from the request's own
     submission, the rule before the Member-level decision (#1591), is
@@ -218,6 +224,7 @@ def test_the_closing_check_refuses_the_requests_own_answer(name):
     ],
 )
 @pytest.mark.parametrize("name", REPLACED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_another_latest_answer(name, pattern, replacement):
     """Both selections must take each Member's latest live answer (from
     the newest live submission that lists them under service) the same way;
@@ -230,6 +237,7 @@ def test_the_closing_check_refuses_another_latest_answer(name, pattern, replacem
 
 @pytest.mark.parametrize("condition", ["AND false", "AND a.cannot_serve IS NOT TRUE"])
 @pytest.mark.parametrize("name", REPLACED)
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_an_extra_join_condition(name, condition):
     """Review 1 of 2: a further condition on the LEFT JOIN of 'answered'
     that rejects the row reads every Member as never answered, which drops
@@ -243,6 +251,7 @@ def test_the_closing_check_refuses_an_extra_join_condition(name, condition):
     check_refuses(changed, "\\(leaders see")
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_closing_check_refuses_changed_grants():
     """CREATE OR REPLACE keeps grants; a change to one is refused."""
     check_refuses(
@@ -252,6 +261,7 @@ def test_the_closing_check_refuses_changed_grants():
     )
 
 
+@pytest.mark.usefixtures("before_0276")
 def test_the_migration_installs_over_the_earlier_definitions():
     """Run whole over the 0094 state, the frozen file installs and checks.
 
