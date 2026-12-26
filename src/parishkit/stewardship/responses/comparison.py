@@ -30,6 +30,7 @@ class ValueKind(StrEnum):
     IDENTIFIER = "identifier"
     MONEY = "money"
     ENUM = "enum"
+    GENDER = "gender"
     ADDRESS = "address"
     MEMBER = "member"
 
@@ -37,8 +38,17 @@ class ValueKind(StrEnum):
 # The kinds whose removed value is stored as an empty text (a Member's required
 # fields among them are never empty).
 REMOVABLE_KINDS = frozenset(
-    {ValueKind.TEXT, ValueKind.ENUM, ValueKind.EMAIL, ValueKind.PHONE}
+    {
+        ValueKind.TEXT,
+        ValueKind.ENUM,
+        ValueKind.GENDER,
+        ValueKind.EMAIL,
+        ValueKind.PHONE,
+    }
 )
+# ParishSoft v2 Member reads return gender as a one-character code, not the
+# census word (#1621).
+GENDER_CODES = {"M": "Male", "F": "Female", "U": "Unspecified"}
 
 
 class ComparisonValueError(ValueError):
@@ -170,19 +180,34 @@ def phone_record(value):
     return {"normalized": normalized, "display": display}
 
 
+def gender_word(value):
+    """The census word a ParishSoft gender code means, else ``value`` unchanged.
+
+    Codes match case-insensitively and ignore surrounding whitespace. Any other
+    value, including a blank, a whole word or an unexpected code, is returned
+    as is, so an unknown code still shows as the current record.
+    """
+    if type(value) is str:
+        return GENDER_CODES.get(value.strip().upper(), value)
+    return value
+
+
 def value_key(kind, value, *, dialing_region=None):
-    """``canonical_value`` with a blank as no value: a change's comparison key.
+    """``canonical_value`` with each value's two stored forms as one: a change's
+    comparison key.
 
     A Family that removes a value leaves an empty text, and ParishSoft then
-    gives null or a blank: one value here (#3293, #3327). Everything that judges
-    a census change compares by this: the submit, the form, the refresh that
-    finds conflicts and the refresh checks.
-    ``stewardship_refresh_value_key_v1`` (frozen file 0249) is the SQL twin. Only
-    ``stewardship_census_entry_taken_back_v1`` (0249) reads an empty text as null
-    its own way, which differs for a ParishSoft value of spaces alone.
+    gives null or a blank: one value here (#3293, #3327). A change holds a
+    gender as the word ("Female"), and ParishSoft gives a code ("F"), which an
+    answer left as drawn holds too: also one value (#3717). Everything that
+    judges a census change compares by this: the submit, the form, the refresh
+    that finds conflicts and the refresh checks.
+    ``stewardship_refresh_value_key_v1`` (frozen file 0268) is the SQL twin.
     No form's digest uses it, so it has no part in ``COMPARISON_VERSION``.
     """
     key = canonical_value(kind, value, dialing_region=dialing_region)
+    if kind is ValueKind.GENDER:
+        key = gender_word(key)
     if kind in REMOVABLE_KINDS and key == canonical_value(kind, ""):
         return None
     return key
@@ -216,7 +241,7 @@ def canonical_value(kind, value, *, dialing_region=None):
             (field.name, canonical_value(field.kind, value[field.name]))
             for field in MEMBER_FIELDS
         )
-    if kind in {ValueKind.TEXT, ValueKind.ENUM}:
+    if kind in {ValueKind.TEXT, ValueKind.ENUM, ValueKind.GENDER}:
         return _text(value)
     if kind is ValueKind.EMAIL:
         return _text(value).casefold()

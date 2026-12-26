@@ -1418,14 +1418,6 @@ def shape(row, *, updates_on):
     if check is not None and check.observed:
         shown["parishsoft_read"] = bool(check.observed.get("available"))
         shown["parishsoft_now"] = field_text(row["field"], check.observed.get("value"))
-    elif (
-        row["field"] == "gender"
-        and row["execution"] in FINAL_EXECUTIONS
-        and not row.get("added")
-    ):
-        # Frozen at the mark, and no refresh check reads it since (#3717). An
-        # addition's is the current data's, so it stays.
-        shown |= {"parishsoft_read": False, "parishsoft_now": ""}
     shown["not_seen"] = bool(
         check is not None
         and check.not_seen(shown["placement"].stage is Stage.ENTERED_BY_HAND)

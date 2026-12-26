@@ -140,10 +140,9 @@ def test_several_email_addresses_read_as_parishsoft_takes_them():
     )
 
 
-def test_an_entered_gender_claims_no_parishsoft_value():
-    """Its stored value is from before the mark, and no refresh check reads it
-    again (#3717), so a right entry must not show the old one. A change not yet
-    entered, another field and a check from an earlier release keep theirs."""
+def test_an_entered_gender_shows_parishsofts_value():
+    """As every other field does: the value stored at the mark, until a refresh
+    check reads another (#3717). It is ParishSoft's own code (#1621)."""
     gender = {
         "field": "gender",
         "handling": "manual",
@@ -166,8 +165,8 @@ def test_an_entered_gender_claims_no_parishsoft_value():
     ]
     now = HEADINGS.index("ParishSoft now")
     lines = list(export_rows({"rows": rows}, UTC))
-    assert [line[now] for line in lines] == ["", "", "F", "M", "M"]
-    assert [shown["parishsoft_read"] for shown in rows] == [False, False] + [True] * 3
+    assert [line[now] for line in lines] == ["M", "M", "F", "M", "M"]
+    assert all(shown["parishsoft_read"] for shown in rows)
 
 
 def test_family_answer_words_an_unknown_birth_date():

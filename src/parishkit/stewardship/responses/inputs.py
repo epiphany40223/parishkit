@@ -83,6 +83,16 @@ def _digest(value):
     ).hexdigest()
 
 
+def _kind_name(kind):
+    """The name of a field's kind in every digest that an open form holds.
+
+    A gender was an "enum" before it had a kind of its own (#3717). It stays one
+    here: with another name, a form open during the upgrade would be refused at its
+    Submit and lose its answers.
+    """
+    return (ValueKind.ENUM if kind is ValueKind.GENDER else kind).value
+
+
 @dataclass(frozen=True)
 class FieldInput:
     """A Family-scoped source field; raw display form is not its comparison key."""
@@ -99,7 +109,7 @@ class FieldInput:
             self.entity,
             self.identity,
             self.field,
-            self.kind.value,
+            _kind_name(self.kind),
             self.source.available,
             canonical_value(self.kind, self.source.value)
             if self.source.available
@@ -203,12 +213,14 @@ def definition_digest(configuration):
             else None,
             "max_proposed_members": MAX_PROPOSED_MEMBERS if census else 0,
             "request_fields": [
-                (field.name, field.kind.value) for field in REQUEST_FIELDS if census
+                (field.name, _kind_name(field.kind))
+                for field in REQUEST_FIELDS
+                if census
             ],
             "fields": [
                 (
                     field.name,
-                    field.kind.value,
+                    _kind_name(field.kind),
                     field.required,
                     field.max_length,
                     field.label,
@@ -218,7 +230,7 @@ def definition_digest(configuration):
                 if census
             ],
             "household_fields": [
-                (field.name, field.kind.value, field.label)
+                (field.name, _kind_name(field.kind), field.label)
                 for field in FAMILY_FIELDS
                 if census
             ],

@@ -5,10 +5,9 @@ makes no change. When Staff have entered a value there since it was last read,
 the stored value is old, so the same answer takes the entered value back and
 must reach Staff (review pipeline spec, "Taken back after it was entered").
 
-``stewardship_census_entry_taken_back_v1`` (frozen file 0244) is the one
+``stewardship_census_entry_taken_back_v1`` (frozen file 0268) is the one
 reading of it. The derived guard asks the same function, so the application
-and the database cannot disagree, but for a gender: the application leaves out
-some that the guard would admit (``same_gender``, #3717).
+and the database cannot disagree.
 
 A report (#3292): a Member moved or deceased, a death date and a New Member are
 given or left out, so taking one back leaves no answer. The change that records
@@ -20,7 +19,6 @@ reading, used in the same way ("Reports taken back after they were entered").
 from django.db import connection
 
 from .comparison import value_key
-from .member_census import gender_word
 from .member_requests import TERMINAL_NAMES
 
 # The reports, by entity and field, with the value that says there is none.
@@ -76,50 +74,34 @@ def answered_as_parishsoft(field, answer):
     )
 
 
-def same_gender(name, entered, answer):
-    """Whether ``entered`` and ``answer`` are one gender, as a word or a code.
-
-    A change holds the word ("Female") and an unchanged answer ParishSoft's code
-    ("F"), which the SQL reading takes for two values (#3717). No other field is
-    stored in two forms. Never raises: any other value is compared as it is.
-    """
-    return name == "gender" and gender_word(entered) == gender_word(answer)
-
-
 def entries_taken_back(submission, answers):
     """The ``(entity, key, field)`` of each answer that takes an entry back.
 
     ``answers`` are ``submission``'s ``(FieldInput, answer)`` pairs. Only a
     household or ordinary Member field answered with ParishSoft's known value
-    can be one, and not a gender that is the entered one (``same_gender``). One
-    query, and none for a Family's first response.
+    can be one. One query, and none for a Family's first response.
     """
     if submission.prior_submission_id is None:
         return frozenset()
-    asked = {
-        (field.entity, str(field.identity), field.field): answer
+    asked = [
+        (field.entity, str(field.identity), field.field)
         for field, answer in answers
         if field.entity in {"family", "member"}
         and field.field not in TERMINAL_NAMES
         and answered_as_parishsoft(field, answer)
-    }
+    ]
     if not asked:
         return frozenset()
     with connection.cursor() as cursor:
         cursor.execute(
-            # The entered value as text: a gender's own, and null for none.
-            "SELECT asked.entity, asked.key, asked.field, taken.entered_value #>> '{}'"
+            "SELECT asked.entity, asked.key, asked.field"
             " FROM unnest(%s::text[], %s::text[], %s::text[])"
             " asked(entity, key, field)"
-            " CROSS JOIN LATERAL stewardship_census_entry_taken_back_v1("
-            "%s, asked.entity, asked.key, asked.field) taken",
+            " WHERE EXISTS (SELECT 1 FROM stewardship_census_entry_taken_back_v1("
+            "%s, asked.entity, asked.key, asked.field))",
             [*map(list, zip(*asked, strict=True)), submission.pk],
         )
-        return frozenset(
-            (entity, key, name)
-            for entity, key, name, entered in cursor.fetchall()
-            if not same_gender(name, entered, asked[entity, key, name])
-        )
+        return frozenset(cursor.fetchall())
 
 
 def reports_taken_back(submission, changes):

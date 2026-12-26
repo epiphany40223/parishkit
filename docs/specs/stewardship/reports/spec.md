@@ -3685,8 +3685,6 @@ living Member of its Family; blank otherwise,
 DUID worded as on the page (the DUID, "New Member", or blank for a
 household change), What
 changed, ParishSoft now (blank where ParishSoft's value is not known, also on
-a Family's gender change once it is entered, which
-[no refresh checks](../review-pipeline/spec.md#what-is-confirmable), and on
 a value the Family
 [took back after it was entered](../review-pipeline/spec.md#taken-back-after-it-was-entered),
 or a [report](../review-pipeline/spec.md#reports-taken-back-after-they-were-entered),

@@ -836,6 +836,9 @@ FROZEN = {
     "0267_resume_paused_reports.sql": (
         "2d478927a9ebef84ed2256107896cbfc195b091d66c3edb6df26460b1dff43a2"
     ),
+    "0268_gender_as_word.sql": (
+        "8c5eae9a25438a10c92337ebb92ab8260de51fa2562ba5dcbf02d25dc1f34a82"
+    ),
 }
 
 

@@ -87,9 +87,8 @@ doesn't check [their Ministry requests](help:ministry-requests#enter).
 ## When ParishSoft doesn't match {#mismatch}
 
 A refresh looks for what you entered, but it doesn't check a
-[change the parish added](help:census-changes#check-added) or a gender.
-Compare a gender by eye in ParishSoft. M means Male, F means Female and U means
-Unspecified.
+[change the parish added](help:census-changes#check-added). ParishSoft's codes
+for a gender are M for Male, F for Female and U for Unspecified.
 
 - **Entered incorrectly**: correct ParishSoft, then choose **Entered by hand**
   again. If the two values look the same, one may have an extra space: type the

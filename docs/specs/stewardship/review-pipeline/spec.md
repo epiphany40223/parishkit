@@ -441,9 +441,7 @@ canonical comparison; an Ignored item is never marked. A gender is compared
 as a word: once ParishSoft holds "F" for an answer or a reviewer's value of
 "Female", the form shows it unmarked, neither changed nor awaiting parish
 review ([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The
-page shows, and an untouched Submit stores, the same as with the mark. A
-gender the parish added keeps its mark, because left as drawn it still makes a
-change ([below](#taken-back-after-it-was-entered)). The form never names
+same holds for a gender the parish added. The form never names
 the reviewer, says why a value differs from what the Family typed, or
 mentions ParishSoft, as the
 [Effective-value merge](../data/spec.md#effective-value-merge) already
@@ -835,17 +833,9 @@ one value. A refresh that finds another value in place of one an update run
 wrote settles it too (that change is then a Conflict), but not after Back to
 review, since a change open again gets no refresh check.
 
-A gender is compared as a word: an entered "Female" and an answer stored as
-ParishSoft's "F" are one value, so a Family that leaves a right entry as drawn
-takes nothing back
-([#3717](https://github.com/epiphany40223/parishkit/issues/3717)). The form,
-its [marks](#one-working-change-set) and the storing of a Submit read it so.
-A refresh, its checks and the database function below still take the two for
-different values, which refuses no Submit. An open change that the parish
-added is not covered: an added "Female" that a refresh already reads as "F",
-left as drawn, still makes a change To review, because the database requires a
-row for any answer that differs from the added value
-([What the reviewed form shows](#what-the-reviewed-form-shows)).
+A gender is compared as a word, as [everywhere](#refresh-checks): an entered
+"Female" and an answer stored as ParishSoft's "F" are one value, so a Family
+that leaves a right entry as drawn takes nothing back.
 
 A mark Staff have since undone still counts, as for a
 [pledge](#financial-stream), because the value may have been typed first. So
@@ -912,13 +902,13 @@ a form that takes one of these back sends no answer for it. Not covered: the
 mailing address has no ParishSoft value to equal. A value a
 refresh read is forgotten once a later refresh stores another one on the same
 change, or when the Member was gone at that refresh and the change was closed:
-an answer equal to a later value can then make a needless row. So can a gender
-that a refresh read as entered, when the Family submitted again and a later
-refresh read another one, corrected by the parish: the function doesn't know
-the code it read for the entered word. A withdrawal stored before this rule,
-with the Member then said to be gone before the next answer, stays unrecorded.
+an answer equal to a later value can then make a needless row. So, once, can a
+gender that a refresh read before frozen file 0268, which left no check, and that
+the parish then corrected before the next refresh. A withdrawal stored before
+this rule, with the Member then said to be gone before the next answer, stays
+unrecorded.
 
-`stewardship_census_entry_taken_back_v1` (frozen files 0244 and 0249) is the one
+`stewardship_census_entry_taken_back_v1` (frozen files 0244, 0249 and 0268) is the one
 reading of an unread entry: `responses/taken_back.py` makes the change from it, the
 derived guard admits the change by it, and Census changes and the Timeline read
 the note from it. The database admits the change and does not require it, so a
@@ -1834,6 +1824,17 @@ since frozen file 0252 by both checks of a submit):
   of these, also when ParishSoft had no value before it: it waits for a review or
   for another value.
 
+**A gender is one value, as a code and as its word.** ParishSoft gives `M`, `F` or
+`U`, a change holds Male, Female or Unspecified, and an answer left as drawn is
+stored as the code. The same rule reads the code as its word, in either case, since
+frozen file 0268
+([#3717](https://github.com/epiphany40223/parishkit/issues/3717)), so a gender
+follows every rule above and below as any other field does. An unknown code or a
+blank equals only itself. No stored row is rewritten: the next refresh checks a
+gender that was marked Entered by hand and never checked, confirms a right one that
+an earlier release called Entered incorrectly, and ends a Conflict that was one only
+for this reason.
+
 The value recorded at a census Entered by hand mark is the change's stored
 ParishSoft value, which the mark freezes (for a mark made before #1689 too;
 normally it equals A), except for a mark made again over Entered incorrectly
@@ -1998,7 +1999,7 @@ only when a value was recorded and ParishSoft holds another one.
 A hand-entered item is confirmable when some ParishSoft read returns its
 field:
 
-- **Confirmable**: Member names, prefix, suffix, birth date, marital
+- **Confirmable**: Member names, prefix, suffix, birth date, gender, marital
   status, email, phones, language, deceased status and date, a Member
   leaving the household, a new Member appearing (by the ParishSoft Member
   ID recorded at its mark, [above](#refresh-checks)), Ministry joins and
@@ -2009,10 +2010,7 @@ field:
   methods, the Family's
   mailing address, a New Member marked without its ParishSoft Member DUID
   (until one is given, [above](#refresh-checks)),
-  the pledge frequency until its mapping is verified (below), a gender
-  (ParishSoft gives a code and the change holds a word, so a refresh makes no
-  check until both sides compare the word,
-  [#3717](https://github.com/epiphany40223/parishkit/issues/3717)), and the
+  the pledge frequency until its mapping is verified (below), and the
   non-ParishSoft streams.
 
 The census email opt-out answer corresponds to the Family's ParishSoft

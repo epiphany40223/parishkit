@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal, localcontext
+from itertools import combinations_with_replacement
 from uuid import UUID
 
 import pytest
@@ -11,7 +12,10 @@ from parishkit.stewardship.responses.comparison import (
     ComparisonValueError,
     ValueKind,
     canonical_value,
+    value_key,
 )
+from parishkit.stewardship.responses.inputs import FieldInput
+from parishkit.stewardship.responses.merge import KnownValue
 
 
 @pytest.mark.parametrize(
@@ -161,3 +165,52 @@ def test_invalid_comparison_types_do_not_echo_private_values(kind, value):
     with pytest.raises(ComparisonValueError) as caught:
         canonical_value(kind, value)
     assert str(caught.value) == "The field has no valid canonical comparison value."
+
+
+# Every form of each gender, no value in each form, and values that are neither.
+GENDERS = (
+    ("M", "m", " M ", "Male"),
+    ("F", "f", " F ", "Female"),
+    ("U", "u", "Unspecified"),
+    (None, "", "  "),
+    ("X",),
+    ("female",),
+    ("Fem",),
+    ("MF",),
+)
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    list(
+        combinations_with_replacement(
+            [(value, place) for place, group in enumerate(GENDERS) for value in group],
+            2,
+        )
+    ),
+)
+def test_a_gender_is_one_value_as_a_code_and_as_its_word(left, right):
+    """And no other two are one (#3717): an unknown code equals only itself."""
+    keys = [value_key(ValueKind.GENDER, value) for value, _ in (left, right)]
+    assert (keys[0] == keys[1]) == (left[1] == right[1])
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [("M", "Male"), ("f", "Female"), (" U ", "Unspecified"), ("X", "X"), ("", None)],
+)
+def test_a_gender_code_is_compared_as_its_word(value, key):
+    """The literal keys, which migration 0268's check states for the SQL twin."""
+    assert value_key(ValueKind.GENDER, value) == key
+
+
+def test_no_other_kind_reads_a_gender_code():
+    """A nickname F is not Female, nor a marital status M Male."""
+    for kind in (ValueKind.TEXT, ValueKind.ENUM):
+        assert value_key(kind, "F") == "F" and value_key(kind, "M") == "M"
+
+
+def test_a_form_open_across_the_upgrade_keeps_its_gender():
+    """Its digest names the kind and the value as the releases before #3717 did."""
+    field = FieldInput("member", 3, "gender", ValueKind.GENDER, KnownValue(True, "F"))
+    assert field.comparison() == ("member", 3, "gender", "enum", True, "F")
