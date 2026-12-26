@@ -657,7 +657,9 @@ rehearsals never count. Families that have never submitted see no banner.
 
 A parish can [switch off](../family-page-designer/spec.md#switches-for-the-three-boxes)
 each of the form's three "cannot" boxes, and have "cannot attend" on another page.
-This spec describes the form with all three on and that one here.
+This spec describes the form with all three on and that one here. A parish can also
+ask [questions of its own](../family-page-designer/spec.md#own-questions) on most
+pages; that section says how the form and Review show them.
 
 The page shows its "Welcome" heading, then the parish's welcome text,
 always in full, then the page's one answer in a panel headed "Attending Mass
@@ -1668,7 +1670,8 @@ form's order: Attending Mass (only when "cannot attend" is given or taken
 back; after the section of
 [its page](../family-page-designer/spec.md#switches-for-the-three-boxes) when that isn't
 Welcome), Family information, each person, Financial stewardship and Additional
-information. Each is a panel with, in this order:
+information. The [parish's own questions](../family-page-designer/spec.md#own-questions)
+stand in their page's section, or in one of their own. Each is a panel with, in this order:
 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
