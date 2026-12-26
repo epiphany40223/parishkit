@@ -2163,7 +2163,8 @@ def test_send_monitor_settles_only_after_seeing_work(tmp_path):
     # The log counts run on the host for this project's labelled containers.
     counts = shlex.split(calls[1])
     # Logs since the poll (1 s here) plus 10 s.
-    assert counts[:2] == ["sh", "-c"] and counts[-2:] == ["stewardship", "11s"]
+    assert counts[:2] == ["sh", "-c"]
+    assert counts[-2:] == ["stewardship", "11s"]
     assert "label=com.docker.compose.project=$p" in counts[2]
 
 
@@ -2184,6 +2185,81 @@ def test_send_monitor_defaults_since_and_records_its_timeout(tmp_path):
     record = (tmp_path / "ops.log").read_text()
     assert "the production initial send to settle" in record
     assert "limit 1 minutes, elapsed" in record
+
+
+# ---------------------------------------------------------------------------
+# The log counts (#3951), with an ssh that runs the remote command here, so the
+# script's own remote text runs, against a stand-in docker.
+HOST_SSH = (
+    SSH_Q
+    + r"""
+printf '%s\n' "${@: -1}" >>"$FAKE_DIR/ssh.calls"
+exec sh -c "${@: -1}"
+"""
+)
+# psql prints the next line of psql.lines. FAKE_PS_STATUS and FAKE_BAD_LOG (a
+# container) fail those calls. Each container logs one error, and one deadlock
+# on stderr.
+HOST_DOCKER = r"""
+case "$1" in
+    exec)
+        cat >/dev/null
+        queue=$FAKE_DIR/psql.lines
+        head -n 1 "$queue"
+        tail -n +2 "$queue" >"$queue.new"
+        mv "$queue.new" "$queue" ;;
+    ps)
+        if [ -n "${FAKE_PS_STATUS-}" ]; then
+            echo "docker ps failed" >&2
+            exit "$FAKE_PS_STATUS"
+        fi
+        printf '%s\n' ${FAKE_CONTAINERS-web worker} ;;
+    logs)
+        if [ "${@: -1}" = "${FAKE_BAD_LOG-}" ]; then
+            if [ "$2 $3" != "--tail 0" ]; then echo "a private line"; fi
+            echo "docker logs failed" >&2
+            exit 1
+        fi
+        echo "ERROR one"
+        echo "Deadlock found" >&2 ;;
+esac
+"""
+SETTLING = (
+    "12:00:00 | pending=3 | accepted_last_min=4",
+    "12:01:00 | delivered=3 | accepted_last_min=3",
+)
+
+
+def run_docker(tmp_path, script, *args, psql_lines=SETTLING, **env):
+    """run_host with the remote command run here."""
+    executable_stub(tmp_path / "bin", "docker", HOST_DOCKER)
+    result, calls, _ = run_host(
+        tmp_path, OPS / script, *args, psql_lines=psql_lines, fake_ssh=HOST_SSH, **env
+    )
+    return result, calls
+
+
+@pytest.mark.parametrize(
+    "env,needle",
+    [
+        ({"FAKE_PS_STATUS": "1"}, "docker ps failed"),
+        ({"FAKE_CONTAINERS": ""}, "No container of project stewardship is running"),
+        ({"FAKE_BAD_LOG": "web"}, "The log of web could not be read"),
+        ({"FAKE_BAD_LOG": "worker"}, "The log of worker could not be read"),
+    ],
+    ids=["ps", "none", "first-log", "last-log"],
+)
+def test_logs_not_read_are_never_counted_as_zero(tmp_path, env, needle):
+    """A log count that failed, for one container too, prints ? (#3951), with
+    Docker's own error and never a log line."""
+    result, _ = run_docker(tmp_path, "send-monitor.sh", **env)
+    assert result.returncode == 0, result.stderr
+    out = result.stdout.splitlines()
+    assert [x.split(" | ")[-1] for x in out[:2]] == ["deadlock=? errors=?"] * 2
+    assert "errors=0" not in result.stdout and "deadlock=0" not in result.stdout
+    assert needle in result.stderr
+    assert result.stderr.count("docker logs failed") == 2 * ("FAKE_BAD_LOG" in env)
+    assert "private" not in result.stdout + result.stderr
 
 
 # ---------------------------------------------------------------------------

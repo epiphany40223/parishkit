@@ -3,7 +3,8 @@
 # outbox messages of one purpose and mode created since SINCE, by state; how
 # many the mail provider accepted in the last minute; the first and last
 # acceptance; and how many deadlock and error lines the deployment's
-# containers logged since about the previous line. It stops once the send
+# containers logged since about the previous line (`?` when the logs could
+# not all be read; the reason is on standard error). It stops once the send
 # has settled (a poll saw pending work, and now no message is pending,
 # submitting or waiting to retry) or at the watch limit, so start it before
 # or during the send. Read-only: the query (send-monitor.sql, beside this
@@ -88,10 +89,15 @@ project=${STEWARDSHIP_PROJECT:-stewardship}
 # Counted on the host so that only two numbers cross ssh, over the
 # containers Compose labels as this project's. One line, because a
 # multi-line command would reach the host's shell in bash-only $'...'
-# quoting. Each container's log since a little before the previous line.
+# quoting. Each container's log since a little before the previous line. It
+# prints the counts only when it read every container's log: a Docker call
+# that fails, or a list with no container, ends it with an error instead, so
+# a log nobody read never counts as one without errors (#3951). A log that
+# fails is asked for again with --tail 0, which shows Docker's own error and
+# no log line: a line may hold private details.
 logs_since="$((poll + 10))s"
 # shellcheck disable=SC2016 # expanded by the host's shell, not here
-counts='p=$1 s=$2; d=0; e=0; for c in $(docker ps --filter "label=com.docker.compose.project=$p" --format "{{.Names}}"); do l=$(docker logs --since "$s" "$c" 2>&1); n=$(printf "%s\n" "$l" | grep -ci deadlock); d=$((d + n)); n=$(printf "%s\n" "$l" | grep -cE "ERROR|CRITICAL|Traceback"); e=$((e + n)); done; echo "deadlock=$d errors=$e"'
+counts='p=$1 s=$2; d=0; e=0; names=$(docker ps --filter "label=com.docker.compose.project=$p" --format "{{.Names}}") || exit; if [ -z "$names" ]; then echo "No container of project $p is running, so no log was read." >&2; exit 4; fi; for c in $names; do l=$(docker logs --since "$s" "$c" 2>&1) || { r=$?; docker logs --tail 0 "$c" >/dev/null; echo "The log of $c could not be read (docker logs exited $r)." >&2; exit "$r"; }; n=$(printf "%s\n" "$l" | grep -ci deadlock); d=$((d + n)); n=$(printf "%s\n" "$l" | grep -cE "ERROR|CRITICAL|Traceback"); e=$((e + n)); done; echo "deadlock=$d errors=$e"'
 
 ops_log "watching $mode $purpose messages created since $since"
 start=$SECONDS
@@ -107,7 +113,7 @@ while :; do
     fi
     if ! OPS_TIMEOUT_RETURNS=1 ops_capture logs ops_ssh sh -c "$counts" sh "$project" \
         "$logs_since" </dev/null; then
-        logs="log counts failed"
+        logs="deadlock=? errors=?"
     fi
     echo "$line | $logs"
     # The second field is "state=n state=n ..." or "none". Settled needs a

@@ -279,7 +279,9 @@ by itself.
   prints one line per minute while a send runs: the messages of one
   purpose and mode by state, how many were accepted in about the last
   minute, the first and last acceptance, and the deadlock and error lines
-  the deployment's containers logged. Start it before or during the send;
+  the deployment's containers logged. `deadlock=? errors=?` means the logs
+  could not all be read (standard error says why), so it is not a zero:
+  look at the logs yourself. Start it before or during the send;
   it stops once a poll that saw unfinished work is followed by one with
   none. The Administrator's view of the same send is **Family email
   progress**; see the launch runbooks'
