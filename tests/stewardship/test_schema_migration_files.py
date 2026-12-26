@@ -845,6 +845,9 @@ FROZEN = {
     "0270_follow_up_halt_log.sql": (
         "da09f92edf3167a0f06d5248a21e399becc0a5927d19a2ac297ab86516415cad"
     ),
+    "0271_drop_exact_exports.sql": (
+        "5d988de68f728fcca22e6e4484b86573e7619d8c193f3b89ee7d1b14d2489523"
+    ),
 }
 
 

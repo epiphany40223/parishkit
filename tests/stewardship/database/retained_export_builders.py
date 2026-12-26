@@ -1,15 +1,12 @@
 """Retained export requests that no page or command makes any more (#2780).
 
-A latest-data export (``export exact create``) and one Ministry's join or
-leave list (``export ministry``) were requested only by Admin commands
-that #2780 retired with no replacement page. The Ministry list an
-installation already holds keeps its status page, Cancel, Retry and
-Download; the latest-data export's page is gone (#3902), but its worker
-still runs one. So these tests make such requests here, exactly as the
-retired services did: in the same work transaction, with the same
-inputs, task and audit event, so every SQL guard the services met still
-applies. Run them on the web login (``task_login(ServiceRole.WEB)``), as
-the command did.
+One Ministry's join or leave list (``export ministry``) was requested only
+by an Admin command that #2780 retired with no replacement page. The list
+an installation already holds keeps its status page, Cancel, Retry and
+Download. So these tests make such a request here, exactly as the retired
+service did: in the same work transaction, with the same inputs, task and
+audit event, so every SQL guard the service met still applies. Run it on
+the web login (``task_login(ServiceRole.WEB)``), as the command did.
 """
 
 from uuid import uuid4
@@ -19,11 +16,8 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.schemas import Action, Outcome
 from parishkit.stewardship.campaigns.work_locks import (
     export_transaction,
-    work_transaction,
 )
 from parishkit.stewardship.jobs.storage import enqueue
-from parishkit.stewardship.reports.exact_models import ExactExportRequest
-from parishkit.stewardship.reports.exact_tasks import TASK_TYPE as EXACT_TASK
 from parishkit.stewardship.reports.export_models import (
     ExportRequest,
     MinistryExportSnapshot,
@@ -35,88 +29,7 @@ from parishkit.stewardship.reports.export_services import (
     audit,
     authorize,
 )
-from parishkit.stewardship.reports.facts import FactUnavailable
 from parishkit.stewardship.reports.ministries import MinistryQuery, can_report
-from parishkit.stewardship.reports.selection import current_inputs
-from parishkit.stewardship.source.pins import pin_snapshot
-
-
-def create_exact_export(
-    store,
-    user_id,
-    *,
-    campaign_id,
-    population_scope,
-    format,
-    browser_timezone,
-    request_key,
-):
-    """A latest-data export request, frozen once, as the retired command made.
-
-    The current-scope source rows are pinned in the same transaction (a
-    database guard requires it). A replay of the same request key returns
-    the original request; one with other values is ``ExportRequestBound``.
-    """
-
-    def admit(*args):
-        """Recheck the requester's access and the campaign at each effect."""
-        authorize(store, user_id)
-        admit_campaign(campaign_id, mutating=True)
-        return True
-
-    with work_transaction():
-        admit()
-        previous = ExactExportRequest.objects.filter(
-            requester_id=user_id, request_key=request_key
-        ).first()
-        if previous is not None:
-            if (
-                previous.campaign_id,
-                previous.population_scope,
-                previous.format,
-                previous.browser_timezone,
-            ) != (campaign_id, population_scope, format, browser_timezone):
-                raise ExportRequestBound("Export request identity is already bound.")
-            return previous
-        inputs, _ = current_inputs(campaign_id, population_scope)
-        if inputs is None:
-            raise FactUnavailable("Campaign report inputs are unavailable.")
-        identifier, correlation_id = uuid4(), uuid4()
-        task = enqueue(
-            task_type=EXACT_TASK,
-            domain_request_id=identifier,
-            actor_id=user_id,
-            correlation_id=correlation_id,
-            idempotency_key=identifier,
-            admit=admit,
-        )
-        request = ExactExportRequest.objects.create(
-            id=identifier,
-            campaign_id=campaign_id,
-            requester_id=user_id,
-            request_key=request_key,
-            task_id=task.run_id,
-            configuration_id=SystemConfiguration.objects.get().active_configuration_id,
-            population_scope=population_scope,
-            source_id=inputs.source_id,
-            submission_watermark=inputs.submission_watermark,
-            review_watermark=inputs.review_watermark,
-            timezone_configuration_id=inputs.timezone_configuration_id,
-            through_date=inputs.through_date,
-            format=format,
-            browser_timezone=browser_timezone,
-            actor_id=user_id,
-            correlation_id=correlation_id,
-        )
-        if population_scope == "current":
-            pin_snapshot(
-                inputs.source_id,
-                parent_kind="report",
-                parent_id=request.pk,
-                admit=admit,
-            )
-        audit(Action.EXPORT_REQUESTED, request, user_id, outcome=Outcome.STARTED)
-        return request
 
 
 def create_ministry_export(

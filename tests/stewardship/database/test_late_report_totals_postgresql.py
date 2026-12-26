@@ -43,7 +43,6 @@ from parishkit.stewardship.reports.chart_specs import participation_chart
 from parishkit.stewardship.reports.comparison import LateEntries
 from parishkit.stewardship.reports.comparison_reads import compare, comparison_day
 from parishkit.stewardship.reports.documents import participation_document
-from parishkit.stewardship.reports.exact_models import ExactExportResolution
 from parishkit.stewardship.reports.facts import begin_fact_set
 from parishkit.stewardship.reports.materialization import (
     materialize_fact_set,
@@ -60,12 +59,12 @@ from parishkit.stewardship.reports.report_email_models import (
 from parishkit.stewardship.reports.selection import current_inputs
 
 from .auth_builders import signed_in
+from .before_drop_exact_exports import before_0271
 from .campaign_builders import campaign_clock
 from .report_builders import add_digest, execute
 from .source_builders import permit, running_source_task
 from .task_logins import task_login
 from .test_campaign_comparison_postgresql import in_process
-from .test_exact_exports_postgresql import request_exact, run_exact
 from .test_ministry_reports_postgresql import actor
 from .test_open_form_postgresql import (  # noqa: F401
     after_close,
@@ -295,31 +294,6 @@ def test_a_report_email_after_a_late_response_reports_its_day(
         ).date() - timedelta(days=1)
 
 
-def test_an_exact_export_after_a_late_response_runs_to_its_day(
-    live_response_service, google
-):
-    """The export request's guard admits today capped at the report end
-    (0192), the inputs the requester records, and the worker builds the
-    generation through the late day."""
-    harness = live_response_service
-    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
-    with after_close(harness):
-        admin, _ = signed_in()
-        late = enter_late(harness, admin, family)
-        day = local_date(harness, late.submitted_at)
-    with campaign_clock(harness.campaign.active_configuration.ends_at + timedelta(5)):
-        principal = user("admin@example.org")
-        with task_login(ServiceRole.WEB, exact=True):
-            request = request_exact(harness, principal, population_scope="historical")
-        assert request.through_date == day
-        assert request.submission_watermark == late.campaign_sequence
-        with task_login(ServiceRole.WORKER, exact=True):
-            assert run_exact(harness, request)
-    resolution = ExactExportResolution.objects.get(request=request)
-    assert resolution.fact_set.last_date == day
-    assert rows(resolution.fact_set)[-1].cumulative_responses == 1
-
-
 MIGRATION = (
     Path(__file__).resolve().parents[3]
     / "src/parishkit/stewardship/schema/migrations/0192_late_report_totals.sql"
@@ -348,7 +322,8 @@ STALE_0192 = {
 @pytest.mark.parametrize("stale", STALE_0192)
 def test_migration_0192_self_check_refuses_a_stale_install(stale):
     """0192's DO block passes on the installed schema and fails when any one
-    replaced body lacks #2298's change. The file's own transaction-local
+    replaced body lacks #2298's change (with what 0271 dropped since, which
+    the block names, put back). The file's own transaction-local
     ACL capture runs first, as in the migration; each stale install runs in
     a rolled-back transaction."""
     text = MIGRATION.read_text(encoding="utf-8")
@@ -359,6 +334,7 @@ def test_migration_0192_self_check_refuses_a_stale_install(stale):
     body = text[start : text.index("$$;", start) + 3]
     assert body.count(new) == 1
     with transaction.atomic(), connection.cursor() as cursor:
+        before_0271(cursor)
         cursor.execute(acl)
         cursor.execute(check)
         cursor.execute(body.replace(new, old))

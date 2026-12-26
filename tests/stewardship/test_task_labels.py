@@ -82,3 +82,10 @@ def test_every_task_type_has_a_plain_name():
     declared = declared_task_types()
     assert len(declared) > 20
     assert sorted(declared - set(TASK_NAMES)) == []
+
+
+def test_a_removed_exports_old_tasks_keep_their_plain_name():
+    """No code declares the latest-data export's type any more (#3902), but
+    its old tasks stay in the list."""
+    assert "report_exact_export" not in declared_task_types()
+    assert TASK_NAMES["report_exact_export"] == "Calculating a report export"

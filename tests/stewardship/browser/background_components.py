@@ -36,7 +36,7 @@ ROWS = [
     ("outbox_delivery", "queued", "unspecified", 0, 0, False, None),
     ("source_refresh", "running", "fetching", 1000, 4000, True, "Full refresh"),
     ("family_mail_prepare", "retry_wait", "preparing", 120, 1031, True, None),
-    ("report_exact_export", "abandoned", "rendering", 3, 7, True, None),
+    ("report_export", "abandoned", "rendering", 3, 7, True, None),
     ("census_publication", "succeeded", "verifying", 36, 36, True, None),
     ("report_export_cleanup", "failed", "compacting", 0, 1, True, None),
     ("report_email_prepare", "cancelled", "unspecified", 0, 0, False, None),
@@ -179,7 +179,7 @@ def components(context, admin):
         HELP_LIST: listing(ROWS, "all", (2, 1, 1, 1), admin_chrome=helped(None)),
         # A task's page in each state.
         "/background-task-queued": task(
-            "report_exact_export",
+            "report_export",
             "queued",
             HISTORY[:1],
             wait=QueueWait(

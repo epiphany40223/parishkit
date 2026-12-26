@@ -2771,9 +2771,8 @@ effect and is refused. The request and capture triggers take the campaign
 lock themselves, and so do the work gate, lifecycle transition, end-date
 admission and go-live gate triggers, so the order holds without the
 application helpers. Inside a
-transaction that already holds the work-order lock, such as the exact-export
-handoff, admission takes nothing more, since that lock already excludes every
-transition.
+transaction that already holds the work-order lock, admission takes nothing
+more, since that lock already excludes every transition.
 
 No other transition needs the campaign lock. The restore review flag is set
 only by a restore, never by a running transaction. A configuration activation
@@ -2781,12 +2780,10 @@ reads no export, so an export bound to the configuration that was active when
 it was admitted is simply ordered before the activation, and the worker
 rechecks current policy before it renders. A fact generation that admission
 pins is protected by that generation's row lock, which fact compaction also
-takes, and each report capture reads one statement snapshot. Exact-export
-requests, export cancellation and the worker's attempt, publication and
-cleanup keep the work-order lock: an exact request binds the current source
-pointer and submission watermark and pins its source snapshot, which order
-against source promotion and submission; and cancellation and publication
-each check that the other has not happened.
+takes, and each report capture reads one statement snapshot. Export
+cancellation and the worker's attempt, publication and cleanup keep the
+work-order lock: cancellation and publication each check that the other has
+not happened.
 
 ## Effective-value merge
 

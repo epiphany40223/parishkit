@@ -14,13 +14,13 @@ def add_fact_grants(tables, columns, *, worker):
         "fact_build_receipt",
         "fact_pointer",
         "fact_pin",
-        # Whether a latest-data export has ended and released its inputs
-        # (#1398, migration 0109): ids and counts only.
+        # Which ended exports' saved data is discarded (#1398): ids and
+        # counts only. Nothing here reads it since 0271 (#3902); taking the
+        # grant away would need a REVOKE of its own.
         "export_discard",
         # Whether an export still links the generation (#1398): an ended
         # one's discard clears the link so compaction may remove it.
         "export_request",
-        "exact_export_resolution",
     ):
         tables.setdefault("stewardship_" + name, set()).add("SELECT")
     for name in ("request", "result"):

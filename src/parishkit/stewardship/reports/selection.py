@@ -3,7 +3,7 @@
 This service never builds synchronously or substitutes a new scope. It exposes
 the expected input tuple and the selected document's own as-of metadata so the
 HTML owner can conspicuously label Updating without calling stale data current.
-Queued exact export/digest requests are a separate owner, not this read path.
+Queued report emails are a separate owner, not this read path.
 """
 
 from contextlib import ExitStack, contextmanager

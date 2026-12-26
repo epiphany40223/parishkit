@@ -74,7 +74,7 @@ from .retention import pin_facts
 from .testing_figures import testing_participation
 
 # The other owners whose exact fact generation a report send may reuse.
-FACT_OWNERS = frozenset({TASK_TYPE, "daily_digest_prepare", "report_exact_export"})
+FACT_OWNERS = frozenset({TASK_TYPE, "daily_digest_prepare"})
 # The source and fact pins of a report send name its preparation, under the
 # digests' parent kind (frozen file 0156's retention triggers).
 PIN_KIND = "digest"

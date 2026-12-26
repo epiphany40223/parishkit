@@ -170,7 +170,6 @@ def test_background_assembly_binds_exact_keys_role_and_closed_registry(
             "leader_email_prepare",
             "operational_slack",
             "report_facts",
-            "report_exact_export",
             "report_fact_verification",
             "family_mail_prepare",
             "family_mail_test",
@@ -292,7 +291,6 @@ def test_scheduler_registry_is_metadata_only():
     handlers = background.scheduler_handlers()
     assert set(handlers) == {
         "report_facts",
-        "report_exact_export",
         "report_fact_verification",
         "family_mail_prepare",
         "family_mail_test",
@@ -533,7 +531,6 @@ def test_only_bootstrap_worker_can_omit_installed_source_key(
             "leader_email_prepare",
             "operational_slack",
             "report_facts",
-            "report_exact_export",
             "report_fact_verification",
             "family_mail_prepare",
             "family_mail_test",

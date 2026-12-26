@@ -15,7 +15,6 @@ from parishkit.stewardship.accounts.configuration_models import (
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.audit.schemas import Action, ContextKind, Outcome, sanitize
 from parishkit.stewardship.reports import export_services
-from parishkit.stewardship.reports.exact_models import ExactExportRequest
 from parishkit.stewardship.reports.export_models import ExportRequest
 from parishkit.stewardship.reports.information_rendering import (
     information_records,
@@ -53,22 +52,21 @@ AUDIT_SCOPE_CASES = (
 )
 
 
-@pytest.mark.parametrize("kind", ["exact", "participation", "ministry"])
-def test_shared_audit_preserves_each_request_model(monkeypatch, kind):
-    """Exact-generation requests share the audit helper but have no report field."""
+@pytest.mark.parametrize("kind", ["participation", "ministry"])
+def test_an_audit_entry_names_its_report(monkeypatch, kind):
+    """Only a Ministry export's entry also names its Ministries."""
     configuration = AppliedConfigurationVersion(parish=Parish())
-    request = (ExactExportRequest if kind == "exact" else ExportRequest)(
+    request = ExportRequest(
         configuration=configuration,
         campaign_id=uuid4(),
         format="xlsx",
-    )
-    if kind != "exact":
-        request.report = kind
-        request.authorization_scope = {
+        report=kind,
+        authorization_scope={
             "operational": False,
             "ministries": [4, 9],
             "result_ministries": [4],
-        }
+        },
+    )
     recorded = []
     monkeypatch.setattr(
         export_services,
@@ -88,11 +86,9 @@ def test_shared_audit_preserves_each_request_model(monkeypatch, kind):
     assert evidence["current_parish"] is True
     assert "parish_id" not in evidence
     assert evidence["actor_id"] == actor
-    # Each names its report kind (a latest-data export is participation)
-    # and format (#1398).
-    report = "participation" if kind == "exact" else kind
+    # Each names its report kind and format (#1398).
     assert evidence["context"] == (
-        {"outcome": Outcome.STARTED, "report": report, "format": "xlsx", "count": 1}
+        {"outcome": Outcome.STARTED, "report": kind, "format": "xlsx", "count": 1}
         | (
             {"ministry_duids": [4], "ministry_operational": False}
             if kind == "ministry"
@@ -101,18 +97,18 @@ def test_shared_audit_preserves_each_request_model(monkeypatch, kind):
     )
 
 
-@pytest.mark.parametrize("kind", ["exact", "participation", "ministry"])
+@pytest.mark.parametrize("kind", ["participation", "ministry"])
 @pytest.mark.parametrize(
     "roles,scope,owner,permitted",
     [
-        (("staff",), (), True, {"exact", "participation", "ministry"}),
+        (("staff",), (), True, {"participation", "ministry"}),
         (("ministry_leader",), (4, 9), True, {"ministry"}),
         (("ministry_leader",), (9,), True, set()),
         (("staff",), (), False, set()),
-        (("administrator",), (), False, {"exact", "participation", "ministry"}),
+        (("administrator",), (), False, {"participation", "ministry"}),
     ],
 )
-def test_shared_authorization_keeps_request_model_boundaries(
+def test_authorization_keeps_each_reports_boundaries(
     monkeypatch,
     kind,
     roles,
@@ -120,14 +116,13 @@ def test_shared_authorization_keeps_request_model_boundaries(
     owner,
     permitted,
 ):
-    """Exact requests keep global report/ownership policy, never Ministry grants."""
+    """A participation export keeps global report policy, never Ministry grants."""
     actor = Principal(uuid4(), frozenset(roles), frozenset(scope))
-    request = (ExactExportRequest if kind == "exact" else ExportRequest)(
+    request = ExportRequest(
         requester_id=actor.identity if owner else uuid4(),
+        report=kind,
+        authorization_scope={"operational": False, "ministries": [4, 9]},
     )
-    if kind != "exact":
-        request.report = kind
-        request.authorization_scope = {"operational": False, "ministries": [4, 9]}
     monkeypatch.setattr(export_services, "current_principal", lambda *_: actor)
     if kind in permitted:
         assert export_services.authorize(None, actor.identity, request=request) == actor

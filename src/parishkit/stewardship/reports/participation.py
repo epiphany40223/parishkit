@@ -162,8 +162,9 @@ class ParticipationDocument:
     financial_enabled: bool
     days: tuple[ParticipationDay, ...]
     # The Response dashboard's Summary its export captured when requested
-    # (``participation_summary.ParticipationSummary``, #1557); None for a
-    # latest-data handoff, an earlier request and the daily email's chart.
+    # (``participation_summary.ParticipationSummary``, #1557); None for an
+    # earlier request, one the removed latest-data export (#3902) handed over
+    # and the daily email's chart.
     summary: object = None
     # The campaign's end date, from the generation's own configuration: the
     # charts mark the close when the series runs past it, with responses

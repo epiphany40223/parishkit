@@ -56,9 +56,7 @@ OWNER_ONLY_TYPES = {"family_address_retry"}
 # Task types whose code was removed (#2201, #2233) but whose frozen SQL creator
 # and execution map entries stay until a later migration: no code site
 # creates them, so the SQL map lists a login the code no longer uses.
-# The latest-data export's last creator was its page's Retry (#3902); its
-# worker handler goes with its SQL entries.
-RETIRED_TYPES = {"setup_source_load", "report_exact_export"}
+RETIRED_TYPES = {"setup_source_load"}
 
 
 class Site(NamedTuple):
@@ -327,11 +325,6 @@ SITES = {
             # A report email's Send a test to me (#2036).
             "reports/report_email_test.py",
         },
-    ),
-    "reports/exact_tasks.py::_handoff": site(
-        # The exact-export handler hands its renderer a report_export.
-        "report_export",
-        WORKER,
     ),
     # --- No runtime caller -------------------------------------------------
     "campaigns/catchup_allocation.py::allocate_activation": site(

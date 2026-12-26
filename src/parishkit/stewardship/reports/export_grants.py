@@ -29,7 +29,7 @@ def add_export_grants(tables, columns, *, role):
             tables[snapshot].add("INSERT")
     # The Response dashboard's Summary capture (migration 0142, #1557): the
     # web captures it and the worker renders it; the request table's deferred
-    # check reads it on every request either makes. The discard clears it as
+    # check reads it on every request the web makes. The discard clears it as
     # the schema owner, so no other role reads it.
     summary = "stewardship_participation_export_snapshot"
     if role in {"web", "worker"}:
@@ -45,19 +45,11 @@ def add_export_grants(tables, columns, *, role):
         columns.setdefault("stewardship_source_address", {}).setdefault(
             "SELECT", set()
         ).update({"id", "canonical"})
-    if role != "download":
-        for name in ("request", "cancel", "resolution"):
-            tables.setdefault("stewardship_exact_export_" + name, set()).add("SELECT")
     if role in {"worker", "scheduler", "web"}:
         columns.setdefault("stewardship_portal_user", {}).setdefault(
             "SELECT", set()
         ).update({"id", "email", "hosted_domain", "disabled"})
-    if role == "web":
-        for name in ("request", "cancel"):
-            tables["stewardship_exact_export_" + name].add("INSERT")
     if role == "worker":
-        tables["stewardship_exact_export_resolution"].add("INSERT")
-        tables["stewardship_export_request"].add("INSERT")
         tables.setdefault("stewardship_fact_pin", set()).add("INSERT")
     if role in {"web", "download"}:
         for name in ("download_grant", "download_use"):

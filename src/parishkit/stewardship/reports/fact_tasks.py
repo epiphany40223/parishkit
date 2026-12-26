@@ -186,14 +186,6 @@ def admit_facts(action, status):
         return TaskRun.objects.filter(
             pk=demand.claimed_task_id, root_id=status.root_id
         ).exists()
-    if action in {"hint", "claim"}:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT stewardship_exact_priority_v1(%s,%s)",
-                (demand.campaign_id, demand.population_scope),
-            )
-            if cursor.fetchone()[0]:
-                return False
     if (
         action == "explicit_retry"
         and not TaskRun.objects.filter(

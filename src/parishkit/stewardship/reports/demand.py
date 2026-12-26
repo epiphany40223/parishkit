@@ -1,7 +1,7 @@
 """Transactional debounce/claim bookkeeping, separate from calculation scheduling.
 
 Domain events call request_rebuild inside their own transaction so their visible
-change and requested calculation commit together. Exact exports/digests call
+change and requested calculation commit together. Report emails call
 begin_fact_set directly and never consume interactive pending revisions.
 """
 
@@ -28,12 +28,11 @@ from .inputs import FactInputs
 from .models import CampaignDailyFactSet, CampaignFactRebuildDemand
 from .recovery import recover_fact_set
 
-# Exact consumers whose building generation an ordinary claim may take over
+# Consumers with exact inputs of their own (report emails, and the digests
+# before them), whose building generation an ordinary claim may take over
 # once none of their runs holds a live lease (#3064). The database's fact
-# runtime binding (frozen migration 0230) admits the same owners and rule.
-EXACT_OWNERS = frozenset(
-    {"report_exact_export", "daily_digest_prepare", "report_email_prepare"}
-)
+# runtime binding (frozen migrations 0230 and 0271) admits the same owners and rule.
+EXACT_OWNERS = frozenset({"daily_digest_prepare", "report_email_prepare"})
 # SQLSTATE check_violation, which the fact guards raise when they refuse.
 _CHECK_VIOLATION = "23514"
 

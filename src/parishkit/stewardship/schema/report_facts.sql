@@ -96,38 +96,11 @@ BEGIN
         IF TG_OP='UPDATE' AND NOT EXISTS(SELECT 1 FROM stewardship_task_run
             WHERE id=OLD.task_id AND root_id=owned_task.root_id)
             AND NOT EXISTS(SELECT 1 FROM stewardship_task_run prior
-                WHERE prior.id=OLD.task_id AND prior.task_type IN ('report_exact_export','daily_digest_prepare','report_email_prepare')
+                WHERE prior.id=OLD.task_id AND prior.task_type IN ('daily_digest_prepare','report_email_prepare')
                   AND NOT EXISTS(SELECT 1 FROM stewardship_task_run active
                     WHERE active.root_id=prior.root_id AND active.state IN ('queued','running','retry_wait','abandoned'))
                   AND NOT EXISTS(SELECT 1 FROM stewardship_fact_demand WHERE claimed_generation_id=OLD.id)) THEN
             RAISE EXCEPTION 'Report recovery cannot replace a recoverable root' USING ERRCODE='23514';
-        END IF;
-        RETURN NEW;
-    END IF;
-    IF owned_task.task_type='report_exact_export' THEN
-        SELECT * INTO exact_request FROM stewardship_exact_export_request
-            WHERE id=owned_task.domain_request_id AND task_id=owned_task.root_id;
-        IF NOT FOUND OR ROW(NEW.campaign_id,NEW.population_scope,NEW.source_id,
-            NEW.submission_watermark,NEW.review_watermark,
-            NEW.timezone_configuration_id,NEW.through_date)
-            IS DISTINCT FROM ROW(exact_request.campaign_id,exact_request.population_scope,
-                exact_request.source_id,exact_request.submission_watermark,
-                exact_request.review_watermark,
-                exact_request.timezone_configuration_id,exact_request.through_date)
-            OR NOT stewardship_export_authorized_v1(exact_request.requester_id)
-            OR NOT stewardship_export_admitted_v1(exact_request.campaign_id,true)
-            OR EXISTS(SELECT 1 FROM stewardship_exact_export_cancel WHERE request_id=exact_request.id)
-            OR EXISTS(SELECT 1 FROM stewardship_exact_export_resolution WHERE request_id=exact_request.id) THEN
-            RAISE EXCEPTION 'Exact builder differs from its admitted frozen request' USING ERRCODE='23514';
-        END IF;
-        IF TG_OP='UPDATE' AND NOT EXISTS(SELECT 1 FROM stewardship_task_run
-            WHERE id=OLD.task_id AND root_id=owned_task.root_id)
-            AND NOT EXISTS(SELECT 1 FROM stewardship_task_run prior
-                WHERE prior.id=OLD.task_id AND prior.task_type IN ('report_exact_export','daily_digest_prepare','report_email_prepare')
-                  AND NOT EXISTS(SELECT 1 FROM stewardship_task_run active
-                    WHERE active.root_id=prior.root_id AND active.state IN ('queued','running','retry_wait','abandoned'))
-                  AND NOT EXISTS(SELECT 1 FROM stewardship_fact_demand WHERE claimed_generation_id=OLD.id)) THEN
-            RAISE EXCEPTION 'Exact recovery cannot replace a recoverable root' USING ERRCODE='23514';
         END IF;
         RETURN NEW;
     END IF;
@@ -157,7 +130,7 @@ BEGIN
                 demand.requested_review_watermark,
                 demand.requested_timezone_configuration_id,demand.requested_through_date)
         AND EXISTS(SELECT 1 FROM stewardship_task_run prior
-            WHERE prior.id=OLD.task_id AND prior.task_type IN ('report_exact_export','daily_digest_prepare','report_email_prepare')
+            WHERE prior.id=OLD.task_id AND prior.task_type IN ('daily_digest_prepare','report_email_prepare')
               AND NOT EXISTS(SELECT 1 FROM stewardship_task_run active
                 WHERE active.root_id=prior.root_id AND active.state='running'
                   AND active.lease_expires_at>clock_timestamp())
@@ -185,8 +158,7 @@ BEGIN
             JOIN stewardship_task_run t ON t.id=f.task_id
             WHERE f.id=NEW.parent_id AND f.source_id=NEW.snapshot_id
                 AND f.population_scope='current' AND f.state='building'
-                AND t.task_type IN ('report_facts','report_exact_export',
-                    'report_email_prepare')
+                AND t.task_type IN ('report_facts','report_email_prepare')
                 AND stewardship_fact_live(f.task_id,f.task_fence,f.worker_id)) THEN
         RAISE EXCEPTION 'Worker fact input pin requires its exact retained builder'
             USING ERRCODE='23514';
@@ -196,3 +168,26 @@ END $$;
 CREATE CONSTRAINT TRIGGER fact_input_pin_commit AFTER INSERT ON public.stewardship_source_pin
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
     EXECUTE FUNCTION public.stewardship_fact_input_pin_commit_v1();
+
+-- A worker pins facts only for a report email, by its live capture. The name
+-- is from the latest-data export (#3902), which this first guarded.
+CREATE FUNCTION public.stewardship_exact_fact_pin_guard_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
+BEGIN
+    -- A report email's facts (#1786) are pinned to its preparation, with
+    -- the snapshot that names them, by its live capture.
+    IF current_user='pk_stewardship_worker' AND NEW.parent_kind='digest' THEN
+        IF NOT EXISTS(SELECT 1 FROM stewardship_report_email_snapshot s
+            WHERE s.preparation_id=NEW.parent_id AND s.fact_set_id=NEW.fact_set_id
+              AND stewardship_report_email_live_v1(s.preparation_id,s.run_id,s.fence,s.worker_id)) THEN
+            RAISE EXCEPTION 'Report fact protection requires its exact snapshot' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF current_user='pk_stewardship_worker' THEN
+        RAISE EXCEPTION 'Worker fact protection is limited to report emails' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER exact_fact_pin_insert BEFORE INSERT ON stewardship_fact_pin
+FOR EACH ROW EXECUTE FUNCTION stewardship_exact_fact_pin_guard_v1();

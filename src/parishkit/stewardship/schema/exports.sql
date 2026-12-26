@@ -123,19 +123,16 @@ LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
 BEGIN
     -- The one admitted change (#1398, migration 0109): once an ended
     -- export's saved data is discarded, its discard, run as the schema
-    -- owner, clears the request's or the latest-data resolution's link to
-    -- the fact generation it used, so fact compaction may remove it.
+    -- owner, clears the request's link to the fact generation it used, so
+    -- fact compaction may remove it.
     IF TG_OP='UPDATE'
-       AND TG_TABLE_NAME IN ('stewardship_export_request','stewardship_exact_export_resolution')
+       AND TG_TABLE_NAME='stewardship_export_request'
        AND to_jsonb(OLD)->>'fact_set_id' IS NOT NULL
        AND to_jsonb(NEW)->'fact_set_id'='null'::jsonb
        AND to_jsonb(NEW)-'fact_set_id'=to_jsonb(OLD)-'fact_set_id'
        AND pg_has_role(current_user,(SELECT relowner FROM pg_class WHERE oid=TG_RELID),'USAGE')
        AND EXISTS(SELECT 1 FROM stewardship_export_discard d
-           WHERE (TG_TABLE_NAME='stewardship_export_request'
-                  AND d.request_id=(to_jsonb(OLD)->>'id')::uuid)
-              OR (TG_TABLE_NAME='stewardship_exact_export_resolution'
-                  AND d.exact_request_id=(to_jsonb(OLD)->>'request_id')::uuid)) THEN
+           WHERE d.request_id=(to_jsonb(OLD)->>'id')::uuid) THEN
         RETURN NEW;
     END IF;
     -- A Testing export's records go with their request at go-live
@@ -156,15 +153,9 @@ DECLARE facts stewardship_daily_fact_set%ROWTYPE;
         names stewardship_family_test_names_export_snapshot%ROWTYPE;
         timeline stewardship_timeline_export_snapshot%ROWTYPE;
         comparison stewardship_comparison_export_snapshot%ROWTYPE;
-        handoff boolean; inputs_valid boolean:=false;
+        inputs_valid boolean:=false;
 BEGIN
     PERFORM stewardship_export_campaign_lock_v1(NEW.campaign_id,false);
-    SELECT EXISTS(SELECT 1 FROM stewardship_exact_export_resolution x
-        JOIN stewardship_exact_export_request r ON r.id=x.request_id
-        WHERE x.export_id=NEW.id AND x.fact_set_id=NEW.fact_set_id
-          AND ROW(NEW.campaign_id,NEW.requester_id,NEW.request_key,NEW.configuration_id,NEW.format,NEW.browser_timezone)=
-              ROW(r.campaign_id,r.requester_id,NEW.id,r.configuration_id,r.format,r.browser_timezone)
-          AND stewardship_fact_live(x.run_id,x.fence,x.worker_id)) INTO handoff;
     IF NEW.report='participation' AND NEW.parameters OPERATOR(pg_catalog.?) 'mode' THEN
         -- A Testing rehearsal's figures are calculated for the export and
         -- kept in its own capture (0237, #3151): no fact generation.
@@ -277,9 +268,9 @@ BEGIN
     IF inputs_valid IS DISTINCT FROM true OR NEW.actor_id IS DISTINCT FROM NEW.requester_id
        OR NOT stewardship_export_request_authorized_v1(NEW.requester_id,NEW)
        OR NOT stewardship_export_admitted_v1(NEW.campaign_id,true)
-       OR (NOT handoff AND NOT EXISTS(SELECT 1 FROM stewardship_system_configuration
-           WHERE active_configuration_id=NEW.configuration_id))
-       OR (current_user='pk_stewardship_worker' AND NOT handoff)
+       OR NOT EXISTS(SELECT 1 FROM stewardship_system_configuration
+           WHERE active_configuration_id=NEW.configuration_id)
+       OR current_user='pk_stewardship_worker'
        OR (NEW.report<>'ministry' AND NEW.authorization_scope<>'{"capability":"campaign_report"}'::jsonb)
        -- A capture an ended export's discard cleared is never used again
        -- (#1398, migration 0109): its file could not be made.
