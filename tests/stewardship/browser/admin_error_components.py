@@ -32,6 +32,7 @@ from parishkit.stewardship.web.refusals import gone_response, unavailable_respon
 from parishkit.stewardship.web.security import FORM_CAUSE, RefusedForm, csrf_failure
 
 from .menu_components import BRANDING
+from .restore_review_components import review_chrome
 
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 
@@ -68,6 +69,8 @@ MANY = "/admin-error/two-reasons"
 # restore review the menu shows.
 SETUP = "/admin-availability/setup"
 RESTORING_SIGNED_IN = "/admin-availability/maintenance-signed-in"
+# An Administrator's POST refused during a review (#3961).
+REVIEW_FIRST = "/admin-availability/review-first"
 
 # The heading each state shows.
 HEADINGS = {
@@ -89,6 +92,7 @@ HEADINGS = {
     MANY: "Check your entries",
     SETUP: "The system is not configured yet",
     RESTORING_SIGNED_IN: "The site is being restored",
+    REVIEW_FIRST: "The Restore review comes first",
 }
 # The states drawn with the menu.
 SIGNED_IN = {
@@ -97,6 +101,7 @@ SIGNED_IN = {
     NOT_AVAILABLE,
     MANY,
     RESTORING_SIGNED_IN,
+    REVIEW_FIRST,
     FORM_OLD,
 }
 
@@ -269,6 +274,17 @@ def components(context, admin):
             "stewardship/availability.html",
             context
             | {"admin_chrome": admin, "admin": True, "setup": False, "status": 503},
+        ),
+        REVIEW_FIRST: render_to_string(
+            "stewardship/availability.html",
+            context
+            | {
+                "admin_chrome": review_chrome(admin) | {"page_help": None},
+                "admin": True,
+                "setup": False,
+                "review_url": "/admin/maintenance",
+                "status": 503,
+            },
         ),
     }
     return {path: ("text/html", body) for path, body in pages.items()}

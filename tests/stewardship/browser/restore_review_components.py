@@ -34,6 +34,8 @@ BLOCKED = "/restore-review-blocked"
 INERT_PREVIEW = "/restore-review-inert-preview"
 # The page before anything was found, in Testing (nothing is ever held).
 TESTING = "/restore-review-testing"
+# In Production with no current campaign: nothing to decide either (#3961).
+NO_CAMPAIGN = "/restore-review-no-campaign"
 # Nothing needs a hold, but a campaign change is still running (#1331).
 RELEASE_BLOCKED = "/restore-review-release-blocked"
 # The other refused steps (#3119): a send an earlier restore still holds, a
@@ -50,7 +52,33 @@ ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
 REMINDER = UUID(int=538)
 
 
-def review(now, *, groups=(), mode="production", needed=0):
+def review_chrome(admin):
+    """An Administrator's chrome during a review, from the ordinary one.
+
+    As ``admin_context._review_chrome`` builds it (#3961): the menu's one
+    entry is Restore review, no Help in the sidebar's foot, since the help
+    centre is closed, no counts, and the review's notice links the release.
+    The page's own Help control opens Held emails' Restore review section
+    (#3196), as control.page_help gives an Administrator.
+    """
+    match = SimpleNamespace(url_name="maintenance", namespace="admin", kwargs={})
+    return admin | {
+        "admin": False,
+        "home_url": PAGE,
+        "home_label": "Restore review",
+        "home_current": True,
+        "sections": [],
+        "breadcrumbs": [],
+        "background": None,
+        "testing": False,
+        "restored": True,
+        "review_url": f"{PAGE}#restore-release",
+        "help_url": None,
+        "page_help": control.page_help(ADMINISTRATOR, match, "maintenance"),
+    }
+
+
+def review(now, *, groups=(), mode="production", needed=0, campaign=True):
     """A review of a backup taken 14 hours before the restore."""
     return ReviewState(
         restore_id=UUID(int=1),
@@ -58,8 +86,8 @@ def review(now, *, groups=(), mode="production", needed=0):
         backup_at=now - timedelta(hours=15),
         restored_at=now - timedelta(hours=1),
         mode=mode,
-        campaign_name="2054 Stewardship",
-        campaign_state="active",
+        campaign_name="2054 Stewardship" if campaign else None,
+        campaign_state="active" if campaign else None,
         listed=bool(groups),
         groups=tuple(groups),
         in_flight=2 if groups else 0,
@@ -97,18 +125,7 @@ def components(context, admin):
             REMINDER, "reminder", None, unreviewed=1, resend_blocked="superseded"
         ),
     )
-    # The chrome during a review: no menu and no Help in the sidebar's foot,
-    # since the help centre is closed, but the page's own Help control at
-    # Held emails' Restore review section (#3196), as control.page_help
-    # gives an Administrator.
-    match = SimpleNamespace(url_name="maintenance", namespace="admin", kwargs={})
-    chrome = admin | {
-        "sections": [],
-        "breadcrumbs": [],
-        "restored": True,
-        "help_url": None,
-        "page_help": control.page_help(ADMINISTRATOR, match, "maintenance"),
-    }
+    chrome = review_chrome(admin)
 
     def page(state, release_refusal="", **step):
         """The page as the view renders it after one step.
@@ -133,7 +150,9 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/restore-review.html",
-                context | {"admin_chrome": chrome} | values,
+                context
+                | {"admin_chrome": chrome | {"testing": state.mode == "testing"}}
+                | values,
             ),
         )
 
@@ -141,6 +160,7 @@ def components(context, admin):
         # Before anything is found: 52 emails still need a hold.
         PAGE: page(review(now, needed=52)),
         TESTING: page(review(now, mode="testing")),
+        NO_CAMPAIGN: page(review(now, campaign=False)),
         LISTED: page(review(now, groups=found), listed=52, panel="emails"),
         GROUP_PREVIEW: page(
             review(now, groups=found), group=found[0], group_action="assume"

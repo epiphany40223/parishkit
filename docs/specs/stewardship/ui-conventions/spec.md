@@ -3579,7 +3579,10 @@ and the browser's `test_admin_error_pages.py`.
 - **The portal's unavailable page** (setup not finished, or a restore being
   reviewed) is only shown to someone signed in, so it has no sign-in link:
   it says in one line when the portal opens, and **Sign out** is a secondary
-  button.
+  button. An Administrator whose POST is refused during a restore review can
+  open the portal, so for them it says that the review comes first, and **Go
+  to Restore review** is the primary button
+  ([#3961](https://github.com/epiphany40223/parishkit/issues/3961)).
 
 ### Forms refused before any view
 

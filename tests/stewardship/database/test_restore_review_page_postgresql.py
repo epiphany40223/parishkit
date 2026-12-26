@@ -7,6 +7,7 @@ test_restore_review_postgresql.py.
 """
 
 import re
+from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from django.test import Client
 from parishkit.stewardship.accounts.automation_models import AutomationLogin
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.audit.models import CriticalEventAcknowledgement
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import (
     RestoreDeliveryHold,
@@ -26,6 +28,7 @@ from parishkit.stewardship.campaigns.models import (
 )
 from parishkit.stewardship.campaigns.runtime_models import CampaignWorkGate
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.observability import Event
 
 from ..policy_factory import address
 from .admin_cli_helpers.generic import generic
@@ -33,6 +36,8 @@ from .auth_builders import signed_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
 from .task_logins import task_login
+from .test_critical_events_postgresql import BANNER, critical
+from .test_critical_events_postgresql import ROUTE as ACKNOWLEDGE
 from .test_held_emails_page_postgresql import privileged_records, row_form
 from .test_restore_review_postgresql import (
     BACKUP,
@@ -46,6 +51,15 @@ from .test_restore_review_postgresql import (
 pytestmark = pytest.mark.django_db(transaction=True)
 
 PAGE = "/admin/maintenance"
+# The Admin addresses the access gate lets an Administrator use in a review.
+OPEN_DURING_REVIEW = {
+    PAGE,
+    "/admin/login",
+    "/admin/logout",
+    "/admin/session/status",
+    "/admin/session/renew",
+    "/admin/help/held-emails/",
+}
 # "Release the site" drawn unavailable (the {% button %} tag's disabled).
 RELEASE_UNAVAILABLE = re.compile(r"<button[^>]*\bdisabled\b[^>]*>\s*Release the site")
 
@@ -135,6 +149,73 @@ def test_only_the_restore_reviews_help_is_readable_during_the_review(under_revie
             response = signed_out.get(topic, **headers)
             assert response.status_code == 403
             assert b"help-held-emails-restore-review" not in response.content
+
+
+def test_the_frame_offers_an_administrator_only_the_review(under_review):
+    """No control of the frame that the gate refuses is drawn (#3961): the
+    menu's one entry is the review, and the counts with their polls, Find a
+    Family and the critical problems notice are left out. A stale
+    Acknowledge is refused, changes nothing and leads to the review, and the
+    notice is back, whole, after the release."""
+    browser = under_review
+    critical(Event.MAIL_PROVIDER_FAILED)
+    with campaign_clock(NOW), task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        text = browser.get(PAGE).content.decode()
+        topic = browser.get("/admin/help/held-emails/").content.decode()
+        refused = browser.post(
+            ACKNOWLEDGE,
+            {
+                "csrfmiddlewaretoken": browser.cookies["pk_admin_csrf"].value,
+                "shown": "stale",
+            },
+        )
+    for page in (text, topic, refused.content.decode()):
+        # Every Admin address drawn is one that the gate lets through.
+        assert {
+            address.split("#")[0]
+            for address in re.findall(
+                r'(?:href|action|data-[a-z-]*url)="(/admin/[^"]*)"', page
+            )
+        } <= OPEN_DURING_REVIEW
+        assert BANNER not in page and "data-find-family" not in page
+        assert "Go to Release the site" in page
+        assert re.findall(r'<li><a href="([^"]*)"', page[: page.index("<main")]) == [
+            PAGE
+        ]
+    assert 'aria-current="page">Restore review</a>' in text
+    assert '<li><a href="/admin/maintenance">Restore review</a></li>' in topic
+    assert 'id="restore-release"' in text
+    assert refused.status_code == 503
+    assert b"The Restore review comes first</h1>" in refused.content
+    assert not CriticalEventAcknowledgement.objects.exists()
+    # Released: the ordinary frame, with the problem still to acknowledge.
+    with campaign_clock(NOW), task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        post(browser, action="list")
+        released = post(
+            browser,
+            action="release-confirm",
+            key=str(uuid4()),
+            version=SystemConfiguration.objects.get().version,
+        )
+        assert released["Location"] == "/admin/"
+        home = browser.get("/admin/").content.decode()
+    assert BANNER in home and f'action="{ACKNOWLEDGE}#critical-events"' in home
+    assert "Go to Release the site" not in home
+    # The whole menu and the counts are back too.
+    assert 'href="/admin/system/logs/"' in home and "data-presence-url" in home
+
+
+def test_a_review_with_setup_unfinished_keeps_its_own_frame(
+    under_review, auth_service, settings
+):
+    """The gate checks a review before setup, so the frame does too (#3961)."""
+    settings.STEWARDSHIP_AUTH_RUNTIME = replace(
+        auth_service, setup_complete=lambda: False
+    )
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        text = under_review.get(PAGE).content.decode()
+    assert 'aria-current="page">Restore review</a>' in text
+    assert "Initial setup" not in text
 
 
 def test_list_settle_and_release_end_on_home(under_review):
@@ -238,6 +319,9 @@ def test_staff_see_a_plain_notice(auth_service, google):
     assert response.status_code == 503
     assert b"The site is being restored" in response.content
     assert b"Release the site" not in response.content
+    # Their notice keeps its words, with no link to the review (#3961).
+    assert b"Normal campaign activity is unavailable." in response.content
+    assert b"/admin/maintenance" not in response.content
     # Nor do they read the review's help: only an Administrator may (#3196).
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         topic = staff.get("/admin/help/held-emails/")

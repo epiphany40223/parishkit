@@ -60,6 +60,7 @@ NOTICES = {
     pages.MANY: DANGER,
     pages.SETUP: WARNING,
     pages.RESTORING_SIGNED_IN: WARNING,
+    pages.REVIEW_FIRST: WARNING,
 }
 
 
@@ -92,7 +93,8 @@ def test_each_state_fits_and_passes_axe_on_the_family_base(
 BACK, HOME = "Return to the previous page", "Go to Home"
 # Each state's buttons in order: the primary's words, then the secondary's
 # (#3417). Without the menu, the other way there, Home is always one of them.
-# The portal's unavailable page has no next step, so no primary.
+# The portal's unavailable page has no next step, so no primary, except for
+# an Administrator during a restore review (#3961).
 WAYS = {
     pages.NOT_FOUND: (HOME, None),
     pages.NOT_FOUND_BRANDED: (HOME, None),
@@ -112,6 +114,7 @@ WAYS = {
     pages.MANY: (BACK, None),
     pages.SETUP: (None, "Sign out"),
     pages.RESTORING_SIGNED_IN: (None, "Sign out"),
+    pages.REVIEW_FIRST: ("Go to Restore review", "Sign out"),
 }
 # The page's own controls (every visible link and button of its content) and
 # its notice's list items.

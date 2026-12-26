@@ -4,6 +4,7 @@ import re
 
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils.deprecation import MiddlewareMixin
 
 from parishkit.config import ConfigError
@@ -40,8 +41,13 @@ AUTH_ROUTES = frozenset(
 )
 
 
-def status_page(request, *, kind, admin=False):
-    """Only fixed messages and retry/logout controls cross an unavailable gate."""
+def status_page(request, *, kind, admin=False, review_first=False):
+    """Only fixed messages and retry/logout controls cross an unavailable gate.
+
+    ``review_first`` answers an Administrator's refused POST during a restore
+    review (#3961): waiting won't open the portal for them, so the page names
+    the Restore review and links to it.
+    """
     if kind not in {"setup", "maintenance"}:
         raise ValueError("Unknown portal availability state.")
     # The page draws its notice at the level this status gives it (#3100).
@@ -49,7 +55,12 @@ def status_page(request, *, kind, admin=False):
     response = render(
         request,
         "stewardship/availability.html",
-        {"setup": kind == "setup", "admin": admin, "status": status},
+        {
+            "setup": kind == "setup",
+            "admin": admin,
+            "review_url": reverse("admin:maintenance") if review_first else None,
+            "status": status,
+        },
         status=status,
     )
     response.stewardship_safe_error = True
@@ -143,8 +154,10 @@ class AccessGateMiddleware(MiddlewareMixin):
         GET or HEAD of exactly its address, as its page and as the Help
         panel's read; the help centre and every other topic stay closed. The
         topic view still checks the reader's role, and topics hold no parish
-        data.
+        data. Any other read redirects to the workflow, and any other POST is
+        refused, during a restore review with the way to it (#3961).
         """
+        review_first = False
         if admin and "administrator" in principal.roles:
             destination = "/admin/" + kind
             read = request.method in {"GET", "HEAD"}
@@ -162,7 +175,8 @@ class AccessGateMiddleware(MiddlewareMixin):
                 return None
             if read:
                 return HttpResponseRedirect(destination)
-        return status_page(request, kind=kind, admin=admin)
+            review_first = kind == "maintenance"
+        return status_page(request, kind=kind, admin=admin, review_first=review_first)
 
 
 # Read-only background-work views an Administrator may open during initial

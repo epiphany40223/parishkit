@@ -1661,10 +1661,11 @@ warning count. It is distinct from security-event acknowledgement, which is per
 recipient. Acknowledge acts [in place](../ui-conventions/spec.md#in-place-controls): the server still
 answers with Home, and the banner is taken from that answer on the page the
 Administrator is on, which keeps its address and everything else on it.
-A System health action that resolves a problem also acknowledges that
-problem's entries, as
-[health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner)
-describes.
+The banner is not drawn during a [restore review](#restore-release), which
+refuses Acknowledge and closes System logs; its entries stay unacknowledged,
+so it is back after the release. A System health action that resolves a
+problem also acknowledges that problem's entries, as [health problems on Home
+and in the banner](#health-problems-on-home-and-in-the-banner) describes.
 
 These banners, and the background, presence and "Not sure it arrived"
 counts, are the shell's page-wide notices: they stand at the top of the
@@ -1906,8 +1907,10 @@ Notes on the groups:
   which is the Users page itself. A group root with no entry available to
   the viewer redirects to Home.
 - Until initial setup completes, the only menu entry is the setup wizard,
-  which has its own stepper: nothing else works yet, so this is the one
-  exception to a stable menu shape.
+  which has its own stepper, and during a restore review an Administrator's
+  only entry is [Restore review](#restore-release)
+  ([#3961](https://github.com/epiphany40223/parishkit/issues/3961)): nothing
+  else works then, so these are the two exceptions to a stable menu shape.
 
 The sidebar's foot, below the menu's groups, holds **Help**
 ([the help centre](../ui/spec.md#the-help-centre)) for everyone who reads
@@ -8800,7 +8803,30 @@ Google round trip happened: a compromised web process could present one.
 **The Restore review page.** During a review the access gate sends an
 Administrator to the Restore review page (`/admin/maintenance`); Staff and
 Ministry leaders see a plain "The site is being restored" notice, and Families
-the neutral maintenance page. The page shows when the backup was taken and when
+the neutral maintenance page.
+
+The page begins with what is to be done, naming **Release the site**: find and
+decide on the emails that may have gone out, then release; or only the
+release, when no email needs a hold or has one, as in Testing or with no
+current campaign. So a page with nothing to decide does not look finished
+([#3961](https://github.com/epiphany40223/parishkit/issues/3961)). The
+standing "Restore review is required." notice, a warning, tells an
+Administrator that the site stays closed until they release it and links that
+panel, which takes focus; Staff and Ministry leaders read it without the link.
+
+An Administrator's frame offers nothing that the access gate refuses then
+(#3961). The menu's one entry is Restore review, where the parish's name and
+the help topic's trail lead too. Find a Family, the counts at the top of the
+page with their polls, the "Not sure it arrived" and critical-problems
+notices, and every other notice's link are left out until the release; a
+notice of a standing state (Testing, a pause, a closed Family portal) keeps
+its plain words, as Staff read them. The debug logging notice also leaves out
+its sentence about System health. A POST from a page opened before the review
+is still refused with nothing changed: "The Restore review comes first", with
+**Go to Restore review**. **Rejected.** Letting Acknowledge through the gate:
+during a review only the review changes anything.
+
+The page shows when the backup was taken and when
 it was restored, what may be lost between the two (Family responses, Staff and
 Administrator changes, sent emails, ParishSoft refreshes), and the current
 campaign. In Production it finds the held emails on request and lists them by

@@ -33,6 +33,10 @@ Administrator releases it from the Restore review page, which takes every
 other page's place. Families can't sign in, no Family email is sent, and
 Staff and Ministry leaders see a notice that the site is being restored.
 
+The top of the page says what to do, and the notice above it links the last
+step, **Release the site**. The rest of the menu, Find a Family and any
+notice of critical problems are back after the release.
+
 Anything recorded after the backup was taken is not in the restored data:
 Family responses, changes made by Staff or Administrators, emails sent and
 ParishSoft refreshes. The page shows when the backup was taken and when the
@@ -41,8 +45,10 @@ site was restored.
 In Production, choose **Find emails that may have gone out**. It holds the
 invitations and reminders that were due and aren't recorded as sent, and
 sends nothing. Compare each held send with the mail service's sent log for
-the time since the backup, then decide it as above. In Testing, nothing is
-held.
+the time since the backup, then decide it as above.
+
+In Testing, with no current campaign, or when no email needs a hold, there is
+nothing to decide: release the site.
 
 An email that was being handed to the mail service when the backup was
 taken isn't held. The page says how many there are; after release, settle

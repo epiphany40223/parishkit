@@ -9,6 +9,7 @@ from datetime import timedelta
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q
 from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.audit.critical_events import ACKNOWLEDGE_LIMIT
@@ -61,10 +62,13 @@ def portal_chrome(request):
         ).first()
     if configuration is None:
         return {}
+    admin = allows(actor, Capability.CONFIGURE)
+    if configuration.restore_review_required and admin:
+        # Before setup's: the access gate checks a restore review first too.
+        return {"admin_chrome": _review_chrome(request, actor, configuration, session)}
     if _setup_pending():
         match = getattr(request, "resolver_match", None)
         return {"admin_chrome": _setup_chrome(actor, configuration, session, match)}
-    admin = allows(actor, Capability.CONFIGURE)
     campaign = _current_campaign(configuration)
     # One state for the menu and the pages' own links (``menu_link``), so the
     # ParishSoft download is read at most once per request, shared with the
@@ -84,12 +88,7 @@ def portal_chrome(request):
         else ({}, [], None, {})
     )
     critical_groups = critical_summary(critical, critical_ended)
-    go_live = bool(
-        campaign
-        and CampaignCredentialState.objects.filter(
-            campaign=campaign, go_live_gate=True
-        ).exists()
-    )
+    go_live = _go_live(campaign)
     # The pause banner's detail, in either mode: a Testing pause (#531) holds
     # Testing email the way a Production pause holds live email.
     delivery_pause = None
@@ -113,9 +112,8 @@ def portal_chrome(request):
     placed = admin_navigation.placement(request)
     sections, breadcrumbs = admin_navigation.build(match, items, placed)
     if configuration.restore_review_required:
-        # The help centre is closed during a review, and the Restore review's
-        # topic is the one page under it that opens (#3196): its trail leaves
-        # out Help, which would only lead back to the review.
+        # Staff's or a Ministry leader's notice during a review: the help
+        # centre is closed then, so the trail leaves out Help (#3196).
         help_centre = reverse("admin:help")
         breadcrumbs = [crumb for crumb in breadcrumbs if crumb["url"] != help_centre]
     # Staff and Ministry leaders land on My review work, not Home (#1690):
@@ -215,15 +213,14 @@ def portal_chrome(request):
             # The person's name and role at the sidebar's foot (#2663).
             "account": _account(actor),
             # Help, beside the account in the sidebar's foot (#2614). None
-            # during a restore review: the help centre is closed then, and
-            # the page's own Help control opens its one topic (#3196).
+            # during a restore review: the help centre is closed then.
             **(
                 {"help_url": None, "help_current": None}
                 if configuration.restore_review_required
                 else help_entry(actor, match)
             ),
-            # The page's own Help control: its topic's address (#3196);
-            # during a restore review only the Restore review's.
+            # The page's own Help control: its topic's address (#3196). An
+            # Administrator's during a restore review is _review_chrome's.
             "page_help": page_help(
                 actor,
                 match,
@@ -236,6 +233,16 @@ def portal_chrome(request):
             ),
         }
     }
+
+
+def _go_live(campaign):
+    """Whether Production preparation holds ``campaign`` (its go-live gate)."""
+    return bool(
+        campaign
+        and CampaignCredentialState.objects.filter(
+            campaign=campaign, go_live_gate=True
+        ).exists()
+    )
 
 
 def _campaign_wizard(request, match, campaign, configuration, *, admin, go_live):
@@ -1167,6 +1174,74 @@ def _background_counts(actor, now):
         total=Count("id"),
         running=Count("id", filter=Q(state="running", lease_expires_at__gt=now)),
     )
+
+
+def _review_chrome(request, actor, configuration, session):
+    """Offer an Administrator only the Restore review until the release (#3961).
+
+    The access gate then sends every other Admin page back to the review and
+    refuses every POST but the review's own, so the frame draws no control
+    that would only end there: the menu's one entry is Restore review (the
+    parish's name leads there too), and Find a Family, the counts and their
+    30-second polls, and every notice's link or button are left out. The
+    critical problems notice is left out whole; its unacknowledged events
+    are untouched, so it is back on the first page after the release. A
+    standing state (Testing, a pause, a closed Family portal) keeps its
+    plain words, as Staff read them. As before setup (``_setup_chrome``),
+    ``admin`` is False: a presentation flag only, which grants or removes no
+    authority. ``review_url`` is the step that ends the review, which the
+    review's notice links; Staff and Ministry leaders, whose chrome is the
+    ordinary one, get none.
+    """
+    match = getattr(request, "resolver_match", None)
+    now = database_now()
+    campaign = _current_campaign(configuration)
+    parish = getattr(configuration.active_configuration, "parish", None)
+    review = reverse("admin:maintenance")
+    label = _("Restore review")
+    # Of any trail only its page stays, under the review: the review's help
+    # topic, or the page whose POST the gate refused.
+    _sections, trail = admin_navigation.build(
+        match, [], admin_navigation.placement(request)
+    )
+    return {
+        "admin": False,
+        "restored": True,
+        "review_url": f"{review}#restore-release",
+        "parish_name": parish.name if parish else None,
+        "home_url": review,
+        "home_label": label,
+        "home_current": bool(match and match.view_name == "admin:maintenance"),
+        "sections": [],
+        "breadcrumbs": [{"label": label, "url": review}, trail[-1]] if trail else [],
+        "flow_steps": [],
+        "back": {"label": label, "url": review},
+        "testing": configuration.mode == "testing",
+        "testing_recipient": None,
+        "debug_in_production": _debug_in_production(configuration),
+        "paused": bool(campaign and campaign.delivery_paused),
+        "delivery_pause": None,
+        "go_live": _go_live(campaign),
+        "key_changes": [],
+        "family_closed": family_maintenance.current_state().closed,
+        "critical_count": 0,
+        "critical_events": [],
+        "critical_shown": "",
+        "critical_limit": ACKNOWLEDGE_LIMIT,
+        "critical_since_day": None,
+        "background": None,
+        "find_family": None,
+        "delivery_unknown": None,
+        "presence_count": None,
+        "account": _account(actor),
+        "help_url": None,
+        "help_current": None,
+        # The review's own topic, the one the gate lets be read (#3196).
+        "page_help": page_help(actor, match, "maintenance"),
+        "server_now": now,
+        "absolute_deadline": session.expires_at,
+        "idle_deadline": min(session.expires_at, session.last_activity_at + ADMIN_IDLE),
+    }
 
 
 def _setup_chrome(actor, configuration, session, match=None):

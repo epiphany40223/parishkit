@@ -153,6 +153,16 @@ def test_standing_banners_are_labelled_not_announced_on_every_page():
     assert 'href="/admin/system/health/#health-debug"' in html
 
 
+def test_a_review_names_no_step_on_the_closed_system_health():
+    """During a restore review the debug notice keeps the server operator's
+    way, and leaves out the page that the access gate closes (#3961)."""
+    html = render_to_string(
+        "stewardship/admin-banners.html",
+        {"admin_chrome": {"debug_in_production": True, "review_url": "/review"}},
+    )
+    assert "ask the server operator" in html and "System health" not in html
+
+
 GENERAL = "See what needs attention now in System health"
 TILED_GROUP = {
     "label": "ParishSoft refresh failed",

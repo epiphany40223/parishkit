@@ -20,6 +20,15 @@
   the next line where the line is too short, and the action at the
   notice's end is hidden, so either width shows one Operating mode link.
   The banner itself is never hidden.
+
+  During a restore review an Administrator's chrome (admin_context's
+  _review_chrome, #3961) is drawn as Staff's (admin is false), so no notice
+  offers a link or a button that the access gate would refuse, and the
+  critical-problems notice, whose Acknowledge it would refuse too, is left
+  out until the release, as is the debug notice's sentence about System
+  health, which is closed then. The review's own notice alone has an action, to
+  the step that ends the review (review_url, theirs only). It is a warning,
+  not an error: a step to take, nothing that failed.
 {% endcomment %}
 {% if admin_chrome.testing %}
 <aside data-admin-chrome class="notice notice-warning notice-slim page-notice" aria-label="{% translate 'Testing mode' %}" data-testing-banner>
@@ -33,13 +42,14 @@
   <div class="notice-body">
     <p class="notice-title" id="debug-in-production-title">{% translate "Debug logging is on in Production" %}</p>
     <p>{% translate "The server is recording extra detail in its logs that can include Families' personal information. That is only acceptable while testing with disposable data, so debug logging must be off in Production." %}</p>
-    <p>{% translate "An Administrator can turn it off now with Turn off debug logging on System health." %} {% translate "To remove it for good, ask the server operator to set PARISHKIT_DEBUG_LOGGING to 0 (or leave it unset) and recreate every application container, as the deployment runbook describes." %} {% translate "This notice disappears once the web portal's debug logging is off." %}</p>
+    <p>{% if not admin_chrome.review_url %}{% translate "An Administrator can turn it off now with Turn off debug logging on System health." %} {% endif %}{% translate "To remove it for good, ask the server operator to set PARISHKIT_DEBUG_LOGGING to 0 (or leave it unset) and recreate every application container, as the deployment runbook describes." %} {% translate "This notice disappears once the web portal's debug logging is off." %}</p>
   </div>
   {% if admin_chrome.admin %}<a class="notice-action" href="{% url 'admin:system_health' %}#health-debug">{% translate "See debug logging in System health" %}</a>{% endif %}
 </aside>{% endif %}
-{% if admin_chrome.restored %}<aside data-admin-chrome class="notice notice-danger notice-slim page-notice" aria-label="{% translate 'Restore review' %}">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
-  <p class="notice-body"><strong class="notice-title">{% translate "Restore review is required." %}</strong> {% translate "Normal campaign activity is unavailable." %}</p>
+{% if admin_chrome.restored %}<aside data-admin-chrome class="notice notice-warning notice-slim page-notice" aria-label="{% translate 'Restore review' %}">
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
+  <p class="notice-body"><strong class="notice-title">{% translate "Restore review is required." %}</strong> {% if admin_chrome.review_url %}{% translate "The site stays closed until you release it." %}{% else %}{% translate "Normal campaign activity is unavailable." %}{% endif %}</p>
+  {% if admin_chrome.review_url %}<a class="notice-action" href="{{ admin_chrome.review_url }}">{% translate "Go to Release the site" %}</a>{% endif %}
 </aside>{% endif %}
 {% if admin_chrome.paused %}<aside data-admin-chrome class="notice notice-warning{% if not admin_chrome.delivery_pause %} notice-slim{% endif %} page-notice" aria-labelledby="delivery-paused-title">
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-pause"/></svg>

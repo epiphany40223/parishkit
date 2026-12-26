@@ -550,6 +550,24 @@ class ReviewState:
     reminders_blocked: int = 0
 
     @property
+    def to_decide(self):
+        """Whether an email needs a hold, or has one, to decide on (#3961).
+
+        Finding the emails turns needed into listed and deciding keeps them
+        listed, so the answer is the same through every step of a review.
+        """
+        return bool(self.needed or self.listed)
+
+    @property
+    def decides(self):
+        """Whether the page offers to find held emails (#3961).
+
+        Not in Testing, and not without a current campaign, unless an email
+        still needs a hold or has one.
+        """
+        return self.mode == "production" and bool(self.campaign_name or self.to_decide)
+
+    @property
     def unsettled(self):
         """Undecided emails of Families that can be emailed now; they stay held."""
         return sum(group.reachable for group in self.groups)

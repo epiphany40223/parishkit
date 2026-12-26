@@ -334,6 +334,17 @@ def test_release_while_a_campaign_change_runs_is_unavailable_with_why():
     assert "a campaign change or a purge is still running" in html
 
 
+def test_a_production_review_asks_for_emails_only_when_one_needs_a_hold():
+    """With nothing to hold, Release the site is the one step named first,
+    though Find stays offered; needed or found emails come first (#3961)."""
+    first = "first find the emails that may have gone out"
+    nothing = _restore_page(_review())
+    assert first not in nothing and "There are no emails to decide on." in nothing
+    assert "Find emails that may have gone out" in nothing
+    for state in (_review(needed=2), _review([GROUP])):
+        assert first in _restore_page(state)
+
+
 def test_restore_decisions_need_no_recent_sign_in():
     """Every decision and the release are available whatever the sign-in's age
     (#1547); a step refused because the session ended says so after the
