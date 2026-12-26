@@ -26,7 +26,7 @@ from parishkit.stewardship.campaigns.family_identity import FamilyStatus
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.rehearsals import invalidate_rehearsal
 
-from .auth_builders import unguarded
+from .auth_builders import start_without_valkey, unguarded
 from .campaign_builders import add_draft, campaign_clock
 from .credential_builders import family_code, family_link, keys, populate, rehearse
 from .response_builders import login
@@ -809,6 +809,26 @@ def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
         # optional help is the only configuration read.
         assert brand(response) == NEUTRAL_BRAND
     assert limited.content == still_limited.content == outage.content
+
+
+def test_a_start_without_valkey_closes_only_the_code(family_service):
+    """#3758: emailed links and signed-in Families go on; the code opens again
+    by itself, by the check that the web makes every 30 seconds."""
+    signed_in, _ = login(family_service.code)
+    back = start_without_valkey(family_service.service.limiter)
+    _, refused = login(family_service.code)
+    assert refused.status_code == 503 and refused["Retry-After"] == "5"
+    assert signed_in.get("/family/").status_code == 200
+    linked = Client()
+    response = linked.get("/access/" + family_service.token)
+    assert response.status_code == 302 and response["Location"] == "/family/"
+    assert linked.get("/family/").status_code == 200
+    back(due=False)
+    _, refused = login(family_service.code)
+    assert refused.status_code == 503
+    family_service.service.limiter.observe_health()
+    _, accepted = login(family_service.code)
+    assert accepted.status_code == 302 and accepted["Location"] == "/family/"
 
 
 def test_a_network_with_too_many_wrong_codes_is_told_so_and_links_still_work(

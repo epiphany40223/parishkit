@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -115,6 +116,8 @@ def test_health_command_admission_lease_and_cleanup(tmp_path, monkeypatch, autho
     monkeypatch.setattr(
         "parishkit.stewardship.runtime_grants.admit_runtime_database", admit
     )
+    outage = Mock(return_value=False)
+    monkeypatch.setattr(runtime_diagnostics, "limiter_outage_open", outage)
     with pytest.raises(ConfigError, match="web profile"):
         runtime_diagnostics.health_command(
             replace(config, service_role=ServiceRole.BOOTSTRAP)
@@ -129,5 +132,8 @@ def test_health_command_admission_lease_and_cleanup(tmp_path, monkeypatch, autho
     result = runtime_diagnostics.health_command(config)
     assert result == {"database": True, "valkey": True, "database_authority": authority}
     assert events[-2:] == ["sql_closed", "broker_closed"]
+    # A Valkey that answers a ping, but not the limiter (#3758).
+    outage.return_value = True
+    assert runtime_diagnostics.health_command(config)["valkey"] is False
     with StartupLease(RuntimeLayout(config).interlock, offline=True):
         pass

@@ -14,6 +14,30 @@ class ObservationUnavailable(Exception):
     """A bounded observation is incomplete, not evidence of five failed services."""
 
 
+def limiter_outage_open():
+    """Whether the web still records its limiter as unavailable (#3758).
+
+    A Valkey that answers a ping can refuse what the limiter's check reads;
+    sign-in is then closed. This reads the web's own record and changes
+    nothing: each start of the web, and its check while it runs, closes the
+    record once that check passes. A record that cannot be read, such as in
+    an older schema, says nothing.
+    """
+    from django.db import Error, connection
+
+    from .accounts.auth_models import AuthenticationIncident
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SET statement_timeout='2s'")
+            cursor.execute("SET lock_timeout='1s'")
+        return AuthenticationIncident.objects.filter(
+            kind="limiter_unavailable", resolved_at__isnull=True
+        ).exists()
+    except Error:
+        return False
+
+
 def health_command(configuration):
     """Inspect dependencies inside an admitted web container without serving HTTP.
 
@@ -57,6 +81,8 @@ def health_command(configuration):
                 result["database_authority"] = False
             else:
                 result["database_authority"] = True
+            if result["valkey"] and limiter_outage_open():
+                result["valkey"] = False
             return result
         finally:
             connections.close_all()

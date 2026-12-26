@@ -1,5 +1,7 @@
 """Runtime settings must satisfy the actual consumer, not a parallel test fixture."""
 
+from unittest.mock import Mock
+
 import pytest
 from allauth.socialaccount.adapter import _build_apps_from_settings
 
@@ -8,6 +10,7 @@ from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.runtime_web import (
     LOCAL_OAUTH_DOCUMENT,
     LOCAL_OAUTH_SENTINEL,
+    admit_limiter,
     fake_clock,
     google_provider_settings,
     parse_google_client,
@@ -66,3 +69,19 @@ def test_sentinel_holds_no_real_client_and_the_parser_needs_a_profile():
     assert "googleusercontent" not in LOCAL_OAUTH_SENTINEL["client_id"]
     with pytest.raises(ConfigError, match="requires a deployment profile"):
         parse_google_client(LOCAL_OAUTH_DOCUMENT, profile=None)
+
+
+def test_only_the_web_servers_own_start_goes_on_without_valkey(caplog):
+    """#3758: a credential's confirmation and the seeder still need Valkey."""
+    from redis.exceptions import ConnectionError
+
+    from parishkit.stewardship.accounts.limiting import Limiter
+
+    limiter = Limiter(Mock(), b"s" * 32, incident=Mock())
+    limiter.check_health = Mock(side_effect=ConnectionError("private-canary"))
+    with pytest.raises(ConnectionError):
+        admit_limiter(limiter, allow_outage=False)
+    limiter.incident.assert_not_called()
+    admit_limiter(limiter, allow_outage=True)
+    assert "authentication_health_observation_failed" in caplog.text
+    assert "private-canary" not in caplog.text

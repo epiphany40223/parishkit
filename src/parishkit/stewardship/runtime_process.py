@@ -174,7 +174,8 @@ def load_web_application(configuration, lease):
         from .runtime_web import configure_web
 
         lease.check()
-        configure_web(configuration)
+        # Emailed links and signed-in Families go on without Valkey (#3758).
+        configure_web(configuration, allow_outage=True)
         from django.conf import settings
 
         settings.STEWARDSHIP_WEB_LEASE = lease

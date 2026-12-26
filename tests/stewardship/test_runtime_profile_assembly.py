@@ -93,7 +93,7 @@ def test_every_service_role_runner_reaches_an_assembly_that_records_it():
     # The web runner assembles inside each Gunicorn worker's loader; the
     # background runner delegates to the operator assembly.
     assemblies = {
-        "configure_web(configuration)",
+        "configure_web(configuration, allow_outage=True)",
         "configure_operator_database(configuration)",
         "configure_background(",
         "load_web_application(configuration",
@@ -101,7 +101,7 @@ def test_every_service_role_runner_reaches_an_assembly_that_records_it():
     for name in runners.values():
         source = inspect.getsource(getattr(runtime_process, name))
         assert any(assembly in source for assembly in assemblies), name
-    assert "configure_web(configuration)" in inspect.getsource(
+    assert "configure_web(configuration, allow_outage=True)" in inspect.getsource(
         runtime_process.load_web_application
     )
     assert "configure_operator_database(configuration)" in inspect.getsource(

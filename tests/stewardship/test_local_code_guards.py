@@ -460,13 +460,13 @@ def test_the_refusal_reaches_the_developer(tmp_path, monkeypatch, capsys):
     lease = SimpleNamespace(check=lambda: None)
     refusal = GoogleClockRefused("A real Google OAuth client needs the normal clock.")
 
-    def refuse(configuration):
+    def refuse(configuration, *, allow_outage):
         raise refusal
 
     monkeypatch.setattr(runtime_web, "configure_web", refuse)
     with pytest.raises(GoogleClockRefused, match="needs the normal clock"):
         runtime_process.load_web_application("unused", lease)
-    monkeypatch.setattr(runtime_web, "configure_web", lambda configuration: 1 / 0)
+    monkeypatch.setattr(runtime_web, "configure_web", lambda configuration, **_: 1 / 0)
     with pytest.raises(ConfigError, match="Web worker admission failed"):
         runtime_process.load_web_application("unused", lease)
 

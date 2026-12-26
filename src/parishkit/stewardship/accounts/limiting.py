@@ -18,7 +18,9 @@ from time import monotonic
 from uuid import uuid4
 
 from django.db import DatabaseError, connection
-from redis.exceptions import RedisError
+from redis.exceptions import BusyLoadingError, RedisError
+from redis.exceptions import ConnectionError as StoreConnectionError
+from redis.exceptions import TimeoutError as StoreTimeoutError
 
 from parishkit.stewardship.authentication_policy import AuthenticationLimits
 
@@ -120,6 +122,16 @@ def source_network(address):
     return str(address)
 
 
+# What a Valkey that cannot be reached, or still loads its data, raises. Exact
+# types: a refused password is a subclass of the first, and is a wrong setting.
+UNREACHABLE = (StoreConnectionError, StoreTimeoutError, BusyLoadingError)
+
+# The least time between two checks that requests make in one process, and the
+# same while the process waits for its first (``Limiter.unchecked``).
+CHECK_SECONDS = 30
+UNCHECKED_SECONDS = 5
+
+
 class LimiterUnavailable(RuntimeError):
     """Guessable credentials must not be evaluated while storage is unavailable."""
 
@@ -218,6 +230,9 @@ class Limiter:
         self._outage = False
         self.health_lock = Lock()
         self.health_checked_at = None
+        # True from a start without Valkey until this process's first accepted
+        # health check, which that start could not make (check_start).
+        self.unchecked = False
 
     @property
     def outage(self):
@@ -250,7 +265,8 @@ class Limiter:
                 self._outage = False
 
     def check_health(self, *, force=False, skip_busy=False):
-        """Observe on first use and at most every 30 seconds in each process.
+        """Observe on first use and at most every 30 seconds in each process,
+        or every 5 while it is ``unchecked``.
 
         The durable baseline survives this process. OPS health/scheduler callers
         can force an observation without generating a synthetic login attempt.
@@ -269,10 +285,11 @@ class Limiter:
         if not self.health_lock.acquire(blocking=False):
             return False
         try:
+            gap = UNCHECKED_SECONDS if self.unchecked else CHECK_SECONDS
             if (
                 force
                 or self.health_checked_at is None
-                or monotonic() - self.health_checked_at >= 30
+                or monotonic() - self.health_checked_at >= gap
             ):
                 generation, _ = self._outage_state()
                 try:
@@ -287,6 +304,7 @@ class Limiter:
                     self.health_checked_at = monotonic()
                 if result is None:
                     return False
+                self.unchecked = False
                 # observe_store commits timestamp-fenced availability while it
                 # still holds the authentication lock. Do not resolve again here.
                 self._recover_outage(generation, result.available)
@@ -294,6 +312,23 @@ class Limiter:
         finally:
             self.health_lock.release()
         return False
+
+    def check_start(self):
+        """The first probe of a process that is about to serve (#3758).
+
+        Returns None, or, with Valkey unreachable, the outage it recorded as
+        the running service does: the process may start, and ``_call`` refuses
+        until a health check passes. Whatever else fails, such as a refused
+        password or command, is raised and must stop the start.
+        """
+        try:
+            self.check_health(force=True)
+        except RedisError as error:
+            if type(error) not in UNREACHABLE:
+                raise
+            self.unchecked = True
+            return self._unavailable_error()
+        return None
 
     def observe_health(self):
         """Force an unattended probe and retain failures without synthetic traffic."""
@@ -341,6 +376,9 @@ class Limiter:
         """Durable, deduplicated health notification precedes generic unavailability."""
         try:
             self.check_health()
+            if self.unchecked:
+                # An answer alone does not show that Valkey is set up rightly.
+                raise LimiterUnavailable("Authentication is temporarily unavailable.")
             observed_after = None
             generation, pending_outage = self._outage_state()
             if pending_outage:

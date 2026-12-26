@@ -14,6 +14,7 @@ from .accounts.key_files import _unique_object, parse_keyring, read_private
 from .accounts.metrics_credentials import MetricsCredential, credential_receipt
 from .deployment import DeploymentProfile, ServiceRole
 from .mail_catcher import fake_clock
+from .observability import Event, emit_failure
 from .runtime_budget import WEB_OBSERVER_CONNECTIONS
 from .runtime_database import database_settings, profile_settings
 from .runtime_health import RuntimeHealth
@@ -246,8 +247,12 @@ def install_request_runtimes(store, limiter, setup_complete, family_rings):
     settings.STEWARDSHIP_FAMILY_RUNTIME = FamilyRuntime(store, limiter, *family_rings)
 
 
-def configure_web(configuration):
-    """Admit mounts, key purposes, SQL roles and coherent authority before serving."""
+def configure_web(configuration, *, allow_outage=False):
+    """Admit mounts, key purposes, SQL roles and coherent authority before serving.
+
+    ``allow_outage`` is for the web server's own start alone: it goes on while
+    Valkey cannot be reached (``admit_limiter``).
+    """
     from django.conf import settings
 
     if settings.configured:
@@ -255,10 +260,25 @@ def configure_web(configuration):
     if admit_online_service(configuration) is not ServiceRole.WEB:
         raise ConfigError("Web startup requires its isolated service profile.")
     admit_lifecycle_mounts(configuration)
-    return configure_web_runtime(configuration)
+    return configure_web_runtime(configuration, allow_outage=allow_outage)
 
 
-def configure_web_runtime(configuration):
+def admit_limiter(limiter, *, allow_outage):
+    """Check the limiter's store before this process uses it (#3758).
+
+    With ``allow_outage`` a Valkey that cannot be reached is recorded and
+    logged as an outage while the site runs, and only what needs the limiter
+    stays closed. One that answers wrongly stops the start either way.
+    """
+    if not allow_outage:
+        limiter.check_health(force=True)
+        return
+    outage = limiter.check_start()
+    if outage is not None:
+        emit_failure(outage, event=Event.AUTH_HEALTH_FAILED)
+
+
+def configure_web_runtime(configuration, *, allow_outage=False):
     """Everything ``configure_web`` does after the mount admission.
 
     The web service calls this through ``configure_web``. The LOCAL seeder
@@ -392,7 +412,7 @@ def configure_web_runtime(configuration):
         incident=record_incident,
         limits=configuration.authentication_limits,
     )
-    limiter.check_health(force=True)
+    admit_limiter(limiter, allow_outage=allow_outage)
     install_request_runtimes(
         store, limiter, setup_is_complete, [rings[name] for name in FAMILY_RINGS]
     )

@@ -935,6 +935,10 @@ Documented first deployment order is:
 
 ### Online service startup
 
+This section is about PostgreSQL. The web service does not wait for Valkey: it
+starts without it, with
+[some sign-ins closed](../architecture/spec.md#family-credential-security).
+
 Every online service's refusal is one ERROR `startup_rejected` line whose
 `failure_kind` names the kind of check that refused (for example
 `database_unavailable` or `configuration_unavailable`), never exception text;
@@ -3921,9 +3925,15 @@ raises the CRITICAL web alert instead
 Readiness is an operator and alerting signal only; no proxy or orchestrator
 removes this single application instance from traffic when it fails. Admission
 middleware independently fails closed for guessable-credential authentication
-when Valkey is unavailable, without restarting an otherwise live web process;
-existing authenticated sessions and opaque-token exchange can remain available
-as specified by the architecture.
+when Valkey is unavailable, without restarting an otherwise live web process or
+keeping one from starting; existing authenticated sessions and opaque-token
+exchange can remain available as specified by the architecture. An upgrade
+still fails then: its last check, `pk-stewardship health`, asks Valkey itself,
+and also reports Valkey as failing while the web's own record of the limiter
+outage is open, as when Valkey answers but refuses what the limiter's check
+reads. Each start of the web, and its periodic check, closes that record once
+that check passes, so a record from an earlier process or a restored set does not count
+against a sound site. `/health/ready` and `/status` do not read it.
 
 The two HTTP health routes are internal-only and return no phase or reason
 detail. `pk-stewardship health` provides detailed operator diagnostics on the VM
@@ -4105,7 +4115,7 @@ rights, and needs no session.
 | The database refuses, or is gone | not ok | within about 20 seconds |
 | The database is too slow: the read passes its limit of 2 seconds, or 1 for a lock | not ok | within about 20 seconds |
 | The check takes more than 3 seconds, or hangs | not ok | once the last answer is a minute old; so at once for a monitor that asks once a minute or less often |
-| Valkey is down while web runs: new sign-ins with a code are refused, and background work does not start | not ok | within about 25 seconds |
+| Valkey is down while web runs or starts: new sign-ins with a code are refused, and background work does not start | not ok | within about 25 seconds |
 | Web is stopped | 503, Caddy's maintenance page | within about 5 seconds |
 | Web hangs, or the server, its network or its certificate fails | none; the monitor's own time limit | at once |
 | The worker, scheduler or mail sender restarts | ok, since the record it left is still current when the new one is written | |

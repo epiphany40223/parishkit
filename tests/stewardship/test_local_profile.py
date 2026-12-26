@@ -585,7 +585,8 @@ def test_only_development_reloads_the_web_process(profile, monkeypatch, settings
     assert runtime_process.gunicorn_options(configuration)["reload"] is reload
     application = object()
     monkeypatch.setattr(
-        "parishkit.stewardship.runtime_web.configure_web", lambda configuration: None
+        "parishkit.stewardship.runtime_web.configure_web",
+        lambda configuration, *, allow_outage: None,
     )
     monkeypatch.setattr("django.core.wsgi.get_wsgi_application", lambda: application)
     loaded = runtime_process.load_web_application(

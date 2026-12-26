@@ -129,7 +129,7 @@ def test_web_observer_reports_at_start_and_after_each_pass(monkeypatch):
     monkeypatch.setattr(health, "observe_once", Mock())
     monkeypatch.setattr(health, "randbelow", lambda bound: 0)
     value = health.PeriodicAuthenticationHealth(
-        object(),
+        SimpleNamespace(unchecked=False),
         check=Mock(),
         active=Mock(return_value=True),
         retire=Mock(),

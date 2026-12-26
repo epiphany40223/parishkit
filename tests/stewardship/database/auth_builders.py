@@ -56,6 +56,33 @@ def real_limiter():
         client.close()
 
 
+def start_without_valkey(limiter):
+    """Start ``limiter`` as a web process does while Valkey is unreachable.
+
+    Returns what brings Valkey back. The limiter and its client stay the same,
+    as in a process that is not restarted; the next check is then due.
+    """
+    pool = limiter.client.connection_pool
+    port = pool.connection_kwargs["port"]
+
+    def move(port):
+        """A pooled connection keeps the port it was made with: drop them all."""
+        pool.disconnect()
+        pool.reset()
+        pool.connection_kwargs["port"] = port
+
+    move(56380)  # Reserved: nothing listens there.
+    assert limiter.check_start() is not None
+
+    def back(*, due=True):
+        """Valkey answers again; ``due`` makes this process's next check due."""
+        move(port)
+        if due:
+            limiter.health_checked_at = None
+
+    return back
+
+
 def auth_runtime(tmp_path, settings, limiter, records=None):
     """Assemble the ordinary authentication runtime over an initial policy.
 

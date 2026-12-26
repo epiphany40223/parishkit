@@ -3,6 +3,7 @@
 from secrets import randbelow
 from threading import Event, Thread
 
+from .accounts.limiting import UNCHECKED_SECONDS
 from .observability import Event as LogEvent
 from .observability import emit_failure
 
@@ -79,6 +80,15 @@ class PeriodicAuthenticationHealth:
         finally:
             connections.close_all()
 
+    def pause(self):
+        """Wait for the next pass; true when the worker stops meanwhile.
+
+        A process that started without Valkey opens sign-in by its first
+        accepted check, so it looks more often, whether or not requests come.
+        """
+        unchecked = self.limiter.unchecked
+        return self.stop.wait(UNCHECKED_SECONDS if unchecked else INTERVAL_SECONDS)
+
     def run(self):
         """Sample every thirty seconds; failures never become healthy silence."""
         # This worker's status record first, so it shows as started at once.
@@ -86,10 +96,12 @@ class PeriodicAuthenticationHealth:
         # Stagger children that start together; proof still uses actual SQL
         # observations, not the random phase or elapsed wall time. Even the
         # latest first pass starts within the ninety-second continuity budget.
-        if self.stop.wait(INTERVAL_SECONDS * randbelow(1001) / 1000):
+        if not self.limiter.unchecked and self.stop.wait(
+            INTERVAL_SECONDS * randbelow(1001) / 1000
+        ):
             return
         # Startup already made a real probe, so subsequent ticks wait first.
-        while not self.stop.wait(INTERVAL_SECONDS):
+        while not self.pause():
             if not self.active():
                 break
             try:
