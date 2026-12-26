@@ -2198,7 +2198,9 @@ for where its commands differ.
    each. A send that was part way through needs care: see
    [a backup taken in the middle of a send](#restore-limitations-in-v1).
    Then they release the site, which opens it again as restored; emails
-   nobody decided on stay held and are not sent. Only after the release, start
+   nobody decided on stay held and are not sent. In Testing, or when no email
+   needs a hold, there is nothing to decide in the review, only the site to
+   release. Critical problems show only after the release. Only then, start
    `scheduler`, `worker`, `mail-dispatch`, `config-installer` and the
    credential installers.
    **A restore also undoes every configuration change made after the
