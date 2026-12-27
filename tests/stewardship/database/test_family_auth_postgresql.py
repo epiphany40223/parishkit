@@ -455,6 +455,28 @@ def test_logout_does_not_touch_admin_cookie(family_service):
     assert FamilySession.objects.get().revoked_at is not None
 
 
+def test_a_plain_visit_to_sign_out_signs_nobody_out(family_service):
+    """The update page loads itself again there by GET (#4011): the sign-in page
+    then says so, and its button signs out."""
+    client, _ = login(family_service.code)
+    before = FamilySession.objects.values().get()
+    for visit in (client.get, client.head):
+        away = visit("/family/logout?next=//elsewhere.example/")
+        assert (away.status_code, away["Location"]) == (302, "/?signout=unfinished")
+        assert away["Cache-Control"] == "no-store" and not away.cookies
+    page = client.get("/?signout=unfinished").content.decode()
+    assert "Signing out didn" in page and 'action="/family/logout"' in page
+    assert FamilySession.objects.values().get() == before
+    client.post(
+        "/family/logout",
+        {"csrfmiddlewaretoken": client.cookies["pk_family_csrf"].value},
+    )
+    assert FamilySession.objects.get().revoked_at is not None
+    # Without a session cookie there is nothing to finish, whatever the address.
+    assert client.get("/family/logout")["Location"] == "/"
+    assert b"Signing out didn" not in client.get("/?signout=unfinished").content
+
+
 def test_restored_deployment_epoch_invalidates_existing_family_session(family_service):
     from parishkit.stewardship.campaigns.credential_models import (
         DeploymentCredentialState,

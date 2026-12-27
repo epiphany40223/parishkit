@@ -132,7 +132,7 @@ def test_a_local_latency_is_rendered_but_never_recorded_as_an_input(tmp_path):
     ]
     assert mail and mail[0]["deployment"]["local_smtp_latency_ms"] == 600
     assert deployment_document(local, switches=False) == deployment_document(
-        replace(local, local_smtp_latency_ms=0)
+        replace(local, local_smtp_latency_ms=0), switches=False
     )
     assert profile_settings(local)["STEWARDSHIP_LOCAL_SMTP_LATENCY_MS"] == 600
 

@@ -240,6 +240,52 @@ def test_the_export_download_window_can_change_after_provisioning(deployment):
     assert "export_download_window_minutes" not in worker["deployment"]
 
 
+def starts(configuration):
+    """The limit of sign-in starts that web is given."""
+    path = RuntimeLayout(configuration).service_directory / "web.yaml"
+    web = json.loads(read_private(path))
+    return web["deployment"]["authentication_limits"]["admin_starts"]
+
+
+@pytest.mark.parametrize("pinned", [None, 20, 30])
+def test_a_site_that_recorded_the_old_limit_of_sign_in_starts_updates(
+    deployment, pinned
+):
+    """Every site before #4011 recorded the limit it had, 20 by default. The new
+    default is no changed input, a site's own limit stays, and taking it out of the
+    file later is no changed input either. A default isn't recorded, so the release
+    before, whose default is 20, still finds its own inputs there."""
+
+    def limited(count):
+        """The deployment with ``count`` sign-in starts, or the default."""
+        if count is None:
+            return deployment
+        limits = replace(deployment.authentication_limits, admin_starts=count)
+        return replace(deployment, authentication_limits=limits)
+
+    marker = deployment.paths.root / ".stewardship-provisioned.json"
+    old = record(deployment)
+    old["deployment"]["deployment"]["authentication_limits"]["admin_starts"] = (
+        pinned or 20
+    )
+    write_private(marker, json.dumps(old).encode())
+    assert retarget.retarget_image(limited(pinned), image=NEW)["image_changed"]
+    assert starts(deployment) == (pinned or 100)
+    kept = record(deployment)["deployment"]["deployment"]["authentication_limits"]
+    assert kept.get("admin_starts") == pinned
+    retarget.retarget_image(deployment, image=OLD)
+    assert starts(deployment) == 100
+
+
+def test_another_limit_is_still_a_changed_input(deployment):
+    """Only the limit of sign-in starts may differ from what was recorded."""
+    limits = replace(deployment.authentication_limits, admin_callbacks=9)
+    with pytest.raises(ConfigError, match="only the image may change"):
+        retarget.retarget_image(
+            replace(deployment, authentication_limits=limits), image=NEW
+        )
+
+
 def test_any_other_change_is_refused_and_nothing_is_written(deployment):
     """Changed inputs, missing passwords, bad images and online services refuse."""
     layout = RuntimeLayout(deployment)

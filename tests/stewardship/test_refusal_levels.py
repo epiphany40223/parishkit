@@ -491,7 +491,13 @@ def test_the_ungated_error_page_keeps_the_level_in_the_classic_notice():
 
 @pytest.mark.parametrize(
     ("status", "kind"),
-    [(503, "unavailable"), (429, "rate_limited"), (403, "unfinished"), (403, "")],
+    [
+        (503, "unavailable"),
+        (429, "busy"),
+        (429, "rate_limited"),
+        (403, "unfinished"),
+        (403, ""),
+    ],
 )
 def test_the_admin_sign_in_refusal_follows_the_mapping(status, kind):
     """denied.html chooses its notice by kind, and each kind's status gives

@@ -97,13 +97,29 @@ def _plan(configuration, recorded, *, image):
     )
 
 
+def _fixed_inputs(intent):
+    """What of a provisioning intent may not change: all but the image, and the
+    limit of sign-in starts (#4011), whose default rose after provisioning had
+    recorded the old one, and which says nothing about the storage.
+    """
+    fixed = {key: value for key, value in intent.items() if key != "image"}
+    deployment = dict(fixed["deployment"]["deployment"])
+    deployment["authentication_limits"] = {
+        name: count
+        for name, count in deployment["authentication_limits"].items()
+        if name != "admin_starts"
+    }
+    return fixed | {"deployment": fixed["deployment"] | {"deployment": deployment}}
+
+
 def recorded_plan(configuration, *, image=None):
     """The recorded record and the plan for its inputs with ``image``.
 
     ``image`` defaults to the recorded one. Refused unless provisioning is
     complete and the operator's current inputs match the recorded ones in
-    everything but the image, so what is planned is what provisioning (or
-    the last retarget) wrote. The plan is ``provisioning_plan``'s tuple.
+    everything but the image (and ``_fixed_inputs``' one limit), so what is
+    planned is what provisioning (or the last retarget) wrote. The plan is
+    ``provisioning_plan``'s tuple.
     """
     root = explicit_path(configuration.paths.root)
     private_directory(root)
@@ -118,9 +134,7 @@ def recorded_plan(configuration, *, image=None):
     )
     proposed = json.loads(plan[5])
     expected = dict(recorded, deployment=_rederived(recorded["deployment"]))
-    if {key: value for key, value in proposed.items() if key != "image"} != {
-        key: value for key, value in expected.items() if key != "image"
-    }:
+    if _fixed_inputs(proposed) != _fixed_inputs(expected):
         raise ConfigError(
             "Deployment inputs differ from provisioning; only the image may change."
         )

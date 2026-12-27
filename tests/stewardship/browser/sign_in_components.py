@@ -30,6 +30,8 @@ REFUSED = "Open form not available"
 PLAIN = "/sign-in/plain"
 ENDED = "/sign-in/ended"
 CANCELLED = "/sign-in/setup-cancelled"
+UNFINISHED = "/sign-in/sign-out-unfinished"
+FAMILY_UNFINISHED = "/family-login/sign-out-unfinished"
 FINISHING = "/sign-in/setup-cancelled-finishing"
 # The local laptop environment's two forms of it, and its own sign-in page.
 LAPTOP = "/sign-in/laptop"
@@ -46,6 +48,7 @@ DENIED = {
     "unavailable": ("/sign-in/unavailable", "Sign-in temporarily unavailable"),
     "no_access": ("/sign-in/no-access", "No access with this account"),
     "unfinished": ("/sign-in/unfinished", "Sign-in didn't finish"),
+    "busy": ("/sign-in/busy", "Sign-in is busy right now"),
     "rate_limited": ("/sign-in/too-many", "Too many sign-in attempts"),
     "": ("/sign-in/denied", "Access unavailable"),
 }
@@ -104,6 +107,7 @@ LOGINS = {
     PLAIN: {},
     ENDED: {"ended": True, "next": "/admin/users?page=2"},
     CANCELLED: {"setup_cancelled": True},
+    UNFINISHED: {"signout_unfinished": True},
     FINISHING: {"setup_cancelled": True, "setup_finishing": True},
     LAPTOP: {"local_environment": True},
     LAPTOP_GOOGLE: {"local_environment": True, "google_sign_in": True},
@@ -121,6 +125,7 @@ def components(context, admin):
 
     for path, values in LOGINS.items():
         draw(path, "login", **values)
+    draw(FAMILY_UNFINISHED, "family-login", signout_unfinished=True)
     draw(LOCAL_LINK, "local-sign-in", local_environment=True)
     handoff = {
         "secret": "A" * 43,

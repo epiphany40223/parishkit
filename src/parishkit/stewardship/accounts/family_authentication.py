@@ -43,6 +43,7 @@ from parishkit.stewardship.campaigns.runtime import _now, campaign_facts
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.family_waits import FamilyWaits
 from parishkit.stewardship.web.security import login_denial
+from parishkit.stewardship.web.sign_out import is_unfinished, unfinished_redirect
 
 from . import family_maintenance
 from .auth_incidents import record_link_rejection, record_login_rejection
@@ -721,6 +722,7 @@ def entry(request):
                 {
                     "login_help": optional_public_help("login_help"),
                     "login_title": _login_title(),
+                    "signout_unfinished": is_unfinished(request),
                 },
             )
         ip = _ip_counter(service, request.client_address)
@@ -849,7 +851,7 @@ def keepalive(request):
         return denied(status=503, retry=5)
 
 
-@require_POST
+@require_http_methods(["GET", "HEAD", "POST"])
 def logout(request):
     """Keep the Admin cookie untouched while ending this Family's authority.
 
@@ -858,7 +860,10 @@ def logout(request):
     they open the next Family's form (#3114). Which it was comes only from
     the session row's ``assisted_by_id``, which only SQL writes, read here
     before the session ends; nothing the browser sends can choose it.
+    A GET signs nobody out (``web/sign_out.py``).
     """
+    if request.method != "POST":
+        return unfinished_redirect(request)
     from parishkit.stewardship.responses.baselines import cancel_session_baselines
 
     with work_transaction():

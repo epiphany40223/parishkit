@@ -77,7 +77,6 @@ not_yet_specified:
     - /admin/users/automation/notices/
   family_routes:
     - /family/keepalive
-    - /family/logout
     - /family/presence
   pk_stewardship_commands:
     - backup

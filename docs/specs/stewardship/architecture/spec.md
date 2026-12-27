@@ -359,14 +359,18 @@ Administration OAuth endpoints use shared Valkey sliding-window counters after
 resolving the source address through the configured trusted-proxy policy. The
 default application limits are:
 
-- 20 OAuth initiations per source IP per 10 minutes;
+- 100 OAuth initiations per source IP per 10 minutes, so that a room of Ministry
+  leaders on the parish's own network, who share one address, can sign in
+  together ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)). An
+  initiation proves nothing and gives nobody access;
 - 10 failed/invalid callbacks per source IP per 10 minutes; and
 - 5 signed-but-denied callbacks per 15 minutes for each keyed Google `sub`/email
   fingerprint, plus the callback IP limit.
 
 Exceeding a limit returns the safe "Too many sign-in attempts" denial
 response with `429` and a progressive `Retry-After`, capped at one hour; the
-page shows no minute count. The other Admin sign-in refusals say which kind
+page says to wait the whole window, ten minutes, or fifteen once Google has
+verified the account, whatever the `Retry-After`. The other Admin sign-in refusals say which kind
 they are, and only the "No access with this account" page names an address,
 the one Google verified on that callback
 ([login and denial behavior](../admin-portal/spec.md#login-and-denial-behavior)). No identity receives a permanent
@@ -377,6 +381,9 @@ so a newly authorized user is not held by earlier denials; it audits the reset
 without clearing per-IP abuse counters. Counter keys and logs never store raw
 callback tokens or an email solely for throttling. Deployment YAML may tune
 thresholds, but production startup warns about values weaker than the defaults.
+The initiation limit may also be changed on an installed site: unlike the other
+thresholds, it is not a provisioning input that an update holds to its first
+value. A site whose YAML names it keeps its own number.
 
 Every per-source limit and source count in this specification (the token
 buckets, the per-IP and IP/code-pair windows, and the distinct-source counts of
@@ -391,10 +398,17 @@ stays exact everywhere else.
 Early Django middleware applies a coarse token bucket to `/admin/login` and the
 OAuth callback after trusted-client-address resolution but before OAuth
 state/session allocation or django-allauth handling: 60 requests per source IP
-per minute with a burst of 20, returning `429` for excess traffic. The more
-specific sliding-window limits above still run for admitted requests. The
-application additionally detects 100 failed or denied Admin callbacks across at
-least 10 source IPs or identity fingerprints within five minutes. Crossing that
+per minute with a burst of 20, returning `429` for excess traffic, whose page
+for a wait of a few seconds
+[says so](../admin-portal/spec.md#login-and-denial-behavior). A callback that
+only this bucket refuses was never looked at, so it is not a failed callback: it
+doesn't count toward its address's ten, or leaders who press together would
+lock their own network out
+([#4011](https://github.com/epiphany40223/parishkit/issues/4011)). It counts in
+the deployment-wide detector alone. The more specific sliding-window limits
+above still run for admitted requests. The application additionally detects 100
+failed, denied or refused Admin callbacks across at least 10 source IPs or
+identity fingerprints within five minutes. Crossing that
 deployment-wide threshold emits one deduplicated WARNING/Admin notification and
 increases progressive backoff; sustained abuse for three windows becomes
 CRITICAL.
@@ -411,9 +425,9 @@ Local and production deployments exercise the identical application limits. The
 proxy's non-participation in authentication limiting is owned by the
 [production ingress specification](../operations/spec.md#production-ingress-and-tls).
 
-The deployment-wide counter includes callback attempts rejected by either
-specific sliding-window limiter. A request rejected by a pre-verification IP
-limiter contributes only its keyed, short-lived source-address fingerprint and
+The deployment-wide counter includes callback attempts rejected by the token
+bucket or by either specific sliding-window limiter. A request rejected by a
+pre-verification IP limiter contributes only its keyed, short-lived source-address fingerprint and
 does not allocate OAuth state, parse or retain a raw token, call Google, or
 reach django-allauth. The keyed-identity limiter necessarily runs only after
 provider exchange and signed identity verification; its rejection contributes

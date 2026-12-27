@@ -158,7 +158,9 @@ where Staff open the next Family's form
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The server
 reads which it was from the session's own record of its opener
 (`assisted_by_id`) before it ends the session, never from anything the
-browser sends, so a Family's sign-out always returns to `/`.
+browser sends, so a Family's sign-out always returns to `/`. A sign-out that met an
+update of the site leads to `/` too, where a notice says that it
+[didn't finish](../admin-portal/spec.md#login-and-denial-behavior).
 
 Sign-out ends only the session the form was drawn for
 ([#3207](https://github.com/epiphany40223/parishkit/issues/3207)). A browser
