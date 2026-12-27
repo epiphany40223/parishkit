@@ -32,7 +32,7 @@ from parishkit.stewardship.web.digest_content import (
     CHART_ID,
     MAX_CHART_BYTES,
 )
-from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+from parishkit.stewardship.web.weekly_digest_content import MAX_REPORT_BODY_BYTES
 
 from .digest_samples import document
 from .test_daily_digest_content import render
@@ -77,7 +77,7 @@ def request(mail=None):
 
 def test_private_decoder_accepts_maximum_valid_escaped_text():
     """JSON's six-byte control escapes must fit the validated plain-body budget."""
-    mail = replace(sample(), text="\x01" * MAX_WEEKLY_BODY_BYTES)
+    mail = replace(sample(), text="\x01" * MAX_REPORT_BODY_BYTES)
     _, _, decoded, _, _, _ = decode_request(request(mail))
     assert decoded == mail
 

@@ -47,13 +47,13 @@ from .readiness_delivery import DeliveryOutcome
 from .readiness_delivery_process import _submit_private
 from .readiness_delivery_worker import MAX_INPUT
 from .web.digest_content import MAX_CHART_BYTES
-from .web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+from .web.weekly_digest_content import MAX_REPORT_BODY_BYTES
 
 # JSON may expand each body byte into a six-byte control-character escape;
 # base64 chart overhead is below 2x, for the participation chart, the two
 # Response funnel charts (#477) and the two comparison charts (#1018).
 # Admission and the private pipe must agree.
-MAX_WEEKLY_INPUT = MAX_INPUT + 12 * MAX_WEEKLY_BODY_BYTES
+MAX_WEEKLY_INPUT = MAX_INPUT + 12 * MAX_REPORT_BODY_BYTES
 MAX_DIGEST_INPUT = MAX_WEEKLY_INPUT + 5 * 2 * MAX_CHART_BYTES
 
 
@@ -101,7 +101,7 @@ def submit_digest(value, settings, mail, *, seconds, check):
 
 
 def submit_weekly(value, settings, mail, *, seconds, check, session=None):
-    """Only the separately validated no-attachment weekly type gets this budget.
+    """Submit one validated report or Ministry leader email, without images.
 
     With ``session`` (a ``weekly_session()``) the message goes to that
     batch's long-lived weekly helper (Ministry leader email batches, #2417);

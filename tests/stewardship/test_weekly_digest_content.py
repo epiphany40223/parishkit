@@ -247,7 +247,7 @@ def test_weekly_body_limit_fails_without_silently_dropping_items(monkeypatch):
     """Oversized compilation cannot masquerade as a complete shorter report."""
     from parishkit.stewardship.web import weekly_digest_content
 
-    monkeypatch.setattr(weekly_digest_content, "MAX_WEEKLY_BODY_BYTES", 100)
+    monkeypatch.setattr(weekly_digest_content, "MAX_REPORT_BODY_BYTES", 100)
     with pytest.raises(ValueError, match="Invalid compiled weekly"):
         render()
 

@@ -289,10 +289,10 @@ class WeeklyRenderInput(RenderInput):
     def _body_limit(self):
         """Use the same bound as the weekly compiler and isolated transport."""
         from parishkit.stewardship.web.weekly_digest_content import (
-            MAX_WEEKLY_BODY_BYTES,
+            MAX_REPORT_BODY_BYTES,
         )
 
-        return MAX_WEEKLY_BODY_BYTES
+        return MAX_REPORT_BODY_BYTES
 
 
 class ReportRenderInput(WeeklyRenderInput):
