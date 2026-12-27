@@ -4,13 +4,12 @@ One ``report_email_prepare`` task moves its preparation through the report
 pipeline's phases (report-emails spec, "Report pipeline"), each in its own
 owned effect, as the Daily digest's task did. Facts
 are built and the email is compiled outside the lifecycle locks; a chart
-the renderer cannot draw is retried until the last attempt, which sends the
-report without its server-drawn charts rather than not at all.
+that cannot be drawn is retried until the last attempt, which sends the
+report without that chart rather than not at all.
 
 The handler is registered with the worker and the scheduler.
 """
 
-from dataclasses import replace
 from functools import partial
 
 from django.db import connection
@@ -33,11 +32,10 @@ from parishkit.stewardship.jobs.ownership import lock_task_claim
 from parishkit.stewardship.jobs.phases import TaskPhase
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
-from parishkit.stewardship.observability import Event, failure_kind_of
+from parishkit.stewardship.observability import Event, emit_failure, failure_kind_of
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .chart_rendering import ChartRenderError
-from .digest_comparison import withheld
 from .facts import FactUnavailable
 from .materialization import materialize_fact_set
 from .report_email_capture import (
@@ -48,6 +46,7 @@ from .report_email_capture import (
     placeholder_values,
     record_inputs,
     retain_snapshot,
+    without_chart,
 )
 from .report_email_fanout import CoverageUncertain, fanout_report
 from .report_email_ownership import (
@@ -58,23 +57,24 @@ from .report_email_ownership import (
 from .report_email_planning import cover_dates, discover_dates
 
 # A compile that cannot finish is retried until this attempt, then fails
-# permanently. A chart the server renderer cannot draw on this last attempt
-# is withheld instead, so the report is still sent (#477; the Daily
+# permanently. A chart that cannot be drawn on this last attempt is withheld
+# instead, so the report is still sent (#477; the Daily
 # digest's rule, kept when report emails replaced it, #1834).
 FINAL_ATTEMPT = 5
 
 
 def charts_withheld(claim, error, attempt):
-    """Record durably that this report is sent without its server-drawn charts.
+    """Record durably that this report is sent without a chart.
 
     One ERROR ``task_failed`` entry naming the chart that could not be
     drawn (a closed failure word), the failure's category, the task and the
-    attempt, so System logs show why the email has no charts. ERROR is the
+    attempt, so System logs show why the email lacks it. ERROR is the
     level the worker login may record for ``task_failed`` below CRITICAL
     (``stewardship_operational_log_writer_v1``); only CRITICAL opens an
-    incident, and the report itself was sent. Every chart is drawn through
-    ``chart_rendering.render_digest_chart``, which names it, so an unnamed
-    failure is a programming error, refused rather than guessed.
+    incident, and the report itself was sent. Whatever draws a chart names
+    it (``chart_rendering.render_digest_chart``, or the Participation charts
+    block for the chart it draws itself), so an unnamed failure is a
+    programming error, refused rather than guessed.
     """
     if error.chart is None:
         raise ValueError("A withheld digest chart must be named.")
@@ -84,7 +84,8 @@ def charts_withheld(claim, error, attempt):
         schema=ContextKind.FAILURE,
         context={
             "failure": error.chart,
-            "failure_kind": failure_kind_of(error),
+            # What went wrong inside the drawing, when it is known.
+            "failure_kind": failure_kind_of(error.__cause__ or error),
             "task_id": claim.run_id,
             "attempt": attempt,
             "attempt_limit": FINAL_ATTEMPT,
@@ -225,6 +226,35 @@ def _report_facts(execution, *, comparison=False):
     return facts
 
 
+def _compile(execution, document, compile_email):
+    """The compiled email, and an ``(error, attempt)`` for each chart left out.
+
+    A chart that cannot be drawn raises until the last attempt, which leaves
+    it out and compiles again: at most once for each named failure, so this
+    always ends.
+    """
+    left_out = []
+    while True:
+        try:
+            return compile_email(document), left_out
+        except ChartRenderError as error:
+            with execution.effect():
+                attempt = _status(lock_task_claim(execution.claim)).attempt
+            # The cause's class, in the process log only: nothing else names
+            # it, and a mistake in the drawing code must be findable.
+            emit_failure(
+                error.__cause__ or error,
+                task_id=execution.claim.run_id,
+                name_class=True,
+            )
+            if attempt < FINAL_ATTEMPT or any(
+                error.chart == earlier.chart for earlier, _attempt in left_out
+            ):
+                raise
+            left_out.append((error, attempt))
+            document = without_chart(document, error)
+
+
 def _capture(execution, public_origin):
     """Build or reuse the facts, compile the email, then commit the snapshot."""
     facts = _report_facts(execution)
@@ -243,19 +273,13 @@ def _capture(execution, public_origin):
     compile_email = partial(
         compile_report_email, values=values, public_origin=public_origin, names=names
     )
-    try:
-        compiled = compile_email(document)
-    except ChartRenderError as error:
-        with execution.effect():
-            attempt = _status(lock_task_claim(execution.claim)).attempt
-        if attempt < FINAL_ATTEMPT:
-            raise
-        document = replace(document, comparison=withheld(document.comparison))
-        compiled = compile_email(document)
-        with execution.effect():
-            charts_withheld(execution.claim, error, attempt)
+    compiled, left_out = _compile(execution, document, compile_email)
     with execution.effect():
         retain_snapshot(execution.claim, document, compiled, facts)
+        # With the snapshot, so a chart left out is logged once per send: a
+        # later attempt resumes from the snapshot and draws nothing again.
+        for error, attempt in left_out:
+            charts_withheld(execution.claim, error, attempt)
 
 
 def _execute(execution, *, public_origin):

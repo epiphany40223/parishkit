@@ -9,7 +9,8 @@ read now:
 - the as-of moment and report day follow from the report's as-of choice
   and the database clock, derived as a Send now records them
   (``report_email_inputs.send_inputs`` with no covered slot);
-- the open requests and the funnel come from the readers a send uses;
+- the open requests and the funnel come from the readers a send uses,
+  the funnel over the campaign Families the drawn figures count (#3731);
 - the fact blocks read one ready fact generation, never built or pinned
   here (``select_facts``): the one a send would build now when it is ready,
   else the newest ready one, cut at the report day and marked Updating. It
@@ -35,6 +36,7 @@ to the Report emails page and its request links to the live requests
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -48,10 +50,12 @@ from parishkit.stewardship.jobs.campaign_mail_values import (
 )
 from parishkit.stewardship.web.digest_content import CHART_ID, COMPARISON_CHART_IDS
 
+from .chart_rendering import ChartRenderError
 from .documents import participation_document
 from .facts import FactBusy, FactUnavailable, read_fact_set
 from .inputs import FactInputs
 from .models import CampaignDailyFactSet
+from .report_blocks import participation_charts
 from .report_blocks.compiler import compile_report
 from .report_document import ReportDocument
 from .report_email_capture import (
@@ -61,6 +65,7 @@ from .report_email_capture import (
     compile_report_email,
     observe,
     open_requests,
+    without_chart,
 )
 from .report_email_cohort import frozen_cohort
 from .report_email_inputs import report_days, report_start, send_inputs
@@ -182,9 +187,11 @@ def _cut(document, last):
 
 
 def _participation(fact_set_id, report_day, *, parish_name, requested_at):
-    """The generation's participation document, cut at the report day.
+    """The generation's participation document, cut at the report day, and
+    its ParishSoft source.
 
-    None when the generation is gone or has no day by the report day. The
+    ``(None, None)`` when the generation is gone or has no day by the report
+    day. The
     generation is read under its shared read protection and detached, so
     the compiler draws from memory. A generation locked just now
     (``FactBusy``) is raised, not drawn as missing, so the caller can say
@@ -209,13 +216,13 @@ def _participation(fact_set_id, report_day, *, parish_name, requested_at):
                 browser_timezone=projection.timezone,
                 requested_at=requested_at,
             )
+            source_id = facts.source_id
     except FactBusy:
         raise
     except FactUnavailable:
-        return None
-    if not document.days:
-        return None
-    return _cut(document, report_day)
+        return None, None
+    document = _cut(document, report_day)
+    return document, None if document is None else source_id
 
 
 def build_document(
@@ -260,7 +267,7 @@ def build_document(
         scope=answers,
     )
     covered = report_days(values, (), inputs, start)
-    participation = None
+    participation, drawn_source = None, None
     if inputs.through_date is not None and answers.mode == "testing":
         participation = testing_participation(
             answers,
@@ -273,7 +280,7 @@ def build_document(
             at=observed_at,
         )
     elif inputs.through_date is not None and fact_set_id is not None:
-        participation = _participation(
+        participation, drawn_source = _participation(
             fact_set_id,
             inputs.through_date,
             parish_name=version.parish.name,
@@ -295,7 +302,12 @@ def build_document(
         mode=mode,
         covered_dates=covered,
         participation=participation,
-        funnel=response_metrics(answers, inputs.as_of)
+        # The Families the figures above it count: an older generation's,
+        # while the newest is being prepared, are its own source's (#3731).
+        # Its pin keeps that source from compaction.
+        funnel=response_metrics(
+            answers, inputs.as_of, source_id=drawn_source or source_id
+        )
         if lists and "response_funnel" in keys
         else None,
         information=open_requests(answers, source_id, inputs.as_of)
@@ -310,7 +322,7 @@ def build_document(
         and inputs.through_date is not None
         and comparison_fact_set_id is not None
     ):
-        cohort = _participation(
+        cohort, _source = _participation(
             comparison_fact_set_id,
             inputs.through_date,
             parish_name=version.parish.name,
@@ -341,8 +353,10 @@ def preview_report(values, system, campaign, *, public_origin):
     caller records the audit event. Raises ``NoSource`` before any
     ParishSoft data is promoted, ``FactBusy`` (or another
     ``FactUnavailable``) when the figures are locked or replaced while
-    they are read, and the chart renderer's error when a chart cannot be
-    drawn.
+    they are read, and the chart renderer's error when a comparison chart
+    cannot be drawn. A participation chart that cannot be drawn is left out
+    at once, with the line a send would have in its place (#3731); the
+    Administrator reads that line, so nothing is logged.
     """
     answers = counted_now(campaign.pk, system.mode)
     observed_at, source_id, watermark, reviews = _observe(answers)
@@ -391,9 +405,9 @@ def preview_report(values, system, campaign, *, public_origin):
     if document.participation is None and fact_set_id is not None:
         # The generation vanished or ends before the campaign's first day.
         fact_set_id, updating = None, True
-    compiled = compile_report_email(
-        document,
-        values,
+    compile_email = partial(
+        compile_report_email,
+        values=values,
         public_origin=public_origin,
         names=placeholders(version, campaign),
         # No saved copy: the button goes to the Report emails page and each
@@ -401,6 +415,12 @@ def preview_report(values, system, campaign, *, public_origin):
         copy_path=reverse("admin:report_emails"),
         requests_path=reverse("admin:information_queue"),
     )
+    try:
+        compiled = compile_email(document)
+    except ChartRenderError as error:
+        if error.chart != participation_charts.CHART_FAILURE:
+            raise
+        compiled = compile_email(without_chart(document, error))
     return Preview(
         subject=compiled.subject,
         html=compiled.html,

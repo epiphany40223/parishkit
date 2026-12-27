@@ -965,9 +965,11 @@ FAILURES = frozenset(
         # may have committed a change, its outcome is unknown.
         "admin_command",
         "admin_command_outcome_unknown",
-        # A daily digest chart the server renderer could not draw on the
-        # compile's last attempt, so the digest was sent without its
-        # server-drawn charts (#477; reports.report_email_tasks.charts_withheld).
+        # A report email's chart that could not be drawn on the compile's
+        # last attempt, so the email was sent without it (#477;
+        # reports.report_email_tasks.charts_withheld). No chart uses the
+        # first word any more (#1370); the second now names the
+        # participation chart (#3731).
         "digest_funnel_chart",
         "digest_activity_chart",
         "digest_comparison_chart",

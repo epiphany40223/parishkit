@@ -150,9 +150,9 @@ FAILURE_TEXT = {
         "still have every number."
     ),
     "digest_activity_chart": gettext_lazy(
-        "The daily report's Response activity chart could not be drawn after "
-        "every retry, so the report was sent without its charts; its tables "
-        "still have every number."
+        "A report email's Daily participation chart (in older entries, the "
+        "daily report's Response activity chart) could not be drawn after "
+        "every retry, so the report was made without it."
     ),
     "digest_comparison_chart": gettext_lazy(
         "A daily report chart comparing past campaigns could not be drawn "

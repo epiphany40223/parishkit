@@ -328,9 +328,9 @@ def test_weekly_private_helper_has_no_orm_or_report_compiler_imports():
 
 def test_larger_weekly_budget_preserves_valid_json_escape_expansion():
     """The private envelope accepts the full admitted plain-text byte limit."""
-    from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+    from parishkit.stewardship.web.weekly_digest_content import MAX_REPORT_BODY_BYTES
 
-    mail = replace(sample(), text="\x01" * MAX_WEEKLY_BODY_BYTES)
+    mail = replace(sample(), text="\x01" * MAX_REPORT_BODY_BYTES)
     _, _, decoded, _, _, _ = decode_request(request(mail))
     assert decoded == mail
 
@@ -339,7 +339,7 @@ def test_larger_weekly_budget_preserves_valid_json_escape_expansion():
 @pytest.mark.parametrize("part", ["html", "text"])
 def test_a_report_has_one_size_limit_with_or_without_an_image(kind, part):
     """8 MiB of UTF-8 for each part; an image lowered it to 1 MiB (#3734)."""
-    from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+    from parishkit.stewardship.web.weekly_digest_content import MAX_REPORT_BODY_BYTES
 
     def sized(size):
         """The mail with ``part`` lengthened to ``size`` bytes."""
@@ -352,12 +352,12 @@ def test_a_report_has_one_size_limit_with_or_without_an_image(kind, part):
         assert len(body.encode()) == size
         return replace(mail, **{part: body})
 
-    assert MAX_WEEKLY_BODY_BYTES == 8 * 1024 * 1024
-    for size in (1024 * 1024, 1024 * 1024 + 1, MAX_WEEKLY_BODY_BYTES):
+    assert MAX_REPORT_BODY_BYTES == 8 * 1024 * 1024
+    for size in (1024 * 1024, 1024 * 1024 + 1, MAX_REPORT_BODY_BYTES):
         mail = sized(size)
         assert type(mail).from_payload(mail.payload()) == mail
     with pytest.raises(ValueError):
-        sized(MAX_WEEKLY_BODY_BYTES + 1)
+        sized(MAX_REPORT_BODY_BYTES + 1)
 
 
 def test_weekly_settings_mismatch_is_rejected_before_delivery():
@@ -443,9 +443,9 @@ def test_the_weekly_session_sends_only_weekly_mail():
 
 def test_the_weekly_session_takes_the_full_weekly_budget():
     """A request up to the weekly bound fits the session's line limit."""
-    from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+    from parishkit.stewardship.web.weekly_digest_content import MAX_REPORT_BODY_BYTES
 
-    mail = replace(sample(), text="\x01" * MAX_WEEKLY_BODY_BYTES)
+    mail = replace(sample(), text="\x01" * MAX_REPORT_BODY_BYTES)
     sent, _ = serve_lines(
         [{"seq": 1, "mail": mail.payload()}], mail_class=WeeklyDeliveryMail
     )

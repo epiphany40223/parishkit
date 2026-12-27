@@ -122,7 +122,11 @@ Administrator's sign-off. Each is referred to below by its number.
     default ([#2324](https://github.com/epiphany40223/parishkit/issues/2324)),
     rather than the historical cohort (Families that left included), and the
     [Campaign totals block](#campaign-totals-block) names the Families it
-    counts and the report day in a fixed line. One stated exception: the
+    counts and the report day in a fixed line. The
+    [Response funnel block](#response-funnel-block) counts the same Families
+    (the Administrator, 2026-12-27,
+    [#3731](https://github.com/epiphany40223/parishkit/issues/3731)). One
+    stated exception: the
     [Compared with past campaigns block](#compared-with-past-campaigns-block)
     keeps counting Families that left (the historical cohort), because past
     campaigns' archives have no "in this campaign today" Families to compare
@@ -1102,7 +1106,20 @@ out the "Link followed" stage
 three figures beside the funnel
 ([#1532](https://github.com/epiphany40223/parishkit/issues/1532)). It is counted
 at the report's as-of moment: the end of the report day, or the capture
-instant. The [saved copy](#saved-copies) shows the stages the snapshot
+instant.
+
+It counts today's campaign Families (decision 18,
+[#3731](https://github.com/epiphany40223/parishkit/issues/3731)): those the
+send's recorded source selects, the same set as the fact blocks', so its
+Submitted equals the Families that have responded in the same email. A Family
+that left the campaign is in no stage, whether or not it had answered, so
+Form opened, Progressed and Submitted each stay within the one before
+([funnel stages](../reports/spec.md#funnel-stages)). The Response dashboard
+can differ: it counts the live data, over the Families counted that its reader
+chooses. Sends captured before #3731 counted every Family record of the
+campaign; their saved copies are unchanged.
+
+The [saved copy](#saved-copies) shows the stages the snapshot
 kept as a table, so the two always agree. A Testing send counts its
 rehearsal's funnel ([Testing figures](#testing-figures)); until
 [#3151](https://github.com/epiphany40223/parishkit/issues/3151) it left the
@@ -1124,11 +1141,22 @@ date axis names no zone. The block adds nothing to the text part (the alt
 text carries its figures in the HTML part only), as today. The image is
 retained with the snapshot, so a retry
 sends the same bytes. The worker draws it in its own process, with no time
-limit of its own. If it cannot be drawn, that attempt to send the report
-fails and is retried, and the report is not sent without it: only the
-[Compared with past campaigns](#compared-with-past-campaigns-block) charts
-can be left out. Empty statement: "No
+limit of its own. Empty statement: "No
 campaign day has ended yet."
+
+If the chart cannot be drawn, that attempt to send the report fails and is
+retried, as for the
+[Compared with past campaigns](#compared-with-past-campaigns-block) charts,
+and the last attempt sends the report without it
+([#3731](https://github.com/epiphany40223/parishkit/issues/3731)). Under the
+block's heading, in the HTML and the text part, a line takes its place: "This
+chart could not be drawn, so it is left out of this report." The snapshot
+records that, so the saved copy shows the line too, and the failure is logged
+once, with the snapshot ([chart engine](../reports/spec.md#chart-engine)).
+Only the drawing is covered: a failure of the figures, the text or the access
+still stops the send. A [Preview](#preview) and a
+[test](#send-a-test-to-me) do not wait for retries: they show the line at
+once, and log nothing, since the Administrator who asked reads it.
 
 The option is stored as `{"charts": [...]}`, its values
 `first_submissions`, `cumulative_families` and `pledges` in that order
@@ -1148,7 +1176,7 @@ draws the chosen charts the campaign has (pledges only with financial
 stewardship) in their order on the one date axis, and the alt text carries
 only their figures; if none remains (only pledges chosen and financial
 stewardship turned off since), it draws all the charts the campaign has,
-so a report is never left without its chart. Its snapshot records the
+so a choice never leaves a report without its chart. Its snapshot records the
 charts drawn. With every chart chosen the email is byte for byte the one
 drawn without the option
 ([#1956](https://github.com/epiphany40223/parishkit/issues/1956)).
@@ -1672,7 +1700,8 @@ Its details ([#2035](https://github.com/epiphany40223/parishkit/issues/2035)):
   follows the [subject rule](#subject) (never labeled manual or test).
   Every block draws from what a send would read now: the open requests,
   the funnel at the as-of moment and, for the fact blocks, one ready fact
-  generation.
+  generation. The funnel counts the campaign Families of that generation's
+  source, so both count the same Families while it is Updating too.
 - **Which facts.** The generation a send would build now when it is ready
   (the current ParishSoft data, responses and campaign dates, through the
   report day); otherwise the newest ready generation of the campaign, cut
@@ -1709,7 +1738,8 @@ Its details ([#2035](https://github.com/epiphany40223/parishkit/issues/2035)):
   whether or not the form has changed, once every required field is
   complete.
 - **Refusals.** No ParishSoft data yet, figures being updated while
-  they are read (try again in a moment), or a chart that cannot be drawn,
+  they are read (try again in a moment), or a Compared with past campaigns
+  chart that cannot be drawn,
   is said in the dialog in plain words with its error code; nothing is
   recorded but the refusal.
 - **Audit.** `report_email_previewed`, naming the report (the campaign
@@ -1757,7 +1787,8 @@ Its details ([#2036](https://github.com/epiphany40223/parishkit/issues/2036)):
   settled on Sent mail. The database refuses the second request (a unique index on
   the pending tests), so two tabs cannot both queue one.
 - **Refusals.** Preview's (no ParishSoft data yet, figures being updated,
-  a chart that cannot be drawn), a form the editor's checks refuse (named
+  a Compared with past campaigns chart that cannot be drawn), a form the
+  editor's checks refuse (named
   by field, as the status line can show them), Production mail paused ("Mail
   is paused, so the test was not sent. Send it after Resume."), a campaign
   that is not sending report emails in this mode ("This campaign is not
@@ -2009,7 +2040,8 @@ says what the email said however much later it is opened. In order:
     block's [which charts](#participation-charts-block), and a sentence
     under it that names only those panels' last-date figures; a snapshot
     that recorded none draws every panel, with the sentence naming every
-    figure.
+    figure. For a send whose chart could not be drawn, the email's line
+    instead (#3731).
   - Day by day table: an [Admin table](../ui-conventions/spec.md#admin-tables)
     of the days the email showed, shown whole (no navigator, no sorting:
     it is at most a recovery send's covered days).

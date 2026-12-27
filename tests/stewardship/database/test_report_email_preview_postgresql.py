@@ -33,6 +33,7 @@ from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.reports.chart_rendering import ChartRenderError
 from parishkit.stewardship.reports.facts import FactBusy, FactUnavailable
 from parishkit.stewardship.reports.models import (
     CampaignDailyFactSet,
@@ -237,12 +238,18 @@ def test_a_preview_draws_what_a_send_drew_and_writes_nothing(
         ("read_fact_set", FactBusy("busy"), "being updated right now"),
         ("response_metrics", FactUnavailable("gone"), "being updated right now"),
         ("_observe", NoSource("none"), "no ParishSoft data has been loaded"),
+        # A comparison chart: only the participation chart is left out.
+        (
+            "compile_report_email",
+            ChartRenderError("x"),
+            "could not be drawn just now",
+        ),
     ],
 )
 def test_a_refusal_says_why(live_response_service, google, target, error, words):
     """Figures locked or replaced while read say to try again, never that
     no data is loaded; only a campaign with no ParishSoft data says that.
-    Nothing is recorded."""
+    So does a comparison chart that cannot be drawn. Nothing is recorded."""
     identifier, _snapshot = daily_sent(live_response_service)
     with campaign_clock(FIRST_SEND):
         browser, _ = signed_in()

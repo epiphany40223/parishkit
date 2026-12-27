@@ -75,7 +75,8 @@ class ReportDocument:
     ``as_of_at``; ``comparison`` is the Compared with
     past campaigns section, None when it is left out; ``information`` the
     open additional information requests, oldest first, each with its stage
-    (#2331).
+    (#2331). ``participation_chart_withheld`` says the participation chart
+    could not be drawn, so the email has a line in its place (#3731).
     """
 
     send_id: UUID
@@ -92,6 +93,7 @@ class ReportDocument:
     manual: bool = False
     recovery: bool = False
     held: bool = False
+    participation_chart_withheld: bool = False
     date_format: str | None = None
 
     def __post_init__(self):

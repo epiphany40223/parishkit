@@ -327,9 +327,12 @@ and email image keep their own renderer):
   and text part carry every number they draw. That send keeps its comparison
   block without charts, and its saved page draws none
   either, while one ERROR `task_failed` entry (no incident) names the chart and the
-  attempt. A report email is never left unsent for one of these charts; the
-  participation chart, which the worker draws itself, is never left out, so a
-  report whose participation chart cannot be drawn is not sent.
+  attempt. The participation chart, which the worker draws itself, is left out
+  the same way, with a line in its place
+  ([#3731](https://github.com/epiphany40223/parishkit/issues/3731)), and its
+  entry's failure word is `digest_activity_chart`, which named the Response
+  activity chart until #1370 removed it. A report email is never left unsent
+  for a chart, and one chart's failure does not take out the other block's.
   Rendering happens only in workers and
   [export tasks](../background-processing/spec.md#exports-and-graph-rendering),
   never on a page view, and always in a short-lived helper process isolated
@@ -398,9 +401,9 @@ shared rule says. **Current** is the pages' default (the Administrator,
 2026-10-31, [#2324](https://github.com/epiphany40223/parishkit/issues/2324));
 a report email's fact blocks count it too, except its Compared with past
 campaigns block, which stays historical as Campaign comparison does
-([daily email report parity](#daily-email-report-parity)). The Response
-funnel block is not a fact block and has no scope: it counts every Family
-record of the campaign, those that left included. **Historical**: each
+([daily email report parity](#daily-email-report-parity)). Its Response
+funnel block is not a fact block, but counts the same Families
+([#3731](https://github.com/epiphany40223/parishkit/issues/3731)). **Historical**: each
 point of the
 participation graph uses the ever-eligible cohort through the end of that
 local day and response versions as of that instant. A Family enters the
@@ -1142,8 +1145,15 @@ the Families rule is left out); under In this campaign today, today's
 campaign Families. Both sets come from the same statistics capture as
 the page's other tiles, and the filter is a pure function of the rows, so
 every stage and the Population tiles count the same Families. The rows
-themselves are unchanged, so the report emails and the directory still
-read every row.
+themselves are unchanged, so the directory still reads every row.
+
+A report email's funnel has no such choice: it counts today's campaign
+Families, as the ParishSoft snapshot recorded with the send selects them
+([response funnel block](../report-emails/spec.md#response-funnel-block),
+[#3731](https://github.com/epiphany40223/parishkit/issues/3731)). That
+snapshot never changes, so the funnel still gives the same numbers later. The
+saved pages of the retired daily and weekly digests keep counting every Family
+record, as those emails did.
 
 ### Funnel stages
 
@@ -5367,4 +5377,5 @@ interaction into an image/text table but its values must be reproducible from
 those recorded inputs. A Testing send has no fact set: it counts its
 rehearsal's answers by the same calculation and keeps its figures in its
 snapshot ([Testing figures](../report-emails/spec.md#testing-figures)). Its [response funnel](#response-funnel) is reproduced
-from durable timestamps instead, at the report's as-of moment.
+from durable timestamps instead, at the report's as-of moment, over the
+campaign Families of the recorded source snapshot.

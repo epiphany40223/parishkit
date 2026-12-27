@@ -21,7 +21,7 @@ from parishkit.stewardship.reports.weekly_digest import (
     WeeklyInformation,
     render_weekly_digest,
 )
-from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+from parishkit.stewardship.web.weekly_digest_content import MAX_REPORT_BODY_BYTES
 
 from .test_outbox_validation import rendering
 
@@ -83,7 +83,7 @@ def test_five_thousand_family_report_survives_the_actual_journal_envelope(testin
     assert type(result) is WeeklyRenderInput
     assert result.html.endswith(compiled.html) and result.text.endswith(compiled.text)
     assert "Household 5000" in result.text
-    assert len(result.html.encode()) <= MAX_WEEKLY_BODY_BYTES
+    assert len(result.html.encode()) <= MAX_REPORT_BODY_BYTES
     assert result.routed_recipients == (
         ("test@example.org",) if testing else ("admin@example.org",)
     )
@@ -95,9 +95,9 @@ def test_five_thousand_family_report_survives_the_actual_journal_envelope(testin
 def test_weekly_capacity_is_bounded_in_utf8_bytes(field):
     arguments = asdict(rendering())
     value = WeeklyRenderInput(
-        **(arguments | {field: "é" * (MAX_WEEKLY_BODY_BYTES // 2)})
+        **(arguments | {field: "é" * (MAX_REPORT_BODY_BYTES // 2)})
     )
-    assert len(getattr(value, field).encode()) == MAX_WEEKLY_BODY_BYTES
+    assert len(getattr(value, field).encode()) == MAX_REPORT_BODY_BYTES
     with pytest.raises(ValueError, match="delivery body"):
         replace(value, **{field: getattr(value, field) + "a"})
     with pytest.raises(ValueError, match="delivery body"):

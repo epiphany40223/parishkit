@@ -211,6 +211,22 @@ def test_the_charts_need_the_pinned_facts():
         REGISTRY["participation_charts"].copy({"alt": "x"}, CopyFrame(SEND))
 
 
+def test_a_chart_the_email_went_without_shows_the_emails_line():
+    """The copy says what the email said; it draws no chart in its place (#3731)."""
+    from django.template.loader import render_to_string
+
+    from parishkit.stewardship.reports.report_blocks.participation_charts import (
+        WITHHELD,
+    )
+
+    block = REGISTRY["participation_charts"]
+    data = {"alt": "x", "withheld": True}
+    context = block.copy(data, CopyFrame(SEND, participation=participation()))
+    assert context == {"withheld": WITHHELD}
+    drawn = render_to_string(block.copy_template, {"data": context, "block": block})
+    assert f"<p>{WITHHELD}</p>" in drawn and "<script" not in drawn
+
+
 def test_the_charts_draw_only_those_the_email_drew():
     """A snapshot that recorded its charts (#1956) draws only those panels."""
     facts = participation()
