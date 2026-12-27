@@ -102,17 +102,29 @@ def _zone(name):
         return None
 
 
-def readable(request, response, timezone):
+def _whole(content):
+    """Whether ``content`` is one complete HTML document, not a part of one."""
+    return content.lstrip()[:14].lower() == b"<!doctype html" and (
+        content.rstrip().endswith(b"</html>")
+    )
+
+
+def readable(request, response, parish):
     """Make a page's times readable in place, and return the response.
 
-    ``timezone`` is called, for the parish's zone name, only once a page is
-    known to hold such an element. Every other answer keeps its bytes:
-    fetched, streamed, compressed or downloaded ones, and any whose headers
-    already describe its body (a length or an ETag).
+    ``parish`` gives the parish the page was drawn for, or None. It is called
+    only for a page that holds such an element, and must read nothing for a
+    streamed one, whose read guard still owns the connection. Every other
+    answer keeps its bytes: fetched, compressed or downloaded ones, and any
+    whose headers already describe its body (a length or an ETag).
+
+    A report is streamed (``responses.campaign_response``) as one piece, a
+    page drawn before its headers. That piece is rewritten once its guard has
+    passed it, on its way out, so the guard, its checks and its close are
+    untouched (#3994). A piece that is not a whole page keeps its bytes.
     """
     if (
         request.headers.get("Sec-Fetch-Dest") != "document"
-        or response.streaming
         or not response.get("Content-Type", "").startswith("text/html")
         or any(
             response.has_header(name)
@@ -123,10 +135,22 @@ def readable(request, response, timezone):
                 "ETag",
             )
         )
-        or MARK not in response.content
     ):
         return response
-    response.content = rewrite(
-        response.content, _zone(timezone()), dates.current(), datetime.now(UTC)
-    )
+
+    def page(content):
+        """``content`` with its times readable, in the drawn page's format."""
+        drawn = parish()
+        zone = _zone(getattr(drawn, "timezone", None))
+        style = dates.normalized(getattr(drawn, "date_format", None))
+        return rewrite(content, zone, style, datetime.now(UTC))
+
+    if response.streaming:
+        # ``map`` has no ``close``, so the response's own closers stay as is.
+        response.streaming_content = map(
+            lambda piece: page(piece) if MARK in piece and _whole(piece) else piece,
+            response.streaming_content,
+        )
+    elif MARK in response.content:
+        response.content = page(response.content)
     return response

@@ -366,9 +366,12 @@ writes the reader's own time
 the parish's time zone, or, where that isn't known (before setup, during a
 restore review), in UTC with "UTC" after the clock time; a reader in another zone sees it change.
 `web/first_times.py` writes it into the finished page, so a template still
-gives the exact UTC instant as both `datetime` and text. An answer a script
-fetches, a page sent as a stream (most reports) and pk-admin's reads keep
-the exact text, as does a browser that doesn't send `Sec-Fetch-Dest`.
+gives the exact UTC instant as both `datetime` and text. That includes a
+report sent as a stream under its campaign read guard, whose page is one
+finished piece
+([#3994](https://github.com/epiphany40223/parishkit/issues/3994)). An answer
+a script fetches, a download and pk-admin's reads keep the exact text, as
+does a browser that doesn't send `Sec-Fetch-Dest`.
 
 ### Accessibility and client behavior
 

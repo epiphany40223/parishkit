@@ -1,7 +1,7 @@
 """The parish date format reaches Admin, Family, placeholder and export output."""
 
 import re
-from datetime import date
+from datetime import date, datetime
 from html import unescape
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -225,6 +225,42 @@ def test_a_report_emails_saved_copy_keeps_its_date_format(response_service, goog
     body = unescape(page.content.decode())
     assert f"all data is as of the end of {dates.format_date(last, 'us_long')}" in body
     assert dates.format_date(last, "eu_dot") not in body
+
+
+def test_an_opened_saved_copy_has_readable_first_times(response_service, google):
+    """The saved copy page is drawn in its email's own format, yet its times
+    are in the parish's zone, not UTC, before any script runs (#3994)."""
+    from django.urls import reverse
+
+    from parishkit.stewardship.reports.report_email_models import (
+        ReportEmailSnapshot,
+    )
+
+    from .campaign_builders import campaign_clock
+    from .report_builders import DAILY_INSTANT, add_digest, prepare_due
+
+    harness = response_service
+    choose(harness.service.store, "eu_dot")
+    parish = SystemConfiguration.objects.get().active_configuration.parish
+    assert parish.date_format == "eu_dot" and parish.timezone != "UTC"
+    with campaign_clock(DAILY_INSTANT):
+        add_digest(harness.service.store, harness.campaign)
+        prepare_due()
+        snapshot = ReportEmailSnapshot.objects.get()
+        browser, _ = signed_in()
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page = browser.get(
+                reverse("admin:report_email_send", args=[snapshot.preparation_id]),
+                headers={"Sec-Fetch-Dest": "document"},
+            )
+    assert page.status_code == 200
+    shown = re.findall(
+        r'<time datetime="([^"]+)" data-local-instant>([^<]*)<', page.content.decode()
+    )
+    assert shown
+    for stamp, text in shown:
+        moment = datetime.fromisoformat(stamp)
+        assert text == dates.format_instant(moment, parish.timezone, "eu_dot")
 
 
 def test_receipt_uses_its_pinned_configuration_date_format(live_response_service):
