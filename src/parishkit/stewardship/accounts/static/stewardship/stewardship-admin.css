@@ -169,6 +169,37 @@
   [data-testing-banner] .words-short a { display: inline-block; padding-block: .25rem; margin-block: -.25rem; }
 }
 
+/* ---- A new critical problem on an open page (critical-live.html, #3766) --- */
+
+/* The strip under the sidebar is always there for an Administrator, empty
+   until there is something to say, and the sidebar is shorter by as much
+   (3rem, in both rules below): the notice covers no control and moves none
+   (UI-R-011). */
+.critical-live { position: fixed; z-index: 31; inset-block-start: 0; inset-inline-end: 0; }
+.critical-live-show { justify-content: flex-start; border-color: var(--danger-border); background: var(--danger-soft); text-align: start; white-space: normal; }
+.critical-live-show > .icon { flex: none; color: var(--danger); }
+@media (min-width: 60rem) {
+  .shell-critical > .sidebar { height: calc(100vh - 3rem); }
+  .critical-live { inset: auto auto 0 0; display: grid; align-items: center; width: var(--sidebar-w); min-height: 3rem; padding-inline: var(--s3); border-inline-end: 1px solid var(--border); background: var(--surface-subtle); }
+  .critical-live-show { width: 100%; }
+}
+/* Below 60rem it stands at the top bar's end; the parish's name, which is
+   no control, is cut short sooner, and the menu button keeps its size. The
+   open drawer's bar covers it. At 320 px with text twice as large its
+   words wrap first, then the icon gives up its room, so that the button never
+   reaches the menu button. */
+@media (max-width: 59.99rem) {
+  .critical-live { width: min(14rem, 60vw); }
+  .critical-live > aside:not([hidden]) { display: flex; align-items: center; justify-content: flex-end; height: var(--topbar-h); padding-inline-end: var(--s2); }
+  .critical-live-show { min-width: 0; padding-inline: var(--s2); line-height: 1.2; }
+  .critical-live-show > .icon { flex: 0 1 auto; min-width: 0; }
+  .critical-live-show > span { flex: 0 1000 auto; }
+  .shell-critical[data-critical-shown] > .topbar { padding-inline-end: min(14rem, 60vw); }
+  .shell-critical[data-critical-shown] > .topbar .brand-name { flex: 1 1 0; }
+}
+/* The banner drawn by the notice's button stops a little below the edge. */
+#critical-events, #critical-events-title { scroll-margin-top: var(--s4); }
+
 /* ---- Find a Family ----------------------------------------------------- */
 
 .find { position: relative; padding: 0 var(--s3) var(--s2); }
@@ -252,5 +283,5 @@
 /* The shell hides its own parts when printing (shell.css). */
 @media print {
   :root[data-theme] { color-scheme: light; }
-  .help-slot { display: none; }
+  .help-slot, .critical-live { display: none; }
 }

@@ -545,10 +545,11 @@ def authenticated_admin(
     """Re-evaluate policy every time; passive status/presence calls never renew idle.
 
     ``stale_authority`` (read-only checks only) admits a session whose roles or
-    Ministries changed since it was issued, without rotating it. Only the
-    session status endpoint uses it, and it reveals nothing but deadlines: a
-    changed role is not a signed-out session (#755). The next ordinary page
-    rotates the session as usual.
+    Ministries changed since it was issued, without rotating it: a changed role
+    is not a signed-out session (#755). Only two callers use it: the session
+    status endpoint, which reveals nothing but deadlines, and the Google
+    callback, which only sends such a browser to Home (#4021). The next
+    ordinary page rotates the session as usual.
 
     An automatic read (``automatic_read``) whose view renews nothing is held
     to the new roles and Ministries like any request, but leaves the rotation

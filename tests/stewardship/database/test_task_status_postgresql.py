@@ -57,7 +57,9 @@ def test_only_current_admin_sees_operational_tasks(
                 "counts",
                 "delivery_unknown",
                 "delivery_unknown_other",
+                "critical",
             }
+            assert response.json()["critical"] == []
             assert response.json()["delivery_unknown"] == 0
             assert response.json()["delivery_unknown_other"] == 0
             assert response.json()["counts"]["queued"] == 1

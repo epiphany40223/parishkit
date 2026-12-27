@@ -62,6 +62,7 @@ SHELL_PARTS = {
     "admin-notices.html",
     "admin-status.html",
     "admin-banners.html",
+    "critical-live.html",
     "go-live-banner.html",
     "help-panel.html",
     "help-control.html",

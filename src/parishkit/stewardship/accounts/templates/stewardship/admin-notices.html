@@ -1,8 +1,23 @@
-{% comment %}
+{% load i18n static stewardship %}{% comment %}
   The page-wide notices at the top of the page column (admin-page.html;
   #2663, step A1 of #2420): the status counts and the delivery warning
   (admin-status.html), then the standing banners as compact notices
   (admin-banners.html). The region is marked data-admin-chrome: a refused
   export's reason is read from the page's own notice, never from these
   (ui-v1.js).
-{% endcomment %}<div class="page-notices" data-admin-chrome>{% include 'stewardship/admin-status.html' %}{% include 'stewardship/admin-banners.html' %}</div>
+
+  First, on the page that opens when somebody chose a Google account again
+  while signed in: whose session this still is (#4024; admin portal spec,
+  "Login and denial behavior"). It is drawn with the page, so it moves
+  nothing. It has no role, because a region drawn with the page isn't reliably
+  read: ui-v1.js says its words and takes the mark out of the address, so a
+  reload doesn't show it again. Its Sign out is the sidebar's, which a phone
+  hides.
+{% endcomment %}<div class="page-notices" data-admin-chrome>{% if admin_chrome.still_signed_in %}<aside data-admin-chrome class="notice notice-info page-notice" aria-labelledby="still-signed-in-title" data-still-signed-in>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg>
+  <div class="notice-body">
+    <p class="notice-title" id="still-signed-in-title">{% if admin_chrome.account %}{% blocktranslate with name=admin_chrome.account.name %}You are still signed in as {{ name }}{% endblocktranslate %}{% else %}{% translate "You are still signed in" %}{% endif %}</p>
+    <p>{% translate "To use another account, sign out first." %}</p>
+  </div>
+  <form class="notice-action" method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="secondary" class="button-small" %}{% translate "Sign out" %}{% endbutton %}</form>
+</aside>{% endif %}{% include 'stewardship/admin-status.html' %}{% include 'stewardship/admin-banners.html' %}</div>

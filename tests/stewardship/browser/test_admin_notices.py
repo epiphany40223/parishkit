@@ -13,9 +13,17 @@ and that Acknowledge acts in place test_acknowledge_in_place.py's.
 
 import pytest
 
-from .notice_components import LONG_NAME, LONG_PATH, PATH, STAFF_PATH
+from .notice_components import (
+    LONG_NAME,
+    LONG_PATH,
+    PATH,
+    STAFF_PATH,
+    STILL_NAME,
+    STILL_PATH,
+    STILL_QUERY,
+)
 from .test_components import axe_violations
-from .waits import visible
+from .waits import eventually, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -181,3 +189,55 @@ def test_the_account_sits_at_the_sidebars_foot(page, component_origin, width):
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )
+
+
+# The words the page's live regions hold now.
+SAID = """() => [...document.querySelectorAll('[role=status]')]
+  .map((region) => region.textContent.trim())
+  .filter((text) => /signed in/.test(text))"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1280, 390, 320])
+def test_a_second_choice_of_account_is_told_whose_session_it_is(
+    page, component_origin, axe_source, width, scheme
+):
+    """#4024: the first notice names the person in view at every width and
+    offers Sign out; a live region says it, it moves nothing when the script
+    runs, and a reload doesn't show it again."""
+    address = STILL_PATH + STILL_QUERY
+    heading = page.locator("main h1")
+    # Where the heading stands before the script has run.
+    page.route("**/ui-v1.js", lambda route: route.abort())
+    open_page(page, component_origin, address, width=width, scheme=scheme)
+    eventually(page, "document.fonts.status", "loaded")
+    before = heading.bounding_box()
+    assert page.evaluate("location.search") == STILL_QUERY
+    page.unroute("**/ui-v1.js")
+
+    problems = open_page(page, component_origin, address, width=width, scheme=scheme)
+    name = f"You are still signed in as {STILL_NAME}"
+    words = f"{name} To use another account, sign out first."
+    eventually(page, SAID, [words])
+    eventually(page, "location.pathname + location.search", STILL_PATH)
+    eventually(page, "document.fonts.status", "loaded")
+    assert heading.bounding_box() == before
+    notice = page.get_by_role("complementary", name=name)
+    visible(notice)
+    assert page.locator(".page-notices > *").first.get_attribute(
+        "aria-labelledby"
+    ) == notice.get_attribute("aria-labelledby")
+    box = notice.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= before["y"]
+    button = notice.get_by_role("button", name="Sign out")
+    visible(button)
+    assert button.bounding_box()["height"] >= 24
+    assert [p for p in page.evaluate(PLACES) if not (p["beside"] and p["within"])] == []
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    assert axe_violations(page, axe_source) == []
+    assert problems == []
+    page.reload()
+    visible(heading)
+    assert page.locator("[data-still-signed-in]").count() == 0

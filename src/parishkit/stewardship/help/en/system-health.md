@@ -7,6 +7,7 @@ pages: [system_health]
 roles: [administrator]
 phase: any
 covers:
+  - src/parishkit/stewardship/accounts/templates/stewardship/critical-live.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-backups.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-debug.html
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-panel-mail.html
@@ -33,6 +34,17 @@ about every 5 minutes.
 After three failed checks in a row, the line and every tile say Not current,
 with what was last known, and the page keeps trying until a check works
 again. Watching the page doesn't extend your sign-in.
+
+## Notice of critical problems {#critical}
+
+Every page shows Administrators the critical problems of the past 24 hours, at
+its top, until somebody acknowledges them. If one happens while a page is open,
+**New critical problem** appears under the menu, or at the top right on a
+narrow screen, within about half a minute. You don't need to reload the page.
+
+Choose it to see the problem at the top of the page you are on. What you typed
+stays. The button goes by itself when the problem ends or another Administrator
+acknowledges it.
 
 ## Mail {#mail}
 

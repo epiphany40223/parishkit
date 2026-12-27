@@ -9,6 +9,7 @@ import logging
 import re
 import secrets
 import sys
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from uuid import UUID
 import jwt
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter, get_adapter
+from allauth.socialaccount.internal import statekit
 from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.base import AuthError
 from allauth.socialaccount.providers.google.views import (
@@ -48,7 +50,11 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.error_pages import GENERIC_DENIAL
-from parishkit.stewardship.web.namespaces import ADMIN_HOME, admin_return_path
+from parishkit.stewardship.web.namespaces import (
+    ADMIN_HOME,
+    STILL_SIGNED_IN,
+    admin_return_path,
+)
 from parishkit.stewardship.web.refusals import (
     UserFacingDenied,
     UserFacingGone,
@@ -431,10 +437,51 @@ def _started_before_restore(data):
     return type(initiated) is not int or initiated < int(restored_at.timestamp())
 
 
+# The session key naming the last sign-in this browser itself used up.
+SPENT_STATE = "spent_sign_in"
+
+
 class GoogleCallback(OAuth2CallbackView):
     """State is one-use and recovery-bound before any external provider request."""
 
     def _get_state(self, request, provider):
+        """Admit a sign-in this browser started, once.
+
+        After Back to Google's list of accounts a second choice brings a state
+        that is used up (#4021). It never reaches Google, so which account was
+        chosen stays unknown. Two such callbacks are no failed sign-in:
+
+        - A signed-in browser's goes to Home, at a fixed address (SEC-R-002)
+          whose query makes the page say whose session it is (#4024).
+          The check reads only: a prepared link neither replaces nor renews
+          the session, and does no more than a link to Home would. Changed
+          roles are no sign-out (``stale_authority``): Home applies them.
+        - One for the sign-in this browser's own session used up last was
+          judged at its first use. Only the page says that it didn't finish.
+
+        Nor is a sign-in that this browser's own session still holds, but that
+        waited at Google longer than allauth's ten minutes (#4025). It is used
+        up here. Each took a counted start; the per-minute limit holds repeats,
+        which reach no provider and say nothing new. The session, which only
+        this browser's cookie opens, proves who started it, and keeps it until
+        it ends itself (15 minutes after the last start, unless signed in) or a
+        new start clears it.
+
+        Every other unknown state counts against its network.
+        """
+        state_id = request.GET.get("state")
+        started = statekit.get_states(request).get(state_id)
+        if started is None:
+            if authenticated_admin(
+                request, store=runtime().store, read_only=True, stale_authority=True
+            ):
+                return None, HttpResponseRedirect(f"{ADMIN_HOME}?{STILL_SIGNED_IN}")
+            if state_id and state_id == request.session.get(SPENT_STATE):
+                return None, denial(sign_in=True)
+        elif time.time() - started[1] > statekit.STATE_TTL:
+            statekit.unstash_state(request, state_id=state_id, provider_id=provider.id)
+            request.session[SPENT_STATE] = state_id
+            return None, denial(sign_in=True)
         state, response = super()._get_state(request, provider)
         if response:
             return state, response
@@ -459,6 +506,7 @@ class GoogleCallback(OAuth2CallbackView):
             return None, denial(status=429 if delay else 403, retry=delay, sign_in=True)
         # Persist the one-use receipt before provider I/O, independently of later
         # session saves by simultaneous browser tabs or callback requests.
+        request.session[SPENT_STATE] = state_id
         request.session.save()
         return state, response
 

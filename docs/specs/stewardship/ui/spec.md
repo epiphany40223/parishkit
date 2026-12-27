@@ -605,7 +605,15 @@ audiences under [help](#help).
   one read per page. Its page-wide notices, the standing banners and the
   status counts, are compact notices at the page column's top
   ([admin portal](../admin-portal/spec.md#navigation-and-home),
-  [#2663](https://github.com/epiphany40223/parishkit/issues/2663)).
+  [#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Above
+  them, on one page only, stands the information notice of
+  [whose session it is](../admin-portal/spec.md#login-and-denial-behavior)
+  after somebody chose an account again.
+  An Administrator's sidebar ends 3rem above the window's foot, which keeps a
+  place for the
+  [notice of a new critical problem](../admin-portal/spec.md#new-critical-problem-on-an-open-page);
+  below 60rem the notice stands at the top bar's end, where the parish's name
+  is cut short sooner.
   A page's heading and its Help control share one line, with the page's
   data line beneath.
   - **On a phone** (below the family notice's 40rem;

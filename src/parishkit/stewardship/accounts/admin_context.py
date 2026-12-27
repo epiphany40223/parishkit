@@ -29,6 +29,7 @@ from parishkit.stewardship.observability import (
 )
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.web.error_pages import ERROR_PAGE_ATTRIBUTE
+from parishkit.stewardship.web.namespaces import still_signed_in
 from parishkit.stewardship.web.refusals import mark_not_input, unavailable_response
 
 from . import (
@@ -69,12 +70,16 @@ def portal_chrome(request):
     if configuration is None:
         return {}
     admin = allows(actor, Capability.CONFIGURE)
+    # Whether the page says once whose session this is (#4024).
+    still = {"still_signed_in": still_signed_in(request)}
     if configuration.restore_review_required and admin:
         # Before setup's: the access gate checks a restore review first too.
-        return {"admin_chrome": _review_chrome(request, actor, configuration, session)}
+        chrome = _review_chrome(request, actor, configuration, session)
+        return {"admin_chrome": chrome | still}
     if _setup_pending():
         match = getattr(request, "resolver_match", None)
-        return {"admin_chrome": _setup_chrome(actor, configuration, session, match)}
+        chrome = _setup_chrome(actor, configuration, session, match)
+        return {"admin_chrome": chrome | still}
     campaign = _current_campaign(configuration)
     # One state for the menu and the pages' own links (``menu_link``), so the
     # ParishSoft download is read at most once per request, shared with the
@@ -144,6 +149,7 @@ def portal_chrome(request):
     )
     return {
         "admin_chrome": {
+            **still,
             "admin": admin,
             "parish_name": parish.name if parish else None,
             "home_url": reverse("admin:index"),
