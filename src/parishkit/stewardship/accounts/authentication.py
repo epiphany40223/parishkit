@@ -479,7 +479,9 @@ class GoogleCallback(OAuth2CallbackView):
             if state_id and state_id == request.session.get(SPENT_STATE):
                 return None, denial(sign_in=True)
         elif time.time() - started[1] > statekit.STATE_TTL:
-            statekit.unstash_state(request, state_id)
+            statekit.unstash_state(
+                request, state_id=state_id, provider_id=provider.id
+            )
             request.session[SPENT_STATE] = state_id
             return None, denial(sign_in=True)
         state, response = super()._get_state(request, provider)
