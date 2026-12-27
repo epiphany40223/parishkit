@@ -1747,7 +1747,10 @@ def test_the_checks_alone_only_ask(tmp_path):
     """They ask what the upgrade's own did, of a site left as it is."""
     _, _, root = update(tmp_path)
     before = contents(root)
+    made = tmp_path / "state" / "install"  # the updater's directories
+    made.unlink()
     calls, output, second = checked_again(tmp_path)
+    assert not made.exists()
     assert progress(tmp_path, second) == [*START, "files=SHA256", "outcome=done"]
     assert files_line(second) == files_line(progress_file(tmp_path))
     asked = [call for call in calls if not call.startswith("curl ")]

@@ -1360,13 +1360,16 @@ def run_host(
     executable_stub(bin_dir, "docker", FAKE_DOCKER)
     # Root-only `install -o`, real waiting and the public-origin probe are
     # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable.
-    # The updater's directory (#3553), outside the test's root, is only
-    # recorded, in `install`; FAKE_INSTALL_FAIL fails that call.
+    # The updater's directories (#3553, #3214), outside the test's root, are
+    # only recorded, in `install`; FAKE_INSTALL_FAIL fails a call for a path
+    # that it is a part of.
     executable_stub(
         bin_dir,
         "install",
-        'case "${@: -1}" in /var/lib/*) echo "$*" >>"$FAKE_STATE/install"; '
-        '[ -z "$FAKE_INSTALL_FAIL" ]; exit ;; esac; mkdir -p "${@: -1}"',
+        'case "${@: -1}" in /var/lib/* | /etc/*) '
+        'echo "$*" >>"$FAKE_STATE/install"; [ -z "$FAKE_INSTALL_FAIL" ] || '
+        '[[ "${@: -1}" != *"$FAKE_INSTALL_FAIL"* ]]; exit ;; esac; '
+        'mkdir -p "${@: -1}"',
     )
     # A whole-second `sleep` only moves the fake clock. `date -u +%s` answers
     # its first answer plus that clock, so a wait passes its limit without
@@ -1622,9 +1625,11 @@ def upgrade_checks(calls):
     ]
 
 
-STATUS_DIRECTORY = [
+MADE_DIRECTORIES = [
     "-d -o 0 -g 0 -m 0700 /var/lib/parishkit-stewardship",
     "-d -o 0 -g 10001 -m 0750 /var/lib/parishkit-stewardship/status",
+    "-d -o 0 -g 0 -m 00700 /etc/parishkit-stewardship",
+    "-d -o 10001 -g 10001 -m 00755 /etc/parishkit-stewardship/policy",
 ]
 
 
@@ -1632,21 +1637,76 @@ STATUS_DIRECTORY = [
     ("mode", "profile"),
     [("upgrade", None), ("rollback", None), ("upgrade", "local")],
 )
-def test_every_run_makes_the_updaters_status_directory(tmp_path, mode, profile):
-    """The directory web mounts (#3553), with the owner, group and modes of
-    the updater, and no word about it: most servers have no updater."""
+def test_every_run_makes_the_updaters_two_directories(tmp_path, mode, profile):
+    """The directories web mounts, of the updater's status (#3553) and of its
+    policy (#3214), with their owners, groups and modes, and no word about
+    them: most servers have no updater."""
     _, output, _ = run_host(tmp_path, mode, profile=profile)
     made = (tmp_path / "state" / "install").read_text().splitlines()
-    assert made == STATUS_DIRECTORY
+    assert made == MADE_DIRECTORIES
     assert "/var/lib/parishkit-stewardship" not in output
+    assert "/etc/parishkit-stewardship" not in output
 
 
-def test_a_status_directory_that_cannot_be_made_refuses_before_a_stop(tmp_path):
-    """It is made while the site is up, so a failure changes nothing."""
-    calls, output, _ = run_host(tmp_path, "upgrade", status=1, install_fail=1)
+@pytest.mark.parametrize("name", ["status", "policy"])
+def test_a_directory_that_cannot_be_made_refuses_before_a_stop(tmp_path, name):
+    """They are made while the site is up, so a failure changes nothing."""
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, install_fail=name)
     assert "Failed before anything stopped; nothing changed" in output
     assert not any(" stop " in call for call in calls)
     assert not any(" retarget-image " in call for call in calls)
+
+
+POLICY_DIR = "/etc/parishkit-stewardship/policy"
+
+
+@pytest.fixture
+def policy_dir(tmp_path, monkeypatch):
+    """Where the script finds the update policy's directory: in the test's own
+    place, not made yet, through a copy of the script that names it there."""
+    text = HOST.read_text()
+    assert text.count(f"\npolicy_dir={POLICY_DIR}\n") == 1
+    made = tmp_path / "etc" / "parishkit-stewardship" / "policy"
+    copy = tmp_path / "copy.sh"
+    copy.write_text(text.replace(f"policy_dir={POLICY_DIR}", f"policy_dir={made}"))
+    monkeypatch.setattr(sys.modules[__name__], "HOST", copy)
+    made.parent.parent.mkdir()
+    return made
+
+
+def link_to(target):
+    """Something of the server's elsewhere, and a link to it."""
+
+    def plant(path):
+        elsewhere = path.parents[1] / "elsewhere"
+        if target == "a directory":
+            elsewhere.mkdir()
+        path.symlink_to(elsewhere)
+
+    return plant
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+@pytest.mark.parametrize(
+    "plant",
+    [link_to("a directory"), link_to("nothing"), lambda path: path.write_text("x")],
+    ids=["a link", "a broken link", "a file"],
+)
+@pytest.mark.parametrize("whole", [True, False], ids=["the directory", "its parent"])
+def test_a_link_for_the_policys_directory_is_never_followed(
+    tmp_path, policy_dir, mode, plant, whole
+):
+    """Root would give what it leads to, to the account web runs as. The run
+    refuses while the site is up, and says what to do."""
+    place = policy_dir if whole else policy_dir.parent
+    place.parent.mkdir(exist_ok=True)
+    plant(place)
+    before = sorted(policy_dir.parents[1].rglob("*"))
+    calls, output, _ = run_host(tmp_path, mode, status=1)
+    assert f"{place} is a link or a file, but Stewardship needs a folder" in output
+    assert "Failed before anything stopped; nothing changed" in output
+    assert not any(" stop " in call for call in calls)
+    assert sorted(policy_dir.parents[1].rglob("*")) == before
 
 
 def test_an_upgrade_follows_the_runbook_order(tmp_path):

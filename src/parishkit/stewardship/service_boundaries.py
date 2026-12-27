@@ -9,6 +9,7 @@ from parishkit.config import ConfigError
 
 from .deployment import DeploymentConfiguration, DeploymentProfile, ServiceRole
 from .local.clock import CLOCK_MOUNT_TARGET
+from .update_policy import DIRECTORY as UPDATE_POLICY_DIRECTORY
 from .update_status import DIRECTORY as UPDATE_STATUS_DIRECTORY
 
 ALLOWED_SECRETS = {
@@ -284,6 +285,16 @@ def _check_extra(
         # What the server's updater last did, for Admin Home and the worker's
         # alerts (#3553), mounted behind the site's proxy alone
         # (runtime_topology._update_status).
+        return
+    if (
+        configuration.profile.behind_proxy
+        and role is ServiceRole.WEB
+        and path == UPDATE_POLICY_DIRECTORY
+        and not mount.read_only
+    ):
+        # Where the portal's settings say when the server may update itself
+        # (#3214, runtime_topology._update_policy): web's alone, and
+        # writable, or no setting could be saved.
         return
     if (
         configuration.profile is DeploymentProfile.LOCAL

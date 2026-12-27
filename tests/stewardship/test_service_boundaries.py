@@ -7,7 +7,7 @@ from types import MappingProxyType
 import pytest
 
 from parishkit.config import ConfigError
-from parishkit.stewardship import update_status
+from parishkit.stewardship import update_policy, update_status
 from parishkit.stewardship.deployment import (
     DeploymentProfile,
     ServiceRole,
@@ -75,6 +75,31 @@ def test_only_web_and_worker_may_see_the_updaters_status_and_only_read_it(role):
         Mount(status, False),
         Mount(status.parent, True),
         Mount(update_status.FILE, True),
+    ):
+        with pytest.raises(ConfigError):
+            validate_mounts(config, [*mounts, refused])
+
+
+@pytest.mark.parametrize("role", list(ALLOWED_SECRETS))
+def test_only_web_may_have_the_update_policys_directory_and_only_to_write(role):
+    """#3214: no other service, no profile without the site's proxy, and not
+    read-only, its parent, or the file alone. Without the mount, as with an
+    older release's Compose file, web starts too (the test above)."""
+    development, mounts = configured(role)
+    policy = update_policy.DIRECTORY
+    for profile in DeploymentProfile:
+        config = replace(development, profile=profile)
+        if role is ServiceRole.WEB and profile.behind_proxy:
+            assert validate_mounts(config, mounts) is role
+            assert validate_mounts(config, [*mounts, Mount(policy, False)]) is role
+        else:
+            with pytest.raises(ConfigError):
+                validate_mounts(config, [*mounts, Mount(policy, False)])
+    config = replace(development, profile=DeploymentProfile.PRODUCTION)
+    for refused in (
+        Mount(policy, True),
+        Mount(policy.parent, False),
+        Mount(policy / "update-policy.json", False),
     ):
         with pytest.raises(ConfigError):
             validate_mounts(config, [*mounts, refused])

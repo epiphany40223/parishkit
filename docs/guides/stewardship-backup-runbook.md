@@ -2230,6 +2230,12 @@ for where its commands differ.
    installed key file's) again, not to that later key. Before step 9,
    check the **Integrations** page, and make again any later change that
    must stay.
+   **On a new server, choose again when it updates itself.** The
+   [update policy](stewardship-deployment-runbook.md#the-update-policy) is not
+   in a backup set. Without its file, an updater whose timer is on installs
+   new releases by the default, every night, even if updates were turned off
+   or held on the old server. So write the file again before you turn that
+   timer on, or at once if the installer turned it on.
    **Check the Users page too, right after the release** (during the review,
    only the Restore review page opens): anyone removed, or given a lower
    role, after the set was made has their old access again. Remove them, or

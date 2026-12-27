@@ -37,6 +37,8 @@ HOME = Path("/root")
 ROOT = Path("/opt/parishkit")
 STATE = Path("/var/lib/parishkit-stewardship")
 LOGS = Path("/var/log/parishkit")
+# The directory of the update settings, which the site may write.
+POLICY = Path("/etc/parishkit-stewardship/policy")
 INSTALL_LOG = LOGS / "stewardship-install.log"
 CRON = Path("/etc/cron.d/parishkit-stewardship")
 CRON_LOG = Path("/var/log/stewardship-backup.log")
@@ -459,8 +461,15 @@ def case_8(tag):
     before = {name: container(name) for name in services}
     cron = CRON.read_bytes(), CRON.stat().st_mtime_ns
     began = f"@{int(time.time())}"
+    owner = ("stat", "--format=%u:%g %a", POLICY.parent, POLICY)
+    ours = f"0:0 700\n{OWNER}:{OWNER} 755"
+    expect(out(*owner).strip() == ours, f"{POLICY} has a wrong owner or mode")
+    # As a person or Docker makes them.
+    out("chown", "root:root", POLICY)
+    out("chmod", "755", POLICY.parent)
     run = begin(HOME / "second.json")
     run.end()
+    expect(out(*owner).strip() == ours, f"the repair left {POLICY} wrong")
     changed = [name for name in services if container(name) != before[name]]
     expect(changed == ["web"], f"made again: {changed or 'nothing'}, not web alone")
     now = CRON.read_bytes(), CRON.stat().st_mtime_ns

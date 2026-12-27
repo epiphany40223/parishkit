@@ -821,6 +821,19 @@ CHANGE = (
 )
 
 
+def the_policy_is_the_sites():
+    """The host half gave the policy's directory, made by hand as root's, to
+    the account web runs as, closed its parent to every account but root,
+    and left root's file in it alone (#3214)."""
+    place = CONFIG_DIR / "policy"
+    file = place / "update-policy.json"
+    looks = [each.stat() for each in (CONFIG_DIR, place, file)]
+    found = [(each.st_uid, each.st_gid, each.st_mode & 0o7777) for each in looks]
+    expected = [(0, 0, 0o700), (10001, 10001, 0o755), (0, 0, 0o644)]
+    assert found == expected, said()
+    assert json.loads(file.read_text())["deferral_days"] == 7
+
+
 def the_target_runs(images=PULLED):
     """Fail unless the update was made whole, by the host half's own calls
     and phases, with ``images`` left, and nothing of the run is left."""
@@ -847,6 +860,7 @@ def the_target_runs(images=PULLED):
     in_order(progress, *(f"phase={phase}" for phase in phases), "outcome=done")
     assert progress.read_text().endswith("\noutcome=done\n"), said()
     assert images_left() == images, said()
+    the_policy_is_the_sites()
     # Everything runs again, the scheduler in a container of the new release.
     assert (STATE / "stopped").read_text().split() == [], said()
     assert (SITE / "scheduler-image").read_text() == NEXT, said()

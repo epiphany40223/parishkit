@@ -22,7 +22,7 @@ what was left beside the file. Only a file that could not be used is moved aside
 first, since its content may be unreadable here: killed between those two
 renames, there is no file, and the updater goes on as for a missing one.
 
-``runtime_topology`` and ``service_boundaries`` are to take ``DIRECTORY`` from
+``runtime_topology`` and ``service_boundaries`` take ``DIRECTORY`` from
 here before Django is set up, so nothing imported here at the top needs it.
 """
 

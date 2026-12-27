@@ -1,8 +1,9 @@
 """What Stewardship's ``setup`` hook puts on the server outside the runtime
 root (host-tooling spec, Stewardship, #3674): the firewall rule that keeps
 the backup networks away from the server, with the systemd unit that brings
-it back at each start, and the directory that the updater tells the site
-its status in. ``install_setup.setup`` calls both, on a repair too.
+it back at each start, the directory that the updater tells the site its
+status in, and the one that the site tells the updater its settings in.
+``install_setup.setup`` calls all three, on a repair too.
 
 ``UNIT`` is the one copy of the unit's text that a program writes. A test
 holds the backup runbook's to it.
@@ -35,11 +36,29 @@ ExecStart={paths.IPTABLES} -w 5 -I INPUT 1 -s {BLOCK} -j DROP
 [Install]
 WantedBy=multi-user.target
 """
+
+
+def give(path, uid, gid, mode):
+    """The call that puts right the owner, group and mode of the directory
+    ``path``, as the host half of the upgrade does. It changes nothing in it.
+    A mode of five digits also takes away a set-user-ID or set-group-ID bit,
+    which ``install`` and ``chmod`` keep on a directory otherwise."""
+    owners = ("-o", str(uid), "-g", str(gid))
+    return (str(paths.INSTALL), "-d", *owners, "-m", f"{mode:05o}", str(path))
+
+
+# The update policy's directory and, before it, its parent, by the names of
+# their calls: the path, owner, group and mode of each.
+POLICY = {
+    "policy parent": (paths.POLICY_DIR.parent, 0, 0, 0o700),
+    "policy": (paths.POLICY_DIR, paths.ACCOUNT_UID, paths.STATUS_GID, 0o755),
+}
 CALLS = {
     "reload": selfupdate.RELOAD,
     "enable": (str(paths.SYSTEMCTL), "enable", paths.INPUT_DROP.name),
     "restart": (str(paths.SYSTEMCTL), "restart", paths.INPUT_DROP.name),
     "rules": (str(paths.IPTABLES), "-w", "5", "-S", "INPUT"),
+    **{name: give(*folder) for name, folder in POLICY.items()},
 }
 
 
@@ -94,6 +113,18 @@ def input_drop(context):
         )
 
 
+def shape(store, path):
+    """The owner, group and mode of the directory ``path``; a link or a file
+    there is refused."""
+    found = store.lstat(path)
+    if not stat.S_ISDIR(found.st_mode):
+        raise HookFailed(
+            f"{path} is a link or a file, but the updater needs a folder of that name",
+            advice=install_host.MOVE,
+        )
+    return found.st_uid, found.st_gid, found.st_mode & 0o7777
+
+
 def status_directory(store):
     """Have the directory of the updater's status file, readable by the
     site's group. Without it Docker would make one of the wrong owner. One
@@ -103,15 +134,39 @@ def status_directory(store):
     if not records.present(store, path):
         store.make_dir(path, mode, gid=group)
         return
-    found = store.lstat(path)
-    if not stat.S_ISDIR(found.st_mode):
-        raise HookFailed(
-            f"{path} is a link or a file, but the updater needs a folder of that name",
-            advice=install_host.MOVE,
-        )
-    if (found.st_uid, found.st_gid, found.st_mode & 0o7777) != (0, group, mode):
+    if shape(store, path) != (0, group, mode):
         raise HookFailed(
             f"{path} does not have the owner and permissions that Stewardship needs "
             "to show how its updates went. Run these two commands: "
             f'"sudo chown 0:{group} {path}" and "sudo chmod {mode:o} {path}"'
         )
+
+
+def policy_directory(context):
+    """Have the directory of the update policy, in which the site's account
+    writes and which the updater reads (P-9; *Proposed, #3214*), and its
+    parent, root's alone.
+
+    One of another owner or mode is put right, not refused: a person who wrote
+    the policy by hand made them root's, and so does Docker where they were
+    missing. What is in one stays as it is, and it is never replaced, since a
+    site that runs holds it. The parent is put right first: from then on nobody
+    else can put a link in the directory's place, or reach what the site's
+    account puts in it."""
+    store = context.store
+    for name, (path, *owned) in POLICY.items():
+        uid, gid, mode = owned
+        if not records.present(store, path):
+            store.make_dir(path, mode, uid=uid, gid=gid)
+            continue
+        if shape(store, path) == (uid, gid, mode):
+            continue
+        what = f"putting right the owner and permissions of {path}"
+        docker.answer(context.run, name, what, table=CALLS)
+        store.flush(what, [path, path.parent])
+        if shape(store, path) != (uid, gid, mode):
+            raise HookFailed(
+                f"{path} still does not have the owner and permissions that "
+                f'Stewardship needs. Run these two commands: "sudo chown {uid}:{gid} '
+                f'{path}" and "sudo chmod {mode:05o} {path}"'
+            )

@@ -2771,7 +2771,8 @@ site for a person. It ends in one of these ways:
       why.
 
    The updater then starts at every quarter hour, and does what
-   [the update policy](#the-update-policy) lets it do.
+   [the update policy](#the-update-policy) lets it do. On a new server, write
+   that policy before you turn the timer on: it is not in a backup.
 
 **To compare the database with its release,** run
 `sudo parishkit-stewardship-update --check-schema`. It reads how the database
@@ -3056,13 +3057,30 @@ States.
 
 **To write or change the policy:**
 
-1. Make its directory:
-   `sudo install -d -o root -g root -m 755 /etc/parishkit-stewardship /etc/parishkit-stewardship/policy`.
-   It prints nothing, and does no harm if the directory is there.
-2. Open the file:
-   `sudo nano /etc/parishkit-stewardship/policy/update-policy.json`. Write
-   this, with your own choices. As it stands it is the default, with the time
-   zone named. To save, press Ctrl-O and Enter; to leave, Ctrl-X.
+1. Look at the directory that the file belongs in, and the one above it:
+   `sudo stat -c '%u:%g %a' /etc/parishkit-stewardship /etc/parishkit-stewardship/policy`
+   must say `0:0 700`, then `10001:10001 755`. An upgrade, and a run of the
+   installer, make them so. User 10001 is the account that the site runs as,
+   which has no name on the server; only root may enter the upper one. If it
+   says anything else, or that there is no such directory, run these two
+   commands. They change nothing that is in the directories:
+
+   ```sh
+   sudo install -d -o root -g root -m 00700 /etc/parishkit-stewardship
+   sudo install -d -o 10001 -g 10001 -m 00755 /etc/parishkit-stewardship/policy
+   ```
+
+   But if `stat` says `777`, or an upgrade said that one of the two is a link
+   or a file, do not run them: look with
+   `sudo ls -ld /etc/parishkit-stewardship /etc/parishkit-stewardship/policy`.
+   A line that starts with `l` or `-` is a link or a file: move it to another
+   place, then run the two commands. If both lines start with `d`, run them.
+2. Write the new file beside that directory, not in it. The site itself may
+   write in the directory, so never open or change a file there with `sudo`:
+   `sudo nano /etc/parishkit-stewardship/update-policy.json`. If it opens an
+   old one, delete all its lines. Write this, with your own choices.
+   As it stands it is the default, with the time zone named. To save, press
+   Ctrl-O and Enter; to leave, Ctrl-X.
 
    ```json
    {
@@ -3081,23 +3099,35 @@ States.
    ```
 
 3. Look for typing mistakes:
-   `sudo python3 -m json.tool /etc/parishkit-stewardship/policy/update-policy.json`
+   `sudo python3 -m json.tool /etc/parishkit-stewardship/update-policy.json`
    must print the file again. If it prints an error instead, look at the line
    it names and the one before: most likely a comma or a quotation mark is
    missing, or there is a comma after the last line of a group.
-4. Only root may be able to change the file:
-   `sudo stat -c '%U %a' /etc/parishkit-stewardship/policy/update-policy.json`
-   must say `root 644`. If it does not, run
-   `sudo chown root:root /etc/parishkit-stewardship/policy/update-policy.json`,
-   then
-   `sudo chmod 644 /etc/parishkit-stewardship/policy/update-policy.json`.
+4. Put it in place, which replaces the one there:
+
+   ```sh
+   sudo chmod 644 /etc/parishkit-stewardship/update-policy.json
+   sudo mv -T /etc/parishkit-stewardship/update-policy.json /etc/parishkit-stewardship/policy/update-policy.json
+   ```
+
+   Then `sudo stat -c '%u %a' /etc/parishkit-stewardship/policy/update-policy.json`
+   must say `0 644`: root's own file, which the site may read. (The updater
+   takes a file of user 10001's as well.) If `mv` says that it cannot
+   overwrite a directory, something in the site made one there, which the site
+   itself never does: remove it with
+   `sudo rm -r /etc/parishkit-stewardship/policy/update-policy.json`, run the
+   `mv` again, and tell IT.
 5. See what the updater makes of it:
    `sudo parishkit-stewardship-update --check-host`. It changes nothing. After
    its checks of the server it shows the update policy: where it comes from,
    what is wrong with the file, if anything, and when updates install. It must
    come from this file, with your choices. If it comes from the last good copy
    or is the default, or there is a warning about the file, put right what it
-   names, and run this again.
+   names, and run this again. But if it says that the directory belongs to
+   user 10001, not root, leave the directory as it is: this updater is of
+   stewardship-v1.58.0 or before, which did not know that owner yet. Run
+   `sudo parishkit-stewardship-update --now`, which replaces the updater
+   first, then this check again.
 
 The updater reads the file each time it runs, so nothing needs a restart.
 

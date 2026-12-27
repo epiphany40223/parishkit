@@ -962,11 +962,14 @@ it needs.
   5. Run `update --record-running` ([HT-R-033](#host-state-and-locks)).
      It proves which release runs and that the site serves as it, and
      adds that release's version and images to `state.json`.
-  6. Write the policy file by hand, in a directory made for it, both
-     root's and writable by nobody else (P-9), with the Administrator's
-     window and its time zone, deferral, and campaign hold (chosen, not
-     defaulted, since the installation's campaign runs in January). Read
-     it back with `update --check-host`, as HT-R-036 says.
+  6. Write the policy file by hand, root's and writable by nobody else
+     (P-9), into the directory the host half has made
+     ([Stewardship](#stewardship)), as the deployment runbook's
+     [steps](../../guides/stewardship-deployment-runbook.md#the-update-policy)
+     say, with the Administrator's window and its time zone, deferral, and
+     campaign hold (chosen, not defaulted, since the installation's
+     campaign runs in January). Read it back with `update --check-host`,
+     as HT-R-036 says.
   7. Enable the timer, within three days of step 4 or of the last
      `update --now` that worked, since the portal's alert for no
      successful check counts from there ([HT-R-031](#logging-and-status)).
@@ -998,8 +1001,8 @@ it needs.
     changed: the nightly deploy goes on, and the difference goes to the
     Administrator, whose remedy is a later release delivered by that
     deploy (HT-R-042), before the migration is run again.
-  - **The portal's update settings** (P-9), with the policy directory the
-    host half is to make ([Stewardship](#stewardship)). Once they are
+  - **The portal's update settings** (P-9), in the policy directory that
+    the host half makes ([Stewardship](#stewardship)). Once they are
     there, the Administrator saves step 6's choices in them instead.
 
 ## Releases
@@ -4866,6 +4869,14 @@ Install hooks:
     and mode 0750, as the upgrade makes it. One of another owner or mode is
     refused with the two commands that put it right, and never replaced,
     since a site that runs holds a mount of it.
+  - **The policy directory** *(Proposed,
+    [#3214](https://github.com/epiphany40223/parishkit/issues/3214))*,
+    `/etc/parishkit-stewardship/policy`, is made of user and group 10001 with
+    mode 0755, in a parent of root's with mode 0700, as the upgrade makes them
+    ([why](#stewardship)). Either, if of another owner or mode, is put right,
+    not refused, the parent first, since ones made by hand or by Docker are
+    root's; what is in them stays as it is, and neither is ever replaced. A
+    link or a file at either name is refused.
   - **The one-offs** run from the verified image by digest, held, each with
     its runbook's command (for
     [the first two](../../guides/stewardship-deployment-runbook.md#commands-and-generated-paths),
@@ -4876,7 +4887,7 @@ Install hooks:
     its directory, and runs as user 10001, as the others do.
   - **A repair** compares the YAML, at `state.json`'s path. One that is
     missing is refused too, since a person may have had more in it. It then
-    sees to the credential files, the unit and the status directory as a first
+    sees to the credential files, the unit and the two directories as a first
     run does, and checks a key that was given. The root's own owner and mode,
     the markers and the static files are not looked at.
   - *Test:* on a fake host, a run killed at each operation on a file and at
@@ -5855,13 +5866,44 @@ from the timer or by hand with `update --now`
 
   The portal reads the row, so one failure sends
   [one alert](../stewardship/background-processing/spec.md#the-servers-updates).
-- **The policy directory.** *(Proposed)* The release that adds its
-  Compose mount (slice 6) also has the host half, as root, make
-  `/etc/parishkit-stewardship/policy/` with P-9's owner and mode
-  before it renders the Compose file, on every host and in every mode
-  (the scripted upgrade, the engine and the local `deploy`), since the
-  mount does not create it
-  (`runtime_topology.bind`'s `create_host_path: False`).
+- **The policy directory.** *(Proposed,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214))* The
+  Compose file mounts `/etc/parishkit-stewardship/policy/` (P-9) writable
+  into `web` alone, whose settings are to write the policy there, and only
+  behind the site's proxy. `web` refuses to start with it read-only, and any
+  other service refuses to start with it.
+  - **Who makes it.** The host half, as root, makes it, or puts it right, as
+    10001:10001 with mode 0755, on every host and in every mode (the
+    scripted upgrade, the engine and the local `deploy`), before anything
+    stops and before Compose reads the rendered file; the installer does
+    too. A last look at an upgrade (`check`, #3664) changes nothing here
+    either. A policy file that is in it stays as it is, and valid.
+  - **Its parent is root's, with mode 0700,** made or put right each time by
+    the same two, before the directory, and is not mounted. So the account
+    can replace what is in the directory, never the directory; and no other
+    account of the server reaches what is put there, such as a set-user-ID
+    program that would give it the site's account, and with it every
+    credential file. A link or a file at either name stops the upgrade with
+    the site up, never followed.
+  - **The disk** *(accepted)*. The account can fill the filesystem that `/etc`
+    is on, which with a runtime root on a disk of its own it could not before.
+    A limit would need a quota on the server's root filesystem or a loop
+    device mounted at each start, too much for a case that first needs `web`
+    broken into.
+  - **What root does in it.** Nothing by a name in it, since the account may
+    put a link there: the updater reads the one file through descriptors,
+    following none (P-9), and a person puts a policy there by a rename,
+    which follows none
+    ([the runbook](../../guides/stewardship-deployment-runbook.md#the-update-policy)).
+  - **Docker may make it** (`create_host_path: True`), as it may the status
+    directory: `web` must start on a server that never had it, such as one
+    restored or upgraded by hand. It is then root's, so the portal cannot
+    save until the next upgrade or repair puts it right.
+  - **A rollback** to a release without the mount leaves it there, with its
+    file, which the updater goes on reading.
+  - *Rejected:* `create_host_path: False`, which would leave a restored site
+    down for want of a setting; mounting the file alone, which would keep the
+    old file once a new one is renamed into place.
 - **The status directory.** *(Proposed,
   [#3553](https://github.com/epiphany40223/parishkit/issues/3553))* Its
   Compose file mounts `/var/lib/parishkit-stewardship/status/` (HT-R-031)
@@ -5869,7 +5911,7 @@ from the timer or by hand with `update --now`
   [the alerts](../stewardship/background-processing/spec.md#the-servers-updates),
   and nothing else. The host half makes it on every host and in every
   mode, before anything stops; the directory alone is not the updater's
-  state (HT-R-033). This one mount may also be made by Docker
+  state (HT-R-033). This directory may also be made by Docker
   (`create_host_path: True`): no operator names its path,
   so it cannot be misspelled, and both must start on a server that never
   had it, by whatever way it was upgraded, restored or installed. A

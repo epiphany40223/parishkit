@@ -170,6 +170,7 @@ def setup(context, answers):
     credential(context, GOOGLE, "the Google sign-in client", given)
     install_server.input_drop(context)
     install_server.status_directory(context.store)
+    install_server.policy_directory(context)
     return fields
 
 

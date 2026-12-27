@@ -110,8 +110,8 @@ KEY /= install_setup.CREDENTIAL
 
 # The limits in seconds. ``fetch``: for each image, its pull and three more
 # short calls (one is to spare), then four, each with its grace before KILL.
-# ``setup``: three one-offs of ten minutes and its ten short calls, with
-# theirs, are 2,530.
+# ``setup``: three one-offs of ten minutes and its twelve short calls, with
+# theirs, are 2,670.
 _SHORT = docker.QUERY + docker.GRACE
 IMAGES = 1 + len(release.PRODUCT.paired)
 LIMITS = {
@@ -181,7 +181,7 @@ INSTALL = install.Install(
         "handoff": install_end.handoff,
     },
     limits=LIMITS,
-    programs=(paths.DOCKER, paths.SYSTEMCTL, paths.IPTABLES),
+    programs=(paths.DOCKER, paths.SYSTEMCTL, paths.IPTABLES, paths.INSTALL),
     holds=holds,
     source=SOURCE,
     pin=release.pin,

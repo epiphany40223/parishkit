@@ -189,9 +189,13 @@ decrypt. See
 Neither installer class receives
 the whole credentials directory, broad host paths, Docker socket, campaign
 answers, or unrelated secrets. Behind the site's proxy, `web` and `worker`
-alone also mount the updater's status directory, read-only, the one mount
-outside the runtime root and the one Docker may make the source of
-([the status directory](../../host-tooling/spec.md#stewardship)). Compose and
+alone also mount the updater's status directory, read-only, and `web` alone
+the directory of the update policy, writable *(Proposed,
+[#3214](https://github.com/epiphany40223/parishkit/issues/3214))*: the two
+mounts outside the runtime root, and the two that Docker may make the source
+of ([the policy and status directories](../../host-tooling/spec.md#stewardship)).
+The policy says when the server may update itself, never what it installs, and
+holds no secret. Compose and
 runtime tests inspect these mounts and service identities.
 
 The application backup container mounts the configuration, credentials and

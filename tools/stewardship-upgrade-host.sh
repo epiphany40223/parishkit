@@ -1986,6 +1986,35 @@ fi
 [ -d "$updater_dir" ] || install -d -o 0 -g 0 -m 0700 "$updater_dir"
 install -d -o 0 -g 10001 -m 0750 "$updater_dir/status"
 
+# The update policy's directory, which the Compose file of #3214 and later
+# mounts writable into web alone (P-9 of the host-tooling specification): made
+# or put right here, before Compose reads that file, with the owner and mode of
+# src/parishkit/stewardship/host/install_server.py. One made by hand is root's; a policy
+# file in it stays as it is, and valid. A rollback to a release that does not
+# mount it leaves it there, and the updater goes on reading it.
+#
+# Its parent is made or put right first, root's and 0700, and is not mounted: so
+# web cannot put a link in the directory's place, and no other account of this
+# server reaches what web puts in it (a set-user-ID program would hand out web's
+# account). The five digits of a mode also take away a set-user-ID or
+# set-group-ID bit, which chmod and install keep on a directory otherwise.
+#
+# Root does nothing by a name in the directory, now or in any later step: web may
+# write there, so it could have put a link at any name.
+policy_dir=/etc/parishkit-stewardship/policy
+real_folder() {
+    # Refuse a link or a file at $1, before root changes what it leads to.
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then
+        echo "$1 is a link or a file, but Stewardship needs a folder of that name: move it" >&2
+        echo "to another place, then run this again. See $runbook#the-update-policy. Refusing." >&2
+        exit 1
+    fi
+}
+real_folder "${policy_dir%/*}"
+install -d -o 0 -g 0 -m 00700 "${policy_dir%/*}"
+real_folder "$policy_dir"
+install -d -o 10001 -g 10001 -m 00755 "$policy_dir"
+
 step "1. Rendering the upgrade check"
 # Named like a one-off, so a kill at the limit or a signal's trap removes
 # the container (stop_oneoff).
