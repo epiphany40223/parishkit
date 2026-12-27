@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4, uuid5
 
 from django.db import connection
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
@@ -27,6 +28,8 @@ from .campaign_mail_models import CampaignMailTest
 from .configuration_models import AppliedIntegration
 from .content_forms import counts_now, sample_banner, sample_render
 from .content_models import ContentVersion
+from .go_live_configuration import scheduled_family_emails
+from .integration_selection import integration_records
 
 TASK_TYPE = "campaign_mail_test"
 SALT = "stewardship-campaign-mail-test-v1"
@@ -252,16 +255,37 @@ def family_templates(document, campaign_id):
     """The invitations and reminders the campaign's schedules send, by revision.
 
     A sample test of one of these, after the last change, is the test Go live
-    needs (go_live_inputs; go_live_configuration.family_templates names the
-    same emails once each schedule's email is checked to exist).
+    needs. Which emails are scheduled is Go live's own rule
+    (``go_live_configuration.scheduled_family_emails``).
     """
     owner = str(campaign_id)
+    own = {
+        name: [
+            row
+            for row in document["sections"].get(name, [])
+            if row["values"]["campaign_id"] == owner
+        ]
+        for name in ("schedules", "content")
+    }
     return frozenset(
-        row["values"]["template_version"]
-        for row in document["sections"].get("schedules", [])
-        if row["values"]["campaign_id"] == owner
-        and row["values"]["kind"] in {"initial", "reminder"}
-        and row["values"].get("template_version")
+        scheduled_family_emails(
+            [row["values"] for row in own["schedules"]],
+            {row["id"]: row["values"] for row in own["content"]},
+        )
+    )
+
+
+def _since_cancel(campaign_id):
+    """The condition that a sample test was sent since the last Cancel go-live."""
+    from parishkit.stewardship.campaigns.withdrawal_models import (
+        ProductionWithdrawal,
+    )
+
+    return ~Exists(
+        ProductionWithdrawal.objects.filter(
+            confirmation__request__campaign_id=campaign_id,
+            created_at__gte=OuterRef("created_at"),
+        )
     )
 
 
@@ -270,30 +294,67 @@ def counting_tests(campaign_id, configuration_id, templates, fingerprint):
 
     Only a test the mail service accepted counts: of an invitation or
     reminder in ``templates``, made with the current configuration and
-    Google Workspace key, and sent since the last Cancel go-live. Go live's
-    Check reads it, and Preview and test email marks each test by it.
+    Google Workspace key, and sent since the last Cancel go-live. Preview and
+    test email marks each test by it; every other reader asks
+    ``counting_samples``. A query set; nothing is read here.
     """
-    from parishkit.stewardship.campaigns.withdrawal_models import (
-        ProductionWithdrawal,
-    )
-
-    rows = CampaignMailTest.objects.filter(
+    return CampaignMailTest.objects.filter(
+        _since_cancel(campaign_id),
         campaign_id=campaign_id,
         configuration_id=configuration_id,
         template__record_id__in=templates,
         fingerprint=fingerprint,
         state="accepted",
     )
-    withdrawal = (
-        ProductionWithdrawal.objects.filter(
-            confirmation__request__campaign_id=campaign_id
+
+
+def counting_samples(version, campaign_id):
+    """The sample tests that count while configuration ``version`` is applied.
+
+    The one rule for "the sample test is done" (#4020): Go live's Check, the
+    Campaign setup step and Home all ask here, so none says done while the
+    Check would refuse. People on Users are part of the version, so adding a
+    leader makes an earlier sample count no more, as any other change does.
+    """
+    document = version.canonical_document
+    google = integration_records(document).get("google_workspace", {})
+    return counting_tests(
+        campaign_id,
+        version.pk,
+        family_templates(document, campaign_id),
+        google.get("values", {}).get("credential_fingerprint"),
+    )
+
+
+def sample_standing(version, campaign_id):
+    """How the campaign's sample test stands: "counts", "changed" or "never".
+
+    "changed" means that the mail service accepted a sample of an invitation
+    or reminder under an earlier configuration, and none counts now
+    (``counting_samples``). One sent under this very configuration for an
+    email no schedule sends leaves it at "never": nothing changed. So does
+    one sent before the last Cancel go-live, whatever its configuration: the
+    cancellation is why it counts no more. One query, since Home's query
+    budget is fixed.
+    """
+    counts = (
+        CampaignMailTest.objects.filter(
+            _since_cancel(campaign_id),
+            campaign_id=campaign_id,
+            state="accepted",
+            template__slot__in=("initial", "reminder"),
         )
-        .order_by("-created_at")
+        .annotate(
+            counts=Exists(
+                counting_samples(version, campaign_id).filter(pk=OuterRef("pk"))
+            )
+        )
+        .filter(Q(counts=True) | ~Q(configuration_id=version.pk))
+        .order_by("-counts")
+        .values_list("counts", flat=True)
         .first()
     )
-    if withdrawal:
-        rows = rows.filter(created_at__gt=withdrawal.created_at)
-    return rows
+    return {True: "counts", False: "changed"}.get(counts, "never")
 
 
 def recent_tests(campaign_id, row, templates=None):

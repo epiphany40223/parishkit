@@ -65,11 +65,14 @@ def owned_request(status):
 
 
 def eligible(request):
-    """Cleanup alone may own the go-live gate, never a restore or purge exception."""
+    """Cleanup alone may own the go-live gate, never a restore or purge exception.
+
+    The configuration may have changed since Start (a leader added, #4026):
+    Testing data is deleted by its sealed manifest, whatever the settings are.
+    """
     scope = _scope(request.campaign_id)
     return (
         scope.runtime.current_campaign_id == request.campaign_id
-        and scope.runtime.active_configuration_id == request.configuration_id
         and scope.runtime.mode == "testing"
         and not scope.runtime.restore_review_required
         and scope.campaign.state == "draft"

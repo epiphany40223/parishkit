@@ -40,8 +40,12 @@ on [Parish settings](page:parish_settings), its
 
 On [Users](page:users), choose **New user** to add Administrators and Staff.
 On its Leaders to add tab, tick the Ministry leaders ParishSoft lists and
-choose **Import selected**. You can then email them how to sign in. If one
-isn't listed, see [A leader is missing](help:ministries#missing).
+choose **Import selected**. If one isn't listed, see
+[A leader is missing](help:ministries#missing).
+
+Email the leaders how to sign in once the campaign is live. In Testing mode
+that email goes to the [Testing recipient](help:glossary#testing-recipient),
+not to them.
 
 Each person signs in with a Google Account for their own address.
 [Signed-in sessions](page:signed_in_sessions) shows who is signed in now.
@@ -113,7 +117,8 @@ because most of them lock.
 
 [Go live](page:go_live) takes four steps: Check, Prepare, Confirm Production
 and Activation. Starting deletes the Testing data for good. Nothing reaches
-Families until you confirm Production. Follow the rest on
+Families until you confirm Production. Confirm before the campaign's start date: [Go live](help:go-live#confirm)
+says why. Follow the rest on
 [Production activation](page:production_progress), then read
 [On the opening day](help:during-the-campaign#opening-day).
 
@@ -143,5 +148,5 @@ change. A change that says Not applied changed nothing:
 
 Its first step lists each thing to fix, most with a link to the page that
 fixes it. It needs a sample test of an invitation or reminder, sent after
-your last change. See
+the last change to people or settings. See
 [Check](help:go-live#check).

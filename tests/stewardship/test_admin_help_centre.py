@@ -359,6 +359,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Parish settings",
         "Pause and resume mail",
         "Practising in Testing mode",
+        "Production activation",
         "Report emails",
         "Sent mail",
         "Set up Stewardship",

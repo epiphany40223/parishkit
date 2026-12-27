@@ -15,11 +15,13 @@ can leave and come back.
 ## Check {#check}
 
 Check lists anything to fix, most with a link to the page that fixes it.
-Checking changes nothing. Going live needs a
-[sample test](help:pages-and-emails#test) of an invitation or reminder, sent
-after your last change; emails sent to real Families while testing don't
-count. If the campaign's dates have passed,
+Checking changes nothing. If the campaign's dates have passed,
 choose **Review campaign dates**.
+
+Going live needs a [sample test](help:pages-and-emails#test) of an invitation
+or reminder, sent after your last change. Adding or changing a user is a
+change too, so send the sample last of all, once the Ministry leaders are
+added. Emails sent to real Families while testing don't count.
 
 Check also lists saved pages and emails to open, check and save again. Of
 these, only scheduled emails that can't be sent stop you from going live; put
@@ -51,8 +53,13 @@ Testing answers that is still being made is cancelled.
 
 Apply ends every Testing sign-in and starts deleting the Testing data, which
 can't be restored, even if you stop. Family codes and links keep working, so a
-code or link in a Testing email then opens that Family's real form. Campaign
-settings lock while going live.
+code or link in a Testing email then opens that Family's real form.
+
+While going live, most campaign settings, the mail schedules, and Pages and
+emails are locked. Users, Ministry leaders, Ministry roles, the No-reminders
+WorkGroup and the parish settings can still change: that stops nothing.
+
+Leave the campaign images and the email account alone until you have confirmed.
 
 > **Ask IT:** If the public web address check fails, ask your IT person to
 > check the site's URL and its DNS record.
@@ -78,13 +85,25 @@ ends before you confirm, choose Refresh and check again.
 ## Confirm Production {#confirm}
 
 This step shows what confirming would do now: whether the campaign starts at
-once or is scheduled, and the emails due at once.
+once or is scheduled, when the invitation goes out, and the emails due at once.
+
+Confirm at least a day before the start date. Until the campaign
+starts you can still cancel. If you confirm on the start date or later, the
+emails due go out at once, and going live can't be cancelled. The campaign
+never goes live by itself: every page says when it waits for you.
 
 Choose **Confirm Production** and type Production. Before anything reaches
 Families, it checks readiness and the site's public web address again, and
 refuses if anything shown changed. It also refuses if any Testing data was
 made after the deletion: stop go-live and start it again, which deletes that
 too.
+
+If a campaign image, the email account, or the From or Reply-to address changed
+after you started, the sample test no longer shows what goes out. No sample can
+be sent while going live, so stop go-live, send a new sample test and start
+again.
+
+An email account or address can also be put back as it was; an image can't.
 
 From the campaign's start, Families can open the form and emails go out.
 This can't be undone once the campaign starts.
