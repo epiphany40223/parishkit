@@ -29,7 +29,7 @@ from .log_descriptions import (
     field_label,
     field_value,
 )
-from .log_details import explain
+from .log_details import explain, update_settings
 from .schemas import FIELDS, Action
 
 PAGE_SIZE = 50
@@ -246,6 +246,8 @@ ACTIVITY_TYPES = {
         "admin_cmd_users_import_leaders",
         "operator_users_upgraded",
         "operator_reports_converted",
+        # When the server installs updates (#3214): a file, not a request.
+        "update_settings_changed",
         "hosted_file_uploaded",
         "hosted_file_slug_changed",
         "hosted_file_deleted",
@@ -1150,7 +1152,8 @@ def audit_row(record):
         "icon": "audit",
         "event": record["event_type"],
         "description": describe(record["event_type"]),
-        "summary": None,
+        # What was changed, for the one record whose details need words (#3214).
+        "summary": update_settings(record["auditcontext__context"]),
         "actor_id": record["actor_id"],
         "correlation_id": record["correlation_id"],
         "campaign_id": record["campaign_reference"],

@@ -3137,6 +3137,40 @@ the engine collects them, and each product only declares its own.
     file damaged, so the last good copy or the default is used and the
     run goes on; a change cut short is still settled. A time zone's name
     of more than 100 characters names none.
+  - **What the portal writes.** *(Proposed,
+    [#3214](https://github.com/epiphany40223/parishkit/issues/3214); no
+    page calls it yet)* Stewardship's `update_policy` reads the file as
+    strictly as the updater does, and `accounts.update_settings.save`
+    writes it for an Administrator:
+    - **Whole.** Under a lock on the directory, so that one save runs at
+      a time, it writes a hidden file beside the policy file, flushes it,
+      renames it over the policy file and flushes the directory. So
+      nobody reads half a file. The next save removes what a killed one
+      left.
+    - **What was reviewed.** A save is refused if the file is no longer
+      the one that the Administrator looked at, changed by another save
+      or by hand. One whose settings are in the file already changes
+      nothing, unless the file names the time zone by an old name.
+    - **With its audit event.** The rename is the last step before the
+      database commits `update_settings_changed`
+      ([the event](../stewardship/data/spec.md#job-outbox-and-audit-records)).
+      If that commit fails, the old file is put back, and the process log
+      says so. *Accepted:* killed between the rename and the commit, the
+      portal leaves the new settings without their event; a connection
+      lost during the commit may leave an event for settings that were
+      put back; and a timer run that reads the file just before it is
+      put back keeps the new settings as its last good copy, which holds
+      if the old file was missing or damaged.
+    - **Forms.** It keeps the fields it does not know, which a newer
+      updater may read, and never replaces a file of a `format` it does
+      not know. It replaces a damaged file, moving it aside first.
+      *Accepted:* killed just then, it leaves no file, so the last good
+      copy holds, or without one the default, which installs updates.
+    - **The directory.** It saves only into one that the updater trusts,
+      by owner and mode.
+    - **The time zone** is one of the portal's own list, under its
+      present name (`America/New_York`, never `US/Eastern`), since a
+      server may lack the old names.
   - **The last good copy.** *(Proposed, #3574)*
     `/var/lib/parishkit-PRODUCT/update-policy.json`, root's: the fields
     of the file this updater knows, and no others. Every timer run,

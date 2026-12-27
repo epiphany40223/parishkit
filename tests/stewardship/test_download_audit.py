@@ -195,6 +195,9 @@ def test_system_logs_show_the_choices_in_words():
         "automatic",
         # Who made the end-date change a cancellation names (#2919).
         "author_id",
+        # The server's update settings (#3214).
+        "update_settings",
+        "previous_update_settings",
     }
 
 

@@ -2609,7 +2609,17 @@ adds the actor kind and structured context validated against a closed schema
 (before/after states or versions where an event has them, and identifiers
 of other records, such as `author_id`, the author of a cancelled live
 end-date change, whose actor is the Administrator who cancelled it,
-[#2919](https://github.com/epiphany40223/parishkit/issues/2919)). The
+[#2919](https://github.com/epiphany40223/parishkit/issues/2919)).
+`update_settings_changed` (*Proposed*,
+[#3214](https://github.com/epiphany40223/parishkit/issues/3214)), whose actor
+is the Administrator who saved the
+[update settings](../../host-tooling/spec.md#timer-and-policy), has no
+subject. `update_settings` holds the settings saved and
+`previous_update_settings` those before, left out when the file could not be
+used. Each is one line of closed words, such as `check=on install=on
+cadence=weekly day=sunday window=02:00-05:00 zone=America/New_York wait=2
+hold=off`. SQL and Python hold the same pattern (`update_policy.LINE`), and
+Python also takes only a time zone of the portal's list. The
 database mirrors each schema's keys in `stewardship_safe_context_v1`, which
 the context's check constraint calls. The schemas `action`, `failure`,
 `timeout` and `refusal` have their keys and rules in a function of their own

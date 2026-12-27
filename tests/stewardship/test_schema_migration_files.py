@@ -884,6 +884,9 @@ FROZEN = {
     "0283_incident_ends.sql": (
         "d3ae7bb34b1892ecfc16c8301a29818c1b4f6566a060ef1125ac34f1656f9ec1"
     ),
+    "0284_update_settings_audit.sql": (
+        "dcc4ce43905575226a0f01bd729420171533234dcb9c9186db8faa5c109a79a3"
+    ),
 }
 
 

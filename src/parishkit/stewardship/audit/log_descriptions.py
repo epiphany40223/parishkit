@@ -1029,6 +1029,9 @@ DESCRIPTIONS = {
         "The site forgot last year's starting file, because an Administrator chose "
         "to start fresh or took the campaign live."
     ),
+    "update_settings_changed": _(
+        "An Administrator changed when this server looks for updates and installs them."
+    ),
     "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
     "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),
     "question_answers_viewed": _("Someone opened Answers to your questions."),
@@ -1491,6 +1494,10 @@ FIELD_LABELS = {
     "automatic": _("How it was opened"),
     # A cancelled live end-date change's author (#2919), shown by name.
     "author_id": _("Change made by"),
+    # The server's update settings (#3214), as recorded; the sentence beside
+    # them says them in words (log_details.update_settings).
+    "update_settings": _("Settings now"),
+    "previous_update_settings": _("Settings before"),
 }
 # A response list's sort columns (#851), by sort key, in each list's own
 # column headings; ``-key`` is the same column sorted the other way. The
