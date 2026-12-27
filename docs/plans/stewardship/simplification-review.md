@@ -155,8 +155,9 @@ lines src/parishkit/hosttools '\.py$'; lines . '\.md$'
   `host/install_start.py` (which starts them by name), the tests' Compose
   files, the operations spec and the installer guide.
 - **A running site:** the upgrade stops the nine as always and does not start
-  them again; their stopped containers stay until removed by hand. System
-  health warns that they are not running, for up to a day. The upgrade's check
+  them again. As built (#3901), it also removes their stopped containers,
+  System health leaves their last records out, and the installer has no fixed
+  list any more but starts what the Compose file does. The upgrade's check
   of database sources starts each once, briefly. All this is read from the
   code: try it on a local site first.
 - **Not a complete removal:** the Compose file is refused unless logins and

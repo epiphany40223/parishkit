@@ -79,12 +79,12 @@ GRACE = 10.0
 # own steps, so this only ends one that hangs: 17 hours is all of their
 # limits added up, each with its call's grace before KILL, in a run that
 # meets every one of them as often as it can, rounded up to whole hours
-# (about 59,100 s; test_change adds them up from the script). Its clean-up
+# (about 59,700 s; test_change adds them up from the script). Its clean-up
 # starts services again, so a TERM is given an hour before the KILL
 # (HT-R-047).
 HOST_HALF_LIMIT = 17 * 3600.0
 HOST_HALF_GRACE = 3600.0
-# Its last checks alone (#3664): at most some 60 questions, 16 source checks
+# Its last checks alone (#3664): at most some 60 questions, 19 source checks
 # and six tries at the sign-in page, rounded up in the same way.
 HOST_CHECKS_LIMIT = 4 * 3600.0
 
@@ -129,6 +129,14 @@ READ_ONLY = "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=
 # reading its whole report would see: the update log's.
 ZONE = "UTC"
 
+# The services that the installer's first start never names together with the
+# others: those it starts by themselves, and the one-shot commands, which have
+# a Compose profile and which naming one would run.
+ALONE = ("postgres", "valkey", "web", "caddy")
+ONE_SHOTS = ("admin-recovery", "backup-uploader", "backup-worker", "bootstrap")
+ONE_SHOTS += ("database-provision", "migration")
+_OTHER = rf"(?!(?:{'|'.join(ALONE + ONE_SHOTS)})(?:\0|\Z))[a-z0-9][a-z0-9_-]*"
+
 FIELDS = {
     "project": "[a-z0-9][a-z0-9_-]*",
     "service": "|".join(("web", "caddy", "postgres", *FALLBACK_SERVICES)),
@@ -142,6 +150,8 @@ FIELDS = {
     # The first Administrator's address, whose form the installer's own
     # question judges (``install_questions.EMAIL``).
     "email": r"[^@\s\0]+@[a-z0-9.-]+",
+    # One or more services, each an argument of its own (``argv``).
+    "others": rf"{_OTHER}(?:\0{_OTHER})*",
     # The site's public address, as Production's ingress takes it; the
     # shared check judges its name (``https.page_call``).
     "origin": "https://[a-z0-9.-]+(?::443)?",
@@ -405,7 +415,7 @@ FIELD = re.compile("<([a-z]+)>")
 
 def pattern(arguments):
     """The pattern of a call's arguments, joined by NULs, which none can
-    hold; a field given twice has one value."""
+    hold (``others`` is several); a field given twice has one value."""
     seen, made = set(), []
     for part, text in enumerate(FIELD.split("\0".join(arguments))):
         if part % 2 == 0:
@@ -491,12 +501,14 @@ def valid(field, value, what):
 
 def argv(name, table=None, **fields):
     """The call ``name`` of ``table`` (``CALLS``, or the installer's own)
-    with its ``fields`` filled in, each held to its form."""
+    with its ``fields`` filled in, each held to its form. A NUL, which only
+    the form of ``others`` takes, parts its value into arguments."""
     for field, value in fields.items():
         valid(field, value, f"the {field}")
     return tuple(
-        FIELD.sub(lambda found: fields[found[1]], argument)
+        word
         for argument in (table or CALLS)[name]
+        for word in FIELD.sub(lambda found: fields[found[1]], argument).split("\0")
     )
 
 

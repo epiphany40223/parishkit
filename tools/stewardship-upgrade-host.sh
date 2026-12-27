@@ -3298,6 +3298,22 @@ if [ "$checks_only" = 0 ] && [ "${#rest[@]}" -gt 0 ]; then
     compose_quiet "$up_limit" "starting the other online services" \
         up --detach --wait --wait-timeout "$wait_timeout" "${rest[@]}" || true
 fi
+# A service that the release before still started, and this one defines only
+# under a profile (the idle credential installers, #3901), was stopped above
+# and is in no list from here on: its container would keep the old image on
+# the host for good. Compose's `rm` leaves out one-off containers and any that
+# runs, and touches no volume. Without a name it would take every stopped
+# service. A failure harms nothing now, and the next upgrade tries again.
+# It comes before `files=`, after which the updater makes only the checks again.
+if [ "$checks_only" = 0 ]; then
+    # shellcheck disable=SC2207
+    profiled=($(jq -r '.services | to_entries[] | select(.value.profiles != null) | .key' "$compose" || true))
+    [ "${#profiled[@]}" -eq 0 ] ||
+        limited 120 "removing the containers of services that no longer run" \
+            "${dc[@]}" rm --force "${profiled[@]}" >"$work/removed" 2>&1 ||
+        { echo "    could not remove the stopped containers of services that no longer run; the next upgrade tries again:"
+          sed 's/^/    | /' "$work/removed"; }
+fi
 # Under the updater: all but the last checks is done, and this is what it left,
 # one sha256 of the Compose file, the rendered settings and the static files. A
 # later `check` writes it anew, so that the updater can tell whether they are
@@ -3409,23 +3425,23 @@ fi
 # rules in force, `database-sources` proves the whole matrix without any
 # password, from every application service (each Compose service whose
 # command is `<command> --config <document>`): by `exec` in each running
-# online service (a stopped one is already a problem above) and by `run` in
-# each one-shot profile. A difference names the login, the source address
+# service (a stopped online one is already a problem above) and by `run` in
+# each other one with a profile. One of those that was started by hand is
+# asked by `exec` too, since it has the address that `run` would take; its own
+# container is looked for in `states`, as the running list may name a one-off,
+# which `exec` cannot reach. A difference names the login, the source address
 # and the service, and fails the run; the site stays up if web is healthy,
 # and the operator chooses a fix-forward release or the rollback.
 if [ -n "$hba_rules" ]; then
     step "6. Checking the database sources from every service"
-    # No answer, or two checks in a row at their limit: the rest is not asked (40 min).
+    # No answer, or two checks in a row at their limit: the rest is not asked (48 min).
     hung=0 unasked="" rc=none
     ask "listing the running services" "${dc[@]}" ps --services --status running || hung=2
     while read -r service config oneshot; do
         rc=0 limit=60
         started=$(date -u +%s)
-        if [ "$hung" -lt 2 ] && [ "$oneshot" = true ]; then
-            limit=120
-            oneoff "$limit" "the source check from $service" "sources-$service" "$service" \
-                database-sources --config "$config" || rc=$?
-        elif [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer"; then
+        if [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer" &&
+            { [ "$oneshot" = false ] || grep -q "^$service running " <<<"$states"; }; then
             # </dev/null: `compose exec` would otherwise read this loop's list.
             "$timeout_cmd" --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
                 "${dc[@]}" exec -T "$service" \
@@ -3440,6 +3456,10 @@ if [ -n "$hba_rules" ]; then
             else
                 sed 's/^/    | /' "$work/sources.out" >&2
             fi
+        elif [ "$hung" -lt 2 ] && [ "$oneshot" = true ]; then
+            limit=120
+            oneoff "$limit" "the source check from $service" "sources-$service" "$service" \
+                database-sources --config "$config" || rc=$?
         else
             # The updater checks its own scheduler, not `online`, once started.
             [[ $oneshot = false && " ${online[*]} " != *" $service "* ]] || unasked+=" $service"

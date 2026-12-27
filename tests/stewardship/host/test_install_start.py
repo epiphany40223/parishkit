@@ -71,9 +71,13 @@ def identity(service):
     return hashlib.sha256(service.encode()).hexdigest()
 
 
-def compose(image=IMAGE):
-    """The site's Compose file, with its image."""
+def compose(image=IMAGE, twelve=False):
+    """The site's Compose file, with its image; as before #3901, when all
+    ``twelve`` credential installers were started, if so asked."""
     found = copy.deepcopy(GOLDEN)
+    for name, service in found["services"].items():
+        if twelve and name.startswith("credential-installer-"):
+            service.pop("profiles", None)
     for service in found["services"].values():
         if "/stewardship@" in service["image"]:
             service["image"] = image
@@ -151,6 +155,14 @@ class Site:
         self.one_off = False
         yield
 
+    def compose(self, words):
+        """``config --services``, after a warning."""
+        assert words[-2:] == ("config", "--services")
+        services = json.loads(self.host.read(COMPOSE))["services"]
+        listed = [name for name in services if "profiles" not in services[name]]
+        self.says("\n".join(['level=warning msg="not set"', *listed]))
+        yield
+
     def ps(self, words):
         """The running container of a service."""
         (name,) = [word.split("=")[-1] for word in words if ".service=" in word]
@@ -199,6 +211,7 @@ class Site:
         again = "--force-recreate" in given
         wanted = json.loads(self.host.read(COMPOSE))["services"]
         for name in [word for word in given if not word.startswith("--")]:
+            assert "profiles" not in wanted[name], name
             one = self.containers.setdefault(name, {"made": 0, "runs": False})
             if again or one.get("settings") != wanted[name]:
                 one.update(settings=wanted[name], runs=False, made=one["made"] + 1)
@@ -372,7 +385,8 @@ class Site:
         return [argv for argv in argvs if "up" in argv or "run" in argv]
 
 
-OTHERS = (*UP, *install_start.OTHERS)
+AFTER_WEB = [name for name in ONLINE if name not in docker.ALONE]
+OTHERS = (*UP, *AFTER_WEB)
 FIRST = [STORES, *STEPS, WEB, OTHERS, CADDY]
 
 
@@ -430,6 +444,42 @@ def test_a_first_start_makes_the_runtime_guides_calls_in_its_order():
     assert "but up to 50 on a slow server" in first
     assert len(waits) == len(FIRST) and "backups now start" in cron
     assert all(re.fullmatch(r"Now [^.]+\.", each) for each in waits)
+
+
+@pytest.mark.parametrize("twelve", [False, True])
+def test_the_sites_own_file_says_which_services_start(twelve):
+    """An installer newer than its image, as in the test of a whole install
+    of a branch: the health check looks at the same list (#3901)."""
+    file, site = compose(twelve=twelve), Site()
+    site.host.plant(COMPOSE, json.dumps(file).encode(), **OURS)
+    site.run()
+    started = {name for name, one in site.containers.items() if one["runs"]}
+    wanted = {name for name, one in file["services"].items() if "profiles" not in one}
+    assert started == wanted
+    installers = [name for name in started if name.startswith("credential-inst")]
+    assert len(installers) == (12 if twelve else 3)
+    stores, web, others, caddy = [argv for argv in site.commands() if "up" in argv]
+    assert (stores, web, caddy) == (STORES, WEB, CADDY)
+    assert set(others[len(UP) :]) == wanted - set(docker.ALONE)
+
+
+@pytest.mark.parametrize("repair", [False, True])
+@pytest.mark.parametrize(
+    ("listed", "words"),
+    [
+        ([], "listing Stewardship's services gave none"),
+        (docker.ALONE, "does not start a whole site, so nothing was started"),
+        (AFTER_WEB, "does not start a whole site, so nothing was started"),
+        ([*ONLINE, "migration"], "would also run migration, so nothing was started"),
+    ],
+)
+def test_a_list_that_is_no_whole_site_starts_nothing(listed, words, repair):
+    site = done()
+    if not repair:
+        del site.state["release"]
+    site.ends["config --services"] = Outcome(0, "\n".join(listed).encode())
+    assert words in site.failure()
+    assert site.commands() == []
 
 
 @pytest.mark.parametrize(("make", "stop", "end"), CASES)
@@ -754,6 +804,11 @@ def test_every_wait_has_a_limit_and_the_hooks_covers_them_all():
         (*STEPS[1][:-1], "--admin-email=a@b.org --phase import"),
         tuple(each.replace("compose.json", "compose-slack.json") for each in WEB),
         ("/usr/bin/bash", "-c", " ".join(WEB)),
+        # The services from the file: no one-shot command, none that starts by
+        # itself, no option and nothing that is no name.
+        *((*UP, "worker", name) for name in (*docker.ONE_SHOTS, *docker.ALONE)),
+        *((*UP, name, "worker") for name in (*docker.ONE_SHOTS, *docker.ALONE)),
+        *((*UP, "worker", word) for word in ("--build", "", "a b", "../x", "A")),
         (D, "compose", "down"),
     ],
 )
@@ -772,11 +827,15 @@ def test_every_service_option_and_path_is_the_sites_own():
     assert GOLDEN["name"] == FIELDS["project"]
     # No service brings another with it, so ``--no-deps`` leaves none out.
     assert not any("depends_on" in service for service in SERVICES.values())
-    named = [
-        *("postgres", "valkey", "web", "caddy"),
-        *install_start.OTHERS,
-    ]
-    assert sorted(named) == sorted(ONLINE)
+    # Each service is one that starts by itself, one that starts with the
+    # others, a one-shot command, or an installer that is not started (#3901).
+    assert set(docker.ALONE) < set(ONLINE)
+    assert re.fullmatch(docker.FIELDS["others"], "\0".join(AFTER_WEB))
+    idle = set(SERVICES) - set(ONLINE) - set(docker.ONE_SHOTS)
+    assert len(idle) == 9
+    assert all(name.startswith("credential-installer-") for name in idle)
+    assert not set(docker.ONE_SHOTS) & set(ONLINE)
+    assert set(docker.ONE_SHOTS) < set(SERVICES)
     allowed = (SOURCE / "cli.py").read_text()
     for argv in STEPS:
         service, *command = argv[argv.index("-T") + 1 :]

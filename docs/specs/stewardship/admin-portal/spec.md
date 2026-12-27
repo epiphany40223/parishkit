@@ -16231,7 +16231,9 @@ such row, the newest-started row does, shown as not running. Several web
 worker processes share one group, so the web line counts how many are
 running. A core service (web, worker, scheduler or mail dispatch) with no
 row at all "has not reported", which is a problem; the installers are shown
-only when they report.
+only when they report, and those that are
+[not started](../operations/spec.md#runtime-storage) never, since their last
+row stays for a day after the upgrade that stopped them.
 
 A stopped or hung scheduler or worker must also be
 [told to Administrators](../background-processing/spec.md#critical-errors-and-notification).

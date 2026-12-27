@@ -2202,7 +2202,9 @@ for where its commands differ.
    needs a hold, there is nothing to decide in the review, only the site to
    release. Critical problems show only after the release. Only then, start
    `scheduler`, `worker`, `mail-dispatch`, `config-installer` and the
-   credential installers.
+   credential installers, but only those that `docker compose ... config
+   --services` lists: [nine](stewardship-credential-installers.md#which-installers-run)
+   are not started, unless the set is from a release that still did.
    **A restore also undoes every configuration change made after the
    set.** Step 4 puts back the set's configuration and credentials, so a
    change made in the portal later is gone. For example, after a backup

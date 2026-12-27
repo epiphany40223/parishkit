@@ -845,6 +845,25 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
                 "pk-stewardship",
                 "installer-healthcheck",
             )
+        # The upgrade's step 6 (#3901): `rm` with the names of the services
+        # that have a profile leaves a running one and removes a stopped one,
+        # though Compose itself starts neither.
+        document = json.loads(file.read_text())
+        profiled = [n for n, s in document["services"].items() if "profiles" in s]
+        assert installer in profiled and "web" not in profiled
+
+        def containers():
+            """The services that have a container, running or not."""
+            listed = compose_run(
+                file, project, "ps", "--all", "--format", "{{.Service}}", installer
+            )
+            return listed.stdout.split()
+
+        compose_run(file, project, "rm", "--force", *profiled)
+        assert containers() == [installer]
+        compose_run(file, project, "stop", "--timeout", "10", installer)
+        compose_run(file, project, "rm", "--force", *profiled)
+        assert containers() == []
         if production:
             from .runtime_health_checks import check_web_crash_recovery
 

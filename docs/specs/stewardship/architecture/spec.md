@@ -40,7 +40,9 @@ Production Compose contains:
 - `config-installer`: the only online service with write access to the Stewardship
   configuration-authority directory;
 - target-specific `credential-installer-*` workers, each able to decrypt only
-  its own staged replacement and write only its own credential subdirectory;
+  its own staged replacement and write only its own credential subdirectory
+  (three of the twelve
+  [are started](../operations/spec.md#runtime-storage));
 - `worker`: general Celery workers for polls, rendering, exports, publication
   and cleanup, with ParishSoft source work on a second process in the
   same container (see

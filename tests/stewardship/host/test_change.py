@@ -2732,8 +2732,8 @@ def overrun(own, kill):
 # and removes the containers and then each of the project's networks
 # (taken as five, with two Caddy containers) and starts the stores. The
 # hba check polls for at most 30 s, which a poll at its limit ends, so five
-# cover it. The source check asks at most 16 services, the script's own
-# 40 minutes, each counted at a one-shot's 120 s.
+# cover it. The source check asks 8 running services and 15 with a profile,
+# the script's own 48 minutes: as long as 19 at a one-shot's 120 s.
 LITERALS = {
     ("layout_limited", 60, "listing the project's networks"): (2, 4 + 3),
     ("layout_limited", 60, "inspecting the project's networks"): (1, 4),
@@ -2760,6 +2760,7 @@ LITERALS = {
     ("layout_limited", 30, "resolving www.googleapis.com"): (1, 1),
     ("layout_limited", 30, "listing the host's listening ports"): (1, 1),
     ("limited", 30, "asking for $page"): (1, 6),
+    ("limited", 120, "removing the containers of services that no longer run"): (1, 1),
     ("limited", 120, "the egress probe"): (1, 1),
     ("limited", 120, "the off-site uploader's password check"): (1, 1),
     ("hba_sql", 10, "the hba check"): (1, 5),
@@ -2775,7 +2776,7 @@ LITERALS = {
     ("oneoff", 600, "database-grants --limits-only"): (1, 1),
     ("oneoff", 1800, "the migration"): (1, 1),
     ("oneoff", 900, "the report email conversion"): (1, 1),
-    ("limit", 120, "oneoff"): (1, 16),
+    ("limit", 120, "oneoff"): (1, 19),
 }
 USERS = "the users upgrade, which runs only given STEWARDSHIP_USERS_*, never here"
 EXCUSED_LITERALS = {
@@ -2783,7 +2784,7 @@ EXCUSED_LITERALS = {
     ("oneoff", 1800, "the migration to the users upgrade's base"): USERS,
     ("oneoff", 600, "the users upgrade preview"): USERS,
     ("oneoff", 900, "the users upgrade"): USERS,
-    ("limit", 60, "oneoff"): "a running service's source check, in the 16",
+    ("limit", 60, "oneoff"): "a running service's source check, in the 19",
 }
 LITERAL = re.compile(
     r'\b(limited|layout_limited|oneoff|hba_sql) (\d+) "([^"]*)"'
@@ -2823,7 +2824,7 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     sites = {key: count for key, (count, _) in LITERALS.items()}
     assert literals() == Counter(sites | dict.fromkeys(EXCUSED_LITERALS, 1))
     # Every --kill-after is a wrapper's, or a bare timeout's counted above,
-    # or the source check's own (in its 16).
+    # or the source check's own (in its 19).
     kill = {name: kill_after(name) for name in ("limited", "oneoff", "hba_sql")}
     kill["layout_limited"] = kill_after("layout_limited")
     bare = sum(n for key, (n, _) in LITERALS.items() if key[0] == "timeout")
@@ -2838,7 +2839,7 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     for (wrapper, seconds, what), (_, times) in LITERALS.items():
         after = int(what.partition("=")[2]) if wrapper == "timeout" else kill[wrapper]
         whole += (seconds + after) * times
-    assert whole == 59120
+    assert whole == 59720
     # The limit is that sum rounded up to whole hours: only a script that
     # hangs reaches it.
     hours = math.ceil(whole / 3600)
@@ -2857,7 +2858,7 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     # Its last checks alone (#3664): every question, source check and try of
     # the whole counted above, and its files read.
     parts = own["query_limit"] * 63 + own["check_limit"] + 4 * own["progress_limit"]
-    parts += grace * 68 + (120 + kill["oneoff"]) * 16 + (30 + grace) * 6
+    parts += grace * 68 + (120 + kill["oneoff"]) * 19 + (30 + grace) * 6
     assert parts <= docker.HOST_CHECKS_LIMIT < docker.HOST_HALF_LIMIT
     # The hook's own limit has time for them and for all around them: the
     # wait for one-offs, the scheduler's start, the target's upgrade check

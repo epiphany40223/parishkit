@@ -2,9 +2,9 @@
 
 Docker runs a health check as a new process in every online service, once a
 minute. Importing the application for that (Django, cryptography, the CLI)
-costs about a CPU-second per check, and eighteen services checking in the same
-second spiked a 4-vCPU host's load past 15. These probes import nothing but
-the standard library, so a check costs a few milliseconds.
+costs about a CPU-second per check, and the services of the time, eighteen,
+checking in the same second spiked a 4-vCPU host's load past 15. These probes
+import nothing but the standard library, so a check costs a few milliseconds.
 
 `python -m parishkit.stewardship.probe installer` checks the heartbeat that a
 consumer loop publishes (see installer_health.publish_heartbeat); `... web`

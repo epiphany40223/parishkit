@@ -2925,7 +2925,8 @@ cat <<'EOF'
 Next, by hand (runbook, Restore for real, steps 8-10):
   - An Administrator signs in, settles the Restore review and releases it.
   - Only then start scheduler, worker, mail-dispatch, config-installer and
-    the credential installers.
+    the credential installers, as step 8 says: only those that
+    `docker compose ... config --services` lists.
   - Take a fresh backup, then re-enable the backup and off-host copy cron
     jobs and timers.
   - Delete the decrypted copies, and any .restore-staging* or .restore-dump*

@@ -20,7 +20,7 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import program_answer
 
-from . import before, docker, install_host, paths
+from . import before, docker, install_host, install_start, paths
 from .install_questions import ADMINISTRATOR, BACKUP_KEY, CLIENT, NAME
 
 # Seconds between two looks, and how much of the hook's limit must be left
@@ -31,8 +31,6 @@ LIMIT = 30.0
 # How Compose's list tells a one-off, such as a backup that runs just now.
 ONE_OFF = "com.docker.compose.oneoff=True"
 CONTAINER = re.compile("[A-Za-z0-9][A-Za-z0-9_.-]*")
-# A service's name in Compose's list, which a warning of Compose's is not.
-SERVICE = re.compile("[a-z0-9][a-z0-9_-]*")
 # What to look at when the site's certificate does not come
 # (``Install.page_advice``).
 PAGE_ADVICE = (
@@ -100,9 +98,7 @@ def services(context, files):
     """Which services of the Compose file do not run and are not healthy,
     once none is still starting or there is no more time to wait."""
     what, told = "listing Stewardship's services", False
-    said = docker.answer(context.run, "services", what, table=CALLS, **files)
-    if not (listed := list(filter(SERVICE.fullmatch, said.splitlines()))):
-        raise HookFailed(f"{what} gave none")
+    listed = install_start.online(context, files, CALLS)
     while True:
         failed, slow = states(context, files, listed, what)
         if failed or not slow:

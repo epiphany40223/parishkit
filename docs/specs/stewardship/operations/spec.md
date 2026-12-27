@@ -149,6 +149,18 @@ worker, report/export jobs, and ordinary maintenance commands cannot read the
 private token-key path. Images, Compose files, logs, exceptions, backup
 metadata, and support bundles never contain credential values.
 
+**Which credential installers run**
+([#3901](https://github.com/epiphany40223/parishkit/issues/3901)). Of the
+twelve `credential-installer-*` services only those of ParishSoft, Google
+Workspace and Slack are started: nothing sends the others a credential, and
+each would hold about 90 MB only to wait. The other nine are still rendered,
+with their login, address, access rule, mounts and place in the connection
+budget, but under a Compose profile named after the service, so no `up`
+starts one unless it is named. System health leaves out what they once
+reported. A feature that sends one of them a credential must start it again,
+by adding its target to `service_boundaries.ROTATING_TARGETS` or by a rule of
+its own.
+
 Among online services, only `config-installer` mounts
 `<root>/config/stewardship` read-write; the sole initial-provisioning exception
 is the [offline bootstrap profile](#offline-bootstrap-profile). Other
@@ -421,8 +433,9 @@ Every rule names the deployment's one database (`postgres.name`), never
 **Source identity.** Docker gives no per-container authentication, so the
 source address is the identity, and the renderer makes it fixed:
 
-- **Long-running services** keep the one `backend` network and get a fixed
-  `ipv4_address` on it, as web and Caddy already have on `proxy`. The
+- **Long-running services**, and the installers that are defined but
+  [not started](#runtime-storage), keep the one `backend` network and get a
+  fixed `ipv4_address` on it, as web and Caddy already have on `proxy`. The
   addresses are fixed offsets from the backend subnet's network address,
   computed by `RuntimeNetwork` (like `web(replica)`) and valid for every
   allowed prefix (/24 to /26): PostgreSQL, Valkey, web (one offset per
@@ -594,10 +607,11 @@ command tries every login from where it runs and prints, per login,
 kernel routes to PostgreSQL from) and the service, then compares with the
 rendered matrix and exits non-zero on any difference. The expected row is
 the logins the service's own document holds, from the same function the
-renderer derives that service's rules from. The scripted upgrade runs it by `docker exec` in every running
-online service and by `compose run` in each one-shot profile, after step 6
-starts the services; restores, drills and pk-local run the same check. A
-login allowed from a source the matrix does not list is reported as a
+renderer derives that service's rules from. The scripted upgrade runs it by
+`docker exec` in every running service and by `compose run` in each other
+service with a profile, one-shot or [not started](#runtime-storage), after
+step 6 starts the services; restores, drills and pk-local run the same check.
+A login allowed from a source the matrix does not list is reported as a
 security failure; the operator decides between a fix-forward release and the
 rollback below.
 
@@ -1069,8 +1083,8 @@ path, which keeps a single-file mount.
 
 ### Installer idle polling
 
-The configuration installer and the credential installers are idle almost
-all the time, so their loops are built to cost little while idle (#639; the
+The configuration installer and the credential installers
+[that run](#runtime-storage) are idle almost all the time, so their loops are built to cost little while idle (#639; the
 measurement is in
 [#629](https://github.com/epiphany40223/parishkit/issues/629)).
 
@@ -1489,6 +1503,17 @@ across releases.
 
 Rollback instructions distinguish application rollback (only when schema is
 compatible) from database restore.
+
+**Services a release no longer starts**
+([#3901](https://github.com/epiphany40223/parishkit/issues/3901)). The host
+half stops what the old Compose file starts, and starts and checks what the
+new one does. A service that moved under a profile in between is therefore
+stopped and never started again. After the other online services have started,
+the run removes the stopped containers of the services with a profile, by
+name, because they would keep the old image on the host. It never removes a
+running container, a one-off or a volume; when the removal fails, the run says
+so and goes on, and the next upgrade tries again. A rollback to a release that
+starts such a service creates and starts it again.
 
 **Service images** (#3126). A release pins the images of PostgreSQL, Valkey
 and Caddy by digest, and a scripted upgrade or rollback ends with each of
@@ -3994,7 +4019,8 @@ as an owner-only file; Compose mounts that individual file read-only only into
 `web` and an explicitly authorized metrics client. Its credential installer
 can replace it, and `web` must then acknowledge the new safe fingerprint
 before the old value is retired (`web` is the only consumer asked; a metrics
-client is not), but no page or command requests that yet.
+client is not), but no page or command requests that yet, so the installer
+is [not started](#runtime-storage).
 Neither the credential nor its hash appears in URLs, logs, metrics, support
 bundles, or the database.
 
