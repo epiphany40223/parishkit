@@ -1,6 +1,7 @@
 """HTTP setup admission, private draft isolation, CSRF and exact concurrent edits."""
 
 import html
+import re
 from dataclasses import replace
 from datetime import timedelta
 
@@ -273,6 +274,29 @@ def test_sign_out_and_cancel_expires_the_attempt_now_with_reason_cancelled(
     login_page = browser.get(response["Location"]).content
     assert b"Setup was cancelled." in login_page
     assert b"Background cleanup" not in login_page
+
+
+def test_a_second_choice_of_account_during_setup_names_the_session(setup_http, google):
+    """#4024: Home sends an Administrator to setup, which says it instead; its
+    Sign out asks before it cancels the setup, as the sidebar's does."""
+    browser = started()
+    attempt = SetupAttempt.objects.get()
+    with web_login():
+        home = browser.get("/admin/oauth/callback", {"state": "used"})["Location"]
+        opened = browser.get(home)["Location"]
+        assert opened == "/admin/setup?signin=unchanged"
+        page = browser.get(opened)
+        assert page.status_code == 200
+        body = page.content.decode()
+        assert body.count("data-still-signed-in>") == 1
+        notice = body.split("data-still-signed-in>")[1].split("</aside>")[0]
+        person = re.search(r'class="account-name">([^<]+)<', body).group(1)
+        assert f"You are still signed in as {person}</p>" in notice
+        assert f'data-signout-attempt="{attempt.pk}"' in notice
+        assert b"data-still-signed-in" not in browser.get("/admin/setup").content
+        # Any other query is refused as before.
+        assert browser.get("/admin/setup?signin=other").status_code == 400
+    assert SetupAttempt.objects.get().state == "collecting"
 
 
 def test_plain_sign_out_still_expires_with_reason_session(setup_http, google):

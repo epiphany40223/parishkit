@@ -102,11 +102,38 @@ A signed-in person who goes Back to Google's list of accounts and chooses again
 lands on the Admin home, still signed in as before
 ([#4021](https://github.com/epiphany40223/parishkit/issues/4021)). The portal
 can't know which account the second choice was, since a used sign-in is never
-sent to Google again. The sidebar names the person who is signed in, beside
-**Sign out**; changing the account takes a new sign-in. After a refused or
-cancelled sign-in the second choice shows "Sign-in didn't finish". Neither
+sent to Google again. After a refused or cancelled sign-in the second choice
+shows "Sign-in didn't finish". Neither
 [counts as a failed sign-in](../architecture/spec.md#identity-and-session-security)
 while the network is under its limit.
+
+On a shared computer that second choice may be another person's, so the page
+that opens says whose session it is
+([#4024](https://github.com/epiphany40223/parishkit/issues/4024)): "You are
+still signed in as _name_" and "To use another account, sign out first.", with
+**Sign out**. The name is the one at the sidebar's foot, which a narrow screen
+hides.
+
+- **What it is.** The family's information notice, the first of the
+  [page-wide notices](#navigation-and-home), on the page the person really
+  gets: Home, My review work, initial setup or the Restore review, and the
+  page that says the site is being restored. It is drawn with the page, so it
+  moves nothing, and a script says its words once to a screen reader. During
+  initial setup its **Sign out** asks first, as the sidebar's does. The page
+  that shows a confirmed setup finishing doesn't have the notice.
+- **Its words are true for everybody.** Somebody who chose the same account
+  again sees it too, since the portal can't know.
+- **How it travels.** The redirect's address has the fixed query
+  `signin=unchanged`, as the sign-in page's notices have theirs. It holds no
+  name or address, and nothing is stored. The page's script takes it out of
+  the address, so a reload doesn't show the notice again, and a new sign-in
+  never returns to an address with it. A link on another site can carry it: a
+  signed-in person then reads the same true sentence, and nothing is done.
+- **Rejected:** changing the account with a used answer (an answer works
+  once); ending the session that is there (a link on another site could then
+  sign people out); keeping the notice in the session (the callback only reads
+  the session, and one whose roles changed is replaced before the page is
+  drawn).
 
 The usual rule of not revealing whether an account exists does not apply
 here, because Google does the authentication and the portal only does

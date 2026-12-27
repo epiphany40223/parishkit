@@ -10,6 +10,8 @@ count), and ``LONG_PATH`` an account with a long name, no notices but the
 counts. ``PHONE_PATH`` and ``PHONE_REVIEW_PATH`` are the common case on a
 phone (#3426): an Administrator in Testing with both counts, without and
 with the "Not sure it arrived" warning for the operating mode's email.
+``STILL_PATH`` with ``STILL_QUERY`` is the page a second choice of Google
+account opens (#4024), and without it the same page at its own address.
 """
 
 from datetime import timedelta
@@ -23,6 +25,9 @@ STAFF_PATH = "/notices-staff"
 LONG_PATH = "/notices-long-account"
 PHONE_PATH = "/notices-phone"
 PHONE_REVIEW_PATH = "/notices-phone-review"
+STILL_PATH = "/notices-still-signed-in"
+STILL_QUERY = "?signin=unchanged"
+STILL_NAME = "Smith, Ann M."
 PAGE = """{% extends 'stewardship/admin-page.html' %}
 {% block title %}Ministries{% endblock %}
 {% block heading %}Ministries{% endblock %}
@@ -74,7 +79,7 @@ def notices(now):
 
 
 def components(context, admin, now):
-    """The five pages, each on the Admin base (admin-page.html)."""
+    """The pages, each on the Admin base (admin-page.html)."""
     template = engines["django"].from_string(PAGE)
     staff = admin | {
         "admin": False,
@@ -85,7 +90,17 @@ def components(context, admin, now):
         "testing": False,
         "account": {"name": LONG_NAME, "initial": "A", "role": "Administrator"},
     }
+    still = admin | {
+        "presence_count": 0,
+        "account": {"name": STILL_NAME, "initial": "S", "role": "Administrator"},
+    }
+    asked = still | {"still_signed_in": True}
     return {
+        STILL_PATH: ("text/html", template.render(context | {"admin_chrome": still})),
+        STILL_PATH + STILL_QUERY: (
+            "text/html",
+            template.render(context | {"admin_chrome": asked}),
+        ),
         PATH: (
             "text/html",
             template.render(context | {"admin_chrome": admin | notices(now)}),

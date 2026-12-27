@@ -49,7 +49,11 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.error_pages import GENERIC_DENIAL
-from parishkit.stewardship.web.namespaces import ADMIN_HOME, admin_return_path
+from parishkit.stewardship.web.namespaces import (
+    ADMIN_HOME,
+    STILL_SIGNED_IN,
+    admin_return_path,
+)
 from parishkit.stewardship.web.refusals import (
     UserFacingDenied,
     UserFacingGone,
@@ -446,7 +450,8 @@ class GoogleCallback(OAuth2CallbackView):
         that is used up (#4021). It never reaches Google, so which account was
         chosen stays unknown. Two such callbacks are no failed sign-in:
 
-        - A signed-in browser's goes to Home, at a fixed address (SEC-R-002).
+        - A signed-in browser's goes to Home, at a fixed address (SEC-R-002)
+          whose query makes the page say whose session it is (#4024).
           The check reads only: a prepared link neither replaces nor renews
           the session, and does no more than a link to Home would. Changed
           roles are no sign-out (``stale_authority``): Home applies them.
@@ -460,7 +465,7 @@ class GoogleCallback(OAuth2CallbackView):
             if authenticated_admin(
                 request, store=runtime().store, read_only=True, stale_authority=True
             ):
-                return None, HttpResponseRedirect(ADMIN_HOME)
+                return None, HttpResponseRedirect(f"{ADMIN_HOME}?{STILL_SIGNED_IN}")
             if state_id and state_id == request.session.get(SPENT_STATE):
                 return None, denial(sign_in=True)
         state, response = super()._get_state(request, provider)

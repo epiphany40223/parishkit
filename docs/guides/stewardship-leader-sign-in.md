@@ -26,7 +26,7 @@ Either Google account then signs in with the same access, once its address has a
 2. If that address has no Google Account yet, create one for it first, keeping your existing address. On Google's sign-up page, choose to use your existing email address instead of creating a new Gmail address, then confirm the code Google emails to that address. Google's own help is [Create a Google Account](https://support.google.com/accounts/answer/27441).
 3. Open the Admin sign-in page, select **Sign in with Google** and pick the Google Account for that address. If you are already signed in to Google with another account (a personal Gmail, say), add or switch to the right one in Google's account chooser.
 4. After you sign in, you see the Ministries you lead and their requests. If you see "No access with this account", the page shows the address you signed in with: if the parish added a different address, select **Sign in with a different account** and pick that one; otherwise ask the parish staff member who manages access. "Sign-in didn't finish" means the Google step was cancelled, took too long or was used already (by going Back to Google's list of accounts): try signing in again.
-5. To change to another Google Account after you signed in, select **Sign out** in the portal and sign in again. Going Back to Google's list of accounts doesn't change it.
+5. To change to another Google Account after you signed in, select **Sign out** in the portal and sign in again. Going Back to Google's list of accounts doesn't change it: the portal then opens with "You are still signed in as", a name and a **Sign out** button. On a shared computer that name may be somebody else's: select **Sign out** and sign in again.
 
 ## Troubleshooting for operators
 

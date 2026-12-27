@@ -552,9 +552,13 @@ def test_google_state_is_one_use_and_unknown_state_never_calls_provider(
     data = {"code": "synthetic", "state": query["state"][0]}
     assert client.get("/admin/oauth/callback", data).status_code == 302
     # Still signed in, so the second try only opens Home (#4021).
-    assert client.get("/admin/oauth/callback", data)["Location"] == "/admin/"
+    assert client.get("/admin/oauth/callback", data)["Location"] == STILL
     assert Client().get("/admin/oauth/callback", data).status_code == 403
     assert len(google[1]) == 1
+
+
+# Where a second choice opens the portal: Home, asked to name the person (#4024).
+STILL = "/admin/?signin=unchanged"
 
 
 def choose_again(client, state, **extra):
@@ -595,7 +599,7 @@ def test_a_signed_in_browser_choosing_again_opens_home(auth_service, google, sta
     sent = {"used": used, "invented": "invented", None: ""}[state]
     for _ in range(limiter.limits.admin_callbacks + 2):
         again = choose_again(client, sent)
-        assert (again.status_code, again["Location"]) == (302, "/admin/")
+        assert (again.status_code, again["Location"]) == (302, STILL)
         assert not again.cookies
     assert client.cookies["pk_admin"].value == cookie
     assert session_rows() == before
@@ -603,7 +607,7 @@ def test_a_signed_in_browser_choosing_again_opens_home(auth_service, google, sta
     assert len(google[1]) == 1
     assert counted(limiter) == [0, 0]
     # Cancelling at Google the second time is no different.
-    assert choose_again(client, sent, error="access_denied")["Location"] == "/admin/"
+    assert choose_again(client, sent, error="access_denied")["Location"] == STILL
     # The bucket still holds a signed-in browser, and a closed network too.
     limiter.client.delete(limit_key(limiter, "bucket:admin"))
     seen = {choose_again(client, sent).status_code for _ in range(40)}
@@ -634,9 +638,90 @@ def test_a_session_whose_access_changed_still_opens_home(
     monkeypatch.setattr(sessions, "current_principal", lambda *args: now)
     before = session_rows()
     again = choose_again(client, used)
-    assert (again.status_code, again["Location"]) == (302, "/admin/")
+    assert (again.status_code, again["Location"]) == (302, STILL)
     assert not again.cookies and session_rows() == before
     assert counted(auth_service.limiter) == [0, 0]
+
+
+def still_named(body):
+    """The name the notice gives, or None without it (#4024)."""
+    import re
+    from html import unescape
+
+    title = r'id="still-signed-in-title">You are still signed in as ([^<]+)</p>'
+    found = re.findall(title, body)
+    assert len(found) == body.count("data-still-signed-in>") <= 1
+    return unescape(found[0]) if found else None
+
+
+@pytest.mark.parametrize(
+    "roles,heading",
+    [
+        (("administrator",), "Home"),
+        (("staff",), "My review work"),
+        (("ministry_leader",), "My review work"),
+    ],
+)
+def test_the_page_a_second_choice_opens_names_the_session(
+    auth_service, google, roles, heading
+):
+    """#4024: every role's own first page says whose session it is and offers
+    Sign out; the same page at its own address doesn't."""
+    from .test_role_refusal_postgresql import signed_in_with
+
+    first = "first.person@example.org"
+    client = signed_in_with(auth_service, google, first, roles)
+    google[0].update(email="second@example.org", sub="second-subject")
+    opened = choose_again(client, "used")["Location"]
+    assert opened == STILL and "first" not in opened
+    body = client.get(opened).content.decode()
+    assert f">{heading}</h1>" in body
+    assert still_named(body) == first
+    assert f'<span class="account-name">{first}</span>' in body
+    notice = body.split("data-still-signed-in>")[1].split("</aside>")[0]
+    assert "To use another account, sign out first." in notice
+    assert 'method="post" action="/admin/logout"' in notice
+    assert "data-signout-confirm" not in notice and "second@" not in body
+    assert still_named(client.get("/admin/").content.decode()) is None
+    # Any other query is no notice.
+    for other in ("signin=other", "signin=unchanged&name=Somebody"):
+        assert still_named(client.get(f"/admin/?{other}").content.decode()) is None
+
+
+def test_signing_out_of_the_named_session_lets_the_second_person_in(
+    auth_service, google
+):
+    """#4024: the notice's advice ends where the second person wanted to be."""
+    from .test_role_refusal_postgresql import signed_in_with
+
+    client = signed_in_with(auth_service, google, "first@example.org", ("staff",))
+    # The second person has access too, and is the one Google names from here.
+    signed_in_with(auth_service, google, "second@example.org", ("staff",))
+    opened = choose_again(client, "used")["Location"]
+    assert still_named(client.get(opened).content.decode()) == "first@example.org"
+    token = client.cookies["pk_admin_csrf"].value
+    left = client.post("/admin/logout", {"csrfmiddlewaretoken": token})
+    assert left["Location"] == "/admin/login"
+    home = signed_in(client)[1]["Location"]
+    body = client.get(home).content.decode()
+    assert '<span class="account-name">second@example.org</span>' in body
+    assert still_named(body) is None
+
+
+def test_the_notice_never_outlives_the_session(auth_service, google):
+    """#4024: a session that ended before the page opens leads to the sign-in
+    page, and the new session's first page says nothing of "still"."""
+    from parishkit.stewardship.accounts import sessions
+
+    client, _ = signed_in()
+    opened = choose_again(client, "used")["Location"]
+    PortalSession.objects.update(
+        revoked_at=sessions.database_now(), version=F("version") + 1
+    )
+    ended = client.get(opened)
+    assert ended["Location"] == "/admin/login?ended=1"
+    # Nor when a prepared sign-in link asks for that address.
+    assert signed_in(Client(), next=STILL)[1]["Location"] == "/admin/"
 
 
 def test_the_second_of_two_tabs_opens_home(auth_service, google):
@@ -646,7 +731,7 @@ def test_the_second_of_two_tabs_opens_home(auth_service, google):
     first, second = (start(client)["state"][0] for _ in range(2))
     assert choose_again(client, first).status_code == 302
     before = session_rows()
-    assert choose_again(client, second)["Location"] == "/admin/"
+    assert choose_again(client, second)["Location"] == STILL
     assert session_rows() == before and len(google[1]) == 1
     assert counted(auth_service.limiter) == [0, 0]
 
@@ -728,7 +813,7 @@ def test_a_signed_in_browser_still_changes_the_account(auth_service, google):
     google[0].update(email="outsider@example.net", sub="outsider-subject")
     used = start(client)["state"][0]
     assert b"No access with this account" in choose_again(client, used).content
-    assert choose_again(client, used)["Location"] == "/admin/"
+    assert choose_again(client, used)["Location"] == STILL
     live.refresh_from_db()
     assert live.revoked_at is None
     google[0].update(email="admin@example.org", sub="synthetic-second-subject")

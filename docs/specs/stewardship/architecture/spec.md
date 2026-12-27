@@ -390,8 +390,12 @@ count only in the token bucket below:
   or used state it sends, also when the person's roles or Ministries have
   changed. The callback doesn't replace, renew or extend that session, and the
   redirect takes nothing from the request
-  ([SEC-R-002](../../security/spec.md#return-addresses)). The Admin home, once
-  opened, counts as activity, as it does from any link.
+  ([SEC-R-002](../../security/spec.md#return-addresses)). Its address has one
+  fixed query, with which the page
+  [says once whose session it is](../admin-portal/spec.md#login-and-denial-behavior)
+  ([#4024](https://github.com/epiphany40223/parishkit/issues/4024)); it names
+  nobody and grants nothing. The Admin home, once opened, counts as activity,
+  as it does from any link.
 - A browser with no live session, whose own session used up that very state
   last, reads "Sign-in didn't finish". Its first use was counted for what it
   was.

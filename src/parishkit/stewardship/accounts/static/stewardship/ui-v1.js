@@ -1977,6 +1977,14 @@
   const NOT_ACCEPTED = "The server did not accept this. Please check the form and try again.";
   const sentences = (nodes) => nodes.filter(Boolean).map((node) => squeeze(node.textContent))
     .filter(Boolean).map((line) => (/[.!?:]$/.test(line) ? line : `${line}.`)).join(" ");
+  // Whose session this still is (admin-notices.html, #4024), once: its words
+  // are said here, and its mark leaves the address before any code below reads
+  // it, so that no reload, copied address or way back shows the notice again.
+  const stillSignedIn = document.querySelector("[data-still-signed-in]");
+  if (stillSignedIn) {
+    history.replaceState(history.state, "", window.location.pathname + window.location.hash);
+    announce(sentences([...stillSignedIn.querySelectorAll("p")]));
+  }
   // A refusal's error summary is shown where the reader is. The shared
   // summary (components/errors.html) is drawn by base.html at the top of
   // <main>, outside every region, so when the fresh region does not already
