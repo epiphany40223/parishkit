@@ -85,6 +85,11 @@ leader, in words you can pass on yourself: "Sign in with the email address
 the parish gave access to. It doesn't have to be a Gmail address, but it
 needs a Google Account."
 
+If many leaders sign in together on one network, let about 20 start each
+minute. When the page says sign-in is busy, wait ten seconds and try again from
+that page. After too many attempts, that network has to wait ten minutes, but a
+phone on mobile data can sign in.
+
 If they still can't sign in, the email tells them to ask whoever manages
 access to this portal, so tell them who that is.
 

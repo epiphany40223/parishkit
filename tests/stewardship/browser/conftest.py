@@ -2600,6 +2600,7 @@ def component_responses():
         ("calendar-v1.js", "application/javascript"),
         ("session-v1.js", "application/javascript"),
         ("local-sign-in-v1.js", "application/javascript"),
+        ("sign-in-refused-v1.js", "application/javascript"),
         ("open-form-v1.js", "application/javascript"),
         ("session-v1.css", "text/css"),
         ("help-centre-v1.js", "application/javascript"),
