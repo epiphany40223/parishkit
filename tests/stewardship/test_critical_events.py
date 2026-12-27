@@ -13,6 +13,7 @@ from parishkit.stewardship.audit.critical_events import (
     SALT,
     all_tiled,
     label,
+    open_kinds,
     shown,
     sign,
     summary,
@@ -329,7 +330,7 @@ def test_a_banner_group_links_its_current_problems_tile(event, ended, tile):
             },
         },
     )
-    item = html.split("<li>", 1)[1].split("</li>", 1)[0]
+    item = re.search(r"<li\b[^>]*>(.*?)</li>", html, re.S)[1]
     if tile is None:
         assert "<a " not in item
     else:
@@ -352,3 +353,27 @@ def test_the_banners_tile_is_the_only_tile_showing_its_problem():
     for kind in BANNER_PROBLEMS.values():
         assert kind not in PROCESS_KINDS, kind
         assert Problem(kind).tiles == (REGISTRY[kind][0],), kind
+
+
+def test_an_open_page_is_told_only_of_kinds_still_going_on():
+    """#3766: the kind and the banner's own words, by name; no count, no id."""
+    counts = {"source_refresh_invalid": 3, "mail_provider_failed": 1, "task_failed": 2}
+    assert open_kinds(counts, {"task_failed": object()}) == [
+        {"event": "mail_provider_failed", "label": "Email sending failed"},
+        {"event": "source_refresh_invalid", "label": "ParishSoft refresh failed"},
+    ]
+    assert open_kinds({}, {}) == []
+
+
+def test_the_banner_names_the_kinds_the_open_page_already_shows():
+    """The page's script tells of any other kind; one that ended is not going
+    on, so its next failure is told (#3766)."""
+    html = critical_banner(
+        [
+            TILED_GROUP | {"event": "source_refresh_invalid"},
+            UNTILED_GROUP
+            | {"event": "task_failed", "ended_at": datetime(2026, 1, 2, tzinfo=UTC)},
+        ]
+    )
+    assert '<li data-critical-kind="source_refresh_invalid">' in html
+    assert '<li data-critical-kind="task_failed" data-critical-ended>' in html

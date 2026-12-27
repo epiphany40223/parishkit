@@ -63,7 +63,9 @@ def test_background_work_stays_readable_during_setup(setup_http, google):
         detail = browser.get(f"/admin/system/background/{task.run_id}/")
         assert detail.status_code == 200
         assert b"Initial ParishSoft data load" in detail.content
-        assert browser.get("/admin/background/counts").status_code == 200
+        counts = browser.get("/admin/background/counts")
+        # No critical problems in it: the wizard's pages draw no banner (#3766).
+        assert counts.status_code == 200 and "critical" not in counts.json()
         # Commands under the same prefix remain closed until setup completes.
         command = post(
             browser, f"/admin/system/background/{task.run_id}/export-cleanup-retry/", {}

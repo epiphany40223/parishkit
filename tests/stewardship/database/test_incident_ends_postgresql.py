@@ -15,7 +15,7 @@ import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 
-from parishkit.stewardship.audit.critical_events import summary
+from parishkit.stewardship.audit.critical_events import open_kinds, summary
 from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.audit.services import operational
 from parishkit.stewardship.campaigns.cleanup_requests import request_cancellation
@@ -121,6 +121,13 @@ def ended(event):
     """Whether Home's banner says that this problem has ended. If not, a problem
     with a tile keeps its link (``system_health.banner_tile``)."""
     return event in alert_counts(timezone.now() - timedelta(days=1), limit=10)[3]
+
+
+def open_now():
+    """The kinds an open Admin page is told of as going on (#3766)."""
+    since = timezone.now() - timedelta(days=1)
+    counts, _, _, over = alert_counts(since, limit=0)
+    return [group["event"] for group in open_kinds(counts, over)]
 
 
 def stop(status):
@@ -318,9 +325,11 @@ def test_a_refused_backup_ends_with_the_next_finished_backup(collect):
     pass_time(hours=30)
     collect()
     assert told(KEY) == ["opened"] and is_open(KEY)
+    assert KEY in open_now()
     recorded()
     collect()
     assert told(KEY) == ["opened", "resolved"] and ended(KEY)
+    assert KEY not in open_now()
 
 
 def test_a_backup_that_finished_before_a_slow_intake_ends_the_alert_too(collect):

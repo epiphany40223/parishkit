@@ -38,6 +38,7 @@ POSTS = {
 TILED = {
     "critical_events": [
         {
+            "event": "source_refresh_invalid",
             "label": "ParishSoft refresh failed",
             "count": 2,
             "tile": "source",
@@ -97,7 +98,13 @@ def components(context, admin):
     # The critical-problems banner as every Admin page draws it.
     banner = admin | {
         "critical_count": 2,
-        "critical_events": [{"label": "Source data failed checks", "count": 2}],
+        "critical_events": [
+            {
+                "event": "source_refresh_invalid",
+                "label": "Source data failed checks",
+                "count": 2,
+            }
+        ],
         "critical_shown": "signed",
         "critical_limit": 100,
     }

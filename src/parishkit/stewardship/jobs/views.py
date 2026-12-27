@@ -28,6 +28,7 @@ from parishkit.stewardship.accounts.sessions import (
     automatic_read,
 )
 from parishkit.stewardship.activation_hold import WEB_HOLD_SECONDS, wait_out_activation
+from parishkit.stewardship.audit.critical_events import WINDOW, open_kinds
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.domain import Percentage
@@ -48,6 +49,7 @@ from parishkit.stewardship.web.tables import (
     window_table,
 )
 
+from .delivery_metadata import alert_counts, mode_split, uncertain_by_mode
 from .models import TASK_STATES
 from .ownership import database_now
 from .queue_wait import explain
@@ -112,6 +114,22 @@ def _read(request, identifier=None, *, counts_only=False, audit=True):
     )
 
 
+def _alerts(principal, service, instant):
+    """What the header's poll says besides the counts, in one statement.
+
+    Returns ``({mode: uncertain emails}, open critical problems)``. The
+    problems (``critical_events.open_kinds``, #3766) go only to someone whose
+    page draws their banner: an Administrator, once initial setup is done
+    (``admin_context``); None for anyone else. A restore review refuses the
+    whole read before this. The banner's own statement gives both, so all that
+    an Administrator's poll adds is the check of the setup marker, one row.
+    """
+    if not allows(principal, Capability.CONFIGURE) or not service.configured():
+        return uncertain_by_mode(), None
+    counts, _ids, uncertain, ended = alert_counts(instant - WINDOW, limit=0)
+    return uncertain, open_kinds(counts, ended)
+
+
 def _read_once(request, identifier, *, counts_only, audit):
     """Read once; see _read. An activation in progress propagates to _held."""
     try:
@@ -140,11 +158,12 @@ def _read_once(request, identifier, *, counts_only, audit):
             instant = database_now()
             if counts_only:
                 data, count = {"as_of": instant, "counts": _counts(instant)}, 0
-                from .delivery_metadata import mode_split, uncertain_by_mode
-
+                uncertain, critical = _alerts(principal, service, instant)
+                if critical is not None:
+                    data["critical"] = critical
                 # The status bar's two counts (#1576): this mode's and the
                 # other mode's, each what its Sent mail link lists.
-                unknown = mode_split(uncertain_by_mode(), configuration.mode)
+                unknown = mode_split(uncertain, configuration.mode)
                 data["delivery_unknown"] = unknown["count"]
                 data["delivery_unknown_other"] = unknown["other"]
             else:
