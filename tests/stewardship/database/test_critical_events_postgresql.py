@@ -4,9 +4,12 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from parishkit.stewardship.accounts.models import PortalSession
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.critical_events import WINDOW
 from parishkit.stewardship.audit.models import (
     AuditEvent,
@@ -19,12 +22,14 @@ from parishkit.stewardship.observability import Event
 
 from ..log_samples import sample as log_sample
 from ..policy_factory import address
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
+from .leader_builders import grant_role
 from .test_security_events_postgresql import home, signed_in_as
 from .user_builders import add_rules, web
 
 pytestmark = pytest.mark.django_db(transaction=True)
 ROUTE = "/admin/critical-events/acknowledge"
+COUNTS = "/admin/background/counts"
 BANNER = "Critical problems in the past 24 hours"
 
 
@@ -365,3 +370,67 @@ def test_an_acknowledgement_names_an_existing_critical_entry():
         cursor.execute("SET SESSION AUTHORIZATION pk_stewardship_worker")
         with pytest.raises(DatabaseError, match="Only the web login"):
             insert(other.pk, uuid4())
+
+
+def polled(browser):
+    """What an open page's poll answers, as ui-v1.js asks for it."""
+    with web():
+        return browser.get(COUNTS, HTTP_X_PARISHKIT_READ="passive")
+
+
+def test_an_open_page_learns_of_a_critical_problem(auth_service, google):
+    """#3766: an Administrator's poll names each kind that is going on, once
+    and without an entry's id, until somebody acknowledged it; in one statement
+    with the uncertain emails, and without extending the sign-in."""
+    add_rules(auth_service.store, address("second@example.org"))
+    browser, _ = signed_in()
+    assert polled(browser).json()["critical"] == []
+    critical(Event.SOURCE_INVALID)
+    critical(Event.SOURCE_INVALID)
+    critical(Event.MAIL_PROVIDER_FAILED)
+    before = PortalSession.objects.get().last_activity_at
+    with CaptureQueriesContext(connection) as queries:
+        answer = polled(browser)
+    assert answer.json()["critical"] == [
+        {"event": "mail_provider_failed", "label": "Email sending failed"},
+        {"event": "source_refresh_invalid", "label": "ParishSoft refresh failed"},
+    ]
+    reads = [
+        query["sql"] for query in queries if 'FROM "stewardship_outbox' in query["sql"]
+    ]
+    assert len(reads) == 1 and "stewardship_operational_log" in reads[0]
+    assert PortalSession.objects.get().last_activity_at == before
+    page = home(browser)
+    for group in answer.json()["critical"]:
+        assert f'data-critical-kind="{group["event"]}"' in page
+    other = signed_in_as(google, "second@example.org", "second-subject")
+    assert acknowledge(other).status_code == 302
+    assert polled(browser).json()["critical"] == []
+    # The same kind again is new.
+    critical(Event.SOURCE_INVALID)
+    assert [group["event"] for group in polled(browser).json()["critical"]] == [
+        "source_refresh_invalid"
+    ]
+
+
+@pytest.mark.parametrize("role", ["staff", "ministry_leader"])
+def test_only_an_administrator_learns_of_a_critical_problem(auth_service, google, role):
+    """Staff and Ministry leaders get neither the list nor the notice's place."""
+    grant_role(auth_service.store, "reader@example.org", role)
+    critical(Event.SOURCE_INVALID)
+    reader = signed_in_as(google, "reader@example.org", "reader-subject")
+    answer = polled(reader)
+    assert answer.status_code == 403
+    assert b"source_refresh_invalid" not in answer.content
+    assert "data-critical-live" not in home(reader)
+
+
+def test_a_restore_review_tells_of_no_critical_problem(auth_service, google):
+    """The banner is not drawn then, and the poll says nothing of it either."""
+    browser, _ = signed_in()
+    critical(Event.SOURCE_INVALID)
+    assert "data-critical-live" in home(browser)
+    with unguarded():
+        SystemConfiguration.objects.update(restore_review_required=True)
+    answer = polled(browser)
+    assert answer.status_code != 200 and b"source_refresh_invalid" not in answer.content

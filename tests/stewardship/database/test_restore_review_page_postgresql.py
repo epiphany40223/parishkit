@@ -95,6 +95,34 @@ def test_the_gate_sends_the_administrator_to_the_review(under_review):
     assert "Find emails that may have gone out" in text
 
 
+def test_a_second_choice_of_account_during_the_review_names_the_session(
+    under_review, auth_service, google
+):
+    """#4024: the review says it to an Administrator, and the page that says
+    the site is being restored to Staff."""
+    still = "?signin=unchanged"
+    named = "You are still signed in as {}</p>"
+    choice = {"state": "used"}
+    rule = address("staff@example.org", ("staff",))
+    store = auth_service.store
+    records = [{"operation": "add", "section": "login_rules", **rule}]
+    change(store, store.active(), uuid4(), records)
+    google[0].update(email="staff@example.org", sub="synthetic-staff")
+    staff, _ = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        home = under_review.get("/admin/oauth/callback", choice)["Location"]
+        opened = under_review.get(home)["Location"]
+        assert opened == PAGE + still
+        page = under_review.get(opened).content.decode()
+        plain = under_review.get(PAGE).content.decode()
+        home = staff.get("/admin/oauth/callback", choice)["Location"]
+        waiting = staff.get(home)
+    assert named.format("admin@example.org") in page
+    assert "data-still-signed-in>" not in plain
+    assert waiting.status_code == 503
+    assert named.format("staff@example.org") in waiting.content.decode()
+
+
 def test_only_the_restore_reviews_help_is_readable_during_the_review(under_review):
     """The page's Help control opens Held emails at its Restore review
     section, which the Administrator may read as a page and as the panel's

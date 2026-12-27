@@ -409,6 +409,7 @@ def test_every_automatic_read_that_can_be_ended_is_marked():
         "a page's own re-read",  # its callers pass PASSIVE_READ
         "the wait for a confirmed change's answer",  # a person's POST
         "the read of the page after a change",  # follows a person's change
+        "the read of the critical problems",  # follows a person's click
     }
     found = set(re.findall(r'limitedReads\("([^"]+)"', script))
     assert found == set(marked) | elsewhere

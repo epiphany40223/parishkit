@@ -12,6 +12,7 @@ from django.views.decorators.http import require_http_methods
 from parishkit.config import ConfigError
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import expected_version, filters
+from parishkit.stewardship.web.namespaces import still_signed_in
 from parishkit.stewardship.web.refusals import annotate, stale_page, unexpected_fields
 
 from .access_gate import status_page
@@ -184,7 +185,7 @@ def setup(request):
             else:
                 raise ValueError("Unknown setup action.")
             return _checked(request, service, HttpResponseRedirect(destination))
-        _closed(request, set())
+        _closed(request, set(), request.GET if still_signed_in(request) else ())
         draft = view_draft(request, service)
         if draft is not None and draft.status.state == SetupState.FROZEN:
             # A confirmed setup finishes in the background; its owner sees

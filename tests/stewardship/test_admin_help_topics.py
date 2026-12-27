@@ -1022,7 +1022,10 @@ MODULE_TEMPLATES |= {
     # Each System health tile's panel, which its tile includes by name (#2744).
     "system_health": tuple(
         sorted(path.name for path in TEMPLATE_DIR.glob("system-health-panel-*.html"))
-    ),
+    )
+    # The notice of a new critical problem, which every page of an
+    # Administrator draws and this topic explains (#3766).
+    + ("critical-live.html",),
     # The import's review, whose second step offers the email (Not now, then
     # Email them now), and the email's review.
     "users": (

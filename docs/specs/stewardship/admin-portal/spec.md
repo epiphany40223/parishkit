@@ -69,8 +69,13 @@ has one fixed page; the reason within a kind is never shown:
    was cancelled at Google, the provider returned an error, the OAuth state
    was expired, reused or already spent, or the recovery epoch changed
    during the sign-in. The page says "Signing in with Google didn't
-   complete. This can happen if it was cancelled or the sign-in page was
-   open for a while." and offers **Try signing in again**.
+   complete. This can happen if it was cancelled, the sign-in page was open
+   for a while, or you went back to choose an account again." and offers
+   **Try signing in again**. A sign-in that this browser started and that
+   waited at Google for more than ten minutes
+   [isn't counted as a failed one](../architecture/spec.md#identity-and-session-security)
+   for about five minutes more
+   ([#4025](https://github.com/epiphany40223/parishkit/issues/4025)).
 3. A sign-in `429` says how long to wait
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a
@@ -94,8 +99,45 @@ has one fixed page; the reason within a kind is never shown:
 attempts" put `/admin/login` in the place of their own address in the browser's
 history, by script. A reload, or a phone that loads a sleeping tab again, then
 opens the sign-in page. Otherwise it would send Google's spent callback again,
-which counts as a failed one of the whole network
+which can count as a failed one of the whole network
 ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
+
+A signed-in person who goes Back to Google's list of accounts and chooses again
+lands on the Admin home, still signed in as before
+([#4021](https://github.com/epiphany40223/parishkit/issues/4021)). The portal
+can't know which account the second choice was, since a used sign-in is never
+sent to Google again. After a refused or cancelled sign-in the second choice
+shows "Sign-in didn't finish". Neither
+[counts as a failed sign-in](../architecture/spec.md#identity-and-session-security)
+while the network is under its limit.
+
+On a shared computer that second choice may be another person's, so the page
+that opens says whose session it is
+([#4024](https://github.com/epiphany40223/parishkit/issues/4024)): "You are
+still signed in as _name_" and "To use another account, sign out first.", with
+**Sign out**. The name is the one at the sidebar's foot, which a narrow screen
+hides.
+
+- **What it is.** The family's information notice, the first of the
+  [page-wide notices](#navigation-and-home), on the page the person really
+  gets: Home, My review work, initial setup or the Restore review, and the
+  page that says the site is being restored. It is drawn with the page, so it
+  moves nothing, and a script says its words once to a screen reader. During
+  initial setup its **Sign out** asks first, as the sidebar's does. The page
+  that shows a confirmed setup finishing doesn't have the notice.
+- **Its words are true for everybody.** Somebody who chose the same account
+  again sees it too, since the portal can't know.
+- **How it travels.** The redirect's address has the fixed query
+  `signin=unchanged`, as the sign-in page's notices have theirs. It holds no
+  name or address, and nothing is stored. The page's script takes it out of
+  the address, so a reload doesn't show the notice again, and a new sign-in
+  never returns to an address with it. A link on another site can carry it: a
+  signed-in person then reads the same true sentence, and nothing is done.
+- **Rejected:** changing the account with a used answer (an answer works
+  once); ending the session that is there (a link on another site could then
+  sign people out); keeping the notice in the session (the callback only reads
+  the session, and one whose roles changed is replaced before the page is
+  drawn).
 
 The usual rule of not revealing whether an account exists does not apply
 here, because Google does the authentication and the portal only does
@@ -1667,8 +1709,9 @@ hours are unacknowledged; Staff and Ministry leaders never see it. It names
 each kind of problem in plain language with its count (for example "ParishSoft
 refresh failed (2×)"), links to the [log screen](#logs) filtered to CRITICAL
 operational entries from that window, and offers Acknowledge. It is drawn when
-a page loads, so today a new problem does not appear on a page left open
-([#3766](https://github.com/epiphany40223/parishkit/issues/3766)). One acknowledgement is shared: it records each
+a page loads; a problem recorded later is told on the open page by the
+[notice of a new critical problem](#new-critical-problem-on-an-open-page).
+One acknowledgement is shared: it records each
 CRITICAL entry the rendered banner counted and the acknowledging Administrator
 in append-only rows with one audit event, hides those entries for every Admin,
 and changes no log entry. The banner's form carries a signed list of those
@@ -1727,6 +1770,53 @@ and its help line. Its general "See what needs attention now in System
 health" link is left out when every listed problem links its own tile,
 and shown when any does not, so the banner always offers a way to System
 health.
+
+### New critical problem on an open page
+
+A page can stay open for hours, so an Administrator's open Admin page tells of
+a critical problem recorded after it was drawn, without a reload
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
+
+- **Where.** A small button, "New critical problem" (or "2 new critical
+  problems"), in a place kept free for it: a strip under the sidebar, which is
+  shorter by as much on every page of an Administrator, and below 60rem the end
+  of the top bar. It is in view however far the page is scrolled, covers no
+  control and moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Its
+  accessible name says which problems.
+- **Not the banner itself.** The page never draws the banner on its own, not
+  even for a reader at the top of the page: that would push the whole page down
+  just as they click, and a script cannot tell that nobody is about to. So an
+  answer that redraws other parts of the page (a page's own timed read, a sort,
+  a save) leaves the banner alone if it would add a problem to it, and the
+  notice tells of that problem. It still shortens or removes the banner when
+  problems were acknowledged elsewhere or ended.
+- **What the button does.** It draws the banner on this page, taken from Home's
+  answer as Acknowledge takes it, and moves focus to its title, which is in
+  view even where the banner is taller than the window. Nothing else on the
+  page changes, so typed text stays. The banner drawn this way carries its own
+  signed list, so Acknowledge still covers exactly what the person was shown.
+  If the read fails, the button says so and can be used again; it never loads
+  another page.
+- **When.** For each kind of problem that has an unacknowledged entry, has not
+  ended, and is not named as still going on by the banner on this page. A
+  screen reader hears it once, politely; more failures of the same kind say
+  nothing more. The notice goes when the problem was acknowledged anywhere, has
+  ended or left the 24 hours, or its banner was drawn; the same kind failing
+  again after that is new. While the button has focus it stays until focus
+  leaves it. While a modal dialog or the menu's drawer is open, which a screen
+  reader could not hear past, a new problem waits for the next poll after it.
+- **How.** The [Background work](#background-indicators) poll, every 30 seconds
+  while the page is visible, also answers `critical`: each such kind and its
+  words, no count and no entry's id. It is read by the banner's own statement
+  in place of the delivery warning's, so there is no further request, and the
+  only further query looks whether initial setup is done.
+  The poll never extends the sign-in. Only an Administrator's answer has the
+  list, and none before initial setup is done; a
+  [restore review](#restore-release) refuses the poll. After a refusal because
+  the sign-in ended, the notice goes and the polling stops.
+- **Each open tab** tells by itself, when it is visible. A page and a server of
+  different releases work together: a missing or unknown list changes nothing.
 
 ### JavaScript requirement
 
@@ -3142,7 +3232,9 @@ Administrators have two always-visible indicators:
 Family clients heartbeat while a form is actively visible, at no more than one
 request every 30 seconds. Expired/closed/ineligible sessions disappear. Worker
 heartbeats identify abandoned runs; recovery behavior is task-specific.
-Family heartbeat and Admin background-indicator polling are presence-only
+The Background work poll also carries what the
+[notice of a new critical problem](#new-critical-problem-on-an-open-page)
+needs. Family heartbeat and Admin background-indicator polling are presence-only
 requests: neither refreshes the authenticated session's idle-expiry timestamp.
 When the Admin session has ended, an indicator poll is refused and the page
 stops polling rather than repeating the refused request. Any Admin request made

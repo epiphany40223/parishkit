@@ -15,6 +15,10 @@ ADMIN_COOKIES = ("pk_admin", "pk_admin_csrf", ADMIN_PREFIX)
 
 
 ADMIN_HOME = ADMIN_PREFIX
+# The fixed query of the page that opens when somebody chose a Google account
+# again and the browser is still signed in as before (#4024). It only makes the
+# page say whose session this is, so a link that carries it says a true thing.
+STILL_SIGNED_IN = "signin=unchanged"
 # One conservative shape for a same-origin Admin return path: slash-separated
 # unreserved segments, never "//", "\\", "%", ":", whitespace or controls, so
 # no browser can reinterpret it as another origin or decode a dot segment. The
@@ -33,6 +37,7 @@ def admin_return_path(value):
     Used for the sign-in ``next`` field and error-page return links. Absolute
     or scheme-relative URLs, backslashes, control characters, encoded or
     literal dot segments and authentication routes all fall back to /admin/.
+    ``STILL_SIGNED_IN`` is left out: after a new sign-in it would be untrue.
     """
     if type(value) is not str or len(value) > 1024:
         return ADMIN_HOME
@@ -44,7 +49,12 @@ def admin_return_path(value):
         or path.startswith(_NOT_RETURNABLE)
     ):
         return ADMIN_HOME
-    return value
+    return path if query == STILL_SIGNED_IN else value
+
+
+def still_signed_in(request):
+    """Whether the page says once whose session the browser is still in (#4024)."""
+    return request.META.get("QUERY_STRING") == STILL_SIGNED_IN
 
 
 def is_admin(request):

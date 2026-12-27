@@ -21,6 +21,14 @@ def test_same_origin_admin_paths_are_kept(value):
     assert admin_return_path(value) == value
 
 
+@pytest.mark.parametrize("path", ["/admin/", "/admin/setup"])
+def test_the_mark_of_a_kept_session_is_left_out(path):
+    """#4024: after a new sign-in "still signed in" would be untrue."""
+    assert admin_return_path(f"{path}?signin=unchanged") == path
+    kept = f"{path}?signin=unchanged&page=2"
+    assert admin_return_path(kept) == kept
+
+
 @pytest.mark.parametrize(
     "value",
     [

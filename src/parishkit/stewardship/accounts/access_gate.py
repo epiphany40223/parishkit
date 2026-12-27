@@ -10,7 +10,11 @@ from django.utils.deprecation import MiddlewareMixin
 from parishkit.config import ConfigError
 from parishkit.stewardship.help.control import DURING
 from parishkit.stewardship.help.rendering import topic_url
-from parishkit.stewardship.web.namespaces import is_admin
+from parishkit.stewardship.web.namespaces import (
+    STILL_SIGNED_IN,
+    is_admin,
+    still_signed_in,
+)
 from parishkit.stewardship.web.security import login_denial
 
 from . import family_maintenance
@@ -174,6 +178,9 @@ class AccessGateMiddleware(MiddlewareMixin):
             ):
                 return None
             if read:
+                if still_signed_in(request):
+                    # The workflow is the page that says it then (#4024).
+                    destination += "?" + STILL_SIGNED_IN
                 return HttpResponseRedirect(destination)
             review_first = kind == "maintenance"
         return status_page(request, kind=kind, admin=admin, review_first=review_first)
