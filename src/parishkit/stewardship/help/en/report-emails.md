@@ -37,6 +37,9 @@ a report:
 - Send a test to me sends one copy, as it would be sent now, only to you (in
   Testing, to the Testing recipient). It isn't a send of the report.
 
+A report goes to an outside address until you take that address off, even if
+its owner becomes a Ministry leader.
+
 When a report's Status is Needs attention, choose **Check it on Sent mail**.
 If its email failed before it was sent, open that email and
 [try it again](help:sent-mail#delivery). You can often edit or delete the
