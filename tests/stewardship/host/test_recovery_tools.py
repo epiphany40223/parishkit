@@ -75,7 +75,7 @@ def test_the_clean_up_knows_the_updater_by_the_locks_its_holder_keeps():
 def test_every_timed_call_leaves_the_locks_with_its_timeout():
     """A call's `timeout` is what keeps the locks if the script is killed, and
     its command gets none (#3555). Nothing stands between the two on a server
-    without the updater."""
+    without the updater, but what closes the restore's own locks (#3983)."""
     assert "\nwithout_locks=()\n" in block(HOST)
     through = '${without_locks[@]+"${without_locks[@]}"} '
     for script in (HOST, RESTORE):

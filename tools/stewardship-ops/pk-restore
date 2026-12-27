@@ -102,6 +102,13 @@
 # is one; what it can't tell to be its own (`leftover_fault`) it leaves
 # alone, and says why.
 #
+# A new host's checks (--replacement, --drill), and those of a set from before
+# #608, read a copy of the decrypted dump in a folder of its own in the runtime
+# root, which goes as soon as they have (#3983). Every run takes a lock on the
+# runtime root itself, before any other lock and without waiting, and holds it
+# to its end. So two never work at once, what a killed one left there is not in
+# use, and no order of locks can deadlock with an update or an off-site copy.
+#
 # On a server with the updater's state, and only there, `run` first takes the
 # updater's locks (#3550; HT-R-033 of the ParishKit host-tooling
 # specification; `updater_hold`).
@@ -430,14 +437,15 @@ limited() {
 config_missing() { [ ! -e "$root/config" ] && [ ! -L "$root/config" ]; }
 config_hint="$root/config is missing: an earlier run may have stopped in step 4 with it moved aside; use run with --from 4, which moves it back first when that is what happened"
 leftover_fault() {
-    # Print why $1 may not be step 4's staging folder; nothing when it is
-    # one. The runtime root belongs to the site's own user, who can put
-    # anything there, and what passes is deleted as root, whole. So only a
-    # real folder, never a link, directly in the root, with exactly the name
-    # mktemp makes (C: no other alphabet's letters), of this script's own user
-    # (step 4 gives away only what is in it), on the root's filesystem.
+    # Print why $1 may not be step 4's staging folder, or the folder of the
+    # checks' dump copy; nothing when it is one. The runtime root belongs to
+    # the site's own user, who can put anything there, and what passes is
+    # deleted as root, whole. So only a real folder, never a link, directly in
+    # the root, with exactly the name mktemp makes (C: no other alphabet's
+    # letters), of this script's own user (only what is in it is given away),
+    # on the root's filesystem.
     local LC_ALL=C found device
-    if ! [[ $1 == /* && ${1#"$root"/} =~ ^\.restore-staging\.[A-Za-z0-9]{6}$ ]]; then
+    if ! [[ $1 == /* && ${1#"$root"/} =~ ^\.restore-(staging|dump)\.[A-Za-z0-9]{6}$ ]]; then
         echo "its name is not one that this script makes"
     elif [ -L "$1" ] || [ ! -d "$1" ]; then
         echo "it is not a folder"
@@ -454,15 +462,18 @@ leftover_fault() {
 leftover=""
 name_leftovers() {
     # Name everything in the runtime root that is named like step 4's staging
-    # folder (#3799), and set `leftover` when one of them is. Broader than the
-    # names mktemp makes, so that a near one is named too. %q, because the
+    # folder (#3799) or the checks' dump copy (#3983), and set `leftover` when
+    # one is a staging folder, whose removal needs the copy lock. Broader than
+    # the names mktemp makes, so that a near one is named too. %q, because the
     # site's own user can write there and may choose a name.
     local place
-    for place in "$root"/.restore-staging*; do
+    for place in "$root"/.restore-staging* "$root"/.restore-dump*; do
         # With no match the pattern itself comes back.
         [ -e "$place" ] || [ -L "$place" ] || continue
-        [ -n "$(leftover_fault "$place")" ] || leftover=yes
-        printf '    found %q: a killed run leaves an unencrypted copy of a set there (one still at work has one too); pk-restore run removes it once no other run works, or says why not\n' "$place"
+        case $place in
+            "$root"/.restore-staging*) [ -n "$(leftover_fault "$place")" ] || leftover=yes ;;
+        esac
+        printf '    found %q: a killed run leaves an unencrypted copy of a set or its database there (one still at work has one too); pk-restore run removes it once no other run works, or says why not\n' "$place"
     done
 }
 [ "$mode" = run ] || name_leftovers
@@ -486,7 +497,9 @@ Checks, before anything changes: ${guard}no container of the project
   the manifest; the archive holds only config, credentials, media and the
   provisioning record; the image is pulled and carries its digest; the
   deployment YAML loads in it; its restore-check answers match; there is
-  room for the files, the converted dump and the load.
+  room for the files, the converted dump and the load, and first, for these
+  checks, for a copy of the dump in $root; no other pk-restore
+  works on that root.
 EOF
     [ "$from" -gt 4 ] || echo "3. Create the runtime root's other directories and run/startup.lock, owned by $owner; collect the static files into cache/static.next."
     [ "$from" -gt 4 ] || echo "4. Put the set's config, credentials, media and provisioning record in place, owned by $owner."
@@ -510,6 +523,11 @@ if [ "$mode" = plan ]; then
         state="the public schema's comment says step 6 loaded this set"
         locks=""
     fi
+    # Only these checks read a copy of the dump (#3983).
+    copy_room=""
+    jq -e 'has("migrations")' "$manifest" >/dev/null ||
+        copy_room=", and first, for these checks,
+  for a copy of the dump in $root"
     if [ "$local_mode" -eq 1 ]; then
         image_check="the local image is in the VM (nothing is pulled)"
     else
@@ -542,8 +560,9 @@ Checks, before anything stops: the database marker is $uuid (typed again);$locks
   record; $image_check; the deployment YAML
   loads in it; its restore-check answers match; its static files are
   collected into cache/static.next; there is room for the files, the
-  converted dump and the load. Stale dump copies in the PostgreSQL store
-  are deleted.
+  converted dump and the load$copy_room; no other
+  pk-restore works on $root. Stale dump copies in the
+  PostgreSQL store are deleted.
 1. Wait for any backup-worker, then stop every online service (postgres
    and valkey keep running).
 EOF
@@ -555,10 +574,12 @@ EOF
     exit 0
 fi
 
-if [ "$replace" -eq 1 ] && [ "$log_dir" = "$root/logs" ] && [ ! -e "$log_dir" ]; then
-    # A new host has no runtime root yet: create it and its logs directory
-    # (step 3's own) to hold the log from the first line on.
+if [ "$replace" -eq 1 ]; then
+    # A new host has no runtime root yet: create it, for the lock on it, and
+    # its logs directory (step 3's own) to hold the log from the first line on.
+    [ "$log_dir" = "$root/logs" ] || [ -d "$log_dir" ] || refuse "$log_dir is not a directory (--log-dir)"
     for dir in "$root" "$log_dir"; do
+        case $dir in "$root" | "$root/logs") ;; *) continue ;; esac
         [ ! -e "$dir" ] || continue
         mkdir -m 0700 "$dir" || refuse "cannot create $dir"
         chown "$owner" "$dir" || refuse "cannot give $dir to $owner; run as root (sudo)"
@@ -594,6 +615,7 @@ phase=check
 current=1
 oneoff_name=""
 stage=""
+dump_copy=""
 copies=""
 # The running step's job ($!; see background), and whether one is starting.
 job=""
@@ -624,6 +646,10 @@ finish() {
     trap : INT TERM HUP
     back_to_log
     rm -rf "$work"
+    if [ -n "$dump_copy" ]; then
+        rm -rf -- "$dump_copy" ||
+            echo "==> Could not remove $dump_copy; remove it by hand (it holds an unencrypted copy of the database)"
+    fi
     if [ -n "$stage" ] && [ -e "$stage" ]; then
         # A second signal can end the rm (the handler is a no-op, but the
         # rm child still receives it), so only claim what happened.
@@ -649,9 +675,9 @@ finish() {
     if [ "$rc" -ne 0 ]; then
         case $phase in
             check)
-                [ -z "$removed" ] || removed="the staging folder removed above"
+                [ -z "$removed" ] || removed="the leftover folder removed above"
                 if [ -n "$made" ]; then
-                    echo "==> Refused before anything stopped; nothing changed but the empty directories made for this log:$made${removed:+, and $removed}."
+                    echo "==> Refused before anything stopped; nothing changed but the empty directories made first:$made${removed:+, and $removed}."
                 elif [ -n "$put_back" ]; then
                     echo "==> Refused before anything stopped; nothing changed but $root/config, which is back in place${removed:+, and $removed}. Fix the cause, then run again with --from 4."
                 else
@@ -1083,12 +1109,26 @@ loaded_marker="pk-restore:$set_name:$manifest_sha"
 set_time="${set_name:0:4}-${set_name:4:2}-${set_name:6:2} ${set_name:9:2}:${set_name:11:2}:${set_name:13:2}+00"
 
 if [ "$replace" -eq 1 ]; then
-    step "Checking (nothing changes until step 3 but a killed run's staging folder)"
+    step "Checking (nothing changes until step 3 but a killed run's leftover folders)"
 else
-    step "Checking (nothing changes until step 1 but cache/static.next, stale dump copies, a killed run's staging folder and a config put back)"
+    step "Checking (nothing changes until step 1 but cache/static.next, stale dump copies, a killed run's leftover folders and a config put back)"
 fi
 # First, so that a run that a check below refuses has named them too.
 name_leftovers
+# This run's own lock (header, #3983), on descriptor 8. No Docker client gets
+# it (`limited`, and `without_locks` below). After a run is killed, what still
+# writes or reads the dump copy keeps the lock: the subshell that writes it, or
+# the one that waits for a call that reads it, until that ends, at its time
+# limit at the latest. So does one that waits for step 6's copy, conversion or
+# load. The times in the message are LIMIT_OFFLINE's and LIMIT_LOAD's.
+{ [ -d "$root" ] && exec 8<"$root"; } || refuse "cannot open $root to lock it"
+rc=0
+flock -E 75 -n 8 || rc=$?
+if [ "$rc" -eq 75 ]; then
+    echo "Find it with: sudo fuser -v $root" >&2
+    refuse "another pk-restore works on $root, or waits there for its question to be answered, or what a killed one started is still ending (up to 11 minutes in the checks, about an hour in step 6). Let it finish, then run again; for one that nobody can answer any more: backup runbook, When another run holds the lock"
+fi
+[ "$rc" -eq 0 ] || refuse "flock on $root exited with status $rc"
 if [ -z "$compose" ] && [ "$replace" -eq 1 ]; then
     # A new host runs no project yet: the set's own rendering (step 4).
     compose=$services/compose.json
@@ -1890,6 +1930,9 @@ updater_hold() {
 if updater_here; then
     updater_hold || refuse "this server's updater stands in the way (above)"
 fi
+# The shared blocks' calls get neither the lock on the runtime root nor the
+# copy lock, on any server, as `limited` closes them for its own (#3983).
+without_locks+=(sh -c 'exec 8<&- 9<&-; exec "$@"' sh)
 put_config_back() {
     # Step 4 moves config first: aside, then the set's in. A run that dies
     # between the two leaves no config, and nothing here can go on without
@@ -2234,21 +2277,88 @@ limited "$LIMIT_OFFLINE" "validate-deployment" "${isolated[@]}" \
     --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
     "$image" validate-deployment --config /run/operator.yaml >/dev/null ||
     refuse "the deployment YAML does not load in $image; remove the fields that release does not know (runbook, Rollback)"
+if [ "$replace" -eq 0 ] || [ "$from" -ge 5 ]; then
+    # Plaintext copies an earlier run left in the PostgreSQL store go
+    # first, so they neither linger nor count against the room below.
+    if [ "$replace" -eq 0 ] || postgres_running; then
+        remove_copies || refuse "cannot delete earlier dump copies from the PostgreSQL store"
+    fi
+fi
+
+remove_leftovers() {
+    # Remove the folders named $1 that killed runs left. The dump copies
+    # (.restore-dump, #3983) are safe to remove under the lock on the runtime
+    # root, which this run has. The staging folders (.restore-staging, #3799)
+    # only hold_copy_lock removes: a run of an older release has no other lock,
+    # but holds the copy lock from before it makes such a folder to its end,
+    # and so does the tar or mv it was killed in. Listed anew here, since a run
+    # may have come and gone during the wait.
+    local place fault
+    for place in "$root/$1"*; do
+        [ -e "$place" ] || [ -L "$place" ] || continue
+        fault=$(leftover_fault "$place")
+        if [ -n "$fault" ]; then
+            printf '    left %q alone: %s; look at it, and remove it by hand if it is a copy of a set\n' "$place" "$fault"
+        elif limited "$LIMIT_COPY" "removing $place" rm -rf --one-file-system -- "$place"; then
+            removed=yes
+            echo "    removed $place, a killed run's unencrypted copy of a set or its database"
+        else
+            echo "    could not remove $place; remove it by hand (it holds an unencrypted copy of a set or its database)"
+        fi
+    done
+}
+hold_copy_lock() {
+    # The shared block's copy lock on the backups directory, waited for at
+    # most 60 seconds; an expiry (logged by the block) refuses before
+    # anything stops. What a killed run left goes at once.
+    copy_lock_take "$(path backups)" 60 ||
+        refuse "another restore, what a killed one left running, or an off-site copy holds the copy lock; run again after it finishes (for a copy: backup runbook, Stopping a running uploader)"
+    echo "    holding the off-site copy lock on $(path backups)"
+    remove_leftovers .restore-staging
+}
+remove_leftovers .restore-dump
+# Before the room is measured, which a killed run's copy takes from. Step 1
+# takes the lock again, as after put_config_back. A new host whose backups
+# directory step 3 has yet to make has nothing to lock before then.
+if [ -n "$leftover" ] && [ -d "$(path backups)" ]; then hold_copy_lock; fi
+kib() { echo $((($1 + 1023) / 1024)); }
+available() { df -Pk "$(existing "$1")" | awk 'NR == 2 { print $4, $6 }'; }
+
 # restore-check reads only the manifest (and, for a set from before #608,
-# the dump), copied into a directory the container's user can read; a
-# replacement also reads the set's deployment id from the dump.
+# the dump), each a copy that the container's user can read; a replacement
+# also reads the set's deployment id from the dump. The dump's copy has a
+# folder of its own in the runtime root, which stays this script's: should this
+# run be killed, the next one finds it there by its name and owner (#3983).
 cp "$manifest" "$work/manifest.json"
+chown "$owner" "$work/manifest.json"
+set_files=(--mount "type=bind,source=$work/manifest.json,target=/set/manifest.json,readonly")
 check_args=(--manifest /set/manifest.json)
 if ! jq -e 'has("migrations")' "$manifest" >/dev/null; then
     check_args+=(--dump /set/database.pgdump)
 fi
 if [ "${#check_args[@]}" -gt 2 ] || [ "$replace" -eq 1 ]; then
-    cp "$dump" "$work/database.pgdump"
+    # It is gone again before the room for the restore is measured below, so
+    # it needs room of its own here. The margin only for a run that needs it
+    # there too: a resume, with the services down, is not refused for it.
+    read -r free_root mount_root <<<"$(available "$root")"
+    need_root=$(kib "$(wc -c <"$dump")")
+    [ "$from" -gt 4 ] || need_root=$((need_root + MARGIN_KIB))
+    [ "$free_root" -ge "$need_root" ] ||
+        refuse "$mount_root has ${free_root} KiB free; the copy of the dump that the checks read needs ${need_root} KiB"
+    dump_copy=$(mktemp -d "$root/.restore-dump.XXXXXX")
+    # The site's own user can rename what lies in the root, and put a link or
+    # a folder there instead. So enter the folder, see that it is this user's,
+    # and write by relative name; the dump is opened before the cd.
+    (
+        umask 077
+        cd -P -- "$dump_copy" && [ -O . ] && cat >database.pgdump &&
+            chown -h "$owner" database.pgdump
+    ) <"$dump" || refuse "cannot copy the dump into $dump_copy"
+    set_files+=(--mount "type=bind,source=$dump_copy/database.pgdump,target=/set/database.pgdump,readonly")
 fi
-chown -R "$owner" "$work"
 status=0
 report=$(limited "$LIMIT_OFFLINE" "restore-check" "${isolated[@]}" \
-    --mount "type=bind,source=$work,target=/set,readonly" "$image" restore-check "${check_args[@]}") || status=$?
+    "${set_files[@]}" "$image" restore-check "${check_args[@]}") || status=$?
 echo "    restore-check: $report"
 case $status in
     0) ;;
@@ -2272,7 +2382,7 @@ if [ "$replace" -eq 1 ]; then
     # The id of the set's one runtime row is the deployment's UUID. Only
     # the id is kept from pg_restore's output; nothing else is printed.
     rows=$(limited "$LIMIT_OFFLINE" "reading the set's deployment id" "${isolated[@]}" \
-        --mount "type=bind,source=$work,target=/set,readonly" --entrypoint pg_restore "$image" \
+        "${set_files[@]}" --entrypoint pg_restore "$image" \
         --data-only --table=stewardship_system_configuration --file=- /set/database.pgdump) ||
         refuse "cannot read the set's runtime row from the dump"
     set_id=$(awk '
@@ -2288,51 +2398,13 @@ if [ "$replace" -eq 1 ]; then
     ' <<<"$rows")
     [ "$set_id" = "$uuid" ] || refuse "set $set_name is not deployment $uuid's (its runtime row names another)"
     echo "    the set's runtime row is deployment $uuid"
-    confirm_typed
 fi
-rm -f "$work/database.pgdump"
-
-if [ "$replace" -eq 0 ] || [ "$from" -ge 5 ]; then
-    # Plaintext copies an earlier run left in the PostgreSQL store go
-    # first, so they neither linger nor count against the room below.
-    if [ "$replace" -eq 0 ] || postgres_running; then
-        remove_copies || refuse "cannot delete earlier dump copies from the PostgreSQL store"
-    fi
+if [ -n "$dump_copy" ]; then
+    rm -rf -- "$dump_copy"
+    dump_copy=""
 fi
-
-remove_leftovers() {
-    # Remove the staging folders that killed runs left (#3799). Only
-    # hold_copy_lock calls this: every run holds the copy lock from before it
-    # makes such a folder to its end, and so does the tar or mv it was killed
-    # in, so under the lock none is in use. Listed anew here, since a run may
-    # have come and gone during the wait.
-    local place fault
-    for place in "$root"/.restore-staging*; do
-        [ -e "$place" ] || [ -L "$place" ] || continue
-        fault=$(leftover_fault "$place")
-        if [ -n "$fault" ]; then
-            printf '    left %q alone: %s; look at it, and remove it by hand if it is a copy of a set\n' "$place" "$fault"
-        elif limited "$LIMIT_COPY" "removing $place" rm -rf --one-file-system -- "$place"; then
-            removed=yes
-            echo "    removed $place, a killed run's unencrypted copy of a set"
-        else
-            echo "    could not remove $place; remove it by hand (it holds an unencrypted copy of a set)"
-        fi
-    done
-}
-hold_copy_lock() {
-    # The shared block's copy lock on the backups directory, waited for at
-    # most 60 seconds; an expiry (logged by the block) refuses before
-    # anything stops. What a killed run left goes at once.
-    copy_lock_take "$(path backups)" 60 ||
-        refuse "another restore, what a killed one left running, or an off-site copy holds the copy lock; run again after it finishes (for a copy: backup runbook, Stopping a running uploader)"
-    echo "    holding the off-site copy lock on $(path backups)"
-    remove_leftovers
-}
-# Before the room is measured, which a killed run's copy takes from. Step 1
-# takes the lock again, as after put_config_back. A new host whose backups
-# directory step 3 has yet to make has nothing to lock before then.
-if [ -n "$leftover" ] && [ -d "$(path backups)" ]; then hold_copy_lock; fi
+# After the copy is gone, since a person may take any time to answer.
+[ "$replace" -eq 0 ] || confirm_typed
 
 # Room. Each restored tree is moved, not copied, from the staging
 # directory under the runtime root, so every destination must be on the
@@ -2341,8 +2413,6 @@ if [ -n "$leftover" ] && [ -d "$(path backups)" ]; then hold_copy_lock; fi
 # while the old ones stay until the commit; on a new host, about twice the
 # SQL) need it in the PostgreSQL store; summed when the two share a
 # filesystem. Step 6 checks again with the real SQL size.
-kib() { echo $((($1 + 1023) / 1024)); }
-available() { df -Pk "$(existing "$1")" | awk 'NR == 2 { print $4, $6 }'; }
 read -r free_root mount_root <<<"$(available "$root")"
 if [ "$from" -le 4 ]; then
     for dir in "$config_dir" "$credentials_dir" "$media_dir"; do
@@ -2858,9 +2928,10 @@ Next, by hand (runbook, Restore for real, steps 8-10):
     the credential installers.
   - Take a fresh backup, then re-enable the backup and off-host copy cron
     jobs and timers.
-  - Delete the decrypted copies, and any .restore-staging* that this run left
-    alone in the runtime root (hidden, also decrypted; step 10 finds it); keep
-    the *.pre-restore-* trees until the restored deployment is accepted.
+  - Delete the decrypted copies, and any .restore-staging* or .restore-dump*
+    that this run left alone in the runtime root (hidden, also decrypted;
+    step 10 finds it); keep the *.pre-restore-* trees until the restored
+    deployment is accepted.
 EOF
 [ -z "$updater_next" ] || echo "$updater_next"
 if [ "$local_mode" -eq 1 ]; then

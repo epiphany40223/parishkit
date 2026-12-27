@@ -2226,18 +2226,30 @@ for where its commands differ.
     `pk-restore-*` directory left in the PostgreSQL store
     (`run/persistent/postgresql` by default) by step 6 or by an interrupted
     [scripted restore](#scripted-same-host-restore), which deletes them on
-    its next run too. A scripted restore that was killed in step 4 also
-    leaves a hidden `.restore-staging.*` folder in the runtime root. Its next
-    run deletes that too, or says why it left one alone. When no restore is
-    running, this must print nothing; delete what it prints as well:
+    its next run too. A scripted restore that was killed also leaves a hidden
+    folder in the runtime root: `.restore-dump.*` when it was in its checks,
+    `.restore-staging.*` in step 4. Its next run deletes that too, or says why
+    it left one alone. When no restore is running, this must print nothing;
+    delete what it prints as well:
 
     ```sh
-    sudo find RUNTIME_ROOT/ -maxdepth 1 -name '.restore-staging*'
+    sudo find RUNTIME_ROOT/ -maxdepth 1 \( -name '.restore-staging*' -o -name '.restore-dump*' \)
     ```
 
-    They all hold every Family's data and every credential in plain form; the sealed set
-    off the host is the copy to keep. Keep the moved-aside trees only until
-    the restored deployment is accepted, then delete them the same way.
+    A `pk-restore` from before
+    [#3983](https://github.com/epiphany40223/parishkit/issues/3983) that was
+    killed in its checks left its copy in the temporary folder instead, and no
+    run deletes that one. If one ever was, this names each folder to delete
+    (if that run had `TMPDIR` set, put that folder in both places of `/tmp`):
+
+    ```sh
+    sudo find /tmp -mindepth 2 -maxdepth 2 -path '/tmp/tmp.*/database.pgdump' -printf '%h\n'
+    ```
+
+    They all hold every Family's data and every credential in plain form; the
+    sealed set off the host is the copy to keep. Keep the moved-aside trees
+    only until the restored deployment is accepted, then delete them the same
+    way.
 
 ### Check the host's clock
 
@@ -2350,6 +2362,9 @@ else from there. Before anything stops, it refuses unless:
   `restore-check` answers `match`;
 - there is room for the extracted files, the converted dump and the load
   (about twice the database's size);
+- no other `pk-restore` works on the same runtime root: a second one refuses
+  at once and changes nothing
+  ([When another run holds the lock](#when-another-run-holds-the-lock));
 - on a server with the updater, no update runs, and none was cut short
   without being marked failed (deployment runbook,
   [On a server with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater),
@@ -2357,9 +2372,12 @@ else from there. Before anything stops, it refuses unless:
 
 It also collects the image's static files into `cache/static.next` then,
 while the site still serves, and deletes plaintext dump copies an earlier
-run left in the PostgreSQL store and the staging folder a killed run left in
-the runtime root. It moves every replaced tree, and `cache/static`, aside as `NAME.pre-restore-STAMP`, never deleting one. It
-copies the dump into the PostgreSQL store as the database container's own
+run left in the PostgreSQL store and the folders a killed run left in
+the runtime root. For a set from before #608 the checks read a copy of the
+decrypted dump, which lies in a folder of its own in the runtime root until
+they have, so there must be room for it there too. It moves every replaced
+tree, and `cache/static`, aside as `NAME.pre-restore-STAMP`, never deleting
+one. It copies the dump into the PostgreSQL store as the database container's own
 user, on disk beside the data directory rather than in the container's
 memory-backed `/tmp`, converts it, deletes the dump copy, checks the room
 again (about twice the database's size, beside the converted SQL), and
@@ -2380,9 +2398,10 @@ After a failure it names the step to resume at with `--from STEP` (4, 6 or
 safe to repeat, also covers a failure in step 8). If the run was killed
 outright, or the server restarted, it named no step: run it again without
 `--from`. It starts over, or refuses and names the step to use. If it died in
-step 4, an unencrypted copy of the set is still in the runtime root: the next
-run names it and removes it. If you don't run it again, delete that copy as
-step 10 of [Restore for real](#restore-for-real) says. After a
+step 4, or in checks that copy the dump, an unencrypted copy of the set or its
+database is still in the runtime root: the next run names it and removes it.
+If you don't run it again, delete that copy as step 10 of
+[Restore for real](#restore-for-real) says. After a
 restart PostgreSQL may be stopped too: the run then refuses once and prints
 the command that starts it, after one that moves `credentials` back if step
 4 had moved it aside. Run what it prints, then the same `pk-restore` command
@@ -2483,6 +2502,31 @@ cluster's stored password. In step 8 the source check also runs from the
 no longer matches the login, so step 7 refuses with the services down:
 follow that recovery's restore note, then resume with `--from 7`.
 
+#### When another run holds the lock
+
+`pk-restore` refuses with "another pk-restore works on" the runtime root while
+another run works there, or what a killed one started is still ending. That
+takes up to 11 minutes after a kill in the checks, and about an hour after one
+in step 6. See what holds the lock:
+
+```sh
+sudo fuser -v RUNTIME_ROOT
+```
+
+Let it finish, then run again. Only a run that waits for the UUID to be typed
+never ends by itself: one in a forgotten `tmux` window, or whose connection was
+lost. The last line of its log, the newest `logs/restore-*.log` but the one of
+the run that was refused, is then `Type the deployment UUID to restore set`.
+Answer it there, or end it with the PID that `fuser` shows with an `f` under
+ACCESS (a line with only a `c` is a shell that stands in that folder):
+
+```sh
+sudo kill PID
+```
+
+It then cleans up after itself. Never use `kill -9`, which leaves an
+unencrypted copy behind, and never end one that is past that question.
+
 ### Scripted replacement and drill restore
 
 On a new host, `pk-restore --replacement` also runs steps 3 and 5. With
@@ -2563,8 +2607,11 @@ It then:
 - **Steps 6 to 8:** as on the same host.
 
 The runtime root and its `logs` directory are created first when missing,
-to hold the log. A refusal names them as the only change. A failure names the step to resume at: `--from` 4, 5, 6
-or 7. A failure in step 3 runs again without `--from`. `--from 5` and
+to hold the log and the run's lock. A refusal names them as the only change.
+The checks copy the decrypted dump into a folder of its own in the runtime
+root, and delete it once they have read it, before the UUID is asked for, so
+there must be room for it there. A failure names the step to resume at:
+`--from` 4, 5, 6 or 7. A failure in step 3 runs again without `--from`. `--from 5` and
 `--from 6` need step 4's provisioning record in place and an empty
 application schema (or, for 5, an empty store). `--from 7` needs the set
 loaded, as on the same host. A database that holds anything else is refused.
@@ -2913,7 +2960,7 @@ they differ, use what it shows.
    and every credential too:
 
    ```sh
-   find "$ROOT"/ -maxdepth 3 \( -name 'database-gone-*' -o -name 'not-used-*' -o -name '*.pre-restore-*' -o -name '.restore-staging*' \) -prune
+   find "$ROOT"/ -maxdepth 3 \( -name 'database-gone-*' -o -name 'not-used-*' -o -name '*.pre-restore-*' -o -name '.restore-staging*' -o -name '.restore-dump*' \) -prune
    ```
 
 **To go back,** at any time before the review is released. It undoes step 4, so
