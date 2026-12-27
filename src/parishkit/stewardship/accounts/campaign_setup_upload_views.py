@@ -19,7 +19,9 @@ starts from a kept file (``campaign_create_views``, ``campaign_setup_create``).
   answered as an error because the site is busy: the page then says to open it again.
 
 Both need what Create the campaign needs (``single_campaign``), but the page of a
-kept file opens while ParishSoft's data isn't loaded yet, and says so.
+kept file opens while ParishSoft's data isn't loaded yet, and says so. Once the campaign
+was created from the file, ``found`` shows what it leaves to do and nothing else
+(``_later``), until the campaign goes live and the file is deleted.
 """
 
 import hashlib
@@ -30,6 +32,7 @@ from django.http import HttpResponse, HttpResponseRedirect, UnreadablePostError
 from django.http.multipartparser import MultiPartParserError
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_http_methods
@@ -58,16 +61,20 @@ from parishkit.stewardship.web.refusals import (
     with_default_code,
 )
 
+from . import admin_navigation
 from . import campaign_setup_upload as files
 from .actor_names import actor_names
 from .admin_editing import error_response, principal
 from .authentication import runtime
+from .campaign_setup_create import to_check_later
 from .campaign_setup_file import FILE_LIMIT, FORMAT
+from .campaign_setup_mailings import last_year, left_over
 from .campaign_setup_reader import REFUSALS, SetupFileRefused, logo
 from .campaign_views import _state
 from .hosted_files import clean_name
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
+from .schedule_reads import campaign_schedules
 from .sessions import authenticated_admin, csrf_header_only
 
 # The upload's limit: one file and the form around it. Caddy admits a little more on
@@ -114,6 +121,22 @@ def panel(error="", *, chosen=False):
         "chosen": bool(error) or chosen,
         "first": FILE_FIRST,
     }
+
+
+# The two pages that open ``_later``, by what their link says after ``?from=``.
+OPENERS = {"content": "content_catalog", "schedules": "schedule_settings"}
+
+
+def _opener(query):
+    """The page that ``_later`` returns to: the link names one of ``OPENERS``, never
+    an address. Without a name it is Pages and emails."""
+    if not query:
+        return OPENERS["content"]
+    if set(query) != {"from"} or len(query.getlist("from")) != 1:
+        raise unexpected_fields(query, allowed={"from"})
+    if query["from"] not in OPENERS:
+        raise unexpected_fields(query, allowed=())
+    return OPENERS[query["from"]]
 
 
 def _no_store(response):
@@ -190,10 +213,11 @@ def found(request):
     try:
         service = runtime()
         principal(request, service)
-        if request.GET:
-            raise unexpected_fields(request.GET, allowed=())
+        _opener(request.GET)
         with read_transaction():
-            _admit(_state(service))
+            state = _state(service)
+            if not to_check_later(state[0].current_campaign):
+                _admit(state)
             kept = files.waiting()
         try:
             if kept is None:
@@ -213,6 +237,8 @@ def found(request):
 def _page(request, state, *, read=True):
     """``found``'s page, in its caller's transaction and lock. Without ``read`` a kept
     file is named, and its page says that it is being checked."""
+    if to_check_later(state[0].current_campaign):
+        return _later(request, state, read=read)
     offer = _admit(state)
     kept = files.CampaignSetupUpload.objects.first() if read else files.waiting()
     context = {"ready": offer == "ready", "upload": panel()}
@@ -235,6 +261,39 @@ def _page(request, state, *, read=True):
             # reader's words, which send a person to last year's site, would be wrong.
             context["refused"] = True
     return render(request, "stewardship/campaign-setup-check.html", context)
+
+
+def _later(request, state, *, read):
+    """What the file that the campaign was created from leaves to do, to read only:
+    what to check, and what of last year's was not suggested or not taken over."""
+    parent = _opener(request.GET)
+    admin_navigation.place(request, parent=parent)
+    configuration, campaign = state[0], state[0].current_campaign
+    # Before the row below, so that the bytes are in memory once.
+    last = last_year(configuration, campaign) if read else None
+    kept = files.CampaignSetupUpload.objects.first() if read else files.waiting()
+    if kept is None:
+        raise LookupError("The campaign went live, so the file is deleted.")
+    context = {"kept": kept, "read": read, "again": request.get_full_path()}
+    if read:
+        try:
+            checked = files.check(bytes(kept.data))
+            # A line about a schedule or report email is in the list of those.
+            mailed = last.mailings.left if last else ()
+            context |= {
+                "check": files.groups(checked.check),
+                "added": bool(campaign_schedules(configuration, campaign.pk)),
+                "not_offered": left_over(last, configuration, campaign, timezone.now())
+                if last
+                else (),
+                "left": files.groups(
+                    line for line in checked.left if line not in mailed
+                ),
+                "year": checked.setup["campaign_year"],
+            }
+        except SetupFileRefused:
+            context["refused"] = True
+    return render(request, "stewardship/campaign-setup-later.html", context)
 
 
 def _read_upload(request):

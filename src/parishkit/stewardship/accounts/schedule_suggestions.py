@@ -15,12 +15,18 @@ set out again here (``entries``) rather than trusting posted values.
 Everything here is a pure function of the campaign's applied values and its
 saved emails, so the page and the save cannot propose different sets and
 the rules are unit-testable without a database.
+
+A campaign that was created from last year's starting file gets last year's
+invitation and reminders instead (#527, ``campaign_setup_mailings``, passed as
+``last``). Without an invitation of last year's that can be offered, the usual
+set stands.
 """
 
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from . import campaign_setup_mailings
 from .schedule_table import schedule_rows
 
 # Family mail sends at 9:00 AM.
@@ -46,7 +52,12 @@ def _first_email(records, kind):
     )
 
 
-def entries(campaign, records, now):
+def initial_email(records):
+    """The email that an Initial invitation would send, or None."""
+    return _first_email(records, "initial")
+
+
+def entries(campaign, records, now, last=None):
     """The suggested schedules, as New scheduled email's entries, or [].
 
     ``campaign`` is the campaign's applied values, ``records`` its
@@ -60,9 +71,14 @@ def entries(campaign, records, now):
     once the Initial invitation's send time has passed: direct save has no
     review dialog, so a past time would send at once, unannounced, and the
     Reminder needs an Initial invitation before it (it is later still, so is
-    never the only one passed).
+    never the only one passed). ``last`` is the campaign's ``LastYear`` or None;
+    the same holds for its invitation.
     """
-    initial = _first_email(records, "initial")
+    if last is not None:
+        theirs, _left = campaign_setup_mailings.schedules(last, campaign, now)
+        if theirs is not None:
+            return theirs
+    initial = initial_email(records)
     if initial is None:
         return []
     start = date.fromisoformat(campaign["start_date"])
@@ -91,19 +107,19 @@ def entries(campaign, records, now):
     return result
 
 
-def rows(campaign, records, campaign_id, now, names):
+def rows(campaign, records, campaign_id, now, names, last=None):
     """The suggested schedules as the scheduled emails table's rows.
 
     Each is described exactly as a saved schedule would be
     (``schedule_table.schedule_rows``), with its send time resolved in the
     campaign's zone for the page to show in the browser's, and marked
     "Not saved yet" (status ``suggested``). ``names`` maps an email's id
-    to its readable name, as on the table.
+    to its readable name, as on the table, and ``last`` is ``entries``'.
     """
     subjects = {row["id"]: row["values"].get("subject", "") for row in records}
     suggested = [
         {
-            "id": f"suggested-{entry['kind']}",
+            "id": f"suggested-{number}",
             "values": {
                 "campaign_id": str(campaign_id),
                 "kind": entry["kind"],
@@ -114,7 +130,7 @@ def rows(campaign, records, campaign_id, now, names):
                 "subject": subjects[entry["template_version"]],
             },
         }
-        for entry in entries(campaign, records, now)
+        for number, entry in enumerate(entries(campaign, records, now, last), 1)
     ]
     return [
         replace(row, status="suggested")

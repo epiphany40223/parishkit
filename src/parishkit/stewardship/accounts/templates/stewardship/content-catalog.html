@@ -20,8 +20,12 @@ an item its editor's Keep as is and go back marked (kept, for the exact saved
 revision). Each row has an id and tabindex=-1: an editor's return focuses it
 (ui-v1.js).
 
+A campaign created from last year's starting file links what that leaves to do
+(from_file, #527) until it goes live, if there is anything.
+
 Every link and tab of the page asks first while the order of the Family pages
 holds an unsaved move (data-discard-form, page-order-discard).
 {% endcomment %}<div class="content-page page-stack" data-discard-form="page-order-form" data-discard-dialog="page-order-discard">
-{% translate "Pages and emails sections" as tabs_label %}{% with wizard=admin_chrome.campaign_wizard %}{% include "stewardship/components/tabs.html" with tabs_id="content-tabs" label=tabs_label tabs=tabs %}{% endwith %}
+{% if from_file %}<p>{% translate "This campaign was created from last year's file." %} <a href="{% url 'admin:campaign_setup_upload' %}">{% translate "See what to check in last year's file" %}</a></p>
+{% endif %}{% translate "Pages and emails sections" as tabs_label %}{% with wizard=admin_chrome.campaign_wizard %}{% include "stewardship/components/tabs.html" with tabs_id="content-tabs" label=tabs_label tabs=tabs %}{% endwith %}
 </div>{% endblock %}

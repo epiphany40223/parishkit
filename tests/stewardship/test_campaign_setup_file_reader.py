@@ -13,6 +13,7 @@ import re
 import tracemalloc
 import zipfile
 from copy import deepcopy
+from itertools import combinations
 
 import pytest
 from PIL import Image
@@ -25,11 +26,15 @@ from parishkit.stewardship.accounts.content_schema import validate_content_recor
 from parishkit.stewardship.campaigns import report_values
 from parishkit.stewardship.campaigns.configuration import campaign_values
 from parishkit.stewardship.campaigns.report_values import BLOCK_LIMIT, REPORT_LIMIT
+from parishkit.stewardship.reports.charts import CHARTS
+from parishkit.stewardship.reports.report_blocks import REGISTRY
+from parishkit.stewardship.reports.report_blocks.day_by_day import MAX_DAYS
 from parishkit.stewardship.web.hosted_file_types import OOXML_MAIN
 
 from . import campaign_setup_example as example
 from .family_pages_cases import asked, boxes, choice, tick, written
 from .hosted_file_samples import BROKEN_PICTURES
+from .report_samples import report
 
 FILE = example.SAMPLE.read_bytes()
 SECTIONS = ("campaign_year", "parish", "campaign", "texts", "schedules", "reports")
@@ -182,6 +187,7 @@ def test_what_is_said_of_the_example():
     taken = {line.label: line.words for line in checked.taken}
     assert taken["Texts of pages"] == ("Family welcome", "Our building")
     assert "Reminder: Last days" in taken["Emails"]
+    assert taken["Report emails"] == ("Council report", "Weekly report")
     assert taken["Pictures and documents in texts"] == (
         "Guide to giving.pdf",
         "Parish map.png",
@@ -466,10 +472,134 @@ def test_a_report_loses_a_part_and_not_the_rest():
     value["reports"][1]["recipients"] += ["council@report.example.org"]
     checked = read(packed(value))
     assert checked.setup["reports"] == made()["reports"]
-    assert said(checked.left)["Report email: Weekly report, horoscope"] == (
-        "This release doesn't have it."
+    assert (
+        "Its part “horoscope” is left out: this release can't use it."
+        in said(checked.left)["Report email: Weekly report"]
     )
     assert "council@report.example.org" not in repr(checked.setup)
+
+
+def every_report():
+    """Report emails that together have each value that a report can have here."""
+    options = {
+        "participation_charts": [
+            {"charts": [*some]}
+            for count in range(1, len(CHARTS) + 1)
+            for some in combinations(CHARTS, count)
+        ],
+        "day_by_day": [{"days": 1}, {"days": MAX_DAYS}],
+    }
+    # A block's option that no line above has would not be tried.
+    assert {key for key, block in REGISTRY.items() if block.options} == {*options}
+    blocks = [
+        {"block": key, "version": block.version, "options": one}
+        for key, block in REGISTRY.items()
+        for one in ({}, *options.get(key, ()))
+    ]
+    days = {"from": "2054-10-05", "until": "2054-11-05"}
+    repeats = [
+        {"frequency": "daily", "from": first, "until": last}
+        for first in (*report_values.FROM_BOUNDS, days["from"])
+        for last in (*report_values.UNTIL_BOUNDS, days["until"])
+    ] + [{"frequency": "weekly", "weekdays": [*range(7)]} | days]
+    schedules = [
+        {"type": "once", "date": "2054-10-15", "time": "00:00:00"},
+        *({"type": "repeat", "time": "23:59:59"} | one for one in repeats),
+    ]
+    contents = [
+        {},
+        {"subject": "S" * 254, "intro_html": "<p>é “q” 🎉</p>", "intro_text": "é 🎉"},
+    ]
+    for number in range(max(len(blocks), len(schedules))):
+        yield report(
+            campaign_id=example.CAMPAIGN,
+            name=f"{number} ".ljust(report_values.NAME_LIMIT, "n"),
+            schedule=schedules[number % len(schedules)],
+            blocks=[blocks[number % len(blocks)]],
+            as_of=report_values.AS_OF[number % 2],
+            slot_basis=report_values.SLOT_BASES[number // 2 % 2],
+            content_required=number % 3 == 0,
+            recipients=[{"group": one} for one in report_values.GROUPS[number % 3 :]]
+            or [{"group": "staff"}],
+            **contents[number % 2],
+        )
+
+
+def test_every_report_that_a_site_can_have_is_read_as_it_was():
+    """What the portal's own check admits, the writer writes and the reader takes."""
+    reports = [*every_report()]
+    for start in range(0, len(reports), REPORT_LIMIT):
+        some = reports[start : start + REPORT_LIMIT]
+        for values in some:
+            report_values.report_values(values)
+        document = example.document()
+        rows = document["sections"]["schedules"]
+        rows[:] = [row for row in rows if row["values"]["kind"] != "report"] + [
+            {"id": example.identifier(500 + number), "values": values}
+            for number, values in enumerate(some)
+        ]
+        setup = example.planned(document)
+        data, _setup = setup_file.write(setup, example.read, **example.MADE)
+        checked = read(data)
+        assert len(checked.setup["reports"]) == len(some)
+        assert checked.setup["reports"] == setup.content["reports"]
+        assert not [line for line in checked.left if "Report email" in line.label]
+
+
+def test_every_schedule_that_a_site_can_have_is_read_as_it_was():
+    """At both ends of the campaign and of a day, and one whose email isn't there."""
+    document = example.document()
+    rows = document["sections"]["schedules"]
+    first, *_others = [row for row in rows if row["values"]["kind"] == "initial"]
+    first["values"]["time"] = "00:00:00"
+    late = {"kind": "reminder", "date": "2054-10-31", "time": "23:59:59"}
+    gone = late | {"date": "2054-10-30", "template_version": example.identifier(999)}
+    rows += [
+        {"id": example.identifier(600 + number), "values": first["values"] | change}
+        for number, change in enumerate(
+            (late | {"template_version": example.identifier(44)}, gone)
+        )
+    ]
+    setup = example.planned(document)
+    data, _setup = setup_file.write(setup, example.read, **example.MADE)
+    checked = read(data)
+    assert len(checked.setup["schedules"]) == 5
+    assert checked.setup["schedules"] == setup.content["schedules"]
+    assert not [line for line in checked.left if "Scheduled email" in line.label]
+
+
+@pytest.mark.parametrize(
+    "charts",
+    [["x"] * 51, ["x" * 101], [1], [["pledges"]], {"pledges": True}, ["\x00"]],
+)
+def test_an_option_is_no_place_for_much(charts):
+    """A list that no site writes is damage, like any other wrong type."""
+    with pytest.raises(SetupFileRefused) as caught:
+        changed(
+            ("reports", 0, "blocks", 0),
+            {
+                "block": "participation_charts",
+                "version": 1,
+                "options": {"charts": charts},
+            },
+        )
+    assert caught.value.code == "damaged"
+
+
+def test_a_choice_that_this_release_does_not_know_leaves_the_block_out():
+    """A list of texts is the right type, so only that part goes."""
+    value = made()
+    value["reports"][1]["blocks"].append(
+        {
+            "block": "participation_charts",
+            "version": 1,
+            "options": {"charts": ["horoscope"]},
+        }
+    )
+    checked = read(packed(value))
+    assert checked.setup["reports"] == made()["reports"]
+    words = said(checked.left)["Report email: Weekly report"]
+    assert "Its part “Participation charts” is left out" in words
 
 
 def test_a_refused_text_becomes_the_default():
@@ -922,8 +1052,7 @@ def test_what_a_report_loses_is_named():
     assert report["intro_html"] == "<p>Hi</p>"
     assert report["recipients"] == ["administrators"]
     label = "Report email: Council report"
-    # Nothing to check in it while report emails don't come along.
-    assert label not in said(checked.check)
+    assert "It goes to the Administrators." in said(checked.check)[label]
     assert "Recipients that aren't groups are left out." in said(checked.left)[label]
     assert "council@" not in repr(checked)
 

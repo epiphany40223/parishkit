@@ -20,6 +20,7 @@ from parishkit.stewardship.web.refusals import (
 from . import go_live_commands
 from .admin_caller import AUTOMATION, as_caller
 from .admin_editing import editable_configuration, principal
+from .campaign_setup_upload import forget_at_go_live
 from .confirmation_preview import collect_preview
 from .confirmation_readiness import collect_readiness
 from .sessions import sign_in_instant
@@ -239,4 +240,5 @@ def confirm(
             actor_id=actor.identity,
             correlation_id=current_correlation(),
         )
+        forget_at_go_live(actor.identity)
         return created

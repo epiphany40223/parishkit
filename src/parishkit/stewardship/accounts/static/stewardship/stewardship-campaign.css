@@ -112,9 +112,6 @@
 /* What is in the file: a name, then what is said about it. */
 .campaign-setup-page :is(h2, dd, li) { overflow-wrap: anywhere; }
 .campaign-setup-page .setup-facts, .campaign-setup-page .panel-body > * + p { margin-top: var(--s4); }
-.campaign-setup-page .setup-lines { display: grid; gap: var(--s2); margin: var(--s3) 0 0; padding: 0; list-style: none; font-size: var(--text-md); }
-.campaign-setup-page .setup-lines strong { display: block; font-weight: 600; }
-.campaign-setup-page .setup-lines span { display: block; color: var(--text-muted); }
 .campaign-setup-page .setup-taken { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: var(--s2) var(--s5); align-items: start; }
 .campaign-setup-page .disclosure > ul { margin: var(--s1) 0 var(--s2); padding-inline-start: 1.5rem; font-size: var(--text-sm); }
 .campaign-setup-page h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); font-weight: 600; }

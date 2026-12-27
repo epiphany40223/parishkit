@@ -210,6 +210,7 @@ CONVERTED_GROUPS = {
         "campaign-create.html",
         # Last year's starting file for it, built on the converted base (#527).
         "campaign-setup-check.html",
+        "campaign-setup-later.html",
         # Part 2, Dates and mail schedules (#2772).
         "schedule-settings.html",
         "schedule-entry.html",

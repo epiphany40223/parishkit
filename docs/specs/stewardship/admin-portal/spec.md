@@ -2549,7 +2549,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `help_topic` | _topic title_ | Help | As the topic's `roles` | (new, [#2614](https://github.com/epiphany40223/parishkit/issues/2614)) | (none) | `/admin/help/<topic>/` | Object-named (exception); `<topic>` is the topic's file name. |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
-| `campaign_setup_upload` | Starting file from last year | Create the campaign, once a file is kept | Administrator | (new, #527) | none | `/admin/campaign/first/file/` | What is in [last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload). Not drawn or reachable for a browser until a campaign can be created from the file. |
+| `campaign_setup_upload` | Starting file from last year | Create the campaign, once a file is kept; then Pages and emails, until go-live | Administrator | (new, #527) | none | `/admin/campaign/first/file/` | What is in [last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload). Not drawn or reachable for a browser until a campaign can be created from the file. |
 | `content_history` | Content history | Campaign settings | Administrator | Retained campaign content | `/admin/campaign/content/history/` | (same) |  |
 | `content_history_revision` | Earlier version | Content history | Administrator | Retained campaign content; Revision | `/admin/campaign/content/history/<revision>/` | (same) |  |
 | `content_catalog` | Pages and emails | Menu: Pages and emails | Administrator | Campaign content and templates | `/admin/campaign/content/` | (same) |  |
@@ -7614,6 +7614,9 @@ live.
   "Suggested schedules added." and when. The schedules are proposed,
   never created silently at creation, because they depend on dates the
   Administrator may still change. Outside the stepper nothing is proposed.
+  A campaign created from last year's starting file gets
+  [last year's schedules and report emails](../campaign-setup-file/spec.md#suggesting-last-years-schedules-and-report-emails)
+  instead of this set (#527).
   New and Edit scheduled email and the Campaign calendar are its sub-pages.
 - **Preview and test email.** Its primary is the page's own test until
   that test is accepted (its Continue, below).

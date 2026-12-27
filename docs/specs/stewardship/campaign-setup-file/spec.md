@@ -8,10 +8,10 @@ pictures, colours and campaign settings. The portal calls it **next year's
 starting file**.
 
 Status: the old site writes the file. A new site can
-[check it, keep it and show what is in it](#a-new-sites-upload), and
-[create its campaign from it](#creating-the-campaign-from-the-file). The file's mail
-schedules and report emails are not suggested yet, and the kept file is not deleted
-once the campaign exists: both are the next part of the same issue.
+[check it, keep it and show what is in it](#a-new-sites-upload),
+[create its campaign from it](#creating-the-campaign-from-the-file), and then
+[suggest last year's mail schedules and report emails](#suggesting-last-years-schedules-and-report-emails).
+The kept file is deleted when the campaign goes live.
 
 The file is for the parish's own next site, but a parish may give it to
 another one. Its settings hold nobody's name or address. What the parish typed
@@ -192,7 +192,8 @@ its own campaign. That some reminders came from one repeating rule is not kept.
 `reports` has the [report emails](../report-emails/spec.md#stored-form) by
 name, each with `name`, `subject`, `intro_html`, `intro_text`, `recipients`,
 `schedule`, `as_of`, `slot_basis`, `content_required` and `blocks` (each
-`block`, `version` and `options`). `recipients` lists only the groups
+`block`, `version` and `options`; an option is a yes or no, a number, a text, null or a
+short list of texts, such as the chosen charts). `recipients` lists only the groups
 `administrators` and `staff`. Users and addresses are left out and counted; a
 report with neither group goes to `administrators`. Skipped days and pauses are
 this year's and are left out. An introduction can't use a file's placeholder, so a
@@ -328,10 +329,32 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   one was forgotten. So whatever acts on the kept file that a person saw compares its
   version and its SHA-256 together, never the version alone: Start fresh does, and so
   does each step of creating the campaign from the file.
-- **Once a campaign exists** the kept file can't be seen or removed any more, also not
-  if the campaign was made by hand. It stays in the database and in each backup.
-  Deleting it is not built yet. The page says to write down what is under Please check
-  before the campaign is created. The database lets a row be deleted at any time, but only the web login has the right.
+- **Once a campaign was created from the file** the same address shows what is left to
+  do, to read only, with the file's name and year: **Please check**, **Not suggested from
+  last year** (the [list](#suggesting-last-years-schedules-and-report-emails) of Dates
+  and mail schedules) and **Not taken over**. The lists are made from the file on each
+  load, so a line stays when its text is changed, and the page says so. Nothing can be
+  uploaded, chosen or forgotten there.
+- **Its links.** Pages and emails and Dates and mail schedules link it while it has
+  something to say; whether it has is worked out once for a kept file in each web
+  process. It is a sub-page of the wizard step that it was opened from: the link says
+  which of the two by a fixed word (`?from=schedules`), never by an address. From Dates
+  and mail schedules it opens a new tab, which discards nothing
+  ([rule 6](../ui-conventions/spec.md#wizards)): in the same tab, coming back would set
+  every tick again.
+  If the campaign was made by hand, the page is refused as before.
+- **Going live deletes the kept file**, in the transaction that confirms Production, and
+  records `campaign_setup_file_discarded`. Nothing reads it any more, and each backup
+  would carry it. Going live never waits for it or fails because of it: a row that
+  another session holds is left alone, and a deletion that the database refuses is
+  undone by itself and logged. Such a file stays, and no page shows it while the campaign
+  isn't a draft. If a planned go-live is withdrawn, a file that stayed is shown again, and
+  the next go-live deletes it. Nothing else deletes a campaign
+  ([data](../data/spec.md#campaign)), so there is no other time.
+- **Copies.** Backups made before going live hold the file until
+  [retention](../../../guides/stewardship-backup-runbook.md#retention) removes them. A
+  restore of one brings the file back with its draft, and going live deletes it again.
+  The archive workbook never has it.
 - **Limits.** The upload is the third route with a larger body: the proxy admits
   29 MiB there, and the view 28 MiB for the file. The view refuses the token, the
   role, the site's state and the `Content-Length` before it reads the body.
@@ -355,8 +378,8 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   in words of its own, since it isn't damaged.
 - **The page** shows, in this order: whether the file can be used, **Please check**
   (each text or name that holds something from last year, a picture without a
-  description, and the No-reminders WorkGroup; nothing of the report emails, which
-  don't come along yet), **Not taken over**, **Compared with
+  description, a report email whose groups are gone, and the No-reminders WorkGroup),
+  **Not taken over**, **Compared with
   ParishSoft**, **What comes along**, the campaign settings as they were last year,
   and colors, dates and logos beside this site's. Nothing under Please check holds
   anybody up.
@@ -445,8 +468,50 @@ That holds until the request is recorded. If installing it fails afterwards, for
 because another Administrator's change came first, the hosted files stay in Hosted files
 and the staged pictures go when they expire. The next try uses the same hosted files.
 
+## Suggesting last year's schedules and report emails
+
+A campaign that was created from the kept file gets last year's on
+[Dates and mail schedules](../admin-portal/spec.md#create-the-campaign) in place of the
+usual suggestions, under the same conditions: in the campaign wizard, while no schedule
+is saved. Nothing is stored and nothing is sent until the person presses **Add these
+schedules and continue** (`campaign_setup_mailings`). The site knows such a campaign by
+the ID of its first Confirmation email, which only this creation gives.
+
+- **Days from the start.** Each date keeps its distance in days from the campaign's
+  first day, so it follows a start that is changed before the schedules are added. The
+  time of day stays, in the campaign's time zone.
+- **Schedules.** The invitation and every reminder, each with the text that came along
+  with it, also after that text was edited. One is not suggested if it falls outside the
+  campaign, isn't after the invitation, shares its moment with another, or its email is
+  gone. At most 80 are suggested, the earliest: one save is one change of at most 100
+  operations, and 20 are kept for report emails. Without an invitation to suggest, or if
+  this release refuses the file, the usual set stands, and the page says why. Once the
+  invitation's time has passed nothing is suggested, as always, and the page says so.
+- **Report emails.** Each is a row with a tick, its schedule in words, recipients and
+  blocks. It has its time, so there is no time field; the row says so when it sends after
+  the last day. The dates of a one-time send, and calendar days as bounds, move as the
+  schedules do. A chosen chart that needs Financial stewardship is left out of a
+  campaign without it, and so is a block or a report that shows nothing else. A report
+  is not suggested if a report of the campaign has its name, or if
+  its last send would be in the past. If the file has none to suggest, Daily and Weekly
+  report are offered as usual. Recipients are groups alone, and no paused or skipped send
+  comes along.
+- **What isn't suggested** is listed under the tables as **Not suggested from last
+  year**, each with the reason, together with what the reader leaves out of schedules and
+  reports, such as a block that this release doesn't have. The page asks to add the
+  suggestions first, since saving any schedule ends them. The list stays on the
+  [file's own page](#a-new-sites-upload).
+- **The save** works everything out again and is refused if the page is out of date. A
+  one-time send is signed with it, so it is refused once its time has passed.
+
 ## Rejected alternatives
 
+- **Deleting the kept file when the schedules are saved.** Its list of what to check is
+  needed until the campaign goes live.
+- **Storing that list with the campaign.** It would be a second copy that later rules
+  don't reach; reading the file again gives it.
+- **Moving dates by whole weeks or to the same date.** The start is moved by whole weeks
+  already, and a person may change it: only the distance from it means the same.
 - **Applying the look with the campaign.** It is the whole site's, and a new site has
   just chosen its own in setup.
 - **Signing the whole change.** Texts and own pages go past what a form field may hold.

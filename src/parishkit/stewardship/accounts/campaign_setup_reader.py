@@ -202,6 +202,20 @@ class Checked:
     sha256: str
 
 
+@dataclass(frozen=True)
+class Mailings:
+    """The schedules and report emails of a file, by themselves (``mailings``).
+
+    ``start_date`` is last year's first day, or None when today's rules refuse its
+    dates, and ``left`` names what this release leaves out.
+    """
+
+    start_date: str | None
+    schedules: tuple
+    reports: tuple
+    left: tuple
+
+
 # -------------------------------------------------------- the shape of the file
 
 
@@ -220,8 +234,16 @@ class _Each:
     shape: object
 
 
-# A tuple is the types that a value may have, with an object among them; a list
-# of one shape is a list of it.
+@dataclass(frozen=True)
+class _Words:
+    """A short list of short texts, such as a choice among a few names."""
+
+    most: int
+    longest: int
+
+
+# A tuple is the types that a value may have, with an object or ``_Words`` among
+# them; a list of one shape is a list of it.
 _TEXT, _FLAG, _NUMBER = (str,), (bool,), (int,)
 _NAME, _SIZE = (str, NoneType), (int, NoneType)
 _NAMED = [_Object({"number": _NUMBER, "name": _NAME})]
@@ -330,8 +352,11 @@ FILE = _Object(
                             {
                                 "block": _TEXT,
                                 "version": _NUMBER,
-                                # Its block checks each one.
-                                "options": _Each((bool, int, str, NoneType)),
+                                # Its block checks each one. "Which charts" is
+                                # a list of names; no option needs a longer one.
+                                "options": _Each(
+                                    (bool, int, str, NoneType, _Words(50, 100))
+                                ),
                             }
                         )
                     ],
@@ -394,9 +419,13 @@ def _fit(value, shape, path, unknown):
     if isinstance(shape, tuple):
         if type(value) in shape:
             return _sound(value) if type(value) is str else value
-        inside = [one for one in shape if isinstance(one, _Object)]
+        inside = [one for one in shape if isinstance(one, _Object | _Words)]
         _need(inside)
         shape = inside[0]
+    if isinstance(shape, _Words):
+        _need(type(value) is list and len(value) <= shape.most)
+        _need(all(type(one) is str and len(one) <= shape.longest for one in value))
+        return [_sound(one) for one in value]
     if isinstance(shape, list):
         _need(type(value) is list and len(value) <= LIST_LIMIT)
         return [_fit(item, shape[0], path, unknown) for item in value]
@@ -1282,6 +1311,8 @@ _BLANK = {"subject": "", "intro_html": "", "intro_text": ""}
 
 def _report(row, label, left, check):
     """The report with the parts that today's rules accept, or None."""
+    # It draws report content, so only a file with reports loads it (report_values).
+    from parishkit.stewardship.reports.report_blocks import REGISTRY
 
     def refused(values):
         """The parts that are refused, as ``report_values`` names them."""
@@ -1309,7 +1340,10 @@ def _report(row, label, left, check):
         if "blocks" in refused(
             row | _BLANK | {"recipients": groups, "blocks": [block]}
         ):
-            left.add(f"{label}, {shown_name(block['block'])}", _GONE)
+            known = REGISTRY.get(block["block"])
+            part = known.label if known else shown_name(block["block"])
+            words = _("Its part “%(part)s” is left out: this release can't use it.")
+            left.add(label, words % {"part": part})
         else:
             blocks.append(block)
     row = row | {"recipients": groups, "blocks": blocks}
@@ -1345,6 +1379,27 @@ def logo(data, size):
         return _encoded(row, _whole(row, blobs))[1].data
     except (SetupFileRefused, ValueError, RecursionError, MemoryError):
         return None
+
+
+def mailings(data):
+    """The ``Mailings`` of a kept file, or ``SetupFileRefused``.
+
+    For a page that suggests them: it decodes no picture and looks at no text, which
+    ``read`` did when the file was uploaded.
+    """
+    try:
+        parsed, _blobs = _parse(data)
+        given, left = _fit(parsed, FILE, "", set()), _Notes()
+        campaign = _campaign(given["campaign"], _Notes())
+        return Mailings(
+            campaign["start_date"],
+            tuple(_schedules(given["schedules"], given["texts"], campaign, left)),
+            # A report's words were looked at with the whole file.
+            tuple(_reports(given["reports"], left, _Notes())),
+            tuple(left),
+        )
+    except (RecursionError, MemoryError):
+        raise _damaged() from None
 
 
 def read(data, *, hosted=None, origin=""):
@@ -1415,8 +1470,7 @@ def _read(data, hosted, origin):
         "campaign": campaign,
         "texts": texts,
         "schedules": _schedules(given["schedules"], texts, campaign, left),
-        # What there is to check in them waits until report emails come along.
-        "reports": _reports(given["reports"], left, _Notes()),
+        "reports": _reports(given["reports"], left, check),
     }
     _others(given, unknown, left)
     pictures = tuple(found.values())
@@ -1424,7 +1478,7 @@ def _read(data, hosted, origin):
         setup,
         pictures,
         _taken(setup, pictures, name),
-        _to_check(setup | {"reports": []}, pictures, names, origin, check),
+        _to_check(setup, pictures, names, origin, check),
         tuple(left),
         hashlib.sha256(data).hexdigest(),
     )
@@ -1601,6 +1655,7 @@ def _taken(setup, pictures, name):
             [page_boxes.NAMES[one] for one in SWITCHES if one in off],
         ),
         (LABELS["share_options"], [row["label"] for row in campaign["share_options"]]),
+        (_("Report emails"), [shown_name(row["name"]) for row in setup["reports"]]),
         (_("Campaign images"), [_picture_label(one.key) for one in looks]),
         (_("Pictures and documents in texts"), [one.name for one in files]),
         (LABELS[MINISTRY_LEADER_ROLES], campaign.get(MINISTRY_LEADER_ROLES, [])),

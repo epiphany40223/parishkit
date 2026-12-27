@@ -24,6 +24,11 @@ Every Family page and email starts with default text. You can change any of
 them, or reset one to its default text, but you don't have to. Each Family
 page, and the confirmation email, has one current text.
 
+If the campaign was created from [last year's file](help:campaign-settings#from-file),
+**See what to check in last year's file** opens a list of what may still say something
+from last year, and of what didn't come along. The link is there until the campaign goes
+live, if there is anything to see.
+
 ## Edit a page or email {#edit}
 
 Pages and emails has three tabs:

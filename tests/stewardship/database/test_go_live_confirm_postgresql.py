@@ -16,21 +16,32 @@ answers the dialog's fragment or a redirect.
 
 # ruff: noqa: F811 -- imported fixture dependencies are injected by pytest name.
 
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from hashlib import sha256
 from time import time
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from django.core import signing
+from django.db import DatabaseError, connection
 from django.db.models import F
 from django.urls import reverse
 
-from parishkit.stewardship.accounts import confirmation_commands, go_live_commands
+from parishkit.stewardship.accounts import (
+    campaign_setup_upload,
+    confirmation_commands,
+    go_live_commands,
+)
+from parishkit.stewardship.accounts.campaign_setup_upload_models import (
+    CampaignSetupUpload,
+)
 from parishkit.stewardship.accounts.go_live_confirm_views import SALT
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now, issue_admin
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
@@ -103,14 +114,25 @@ def apply(browser, token, typed="Production"):
         )
 
 
+@contextmanager
+def other_session():
+    """A cursor of another database session, in a transaction of its own."""
+    other = connection.copy()
+    try:
+        other.set_autocommit(False)
+        with other.cursor() as cursor:
+            yield cursor
+    finally:
+        other.rollback()
+        other.close()
+
+
 def backdate(request, number, instant):
     """Move attempt ``number``'s start to ``instant`` (its refresh command's time).
 
     Raw SQL as only a superuser could: the command is a historical record,
     which its model and its guards never update.
     """
-    from django.db import connection
-
     with unguarded(), connection.cursor() as cursor:
         cursor.execute(
             f"UPDATE {SourceRefreshCommand._meta.db_table} SET created_at=%s"
@@ -314,6 +336,48 @@ def test_review_then_apply_mints_the_token_at_apply(confirmable, monkeypatch):
     assert b"Open Production activation" in page.content
     assert b"3 of 4 steps completed" in page.content
     assert b"Start go-live on the Check step first" not in page.content
+
+
+@pytest.mark.parametrize("outcome", ["deleted", "held", "refused"])
+def test_going_live_forgets_last_years_file(confirmable, monkeypatch, outcome):
+    """The kept starting file (#527) goes with the same Apply, with its audit entry.
+
+    Going live never waits or fails because of it: a row that another session holds
+    stays, and so does one whose deletion the database refuses, with nothing half done.
+    """
+    data = b"{}"
+    with unguarded():
+        CampaignSetupUpload.objects.create(
+            name="last-year.json",
+            data=data,
+            sha256=sha256(data).hexdigest(),
+            uploaded_by=uuid4(),
+        )
+    browser = confirmable[0]
+    token = binding(review(browser))
+    if outcome == "refused":
+
+        def refuse(*args, **kwargs):
+            """What the database answers to a refused statement."""
+            raise DatabaseError("refused")
+
+        monkeypatch.setattr(campaign_setup_upload, "_record", refuse)
+    if outcome == "held":
+        with other_session() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM stewardship_campaign_setup_file WHERE id=1 FOR UPDATE"
+            )
+            answer = apply(browser, token)
+    else:
+        answer = apply(browser, token)
+    assert answer.status_code == 303, answer.content
+    assert SystemConfiguration.objects.get().mode == "production"
+    forgotten = AuditEvent.objects.filter(event_type="campaign_setup_file_discarded")
+    assert CampaignSetupUpload.objects.exists() == (outcome != "deleted")
+    assert forgotten.count() == (outcome == "deleted")
+    # The same Apply again changes nothing more.
+    assert apply(browser, token)["Location"] == ACTIVATION
+    assert forgotten.count() == (outcome == "deleted")
 
 
 def test_apply_runs_the_public_web_address_check_again(confirmable, monkeypatch):
@@ -532,8 +596,6 @@ def test_apply_while_another_installer_runs_is_a_409(confirmable):
     """Another installer owns the deployment: a recoverable 409, nothing done."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from django.db import connection
-
     from parishkit.stewardship.accounts.installation_lock import installation_lock
 
     browser = confirmable[0]
@@ -558,8 +620,6 @@ def waiting(pid):
     from threading import Event
     from time import monotonic
 
-    from django.db import connection
-
     deadline = monotonic() + 10
     while monotonic() < deadline:
         with connection.cursor() as cursor:
@@ -580,8 +640,6 @@ def test_an_apply_waiting_on_another_confirmation_opens_activation(confirmable):
     from concurrent.futures import ThreadPoolExecutor
     from queue import Queue
     from threading import Event
-
-    from django.db import connection
 
     browser = confirmable[0]
     first, second = binding(review(browser)), binding(review(browser))

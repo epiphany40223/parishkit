@@ -292,6 +292,7 @@ def build_preview(
     request_key=None,
     zone=None,
     added_reports=(),
+    added_due=(),
 ):
     """Validate the complete candidate, including each stranded or reordered mailing.
 
@@ -331,7 +332,8 @@ def build_preview(
     ``report_email_changes.change_rows`` (the campaign wizard's suggested
     report emails, #2038); they are validated, signed and applied with the
     schedules in the one request. No review dialog shows them (the wizard
-    saves without one), so the review does not name them.
+    saves without one), so the review does not name them. ``added_due`` are their
+    one-time send instants, signed with the schedules'.
     The review's ``past`` says when each email the change leaves with a
     passed send time goes out (``past_sends``, #3740), and the one email of
     each report whose sends move with the dates and that is owed one
@@ -561,11 +563,16 @@ def build_preview(
             snapshot=fingerprint(state[-1], summary),
             # Each send time still ahead now, which the confirmation checks
             # again: a review lives 15 minutes (#1464).
-            due=reviewed_sends(
-                schedule_changes,
-                prior,
-                campaign.active_configuration.values["timezone"],
-                window.values()["timezone"],
+            due=sorted(
+                {
+                    *reviewed_sends(
+                        schedule_changes,
+                        prior,
+                        campaign.active_configuration.values["timezone"],
+                        window.values()["timezone"],
+                    ),
+                    *(moment.isoformat() for moment in added_due),
+                }
             ),
             key=request_key,
         ),

@@ -154,12 +154,9 @@ def test_only_the_offered_keys_are_read():
     assert not weekly.is_valid() and list(weekly.errors) == ["report_weekly_time"]
 
 
-def test_a_one_time_send_time_is_refused_not_saved_unchecked(monkeypatch):
-    """``_report_rows`` refuses a preset that yields one-time send times.
-
-    Apply signs those so a passed time is refused (#1464); the wizard's
-    save signs none, so a future one-time starting point must not slip by.
-    """
+def test_a_one_time_send_time_is_signed_with_the_save(monkeypatch):
+    """``_report_rows`` gives it to the save, which refuses it once it has passed
+    (#1464). Only last year's reports have one (#527)."""
     from parishkit.stewardship.accounts import schedule_entry_views
     from parishkit.stewardship.reports import (
         report_email_changes,
@@ -168,7 +165,7 @@ def test_a_one_time_send_time_is_refused_not_saved_unchecked(monkeypatch):
     )
 
     monkeypatch.setattr(
-        report_email_changes, "change_rows", lambda *a, **k: ([], [NOW], [])
+        report_email_changes, "change_rows", lambda *a, **k: (["row"], [NOW], [])
     )
     monkeypatch.setattr(schedule_entry_views, "database_now", lambda: NOW)
     monkeypatch.setattr(report_email_editor, "portal_users", lambda c: ())
@@ -176,5 +173,6 @@ def test_a_one_time_send_time_is_refused_not_saved_unchecked(monkeypatch):
     config = type("C", (), {})()
     camp = type("K", (), {"pk": 1})()
     camp.active_configuration = type("A", (), {"values": VALUES})()
-    with pytest.raises(RuntimeError, match="one-time"):
-        schedule_entry_views._report_rows(config, camp, [{"operation": "create"}])
+    found = schedule_entry_views._report_rows(config, camp, [{"operation": "create"}])
+    assert found == (["row"], [NOW])
+    assert schedule_entry_views._report_rows(config, camp, []) == ([], [])

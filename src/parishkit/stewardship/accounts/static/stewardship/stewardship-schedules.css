@@ -221,6 +221,10 @@
 .schedule-page .suggested-reports-table th > label { font-weight: 500; }
 .schedule-page #suggested-schedules-form > h3 { margin: var(--s5) 0 var(--s2); font-size: var(--text-base); }
 
+/* What of last year's starting file isn't suggested (#527); its lines are the shared
+   .setup-lines. */
+.schedule-page #not-offered-title { margin: var(--s5) 0 var(--s2); font-size: var(--text-base); }
+
 /* ---- The review dialog's schedule changes (schedule-changes.html) --------- */
 
 /* Each change a panel of its own inside the dialog, its facts a list. */

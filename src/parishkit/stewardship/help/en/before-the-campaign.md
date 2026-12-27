@@ -88,6 +88,9 @@ On [Dates and mail schedules](page:schedule_settings), choose
 reminder goes out after the invitation.
 [Campaign calendar](page:schedule_calendar) shows every send by date.
 
+If you started from last year's file, that page
+[suggests last year's schedules and report emails](help:mail-schedules#last-year).
+
 [Report emails](page:report_emails) go to Administrators, Staff and others
 you choose. Set up the ones you want here too, with
 [New report email](page:report_email_new).

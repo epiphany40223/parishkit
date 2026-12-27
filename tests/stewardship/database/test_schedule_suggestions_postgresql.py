@@ -439,5 +439,6 @@ def test_a_report_the_campaign_has_is_not_suggested(auth_service, google):
     data = drawn(body) | ticks(daily="7:00 AM")
     with web():
         refused = post(browser, SUGGESTED, data)
-    # The Daily's fields are no longer the page's: an unknown request.
-    assert refused.status_code == 400
+    # The Daily's fields are no longer the page's: said in words (#527).
+    assert refused.status_code == 409
+    assert "can't be added any more" in unescape(refused.content.decode())

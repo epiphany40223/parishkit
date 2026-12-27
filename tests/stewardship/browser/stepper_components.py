@@ -60,7 +60,8 @@ run ends) itself.
 ``EDITOR_KEEP`` is that editor opened on a listed item (#1404 PR 6b): its
 action row also holds Keep as is and go back, posting to the step
 Continue's real address (answered with ``CONTENT``), and its Save and go
-back saves to itself (``APPLIED``). ``CONTENT`` lists the welcome page as
+back saves to itself (``APPLIED``). ``CONTENT_FROM_FILE`` is Pages and emails of
+a campaign from last year's file (#527). ``CONTENT`` lists the welcome page as
 kept as is, with the row id both return to.
 
 ``SUGGESTED`` is Dates and mail schedules as the wizard draws it for a
@@ -71,7 +72,8 @@ and goes on to ``CONTENT``. ``SUGGESTED_PASSED`` is the same page once the
 Initial invitation's send time has passed: nothing is suggested, so the
 panel and Add are left out and only Continue without schedules for now
 remains. ``SUGGESTED`` also lists the suggested report emails (#2038),
-ticked with no time; ``SUGGESTED_REFUSED`` is the page a refused save
+ticked with no time; ``SUGGESTED_LAST`` has last
+year's of both (#527); ``SUGGESTED_REFUSED`` is the page a refused save
 draws again (status 400 in the real view), the Daily report's time
 missing and the Weekly's typed, which the browser test answers a save
 with.
@@ -90,6 +92,7 @@ New scheduled email and date-change page drawn outside the wizard (no
 stepper), where the flow's steps stay.
 """
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -101,11 +104,13 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
     admin_navigation,
+    campaign_setup_mailings,
     campaign_wizard,
     schedule_suggestions,
     suggested_reports,
 )
 from parishkit.stewardship.accounts.admin_editing import summary_errors
+from parishkit.stewardship.accounts.campaign_setup_reader import mailings
 from parishkit.stewardship.accounts.content_forms import ContentForm
 from parishkit.stewardship.accounts.content_tabs import content_tabs, outcome_id
 from parishkit.stewardship.accounts.option_editing import option_changes
@@ -121,6 +126,7 @@ from parishkit.stewardship.source.failure_notice import ChangedNotice
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.web.tables import whole_table
 
+from ..campaign_setup_example import SAMPLE
 from . import schedule_list_components as schedule_pages
 from .campaign_settings_components import NOT_APPLIED, VALUES, _form
 from .content_catalog_components import ORDER_VALUES, new_page_values
@@ -135,6 +141,7 @@ TEST_URL = "/admin/campaign/content/test/00000000-0000-0000-0000-000000001522/"
 # Not Pages and emails' real address, which other component tests follow
 # from the menu to a page of their own.
 CONTENT = "/campaign-stepper-content"
+CONTENT_FROM_FILE = "/campaign-stepper-content-from-file"
 # Add a page (#1063) in that step.
 ADD_PAGE = "/campaign-stepper-page-add"
 EDITOR = "/campaign-stepper-editor"
@@ -150,6 +157,7 @@ SCHEDULES = "/campaign-stepper-schedules"
 NEW_DIRECT = "/campaign-stepper-new-direct"
 EDIT_DIRECT = "/campaign-stepper-edit-direct"
 SUGGESTED = "/campaign-stepper-suggested"
+SUGGESTED_LAST = "/campaign-stepper-suggested-last-year"
 SUGGESTED_PASSED = "/campaign-stepper-suggested-passed"
 SUGGESTED_REFUSED = "/campaign-stepper-suggested-refused"
 SHARE_OUTSIDE = "/campaign-stepper-share-outside"
@@ -205,9 +213,25 @@ POSTS = {
     NEW_DIRECT: (303, APPLIED, ""),
     EDIT_DIRECT: (303, APPLIED, ""),
     SUGGESTED: (303, APPLIED, ""),
+    SUGGESTED_LAST: (303, APPLIED, ""),
     SUGGESTED_PASSED: (303, APPLIED, ""),
     reverse("admin:campaign_step_continue"): (303, CONTENT, ""),
 }
+
+
+def last_year(emails):
+    """The example file's mailings, sent by the page's own ``emails``."""
+    value = json.loads(SAMPLE.read_bytes())
+    # After this campaign's end, and a block that no release has.
+    value["campaign"]["end_date"] = "2054-11-30"
+    value["schedules"][2]["date"] = "2054-11-20"
+    value["reports"][1]["blocks"].append(
+        {"block": "horoscope", "version": 1, "options": {}}
+    )
+    value["reports"][1]["schedule"]["until"] = "first_send_after_campaign_end"
+    keys = ("email.initial.1", "email.reminder.1", "email.reminder.2")
+    ids = {key: row["id"] for key, row in zip(keys, emails, strict=True)}
+    return campaign_setup_mailings.LastYear(mailings(json.dumps(value).encode()), ids)
 
 
 def components(context, admin):
@@ -413,7 +437,12 @@ def components(context, admin):
             ),
         )
 
-    def suggested(path=SUGGESTED, now=datetime(2054, 9, 1, tzinfo=UTC), posted=None):
+    def suggested(
+        path=SUGGESTED,
+        now=datetime(2054, 9, 1, tzinfo=UTC),
+        posted=None,
+        from_file=False,
+    ):
         """Dates and mail schedules proposing its suggested schedules.
 
         No schedule is saved, so the wizard suggests (#1404 PR 6a); its Add
@@ -421,15 +450,23 @@ def components(context, admin):
         ``CONTENT``. With ``now`` past the Initial invitation's send time
         nothing is suggested, as the wizard decides from the same rule.
         The suggested report emails (#2038) are drawn from ``posted``, a
-        refused save's fields, or unbound.
+        refused save's fields, or unbound. ``from_file`` gives last year's of both
+        (#527), one reminder and one block of which don't come along.
         """
         owner, emails, _rows = schedule_pages._data()
+        last = last_year(emails) if from_file else None
         rows = schedule_suggestions.rows(
-            owner["values"], emails, owner["id"], now, email_names(emails)
+            owner["values"], emails, owner["id"], now, email_names(emails), last
         )
+        theirs = None
+        if last:
+            theirs, _left = campaign_setup_mailings.reports(
+                last, owner["values"], owner["id"], now
+            )
         reports = suggested_reports.SuggestedReports(
             posted,
-            keys=suggested_reports.offered([], owner["id"]),
+            last=theirs,
+            keys=suggested_reports.offered([], owner["id"], theirs),
             campaign=owner["values"],
             campaign_id=owner["id"],
             now=now,
@@ -467,9 +504,47 @@ def components(context, admin):
                     "suggested_reports": suggested_reports.rows(reports)
                     if rows
                     else [],
+                    "timed_reports": not from_file,
+                    "last_year": from_file,
+                    "from_file": from_file,
+                    "not_offered": campaign_setup_mailings.not_offered(
+                        last, owner["values"], owner["id"], now
+                    )
+                    if last
+                    else (),
                     "suggested_url": path,
                 },
             ),
+        )
+
+    def catalog(*, from_file=False):
+        """Pages and emails, for a campaign made by hand or from last year's file."""
+        return content(
+            "content-catalog.html",
+            {
+                "tabs": content_tabs(CONTENT, {}),
+                "outcome_id": outcome_id("form"),
+                "from_file": from_file,
+                "page_list": page_list(
+                    ORDER_VALUES,
+                    [
+                        {
+                            "slot": "welcome",
+                            "label": "Welcome page",
+                            "url": EDITOR_KEEP,
+                            "state": "default",
+                            "kept": True,
+                            "row_id": "content-page-welcome",
+                        }
+                    ],
+                    movable=True,
+                ),
+                "order_url": CONTENT,
+                "add_url": CONTENT,
+                "emails": [],
+                "base_digest": "a" * 64,
+                "refresh_url": CONTENT,
+            },
         )
 
     refused = _form(FINANCIAL_VALUES, data=FINANCIAL_VALUES | {"name": ""})
@@ -583,32 +658,8 @@ def components(context, admin):
         DIRECT_SETTINGS: settings(_form(FINANCIAL_VALUES)),
         DIRECT_SETTINGS_REFUSED: settings(refused),
         DIRECT_SETTINGS_EMPTY: settings(_form(FINANCIAL_VALUES | {"ministry": True})),
-        CONTENT: content(
-            "content-catalog.html",
-            {
-                "tabs": content_tabs(CONTENT, {}),
-                "outcome_id": outcome_id("form"),
-                "page_list": page_list(
-                    ORDER_VALUES,
-                    [
-                        {
-                            "slot": "welcome",
-                            "label": "Welcome page",
-                            "url": EDITOR_KEEP,
-                            "state": "default",
-                            "kept": True,
-                            "row_id": "content-page-welcome",
-                        }
-                    ],
-                    movable=True,
-                ),
-                "order_url": CONTENT,
-                "add_url": CONTENT,
-                "emails": [],
-                "base_digest": "a" * 64,
-                "refresh_url": CONTENT,
-            },
-        ),
+        CONTENT: catalog(),
+        CONTENT_FROM_FILE: catalog(from_file=True),
         EDITOR: content(
             "content-settings.html",
             {
@@ -672,6 +723,7 @@ def components(context, admin):
         NEW_DIRECT: schedule(context, NEW_DIRECT),
         EDIT_DIRECT: schedule(context, EDIT_DIRECT, schedule_row=True),
         SUGGESTED: suggested(),
+        SUGGESTED_LAST: suggested(SUGGESTED_LAST, from_file=True),
         SUGGESTED_PASSED: suggested(SUGGESTED_PASSED, schedule_pages.NOW),
         SUGGESTED_REFUSED: suggested(
             SUGGESTED,

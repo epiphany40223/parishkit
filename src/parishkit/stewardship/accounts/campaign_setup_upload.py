@@ -5,17 +5,19 @@ A site that is about to be taken down gives a starting file
 Create the campaign. ``keep`` stores the bytes, one file at a time, and ``look``
 reads them again each time a page needs them, so a page always shows what this
 release and this site's own data make of the file now. ``campaign_setup_create``
-creates the campaign from it.
+creates the campaign from it, and ``campaign_setup_mailings`` suggests its schedules
+and report emails. ``forget_at_go_live`` deletes the file when the campaign goes live.
 
 The file is not trusted. Its name and words are shown escaped, its texts are only
 counted and named here, and no word of it goes into a log, an audit entry or an
 address: those hold its size, its digest and, if it was refused, a fixed code.
 """
 
+import logging
 import time
 from dataclasses import dataclass
 
-from django.db import connection
+from django.db import DatabaseError, connection, transaction
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
@@ -45,6 +47,8 @@ from .hosted_files import public_origin
 # some 300 MB, since its bytes are written into the statement. An upload takes both,
 # in this order, and a page only the second, so nobody's slow line closes the page.
 UPLOAD_LOCK, READ_LOCK = (736252, 1), (736252, 2)
+
+logger = logging.getLogger(__name__)
 
 # How many names or things of a list are in sight. The others open below them.
 SHOWN = 20
@@ -163,6 +167,34 @@ def discard(actor_id, version, sha256):
         Outcome.SUCCEEDED,
         file_fingerprint=kept.sha256,
     )
+
+
+def forget_at_go_live(actor_id):
+    """Delete the kept file, in the transaction that takes its campaign live.
+
+    Nothing reads it any more, and it may be 28 MB in every backup. Going live never
+    fails or waits because of it: a row that somebody holds is left alone, and what the
+    database refuses is logged and undone by itself.
+    """
+    try:
+        with transaction.atomic():
+            sha256 = (
+                CampaignSetupUpload.objects.select_for_update(skip_locked=True)
+                .filter(pk=ONLY)
+                .values_list("sha256", flat=True)
+                .first()
+            )
+            if sha256 is None:
+                return
+            CampaignSetupUpload.objects.filter(pk=ONLY).delete()
+            _record(
+                Action.CAMPAIGN_SETUP_FILE_DISCARDED,
+                actor_id,
+                Outcome.SUCCEEDED,
+                file_fingerprint=sha256,
+            )
+    except DatabaseError:
+        logger.exception("Last year's starting file is still kept after go-live.")
 
 
 # ------------------------------------------------------------- what a page shows

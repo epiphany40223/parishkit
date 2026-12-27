@@ -648,6 +648,12 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
     assert stepper.direct is (name in forms)
     assert stepper.direct_form == forms.get(name)
     assert (stepper.save_key is not None) is stepper.direct
+    # Only the starting file's page follows the page that it was opened from (#527).
+    moved = wizard.for_request(
+        match, row, SimpleNamespace(), parent="schedule_settings"
+    )
+    follows = name == "campaign_setup_upload"
+    assert moved.current.key == ("schedules" if follows else step)
 
 
 def test_status_offers_the_next_step_once_applied():

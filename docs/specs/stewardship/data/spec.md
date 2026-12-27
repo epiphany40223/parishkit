@@ -462,7 +462,9 @@ new site: at most one row (`id` is 1) with the file's bytes, name and SHA-256, a
 version, the uploader and the time. Its guard admits an INSERT or UPDATE only from a
 current Administrator, in Testing mode, outside a restore review and while no
 campaign exists. It checks the size (28 MiB) and the digest, and sets the version and
-time itself. A row may be deleted at any time. Only the web role has rights.
+time itself. A row may be deleted at any time: Start fresh does it, and
+[going live](../campaign-setup-file/spec.md#a-new-sites-upload). Only the web role has
+rights.
 
 Deleting a Campaign through ordinary CRUD is impossible. Closing retains all
 relationships, and there is no campaign purge: an installation is taken down

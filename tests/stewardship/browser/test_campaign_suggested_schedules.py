@@ -30,7 +30,9 @@ from parishkit.stewardship.reports.report_email_editor import ZONE_MISSING
 
 from .stepper_components import (
     CONTENT,
+    CONTENT_FROM_FILE,
     SUGGESTED,
+    SUGGESTED_LAST,
     SUGGESTED_PASSED,
     SUGGESTED_REFUSED,
 )
@@ -145,6 +147,92 @@ def test_add_these_schedules_and_continue(page, component_origin, axe_source, wi
     assert body["zone"] and body["zone"][0]
     applied_line(page, "Suggested schedules added.")
     assert failures == []
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_last_years_schedules_and_reports(page, component_origin, axe_source, width):
+    """From last year's file (#527): each report has its time, so nothing is typed.
+
+    Unticking one moves nothing, what isn't suggested is named with its reason, and
+    Add posts the ticks alone.
+    """
+    failures, sent = [], []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 900})
+
+    def note(route):
+        """Note the save's posted fields and let it through."""
+        if route.request.method == "POST":
+            sent.append(parse_qs(route.request.post_data or ""))
+        route.continue_()
+
+    page.route(lambda url: url.split("#")[0] == component_origin + SUGGESTED_LAST, note)
+    page.goto(component_origin + SUGGESTED_LAST)
+    panel = page.locator("#suggested-schedules")
+    visible(panel)
+    assert panel.locator("table.schedule-table tbody tr").count() == 2
+    reports = page.locator("[data-suggested-report]")
+    assert reports.locator("th").all_inner_texts() == [
+        "Council report",
+        "Weekly report",
+    ]
+    assert panel.locator("input[type=text]").count() == 0
+    # Each time is drawn in the browser's zone, as on Report emails.
+    council, weekly = (reports.nth(n).locator("td").first.inner_text() for n in (0, 1))
+    assert re.match(r"Once, .*2054.* \d{1,2}:\d{2}", council)
+    assert re.match(r"Every Monday at \d{1,2}:\d{2}", weekly)
+    assert "It keeps sending after the campaign's last day." in weekly
+    has_text(page.locator("#not-offered-title"), "Not suggested from last year")
+    lines = panel.locator(".setup-lines > li")
+    assert "Its part “horoscope” is left out" in lines.nth(0).inner_text()
+    assert "It falls outside this campaign's dates." in lines.nth(1).inner_text()
+    back, keep, add = row(page)
+    assert add.is_enabled()
+    before = placed(reports.nth(0), reports.nth(1), add, keep, back)
+    page.locator("#suggested-report_last_1").uncheck()
+    assert same_place(
+        placed(reports.nth(0), reports.nth(1), add, keep, back), before, tolerance=1
+    )
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    assert axe_violations(page, axe_source) == []
+    add.click()
+    page.wait_for_url(component_origin + CONTENT)
+    [body] = sent
+    assert sorted(body) == [
+        "base_digest",
+        "csrfmiddlewaretoken",
+        "report_last_2",
+        "request_key",
+    ]
+    assert failures == []
+
+
+def test_reading_the_files_page_keeps_the_ticks(page, component_origin):
+    """The link opens a new tab, so what was unticked stays so (#527)."""
+    page.goto(component_origin + SUGGESTED_LAST)
+    tick = page.locator("#suggested-report_last_1")
+    tick.uncheck()
+    link = page.get_by_role("link", name="See what to check in last year's file")
+    assert link.get_attribute("href").endswith("?from=schedules")
+    with page.expect_popup() as opened:
+        link.click()
+    opened.value.close()
+    assert page.url == component_origin + SUGGESTED_LAST
+    assert not tick.is_checked()
+
+
+def test_only_a_campaign_from_the_file_links_its_page(page, component_origin):
+    """On Pages and emails, in the same tab, and on neither page otherwise."""
+    name = "See what to check in last year's file"
+    page.goto(component_origin + CONTENT_FROM_FILE)
+    link = page.get_by_role("link", name=name)
+    visible(link)
+    assert link.get_attribute("target") is None
+    for path in (CONTENT, SUGGESTED):
+        page.goto(component_origin + path)
+        assert page.get_by_role("link", name=name).count() == 0
 
 
 def test_a_refused_add_stays_and_moves_nothing(page, component_origin):

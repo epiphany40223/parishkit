@@ -44,6 +44,22 @@ the email then goes only to the Testing recipient.
 **Delete selected** asks first, then cancels the sends that have not started.
 Email already sent is never recalled.
 
+## Add last year's schedules {#last-year}
+
+If the campaign was created from
+[last year's file](help:campaign-settings#from-file), this page suggests last year's
+invitation, reminders and report emails during campaign setup, while no schedule is
+saved. Each is as many days after the campaign's start as last year, at the same time
+of day in the campaign's time zone. Until you add them, they follow a changed start.
+
+Check each date and untick the report emails you don't want. Then choose **Add these
+schedules and continue**. Nothing is saved or sent before that.
+
+What can't be suggested, such as a reminder after the campaign's end, is listed with the
+reason. Add last year's suggestions first: once any schedule is saved, they are gone.
+Then add yourself what you still need. **See what to check in last year's file** keeps
+that list until the campaign goes live.
+
 ## Read the list {#list}
 
 Status shows where each schedule is, such as Upcoming or Sent. Last send

@@ -30,7 +30,7 @@ The campaign's time zone starts as your browser's, when the list has it, and
 you can choose any other. You can change it on Campaign settings while the
 campaign is a draft.
 
-To begin with last year's texts, pictures and settings, see
+To begin with last year's texts, pictures, settings and mail schedules, see
 [Start from last year's file](help:campaign-settings#from-file).
 
 Once the campaign is created, change its
@@ -47,17 +47,18 @@ Use the file that last year's site gave you under
 1. On **Create the campaign**, choose **Start from last year's file**, choose the
    file, then **Check this file**. Nothing is used yet. The campaign can't be created
    until the file is checked or you choose **Start fresh**.
-2. Read what the site says is in it. Write down what is under **Please check**: you
-   can't open this page once the campaign exists.
+2. Read what the site says is in it. You can read **Please check** and **Not taken over**
+   again later: [Pages and emails](page:content_catalog) links them until the campaign
+   goes live.
 3. Choose **Use this file**. The form is filled in from it. The dates are last year's,
    a year later. Check them, the Families, Ministries and funds, and everything else.
 4. Under **Colors, dates and logos**, this site's own are chosen. Last year's change the
    whole site.
 5. Choose **Create the campaign and continue**, read the review, then choose Apply.
 
-Mail schedules and report emails don't come along yet. Add them on
-[Dates and mail schedules](page:schedule_settings) and
-[Report emails](page:report_emails).
+Last year's mail schedules and report emails are then suggested on
+[Dates and mail schedules](help:mail-schedules#last-year). The site forgets the file
+when the campaign goes live.
 
 If something is different:
 

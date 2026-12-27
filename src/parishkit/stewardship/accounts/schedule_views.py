@@ -37,7 +37,12 @@ from parishkit.stewardship.web.refusals import (
 )
 from parishkit.stewardship.web.tables import whole_table
 
-from . import admin_navigation, schedule_suggestions, suggested_reports
+from . import (
+    admin_navigation,
+    campaign_setup_mailings,
+    schedule_suggestions,
+    suggested_reports,
+)
 from .admin_editing import confirm, error_response, principal
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
@@ -120,6 +125,10 @@ def _list(
     ``suggested_reports`` are the report emails' starting points the same
     panel offers with them (#2038, ``suggested_reports``), drawn from
     ``reports_form``: a refused save's bound form, or a fresh one.
+    ``last_year`` says that the schedules are last year's (#527), and
+    ``not_offered`` names what of last year's isn't suggested. ``instead`` says why
+    a campaign from last year's file gets the usual set or none, and ``from_file``
+    that the file's page has something to say.
     A reminder of a remembered series carries its rule (``series_rules``),
     which its Repeats chip shows (#2234).
     ``records`` are the campaign's ``written_records`` when the caller has
@@ -142,15 +151,30 @@ def _list(
         names,
         repeats=series_rules(configuration, campaign.pk),
     )
-    suggested = (
-        []
-        if previous or not editable
-        else schedule_suggestions.rows(values, records, campaign.pk, now, names)
-    )
-    reports = []
+    suggested, reports, last_year, not_offered = [], [], False, ()
+    last, instead = None, None
+    if not previous and editable:
+        last = campaign_setup_mailings.last_year(configuration, campaign)
+        if last is None and campaign_setup_mailings.refused(campaign):
+            instead = "refused"
+        suggested = schedule_suggestions.rows(
+            values, records, campaign.pk, now, names, last
+        )
     if suggested:
-        reports = suggested_reports.rows(
-            reports_form or suggested_form(None, configuration, campaign, now)
+        form = reports_form or suggested_form(None, configuration, campaign, now, last)
+        reports = suggested_reports.rows(form)
+        if last is not None:
+            theirs, _left = campaign_setup_mailings.schedules(last, values, now)
+            last_year = theirs is not None
+            instead = None if last_year else "no_invitation"
+            not_offered = campaign_setup_mailings.left_over(
+                last, configuration, campaign, now
+            )
+    elif last is not None:
+        instead = (
+            "no_email"
+            if schedule_suggestions.initial_email(records) is None
+            else "passed"
         )
     return render(
         request,
@@ -164,6 +188,12 @@ def _list(
             "table": whole_table(rows, sorting=SORTING, sort=sort),
             "suggested": suggested,
             "suggested_reports": reports,
+            "last_year": last_year,
+            "instead": instead,
+            "from_file": campaign_setup_mailings.to_read(configuration, campaign, now),
+            # The usual report emails ask for their time; last year's have one.
+            "timed_reports": any(row["time"] for row in reports),
+            "not_offered": not_offered,
             # A refused save's redraw (#2038), answered on the save's own
             # address, where the wizard's chrome is not drawn: its panel is
             # drawn regardless, so the page script can place the errors.
@@ -176,30 +206,37 @@ def _list(
     )
 
 
-def suggested_form(data, configuration, campaign, now):
+def suggested_form(data, configuration, campaign, now, last=None):
     """The suggested report emails' form for ``campaign`` (#2038).
 
     It offers each starting point no saved report of the campaign names
     (``suggested_reports.offered``), and none before the configuration is in
     the users form, the only form that holds report emails; ``data`` is the
-    posted save, or None for the page as drawn.
+    posted save, or None for the page as drawn. ``last`` is the campaign's
+    ``LastYear``, whose reports take the starting points' place, or None.
     """
     from parishkit.stewardship.reports.report_email_list import report_records
 
     from .users_schema import uses_users
 
     document = configuration.active_configuration.canonical_document
+    values = campaign.active_configuration.values
+    theirs = None
+    if last is not None:
+        theirs, _left = campaign_setup_mailings.reports(last, values, campaign.pk, now)
     return suggested_reports.SuggestedReports(
         data,
         keys=suggested_reports.offered(
             [row["values"] for row in report_records(configuration, campaign.pk)],
             campaign.pk,
+            theirs,
         )
         if uses_users(document)
         else [],
-        campaign=campaign.active_configuration.values,
+        campaign=values,
         campaign_id=campaign.pk,
         now=now,
+        last=theirs,
     )
 
 

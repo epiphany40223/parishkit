@@ -137,9 +137,8 @@ report, download it now from the report's own page.
 3. Keep the file with the parish's own papers. The row lists the texts to check
    next year.
 
-The new site reads this file when its campaign is created. It doesn't take the mail
-schedules and report emails from it yet, so also write down the times on **Dates and
-mail schedules**, and the list and texts on **Report emails**.
+The new site reads this file when its campaign is created. It then suggests the mail
+schedules and report emails from it too.
 
 These are never in the file, so always write them down:
 
@@ -496,7 +495,9 @@ trip people up:
 - **Nothing is carried over by itself.** After setup, open **Create the campaign**,
   choose **Start from last year's file** and give it the starting file. The wording,
   pictures and settings then come along. Check the dates, funds and Ministries in the
-  form. Enter the users, mail schedules and report emails from what you saved.
+  form. **Dates and mail schedules** then suggests last year's schedules and report
+  emails: look at them and add them. Enter the users from what you saved, and add the
+  people who get a report email.
 - **A large starting file needs a fast connection.** The largest, 28 MB, needs an upload
   speed of about 1.6 Mbit/s and then takes three minutes.
 - **Import the archive files** on **Past campaigns** once the campaign has been
