@@ -249,6 +249,220 @@ def test_after_a_failed_stay_signed_in_typing_keeps_the_session(page, component_
     expect(field).to_have_value("Typed after the failure")
 
 
+def test_a_hung_keepalive_is_followed_by_one_that_keeps_the_session(
+    page, component_origin
+):
+    """#3785: the page waits 30 seconds for an automatic keepalive. Stay
+    signed in, pressed meanwhile, then says that it failed; nobody is signed
+    out and what was typed stays. The next one goes out by itself about 30
+    seconds later, with nothing more typed, and the session lives on past the
+    old deadline. The clock is paused, so it moves only when the test moves
+    it."""
+    later = NOW + timedelta(hours=2)
+    prepare(page, component_origin)
+    field = first_name(page)
+    requests = []
+
+    def reply(route):
+        """Leave the first keepalive without an answer; answer the next."""
+        requests.append(route.request)
+        if len(requests) > 1:
+            route.fulfill(json={"idle_deadline": later.isoformat()})
+
+    page.route("**/family/keepalive", reply)
+    said = console_lines(page, "ended the wait for a keepalive")
+    field.fill("Typed before it hung")
+    # The jump fires the tick that shows the warning and sends the keepalive.
+    page.clock.pause_at(NOW + timedelta(milliseconds=WARNED))
+    warning = page.locator("#session-warning")
+    expect(warning).to_be_visible()
+    recorded(page, requests, 1)
+    page.clock.run_for(28_000)
+    stay = warning.get_by_role("button", name="Stay signed in")
+    stay.focus()
+    page.keyboard.press("Enter")
+    expect(stay).to_have_attribute("aria-busy", "true")
+    assert said == [] and len(requests) == 1
+    page.clock.run_for(3_000)
+    expect(warning.locator("[data-session-stay-error]")).to_have_text(STAY_ERROR)
+    expect(stay).not_to_have_attribute("aria-busy", "true")
+    recorded(page, said, 1)
+    assert "limit 30000 ms" in said[0]
+    expect(page.locator("#session-expired")).to_be_hidden()
+    expect(field).to_have_value("Typed before it hung")
+    page.clock.run_for(46_000)
+    recorded(page, requests, 2)
+    assert not requests[1].post_data
+    expect(warning).to_be_hidden()
+    page.clock.fast_forward(10 * 60 * 1000)
+    expect(warning).to_be_hidden()
+    expect(page.locator("#session-expired")).to_be_hidden()
+    expect(field).to_have_value("Typed before it hung")
+
+
+def console_lines(page, words):
+    """The console lines holding ``words``, collected from now on."""
+    lines = []
+    page.on(
+        "console",
+        lambda said: lines.append(said.text) if words in said.text else None,
+    )
+    return lines
+
+
+def two_unanswered_keepalives(page, origin):
+    """Type just before the warning on a server that doesn't answer: return
+    the field and the two keepalives still out. The clock is paused."""
+    prepare(page, origin)
+    field = first_name(page)
+    held = []
+    page.route("**/family/keepalive", lambda route: held.append(route))
+    field.fill("Typed on a slow day")
+    page.clock.pause_at(NOW + timedelta(minutes=54, seconds=10))
+    recorded(page, held, 1)
+    # The second follows about 30 seconds after the wait for the first
+    # ended, though the warning didn't show yet then.
+    page.clock.run_for(31_000)
+    assert len(held) == 1
+    page.clock.run_for(46_000)
+    recorded(page, held, 2)
+    expect(page.locator("#session-warning")).to_be_visible()
+    return field, held
+
+
+def test_a_late_keepalive_answer_still_keeps_the_session(page, component_origin):
+    """#3785: a slow server's answer counts after the page stopped waiting
+    for it, and an older deadline that arrives last moves nothing back."""
+    field, held = two_unanswered_keepalives(page, component_origin)
+    later = NOW + timedelta(hours=2)
+    held[0].fulfill(json={"idle_deadline": later.isoformat()})
+    expect(page.locator("#session-warning")).to_be_hidden()
+    held[1].fulfill(json={"idle_deadline": (NOW + timedelta(hours=1)).isoformat()})
+    page.clock.run_for(16_000)
+    expect(page.locator("#session-warning")).to_be_hidden()
+    page.clock.fast_forward(10 * 60 * 1000)
+    expect(page.locator("#session-expired")).to_be_hidden()
+    expect(field).to_have_value("Typed on a slow day")
+
+
+def test_a_late_answer_never_brings_an_ended_form_back(page, component_origin):
+    """#3785: once the server has refused the session, the late answer to an
+    older keepalive changes nothing."""
+    field, held = two_unanswered_keepalives(page, component_origin)
+    held[1].fulfill(status=403, body="No")
+    expect(page.locator("#session-expired")).to_be_visible()
+    later = NOW + timedelta(hours=2)
+    held[0].fulfill(json={"idle_deadline": later.isoformat()})
+    page.clock.run_for(16_000)
+    expect(page.locator("#session-expired")).to_be_visible()
+    expect(page.locator("#session-warning")).to_be_hidden()
+    expect(field).to_have_count(0)
+
+
+def test_late_answers_after_submit_change_nothing(page, component_origin):
+    """#3785: once the form was submitted (family-v1.js says so with this
+    event), neither a late deadline nor a late refusal shows anything."""
+    _, held = two_unanswered_keepalives(page, component_origin)
+    page.evaluate("document.dispatchEvent(new Event('stewardship:family-finished'))")
+    expect(page.locator("#session-warning")).to_be_hidden()
+    soon = NOW + timedelta(minutes=57)
+    held[0].fulfill(json={"idle_deadline": soon.isoformat()})
+    held[1].fulfill(status=403, body="No")
+    page.clock.run_for(10 * 60 * 1000)
+    expect(page.locator("#session-warning")).to_be_hidden()
+    expect(page.locator("#session-expired")).to_be_hidden()
+
+
+def test_typing_on_a_dead_connection_loses_nothing(page, component_origin):
+    """#3785: with no keepalive ever answered, at most four are out at once,
+    and the form and what was typed stay until the session's own end."""
+    prepare(page, component_origin)
+    field = first_name(page)
+    held = []
+    page.route("**/family/keepalive", lambda route: held.append(route))
+    ended = console_lines(page, "ended a keepalive")
+    field.fill("Typed with no connection")
+    page.clock.pause_at(NOW + timedelta(minutes=54, seconds=10))
+    recorded(page, held, 1)
+    for count in (2, 3, 4):
+        page.clock.run_for(61_000)
+        recorded(page, held, count)
+    assert ended == []
+    page.clock.run_for(61_000)
+    recorded(page, held, 5)
+    recorded(page, ended, 1)
+    expect(field).to_have_value("Typed with no connection")
+    expect(page.locator("#session-expired")).to_be_hidden()
+    # The oldest was not the one ended: its answer, the next to come, counts.
+    held[0].fulfill(json={"idle_deadline": (NOW + timedelta(hours=2)).isoformat()})
+    expect(page.locator("#session-warning")).to_be_hidden()
+
+
+def test_a_phone_that_wakes_just_before_the_end_asks_at_once(page, component_origin):
+    """#3785: a keepalive that was out while the phone slept fails as it
+    wakes, 40 seconds before the end. Five minutes have passed since it was
+    sent, so the next goes out at the next tick, not 30 seconds later."""
+    prepare(page, component_origin)
+    field = first_name(page)
+    held = []
+    page.route("**/family/keepalive", lambda route: held.append(route))
+    field.fill("Typed before it slept")
+    page.clock.pause_at(NOW + timedelta(minutes=50, seconds=10))
+    recorded(page, held, 1)
+    waits = console_lines(page, "ended the wait for a keepalive")
+    page.clock.fast_forward((9 * 60 + 10) * 1000)
+    recorded(page, waits, 1)
+    page.clock.run_for(16_000)
+    recorded(page, held, 2)
+    held[1].fulfill(json={"idle_deadline": (NOW + timedelta(hours=2)).isoformat()})
+    expect(page.locator("#session-warning")).to_be_hidden()
+    page.clock.run_for(60_000)
+    expect(page.locator("#session-expired")).to_be_hidden()
+    expect(field).to_have_value("Typed before it slept")
+
+
+def test_a_clock_set_back_does_not_stop_the_next_keepalive(page, component_origin):
+    """#3785: phones correct their clock when they join a network, which is
+    also when a request fails. The next keepalive still goes out 30 seconds
+    later, not five minutes."""
+    prepare(page, component_origin)
+    field = first_name(page)
+    held = []
+    page.route("**/family/keepalive", lambda route: held.append(route))
+    field.fill("Typed while the clock was wrong")
+    page.clock.pause_at(NOW + timedelta(milliseconds=WARNED))
+    recorded(page, held, 1)
+    # Only the wall clock moves; the timers run on, as on a real phone.
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() - 20000; }")
+    with page.expect_response("**/family/keepalive") as failed:
+        held[0].fulfill(status=503, body="No")
+    failed.value.finished()
+    page.evaluate("() => new Promise((done) => queueMicrotask(done))")
+    page.clock.run_for(46_000)
+    recorded(page, held, 2)
+    held[1].fulfill(json={"idle_deadline": (NOW + timedelta(hours=2)).isoformat()})
+    expect(page.locator("#session-warning")).to_be_hidden()
+    expect(field).to_have_value("Typed while the clock was wrong")
+
+
+def test_a_hung_presence_beat_does_not_stop_the_next(page, component_origin):
+    """#3785: a presence beat with no answer for two minutes is ended, the
+    Family sees nothing of it, and a later beat goes out."""
+    prepare(page, component_origin)
+    field = first_name(page)
+    beats = []
+    # Registered after prepare(), so this route wins; no beat is answered.
+    page.route("**/family/presence", lambda route: beats.append(route.request))
+    page.clock.pause_at(NOW + timedelta(minutes=10))
+    recorded(page, beats, 1)
+    page.clock.run_for(118_000)
+    recorded(page, beats, 1)
+    page.clock.run_for(33_000)
+    recorded(page, beats, 2)
+    expect(page.locator("#session-expired")).to_be_hidden()
+    expect(field).to_be_visible()
+
+
 def test_stay_signed_in_shows_its_work_and_shares_an_automatic_keepalive(
     page, component_origin
 ):

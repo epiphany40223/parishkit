@@ -623,6 +623,156 @@ def test_admin_dialog_ignores_a_failed_status_read(page, component_origin, failu
     expect(page.locator("dialog.session-dialog")).to_be_hidden()
 
 
+def hung_status(page, origin):
+    """Open a page whose status reads get no answer, four minutes before the
+    deadline it knows; return those reads (one so far). The clock is paused,
+    so it moves only when the test moves it."""
+    page.clock.install(time=NOW)
+    held = []
+    page.route("**/admin/session/status", lambda route: held.append(route))
+    page.goto(origin + "/home")
+    page.clock.pause_at(NOW + timedelta(minutes=56))
+    recorded(page, held, 1)
+    return held
+
+
+def active(minutes, left=60):
+    """The status ``minutes`` after NOW, with ``left`` minutes to go."""
+    seen = NOW + timedelta(minutes=minutes)
+    return {
+        "state": "active",
+        "server_now": seen.isoformat(),
+        "idle_deadline": (seen + timedelta(minutes=left)).isoformat(),
+        "absolute_deadline": (NOW + timedelta(hours=12)).isoformat(),
+    }
+
+
+def test_a_hung_status_read_never_holds_the_warning_back(page, component_origin):
+    """With no answer for 10 seconds the warning opens on the deadlines
+    already known, and its countdown runs (#3785). Even past the deadline a
+    missing answer is no "signed out"; the server's 401 to a later read is."""
+    held = hung_status(page, component_origin)
+    page.clock.run_for(8_000)
+    hidden(page.locator("dialog.session-dialog"))
+    page.clock.run_for(3_000)
+    visible(page.locator("#session-warning"))
+    countdown = page.locator("[data-session-countdown]")
+    before = countdown.text_content()
+    page.clock.run_for(5_000)
+    assert countdown.text_content() != before
+    page.clock.run_for(4 * 60 * 1000)
+    visible(page.locator("#session-warning"))
+    hidden(page.locator("#session-expired"))
+    assert countdown.text_content() == "0:00" and len(held) == 1
+    # Later than the proxy waits for the server, it is asked again.
+    page.clock.run_for(135_000)
+    recorded(page, held, 2)
+    assert all(route.request.method == "GET" for route in held)
+    held[1].fulfill(status=401, json={"state": "signed_out"})
+    visible(page.locator("#session-expired"))
+
+
+@pytest.mark.parametrize("seconds", [25, 330])
+def test_a_late_status_answer_closes_the_warning(page, component_origin, seconds):
+    """A slow answer that shows another tab's activity still counts, even
+    when it comes after the deadline this tab knew: nobody still signed in
+    is told otherwise (#3785)."""
+    held = hung_status(page, component_origin)
+    page.clock.run_for(seconds * 1000)
+    visible(page.locator("#session-warning"))
+    hidden(page.locator("#session-expired"))
+    held[0].fulfill(json=active(56))
+    hidden(page.locator("dialog.session-dialog"))
+
+
+def test_the_warning_after_a_late_answer_comes_in_time(page, component_origin):
+    """The time a late answer spent on its way is no clock difference: the
+    next warning opens five minutes before the server's deadline (#3785)."""
+    held = hung_status(page, component_origin)
+    page.clock.run_for(200_000)
+    # Read by the server at 56:00, with 34 minutes left: until 90:00.
+    held[0].fulfill(json=active(56, left=34))
+    dialog = page.locator("dialog.session-dialog")
+    hidden(dialog)
+    page.clock.pause_at(NOW + timedelta(minutes=84, seconds=50))
+    page.clock.run_for(5_000)
+    hidden(dialog)
+    assert len(held) == 1
+    # A few seconds more: the page's clock trails by its load time.
+    page.clock.run_for(10_000)
+    recorded(page, held, 2)
+    held[1].fulfill(json=active(85, left=5))
+    visible(dialog)
+
+
+def test_coming_back_to_the_tab_asks_again_while_a_check_hangs(page, component_origin):
+    """The person need not wait for a check that hangs: returning to the tab
+    sends another, whose answer closes the warning (#3785)."""
+    held = hung_status(page, component_origin)
+    page.clock.run_for(32_000)
+    dialog = page.locator("dialog.session-dialog")
+    visible(dialog)
+    assert len(held) == 1
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    recorded(page, held, 2)
+    held[1].fulfill(json=active(56.5))
+    hidden(dialog)
+    # The older check's answer, coming last, changes nothing.
+    held[0].fulfill(status=401, json={"state": "signed_out"})
+    page.evaluate("() => true")  # one round trip after the answer
+    page.clock.run_for(2_000)
+    hidden(dialog)
+
+
+def test_a_failed_check_never_overrules_a_pending_stay_signed_in(
+    page, component_origin
+):
+    """Past the deadline a check that fails says "signed out", but not while
+    Stay signed in, pressed in time, still waits for its answer (#3785)."""
+    held = hung_status(page, component_origin)
+    renewals = []
+    page.route("**/admin/session/renew", lambda route: renewals.append(route))
+    page.clock.run_for(12_000)
+    dialog = page.locator("dialog.session-dialog")
+    visible(dialog)
+    page.locator("[data-session-stay]").press("Enter")
+    recorded(page, renewals, 1)
+    held[0].fulfill(status=503, json={"state": "unavailable"})
+    page.route(
+        "**/admin/session/status",
+        lambda route: route.fulfill(status=503, json={"state": "unavailable"}),
+    )
+    page.clock.run_for(4 * 60 * 1000)
+    page.evaluate("() => true")  # one round trip after the failed checks
+    page.clock.run_for(2_000)
+    hidden(page.locator("#session-expired"))
+    renewals[0].fulfill(json=active(56.2))
+    hidden(dialog)
+
+
+@pytest.mark.parametrize("late", ["signed_out", "old_deadline"])
+def test_an_answer_from_before_stay_signed_in_changes_nothing(
+    page, component_origin, late
+):
+    """Stay signed in works while a status read hangs, and that read's late
+    answer neither ends the session nor brings the warning back (#3785)."""
+    held = hung_status(page, component_origin)
+    page.route("**/admin/session/renew", lambda route: route.fulfill(json=active(56.2)))
+    page.clock.run_for(12_000)
+    dialog = page.locator("dialog.session-dialog")
+    visible(dialog)
+    page.locator("[data-session-stay]").press("Enter")
+    hidden(dialog)
+    if late == "signed_out":
+        held[0].fulfill(status=401, json={"state": "signed_out"})
+    else:
+        held[0].fulfill(json=active(56, left=4))
+    page.evaluate("() => true")  # one round trip after the answer
+    page.clock.run_for(15_000)
+    hidden(dialog)
+    assert len(held) == 1
+
+
 def test_admin_dialog_names_the_time_limit_when_it_ends(page, component_origin):
     """Past the absolute limit the ended dialog names the limit, not inactivity."""
     from playwright.sync_api import expect

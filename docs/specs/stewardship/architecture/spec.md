@@ -471,7 +471,14 @@ another tab, revoked, or the Admin's access removed) ends the countdown at once
 and shows the same dialog without blaming inactivity. A changed role is not an
 ended session: the status read still reports the deadlines, and the next page
 the Admin opens applies the new role. A failed status read (a server error or
-no connection) keeps the countdown going.
+no connection) keeps the countdown going. One without an answer holds the
+warning back for 10 seconds at most and never stops the countdown. Its late
+answer still counts, so the warning closes when another tab turns out to have
+kept the session alive; coming back to the tab sends a new one while an old one
+hangs. Past the deadline the page says "signed out" only once the server
+confirms it, or a read sent since then fails while no Stay signed in waits for
+its answer, never because an answer is missing
+([#3785](https://github.com/epiphany40223/parishkit/issues/3785)).
 
 No Admin action checks how long ago the session signed in with Google
 ([#1547](https://github.com/epiphany40223/parishkit/issues/1547)), and
@@ -508,9 +515,14 @@ While a Family form is visible, the conforming client schedules a CSRF-protected
 activity keepalive after keyboard, input, pointer, or touch interaction, at most
 once every five minutes. Two exceptions keep a Family who is still working
 signed in: the session-ending warning's Stay signed in button sends one at
-once, and one that fails while that warning shows is retried about 30
-seconds later, since the server paces only successful renewals
-([#3086](https://github.com/epiphany40223/parishkit/issues/3086)). Merely focusing a tab, receiving a timer event, or
+once ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)), and
+one that fails with ten minutes or less left is followed by another about 30
+seconds later, unless the four-hour limit is what ends the session, since the
+server paces only successful renewals. No answer in 30 seconds counts as a
+failure, so the next then goes out about a minute after it was sent, with at
+most four out at once; but a late answer still moves the deadline, never to an
+earlier time ([#3785](https://github.com/epiphany40223/parishkit/issues/3785)).
+Merely focusing a tab, receiving a timer event, or
 leaving it visible does not cause the supplied client to send one. The server
 does not treat the client's activity claim as trustworthy or attempt to prove a
 human interaction: any correctly authenticated, CSRF-valid keepalive within the

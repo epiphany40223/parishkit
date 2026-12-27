@@ -17,6 +17,13 @@
 
   const WARN_MS = 5 * 60 * 1000;
   const SYNC_MS = 30 * 1000;
+  // The warning waits this long for a status read, so a hung one can't keep
+  // it from opening (#3785). The read runs on, and its late answer still
+  // counts: another tab may keep the session alive on a slow server. After
+  // DEAD_MS (the proxy gives up on the server at 380 seconds) one that hangs
+  // no longer holds back the next.
+  const WAIT_MS = 10 * 1000;
+  const DEAD_MS = 385 * 1000;
   // The clock offset trails the server by a request's latency, so a 401 this
   // close to the deadline is still read as the deadline passing.
   const GRACE_MS = 5 * 1000;
@@ -37,7 +44,12 @@
 
   let signedOut = false;
   let syncing = null;
-  let lastSync = 0;
+  let lastSync = 0; // when the last status read was sent
+  let checked = 0; // when the check before the warning began
+  let opened = 0; // when the warning opened
+  // Status reads sent, and the first of them that can still say anything new.
+  // Counted, not timed: the computer's clock can be set back.
+  let reads = 0, known = 0;
   let lastAnnounced = null;
 
   const now = () => Date.now() + offset;
@@ -55,40 +67,56 @@
     return count === 1 ? "1 minute" : `${count} minutes`;
   }
 
-  // Adopt server deadlines from a status or renewal response.
-  function adopt(data) {
+  // Adopt server deadlines from the answer to a request sent at ``sent``.
+  function adopt(data, sent) {
     const serverNow = Date.parse(data.server_now);
     const nextIdle = Date.parse(data.idle_deadline);
     const nextAbsolute = Date.parse(data.absolute_deadline);
     if (![serverNow, nextIdle, nextAbsolute].every(Number.isFinite)) {
       throw new Error("Invalid session status");
     }
-    offset = serverNow - Date.now();
+    // The server read its clock between the sending and now. Keep the offset
+    // already known within that, or the time a late answer spent on its way
+    // would count as clock difference and make the next warning late.
+    offset = Math.max(Math.min(offset, serverNow - sent), serverNow - Date.now());
     idle = nextIdle;
     absolute = nextAbsolute;
+    // Another tab may have kept the session alive.
+    if (dialog.open && deadline() - now() > WARN_MS) dialog.close();
   }
 
   // Passive status read; failures leave the local deadlines unchanged, but a
   // 401 means the session has ended, whatever the countdown says (#457 M4).
   async function sync() {
     if (signedOut) return;
-    if (syncing) return syncing;
-    lastSync = Date.now();
-    syncing = (async () => {
+    if (syncing) {
+      if (Date.now() - lastSync < DEAD_MS) return syncing;
+      console.warn("Stewardship: ended the wait for a session check: no whole "
+        + `answer, limit ${DEAD_MS} ms, elapsed ${Date.now() - lastSync} ms.`);
+    }
+    const sent = lastSync = Date.now(), turn = ++reads;
+    const read = syncing = (async () => {
       try {
         const response = await fetch(root.dataset.statusUrl, {
           credentials: "same-origin", cache: "no-store",
           headers: {"Accept": "application/json"}
         });
+        const data = response.ok ? await response.json() : null;
+        // A newer read, or Stay signed in answered since, knows better: this
+        // one can hold an old deadline, or a session cookie since replaced.
+        if (signedOut || turn < known) return;
         if (response.status === 401) showExpired();
-        else if (response.ok) adopt(await response.json());
+        else if (data) {
+          adopt(data, sent);
+          known = turn;
+        }
       } catch {
         // Offline or unavailable: keep counting down from what we know.
       } finally {
-        syncing = null;
+        if (syncing === read) syncing = null;
       }
     })();
-    return syncing;
+    return read;
   }
 
   // The ended dialog names a cause only when it knows it: a passed deadline is
@@ -129,46 +157,59 @@
     }
   }
 
+  // Whether Stay signed in still waits for its answer.
+  const staying = () => stay.getAttribute("aria-disabled") === "true";
+
+  // Every second. Only the end waits for the server, so a hung status read
+  // stops neither the warning nor its countdown.
   async function tick() {
     if (signedOut) return;
-    let remaining = deadline() - now();
-    if (remaining <= WARN_MS && !dialog.open) {
+    const remaining = deadline() - now();
+    if (!dialog.open) {
+      if (remaining > WARN_MS) {
+        checked = 0;
+        return;
+      }
       // Another tab may have renewed the session; check before interrupting.
-      await sync();
-      remaining = deadline() - now();
-      if (signedOut || remaining > WARN_MS) return;
+      if (!checked) {
+        checked = Date.now();
+        sync().then(tick);
+        return;
+      }
+      if (syncing && Date.now() - checked < WAIT_MS) return;
+      if (syncing) {
+        console.warn("Stewardship: the sign-out warning opens without the session "
+          + `check's answer: limit ${WAIT_MS} ms, elapsed ${Date.now() - checked} ms.`);
+      }
       warning.hidden = false;
       expired.hidden = true;
       error.hidden = true;
+      opened = Date.now();
       render();
-      // Two overlapping ticks can both reach here after one shared sync.
-      if (!dialog.open) dialog.showModal();
+      dialog.showModal();
       (absoluteBound() ? signin : stay).focus();
       return;
     }
-    if (!dialog.open) return;
-    if (remaining <= 0) {
-      // Confirm with the server before declaring the session over.
-      await sync();
-      if (!signedOut && deadline() - now() <= 0) showExpired();
+    render();
+    if (remaining > 0 || staying()) {
+      if (Date.now() - lastSync >= SYNC_MS) sync().then(tick);
       return;
     }
-    if (Date.now() - lastSync >= SYNC_MS) {
-      await sync();
-      if (signedOut) return;
-      if (deadline() - now() > WARN_MS) {
-        dialog.close();
-        return;
-      }
-    }
-    render();
+    // Confirm with the server before declaring the session over, by a read
+    // sent since the deadline and since the warning opened. One that failed
+    // confirms nothing while Stay signed in has no answer yet.
+    await sync();
+    const over = Math.max(deadline() - offset, opened);
+    if (!signedOut && !syncing && deadline() - now() <= 0 && lastSync >= over &&
+        !staying()) showExpired();
   }
 
   stay.addEventListener("click", async () => {
-    if (stay.getAttribute("aria-disabled") === "true") return;
+    if (staying()) return;
     stay.setAttribute("aria-disabled", "true");
     stay.setAttribute("aria-busy", "true"); // in flight: the busy pointer
     error.hidden = true;
+    const sent = Date.now();
     try {
       const token = form.querySelector('input[name="csrfmiddlewaretoken"]').value;
       const response = await fetch(form.action, {
@@ -176,13 +217,15 @@
         headers: {"Accept": "application/json", "X-CSRFToken": token},
         body: new FormData(form)
       });
+      if (signedOut) return;
       if (response.status === 401) {
         showExpired();
         return;
       }
       if (!response.ok) throw new Error("Renewal refused");
-      adopt(await response.json());
-      dialog.close();
+      adopt(await response.json(), sent);
+      known = reads + 1;
+      if (!signedOut) dialog.close();
     } catch {
       error.hidden = false;
     } finally {
@@ -194,7 +237,11 @@
   // Escape must not silently dismiss the warning: the Admin chooses to stay.
   dialog.addEventListener("cancel", (event) => event.preventDefault());
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) sync().then(tick);
+    if (document.hidden) return;
+    // Don't leave the person waiting for a check that hangs: ask again. The
+    // old one's answer still counts until a newer one comes.
+    if (Date.now() - lastSync >= SYNC_MS) syncing = null;
+    sync().then(tick);
   });
   window.setInterval(tick, 1000);
 })();

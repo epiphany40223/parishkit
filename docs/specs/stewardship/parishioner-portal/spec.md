@@ -318,7 +318,10 @@ minutes:
   other failure keeps the warning and says, above the button, "Your session
   couldn't be extended. Check your connection, then try again.", and the
   automatic keepalive is then retried about 30 seconds later rather than
-  five minutes later, so a Family who keeps working stays signed in.
+  five minutes later, so a Family who keeps working stays signed in. No
+  answer within 30 seconds says the same; one that still comes later closes
+  the warning, but never brings back a form that has ended or was submitted
+  ([#3785](https://github.com/epiphany40223/parishkit/issues/3785)).
 - **The four-hour limit,** when it is the binding deadline (the idle
   deadline, which never passes it, has reached it): "You'll be signed
   out in 5 minutes, when your session reaches its four-hour limit. Your
