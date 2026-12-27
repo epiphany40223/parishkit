@@ -136,7 +136,7 @@ The product's ``releases`` object resolves and verifies the target
 (``resolve.Resolver``, #3526). Left to later slices of #3216: refusing on
 a schema that differs (Stewardship's ``check_schema`` only reports it yet,
 #3591, so the comparison after the change comes once the run is recorded
-and reported, ``report_schema``) and the link check (HT-R-041).
+and reported, ``report_schema``).
 
 The site is checked through HTTPS (HT-R-027, *Proposed, #3661*, ``site``):
 an update fails without an answer, and ``--record-running``, in this first
@@ -284,7 +284,7 @@ ASIDE_WAY = (
 # others are once it is.
 PREPARING = frozenset(
     {"running_release", "preflight", "prune", "disk_needs", "images"}
-    | {"schema_read", "link_needs", "validate_prerequisite"}
+    | {"schema_read", "validate_prerequisite"}
 )
 
 
@@ -1823,8 +1823,7 @@ class Update(flow.Run):
 
     def checks(self):
         """The rest of stage 3: the database compared with the running
-        release's fingerprint (HT-R-042), then ``link_needs`` (its link
-        check comes with HT-R-041). A resume compares as the failed
+        release's fingerprint (HT-R-042). A resume compares as the failed
         change's ``migrations`` say (HT-R-046): none, with the running
         release's; finished, with its target's; partly done, not at all,
         so the comparison after the change decides."""
@@ -1837,7 +1836,6 @@ class Update(flow.Run):
             said = "The database against a fingerprint: not compared, since the "
             said += "failed change's migrations may be partly done."
             self.event(said, "check", step=self.stage)
-        self.hook("link_needs", self.target)
 
     def schema(self, release):
         """Compare the live schema (``schema_read``, read with

@@ -540,7 +540,7 @@ def test_a_copy_that_cannot_be_written_is_logged_and_the_run_goes_on():
         ),
     ],
 )
-@pytest.mark.parametrize("hook", ["link_needs", "busy"])
+@pytest.mark.parametrize("hook", ["schema_read", "busy"])
 def test_the_last_look_before_the_barrier_stops_a_run_the_policy_no_longer_lets(
     during, why, hook
 ):
@@ -721,7 +721,7 @@ def last_look(world):
     def closes(context):
         world.host.wall.now = moment(f"{DAY}T05:00-05:00")
 
-    world.product.during["link_needs"] = closes
+    world.product.during["schema_read"] = closes
     return f"{DAY}T04:45"
 
 
@@ -2208,7 +2208,7 @@ def test_what_the_last_look_read_is_what_is_told():
         world.host.wall.now += 600
         world.host.plant(PLACE.path, content(campaign_hold=True), mode=0o644)
 
-    world.product.during["link_needs"] = hold
+    world.product.during["schema_read"] = hold
     assert timed(world, f"{DAY}T02:30-05:00") == 75
     found = used_policy(world)
     assert found["settings"]["campaign_hold"] is True

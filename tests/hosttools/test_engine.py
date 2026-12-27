@@ -73,7 +73,7 @@ from .test_supervise import Execed, Fake
 # the images are pulled (HT-R-020).
 WHOLE = [
     *("running_release", "busy", "preflight", "prune", "disk_needs", "images"),
-    *("schema_read", "link_needs", "busy", "barrier_on", "busy", "quiesce"),
+    *("schema_read", "busy", "barrier_on", "busy", "quiesce"),
     *("backup", "change", "schema_read", "start", "page", "health", "resume"),
     "notify",
 ]
@@ -161,7 +161,7 @@ def test_each_hook_is_given_the_inputs_its_row_names():
     calls = {call[0]: call[1:] for call in machine.product.calls}
     assert calls["images"] == calls["preflight"] == (TARGET,)
     assert calls["prune"] == (RUNNING, TARGET)
-    assert calls["disk_needs"] == calls["link_needs"] == (TARGET,)
+    assert calls["disk_needs"] == (TARGET,)
     # backup's copy goes to change, and change's report to rollback.
     assert calls["change"] == (TARGET, "the copy")
     failure, report = calls["rollback"]
@@ -453,7 +453,7 @@ FAILURES = [
     ("prune", "refused", 1, ["notify"]),
     ("disk_needs", "refused", 1, ["notify"]),
     ("images", "refused", 1, ["notify"]),
-    ("link_needs", "refused", 1, ["notify"]),
+    ("schema_read", "refused", 1, ["notify"]),
     ("barrier_on", "deferred", 75, ["barrier_off", "notify"]),
     ("quiesce", "abandoned", 1, ["barrier_off", "notify"]),
     ("backup", "abandoned", 1, ["barrier_off", "notify"]),
@@ -705,7 +705,7 @@ def test_a_busy_site_defers_before_the_barrier(answer, why):
     machine.product.in_turn("busy", [], answer)
     _, code = machine.update()
     assert code == 75
-    assert machine.product.names()[-2:] == ["link_needs", "busy"]
+    assert machine.product.names()[-2:] == ["schema_read", "busy"]
     assert machine.product.names().count("busy") == 2
     assert ended(machine.host)["outcome"] == "deferred"
     assert why in ended(machine.host)["message"]
@@ -1241,7 +1241,7 @@ def test_a_refusal_in_a_run_that_will_hand_over_is_notified_at_prune():
     assert again(machine, target=target, launcher=SELF, now=True) == []
 
 
-@pytest.mark.parametrize("hook", ["images", "link_needs"])
+@pytest.mark.parametrize("hook", ["images", "schema_read"])
 def test_a_crash_or_an_overrun_of_a_stage_three_hook_is_notified_once(hook):
     # HT-R-031 (#3619): the cause names how it failed, never its words,
     # which differ at each run (an overrun's time, an error's text).
@@ -1296,7 +1296,7 @@ def test_the_hooks_notified_are_stage_two_and_threes_each_a_refusal():
     # busy, whose own rule is first_busy's.
     stages = {
         *("running_release", "preflight", "prune", "disk_needs", "images"),
-        *("schema_read", "link_needs", "validate_prerequisite"),
+        *("schema_read", "validate_prerequisite"),
     }
     assert stages == engine.PREPARING
     assert {hooks.HOOKS[name].failure for name in engine.PREPARING} == {hooks.REFUSED}
@@ -1514,10 +1514,11 @@ def test_a_release_that_cannot_be_checked_is_refused_and_notified_once(which, na
     assert again(machine, **eligible) == []
     # Changed: another check's failure is notified, once.
     del machine.releases.refuse[which]
-    machine.product.raises["link_needs"] = engine.HookFailed("no uplink")
+    machine.product.raises["schema_read"] = engine.HookFailed("no answer")
     assert len(again(machine, **eligible)) == 1
     assert again(machine, **eligible) == []
     # And this one again after it.
+    del machine.product.raises["schema_read"]
     machine.releases.refuse[which] = "not verified"
     assert len(again(machine, **eligible)) == 1
     assert cause(machine) == named
@@ -2618,7 +2619,7 @@ def test_a_resume_goes_on_to_the_failed_changes_target():
     # ``recheck`` gave no answer, so nothing is left out (#3664).
     assert machine.product.names() == [
         *("running_release", "recheck", "busy", "preflight", "prune", "disk_needs"),
-        *("images", "link_needs", "busy", "barrier_on", "busy", "quiesce"),
+        *("images", "busy", "barrier_on", "busy", "quiesce"),
         *("change", "schema_read", "start", "page", "health", "resume", "notify"),
     ]
     # The running release is the record's, by its image; the target too.
@@ -2821,7 +2822,7 @@ def test_a_resume_checks_busy_and_puts_up_the_barrier_whatever_the_record_says(
     _, code = machine.update(target=EARLIER, kind=engine.RESUME)
     assert code == 2
     names = machine.product.names()
-    assert names[names.index("link_needs") + 1 : names.index("change")] == [
+    assert names[names.index("images") + 1 : names.index("change")] == [
         *("busy", "barrier_on", "busy", "quiesce")
     ]
     assert "backup" not in names

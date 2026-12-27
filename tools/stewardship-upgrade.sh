@@ -56,6 +56,12 @@
 #                           state, which the host half otherwise refuses
 #                           (HT-R-033 of the ParishKit host-tooling spec);
 #                           only when its updater cannot
+#   STEWARDSHIP_WITHOUT_INTERNET  1 to bring back a site that is down
+#                           already while the server's internet connection
+#                           is bad (#4023): nothing is fetched, and the
+#                           backup's off-site copy follows later. The host
+#                           half refuses it while web runs, and names it
+#                           when it is what is needed.
 #   STEWARDSHIP_HOST_SUDO   1 to run the host half as `sudo -n [env NAME=...]
 #                           bash` and the pruning as `sudo -n bash`, for an
 #                           operator whose ssh login is not root (a private
@@ -191,9 +197,16 @@ case "${STEWARDSHIP_BESIDE_UPDATER:-0}" in
     *) echo "STEWARDSHIP_BESIDE_UPDATER must be 0 or 1; refusing." >&2; exit 1 ;;
 esac
 
+# Only the host half can see whether the site is down, so this travels so too.
+case "${STEWARDSHIP_WITHOUT_INTERNET:-0}" in
+    0) offline="" ;;
+    1) offline="STEWARDSHIP_WITHOUT_INTERNET=1 " ;;
+    *) echo "STEWARDSHIP_WITHOUT_INTERNET must be 0 or 1; refusing." >&2; exit 1 ;;
+esac
+
 # Through `env`, so the prefix survives STEWARDSHIP_HOST_SUDO's sudo (below).
 host_env=""
-[ -z "$users_env$beside" ] || host_env="env $users_env$beside"
+[ -z "$users_env$beside$offline" ] || host_env="env $users_env$beside$offline"
 
 # STEWARDSHIP_HOST_SUDO=1 runs both host scripts under `sudo -n`: -n refuses
 # rather than prompts, since ssh's standard input carries the script, and

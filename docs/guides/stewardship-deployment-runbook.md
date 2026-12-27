@@ -963,7 +963,10 @@ cron line, a new enough Docker Engine and Compose or the one-shot networks'
 [Upgrading to the contract release](stewardship-backup-runbook.md#upgrading-to-the-contract-release)).
 It then stops the background services and takes the required backup; a
 backup without a recorded off-host copy abandons the upgrade and restarts
-those services. Once its backup is recorded it holds the upgrade lock for
+those services. (Only for a site that is down already can a person go on
+without that copy:
+[A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).)
+Once its backup is recorded it holds the upgrade lock for
 the rest of the run, so that no backup starts until the run ends, waiting
 first, within the copy's limit, for one that began meanwhile (#3622,
 backup runbook,
@@ -1047,7 +1050,10 @@ and tables. So restore the first run's set with the previous release
 
 Any other uploader state is the off-site copy's own failure, as in the
 [backup runbook](stewardship-backup-runbook.md#off-site-copies-to-google-drive):
-fix it and repeat; if the same state returns on the repeat, restore the
+fix it and repeat. If the cause is the server's internet connection, never
+restore for that: see
+[A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
+For any other cause, if the same state returns on the repeat, restore the
 first run's set the same way. A migration that refused because of the data,
 which the run's own message says to restore for, fails the same way when
 repeated.
@@ -2647,7 +2653,9 @@ site for a person. It ends in one of these ways:
     site may be down, and says "This try changed nothing more" if it had only
     stopped services. Start nothing by hand then: run it again, or go back.
     It refuses, changing nothing, if another release runs than
-    the one the change went from or to.
+    the one the change went from or to. It needs the internet: if that is
+    bad while the site is down, see
+    [A site that is down while the internet is bad](#a-site-that-is-down-while-the-internet-is-bad).
     *(Proposed, #3664)* If only the last checks had failed, and what the
     upgrade left is still in place, `--resume` makes those checks again and
     then starts the scheduler, with the site up throughout. It says so
@@ -3226,6 +3234,130 @@ The rollback has not yet been rehearsed on a host; that is tracked in
 issue #460 and belongs on the
 [local laptop environment](../specs/stewardship/local-environment/spec.md)
 (#476).
+
+### A site that is down while the internet is bad
+
+Use this only when a failed upgrade left the site down and the server's own
+internet connection is bad and will not be back soon
+([#4023](https://github.com/epiphany40223/parishkit/issues/4023)). If the site
+is up, or the connection will soon be back, wait instead.
+
+Both ways to bring the site back normally need the internet: to fetch the
+release, and to copy the new backup off-site. With
+`STEWARDSHIP_WITHOUT_INTERNET=1` the scripts use only what is on the server.
+They still make a new backup first, and check every file of it, but its
+off-site copy comes later.
+
+1. Use a computer that reaches the server without the internet, such as one
+   on the same network. Its checkout must be of the release that failed, or
+   newer, and have this section: an older one ignores the setting without a
+   word. With no such computer, see
+   [On the server itself](#on-the-server-itself).
+2. Find the two releases, on the server:
+
+   ```sh
+   sudo grep -m1 Upgrading /var/log/stewardship-upgrade-*.log
+   ```
+
+   It shows a line for each run, as `Upgrading … from IMAGE@sha256:… to
+   IMAGE@sha256:…`. Take the last one whose two digests differ.
+3. On a server with the updater, first read the last lines of
+   `/var/log/parishkit/stewardship-update.log`.
+   - If they give "The shortest way back", do its steps 1 to 3 (under
+     **Failed** in [On a server with the updater](#on-a-server-with-the-updater))
+     instead of the rest here: they need no internet.
+   - Otherwise do step 1 of the numbered steps there. If the script then says
+     "is not marked failed", run
+     `sudo parishkit-stewardship-update --record-running` once. Without the
+     internet it ends refused, but first it starts again what the update had
+     stopped, or marks the change failed. If the site is still down, run the
+     script again.
+4. Run one of these, with your usual settings:
+   - **Go back** to the release before, if the failed one changed neither the
+     schema nor a grant (the script checks, and refuses otherwise):
+
+     ```sh
+     STEWARDSHIP_WITHOUT_INTERNET=1 \
+     STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+     STEWARDSHIP_IMAGE=IMAGE@sha256:PREVIOUS_DIGEST tools/stewardship-upgrade.sh --rollback
+     ```
+
+   - **Go on** to the release that failed, once the cause is gone. Leave out
+     `STEWARDSHIP_BESIDE_UPDATER=1` on a server without the updater. On one
+     with it, this takes the place of `--resume`, which needs the internet:
+
+     ```sh
+     STEWARDSHIP_WITHOUT_INTERNET=1 STEWARDSHIP_BESIDE_UPDATER=1 \
+     STEWARDSHIP_SCHEMA_CHANGE=1 \
+     STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
+     STEWARDSHIP_IMAGE=IMAGE@sha256:DIGEST tools/stewardship-upgrade.sh
+     ```
+
+   The run is good when it says `all N online services healthy`. Until the
+   internet works, nobody can sign in to Admin with Google, and no email is
+   sent. Both come back by themselves.
+5. The last lines warn that the backup is only on the server. Once the
+   internet works, the [uploader's cron line](stewardship-backup-runbook.md#the-uploaders-cron-line)
+   copies it within minutes, as long as it is one of the three newest sets and
+   no newer one was copied first. Check on System health that this set, or a
+   newer one, was copied. Until then System health and its alert report the
+   missing copy as always.
+6. On a server with the updater, go on with steps 5 and 6 of its steps once
+   the internet works: `--record-running` needs it to record the release, and
+   the updater installs nothing before.
+
+If it refuses:
+
+- **"rollback is not possible":** neither the release nor the database was
+  changed. Go on to the failed release instead. If that fails too, only a database restore is left, and it
+  needs the internet: leave the maintenance page up until the connection is
+  back, or until the server has another one, such as a phone's.
+- **"Web runs":** the site is not down, so nothing was changed. If visitors
+  see only errors although `web` runs, because it started but never became
+  healthy, stop it, then run the command again. Never stop a `web` that
+  serves. (`sudo docker compose ls --all` shows the project and its file.)
+
+  ```sh
+  sudo docker compose -f COMPOSE_FILE -p PROJECT stop web
+  ```
+
+- **"is not on this host":** that release's image, or a PostgreSQL, Valkey or
+  Caddy image it needs, was removed or never fetched. That way needs the
+  internet; try the other one.
+- **"TIMEOUT: waiting for the off-site copy lock":** an earlier upload hangs on
+  the bad connection. Nothing was changed. Stop it with the two commands that
+  the message gives (with `sudo`), and run the script again at once: cron
+  starts the next upload within five minutes, and once the script holds the
+  lock none can start. Leave the uploader's cron line in place, whatever other
+  sections say: the run needs it.
+- **"The backup is not whole on this server":** the disk may be failing. Look
+  at it before anything else. The site stays down, on the release it had.
+
+#### On the server itself
+
+When only the bad connection leads to the server from outside, work on its own
+screen, or its provider's console, in `tmux`. The failed release's image has
+the script, if that release is new enough to have this section; an older one
+ignores the setting and tries to fetch the image. Take it out:
+
+```sh
+sudo docker run --rm --pull never --network none --entrypoint cat \
+  IMAGE@sha256:FAILED_DIGEST \
+  /usr/local/share/parishkit-stewardship/host/stewardship-upgrade-host.sh > upgrade-host.sh
+```
+
+Then, in place of the command in step 4, run this to go back. The runtime
+root, the project and the deployment YAML are the defaults here; use yours:
+
+```sh
+sudo env STEWARDSHIP_WITHOUT_INTERNET=1 bash upgrade-host.sh \
+  IMAGE IMAGE@sha256:PREVIOUS_DIGEST /opt/parishkit stewardship \
+  /etc/parishkit/stewardship-deployment.yaml UUID 0 rollback
+```
+
+To go on instead, name the failed release's digest, end with `1 upgrade` in
+place of `0 rollback`, and on a server with the updater put
+`STEWARDSHIP_BESIDE_UPDATER=1` before `bash` too.
 
 ## Known v1 limitations
 
