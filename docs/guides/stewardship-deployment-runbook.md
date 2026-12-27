@@ -3043,9 +3043,14 @@ for the same reasons, with nothing removed, built or stopped.
 #### The update policy
 
 The policy says when the updater, started by its timer, may look for a new
-release and install it. It is one small file, which a person writes:
-`/etc/parishkit-stewardship/policy/update-policy.json`. `--now` and
-`--resume` do not wait for what it says.
+release and install it. An Administrator sets it in the portal: **System >
+Updates**. `--now` and `--resume` do not wait for what it says.
+
+The portal keeps it in one small file,
+`/etc/parishkit-stewardship/policy/update-policy.json`. Write that file by hand
+only if the Updates page says that this server is not ready for changes there,
+or if the portal cannot be opened. The portal shows what was written by hand,
+and its next save replaces it.
 
 **If there was never a file,** the updater uses this default: every day
 between 02:00 and 05:00, in the server's own time zone, it installs the
@@ -3055,7 +3060,7 @@ timer that is on installs updates even if nobody wrote a policy.
 It is often UTC, by which 02:00 is the evening before in most of the United
 States.
 
-**To write or change the policy:**
+**To write or change the policy by hand:**
 
 1. Look at the directory that the file belongs in, and the one above it:
    `sudo stat -c '%u:%g %a' /etc/parishkit-stewardship /etc/parishkit-stewardship/policy`

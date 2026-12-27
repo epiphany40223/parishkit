@@ -17,26 +17,31 @@ the Administrator's idle time.
 from datetime import timedelta
 from typing import NamedTuple
 
+from django.core import signing
 from django.db import DatabaseError
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods, require_safe
 
 from parishkit.config import ConfigError
 from parishkit.stewardship import update_notes, update_policy, update_status
 from parishkit.stewardship.audit.log_details import update_facts
+from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.system_health import offsite_set_up
 from parishkit.stewardship.version import VERSION
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.refusals import with_default_code
 
-from .admin_editing import error_response, principal
+from . import update_settings_change as change
+from .admin_editing import error_response, principal, summary_errors
 from .authentication import runtime
 from .configuration_installation import coherent_configuration
 from .limiting import LimiterUnavailable
 from .schedule_local import instant
+from .update_settings_form import UpdateSettingsForm
 
 # How often the open page re-reads the status, in ms. The updater looks every
 # 15 minutes, so nothing here changes faster than a reader would notice.
@@ -57,12 +62,12 @@ YES, WAITING, OVERDUE, OTHER, UNSAVED, UNKNOWN = (
 # The state line's title and icon by what the settings do.
 _MODES = {
     "on": (_("Automatic updates are on"), "ok"),
-    "reporting": (_("New updates are only reported"), "info"),
+    "reporting": (_("Updates are not installed automatically"), "info"),
     "held": (_("All updates are held"), "warning"),
     "off": (_("Checks for updates are off"), "warning"),
 }
 _MODE_NOTES = {
-    "on": _("The server installs updates by itself, by the settings below."),
+    "on": _("The server installs updates by itself, by the saved settings."),
     "reporting": _(
         "The server looks once a day and installs nothing by itself. Home names a "
         "new version once it is old enough; a person installs it on the server."
@@ -72,9 +77,13 @@ _MODE_NOTES = {
         "hold off. It does not end with the campaign."
     ),
     "off": _(
-        "The server does not look for updates, so nobody is told about security fixes."
+        "The server does not look for new releases, so nothing is installed and "
+        "nobody is told about security fixes."
     ),
 }
+
+
+CANNOT_SHOW = _("The update settings can’t be shown")
 
 
 class Status(NamedTuple):
@@ -151,9 +160,10 @@ def _next(in_use, offsite):
     return "" if in_use and in_use.opens else _("not known")
 
 
-def status(found, updates, now, *, offsite=True):
-    """The status region's ``Status``: the first of these that holds. ``offsite``
-    is whether off-site backup copies are set up.
+def status(found, updates, now, beside_form=False, *, offsite=True):
+    """The status region's ``Status``: the first of these that holds. With the
+    settings form below it (``beside_form``), damaged settings are put right there.
+    ``offsite`` is whether off-site backup copies are set up.
 
     This is the page's one order of precedence. A title says what the settings do
     only once the server is known to go by them."""
@@ -201,8 +211,8 @@ def status(found, updates, now, *, offsite=True):
             _("This page can’t read the saved settings"),
             "warning",
             _(
-                "The server could: it last used those below. Ask your IT person to "
-                "let the site read them too."
+                "The server could, and uses them. Ask your IT person to let the "
+                "site read them too."
             ),
         )
     # ``read`` gives this mark for a directory that the updater does not trust.
@@ -219,13 +229,20 @@ def status(found, updates, now, *, offsite=True):
         used == OTHER or found.state in {update_policy.DAMAGED, update_policy.NEWER}
     ):
         # The updater then installs nothing, though its default says it may.
+        note = _(
+            "Nothing is installed until they are put right. Ask your IT person "
+            "to look at the update log on the server."
+        )
+        if damaged and beside_form:
+            note = _(
+                "Nothing is installed until good settings are saved. Save them "
+                "below. If this stays, ask your IT person to look at the update log "
+                "on the server."
+            )
         return said(
             _("The server can’t use the saved settings"),
             "error",
-            _(
-                "Nothing is installed until they are put right. Ask your IT person "
-                "to look at the update log on the server."
-            ),
+            note,
             _("not until the settings are put right"),
         )
     if used == OTHER:
@@ -246,7 +263,7 @@ def status(found, updates, now, *, offsite=True):
         )
     if found.state == update_policy.NEWER:
         return said(
-            _("The update settings can’t be shown"),
+            CANNOT_SHOW,
             "unknown",
             _(
                 "They were saved by a newer version of this site, so this version "
@@ -268,6 +285,11 @@ def status(found, updates, now, *, offsite=True):
         if found.state == update_policy.MISSING:
             note = _(
                 "Nobody has saved settings, and the server has not said which it uses."
+            )
+        elif damaged and beside_form:
+            note = _(
+                "The saved settings are damaged, and the server has not said which "
+                "it uses. Save good ones below."
             )
         elif damaged:
             note = _(
@@ -292,12 +314,12 @@ def status(found, updates, now, *, offsite=True):
     title, level = _MODES[now_mode]
     note = _MODE_NOTES[now_mode]
     if used == UNSAVED and source == "default":
-        note = _("Nobody has saved settings yet, so the server uses its own, below.")
+        note = _("Nobody has saved settings yet, so the server uses its own.")
     elif used == UNSAVED:
         level = "warning"
         note = _(
             "The saved settings are damaged or gone, so the server uses the last "
-            "ones that worked, below."
+            "ones that worked."
         )
     return said(title, level, note, _next(in_use, offsite))
 
@@ -316,15 +338,16 @@ def _hours(settings, now):
     return {"opens": opens, "closes": closes, "zone": settings.time_zone}
 
 
-def page_context(found, updates, now, offsite):
+def page_context(found, updates, now, offsite, beside_form=False):
     """Both files, read at ``now``, in the page's words (``status``), and the
     version that waits, by the one rule for every page (``update_notes``).
     ``offsite`` is whether off-site backup copies are set up."""
     settings = shown_settings(found, updates)
     values = settings and update_policy.line_values(update_policy.line(settings))
     return {
-        "status": status(found, updates, now, offsite=offsite),
+        "status": status(found, updates, now, beside_form, offsite=offsite),
         "new_version": update_notes.home_facts(updates, found, offsite)["new_version"],
+        "beside_form": beside_form,
         "saved": found.settings is not None,
         "never_saved": found.state == update_policy.MISSING,
         "installed": VERSION,
@@ -335,18 +358,46 @@ def page_context(found, updates, now, offsite):
     }
 
 
+def _page(request, context, refused):
+    """The whole page; with ``refused``, the form refused for what was typed (400),
+    whose errors the page script marks on the form that is open."""
+    if refused is None:
+        return render(request, "stewardship/updates.html", context)
+    context["errors"] = summary_errors(refused)
+    response = render(request, "stewardship/updates.html", context, status=400)
+    response.stewardship_safe_error = True
+    return with_default_code(response)
+
+
 def _read(request, *, page):
-    """Admit an Administrator, read both files and draw the page or its status."""
+    """Admit an Administrator, read both files and draw the page or its status, or
+    answer the page's form."""
     try:
-        filters(request.GET, allowed=set())
+        # The status is read for a page that may have the settings form.
+        asked = filters(request.GET, allowed=set() if page else {"form"})
         service = runtime()
-        principal(request, service, passive=not page)
+        actor = principal(request, service, passive=not page)
         now = timezone.now()
         offsite = offsite_set_up(coherent_configuration(service.store))
         seen = (update_policy.read(), update_status.read(now))
-        context = page_context(*seen, now, offsite)
+        ready = page and update_policy.writable()
+        beside_form = "form" in asked
         if page:
-            response = render(request, "stewardship/updates.html", context)
+            beside_form = change.why_no_form(*seen, ready) is None
+        context = page_context(*seen, now, offsite, beside_form)
+        if page:
+            base = shown_settings(*seen)
+            form = response = None
+            if request.method == "POST":
+                response = change.answer(request, service, actor, *seen, base, ready)
+                if isinstance(response, UpdateSettingsForm):
+                    form, response = response, None
+            if response is None:
+                context |= change.form_context(*seen, base, now, ready, form)
+                if context["status"].title is CANNOT_SHOW:
+                    # The status says why already.
+                    context["no_form"] = ""
+                response = _page(request, context, form)
         else:
             response = HttpResponse(
                 render_to_string("stewardship/updates-status.html", context)
@@ -361,14 +412,16 @@ def _read(request, *, page):
         LimiterUnavailable,
         LookupError,
         PermissionError,
+        StaleRecordError,
         ValueError,
+        signing.BadSignature,
     ) as error:
         return error_response(error)
 
 
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def updates(request):
-    """The Updates page."""
+    """The Updates page: its form's Review and Apply post here."""
     return _read(request, page=True)
 
 

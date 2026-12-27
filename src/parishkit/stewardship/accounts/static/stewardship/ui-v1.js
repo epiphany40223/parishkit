@@ -5642,7 +5642,7 @@
     ...(root instanceof Element && root.matches(selector) ? [root] : []),
     ...root.querySelectorAll(selector),
   ];
-  let showWhenUpdates = []; // {node, update} for each data-show-when mark
+  let showWhenUpdates = []; // {node, update, wrapper, off} for each such mark
   let completeForms = []; // every form[data-require-complete] wired so far
   const wireShowWhen = (root) => {
     within(root, "[data-show-when], [data-enabled-when]").forEach((node) => {
@@ -5664,6 +5664,7 @@
         // A control outside a swapped region outlives the marks it served.
         if (!node.isConnected) return;
         const shown = anyValue(control, value, sameValue) !== negated;
+        own.off = !hides && !shown;
         if (hides) wrapper.hidden = !shown;
         // A hidden field is not sent, so an error marked on it no longer
         // applies: it clears, with its message and summary item.
@@ -5679,9 +5680,12 @@
           // controls inside Add's "What changed" group, #1785) is sent only
           // while every group around it is shown: showing the outer group
           // never enables a control the inner rule hides, nor the inner
-          // one a control inside a hidden outer group.
-          item.disabled = !shown || showWhenUpdates.some((entry) => entry.wrapper !== wrapper
-            && entry.wrapper?.hidden && entry.wrapper.contains(item));
+          // one a control inside a hidden outer group. Groups that stay in
+          // place compose the same way (Updates: the hours inside Install
+          // updates automatically inside Check for new releases, #3214).
+          item.disabled = !shown || showWhenUpdates.some((entry) => (entry.wrapper !== wrapper
+            && entry.wrapper?.hidden && entry.wrapper.contains(item))
+            || (entry !== own && entry.off && entry.node.contains(item)));
           // A hidden file field's size refusal goes with it (#1062).
           if (!shown && item.dataset.sizeRule) {
             item.setCustomValidity("");
@@ -5701,7 +5705,8 @@
           // (the Slack step's saved-token note follows the channel ID).
           item.addEventListener("input", update);
         });
-      showWhenUpdates.push({node, update, wrapper: hides ? wrapper : null});
+      const own = {node, update, wrapper: hides ? wrapper : null, off: false};
+      showWhenUpdates.push(own);
       update();
     });
   };
@@ -7446,13 +7451,14 @@
     text: refusalMarkup(text) || refusalText(response.status, text),
   });
   // A change's status page: {state, text} from its data-live-status region,
-  // or null for any other page (the change needed no waiting).
+  // or null for any other page (the change needed no waiting). A region without
+  // a state is no change's: a page may watch something else (Updates, #3214).
   const changeStatus = (text) => {
     const parsed = new DOMParser().parseFromString(text, "text/html");
-    const region = parsed.querySelector("[data-live-status]");
+    const region = parsed.querySelector("[data-live-status][data-live-state]");
     if (!region) return null;
     return {
-      state: region.getAttribute("data-live-state") || "",
+      state: region.getAttribute("data-live-state"),
       text: squeeze([...region.querySelectorAll("h2, p")].slice(0, 2)
         .map((node) => node.textContent).join(" ")),
     };

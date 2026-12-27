@@ -2966,7 +2966,10 @@ around it, two gates keep it in place instead:
   but never hides: while the rule does not hold, the field stays, disabled
   (greyed and not sent). It is re-checked on `pageshow` and after in-place
   filter syncs. First use: System logs' level boxes while Sign-in activity is
-  chosen.
+  chosen. *(Proposed, #3214)* Such groups may sit inside one another, and a
+  control is available only while the rule of every group around it holds
+  (Updates: the hours inside Install updates automatically inside Check for
+  new releases).
 - A rule's value may list alternatives separated by `|` (#953):
   `activity=|family_mail|parishsoft` holds while the control is empty or
   either value. A negated rule `name!=a|b` means "none of a or b": it holds

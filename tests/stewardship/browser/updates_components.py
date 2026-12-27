@@ -2,11 +2,20 @@
 
 import dataclasses
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 from django.template.loader import render_to_string
 
 from parishkit.stewardship import update_policy, update_status
-from parishkit.stewardship.accounts.update_settings_views import page_context
+from parishkit.stewardship.accounts import update_settings_form
+from parishkit.stewardship.accounts.admin_editing import summary_errors
+from parishkit.stewardship.accounts.update_settings_change import form_context
+from parishkit.stewardship.accounts.update_settings_views import (
+    page_context,
+    shown_settings,
+)
+
+from .finish_campaign_components import _chrome
 
 NOW = datetime(2054, 10, 2, 12, tzinfo=UTC)
 PAGE = "/updates/"
@@ -82,22 +91,88 @@ STATES = {
 }
 
 
-def components(context, admin):
-    """The page in each state, and the status its poll brings."""
-    del context
-    pages = {}
-    for name, (file, report) in STATES.items():
-        values = {
-            **admin,
-            **page_context(file, report, NOW, name not in WITHOUT_COPIES),
-        }
-        pages[PAGE + name] = (
-            "text/html",
-            render_to_string("stewardship/updates.html", values),
-        )
-    values = page_context(*STATES["trouble"], NOW, True)
-    pages[STATUS] = (
-        "text/html",
-        render_to_string("stewardship/updates-status.html", values),
+# Where the server is not ready for a save, so there is no form.
+UNREADY = {"attention": STATES["attention"]} | {
+    f"{name}-unready": STATES[name] for name in ("on", "waiting", "copy")
+}
+# The settings form (update_settings_change): Review posts to ``FORM``, which a
+# test answers with ``REVIEW`` (or ``REFUSED``, status 400), and its Apply is
+# redirected to ``SAVED``.
+FORM = PAGE + "form"
+REVIEW = PAGE + "form-review"
+REFUSED = PAGE + "form-refused"
+SAVED = PAGE + "form-saved"
+FORMS = {
+    "form": STATES["on"],
+    "form-weekly": (_found(cadence="weekly", weekday="sunday"), _report(WEEKLY)),
+    "form-reporting": (_found(install=False), _report(_found(install=False).settings)),
+    "form-first": (update_policy.Found("missing", "missing"), _report(None)),
+}
+AFTER = dataclasses.replace(SETTINGS, start="22:00", deferral_days=0)
+POSTS = {FORM: (303, SAVED, "")}
+
+
+def _drawn(admin, name, file, report, form=None):
+    """The whole page in one state, its form posting to the fixture's address."""
+    ready, base = name not in UNREADY, shown_settings(file, report)
+    with mock.patch.object(update_settings_form, "parish_zone", lambda: "UTC"):
+        part = form_context(file, report, base, NOW, ready, form)
+    status = page_context(
+        file, report, NOW, name not in WITHOUT_COPIES, part["form"] is not None
     )
+    values = {"admin_chrome": admin, **status, **part}
+    if name.startswith("form") and part["form"]:
+        values["page_url"] = FORM
+    if form is not None:
+        values["errors"] = summary_errors(form)
+    return ("text/html", render_to_string("stewardship/updates.html", values))
+
+
+def _refused():
+    """What a Review of hours under an hour apart is refused with."""
+    form = update_settings_form.UpdateSettingsForm(
+        {
+            "check": "on",
+            "install": "on",
+            "cadence": "daily",
+            "start": "2:00 AM",
+            "end": "2:30 AM",
+            "deferral_days": "2",
+            "zone": "America/New_York",
+            "reviewed": "mark",
+        },
+        chosen=SETTINGS,
+        base=SETTINGS,
+    )
+    form.is_valid()
+    return form
+
+
+def components(context, admin):
+    """The page in each state, the status its poll brings, and the form's
+    answers."""
+    del context
+    admin = _chrome(admin, "active", page="updates")
+    pages = {
+        PAGE + name: _drawn(admin, name, *state)
+        for name, state in (STATES | UNREADY | FORMS).items()
+    }
+    pages[REFUSED] = _drawn(admin, "form", *STATES["on"], form=_refused())
+    saved = update_policy.Found(update_policy.KNOWN, "mark2", AFTER, NOW)
+    pages[SAVED] = _drawn(admin, "form", saved, _report())
+    pages[REVIEW] = (
+        "text/html",
+        render_to_string(
+            "stewardship/updates-review.html",
+            {**update_settings_form.review(SETTINGS, AFTER), "preview": "signed"},
+        ),
+    )
+    for query, beside in (("", False), ("?form=yes", True)):
+        pages[STATUS + query] = (
+            "text/html",
+            render_to_string(
+                "stewardship/updates-status.html",
+                page_context(*STATES["trouble"], NOW, True, beside),
+            ),
+        )
     return pages

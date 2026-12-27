@@ -305,7 +305,7 @@ OUTSIDE = {"report-export-gone.html", "setup-unavailable.html"}
 # check is missing (409, #1288), say why Resume is unavailable beside it, and
 # last year's starting file, when one is refused (400, #527), at its field.
 # The spec exempts such redraws, like a form's inline errors.
-REDRAWS = {"campaign-setup-check.html", "delivery-control.html"}
+REDRAWS = {"campaign-setup-check.html", "delivery-control.html", "updates.html"}
 
 PACKAGE = TEMPLATES.parents[2]
 TEMPLATE_NAME = re.compile(r"^stewardship/([\w/-]+\.html)$")

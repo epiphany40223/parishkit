@@ -34,6 +34,7 @@ from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal, role_level
 from parishkit.stewardship.accounts.setup_forms import STEP_FORMS
 from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
+from parishkit.stewardship.accounts.update_settings_form import UpdateSettingsForm
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
@@ -1218,6 +1219,11 @@ TABLE_LABELS["update_parishsoft"] = {
 TABLE_LABELS["campaign_settings"] = {
     str(NO_ROLE),
     *(str(field.label) for field in CampaignSettingsForm.base_fields.values()),
+}
+
+# Updates' settings (#3214).
+TABLE_LABELS["updates"] = {
+    str(field.label) for field in UpdateSettingsForm.base_fields.values() if field.label
 }
 
 # The kinds of the parish's own questions (#1063).

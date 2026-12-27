@@ -969,7 +969,10 @@ it needs.
      say, with the Administrator's window and its time zone, deferral, and
      campaign hold (chosen, not defaulted, since the installation's
      campaign runs in January). Read it back with `update --check-host`,
-     as HT-R-036 says.
+     as HT-R-036 says. *(Proposed, #3214)* On a server that has the
+     directory, the Administrator saves these choices on the portal's
+     [Updates page](../stewardship/admin-portal/spec.md#updates) instead
+     (P-9), and this step only reads them back.
   7. Enable the timer, within three days of step 4 or of the last
      `update --now` that worked, since the portal's alert for no
      successful check counts from there ([HT-R-031](#logging-and-status)).
@@ -991,7 +994,7 @@ it needs.
     [steps for a server with the updater](../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)
     apply.
 
-  Two parts wait for what is not built:
+  One part waits for what is not built:
   - **The schema comparison as a condition**
     ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)).
     Until then no step makes one: `--check-schema` needs `state.json`,
@@ -1001,9 +1004,6 @@ it needs.
     changed: the nightly deploy goes on, and the difference goes to the
     Administrator, whose remedy is a later release delivered by that
     deploy (HT-R-042), before the migration is run again.
-  - **The portal's update settings** (P-9), in the policy directory that
-    the host half makes ([Stewardship](#stewardship)). Once they are
-    there, the Administrator saves step 6's choices in them instead.
 
 ## Releases
 
@@ -3047,7 +3047,10 @@ the engine collects them, and each product only declares its own.
   named zone needs the system's time-zone database, which the standard
   library's `zoneinfo` reads (no Python package may supply it), so the
   installer installs the distribution's `tzdata` package. So the window
-  does not move at daylight-saving changes. *(Proposed)* With no policy
+  does not move at daylight-saving changes. *(Proposed, #3214)* A save in
+  the portal that leaves day, start and end as shown keeps the stored times
+  and zone, whatever zone the reader is in; one that changes any of them
+  stores all three as typed, with the reader's zone. *(Proposed)* With no policy
   file, the default window is in the host's zone (the IANA name
   `/etc/localtime` links to, or UTC when it names none). A zone that
   cannot be loaded is a damaged policy: the last good copy, or else that

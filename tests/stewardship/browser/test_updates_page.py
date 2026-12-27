@@ -73,7 +73,7 @@ def test_the_status_reads_itself_again_and_moves_nothing(page, component_origin)
             r.url.endswith(STATUS) and reads.append(r.headers.get("x-parishkit-read"))
         ),
     )
-    open_page(page, component_origin, PAGE + "waiting", width=1366)
+    open_page(page, component_origin, PAGE + "waiting-unready", width=1366)
     styled(page)
     note = page.locator(".updates-note")
     has_text(note, re.compile("looks every 15 minutes"))
@@ -98,7 +98,7 @@ def test_the_readers_own_hours_show_only_in_another_zone(page, component_origin)
         context = page.context.browser.new_context(timezone_id=zone)
         try:
             other = context.new_page()
-            open_page(other, component_origin, PAGE + "on", width=1366)
+            open_page(other, component_origin, PAGE + "on-unready", width=1366)
             row = other.locator("#updates-settings dd").nth(3)
             has_text(row, beside + own)
         finally:

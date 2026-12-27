@@ -719,7 +719,7 @@ def update_facts(values):
     in their order: the label and what is chosen."""
     switch = {"on": _("on"), "off": _("off")}
     often = {
-        "hourly": _("each hour of the window"),
+        "hourly": _("every hour between these times"),
         "daily": _("once a day"),
         "weekly": _("once a week, on %(day)s") % {"day": _(values["day"].capitalize())},
     }

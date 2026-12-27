@@ -23,3 +23,26 @@
   #updates-state { min-height: 3lh; }
   #updates-now .updates-list dd { min-height: 2lh; }
 }
+/* The settings form (updates-form.html). */
+#updates-form .panel-body > * + *, .updates-group > * + *, .updates-group fieldset > * + * { margin-top: var(--s4); }
+#updates-form fieldset > legend { font-size: var(--text-md); font-weight: 600; }
+#updates-form select, #id_deferral_days { max-width: 18rem; }
+/* How often and its day, then From and To: two and two. */
+.updates-times { display: grid; grid-template-columns: repeat(2, minmax(0, 18rem)); gap: var(--s3) var(--s5); }
+.updates-opens { display: contents; }
+/* The day's note, or a time's reading, takes turns with the field's refusal in
+   one line under the box. */
+#updates-form :is(div:has(> input[data-time-entry]), [data-schedule-field="weekday"]) { display: grid; align-content: start; }
+#updates-form div:has(> .field-error-line > .errorlist:not([hidden])) > .time-reading,
+#updates-form [data-schedule-field="weekday"]:has(> .field-error-line > .errorlist:not([hidden])) > .helptext { visibility: hidden; }
+#updates-form :is(input[data-time-entry], [data-schedule-field="weekday"] > select) { grid-row: 2; }
+#updates-form :is(div:has(> input[data-time-entry]) > :is(.field-error-line, .time-reading), [data-schedule-field="weekday"] > :is(.field-error-line, .helptext)) { grid-area: 3 / 1; margin: var(--s1) 0 0; }
+/* Lines that come and go keep their room (UI-R-011). */
+#updates-form .updates-why { min-height: 1lh; margin-top: var(--s1); }
+.updates-window { min-height: 1lh; }
+.updates-window.is-error { color: var(--danger); font-weight: 600; }
+@media (max-width: 40rem) {
+  .updates-times { grid-template-columns: minmax(0, 1fr); }
+  #updates-form :is(.updates-why, .updates-window) { min-height: 2lh; }
+  #updates-outcome { min-height: 2lh; white-space: normal; }
+}

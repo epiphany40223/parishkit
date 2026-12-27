@@ -1,0 +1,11 @@
+{% load i18n static stewardship %}{% comment %}
+  The review of one change of the update settings (#3214;
+  update_settings_change.answer), drawn in the shared review dialog: a compact
+  review in the words System logs uses, then what the change brings that somebody
+  may not want. What the page says once it is saved claims no more than is known:
+  the server has still to read the settings, which the page's status shows.
+{% endcomment %}<div data-review-answer data-review-done="{% translate 'Settings saved. The top of the page says when the server uses them.' %}">
+{% include "stewardship/components/compact-review.html" with summary_id="updates-review-summary" %}
+<div id="updates-review-warnings">{% for warning in warnings %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{{ warning }}</p></div>{% endfor %}</div>
+{% reviewapply id="updates-review-apply" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
+</div>

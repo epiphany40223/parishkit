@@ -156,6 +156,29 @@ def test_the_first_of_several_things_is_said(file, in_use, trouble, expected):
     assert ahead in status.next and bool(status.next) == bool(ahead)
 
 
+@pytest.mark.parametrize(
+    ("file", "in_use", "beside_form", "words"),
+    [
+        (DAMAGED, DEFAULT, True, "Save them below"),
+        (DAMAGED, DEFAULT, False, "Ask your IT person"),
+        (DAMAGED, None, True, "Save good ones below"),
+        (DAMAGED, None, False, "Ask your IT person"),
+        # A save here would not help, or there is no form for it.
+        (found(), DEFAULT, True, "Ask your IT person"),
+        (NEWER, DEFAULT, True, "Ask your IT person"),
+        (UNTRUSTED, DEFAULT, True, "Ask your IT person"),
+    ],
+)
+def test_damaged_settings_are_put_right_in_the_form_where_there_is_one(
+    file, in_use, beside_form, words
+):
+    updates = UPDATES._replace(in_use=in_use)
+    status = views.status(file, updates, NOW, beside_form)
+    assert words in status.note
+    plain = views.status(file, updates, NOW)
+    assert (status.title, status.next) == (plain.title, plain.next)
+
+
 def test_a_server_without_updates_is_said_before_anything_else():
     for file in (found(), MISSING, UNTRUSTED):
         status = views.status(file, update_status.Updates("missing"), NOW)

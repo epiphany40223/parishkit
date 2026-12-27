@@ -312,6 +312,9 @@ CONVERTED_PARTS_GROUPS = {
         "system-health-status.html",
         # Updates' status, which the open page polls (#3214).
         "updates-status.html",
+        # Its settings form and that form's review (#3214).
+        "updates-form.html",
+        "updates-review.html",
         "system-health-tile.html",
         "system-health-tile-problems.html",
         "system-health-tile-problem.html",
@@ -469,6 +472,8 @@ CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
 # converted page's review dialog, each with that page, whose dialog is
 # named after the part (#2775).
 VIEW_DRAWN_PARTS = {
+    # Updates' review of a change of its settings (#3214).
+    "updates-review.html": "updates-form.html",
     "go-live-start-review.html": "go-live-check.html",
     "go-live-confirm-review.html": "go-live-confirm.html",
     "production-cancel-review.html": "production-progress.html",

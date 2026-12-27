@@ -16517,10 +16517,11 @@ The **Updates** page (`/admin/system/updates/`, Administrators only) says
 whether and when the site updates itself, for a parish whose server has the
 updater of the [host-tooling spec](../../host-tooling/spec.md#timer-and-policy).
 It is a page of its own, since System health is re-read every 10 seconds and
-holds no settings.
+holds no settings. An Administrator changes the settings here too.
 
-- **Two files, compared.** The page reads the update settings (P-9) and the
-  updater's status file (HT-R-031), and changes neither. The settings count as
+- **Two files, compared.** The page reads the update settings (P-9), which
+  it changes only when somebody saves here, and the updater's status file
+  (HT-R-031), which it never changes. The settings count as
   used by the server only when the ones its last run used are the same, not
   because it ran after they were saved: it goes by earlier ones when it cannot
   take the file.
@@ -16545,21 +16546,56 @@ holds no settings.
   13. What the settings do: updates are installed, not installed by the server
       itself, held, or not looked for; and, if so, that nobody saved them, or
       that the saved ones are damaged or gone.
+
+  Where the saved settings are damaged and the form is below, 6 and 11 say to
+  save good ones there; without the form, they name the IT person.
 - **The facts** are the installed version, the version that waits, in the words
   and by the rule of [Home's updates line](#home-page) ("none to show" where
   Home names none), the last check, the last update,
   when an update may next start, when the settings were saved and when the
   server last read them. The next start is a moment that the updater
   gives; the portal works out no change of clocks itself. It is shown only
-  while the server goes by the settings on the page and nothing stops updates.
-- **The settings** are shown in words, their hours in the time zone they
-  were saved in, with the reader's own time beside them where that differs
-  ([exception](../ui/spec.md#exceptions) to UI-R-018). With no settings saved,
-  they are the ones that the server says it goes by; none are listed while it
-  installs nothing for want of settings it can use.
-- All of it re-reads itself from `/admin/system/updates/status/` every
-  30 seconds ([UI-R-012](../../ui-conventions/spec.md)), passively, and the
-  settings, which may come or go, are last, so nothing moves (UI-R-011).
+  while the server goes by the saved settings and nothing stops updates.
+- **The settings form** starts from the saved settings; with none that can be
+  used, from those the server says it goes by, or else from daily, 2:00 AM to
+  5:00 AM, two days' wait. It says that nothing is saved, or that saving
+  replaces settings the page can't use. A field without effect is greyed in
+  its place and a reserved line says which switch it needs (UI-R-014); its
+  saved value is kept. The day applies only to once a week.
+- **Whose clock.** The hours are shown and typed in the browser's time zone,
+  as every time is, and a line says so when they were saved for another zone.
+  A save that leaves day and hours as shown keeps the stored ones
+  ([P-6](../../host-tooling/spec.md#timer-and-policy)), also those of an
+  earlier save that the server goes by while the file is damaged. Its
+  default, which nobody chose, is saved for the reader's zone. A line under
+  the hours says how long the window is; equal times are the whole day, and
+  less than an hour is refused.
+- **Save** opens the shared [review dialog](../ui-conventions/spec.md) with a
+  compact review, in the words of System logs, and warns of what the change
+  brings: checks or installing turned off, the hold turned on, no wait after
+  a release is published, or hours that touch 7:00 AM to 9:00 PM in the zone
+  being saved. Apply writes the file at once: there is no configuration
+  request and no Change status. The page then says only that the settings are
+  saved, and that its top, the status part, says when the server uses them;
+  that part is read again at once.
+- **A save is refused,** with its own words for what to do and with the form
+  as it was typed, when the settings changed since the page was opened (here
+  or on the server), when another save is under way, or when the server
+  cannot write the file (not ready, disk full, too many lines added by hand).
+  Another save under way, which only waiting clears, is a warning (UI-R-025).
+  An Apply that is repeated answers as the first and records nothing more.
+- **No form.** Where updates are not set up, where the settings' directory is
+  not ready for a save, and where a newer version saved the settings, the
+  page lists the settings in words instead and says why they cannot be
+  changed, once: no second notice repeats the state line. Their hours are in
+  the time zone they were saved in, with the reader's own time beside them
+  where that differs ([exception](../ui/spec.md#exceptions) to UI-R-018).
+  With no settings saved, they are the ones that the server says it goes by;
+  none are listed while it installs nothing for want of settings it can use.
+- The status part, with that list where there is one, re-reads itself from
+  `/admin/system/updates/status/` every 30 seconds
+  ([UI-R-012](../../ui-conventions/spec.md)), passively. The form is no part of
+  it, so nothing moves or changes while somebody fills it in (UI-R-011).
 
 ## Logs
 
