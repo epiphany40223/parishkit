@@ -96,9 +96,9 @@ def command(page, origin, address, name, fixture):
     return offset, posts
 
 
-def stayed(page, offset):
+def stayed(page, offset, *, reach=1):
     """Check that the page did not reload and did not jump back to the top:
-    the mark survives, the page sits within a viewport of where the reader
+    the mark survives, the page sits within ``reach`` viewports of where the reader
     was (or as far down as a shorter page still goes), and the focused
     element is in view."""
     from playwright.sync_api import expect  # imported late: collection needs no browser
@@ -108,7 +108,9 @@ def stayed(page, offset):
     lowest = page.evaluate(
         "document.documentElement.scrollHeight - document.documentElement.clientHeight"
     )
-    assert page.evaluate("scrollY") >= min(offset, lowest) - VIEWPORT["height"]
+    assert page.evaluate("scrollY") >= (
+        min(offset, lowest) - reach * VIEWPORT["height"]
+    )
     assert page.evaluate("scrollY") > 0
     assert page.evaluate(
         "() => { const box = document.activeElement.getBoundingClientRect();"
@@ -176,7 +178,9 @@ def test_prepare_commands_are_in_place(
     offset = wheel_to(page, button)
     button.click()
     announced(page, message)
-    stayed(page, offset)
+    # The focus goes to the step's heading, and the room kept for the longest
+    # text (#4039) is between it and the row: more than this low viewport.
+    stayed(page, offset, reach=1.5)
     visible(page.get_by_text(shown, exact=False))
     hidden(page.get_by_role("button", name=name, exact=True))
     assert posts == [component_origin + PREPARE]
