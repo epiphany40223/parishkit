@@ -9,6 +9,7 @@ import io
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from html import unescape
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -331,6 +332,40 @@ def test_a_pledge_with_nothing_to_enter_says_so_first(monkeypatch, stage, words)
     ]
     [cells] = pledge_review_views.export_rows([row], ZONE)
     assert cells[pledge_review_views.HEADINGS.index("Annual pledge to enter")] == ""
+
+
+@pytest.mark.parametrize(
+    ("stage", "observed", "words"),
+    [
+        (
+            "to_enter_by_hand",
+            "1200.00",
+            "$1,200.00. ParishSoft already holds this amount. Check the frequency.",
+        ),
+        (
+            "to_review",
+            "1200.00",
+            "$1,200.00. ParishSoft already holds this amount. Check the frequency.",
+        ),
+        ("to_review", "0", "$0.00. Nothing to enter: ParishSoft holds no pledge."),
+        ("ignored", "1200.00", "$1,200.00. ParishSoft now holds the Family's amount."),
+    ],
+)
+def test_a_card_says_what_parishsoft_already_holds(monkeypatch, stage, observed, words):
+    """In the page's own words, above the Family's answer (#4030)."""
+    decision = {"to_enter_by_hand": "accepted", "ignored": "ignored"}.get(stage)
+    row = pledge_samples.pledge_row(
+        pledge_samples.item(
+            stage,
+            decision and pledge_samples.review(decision),
+            check="ignored_now_matches" if stage == "ignored" else "confirmed",
+            observed=observed,
+        )
+    )
+    _, lines = pledge_card(monkeypatch, row)
+    top = lines[: [line[0] for line in lines].index("sub")]
+    assert top[-1] == ("ParishSoft annual pledge", words, None)
+    assert words.endswith(unescape(str(pledge_review_views._stage_line(row, ""))))
 
 
 def test_two_changes_of_one_family_never_share_a_card():

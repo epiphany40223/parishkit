@@ -650,13 +650,16 @@ def pledges_xlsx(rows, zone, *, testing=False):
 
 
 def card_cells(rows, lines):
-    """The PDF cards' cells: ``export_rows``' ``lines`` of ``rows``, but a pledge
-    with nothing to enter says so, and why, where the amount to enter stands.
+    """The PDF cards' cells: ``export_rows``' ``lines`` of ``rows``, in two more
+    words than the CSV and XLSX (#4042).
 
-    A card leaves a blank field out, so the Family's own amount would come first
-    and could be typed in its place (#4042). CSV and XLSX keep the blank cell.
+    A pledge with nothing to enter says so, and why, where the amount to enter
+    stands: a card leaves a blank field out, so the Family's own amount would
+    come first and could be typed in its place. And the page's words about an
+    amount ParishSoft already holds (``found_words``) follow that amount.
     """
     amount = HEADINGS.index("Annual pledge to enter")
+    held = HEADINGS.index("ParishSoft annual pledge")
     cells = []
     for row, line in zip(rows, lines, strict=True):
         line = list(line)
@@ -664,6 +667,8 @@ def card_cells(rows, lines):
             stage = row["placement"].stage
             none = "None" if stage is Stage.IGNORED else "None yet"
             line[amount] = f"{none}: {stage.label}"
+        if words := found_words(row):
+            line[held] = f"{line[held]}. {words}" if line[held] else words
         cells.append(line)
     return cells
 
@@ -674,7 +679,7 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
     A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
     columns and values (#966), with two differences: the times read in the
     parish's compact date format, which the caller lends (``dates.using``),
-    and a pledge with nothing to enter says so (``card_cells``).
+    and a pledge there is no need to enter says so (``card_cells``).
     """
     from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
@@ -1022,6 +1027,22 @@ def held_words(row):
     return HELD if frequency in ("", NO_FREQUENCY) else f"{HELD} Check the frequency."
 
 
+def found_words(row):
+    """What the latest check found that keeps the row's stage, or "".
+
+    That ParishSoft already holds the amount, or at $0.00 that there is nothing
+    to enter, or that it now holds an Ignored pledge's: the page's line under
+    the Stage and the PDF card's ParishSoft annual pledge.
+    """
+    stage, item = row["placement"].stage, row["item"]
+    if stage in BEFORE_STEP and item.check == "confirmed":
+        nothing = item.observed is not None and item.observed == 0
+        return NOTHING if nothing else held_words(row)
+    if stage is Stage.IGNORED and item.check == "ignored_now_matches":
+        return IGNORED_HELD
+    return ""
+
+
 def _stage_line(row, decision, principal=None):
     """The line under a row's Stage, as safe HTML (or "").
 
@@ -1037,13 +1058,9 @@ def _stage_line(row, decision, principal=None):
     decision, that the decision is no longer in force.
     """
     parts = [format_html("{}", decision)] if decision else []
-    found = row["placement"]
     item = row["item"]
-    if found.stage in BEFORE_STEP and item.check == "confirmed":
-        nothing = item.observed is not None and item.observed == 0
-        parts.append(format_html("{}", NOTHING if nothing else held_words(row)))
-    if found.stage is Stage.IGNORED and item.check == "ignored_now_matches":
-        parts.append(format_html("{}", IGNORED_HELD))
+    if words := found_words(row):
+        parts.append(format_html("{}", words))
     if item.review and not item.in_force:
         parts.append(format_html("{}", CHANGED))
     by, at = mark(row)

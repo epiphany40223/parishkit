@@ -4970,7 +4970,8 @@ section is the page.
   then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
   to enter says so in the amount's place, with its Stage ("None yet: To review",
   "None yet: Conflict", "None: Ignored"), where the CSV and XLSX keep a blank
-  cell. The Family's answer, the reviewer's and the decisions follow, each
+  cell. The page's words about an amount ParishSoft already holds (above) follow
+  that amount in ParishSoft annual pledge, on the card alone. The Family's answer, the reviewer's and the decisions follow, each
   starting a line, under the heading "The Family's answer and its review", so
   the Family's amount is never read as the one to enter
   ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)).
