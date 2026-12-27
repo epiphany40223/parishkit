@@ -177,7 +177,8 @@
 .find [data-find-family-results][hidden] { display: none; }
 .find [data-find-family-results] ul { list-style: none; margin: 0; padding: 0; }
 /* Its answer (find-family-results.html, find-family-v1.js): a summary line,
-   then each Family's name with its DUID and envelope beneath, and See all.
+   then each Family's name with its street, DUID and envelope beneath, and See
+   all. The street comes first (#4045), and long details wrap.
    Named by hooks and structure, since its classes are classic ones. */
 .find [data-find-family-results] > p { margin: 0 var(--s1) var(--s2); color: var(--text-muted); font-size: var(--text-xs); }
 .find [data-find-family-results] li > a { display: block; padding: var(--s2); border-radius: var(--radius); color: var(--text); text-decoration: none; }

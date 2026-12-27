@@ -262,7 +262,11 @@ def test_mailing_columns_merge_postal_outreach_into_the_directory(
             {"reason": "no_head", "responses": "yes"},
         ):
             response, body = search(browser, route, values)
-            assert response.status_code == 200 and filtered in body
+            # A search that finds nothing also says what else to try (#4045).
+            tries = b"No Families match these filters. Check the spelling, or" in body
+            assert response.status_code == 200 and tries is ("search" in values)
+            assert tries or filtered in body
+            assert b"Select Clear filters to list every campaign Family." in body
             assert b"No campaign Families in the ParishSoft data yet." not in body
         # Without mailing columns the same filter finds the Family, without
         # the mailing columns.

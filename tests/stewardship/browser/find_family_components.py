@@ -30,6 +30,7 @@ def _answer(count, total):
         {
             "family_id": str(UUID(int=index + 1)),
             "display_name": f"Example {index + 1}, Anna and Ben",
+            "street": "" if index == 1 else f"{100 + index} Example Street",
             "family_duid": 100 + index,
             "envelope": str(500 + index),
         }

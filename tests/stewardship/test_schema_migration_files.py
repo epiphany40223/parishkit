@@ -890,6 +890,9 @@ FROZEN = {
     "0285_going_live_changes.sql": (
         "32212eafe7c5229efe456de5a35dc979a244c3e93437e0a1898939663a011d40"
     ),
+    "0286_family_search_words.sql": (
+        "770596524803d846390d3a249f330bc90b1437fb3ddbbd95b45ad9756e7284fb"
+    ),
 }
 
 
