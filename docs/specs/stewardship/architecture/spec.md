@@ -367,7 +367,18 @@ default application limits are:
   initiation proves nothing and gives nobody access;
 - 10 failed/invalid callbacks per source IP per 10 minutes; and
 - 5 signed-but-denied callbacks per 15 minutes for each keyed Google `sub`/email
-  fingerprint, plus the callback IP limit.
+  fingerprint.
+
+A signed-but-denied callback, one whose account Google verified and policy
+refused, or whose account is over its own limit, doesn't count toward its
+address's ten ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
+Otherwise ten leaders in one room who first choose a private Google account
+would lock everybody there out. An invalid or failed callback for which Google
+has verified no account does count (one cancelled at Google is no failure), and
+an address that reached its ten gets no callback through, whoever sends it. A
+callback reaches Google only with the one-use state of an initiation, so each
+account tried uses up one initiation, counted at the address that made it. The
+deployment-wide detector counts signed-but-denied callbacks too.
 
 Exceeding a limit returns the safe "Too many sign-in attempts" denial
 response with `429` and a progressive `Retry-After`, capped at one hour; the

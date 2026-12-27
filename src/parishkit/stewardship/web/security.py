@@ -159,6 +159,9 @@ def login_denial(
 ):
     """Accessible error with a fixed retry route, never an input redirect.
 
+    An Admin ``busy`` page's link is empty: the browser loads its own address
+    again, and nothing of the request is put into the page (SEC-R-002, #4017).
+
     The one exception is ``busy_link``, whose "Try again" opens
     ``link_address``: the address this very request was for, an emailed link
     refused before its token was read (#3802). The caller checks that it has
