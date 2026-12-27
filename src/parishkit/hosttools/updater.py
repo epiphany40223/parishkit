@@ -144,7 +144,8 @@ def usage(parts):
         (
             "--resume",
             "by hand, go on with a change marked failed, to its target or with "
-            "--to to a newer release, running its change again",
+            "--to to that or a newer release, running its change again; without "
+            "--to, only its last checks if nothing else is left of it",
         ),
         (
             "--record-running",

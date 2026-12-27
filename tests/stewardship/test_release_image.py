@@ -518,6 +518,10 @@ TAG = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
 UPDATER_SHA256 = "f" * 64
 SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/release.yml"
 PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
+# The installer's name in that release (#3689), and what the signing job's
+# step that builds it hands to the later ones.
+INSTALLER = f"parishkit-stewardship-install-{TAG.removeprefix('stewardship-v')}.pyz"
+INSTALLER_NAME = "${{ steps.installer.outputs.name }}"
 
 
 def sync_release():
@@ -706,6 +710,7 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
     for name, asset in (
         ("Attest the release record's build provenance", "release.json"),
         ("Attest the schema fingerprint's build provenance", "schema-fingerprint.json"),
+        ("Attest the installer's build provenance", INSTALLER_NAME),
         ("Attest the checksums' build provenance", "SHA256SUMS"),
     ):
         step = steps[name]
@@ -715,8 +720,12 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
         }
         bundle = f"steps.{step['id']}.outputs.bundle-path"
         keep = steps["Keep each bundle beside what it attests"]
-        assert bundle in json.dumps(keep["env"])
-        assert f"release-record/{asset}.sigstore.json" in keep["run"]
+        (variable,) = [name for name, value in keep["env"].items() if bundle in value]
+        kept = asset.replace(INSTALLER_NAME, "${INSTALLER}")
+        copied = f"${{RUNNER_TEMP}}/release-record/{kept}.sigstore.json"
+        assert f'cp "${{{variable}}}" "{copied}"\n' in keep["run"]
+    for name in ("Keep each bundle beside what it attests", "Verify as a host will"):
+        assert steps[name]["env"]["INSTALLER"] == INSTALLER_NAME
     upload = steps["Upload the release record"]["with"]
     assert upload["name"] == "release-record"
     assert upload["if-no-files-found"] == "error"
@@ -943,6 +952,54 @@ def fingerprint_file(tmp_path):
     return path
 
 
+def build_installer(tmp_path, **env):
+    """Run the signing job's own step that builds the installer (#3689) into
+    tmp_path; return its result and its outputs."""
+    step = steps_of(release()["jobs"]["sign-release"])["Build the installer"]
+    output = tmp_path / "installer-output"
+    output.write_text("")
+    env = {**step["env"], "GITHUB_OUTPUT": str(output), **env}
+    result = run_step(tmp_path, step, cwd=ROOT, **env)
+    return result, dict(line.split("=") for line in output.read_text().splitlines())
+
+
+def test_the_signing_job_builds_the_installer_before_it_signs(tmp_path):
+    """From the tagged checkout, the same bytes each time, with its sha256 as
+    a job output for the publish job (#3689)."""
+    built = []
+    for name in ("first", "second"):
+        (tmp_path / name).mkdir()
+        result, outputs = build_installer(tmp_path / name)
+        assert result.returncode == 0, result.stdout + result.stderr
+        data = (tmp_path / name / INSTALLER).read_bytes()
+        assert outputs == {
+            "name": INSTALLER,
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        built.append(data)
+    assert built[0] == built[1]
+    jobs = release()["jobs"]
+    job = jobs["sign-release"]
+    assert steps_of(job)["Build the installer"]["id"] == "installer"
+    assert job["outputs"] == {
+        "installer-sha256": "${{ steps.installer.outputs.sha256 }}"
+    }
+    names = [step.get("name") for step in job["steps"]]
+    assert names.index("Build the installer") < names.index("Sign the image")
+    publish = steps_of(jobs["publish"])["Publish GitHub release"]
+    assert publish["env"]["INSTALLER_SHA256"] == (
+        "${{ needs.sign-release.outputs.installer-sha256 }}"
+    )
+
+
+def test_an_installer_that_does_not_build_stops_the_release(tmp_path):
+    """Before anything is signed, with words that say what to do (#3689)."""
+    result, outputs = build_installer(tmp_path, SOURCE_DATE_EPOCH="")
+    assert result.returncode == 1 and outputs == {}
+    assert "::error::The installer could not be built" in result.stdout
+    assert "Nothing was signed" in result.stdout
+
+
 def verify(tmp_path, **env):
     """Run the "Verify as a host will" step on a record written for IMAGE;
     return its result and cosign's calls."""
@@ -950,6 +1007,8 @@ def verify(tmp_path, **env):
     assert step["working-directory"] == "${{ runner.temp }}/release-record"
     folder = tmp_path / "release-record"
     folder.mkdir()
+    built, _ = build_installer(tmp_path)
+    assert built.returncode == 0, built.stdout + built.stderr
     answer = tmp_path / "service-images.json"
     answer.write_text(
         json.dumps(dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64))
@@ -970,6 +1029,8 @@ def verify(tmp_path, **env):
                 PREVIOUS,
                 "--fingerprint",
                 str(fingerprint_file(tmp_path)),
+                "--installer",
+                str(tmp_path / INSTALLER),
                 "--out",
                 str(folder),
             ]
@@ -991,6 +1052,7 @@ def verify(tmp_path, **env):
             "RUNNER_TEMP": str(tmp_path),
             "REFERENCE": IMAGE,
             "UPDATER_SHA256": UPDATER_SHA256,
+            "INSTALLER": INSTALLER,
             **env,
         },
         capture_output=True,
@@ -1041,6 +1103,14 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
             *exact,
             "schema-fingerprint.json",
         ],
+        [
+            blob,
+            "--bundle",
+            f"{INSTALLER}.sigstore.json",
+            *provenance,
+            *exact,
+            INSTALLER,
+        ],
         ["verify", *exact, IMAGE],
         ["verify-attestation", *provenance, *exact, IMAGE],
         [
@@ -1069,12 +1139,13 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
         # A bundle that does not verify: nothing of the record is read.
         ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
         # The record names another image than the one pushed.
-        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 3, "not the pushed"),
+        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 4, "not the pushed"),
         # Or another updater than the one taken out of it (#3582).
-        ({"UPDATER_SHA256": "e" * 64}, 3, "but the pushed image's updater"),
+        ({"UPDATER_SHA256": "e" * 64}, 4, "but the pushed image's updater"),
         ({"FAIL_ON": "schema-fingerprint.json.sigstore.json"}, 3, None),
-        ({"FAIL_ON": "spdx"}, 6, None),
-        ({"ACCEPT_WRONG": "1"}, 7, "accepted another release's identity"),
+        ({"FAIL_ON": f"{INSTALLER}.sigstore.json"}, 4, None),
+        ({"FAIL_ON": "spdx"}, 7, None),
+        ({"ACCEPT_WRONG": "1"}, 8, "accepted another release's identity"),
     ],
 )
 def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
@@ -1198,10 +1269,14 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
     assert result.returncode == 0, result.stdout + result.stderr
     # The same file then goes into the release.
     answer = dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64)
+    assert build_installer(tmp_path)[0].returncode == 0
+    writing = steps_of(signing)["Write the release record"]
+    assert writing["env"]["INSTALLER"] == INSTALLER_NAME
     result = run_step(
         tmp_path,
-        steps_of(signing)["Write the release record"],
+        writing,
         cwd=ROOT,
+        INSTALLER=INSTALLER,
         REFERENCE=IMAGE,
         SERVICES=json.dumps(answer),
         UPDATER_SHA256=UPDATER_SHA256,
@@ -1210,3 +1285,139 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
     assert result.returncode == 0, result.stdout + result.stderr
     written = tmp_path / "release-record" / "schema-fingerprint.json"
     assert written.read_bytes() == content
+
+
+# Stand in for gh and curl after a release (#3689): record each call, answer
+# with ASSETS (none: as for a release that is not there), and "download" the
+# installer, changed if CHANGED is set, with the checksums of a whole release.
+FAKE_FETCH = """
+gh() {
+    echo "gh $*" >>"$CALLS"
+    case "$1" in
+        release) [ -n "$ASSETS" ] && echo "$ASSETS" ;;
+        attestation) [ -z "${FORGED-}" ] ;;
+    esac
+}
+curl() {
+    echo "curl $*" >>"$CALLS"
+    printf 'the installer%s' "${CHANGED-}" >"$INSTALLER"
+    printf '%s  %s\\n' "$SHA256" "$INSTALLER" "$SHA256" release.json >SHA256SUMS
+}
+"""
+
+
+def install_workflow():
+    """The whole-install test's workflow (#3688) and its one job."""
+    path = ROOT / ".github/workflows/stewardship-install.yml"
+    workflow = yaml.safe_load(path.read_text())
+    return workflow, workflow["jobs"]["install"]
+
+
+def fetch_published(tmp_path, tag=TAG, **env):
+    """Run the step that fetches a release's installer; return its result,
+    the calls it made and its outputs."""
+    step = steps_of(install_workflow()[1])[
+        "Fetch the installer that the release published"
+    ]
+    assert "${{" not in step["run"]  # a typed tag comes only as RELEASE
+    calls, output = tmp_path / "calls", tmp_path / "output"
+    calls.touch()
+    output.touch()
+    result = run_step(
+        tmp_path,
+        {"run": FAKE_FETCH + step["run"]},
+        RELEASE=tag,
+        GITHUB_REPOSITORY="o/r",
+        GITHUB_OUTPUT=str(output),
+        CALLS=str(calls),
+        INSTALLER=INSTALLER,
+        SHA256=hashlib.sha256(b"the installer").hexdigest(),
+        **{"ASSETS": f"release.json\n{INSTALLER}", **env},
+    )
+    return result, calls.read_text().splitlines(), output.read_text()
+
+
+def test_the_published_installer_is_fetched_and_checked_as_the_guide_says(tmp_path):
+    """With the guide's own commands, quotes aside, so that neither changes
+    without the other (#3689)."""
+    result, calls, output = fetch_published(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{INSTALLER}: OK" in result.stdout
+    assert (tmp_path / "install.pyz").read_text() == "the installer"
+    assert output == f"tag={TAG}\n"
+    assert [call.split()[:2] for call in calls] == [
+        ["gh", "release"],
+        ["curl", "-fsSL"],
+        ["gh", "attestation"],
+    ]
+    guide = (ROOT / "docs/guides/stewardship-install.md").read_text()
+    version = TAG.removeprefix("stewardship-v")
+    typed = [line.strip().replace("X.Y.Z", version) for line in guide.splitlines()]
+    url = f"https://github.com/epiphany40223/parishkit/releases/download/{TAG}"
+    assert f"U={url.replace(version, '$V')}" in typed
+    assert calls[1].replace(url, "$U").replace(version, "$V") in typed
+    assert calls[2] in typed
+    step = steps_of(install_workflow()[1])[
+        "Fetch the installer that the release published"
+    ]
+    (check,) = [line for line in step["run"].splitlines() if "sha256sum" in line]
+    assert check in typed
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made", "said"),
+    [
+        ({"tag": ""}, 0, "must have the form stewardship-vX.Y.Z"),
+        ({"tag": "sync-v1.2.3"}, 0, "must have the form"),
+        ({"tag": f"{TAG}-rc1"}, 0, "must have the form"),
+        ({"tag": f"{TAG}\n::notice::x"}, 0, "must have the form"),
+        ({"tag": "stewardship-v1.2.3$(id)"}, 0, "must have the form"),
+        ({"ASSETS": ""}, 1, "no published release"),
+        ({"ASSETS": "withheld"}, 1, "is a prerelease"),
+        ({"ASSETS": "release.json\nSHA256SUMS"}, 1, "before releases published one"),
+        ({"CHANGED": "!"}, 2, f"{INSTALLER}: FAILED"),
+        ({"FORGED": "1"}, 3, f"{INSTALLER}: OK"),
+    ],
+)
+def test_no_other_installer_is_tested(tmp_path, env, calls_made, said):
+    """A tag of another form reaches no command and is not repeated; every
+    other failure leaves nothing for the later steps."""
+    result, calls, output = fetch_published(tmp_path, **env)
+    assert result.returncode != 0 and output == ""
+    assert said in result.stdout and "::notice::" not in result.stdout
+    assert len(calls) == calls_made
+    assert not (tmp_path / "install.pyz").exists()
+
+
+def test_the_end_of_a_release_starts_the_whole_install_test():
+    """GitHub starts nothing for a release that its own token published, so
+    the end of release.yml's run does (#3689): a successful one that a push
+    started. It has read-only rights, and runs the release's own cases. The
+    event, not the name, chooses the published file, so that a lost name
+    fails instead of testing a branch's installer."""
+    workflow, job = install_workflow()
+    after = workflow[True]["workflow_run"]
+    assert after == {"workflows": [release()["name"]], "types": ["completed"]}
+    names = [
+        yaml.safe_load(path.read_text())["name"]
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+    ]
+    assert names.count(release()["name"]) == 1
+    assert list(release()[True]) == ["push"]
+    for fact in ("event == 'push'", "conclusion == 'success'"):
+        assert f"github.event.workflow_run.{fact}" in job["if"]
+    assert set(workflow["permissions"].values()) == {"read"}
+    assert "permissions" not in job
+    steps = steps_of(job)
+    fetch = steps["Fetch the installer that the release published"]
+    build = steps["Build the installer for the newest release"]
+    assert (fetch["if"], build["if"]) == (
+        "${{ github.event_name == 'workflow_run' || inputs.tag }}",
+        "${{ steps.published.outcome == 'skipped' }}",
+    )
+    name = "${{ inputs.tag || github.event.workflow_run.head_branch }}"
+    assert fetch["env"]["RELEASE"] == name
+    order = list(steps)
+    checkout = "Check out repository"
+    assert order.index(fetch["name"]) < order.index(checkout)
+    assert "steps.published.outputs.tag" in steps[checkout]["with"]["ref"]

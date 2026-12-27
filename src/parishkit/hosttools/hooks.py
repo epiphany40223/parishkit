@@ -51,6 +51,13 @@ Each hook is called with a ``Context`` and the inputs its row names:
   ``HookFailed`` with ``outcome=FAILED`` when the change had begun, having
   reported how far it got (HT-R-046), and with no outcome when it got no
   answer, which a timer's run asks again at its next firing (#3574);
+- ``recheck(target)`` (*Proposed, #3664*), in a resume of a change to the
+  same ``target`` that failed: when it is proved that only the last checks
+  were left to pass, make those alone again, start what waited for them and
+  return True, the site then as after ``change``. Anything else it returns
+  is why not, in words, with nothing changed: the resume runs in full. It
+  raises ``HookFailed`` when the checks fail again, nothing changed, and
+  with ``outcome=FAILED`` when what it started then fails;
 - ``serving(release)`` (*Proposed, #3577*) returns a list of reasons the
   site does not serve as ``release``, empty when it does:
   ``--record-running`` asks it before it records anything, with the
@@ -166,6 +173,8 @@ HOOKS = {
         # its record is marked failed), and the check before
         # ``--record-running`` records the release that runs.
         Hook("undo", True, REFUSED, True),
+        # A resume's, in place of the whole change (#3664).
+        Hook("recheck", True, REFUSED, True),
         Hook("serving", False, REFUSED, True),
     )
 }

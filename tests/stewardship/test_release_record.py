@@ -1,6 +1,7 @@
 """Stewardship's release record (#3216; host-tooling spec, HT-R-007, "The
 release record" and "Verification" step 3): tools/ci/release_record.py
 writes release.json and SHA256SUMS, and refuses what a host must refuse.
+The installer goes beside them (#3689), here as the build tool makes it.
 Its upgrade field holds the floor and a major version's manual
 prerequisites (HT-R-015, P-16; #3517).
 
@@ -8,9 +9,13 @@ release.yml's use of it, and the cosign checks around it, are in
 test_release_image.py.
 """
 
+import functools
 import hashlib
 import importlib.util
 import json
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -28,6 +33,8 @@ tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 
 TAG = "stewardship-v1.51.0"
+# The installer's name in that release (#3689).
+PYZ = "parishkit-stewardship-install-1.51.0.pyz"
 # The committed floor, before the fixture below replaces it.
 COMMITTED_FLOOR = tool.release_tags.UPGRADE_FLOOR
 IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
@@ -92,12 +99,36 @@ def fingerprint(tmp_path, *, objects=None, **header):
     return str(path)
 
 
+@functools.cache
+def zipapp(name, version):
+    """A host tool's bytes, built by the command that release.yml runs: only
+    the host tools' own tests may import them."""
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "built.pyz"
+        subprocess.run(
+            [sys.executable, "-B", "-m", "parishkit.stewardship.host.tools", name]
+            + ["--release", version, "--out", str(out)],
+            env={"PYTHONPATH": str(ROOT / "src"), "SOURCE_DATE_EPOCH": "315532800"},
+            check=True,
+            timeout=60,
+        )
+        return out.read_bytes()
+
+
+def installer(tmp_path, version="1.51.0", name="parishkit-stewardship-install"):
+    """A host tool as the build tool makes it, as a file."""
+    path = tmp_path / "built.pyz"
+    path.write_bytes(zipapp(name, version))
+    return str(path)
+
+
 def write(
     tmp_path,
     *extra,
     previous="stewardship-v1.50.0",
     answer=None,
     made=None,
+    built=None,
     tag=TAG,
     updater=UPDATER_SHA256,
 ):
@@ -119,6 +150,8 @@ def write(
             previous,
             "--fingerprint",
             made or fingerprint(tmp_path),
+            "--installer",
+            built or installer(tmp_path, tag.rpartition("v")[2]),
             "--out",
             str(out),
             *extra,
@@ -140,11 +173,11 @@ def reseal(out, record):
 
 
 def reseal_sums(out):
-    """SHA256SUMS of the two files that are there now."""
+    """SHA256SUMS of the three files that are there now."""
     (out / "SHA256SUMS").write_text(
         "".join(
             f"{hashlib.sha256((out / name).read_bytes()).hexdigest()}  {name}\n"
-            for name in ("release.json", "schema-fingerprint.json")
+            for name in ("release.json", "schema-fingerprint.json", PYZ)
         )
     )
 
@@ -167,14 +200,17 @@ def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, c
         "upgrade": {"min_from_version": "1.50.0", "manual_prerequisites": []},
         "updater": UPDATER,
     }
-    # The fingerprint is the very file it was given.
+    # The fingerprint and the installer are the very files it was given.
     made = (out / "schema-fingerprint.json").read_bytes()
     assert made == (tmp_path / "made.json").read_bytes()
+    built = (out / PYZ).read_bytes()
+    assert built == (tmp_path / "built.pyz").read_bytes()
     assert (out / "SHA256SUMS").read_text() == (
         f"{hashlib.sha256(data).hexdigest()}  release.json\n"
         f"{hashlib.sha256(made).hexdigest()}  schema-fingerprint.json\n"
+        f"{hashlib.sha256(built).hexdigest()}  {PYZ}\n"
     )
-    assert len(list(out.iterdir())) == 3
+    assert len(list(out.iterdir())) == 4
     # What a host and the workflow's verification then check.
     pushed = ("--image", IMAGE, "--services", services(tmp_path))
     assert check(tmp_path, *pushed, "--updater-sha256", UPDATER_SHA256) == 0
@@ -260,6 +296,8 @@ def test_a_record_that_would_be_wrong_is_not_written(
             previous,
             "--fingerprint",
             fingerprint(tmp_path),
+            "--installer",
+            installer(tmp_path),
             "--out",
             str(out),
         ]
@@ -340,12 +378,13 @@ def test_a_downloader_refuses_a_record_that_is_not_this_release(
 
 
 def test_a_downloader_refuses_a_record_for_another_tag(tmp_path, capsys):
-    """The record's version must be the tag's: an older release's record,
-    attested for that release, is no record of this one."""
+    """An older release's files, attested for that release, are not this
+    one's: the installer's name says so first (#3689), and the record's
+    version must be the tag's too (the test above)."""
     assert write(tmp_path) == 0
     capsys.readouterr()
     assert check(tmp_path, tag="stewardship-v1.52.0") == 1
-    assert "not 1.52.0" in capsys.readouterr().out
+    assert "and parishkit-stewardship-install-1.52.0.pyz" in capsys.readouterr().out
     assert check(tmp_path, tag="sync-v1.51.0") == 1
 
 
@@ -358,24 +397,38 @@ def test_a_downloader_refuses_a_record_for_another_tag(tmp_path, capsys):
         ("{digest} release.json\n{other}  schema-fingerprint.json\n", "does not name"),
         ("", "does not name"),
         (
-            "0" * 64 + "  release.json\n{other}  schema-fingerprint.json\n",
+            "0" * 64 + "  release.json\n{other}  schema-fingerprint.json\n{pyz}",
             "release.json's sha256 is not the one SHA256SUMS names",
         ),
         (
-            "{digest}  release.json\n{digest}  schema-fingerprint.json\n",
+            "{digest}  release.json\n{digest}  schema-fingerprint.json\n{pyz}",
             "schema-fingerprint.json's sha256 is not the one SHA256SUMS names",
+        ),
+        # No installer, another release's, or other bytes (#3689).
+        ("{digest}  release.json\n{other}  schema-fingerprint.json\n", "does not name"),
+        (
+            "{digest}  release.json\n{other}  schema-fingerprint.json\n"
+            "{digest}  parishkit-stewardship-install-1.50.0.pyz\n",
+            "does not name",
+        ),
+        (
+            "{digest}  release.json\n{other}  schema-fingerprint.json\n"
+            f"{{digest}}  {PYZ}\n",
+            f"{PYZ}'s sha256 is not the one SHA256SUMS names",
         ),
     ],
 )
 def test_a_downloader_holds_the_files_to_their_checksums(tmp_path, capsys, sums, why):
-    """SHA256SUMS names the two files alone, each by the sha256 of its bytes."""
+    """SHA256SUMS names the three files alone, each by the sha256 of its
+    bytes."""
     assert write(tmp_path) == 0
     out = tmp_path / "out"
     digest, other = (
         hashlib.sha256((out / name).read_bytes()).hexdigest()
         for name in ("release.json", "schema-fingerprint.json")
     )
-    (out / "SHA256SUMS").write_text(sums.format(digest=digest, other=other))
+    pyz = f"{hashlib.sha256((out / PYZ).read_bytes()).hexdigest()}  {PYZ}\n"
+    (out / "SHA256SUMS").write_text(sums.format(digest=digest, other=other, pyz=pyz))
     capsys.readouterr()
     assert check(tmp_path) == 1
     assert why in capsys.readouterr().out
@@ -398,6 +451,30 @@ def test_a_downloader_reads_the_record_strictly(tmp_path, capsys, text):
     capsys.readouterr()
     assert check(tmp_path) == 1
     assert capsys.readouterr().out.startswith("::error::")
+
+
+def test_the_installer_must_be_this_releases(tmp_path, capsys):
+    """It installs only the release it is stamped with, so another's, another
+    tool or no zipapp is refused before anything is written, and by a
+    downloader as well (#3689)."""
+    broken = tmp_path / "broken"
+    broken.write_bytes(b"#!/usr/bin/python3 -IS\n")
+    updater = "parishkit-stewardship-update"
+    for make, why in (
+        (lambda: installer(tmp_path, "1.50.0"), "is not parishkit-stewardship-install"),
+        (lambda: installer(tmp_path, name=updater), "of 1.51.0"),
+        (lambda: str(broken), "the installer is not a zipapp"),
+    ):
+        assert write(tmp_path, built=make()) == 1
+        assert why in capsys.readouterr().out
+        assert not list((tmp_path / "out").iterdir())
+    assert write(tmp_path) == 0
+    out = tmp_path / "out"
+    (out / PYZ).write_bytes(Path(installer(tmp_path, "1.50.0")).read_bytes())
+    reseal_sums(out)
+    capsys.readouterr()
+    assert check(tmp_path) == 1
+    assert "is not parishkit-stewardship-install of 1.51.0" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

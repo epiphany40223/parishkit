@@ -1143,7 +1143,10 @@ case "$*" in
             exit 1
         fi
         echo "granted" ;;
-    *"exec -T caddy sha256sum"*) sha256sum "$FAKE_CADDYFILE" ;;
+    # FAKE_CADDY_LOADED: the Caddyfile caddy runs with, if not the rendered
+    # one; a path with nothing there is a caddy that does not run.
+    *"exec -T caddy sha256sum"*)
+        sha256sum "${FAKE_CADDY_LOADED:-$FAKE_CADDYFILE}" || exit 1 ;;
     *"pk-stewardship health"*) [ -z "$FAKE_WEB_FAIL" ] || exit 1 ;;
     *"ps --all --format json")
         for s in $(printf '%s\n' "${all[@]}" | grep -vxE 'postgres|valkey'); do
@@ -1577,9 +1580,11 @@ def run_host(
     # A stand-in that misread an argument as an option says so here.
     assert "Try 'grep --help'" not in output, output
     # The whole log is also kept on the host, named after the mode (a usage
-    # error ends before the log opens). A repeated run in the same second
+    # error ends before the log opens; `check`, an upgrade's last checks
+    # alone, logs as an upgrade). A repeated run in the same second
     # appends to the earlier run's file.
-    kept_logs = list(logs.glob(f"stewardship-{mode}-*.log"))
+    named = "upgrade" if mode == "check" else mode
+    kept_logs = list(logs.glob(f"stewardship-{named}-*.log"))
     if status != 2:
         assert kept_logs and all("Log: " in path.read_text() for path in kept_logs)
         assert again or len(kept_logs) == 1

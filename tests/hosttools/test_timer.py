@@ -1155,6 +1155,35 @@ def test_a_record_that_cannot_be_removed_is_notified_once_and_goes_later(finishe
     assert world.host.read(FILES.changing) is None
 
 
+def test_a_finished_resumes_record_goes_at_the_next_firing():
+    # *Proposed, #3664*: marked failed, as a resume's is to its end, but
+    # ``state.json`` names its release, so it holds no later update.
+    world = machine()
+    cut_short(world, "change", failed=True)
+    state = statefiles.read_state(world.host.durable(), FILES)
+    done = {**state, "release": TARGET.tag}
+    statefiles.write_state(world.host.durable(), FILES, done)
+    unlink = world.host.fs_unlink
+
+    def stuck(path):
+        if path == FILES.changing:
+            raise OSError(errno.EIO, "Input/output error")
+        return unlink(path)
+
+    world.host.fs_unlink = stuck
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    message = ended(world)["message"]
+    assert "that finished, but this run could not remove its record" in message
+    assert message.endswith("The next firing of the timer tries again.")
+    assert status(world)["held_for_person"] is False and len(notices(world)) == 1
+    world.host.fs_unlink = unlink
+    # Outside the window too.
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert world.host.read(FILES.changing) is None
+    assert status(world)["held_for_person"] is False
+    assert "undo" not in world.product.names()
+
+
 def test_a_run_by_hand_that_cannot_undo_marks_the_record():
     world = machine()
     cut_short(world, turn=DAY)

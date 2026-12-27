@@ -1430,7 +1430,8 @@ A line `... does not serve the sign-in page ...` comes after six tries. Open
 site is up again. If it does not, mend what the line names first (the
 certificate, port 443, `caddy` or `web`). By itself it is no reason to roll
 back. Under the [updater](#on-a-server-with-the-updater), the site stays held with its
-scheduler stopped, so scheduled work waits, until `--resume` has run.
+scheduler stopped, so scheduled work waits, until `--resume` has run
+(which then usually needs no downtime, *Proposed, #3664*).
 
 ### Service images (#3126)
 
@@ -2633,6 +2634,18 @@ site for a person. It ends in one of these ways:
     stopped services. Start nothing by hand then: run it again, or go back.
     It refuses, changing nothing, if another release runs than
     the one the change went from or to.
+    *(Proposed, #3664)* If only the last checks had failed, and what the
+    upgrade left is still in place, `--resume` makes those checks again and
+    then starts the scheduler, with the site up throughout. It says so
+    ("only those checks are made again"), or why it runs the whole upgrade
+    instead ("The last checks alone are not enough"). If the checks fail
+    again, nothing was changed: mend what the transcript names, then
+    `--resume` again. If they keep failing with nothing left to mend, have
+    the whole upgrade run again, with the site down for part of it, by
+    naming the same release: `--resume --to stewardship-vX.Y.Z`.
+    Once such a run has started the scheduler, even if it then failed or was
+    stopped, the next `--resume` is a whole one, with downtime. If the site
+    serves, `--record-running` records the release without it.
   - **Go back:** wait until `sudo docker ps` shows no one-off container of
     the project (one named `PROJECT-upgrade-…`, or with `run` in its name),
     since one may still be working. Then follow steps 1 to 6, with the
@@ -2660,7 +2673,8 @@ site for a person. It ends in one of these ways:
   - **Neither:** the run stopped before the upgrade began, and the
     scheduler may be stopped. The next run, or `--record-running`, starts
     it again, as above. After a `--resume`, neither does: start nothing by
-    hand, and run `sudo parishkit-stewardship-update --resume` again.
+    hand, and run `sudo parishkit-stewardship-update --resume` again (after
+    `Interrupted at recheck` the new release usually serves meanwhile).
 
 1. **Keep the updater from starting by itself.** Otherwise its timer could
    update the site between the steps below, or after a tool that failed
@@ -2767,7 +2781,8 @@ these ways:
 
 Every update makes the same comparison twice, with the old release before the
 change and with the new one once the update is done, and logs the result in
-`/var/log/parishkit/stewardship-update.log`. For now it is only reported: a
+`/var/log/parishkit/stewardship-update.log`. A `--resume` that makes only the
+last checks again compares once, when it is done. For now it is only reported: a
 difference, or a comparison that could not be made, does not stop an update.
 Each may take some minutes when GitHub or Docker does not answer. Stopping the
 updater during the last one leaves the update done.
