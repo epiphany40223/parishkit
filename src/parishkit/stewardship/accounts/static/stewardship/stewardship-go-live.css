@@ -39,6 +39,11 @@
 .go-live-page .go-live-resave > * + * { margin-top: var(--s4); }
 .go-live-page .go-live-resave p { margin: var(--s1) 0 var(--s2); }
 .go-live-page .go-live-resave ul { margin-top: 0; }
+/* Prepare's line saying what to do, over an invisible copy of its longest
+   text (.reserve-ghost), so a sample test that no longer counts is said
+   without moving the action row (UI-R-011, #4039). */
+.go-live-page .go-live-note-room { display: grid; }
+.go-live-page .go-live-note-room > p { grid-area: 1 / 1; min-width: 0; margin: 0; }
 /* The public web address check's result, above the action row: one grid cell
    holding the outcome shown over invisible copies of the others, so it is as
    tall as the tallest at every width and the row never moves when the result
@@ -50,7 +55,8 @@
 /* An invisible copy of Check readiness and public web address, with a
    button's box and type, under Start go-live once it takes that button's
    place: the longer label wraps on a phone, and a row that got shorter would
-   move a page scrolled to its end. */
+   move a page scrolled to its end. Prepare's row holds the room of its
+   longest primary so in every state, also without one (#4039). */
 .go-live-page .go-live-label-room { grid-area: next; justify-self: end; visibility: hidden; display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: var(--control-h); padding: 0 var(--s4); border: 1px solid transparent; font-size: var(--text-md); font-weight: 500; white-space: normal; text-align: center; }
 .go-live-page .go-live-label-room::before { content: attr(data-label); }
 
@@ -71,9 +77,10 @@
 /* The state's two lines under the boxes keep the rows the longest state's
    text needs at that width, and the state's heading the rows its longest
    wording wraps to, so Retry going away, or a state's longer line, moves
-   nothing under the pointer (#1585 slice 5). The action row keeps one
-   button's height even when it is empty: its rule, its padding and a
-   button (the row is border-box). */
+   nothing under the pointer (#1585 slice 5). Prepare's heading and detail
+   line keep the same rows (#4039). The action row keeps one button's height
+   even when it is empty: its rule, its padding and a button (the row is
+   border-box). */
 .go-live-page .production-line { min-block-size: 2lh; }
 .go-live-page .production-actions { min-block-size: calc(var(--control-h) + var(--s4) + 1px); }
 /* Where the narrow action row moves its middle slot to a second row

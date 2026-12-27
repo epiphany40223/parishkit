@@ -13,7 +13,8 @@ is one of:
   campaign went live, live mail is uncertain, an integration check is out
   of date); no primary.
 - ``hold_ended``: the attempt's refresh hold ended before confirming;
-  the primary is Prepare's Refresh and check again.
+  the primary is Prepare's Refresh and check again. While a new sample
+  test is needed (#4039) it is ``moved`` instead.
 - ``closed``: the campaign ended while waiting; only Stop go-live is left.
 - ``moved``: Prepare is not done (the Family links are not checked yet, or
   are missing); the step leads to Prepare.
@@ -118,7 +119,8 @@ def read(request, service, campaign_id, *, preview=True):
         return Confirm(shown.state, shown)
     if shown.state == "closed":
         return Confirm("closed", shown)
-    if shown.state == "again" and shown.reason == "hold_ended":
+    # A refresh leads nowhere while a new sample test is needed: Prepare says so.
+    if shown.reason == "hold_ended" and not shown.outdated:
         return Confirm("hold_ended", shown)
     if shown.state != "ready":
         return Confirm("moved", shown)

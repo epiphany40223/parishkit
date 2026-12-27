@@ -10,17 +10,26 @@ new sample is sent and go-live is started again.
 # ruff: noqa: F811 -- imported fixture dependencies are injected by pytest name.
 
 import json
+import logging
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 
 from parishkit.stewardship.accounts import (
     confirmation_commands,
+    go_live_banner,
     go_live_commands,
     go_live_confirm_views,
+    go_live_prepare,
 )
-from parishkit.stewardship.accounts.confirmation_readiness import sample_settings
+from parishkit.stewardship.accounts.confirmation_readiness import (
+    sample_outdated,
+    sample_settings,
+)
+from parishkit.stewardship.accounts.go_live_views import PROBLEMS
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now, issue_admin
 from parishkit.stewardship.accounts.user_changes import plan_changes
@@ -65,6 +74,7 @@ from .test_confirmation_sql_postgresql import confirmation_values
 from .test_go_live_cleanup_postgresql import send_sample
 from .test_go_live_confirm_postgresql import (  # noqa: F401
     apply,
+    backdate,
     binding,
     bootstrapped,
     config_role,
@@ -75,7 +85,13 @@ from .test_go_live_confirm_postgresql import (  # noqa: F401
     setup_service,
     shown,
 )
-from .test_go_live_prepare_postgresql import PREPARE, prepare_page  # noqa: F401
+from .test_go_live_prepare_postgresql import (  # noqa: F401
+    NAVIGATE,
+    PREPARE,
+    cleanup_page,
+    fail_cleanup,
+    prepare_page,
+)
 from .test_go_live_sequencing_postgresql import start
 from .test_leader_emails_postgresql import add_users
 from .test_setup_views_postgresql import post
@@ -480,6 +496,178 @@ def test_putting_back_works_for_an_address_but_not_for_a_text(confirmable):
     assert shown(browser)[1].state == "ready"
     reword(store, reword(store))
     assert "go_live_settings_changed" in shown(browser)[1].preview.problems
+
+
+# ------------------------------------------- said while Prepare works (#4039)
+
+
+def told(browser, state):
+    """Whether the step Prepare, in ``state``, and the notice over it say that a
+    new sample test is needed. Both do or neither does."""
+    with web_login():
+        page = browser.get(PREPARE, **NAVIGATE)
+        completed = page.status_code == 303
+        if completed:
+            page = browser.get(PREPARE)
+    assert page.status_code == 200, page.content
+    stage, notice = page.context["stage"], page.context["admin_chrome"]["go_live_step"]
+    assert stage.state == state
+    text = page.content.decode()
+    assert (
+        stage.outdated is (notice.state == "sample") is ("data-go-live-sample" in text)
+    )
+    # Shown, or the invisible copy that keeps its room.
+    assert text.count(str(PROBLEMS["go_live_settings_changed"])) == 1
+    assert ("reserve-ghost" in text) is not stage.outdated
+    if stage.outdated:
+        assert not completed
+        assert text.count('data-go-live-banner="sample"') == 2
+        assert "data-go-live-primary" not in text
+        assert "data-go-live-stop" in text
+        assert notice.url == PREPARE
+    return stage.outdated
+
+
+def prepare_working(request):
+    """Prepare while the site works by itself: its refresh runs."""
+    harness, browser, admin, row = request.getfixturevalue("prepare_page")
+    start(row, admin)
+    return harness.service.store, browser
+
+
+def prepare_waiting(request):
+    """Prepare while it waits for a person: it asks for a new refresh."""
+    harness, browser, _, _ = request.getfixturevalue("prepare_page")
+    return harness.service.store, browser
+
+
+def prepare_failed(request):
+    """Prepare after the deletion of Testing data failed."""
+    harness, browser, _, _, status = request.getfixturevalue("cleanup_page")
+    fail_cleanup(status, request.getfixturevalue("monkeypatch"))
+    return harness.service.store, browser
+
+
+def prepare_done(request):
+    """Prepare once Confirm Production is open."""
+    browser, _, arguments, _ = request.getfixturevalue("confirmable")
+    return arguments[1].store, browser
+
+
+@pytest.mark.parametrize(
+    "arrive, state",
+    [
+        (prepare_working, "running"),
+        (prepare_waiting, "again"),
+        (prepare_failed, "failed"),
+        (prepare_done, "ready"),
+    ],
+)
+def test_prepare_and_the_notice_say_at_once_that_the_sample_no_longer_counts(
+    request, arrive, state
+):
+    """In every state: an added user says nothing, a changed Reply-to address
+    does, and once it is put back nothing does."""
+    store, browser = arrive(request)
+    [mail] = [
+        row["values"]["settings"]
+        for row in store.active().document()["sections"]["integrations"]
+        if row["values"]["kind"] == "email"
+    ]
+    assert not told(browser, state)
+    if state == "ready":
+        add_users(store, LEADER)
+    else:
+        # This harness has the earlier form of user records.
+        grant_role(store, "other@example.org", "staff")
+    assert not told(browser, state)
+    reply_to(store, "another@example.org")
+    assert told(browser, state)
+    reply_to(store, mail["reply_to"])
+    assert not told(browser, state)
+
+
+def test_confirm_offers_no_refresh_while_a_new_sample_is_needed(confirmable):
+    """The hold ended and the Reply-to address changed: a refresh would lead
+    nowhere, so the step leads to Prepare, which says to stop. Once the address
+    is put back, it offers the refresh again."""
+    browser, _, arguments, row = confirmable
+    store = arguments[1].store
+    [mail] = [
+        record["values"]["settings"]
+        for record in store.active().document()["sections"]["integrations"]
+        if record["values"]["kind"] == "email"
+    ]
+    backdate(row, 1, database_now() - timedelta(hours=4))
+    assert shown(browser)[1].state == "hold_ended"
+    reply_to(store, "another@example.org")
+    page, confirm = shown(browser)
+    assert confirm.state == "moved"
+    assert page.context["admin_chrome"]["go_live_step"].state == "sample"
+    text = page.content.decode()
+    assert "Refresh and check again" not in text
+    assert confirm.prepare.controls["again"] not in text
+    assert text.count("data-go-live-primary") == 1 and "data-live-follow" in text
+    assert b'data-go-live-confirm-refused="moved"' in review(browser).content
+    assert told(browser, "again")
+    reply_to(store, mail["reply_to"])
+    assert shown(browser)[1].state == "hold_ended"
+
+
+def test_a_failed_comparison_takes_no_page_down(confirmable, monkeypatch):
+    """The notice keeps its ordinary words and a WARNING names the failure; for
+    Staff nothing is compared."""
+    browser, _, _, row = confirmable
+    asked, logged = [], []
+
+    def broken(*versions):
+        """A comparison that finds a document it can't read."""
+        asked.append(versions)
+        raise KeyError("sections")
+
+    monkeypatch.setattr(go_live_prepare, "sample_outdated", broken)
+    monkeypatch.setattr(
+        go_live_banner,
+        "emit_failure",
+        lambda error, **values: logged.append((type(error), values["level"])),
+    )
+    campaign = Campaign.objects.get(pk=row.campaign_id)
+    with web_login():
+        page = browser.get("/admin/", follow=True)
+        assert page.status_code == 200, page.content
+        assert page.context["admin_chrome"]["go_live_step"].state == "ready"
+        assert asked and logged == [(KeyError, logging.WARNING)] * len(asked)
+        asked.clear()
+        step = go_live_banner.current(campaign, database_now(), active(), admin=False)
+    assert step.state == "ready" and not asked
+
+
+def test_the_notice_reads_the_two_versions_once(confirmable):
+    """One statement more on the first page after a change, none on later ones,
+    and never the documents before a change (#4039). Staff keep their words."""
+    _, _, arguments, row = confirmable
+    campaign = Campaign.objects.get(pk=row.campaign_id)
+
+    def notice(*, admin=True):
+        """The notice now, and the statements that drew it."""
+        with web_login():
+            applied = active()
+            with CaptureQueriesContext(connection) as queries:
+                step = go_live_banner.current(
+                    campaign, database_now(), applied, admin=admin
+                )
+        return step.state, [query["sql"] for query in queries]
+
+    sample_outdated.cache_clear()
+    state, before = notice()
+    assert state == "ready" and len(before) <= 12, before
+    reply_to(arguments[1].store, "another@example.org")
+    state, first = notice()
+    assert state == "sample" and len(first) == len(before) + 1, first
+    state, later = notice()
+    assert state == "sample" and len(later) == len(before), later
+    assert not any("canonical_document" in sql for sql in before + later)
+    assert notice(admin=False)[0] == "ready"
 
 
 @pytest.mark.parametrize("attempts, ended", [(1, "retry_wait"), (5, "failed")])

@@ -7,6 +7,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import go_live_banner
+from parishkit.stewardship.accounts.go_live_views import PROBLEMS
 
 # Each state's step to open, or None while the site works by itself.
 LINKS = {
@@ -16,6 +17,7 @@ LINKS = {
     "again": "go_live_prepare",
     "failed": "go_live_prepare",
     "closed": "go_live_prepare",
+    "sample": "go_live_prepare",
 }
 
 
@@ -52,6 +54,16 @@ def test_staff_and_leaders_read_what_it_means_for_them(state):
     assert step.line == "The Family form can't be tried meanwhile."
     assert "you" not in f"{step.title} {step.line}".split()
     assert ("an Administrator" in step.title) is step.waits
+
+
+def test_a_sample_that_no_longer_counts_is_said_in_confirms_own_words():
+    """The notice's title and line are parts of Confirm Production's problem, so
+    there is no second wording (#4039); every state has a case above."""
+    assert set(LINKS) == set(go_live_banner.WORDS)
+    problem = str(PROBLEMS["go_live_settings_changed"])
+    title, line, _ = go_live_banner.WORDS["sample"]
+    assert str(title).replace("The sample", "the sample") in problem
+    assert str(line) in problem
 
 
 def test_a_go_live_that_is_over_keeps_the_notices_place():
