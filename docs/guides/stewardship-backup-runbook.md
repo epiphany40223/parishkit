@@ -1572,7 +1572,22 @@ for where its commands differ.
    which keeps `caddy` up to show its maintenance page, a restore stops it
    too: step 4 replaces the configuration tree its Caddyfile comes from,
    and it must not keep serving the previous release's static files.
-2. **Open the set.** First find the manifest digest the deployment
+2. **Open the set.** Normally that is the newest one. **After an update that
+   failed in the middle of its migrations, take the set from before them:** the
+   backup that the update's first run made at its start. A set made since, by a
+   schedule or by a repeat of the update, can't be restored
+   ([#3871](https://github.com/epiphany40223/parishkit/issues/3871)). The right
+   one is the newest whose `application_version` is the release the site ran
+   before the update; if that is the same for all, go by `image` instead. Its
+   name is also in the first run's `/var/log/stewardship-upgrade-TIMESTAMP.log`.
+   To go back to the previous release after an update that finished, take the
+   update's own backup too. This lists the sets, the newest last:
+
+   ```sh
+   grep -HE '"(application_version|image)"' RUNTIME_ROOT/backups/*/manifest.json
+   ```
+
+   Then find the manifest digest the deployment
    recorded for this set, before anything is restored: the restored
    database will not hold it, because a set's own row is written after its
    dump. Take it from the JSON line the backup printed, kept off the host.
@@ -1581,14 +1596,16 @@ for where its commands differ.
    source deployment's host, never on a replacement or drill host, whose
    database does not hold the row. `DATABASE_NAME` is the deployment YAML's
    `postgres.name` (`stewardship` unless it sets another), and `set_name` is
-   the name of the set's directory:
+   the name of the set's directory. It lists the last seven days of backups; for
+   an older set, raise the `7`:
 
    ```sh
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE_NAME -c "SELECT to_char(started_at AT TIME ZONE 'UTC',
      'YYYYMMDD\"T\"HH24MISS\"Z\"') AS set_name, manifest_digest,
      recipient_fingerprint FROM stewardship_backup_run
-     ORDER BY completed_at DESC LIMIT 5" </dev/null
+     WHERE completed_at >= (SELECT max(completed_at) FROM stewardship_backup_run)
+     - interval '7 days' ORDER BY completed_at DESC" </dev/null
    ```
 
    If the host is lost and no printed line was kept off it, nothing proves
@@ -2828,7 +2845,9 @@ they differ, use what it shows.
      NAME` and repeat all three.
 
 3. **Choose a set, open it and check it, before anything is moved.** The last
-   line of this is the newest set. Put its name in `SET`:
+   line of this is the newest set. Put its name in `SET`, but after an update
+   that failed in the middle of its migrations the name of the set from before
+   them: step 2 of [Restore for real](#restore-for-real) says how to know it.
 
    ```sh
    ls -d "$ROOT"/backups/*/manifest.json
