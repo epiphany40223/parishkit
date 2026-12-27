@@ -6,6 +6,71 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.58.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.57.0...stewardship-v1.58.0) (2026-12-27)
+
+
+### Features
+
+* **stewardship:** add own pages and place form parts on Family pages ([eb2cb8f](https://github.com/epiphany40223/parishkit/commit/eb2cb8fe8151d7ba3cb9a28bb82dc933d87169fe))
+* **stewardship:** add own pages to the Family form from the list ([81fed9f](https://github.com/epiphany40223/parishkit/commit/81fed9f856f408602a47244ef6a7ee33ae3048c4))
+* **stewardship:** ask a parish's own questions on the form ([615c582](https://github.com/epiphany40223/parishkit/commit/615c582604ecbfb25ee97f6884ea16300ab8a4ad))
+* **stewardship:** check last year's starting file ([da7454d](https://github.com/epiphany40223/parishkit/commit/da7454d6486d9098790c99daf3bb28b2d0b48fb3))
+* **stewardship:** create the campaign from last year's file ([242199b](https://github.com/epiphany40223/parishkit/commit/242199b7c9fca3649c0311183948917e3fb2f776)), refs [#527](https://github.com/epiphany40223/parishkit/issues/527)
+* **stewardship:** download next year's starting file ([2ef9767](https://github.com/epiphany40223/parishkit/commit/2ef976718526ca4882c5d41dcbf9ac1ffc6e1f47))
+* **stewardship:** give Pages and emails three tabs ([0e0ece7](https://github.com/epiphany40223/parishkit/commit/0e0ece7f52ec5603f4668d8065ea6e918a47ec85))
+* **stewardship:** keep answers to a parish's questions in the archive ([8f2e0bc](https://github.com/epiphany40223/parishkit/commit/8f2e0bc1777efed8e112dce0f188e7ba93fd6c15))
+* **stewardship:** let a campaign switch off the cannot boxes ([5ccfaf0](https://github.com/epiphany40223/parishkit/commit/5ccfaf0346b07e2d7430e935209725d4b88f8ef6))
+* **stewardship:** let an Administrator switch the "cannot" boxes ([53febce](https://github.com/epiphany40223/parishkit/commit/53febcef46921a4eac1b74b6e17ecbdb299f73e4))
+* **stewardship:** let operator scripts use Docker through sudo ([b030436](https://github.com/epiphany40223/parishkit/commit/b030436971fbf61c6de913396c70de3ae9d0663c)), refs [#3951](https://github.com/epiphany40223/parishkit/issues/3951)
+* **stewardship:** let the Family form hold own pages and parts ([73dfb04](https://github.com/epiphany40223/parishkit/commit/73dfb0463d6082285dce98bcaaa1650facb7b542))
+* **stewardship:** list only the pages that are in the form ([8498ec1](https://github.com/epiphany40223/parishkit/commit/8498ec1f5aa38b8b253475d2fbacd5575bb592ee))
+* **stewardship:** list the answers to the parish's questions ([de55b12](https://github.com/epiphany40223/parishkit/commit/de55b12e4b29887d634d7b7bf6d7aebaec8d0633))
+* **stewardship:** name trying many again in the failed-send alert ([78122b1](https://github.com/epiphany40223/parishkit/commit/78122b198fa122db4a702f6faac09996946b6c2a)), refs [#3938](https://github.com/epiphany40223/parishkit/issues/3938)
+* **stewardship:** place a form's part within a page's text ([48b2a2a](https://github.com/epiphany40223/parishkit/commit/48b2a2a771cf15301f88427820aab1df00e8f0c9))
+* **stewardship:** read and check next year's starting file ([f500a9d](https://github.com/epiphany40223/parishkit/commit/f500a9d315ab6cb17a3f5af5814e46a72d7f501e))
+* **stewardship:** set the parish's own questions ([044ccf8](https://github.com/epiphany40223/parishkit/commit/044ccf83bab254c3462035f1d1c8d70fd85e167b))
+* **stewardship:** stop a PDF drawn on request in time ([1870def](https://github.com/epiphany40223/parishkit/commit/1870defbd3886387ddc5af0272c28c7e70f20aa9))
+* **stewardship:** store answers to a parish's own questions ([4adf072](https://github.com/epiphany40223/parishkit/commit/4adf0727b2dc99d2d5b8b795525a9bab2fd621d6))
+* **stewardship:** suggest last year's schedules and reports ([fa69edd](https://github.com/epiphany40223/parishkit/commit/fa69edd51e385fff113ef19eca7a7480ca832fba))
+
+
+### Bug Fixes
+
+* **stewardship:** accept text pasted from a word processor ([56bdef3](https://github.com/epiphany40223/parishkit/commit/56bdef30fa3642003d0a61175e6f7e1e03dbf7b9))
+* **stewardship:** complete the restore tools and their runbook ([c0d9ada](https://github.com/epiphany40223/parishkit/commit/c0d9ada9d95491f626e7c80a95c4c1b3f23b52a7))
+* **stewardship:** correct a wait and two scripts' exit status ([bf59780](https://github.com/epiphany40223/parishkit/commit/bf59780b1ce210560df9c5e6012add26a1a4f192))
+* **stewardship:** do the restore's two clean-ups in pk-restore ([5b1675c](https://github.com/epiphany40223/parishkit/commit/5b1675c63730271f9bf3c6612443cb3b1e5e9515))
+* **stewardship:** find the dump copy a killed restore leaves ([4fc6289](https://github.com/epiphany40223/parishkit/commit/4fc62893da1a68b3dab1735d4159474898554cc5)), refs [#3983](https://github.com/epiphany40223/parishkit/issues/3983)
+* **stewardship:** keep automatic reads from losing a new sign-in ([e68face](https://github.com/epiphany40223/parishkit/commit/e68face20d938e919e3101b446702a5334a20ec2))
+* **stewardship:** keep sessions going past a hung request ([15c4fde](https://github.com/epiphany40223/parishkit/commit/15c4fde9b2335895efca37f2e0e66d118b5e79cd))
+* **stewardship:** label the Family hub's review buttons ([eb4659a](https://github.com/epiphany40223/parishkit/commit/eb4659ab18b5b243ba0f8d43fc8972a1f1d00393)), refs [#3792](https://github.com/epiphany40223/parishkit/issues/3792)
+* **stewardship:** lead a restored site's review to its release ([c031fb0](https://github.com/epiphany40223/parishkit/commit/c031fb0cff51f5b29234edb0513ddb4ba72e2ff8))
+* **stewardship:** let a dialog without an answer be closed ([d156aaf](https://github.com/epiphany40223/parishkit/commit/d156aafc89d7cb4d778c71374d767be01bec1dcf))
+* **stewardship:** let PDFs that start together share a font ([98693c0](https://github.com/epiphany40223/parishkit/commit/98693c02895873d0ede7a51f4a62e00a121ad3a9))
+* **stewardship:** limit what a Family waits for on a busy site ([13c3a13](https://github.com/epiphany40223/parishkit/commit/13c3a13644a5687f60919bf3a70f5577726a0fad))
+* **stewardship:** log a stop of Family email by a follow-up ([775235a](https://github.com/epiphany40223/parishkit/commit/775235a3b2f78e8248c3b3893a401a39552f1c98))
+* **stewardship:** name a safe wait after closing the Family form ([adcc407](https://github.com/epiphany40223/parishkit/commit/adcc407da515d88fcb50d1fa706732fdbf455f72))
+* **stewardship:** name the page when a restore gets no answer ([567008d](https://github.com/epiphany40223/parishkit/commit/567008d9e9a647599477b0b230d7ca5afe9b2cfc)), refs [#3850](https://github.com/epiphany40223/parishkit/issues/3850)
+* **stewardship:** refuse broken pictures without an error page ([11a1c85](https://github.com/epiphany40223/parishkit/commit/11a1c85c0399816db43a7603b7464fabef61f43f))
+* **stewardship:** remove what a killed pk-restore leaves ([324db0d](https://github.com/epiphany40223/parishkit/commit/324db0d470741ff33506099cc76535ad90a5dcee)), refs [#3799](https://github.com/epiphany40223/parishkit/issues/3799)
+* **stewardship:** resume a restore that lost its config ([ee3ff76](https://github.com/epiphany40223/parishkit/commit/ee3ff76a0d782fbc67e55a9d12f57fdf6764ee43))
+* **stewardship:** see a settings change that begins during a read ([eb750fa](https://github.com/epiphany40223/parishkit/commit/eb750faa92d147ccba9c5df95657dbcaad79e579))
+* **stewardship:** show a cut value whole on keyboard focus and tap ([b2ead41](https://github.com/epiphany40223/parishkit/commit/b2ead41083836161d22161c5a18e764536bdac24)), refs [#3786](https://github.com/epiphany40223/parishkit/issues/3786)
+* **stewardship:** show cut values whole and label the hub's buttons ([ee5b214](https://github.com/epiphany40223/parishkit/commit/ee5b214dffac958e5644ac2256443ffcf22990b3))
+* **stewardship:** show readable times while a report page loads ([28964a8](https://github.com/epiphany40223/parishkit/commit/28964a8fcbe38404eb418b372a180b07324b1463))
+* **stewardship:** show readable times while an Admin page loads ([e335214](https://github.com/epiphany40223/parishkit/commit/e335214d27578cf850ad106f8de3e5a93062a60b))
+* **stewardship:** show the way back from a destroyed database ([4c5a9fe](https://github.com/epiphany40223/parishkit/commit/4c5a9fe4af496b5df8e577bf0ec540e2cc7f7b10))
+* **stewardship:** show unread logs as ? in the send monitor ([b750999](https://github.com/epiphany40223/parishkit/commit/b75099938607b77351bfe6c34e44901cc9d2943d)), refs [#3951](https://github.com/epiphany40223/parishkit/issues/3951)
+* **stewardship:** start web while Valkey cannot be reached ([eb6ff1c](https://github.com/epiphany40223/parishkit/commit/eb6ff1c8f8ad36eb6ba65e05d1097b31b345822c))
+* **stewardship:** stop waiting for a stopped key installer ([f9873e6](https://github.com/epiphany40223/parishkit/commit/f9873e6fc094d728250325aef754f8854b3cf581))
+* **stewardship:** tell a failed operator query from a timeout ([e21a406](https://github.com/epiphany40223/parishkit/commit/e21a406465f3985472b4f1cf2928ad0274591d70))
+* **stewardship:** tell a half-done set from an older one ([8601a8d](https://github.com/epiphany40223/parishkit/commit/8601a8d868dbfd2fa4e1536e1962fdc498993ffd))
+
+
+### Performance Improvements
+
+* **stewardship:** look Ministry contacts and counts up once ([12e397e](https://github.com/epiphany40223/parishkit/commit/12e397e459c8ee68a20cb8f7b3046b4b1dbef07a))
+
 ## [1.57.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.56.0...stewardship-v1.57.0) (2026-12-26)
 
 
