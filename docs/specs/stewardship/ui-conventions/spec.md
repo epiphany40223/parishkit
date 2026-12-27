@@ -560,7 +560,12 @@ say so clearly rather than silently fail: its message asks the Family to
 turn JavaScript on and reload, and names no browser versions. A browser
 too old for the Family flow's JavaScript likewise gets a plain notice asking
 the Family to update the device's software or use another device or browser; a
-small ES5 feature check reveals it and never alters the form.
+small ES5 feature check reveals it and never alters the form. Where the parish
+has a phone number, both notices end "Or call the parish office at +1 (202)
+555-0100, and they can fill in the form with you.", with its own number
+([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Without one,
+or in a session [Open form](../reports/spec.md#open-form) started, whose reader
+is the parish office, that sentence is left out.
 
 ### Step bars
 

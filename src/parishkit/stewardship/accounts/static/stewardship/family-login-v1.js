@@ -21,6 +21,22 @@
     addEventListener("pageshow", () => form.removeAttribute("aria-busy"));
   }
   const field = document.getElementById("family-code");
+  // A code pasted from an email or a document can bring blanks, dashes and
+  // unseen characters that look right but that the field's pattern refuses
+  // (#4048): each becomes a plain space or hyphen, which the server drops. A
+  // field without any is never rewritten. One character stands for one, so
+  // the caret goes back to its place. "change", which comes before the
+  // browser checks the field, catches what an input method composed.
+  const tidy = (event) => {
+    if (event.isComposing) return;
+    const plain = field.value.replace(/[\s\u200b-\u200f\u2060]/g, " ")
+      .replace(/[\u00ad\u2010-\u2015\u2212]/g, "-");
+    if (plain === field.value) return;
+    const {selectionStart, selectionEnd} = field;
+    field.value = plain;
+    if (document.activeElement === field) field.setSelectionRange(selectionStart, selectionEnd);
+  };
+  ["input", "change"].forEach((type) => field?.addEventListener(type, tidy));
   const code = new URLSearchParams(location.hash.slice(1)).get("code");
   if (!field || !code) return;
   field.value = code;

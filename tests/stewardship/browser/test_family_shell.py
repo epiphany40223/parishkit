@@ -12,7 +12,7 @@ one-line site footer, whose links are comfortable 44 px targets (UI-V-004).
 The server-side checks are in ``tests/stewardship/test_family_shell.py``.
 """
 
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from shared_ui.components import notice_layouts, notice_problems
@@ -177,12 +177,125 @@ def test_the_skip_link_is_the_familys(page, component_origin, width):
     assert page.evaluate("location.hash") == "#main"
 
 
+# A code with an en dash, which looks like a hyphen.
+LONG_DASH = "ABCD\u2013EFGH"
+
+
+def posted_codes(page, origin):
+    """Answer the sign-in form's posts here, and collect the codes sent."""
+    codes = []
+
+    def answer(route):
+        """Record the code and show a page in place of the form."""
+        codes.append(parse_qs(route.request.post_data)["code"][0])
+        route.fulfill(content_type="text/html", body="<h1>Sent</h1>")
+
+    page.route(origin + "/", answer)
+    return codes
+
+
+@pytest.mark.parametrize("script", [True, False], ids=["script", "no-script"])
+def test_a_mistyped_code_stays_in_its_field_and_is_not_sent(
+    browser_engine, component_origin, script
+):
+    """#4048: seven letters or a digit, and without the script a long dash, are
+    refused by the browser itself, moving nothing; the code can then
+    be put right and sent."""
+    context = browser_engine.new_context(
+        java_script_enabled=script, viewport={"width": 320, "height": 640}
+    )
+    try:
+        page = context.new_page()
+        codes = posted_codes(page, component_origin)
+        page.goto(component_origin + "/family-login")
+        field = page.get_by_role("textbox", name="Family code")
+        button = page.get_by_role("button", name="Continue")
+        place = button.bounding_box()
+        for typed in ("ABCDEFG", "ABCDEFG1") + (() if script else (LONG_DASH,)):
+            field.fill(typed)
+            button.click()
+            visible(field)
+            assert field.input_value() == typed
+            assert page.locator("#family-code:invalid").count() == 1
+            assert button.bounding_box() == place
+        assert codes == []
+        field.fill("ABCDEFGH")
+        button.click()
+        visible(page.get_by_role("heading", name="Sent"))
+        assert codes == ["ABCDEFGH"]
+    finally:
+        context.close()
+
+
+def test_a_pasted_code_with_blanks_goes_through(page, component_origin):
+    """What the server takes is sent as it was pasted (#4048)."""
+    codes = posted_codes(page, component_origin)
+    open_page(page, component_origin, "/family-login", 390)
+    page.get_by_role("textbox", name="Family code").focus()
+    page.keyboard.insert_text(" abcd-efgh  ")
+    page.keyboard.press("Enter")
+    visible(page.get_by_role("heading", name="Sent"))
+    assert codes == [" abcd-efgh  "]
+
+
+@pytest.mark.parametrize(
+    ("pasted", "sent"),
+    [
+        (LONG_DASH, "ABCD-EFGH"),
+        ("\u00a0ABCD\u00a0EFGH\u200b", " ABCD EFGH "),
+        ("ABCD\u2014EF\u00adGH\ufeff", "ABCD-EF-GH "),
+    ],
+    ids=["dash", "blanks", "mixed"],
+)
+def test_a_pasted_code_that_only_looks_plain_goes_through(
+    page, component_origin, pasted, sent
+):
+    """The script makes blanks and dashes plain before the browser checks the
+    field (#4048)."""
+    codes = posted_codes(page, component_origin)
+    open_page(page, component_origin, "/family-login", 390)
+    page.get_by_role("textbox", name="Family code").focus()
+    page.keyboard.insert_text(pasted)
+    page.keyboard.press("Enter")
+    visible(page.get_by_role("heading", name="Sent"))
+    assert codes == [sent]
+
+
+def test_tidying_a_code_never_moves_the_caret(page, component_origin):
+    """#4048: a plain field is not rewritten, and one that is keeps the caret
+    where the person types."""
+    open_page(page, component_origin, "/family-login", 390)
+    field = page.get_by_role("textbox", name="Family code")
+    # Count what the script writes, without changing it.
+    field.evaluate(
+        """field => {
+            const value = Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype, "value");
+            window.written = 0;
+            Object.defineProperty(field, "value", {
+              get() { return value.get.call(this); },
+              set(text) { window.written += 1; value.set.call(this, text); },
+            });
+        }"""
+    )
+    field.focus()
+    page.keyboard.insert_text("abcdgh")
+    for _ in range(2):
+        page.keyboard.press("ArrowLeft")
+    page.keyboard.insert_text("e")
+    assert page.evaluate("window.written") == 0
+    page.keyboard.insert_text("\u2013")
+    page.keyboard.insert_text("f")
+    assert page.evaluate("window.written") == 1
+    assert field.input_value() == "abcde-fgh"
+
+
 def test_a_repeated_sign_in_submit_goes_through_once(page, component_origin):
     """The sign-in form ignores a double click or a second Enter: two POSTs
     would count two wrong codes against the sign-in rate limits. (The Admin
     script that used to guard every form is not on Family pages.)"""
     open_page(page, component_origin, "/family-login", 390)
-    page.get_by_role("textbox", name="Family code").fill("ABCD")
+    page.get_by_role("textbox", name="Family code").fill("ABCDEFGH")
     # Two submits in one turn, as a double click makes them. A window listener
     # runs after the form's own, so it counts the submits the form let go
     # (not defaultPrevented) and then stops the navigation: a real second

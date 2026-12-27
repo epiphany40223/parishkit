@@ -16,6 +16,11 @@ pytestmark = pytest.mark.parametrize(
 )
 
 NOTICE = "This browser is too old to use this form."
+# The way on for a device that can't be updated (#4048).
+CALL = (
+    "Or call the parish office at +1 (202) 555-0100, and they can fill in the "
+    "form with you."
+)
 
 
 def test_capable_browser_never_sees_the_notice(page, component_origin):
@@ -96,6 +101,7 @@ def test_missing_api_reveals_the_notice(page, component_origin, removal):
     expect(notice).to_have_text(
         NOTICE
         + " Please update your device’s software, or use another device or browser."
+        + CALL
     )
     expect(notice).to_have_attribute("role", "alert")
     # The check only reveals the notice and never touches the form area. That
@@ -121,3 +127,25 @@ def test_a_browser_that_cannot_run_the_form_still_has_one_heading(
     prepare(page, component_origin)
     expect(page.locator("#browser-unsupported")).to_be_visible()
     expect(page.locator("h1:visible")).to_have_count(1)
+    # Plain HTML: whom to call needs no script of the form's (#4048).
+    expect(page.get_by_text(CALL, exact=True)).to_be_visible()
+
+
+def test_without_javascript_the_page_says_whom_to_call(
+    browser_engine, component_origin
+):
+    """The JavaScript notice has the same way on (#4048)."""
+    context = browser_engine.new_context(
+        java_script_enabled=False, viewport={"width": 320, "height": 640}
+    )
+    try:
+        page = context.new_page()
+        page.goto(component_origin + "/family")
+        # Playwright's text search passes over a noscript, though it is drawn.
+        words = page.locator("noscript .notice-body p")
+        expect(words).to_have_count(2)
+        for line, text in enumerate(("enable JavaScript", CALL)):
+            expect(words.nth(line)).to_be_visible()
+            assert text in words.nth(line).inner_text()
+    finally:
+        context.close()

@@ -1,10 +1,12 @@
 """Independent key purposes, versioned envelopes and campaign-scoped credentials."""
 
 import json
+import re
 from unittest.mock import Mock, call
 from uuid import uuid4
 
 import pytest
+from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.cryptography import (
     ALPHABET,
@@ -127,6 +129,42 @@ def test_mac_lookup_excludes_collision_only():
 )
 def test_code_normalization_is_ascii_only(submitted, canonical):
     assert canonical_code(submitted) == canonical
+
+
+def test_the_sign_in_fields_pattern_takes_exactly_what_the_server_takes():
+    """The browser refuses no code the server would look up, and sends none
+    that it would refuse for its form (#4048)."""
+    html = render_to_string("stewardship/family-login.html")
+    field = re.search(r'<input [^>]*id="family-code"[^>]*>', html)[0]
+    assert 'maxlength="128"' in field
+    pattern = re.compile(re.search(r' pattern="([^"]+)"', field)[1])
+    typed = {
+        "ABCDEFGH": True,
+        "abcdefgh": True,
+        "ILOilooo": True,
+        "ABCD-EFGH": True,
+        "ABCDEFGH ": True,
+        "  A-B c--D E F G H - ": True,
+        "A" * 8 + " " * 120: True,
+        "ABCDEFG": False,
+        "ABCDEFGHJ": False,
+        "ABCDEFG1": False,
+        "ABCDEFGH1": False,
+        " - ": False,
+        "ABCD\u00a0EFGH": False,  # a no-break space
+        "ABCD\u2013EFGH": False,  # an en dash
+        "ABCD\u2014EFGH": False,  # an em dash
+        "ABCD\tEFGH": False,
+        "ABCDEFG\u0412": False,  # a Cyrillic letter
+        "ABCDEFG\u017f": False,  # its capital is S
+    }
+    for text, taken in typed.items():
+        assert (canonical_code(text) is not None) is taken, repr(text)
+        assert (pattern.fullmatch(text) is not None) is taken, repr(text)
+    # Every character of the first planes' scripts, as a letter and between.
+    for character in map(chr, range(0x3000)):
+        for text in ("ABCDEFG" + character, "ABCD" + character + "EFGH"):
+            assert (pattern.fullmatch(text) is None) is (canonical_code(text) is None)
 
 
 def test_generation_and_campaign_separated_link_digest(monkeypatch):

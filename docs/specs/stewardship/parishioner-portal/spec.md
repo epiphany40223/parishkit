@@ -706,10 +706,16 @@ leaves Staff's own Admin sign-in as it is.
 The sign-in page shows only its title, the parish's short sign-in
 instructions, the code field and, under Continue, one fixed help line: "Can't
 find your code? It's in your invitation email. Or use the personal link in
-that email." Parish contact details appear on the access-denied page
-instead (after close, in the "After the campaign" content; see
-[after the campaign ends](#after-the-campaign-ends)). Family pages say "sign
-in" and "sign-in", never "login"
+that email." The line under the field says "8 letters, no numbers, from your
+email". A code of another form is not sent: the browser says so in its own
+words, followed by "8 letters, no numbers", and the typed code stays in the field
+([#4048](https://github.com/epiphany40223/parishkit/issues/4048); the rule is in
+[Family credential security](../architecture/spec.md#family-credential-security)).
+The page's script turns a pasted no-break space or long dash into a plain one;
+without JavaScript such a code is refused so too. Parish contact details appear
+on the access-denied page instead (after close, in the "After the campaign"
+content; see [after the campaign ends](#after-the-campaign-ends)). Family pages
+say "sign in" and "sign-in", never "login"
 ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)). The title
 is "*campaign name* sign-in", using the name the
 Administrator set in Campaign settings. A campaign without a name falls back
@@ -777,6 +783,11 @@ stands while the Family leaves it alone, whatever it is; one from an earlier
 answer is asked for again, at its field
 ([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). Money accepts nonnegative USD to two
 decimal places and a documented maximum suitable for reporting.
+
+The code, email, phone and name fields turn off a phone's automatic correction,
+and the email field also its capitals and spelling marks
+([#4048](https://github.com/epiphany40223/parishkit/issues/4048)). Fields for
+ordinary words keep them.
 
 Required-but-unknown fields offer an explicit Unknown/prefer-not-to-answer
 choice where defined. An untouched blank is not equivalent to explicit
@@ -1878,6 +1889,11 @@ response." or "*Name* is no longer listed in this household, so your changes
 for this person aren't in your response." The Submit reply carries those
 lines (`notes`) only when there is at least one; otherwise the notice is not
 drawn ([conditional fields](../ui-conventions/spec.md#conditional-fields)).
+
+The parish's Thank You text is drawn as its texts on the form's pages are: a
+link to a page opens a new tab, since Back would lead from it to the sign-in
+page, as if nothing had been saved
+([#4048](https://github.com/epiphany40223/parishkit/issues/4048)).
 
 The page does not recap the response: no pledge and no Ministries to join,
 also for a Submit put onto the current form, which adds only that warning.

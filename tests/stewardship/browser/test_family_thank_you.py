@@ -159,6 +159,28 @@ def test_the_notice_and_email_line_without_a_recap(
     assert axe_violations(page, axe_source) == []
 
 
+def test_a_link_in_the_parish_text_opens_a_new_tab(page, component_origin):
+    """As on the form's pages (#4048): Back from the same tab would show the
+    sign-in page. Email links stay as they are, and headings go under the h1."""
+    form = thanks_form()
+    form["content"]["thank_you"] = (
+        '<h1>Give</h1><p><a href="/about/">Give online</a> or '
+        '<a href="mailto:office@example.org">write to us</a>. &lt;b&gt;</p>'
+    )
+    reply = {"accepted": True, "confirmation": None}
+    submit(page, component_origin, form=form, reply=reply, amount="1200")
+    link = page.get_by_role("link", name="Give online")
+    expect(link).to_have_attribute("rel", "noopener noreferrer")
+    assert page.get_by_role("link", name="write to us").get_attribute("target") is None
+    expect(page.get_by_role("heading", name="Give", level=2)).to_be_visible()
+    expect(page.locator(".content-block")).to_contain_text("<b>")
+    with page.context.expect_page() as opened:
+        link.click()
+    opened.value.wait_for_load_state()
+    assert opened.value.url == component_origin + "/about/"
+    expect(page.locator(".family-thanks")).to_have_text(SUBMITTED)
+
+
 def test_no_email_line_without_a_receipt(page, component_origin):
     """No email line when the server queued no receipt (no deliverable address)."""
     page.set_viewport_size({"width": 390, "height": 844})
