@@ -386,3 +386,36 @@ def test_only_a_get_or_head_with_the_exact_header_reads_automatically(
     headers = {"HTTP_X_PARISHKIT_READ": header} if header else {}
     request = getattr(RequestFactory(), method)("/admin/", **headers)
     assert automatic_read(request) is expected
+
+
+def test_every_automatic_read_that_can_be_ended_is_marked():
+    """An automatic read with a time limit carries X-ParishKit-Read, so its
+    lost answer never held a new session cookie (#3991). A read added with a
+    limit is marked or listed here with the reason it is not."""
+    import re
+    from pathlib import Path
+
+    from parishkit.stewardship import accounts
+
+    static = Path(accounts.__file__).parent / "static/stewardship"
+    script = (static / "ui-v1.js").read_text(encoding="utf-8")
+    marked = {
+        "a check on an export": "readExport = async",
+        "the read of a change's status": "next = await read(",
+        "the count of Families on the form": "await presenceLimit(",
+        "the count of background work": "await backgroundLimit(",
+    }
+    elsewhere = {
+        "a page's own re-read",  # its callers pass PASSIVE_READ
+        "the wait for a confirmed change's answer",  # a person's POST
+        "the read of the page after a change",  # follows a person's change
+    }
+    found = set(re.findall(r'limitedReads\("([^"]+)"', script))
+    assert found == set(marked) | elsewhere
+    for start in marked.values():
+        assert script.count(start) == 1
+        assert "PASSIVE_READ" in script.split(start)[1][:400]
+    status = (static / "live-status-v1.js").read_text(encoding="utf-8")
+    assert (
+        '"X-ParishKit-Read": "passive"' in status.split("await fetch(source")[1][:400]
+    )

@@ -1333,7 +1333,11 @@ tabs and the Review work counts
   never records an audited view, except a report's re-read that brings
   newer figures in, once per newer set of figures, a page's re-read
   that brings in a part it could not read, and a list's re-read that
-  brings changed lines in (all below).
+  brings changed lines in (all below). Each one, a status read and a count
+  in the header included, sends `X-ParishKit-Read: passive`, so its answer
+  brings no new session cookie that could be lost when the page ends it
+  ([session replacement](../architecture/spec.md#identity-and-session-security),
+  [#3991](https://github.com/epiphany40223/parishkit/issues/3991)).
 - **Settled regions re-read passively.** When a status region settles and
   its hidden follow-up link (`a[data-live-follow][data-in-place]`) brings
   the rest of the page up to date in place (the step bar, the action row,
@@ -1346,7 +1350,8 @@ tabs and the Review work counts
   whose ordinary open renews it), and every page that already admits its
   GET passively. A page whose view is audited (Update ParishSoft, a
   background task's page) still records that view, marked `automatic` as a
-  report's re-read is. The header changes nothing else: the session, its
+  report's re-read is. Otherwise the header changes only when a session
+  whose roles changed is replaced (above): the session, its
   role and every capability are checked as for any read, and on a POST it
   is ignored, so a submission always counts as activity. A link the reader
   clicks never carries it.

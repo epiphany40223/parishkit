@@ -18,7 +18,11 @@ from parishkit.stewardship.accounts.admin_session_store import (
     digest,
     stored_key,
 )
-from parishkit.stewardship.accounts.sessions import NamespacedSessionMiddleware
+from parishkit.stewardship.accounts.sessions import (
+    READ_AUTHORITY,
+    NamespacedCsrfMiddleware,
+    NamespacedSessionMiddleware,
+)
 
 
 def test_digest_is_the_first_forty_hex_digits_of_sha256():
@@ -107,3 +111,44 @@ def test_a_family_cookie_in_digest_form_opens_no_session():
     request.COOKIES["pk_family"] = digest("abcdefghijklmnopqrstuvwxyz012345")
     NamespacedSessionMiddleware(view)(request)
     assert seen == [None]
+
+
+def test_an_automatic_read_on_an_old_session_sends_no_cookie(monkeypatch):
+    """What its view stored is kept, but a slow answer must not put the old
+    key back over the new one a person's request brought meanwhile (#3991)."""
+    saved = []
+
+    def view(request):
+        monkeypatch.setattr(
+            type(request.session), "save", lambda self: saved.append(self)
+        )
+        request.session["synthetic"] = True
+        setattr(request, READ_AUTHORITY, "changed")
+        return HttpResponse()
+
+    response = NamespacedSessionMiddleware(view)(RequestFactory().get("/admin/"))
+    assert len(saved) == 1 and not response.cookies
+
+
+@pytest.mark.parametrize(
+    "method, mark, held, sent",
+    [
+        ("get", "passive", "same", False),
+        ("get", "passive", None, True),
+        ("get", None, "same", True),
+        ("post", "passive", "same", True),
+    ],
+)
+def test_an_automatic_read_never_sends_the_same_csrf_cookie_again(
+    method, mark, held, sent
+):
+    """Even one admitted before the roles changed, whose slow answer would
+    put the old secret back over the new one (#3991); a missing cookie is set."""
+    headers = {"HTTP_X_PARISHKIT_READ": mark} if mark else {}
+    request = getattr(RequestFactory(), method)("/admin/", **headers)
+    request.META["CSRF_COOKIE"] = secret = "s" * 32
+    if held:
+        request.COOKIES["pk_admin_csrf"] = secret
+    response = HttpResponse()
+    NamespacedCsrfMiddleware(lambda _: response)._set_csrf_cookie(request, response)
+    assert ("pk_admin_csrf" in response.cookies) is sent

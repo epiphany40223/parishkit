@@ -725,15 +725,16 @@ def status(monkeypatch, actor, text="shown=1&retry=1&tab=leaders"):
     return ministry_views.ministry_leaders_status(request), seen
 
 
-def test_the_status_is_read_only_for_administrators_and_names_its_tab(monkeypatch):
-    """Admitted read-only (no activity), Administrators only; the re-read
-    redraws the asking tab's panel; a bad or missing tab is the typed 400."""
+def test_the_status_is_passive_for_administrators_and_names_its_tab(monkeypatch):
+    """Admitted passively (no activity, but not read-only, which would refuse
+    changed roles, #3991), Administrators only; the re-read redraws the
+    asking tab's panel; a bad or missing tab is the typed 400."""
     response, seen = status(monkeypatch, ADMIN)
     assert response.status_code == 200
     assert response["Cache-Control"] == "no-store"
     text = response.content.decode()
     assert 'data-reread href="#ministry-tabs-panel-leaders"' in text
-    assert seen == [{"read_only": True, "capability": Capability.MANAGE_USERS}]
+    assert seen == [{"passive": True, "capability": Capability.MANAGE_USERS}]
     assert status(monkeypatch, STAFF)[0].status_code == 403
     for text in ("shown=1&retry=1", "shown=1&tab=catalog", "shown=1&tab=leaders&x=1"):
         assert status(monkeypatch, ADMIN, text)[0].status_code == 400

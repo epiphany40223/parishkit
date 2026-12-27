@@ -773,6 +773,180 @@ def test_an_answer_from_before_stay_signed_in_changes_nothing(
     assert len(held) == 1
 
 
+def unanswered_stay(page, origin):
+    """Press Stay signed in in an open warning and give it no answer; return
+    the dialog, its button, its error line and the held renewals."""
+    hung_status(page, origin)
+    renewals = []
+    page.route("**/admin/session/renew", lambda route: renewals.append(route))
+    page.clock.run_for(12_000)
+    dialog = page.locator("dialog.session-dialog")
+    visible(dialog)
+    stay = page.locator("[data-session-stay]")
+    stay.press("Enter")
+    recorded(page, renewals, 1)
+    return dialog, stay, page.locator("[data-session-error]"), renewals
+
+
+NOT_ANSWERED = "The server has not answered yet. Check your connection and try again."
+UNREACHABLE = "The server could not be reached. Check your connection and try again."
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_stay_signed_in_can_be_pressed_again_without_an_answer(
+    page, component_origin, width
+):
+    """After 30 seconds the button works again and the dialog says that there
+    is no answer yet; the first request runs on (#3991). The words have room
+    kept for them, so the button never moves (UI-R-011)."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size({"width": width, "height": 800})
+    dialog, stay, error, renewals = unanswered_stay(page, component_origin)
+    expect(error).to_have_text("")
+    before = stay.bounding_box()
+    page.clock.run_for(28_000)
+    stay.press("Enter")  # Still busy: sends nothing.
+    expect(stay).to_have_attribute("aria-disabled", "true")
+    expect(error).to_have_text("")
+    page.clock.run_for(3_000)
+    expect(error).to_have_text(NOT_ANSWERED)
+    expect(error).to_have_attribute("role", "alert")
+    assert stay.bounding_box() == before
+    expect(stay).not_to_have_attribute("aria-disabled", "true")
+    expect(stay).not_to_have_attribute("aria-busy", "true")
+    assert len(renewals) == 1
+    stay.press("Enter")
+    recorded(page, renewals, 2)
+    expect(error).to_have_text("")
+    expect(stay).to_have_attribute("aria-disabled", "true")
+    # The first press's failure changes nothing while the second waits.
+    renewals[0].abort()
+    settle(page)
+    expect(error).to_have_text("")
+    expect(stay).to_have_attribute("aria-disabled", "true")
+    renewals[1].abort()
+    expect(error).to_have_text(UNREACHABLE)
+    assert stay.bounding_box() == before
+    expect(stay).not_to_have_attribute("aria-disabled", "true")
+    visible(dialog)
+
+
+def settle(page):
+    """Let the page take in an answer just given, and its clock tick."""
+    page.evaluate("() => true")  # one round trip after the answer
+    page.clock.run_for(1_000)
+
+
+# How the presses of Stay signed in, 1 to 3, may be answered, in the order the
+# answers come, and what the dialog then is. One press can replace the session
+# (changed roles) and so refuse the others, so 401 is the end only when no press
+# was granted since it was sent and none still waits (#3991). A press left out
+# has no answer.
+ORDERS = [
+    ("1:200 2:401", "closed"),
+    ("2:401 1:200", "closed"),
+    ("1:401 2:200", "closed"),
+    ("2:200 1:401", "closed"),
+    ("1:200 2:503", "closed"),
+    ("2:503 1:200", "closed"),
+    ("1:401 2:401", "ended"),
+    ("2:401 1:401", "ended"),
+    ("1:503 2:401", "ended"),
+    ("2:503 1:401", "ended"),
+    ("1:401 2:503", UNREACHABLE),
+    ("2:401 1:503", NOT_ANSWERED),
+    ("2:401", NOT_ANSWERED),
+    ("2:503", UNREACHABLE),
+    ("1:401", ""),
+    ("3:401 2:401 1:200", "closed"),
+    ("1:200 3:401 2:401", "closed"),
+    ("2:200 1:401 3:401", "closed"),
+    ("1:401 2:200 3:401", "closed"),
+    ("3:401 1:503 2:200", "closed"),
+    ("2:401 3:200 1:401", "closed"),
+    ("1:401 3:503 2:401", "ended"),
+    ("3:401 2:401 1:401", "ended"),
+    ("1:401 2:401 3:401", "ended"),
+    ("1:401 2:401", "", 3),
+    ("3:401 2:503", NOT_ANSWERED),
+]
+
+
+@pytest.mark.parametrize("order", ORDERS, ids=lambda order: order[0].replace(" ", ","))
+def test_every_order_of_answers_to_stay_signed_in(page, component_origin, order):
+    """A press that is granted keeps the sign-in whatever the others are told."""
+    from playwright.sync_api import expect
+
+    answers, expected, *presses = order
+    steps = [(int(step[0]) - 1, int(step[2:])) for step in answers.split()]
+    count = presses[0] if presses else max(2, *(press + 1 for press, _ in steps))
+    dialog, stay, error, renewals = unanswered_stay(page, component_origin)
+    for press in range(2, count + 1):
+        page.clock.run_for(31_000)
+        stay.press("Enter")
+        recorded(page, renewals, press)
+    for press, status in steps:
+        body = active(57.5) if status == 200 else {"state": "refused"}
+        renewals[press].fulfill(status=status, json=body)
+        settle(page)
+    if expected == "closed":
+        hidden(dialog)
+        page.clock.run_for(35_000)
+        hidden(dialog)
+    elif expected == "ended":
+        visible(page.locator("#session-expired"))
+    else:
+        visible(page.locator("#session-warning"))
+        expect(error).to_have_text(expected)
+        hidden(page.locator("#session-expired"))
+
+
+def test_a_status_read_never_ends_the_session_while_a_press_waits(
+    page, component_origin
+):
+    """The press's late answer may hold the cookie the read went without
+    (#3991). Once it can't come any more (the proxy gives up at 380 seconds)
+    the server's 401 counts, and what follows changes nothing."""
+    held = hung_status(page, component_origin)
+    renewals = []
+    page.route("**/admin/session/renew", lambda route: renewals.append(route))
+    page.clock.run_for(12_000)
+    visible(page.locator("#session-warning"))
+    page.locator("[data-session-stay]").press("Enter")
+    recorded(page, renewals, 1)
+    held[0].fulfill(status=401, json={"state": "signed_out"})
+    settle(page)
+    visible(page.locator("#session-warning"))
+    page.clock.run_for(30_000)
+    recorded(page, held, 2)
+    page.clock.run_for(386_000)
+    recorded(page, held, 3)
+    hidden(page.locator("#session-expired"))
+    held[2].fulfill(status=401, json={"state": "signed_out"})
+    visible(page.locator("#session-expired"))
+    renewals[0].fulfill(json=active(63))
+    settle(page)
+    visible(page.locator("#session-expired"))
+
+
+def test_a_press_from_before_the_last_grant_holds_nothing_back(page, component_origin):
+    """Press 1 hangs and press 2 is granted. When the warning comes back,
+    press 3's refusal is the end although press 1 still has no answer."""
+    dialog, stay, _, renewals = unanswered_stay(page, component_origin)
+    page.clock.run_for(31_000)
+    stay.press("Enter")
+    recorded(page, renewals, 2)
+    renewals[1].fulfill(json=active(56.7, left=5.5))
+    hidden(dialog)
+    page.clock.run_for(50_000)
+    visible(dialog)
+    stay.press("Enter")
+    recorded(page, renewals, 3)
+    renewals[2].fulfill(status=401, json={"state": "signed_out"})
+    visible(page.locator("#session-expired"))
+
+
 def test_admin_dialog_names_the_time_limit_when_it_ends(page, component_origin):
     """Past the absolute limit the ended dialog names the limit, not inactivity."""
     from playwright.sync_api import expect

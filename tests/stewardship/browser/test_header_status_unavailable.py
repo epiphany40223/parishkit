@@ -116,7 +116,8 @@ def test_a_header_poll_that_hangs_is_ended_and_the_next_one_works(
 ):
     """A poll with no answer for a minute is ended: the pill says the count
     is unavailable, and the next poll brings it back (#3785). The clock is
-    paused, so it moves only when the test moves it."""
+    paused, so it moves only when the test moves it. Both polls are marked
+    automatic, so an ended one loses no new session cookie (#3991)."""
     from playwright.sync_api import expect
 
     from .conftest import NOW
@@ -128,7 +129,14 @@ def test_a_header_poll_that_hangs_is_ended_and_the_next_one_works(
         lambda url: "/admin/presence?format=count" in url,
         lambda route: asked.append(route),
     )
-    page.route("**/admin/background/counts", lambda route: route.abort())
+    marks = []
+
+    def background(route):
+        """Fail the other poll, keeping its mark."""
+        marks.append(route.request.headers.get("x-parishkit-read"))
+        route.abort()
+
+    page.route("**/admin/background/counts", background)
     page.goto(component_origin + LONG)
     unavailable = page.locator("[data-presence-unavailable]")
     recorded(page, asked, 1)
@@ -143,6 +151,8 @@ def test_a_header_poll_that_hangs_is_ended_and_the_next_one_works(
     asked[1].fulfill(content_type="application/json", body='{"count": 7}')
     expect(unavailable).to_be_hidden()
     expect(page.locator("[data-presence-count]")).to_have_text("7")
+    marks += [route.request.headers.get("x-parishkit-read") for route in asked]
+    assert len(marks) > len(asked) and set(marks) == {"passive"}
 
 
 def _wait_for(page, held, timeout=10):

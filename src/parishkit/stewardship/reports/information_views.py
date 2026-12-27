@@ -118,13 +118,16 @@ CONTACTS = Part(
 )
 
 
-def _principal(request, store, *, read_only=False):
-    """Every list, request page and decision reloads the current Staff capability."""
+def _principal(request, store, *, passive=False, read_only=False):
+    """Every list, request page and decision reloads the current Staff capability.
+
+    ``passive`` and ``read_only`` are as in ``export_views._principal``.
+    """
     # A review region's check (#2174) never extends the sign-in.
     principal = authenticated_admin(
         request,
         store=store,
-        activity=not read_only and not review_live.checking(request),
+        activity=not read_only and not passive and not review_live.checking(request),
         read_only=read_only,
     )
     return require(principal, Capability.ADDITIONAL_FOLLOWUP)
@@ -341,16 +344,14 @@ def _respond(request, campaign_id, *, item_id=None):
         # A request page's own re-read once its Contact details can be read
         # (#1863) is passive: it never extends the sign-in, though it is
         # audited, and marked automatic. The header can only add that mark:
-        # every view is audited whatever the request sends. This page's
-        # admission has no activity-only form, so the read-only check is
-        # how it leaves the sign-in alone (Users uses ``passive``).
+        # every view is audited whatever the request sends.
         automatic = item_id is not None and passive_read(request)
         # A review region's check of the list (#2174) carries its drawn
         # items alone, never extends the sign-in, and is audited only when
         # it brings changed requests in.
         live = review_live.drawn(request) if item_id is None else None
         automatic = automatic or live is not None
-        principal = _principal(request, service.store, read_only=automatic)
+        principal = _principal(request, service.store, passive=automatic)
         notice, history_page, history_only, decision = None, 1, False, None
         if live is not None:
             if not review_live.alone(request):
@@ -524,7 +525,7 @@ def contacts_status(request, campaign_id):
     """
     try:
         service = runtime()
-        _principal(request, service.store, read_only=True)
+        _principal(request, service.store, passive=True)
         shown, _retry = parse_status(request.GET)
         admit_report_read(campaign_id)
         ready = is_ready(shown, False)

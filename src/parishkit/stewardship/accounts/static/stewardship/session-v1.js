@@ -24,6 +24,9 @@
   // no longer holds back the next.
   const WAIT_MS = 10 * 1000;
   const DEAD_MS = 385 * 1000;
+  // Stay signed in can be pressed again after this long without an answer
+  // (#3991). The request runs on: its answer may bring a new session cookie.
+  const STAY_MS = 30 * 1000;
   // The clock offset trails the server by a request's latency, so a 401 this
   // close to the deadline is still read as the deadline passing.
   const GRACE_MS = 5 * 1000;
@@ -33,6 +36,7 @@
   const message = dialog.querySelector("[data-session-message]");
   const countdown = dialog.querySelector("[data-session-countdown]");
   const error = dialog.querySelector("[data-session-error]");
+  const words = error.parentElement.dataset; // what it can say, and the room for it
   const stay = dialog.querySelector("[data-session-stay]");
   const signin = dialog.querySelector("[data-session-signin]");
   const announce = root.querySelector("[data-session-announce]");
@@ -50,6 +54,10 @@
   // Status reads sent, and the first of them that can still say anything new.
   // Counted, not timed: the computer's clock can be set back.
   let reads = 0, known = 0;
+  // Presses of Stay signed in: how many, the newest one granted, and when
+  // each one without an answer was sent.
+  let presses = 0, granted = 0;
+  const waiting = new Map();
   let lastAnnounced = null;
 
   const now = () => Date.now() + offset;
@@ -105,8 +113,11 @@
         // A newer read, or Stay signed in answered since, knows better: this
         // one can hold an old deadline, or a session cookie since replaced.
         if (signedOut || turn < known) return;
-        if (response.status === 401) showExpired();
-        else if (data) {
+        // While a press waits, its answer may hold the cookie that this read
+        // went without, so a refusal is left to a later read (#3991).
+        if (response.status === 401) {
+          if (!staying()) showExpired();
+        } else if (data) {
           adopt(data, sent);
           known = turn;
         }
@@ -157,8 +168,18 @@
     }
   }
 
-  // Whether Stay signed in still waits for its answer.
-  const staying = () => stay.getAttribute("aria-disabled") === "true";
+  // Whether a press of Stay signed in may still be granted: one sent since
+  // the last grant whose answer can still come (DEAD_MS).
+  const staying = () => [...waiting].some(([press, sent]) =>
+    press > granted && Date.now() - sent < DEAD_MS);
+  const setBusy = (busy) => {
+    for (const name of ["aria-disabled", "aria-busy"]) { // the busy pointer
+      if (busy) stay.setAttribute(name, "true");
+      else stay.removeAttribute(name);
+    }
+  };
+  // Beside the button, in room kept for it; a closed dialog says nothing.
+  const sayError = (text) => { if (dialog.open) error.textContent = text; };
 
   // Every second. Only the end waits for the server, so a hung status read
   // stops neither the warning nor its countdown.
@@ -183,7 +204,7 @@
       }
       warning.hidden = false;
       expired.hidden = true;
-      error.hidden = true;
+      error.textContent = "";
       opened = Date.now();
       render();
       dialog.showModal();
@@ -205,11 +226,18 @@
   }
 
   stay.addEventListener("click", async () => {
-    if (staying()) return;
-    stay.setAttribute("aria-disabled", "true");
-    stay.setAttribute("aria-busy", "true"); // in flight: the busy pointer
-    error.hidden = true;
-    const sent = Date.now();
+    if (stay.getAttribute("aria-disabled") === "true") return;
+    const press = ++presses, before = granted, sent = Date.now();
+    waiting.set(press, sent);
+    setBusy(true);
+    error.textContent = "";
+    const slow = window.setTimeout(() => {
+      if (press !== presses) return;
+      console.warn("Stewardship: Stay signed in can be pressed again: no answer, "
+        + `limit ${STAY_MS} ms, elapsed ${Date.now() - sent} ms.`);
+      setBusy(false);
+      sayError(words.noAnswerText);
+    }, STAY_MS);
     try {
       const token = form.querySelector('input[name="csrfmiddlewaretoken"]').value;
       const response = await fetch(form.action, {
@@ -217,20 +245,34 @@
         headers: {"Accept": "application/json", "X-CSRFToken": token},
         body: new FormData(form)
       });
-      if (signedOut) return;
+      // An older press's answer says nothing new once a newer one's came.
+      if (signedOut || press < granted) return;
       if (response.status === 401) {
-        showExpired();
+        // One press can replace the session (changed roles) and so refuse
+        // the others, sent with the old cookie. A refusal is the end only
+        // when no press was granted since it was sent and none still waits;
+        // otherwise theirs, or the next status read, decides.
+        waiting.delete(press);
+        if (granted !== before) return;
+        if (!staying()) showExpired();
+        else if (press === presses) sayError(words.noAnswerText);
         return;
       }
       if (!response.ok) throw new Error("Renewal refused");
-      adopt(await response.json(), sent);
+      const data = await response.json();
+      if (signedOut || press < granted) return;
+      adopt(data, sent);
+      granted = press;
       known = reads + 1;
       if (!signedOut) dialog.close();
     } catch {
-      error.hidden = false;
+      // The newest press speaks for the button; an older one that fails
+      // changes nothing while it still waits.
+      if (press === presses) sayError(words.unreachableText);
     } finally {
-      stay.removeAttribute("aria-disabled");
-      stay.removeAttribute("aria-busy");
+      window.clearTimeout(slow);
+      waiting.delete(press);
+      if (press === presses) setBusy(false);
     }
   });
 

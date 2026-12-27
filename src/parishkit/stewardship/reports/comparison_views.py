@@ -248,7 +248,7 @@ def report(request, campaign_id):
         # marked automatic (#1620). The header can only add that mark: every
         # view is audited whatever the request sends.
         automatic = passive_read(request)
-        principal = _principal(request, service.store, read_only=automatic)
+        principal = _principal(request, service.store, passive=automatic)
         admit_report_read(campaign_id)
         try:
             day, refused = requested_day(request.GET)

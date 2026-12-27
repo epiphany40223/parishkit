@@ -206,7 +206,9 @@ def test_a_check_that_hangs_is_ended_and_the_page_goes_on(page, component_origin
     asked, ended = [], []
 
     def respond(route):
-        """Answer the fourth check only."""
+        """Answer the fourth check only. Each is marked automatic, so an
+        ended one loses no new session cookie (#3991)."""
+        assert route.request.headers.get("x-parishkit-read") == "passive"
         asked.append(route)
         if len(asked) == 4:
             route.fulfill(

@@ -2333,7 +2333,9 @@ chrome module `accounts/admin_context.py`. Its fields:
 `AdminCaller.from_request(request)` is the only constructor views call. For
 a web request it asserts the CSRF-processed POST under `/admin/` that
 `admit_admin_action` asserts today, for state-changing calls, and on
-authority rotation keeps today's behavior, including `rotate_token(request)`.
+authority rotation keeps today's behavior, including `rotate_token(request)`;
+an [automatic read](../architecture/spec.md#identity-and-session-security)
+that renews no activity leaves the rotation to the next request (#3991).
 For a request the dispatcher built (see
 [in-process dispatch](#in-process-dispatch)) it returns the automation
 caller attached to it. `AdminCaller.from_automation(secret, host_digest)` is

@@ -333,7 +333,7 @@ def user_leaders_status(request):
 
     try:
         service = runtime()
-        principal(request, service, read_only=True, capability=Capability.MANAGE_USERS)
+        principal(request, service, passive=True, capability=Capability.MANAGE_USERS)
         # The Users page refuses while no ordinary edit is possible (restore
         # review, before setup); so does its status, so ready never leads
         # the page's re-read to that refusal.
