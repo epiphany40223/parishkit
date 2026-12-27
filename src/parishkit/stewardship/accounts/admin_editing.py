@@ -36,6 +36,7 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.refusals import (
+    OPEN_FORM,
     UserFacingGone,
     UserFacingUnavailable,
     annotate,
@@ -328,15 +329,18 @@ def confirm(
     editor that names its ``region`` (Create the campaign's, which its
     review dialog follows) is answered with itself instead, naming the
     request at that region. ``over_users`` and ``meanwhile`` are
-    ``record_intent``'s.
+    ``record_intent``'s. An editor that passes either keeps what was typed on
+    its page, so a preview that is out of date sends the reader back to the
+    form in words (``OPEN_FORM``), not by a link that loads the page again.
     """
+    typed = over_users is not None or meanwhile is not None
     receipt = confirm_intent(
         request,
         service,
         actor,
         token=request.POST.get("preview", ""),
         salt=salt,
-        link=request.path,
+        link=OPEN_FORM if typed else request.path,
         current_scope=current_scope,
         request_schema=request_schema,
         capability=capability,
@@ -477,7 +481,7 @@ def confirm_intent(
 
     ``caller`` is the page's request or an ``AdminCaller`` (an automation
     session's ``post``); ``link`` is the page an expired preview sends the
-    Administrator back to, or None for none. The
+    Administrator back to, ``OPEN_FORM``, or None for none. The
     recheck under the work transaction tests the same capability the page
     admitted with, so the two cannot diverge if the capability matrix
     changes. `attach(request, extra)` records an editor's companion rows from

@@ -12,10 +12,12 @@ This page follows one settings change. Some pages link it as “See the change's
 status”. It updates by itself, and the change is not saved until the page says
 it is applied, usually within a few seconds.
 
-When it says **Not applied**, it says why. If the settings changed after you
-reviewed the change, or the change did not pass its checks, nothing was
-changed: start it again from the current settings. If your account may no
-longer make the change, nothing was changed.
+When it says **Not applied**, it says why, and nothing was changed. The reason
+can be that your account may no longer make the change. If the change did not
+pass its checks, start it again.
+
+If the settings changed after you reviewed the change, go back to the page where
+you made it, if it is still open, and review it again. Otherwise start again.
 
 ## Cancel a stuck end-date change {#cancel}
 

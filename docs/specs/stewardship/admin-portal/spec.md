@@ -2991,9 +2991,14 @@ the fifteen-minute backup-key proof):
 
 Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
-click starts a fresh review and nothing is saved in between
-([Pages and emails' editor](#pages-and-emails) says to copy the text first
-when other settings changed). Previews of
+click starts a fresh review and nothing is saved in between. An editor whose
+form keeps what was typed gives words instead of the link, which would load the page
+again without it: "Nothing was saved, and the page still has anything you entered.
+Go back to it and review the changes again." These are the text editors, New and Edit
+scheduled email, Users and
+[the other editors of typed values](#pages-and-emails)
+([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), which say that a
+reload discards what was typed only when the page must be reloaded. Previews of
 both lifetimes answer that way, except four fifteen-minute reviews that say
 in their own words, where they were opened, that something changed or the
 review expired and to review again: System health's Accept this change once
@@ -11649,7 +11654,9 @@ the version it was opened at when it is drawn again for a refused value. As for
 [a text](#pages-and-emails), the installer applies a change only over the
 configuration that it was recorded on: when two changes are recorded before either
 is installed, the second fails, and a new Review on the page that is still open
-goes on.
+goes on. The failed change says so to its maker, for every kind of change: "If the
+page where you made it is still open, go back to it and review the change again.
+Otherwise start the change again."
 
 #### Name from ParishSoft
 

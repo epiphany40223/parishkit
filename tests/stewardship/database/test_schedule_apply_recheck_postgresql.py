@@ -79,7 +79,8 @@ def refused_apply(browser, review):
     assert refused.status_code == 409, refused.content
     body = json.loads(refused.content)
     assert body["refusal"]["message"] == PASSED
-    assert body["refusal"]["link"]["label"] == "Review the changes again"
+    # The form is still on the page, so no link loads it again (#4002).
+    assert body["refusal"]["link"] is None
     assert ConfigurationChangeRequest.objects.count() == before
     entry = OperationalLog.objects.filter(event="admin_input_refused").latest(
         "created_at"

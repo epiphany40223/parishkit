@@ -17,6 +17,7 @@ from django.core import signing
 from parishkit.stewardship.accounts import admin_editing
 from parishkit.stewardship.accounts.schedule_changes import reviewed_sends
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.refusals import OPEN_FORM
 
 NEW_YORK = "America/New_York"
 # 8:00 AM in New York on October 25, 2054.
@@ -88,6 +89,10 @@ def test_a_passed_send_time_refuses_and_a_later_one_does_not(clock):
         admin_editing.refuse_passed_sends(due, "/admin/campaign/schedules/")
     assert caught.value.reason == "send_time_passed"
     refusal = caught.value.refusal.as_dict()
+    # The page's own Apply keeps the form, so its refusal has no link (#4002).
+    with pytest.raises(StaleRecordError) as caught:
+        admin_editing.refuse_passed_sends(due, OPEN_FORM)
+    assert caught.value.refusal.as_dict() == refusal | {"link": None}
     assert refusal == {
         "message": (
             "A send time in this change has passed since it was reviewed, so "

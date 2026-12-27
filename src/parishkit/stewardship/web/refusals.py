@@ -373,12 +373,28 @@ PREVIEW_MAX_AGE = 900
 CONTROL_PREVIEW_MAX_AGE = 300
 
 
+# The ``link`` of a review whose form is still on the page behind the dialog, with
+# what was typed (#4002). A link would load the page again without it, so the words
+# send the reader back to the form instead.
+OPEN_FORM = object()
+
+
 def expired_preview(link=None):
     """The standard refusal when a reviewed preview is too old or out of date.
 
     ``link`` returns the Admin to the page that builds the preview, so one click
-    starts a fresh review; nothing is saved by following it.
+    starts a fresh review; nothing is saved by following it. ``OPEN_FORM`` gives
+    words instead.
     """
+    if link is OPEN_FORM:
+        return UserFacingStale(
+            _("This preview is out of date."),
+            fix=_(
+                "Nothing was saved, and the page still has anything you entered. "
+                "Go back to it and review the changes again."
+            ),
+            reason="expired_preview",
+        )
     return UserFacingStale(
         _("This preview is out of date."),
         fix=_("Review the changes again, then confirm."),
@@ -394,8 +410,11 @@ def send_time_passed(link=None):
     A signed schedule review lives up to ``PREVIEW_MAX_AGE``, so a send time
     that was ahead at Review can pass before Apply, and that email would
     then send at once (#1464). Nothing is changed; ``link``, as for
-    ``expired_preview``, leads back to a fresh review.
+    ``expired_preview``, leads back to a fresh review; the words alone do for
+    ``OPEN_FORM``.
     """
+    if link is OPEN_FORM:
+        link = None
     return UserFacingStale(
         _(
             "A send time in this change has passed since it was reviewed, so "

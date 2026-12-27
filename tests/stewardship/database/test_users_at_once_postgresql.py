@@ -21,6 +21,7 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
+from .preview_builders import previews_aged
 from .user_builders import (
     USERS,
     add_rules,
@@ -424,6 +425,23 @@ def test_a_change_installed_while_apply_waits_for_the_lock(two, monkeypatch, wha
         return
     installed(store, answer)
     assert {"ann@example.org", email} <= set(users(store))
+
+
+def test_an_expired_review_leads_back_to_the_form(two, monkeypatch):
+    """New user's form is still open after 15 minutes: words, and no link to the
+    list, which would discard it."""
+    store, first, _ = two
+    asked = {"email": "ann@example.org", "role": "staff"}
+    opened = store.active().digest
+    review = reviewed(first, NEW, opened, **asked)
+    with previews_aged(monkeypatch, 901):
+        refused = confirm(first, review)
+    assert_refused(refused, "This preview is out of date.")
+    refusal = refused.json()["refusal"]
+    assert refusal["link"] is None
+    assert "the page still has anything you entered" in refusal["fix"]
+    installed(store, confirm(first, reviewed(first, NEW, opened, **asked)))
+    assert "ann@example.org" in users(store)
 
 
 def test_a_repeated_apply_never_adds_a_deleted_user_again(two):

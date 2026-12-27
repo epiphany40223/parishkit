@@ -47,6 +47,17 @@ def test_expired_preview_without_link_still_explains_the_fix():
     assert refusal["fix"] == "Review the changes again, then confirm."
 
 
+def test_an_expired_preview_of_a_form_still_open_leads_back_in_words():
+    """A link would load the page again without what was typed (#4002)."""
+    refusal = refusals.expired_preview(refusals.OPEN_FORM).refusal.as_dict()
+    assert refusal["message"] == "This preview is out of date."
+    assert refusal["link"] is None
+    assert refusal["fix"] == (
+        "Nothing was saved, and the page still has anything you entered. Go back to "
+        "it and review the changes again."
+    )
+
+
 def test_a_five_minute_preview_expires_on_its_own_lifetime(monkeypatch):
     """``max_age`` keeps each preview's lifetime; expiry is the same refusal."""
     token = signing.dumps({"a": 1}, salt="salt")

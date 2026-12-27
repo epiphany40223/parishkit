@@ -249,7 +249,9 @@ def test_a_refused_apply_shows_in_the_dialog(page, component_origin):
                     "errors": [{"code": "stale"}],
                     "refusal": {
                         "message": "This preview is out of date.",
-                        "fix": "Review the changes again, then confirm.",
+                        "fix": "Nothing was saved, and the page still has "
+                        "anything you entered. Go back to it and review the "
+                        "changes again.",
                     },
                 }
             ),

@@ -33,6 +33,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
+    OPEN_FORM,
     UserFacingError,
     stale_text,
     stale_typed,
@@ -445,7 +446,7 @@ def _out_of_date(request, actor, salt):
     or any other value (#4002).
     """
     intent = load_intent(
-        request.POST.get("preview", ""), actor, salt=salt, link=request.path
+        request.POST.get("preview", ""), actor, salt=salt, link=OPEN_FORM
     )
     if any(row["section"] == "content" for row in intent["patch"]):
         return stale_text()

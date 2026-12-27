@@ -211,7 +211,7 @@ from parishkit.stewardship.accounts.schedule_views import (
 from parishkit.stewardship.accounts.series_edits import plan, rule_text
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import report_email_list
-from parishkit.stewardship.web.refusals import send_time_passed
+from parishkit.stewardship.web.refusals import OPEN_FORM, send_time_passed
 from parishkit.stewardship.web.tables import whole_table
 
 from ..campaign_factory import campaign, schedule
@@ -252,7 +252,7 @@ EDIT_SENT = "/schedule-edit-sent"
 APPLY_PASSED = "/schedule-list/apply-passed"
 # The refusal of an Apply whose reviewed send time has passed (#1464), in
 # the server's words, as error_response answers the dialog's script.
-PASSED_REFUSAL = send_time_passed(LIST).refusal.as_dict()
+PASSED_REFUSAL = send_time_passed(OPEN_FORM).refusal.as_dict()
 # Both reminders' series (#469): every day of October 2054.
 SERIES_RULE = {"frequency": "daily", "start": "2054-10-01", "end": "2054-10-31"}
 GATED_REASON = "A reminder of this series has already sent."

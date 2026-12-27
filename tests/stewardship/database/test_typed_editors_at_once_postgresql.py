@@ -31,6 +31,7 @@ from . import test_schedule_views_postgresql as schedules
 from . import test_share_views_postgresql as shares
 from .auth_builders import signed_in
 from .campaign_builders import add_draft
+from .preview_builders import previews_aged
 from .test_campaign_setup_review_postgresql import web
 from .test_credential_isolation_postgresql import identity, isolated_roles  # noqa: F401
 from .test_editor_other_changes_postgresql import (
@@ -151,6 +152,15 @@ def editor(request, store, name):
     )
 
 
+def assert_expired(response):
+    """Refused as an expired preview of a form that is still on the page."""
+    assert response.status_code == 409, response.content
+    refusal = response.json()["refusal"]
+    assert refusal["message"] == "This preview is out of date."
+    assert "the page still has anything you entered" in refusal["fix"]
+    assert refusal["link"] is None
+
+
 def assert_refused(response):
     """Refused as out of date, saying to copy what was typed first."""
     assert response.status_code == 409, response.content
@@ -200,6 +210,23 @@ def test_any_other_change_refuses_and_says_to_copy(auth_service, google, request
     assert_refused(form.send(browser, form.data | {"base_digest": "a" * 64}))
     assert ConfigurationChangeRequest.objects.count() == count
     assert form.saved() != form.value
+
+
+@pytest.mark.parametrize("name", EDITORS)
+def test_an_expired_review_leads_back_to_the_form(
+    auth_service, google, request, monkeypatch, name
+):
+    """After 15 minutes Apply sends the reader back to the form in words, with no
+    link that would load the page again; its next review then goes on."""
+    store = auth_service.store
+    form = editor(request, store, name)
+    browser, _ = signed_in()
+    review = form.send(browser, form.data)
+    with previews_aged(monkeypatch, 901):
+        assert_expired(form.confirm(browser, review))
+    answer = form.confirm(browser, form.send(browser, form.data))
+    campaigns.apply(store, answer)
+    assert form.saved() == form.value
 
 
 @pytest.mark.parametrize("name", ["campaign", "shares"])

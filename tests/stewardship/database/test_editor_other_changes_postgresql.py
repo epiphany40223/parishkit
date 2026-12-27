@@ -244,7 +244,11 @@ def test_the_campaign_going_live_still_ends_a_preview(auth_service, google):
     command(Campaign.objects.get(pk=campaign.pk), uuid4(), Action.ACTIVATE)
     refused = confirm(browser, PAGE, review)
     assert refused.status_code == 409
-    assert refused.json()["refusal"]["message"] == "This preview is out of date."
+    refusal = refused.json()["refusal"]
+    assert refusal["message"] == "This preview is out of date."
+    # The text is still on the page, so no link loads it again (#4002).
+    assert refusal["link"] is None
+    assert "the page still has anything you entered" in refusal["fix"]
 
 
 def test_an_unknown_version_is_a_change_and_an_old_one_is_compared(
