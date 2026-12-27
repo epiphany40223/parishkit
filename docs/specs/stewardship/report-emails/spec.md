@@ -2177,7 +2177,9 @@ report, each the starting point with its time, checked by the
 audited as one configuration change, so Family schedules and reports are
 applied in one configuration version or not at all. With nothing ticked
 it adds the Family schedules alone. **Continue without schedules for now**
-saves neither. Both reports end the day after the campaign's last day, a
+saves neither. A campaign created from last year's starting file is offered
+[last year's report emails](../campaign-setup-file/spec.md#suggesting-last-years-schedules-and-report-emails)
+instead, whose times are known. Both reports end the day after the campaign's last day, a
 send after its end (decision 9); the wizard saves without a review dialog,
 so each row's summary says so and ticking the row is the confirmation.
 

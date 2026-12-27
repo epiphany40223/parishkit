@@ -18,6 +18,11 @@ by the real reader, so what a page says is what the reader says.
 - ``FOUND-unusable``: a kept file that today's rules refuse.
 - ``FOUND-reading``: a kept file while another one is being read.
 - ``FOUND-many``: a file with hundreds of things to say (``MANY``).
+- ``LATER``: what the kept file leaves to do once the campaign is created, to read only,
+  on the wizard's Pages and emails step; ``LATER-schedules`` was opened from Dates and
+  mail schedules, whose suggestions were added; ``LATER-none`` has nothing to check,
+  ``LATER-reading`` waits for another file and ``LATER-unusable`` can't be read any
+  more.
 - ``NONE``: no file is kept, so the two choices; ``NONE-waiting`` can't take one yet.
 """
 
@@ -51,16 +56,27 @@ from parishkit.stewardship.accounts.campaign_setup_upload_models import (
 from parishkit.stewardship.campaigns.active_roles import RosterRole
 from parishkit.stewardship.campaigns.leader_roles import role_choices
 
-from ..campaign_setup_example import SAMPLE
+from ..campaign_setup_example import clean, example, packed
 from .campaign_create_components import PAGE as CREATE
 from .campaign_create_components import _form
 
 START = "/campaign-setup-start"
 FOUND = "/campaign-setup-found"
 NONE = "/campaign-setup-none"
+LATER = "/campaign-setup-later"
 CREATE_FROM = "/campaign-create-from-file"
 FROM_REVIEW = "/campaign-create-from-file-review"
 UPLOAD = reverse("admin:campaign_setup_check")
+NOT_OFFERED = (
+    Line(
+        "Report email: Weekly report",
+        ("Its part “horoscope” is left out: this release can't use it.",),
+    ),
+    Line(
+        "Reminder that would be sent on November 20, 2054",
+        ("It falls outside this campaign's dates.",),
+    ),
+)
 DISCARD = reverse("admin:campaign_setup_discard")
 ADDRESS = reverse("admin:campaign_setup_upload")
 CAMPAIGN = reverse("admin:campaign_create")
@@ -90,33 +106,6 @@ CHANGED = ParishSoft(
     family_groups={3: "Parishioners"},
     roles=("Leader",),
 )
-
-
-def example():
-    """The writer's example, to change."""
-    return json.loads(SAMPLE.read_bytes())
-
-
-def packed(value):
-    """A value as the bytes of a file."""
-    return json.dumps(value).encode()
-
-
-def clean():
-    """A file in which nothing asks for a look."""
-    value = example()
-    campaign = value["campaign"]
-    del campaign["reminder_workgroup"]
-    campaign["financial"]["comparison_funds"] = [{"number": 1, "name": "Offertory"}]
-    for entry in value["texts"]:
-        if entry["key"] == "page.own_2":
-            entry |= {"html": "<p>Come and see.</p>", "text": "Come and see."}
-    value["reports"] = []
-    value["left_out"] = {
-        key: [] if isinstance(old, list) else 0 if type(old) is int else old
-        for key, old in value["left_out"].items()
-    }
-    return value
 
 
 def mixed():
@@ -310,6 +299,35 @@ def components(context, admin):
             look=files.look(read(packed(value)), PARISH, source),
         )
 
+    def later(value=None, *, step="content", **values):
+        """What the file leaves to do, as a sub-page of ``step``. The list of what
+        isn't suggested is Dates and mail schedules' own (``stepper_components``)."""
+        wizard = campaign_wizard.build(
+            True,
+            step,
+            done={"settings"},
+            mail_test_url=CREATE,
+            no_schedules=False,
+            sub=True,
+        )
+        if value is not None:
+            checked = read(packed(value))
+            values = (
+                {"read": True, "year": value["campaign_year"]}
+                | {
+                    "check": files.groups(checked.check),
+                    "left": files.groups(checked.left),
+                }
+                | values
+            )
+        return "text/html", render_to_string(
+            "stewardship/campaign-setup-later.html",
+            context
+            | {"admin_chrome": admin | {"campaign_wizard": wizard}, "kept": kept()}
+            | {"again": LATER}
+            | values,
+        )
+
     refused = check(
         upload=panel(error=REFUSED),
         errors=[{"field_id": "campaign-setup-input", "message": REFUSED}],
@@ -349,6 +367,16 @@ def components(context, admin):
         f"{FOUND}-unusable": check(kept=kept(), refused=True),
         f"{FOUND}-reading": check(kept=kept()),
         f"{FOUND}-many": found(*many()),
+        LATER: later(mixed(), not_offered=files.groups(NOT_OFFERED)),
+        f"{LATER}-schedules": later(
+            mixed(),
+            step="schedules",
+            not_offered=files.groups(NOT_OFFERED),
+            added=True,
+        ),
+        f"{LATER}-none": later(clean()),
+        f"{LATER}-reading": later(read=False),
+        f"{LATER}-unusable": later(read=True, refused=True),
         NONE: check(upload=panel()),
         f"{NONE}-waiting": check(ready=False),
     }

@@ -49,6 +49,13 @@ again (400, redraw: on the save's own address, where the wizard is not
 drawn), whose time errors ui-v1.js places in each row's reserved
 error line, directly under the box; the time's reading, which ui-v1.js
 adds after that line, shares its place (stewardship-schedules.css, #3451).
+A campaign created from last year's starting file gets last year's schedules and
+report emails there (last_year, #527, campaign_setup_mailings): a report then has its
+time already, so its rule says it and there is no Time column, no zone and nothing to
+complete. What of last year's isn't suggested is listed below the tables (not_offered),
+and instead says why there is the usual set, or none. The link to the file's page
+(from_file) stays until the campaign goes live. It opens a new tab, where it discards
+nothing (the wizard's rule 6): in this one, coming back would set every tick again.
 The heading's Help control opens the mail-schedules topic, which says what
 each mail type is (#3196: no About panel); the dates line keeps the
 campaign dates on the page.
@@ -56,7 +63,8 @@ campaign dates on the page.
 {% with suggest=admin_chrome.campaign_wizard.suggest %}<div class="schedule-page page-stack form-fields">
 <p class="campaign-dates">{% blocktranslate trimmed with start=values.start_date|parish_date end=values.end_date|parish_date %}Campaign dates: {{ start }} – {{ end }}{% endblocktranslate %}{% if editable %} · <a href="{% url 'admin:campaign_settings' %}">{% translate "Change the dates in Campaign settings" %}</a>{% elif end_live %} · <a href="{% url 'admin:campaign_settings' %}#end-date">{% translate "Change the end date in Campaign settings" %}</a>{% endif %}</p>
 <p class="schedule-new">{% button href=new_url %}{% translate "New scheduled email" %}{% endbutton %} <a href="{% url 'admin:schedule_calendar' %}">{% translate "Campaign calendar" %}</a></p>
-{% include "stewardship/components/review-outcome.html" with outcome_id="schedules-outcome" %}
+{% if from_file %}<p>{% translate "This campaign was created from last year's file." %} <a href="{% url 'admin:campaign_setup_upload' %}?from=schedules" target="_blank" rel="noopener">{% translate "See what to check in last year's file" %}</a> {% translate "(opens in a new tab)" %}</p>
+{% endif %}{% include "stewardship/components/review-outcome.html" with outcome_id="schedules-outcome" %}
 {% translate "Scheduled emails" as caption %}
 <section id="{{ table.anchor }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="schedule-table-title">
 <div class="panel-header"><h2 id="schedule-table-title" tabindex="-1">{{ caption }}</h2></div><div class="panel-body">
@@ -91,13 +99,16 @@ campaign dates on the page.
 {% translate "Email already sent is never recalled, and Family codes and links already emailed keep working." as caution %}
 {% translate "Delete {name}?" as title_one %}{% translate "Delete {count} scheduled emails?" as title_many %}{% translate "Deleting cancels the sends of these schedules that have not started. A schedule that starts sending first can't be deleted." as body %}{% translate "Delete" as accept %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="schedule-delete" form_id="schedule-actions" fallback="schedule-table-title" title_one=title_one title_many=title_many body=body caution=caution caution_marked=True accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} scheduled emails.") %}
-{% elif suggest and suggested %}<p>{% translate "No emails are scheduled yet. The suggested schedules below are not saved until you add them." %}</p>{% else %}<p>{% translate "No emails are scheduled yet. Choose New scheduled email to add the Initial invitation first." %}</p>{% endif %}
+{% elif suggest and suggested %}<p>{% translate "No emails are scheduled yet. The suggested schedules below are not saved until you add them." %}</p>{% else %}<p>{% translate "No emails are scheduled yet. Choose New scheduled email to add the Initial invitation first." %}</p>{% if instead == "passed" %}<p>{% translate "Last year's schedules and report emails aren't suggested, because the time for the invitation has passed." %}</p>{% elif instead == "no_email" %}<p>{% translate "Last year's schedules and report emails aren't suggested, because there is no invitation email. Add one on Pages and emails." %}</p>{% endif %}{% endif %}
 <p class="help">{% translate "Every reminder sends after the Initial invitation, and no two Family emails share a date and time." %}</p>
 <p>{% translate "Report emails to Administrators, Staff and others are on" %} {% menu_link "report_emails" _("Report emails") %}.</p>
 </div></section>
 {% if suggest and suggested or redraw and suggested %}<section id="suggested-schedules" class="panel" aria-labelledby="suggested-schedules-title">
 <div class="panel-header"><h2 id="suggested-schedules-title">{% translate "Suggested schedules" %}</h2></div><div class="panel-body">
-<p class="help">{% translate "A starting set for this campaign. Add these schedules and continue saves them; you can change or delete any of them later." %}</p>
+{% if last_year %}<p>{% translate "These are last year's, each as many days after the campaign's start as last year. Check each date." %}</p>
+{% elif instead == "refused" %}<p>{% translate "This release of Stewardship doesn't accept last year's file, so this is the usual starting set." %}</p>
+{% elif instead == "no_invitation" %}<p>{% translate "Last year's file has no invitation that fits this campaign, so this is the usual starting set." %}</p>
+{% endif %}<p class="help">{% if last_year or instead %}{% translate "Add these schedules and continue saves them; you can change or delete any of them later." %}{% else %}{% translate "A starting set for this campaign. Add these schedules and continue saves them; you can change or delete any of them later." %}{% endif %}</p>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="suggested-schedules-caption">
 <table class="data-table schedule-table">
   <caption id="suggested-schedules-caption" class="visually-hidden">{% translate "Suggested schedules" %}</caption>
@@ -117,32 +128,36 @@ campaign dates on the page.
   </tbody>
 </table>
 </div>
-<form method="post" action="{{ suggested_url }}" id="suggested-schedules-form" data-direct-save data-direct-saved="{% translate 'Suggested schedules added.' %}"{% if suggested_reports %} data-require-complete{% endif %}>{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="request_key" value="{{ admin_chrome.campaign_wizard.save_key }}">
-{% if suggested_reports %}<input type="hidden" name="zone" value="" data-browser-zone data-zone-missing-hint="{% translate "Your browser didn't report a time zone, so the send times can't be read. Check your computer's time zone setting, then reload this page." %}">
-<h3 id="suggested-reports-title">{% translate "Suggested report emails" %}</h3>
-<p class="help">{% translate "Report emails to Administrators about how the campaign is going. Each ticked one is added with the schedules above; untick any you don't want. You can change, pause or delete them later on Report emails." %}</p>
+<form method="post" action="{{ suggested_url }}" id="suggested-schedules-form" data-direct-save data-direct-saved="{% translate 'Suggested schedules added.' %}"{% if timed_reports %} data-require-complete{% endif %}>{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="request_key" value="{{ admin_chrome.campaign_wizard.save_key }}">
+{% if suggested_reports %}{% if timed_reports %}<input type="hidden" name="zone" value="" data-browser-zone data-zone-missing-hint="{% translate "Your browser didn't report a time zone, so the send times can't be read. Check your computer's time zone setting, then reload this page." %}">
+{% endif %}<h3 id="suggested-reports-title">{% translate "Suggested report emails" %}</h3>
+{% if timed_reports %}<p class="help">{% translate "Report emails to Administrators about how the campaign is going. Each ticked one is added with the schedules above; untick any you don't want. You can change, pause or delete them later on Report emails." %}</p>
 {% translate "Enter each time in this computer's time zone:" as note_text %}{% include "stewardship/components/zone-note.html" with note_text=note_text note_id="suggested-reports-zone-note" %}
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="suggested-reports-caption">
+{% else %}<p class="help">{% translate "These are last year's. Each ticked one is added with the schedules. Last year's file names no people: add those later on Report emails." %}</p>
+{% endif %}<div class="table-scroll" tabindex="0" role="region" aria-labelledby="suggested-reports-caption">
 <table class="data-table whole-words suggested-reports-table">
   <caption id="suggested-reports-caption" class="visually-hidden">{% translate "Suggested report emails" %}</caption>
   <thead><tr>
     <th scope="col">{% translate "Report email" %}</th>
     <th scope="col">{% translate "What it sends" %}</th>
-    <th scope="col">{% translate "Time" %}</th>
+    {% if timed_reports %}<th scope="col">{% translate "Time" %}</th>{% endif %}
     <th scope="col">{% translate "Status" %}</th>
   </tr></thead>
   <tbody>
   {% for row in suggested_reports %}<tr data-suggested-report="{{ row.key }}">
     <th scope="row"><label for="{{ row.tick.id_for_label }}"><input type="checkbox" name="{{ row.tick.html_name }}" id="{{ row.tick.id_for_label }}" value="yes"{% if row.tick.value %} checked{% endif %}> {{ row.name }}</label></th>
-    <td>{{ row.rule }} {% blocktranslate trimmed with recipients=row.recipients %}To {{ recipients }}.{% endblocktranslate %} {% blocktranslate trimmed with blocks=row.blocks %}Shows {{ blocks }}.{% endblocktranslate %}</td>
-    <td><div class="field" data-missing-hint="{% blocktranslate trimmed with name=row.name %}Enter the time {{ name }} sends, or untick it.{% endblocktranslate %}"><label class="visually-hidden" for="{{ row.time.id_for_label }}">{% blocktranslate trimmed with name=row.name %}Time for {{ name }}{% endblocktranslate %}</label>
+    <td>{% if row.segments %}{% include "stewardship/components/report-schedule.html" with segments=row.segments %}{% if row.late %} {% if row.once %}{% translate "It sends after the campaign's last day." %}{% else %}{% translate "It keeps sending after the campaign's last day." %}{% endif %}{% endif %}{% else %}{{ row.rule }}{% endif %} {% blocktranslate trimmed with recipients=row.recipients %}To {{ recipients }}.{% endblocktranslate %} {% blocktranslate trimmed with blocks=row.blocks %}Shows {{ blocks }}.{% endblocktranslate %}</td>
+    {% if row.time %}<td><div class="field" data-missing-hint="{% blocktranslate trimmed with name=row.name %}Enter the time {{ name }} sends, or untick it.{% endblocktranslate %}"><label class="visually-hidden" for="{{ row.time.id_for_label }}">{% blocktranslate trimmed with name=row.name %}Time for {{ name }}{% endblocktranslate %}</label>
 <input type="text" name="{{ row.time.html_name }}" id="{{ row.time.id_for_label }}" value="{{ row.time.value|default:'' }}" maxlength="32" required autocomplete="off" spellcheck="false" autocapitalize="off" data-time-entry="time" data-browser-zone-field data-enabled-when="{{ row.tick.html_name }}=yes" aria-describedby="suggested-reports-zone-note{% if row.time.errors %} {{ row.time.id_for_label }}_error{% endif %}"{% if row.time.errors %} aria-invalid="true"{% endif %}>
-<div class="field-error-line" role="status"><ul class="errorlist" id="{{ row.time.id_for_label }}_error"{% if not row.time.errors %} hidden{% endif %}>{% for error in row.time.errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div></div></td>
+<div class="field-error-line" role="status"><ul class="errorlist" id="{{ row.time.id_for_label }}_error"{% if not row.time.errors %} hidden{% endif %}>{% for error in row.time.errors %}<li>{{ error }}</li>{% empty %}<li></li>{% endfor %}</ul></div></div></td>{% endif %}
     <td><span class="status-badge">{% translate "Not saved yet" %}</span></td>
   </tr>{% endfor %}
   </tbody>
 </table>
 </div>
-<p class="help" id="suggested-reports-hint" data-complete-hint="reserve" role="status"></p>{% endif %}</form>
+{% if timed_reports %}<p class="help" id="suggested-reports-hint" data-complete-hint="reserve" role="status"></p>{% endif %}{% endif %}</form>
+{% if not_offered %}<h3 id="not-offered-title">{% translate "Not suggested from last year" %}</h3>
+<p>{% translate "First add the suggested schedules: they are no longer suggested once any schedule is saved. Then add yourself what you still need of these. The link at the top keeps this list until the campaign goes live." %}</p>
+{% include 'stewardship/campaign-setup-lines.html' with lines=not_offered %}{% endif %}
 </div></section>{% endif %}</div>{% endwith %}
 {% endblock %}

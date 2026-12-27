@@ -58,6 +58,7 @@ from .branding_validation import validate_installation
 from .campaign_setup_compare import ParishSoft, compare
 from .campaign_setup_reader import LABELS, SetupFileRefused, refit, stored
 from .content_forms import LEGACY_PAGE_REFERENCES, applicable_slots, default_values
+from .content_models import ContentVersion
 from .hosted_file_content import stored_files
 from .hosted_file_models import MAX_FILES, MAX_LIBRARY_BYTES, HostedFile
 from .hosted_files import add, derive_slug, media_root, placeholder
@@ -367,6 +368,28 @@ def text_id(campaign_id, key):
     """The record that a text of the file (``email.reminder.2``) became when this
     campaign was created. An edit of the text since has given it another."""
     return _id(str(campaign_id), key)
+
+
+def made_from_file(campaign):
+    """Whether ``campaign`` is a draft that was created from a starting file.
+
+    Every campaign has had a Confirmation email since it was created, and only one that
+    came from a file has it under the ID that ``text_id`` gives.
+    """
+    return (
+        campaign is not None
+        and campaign.state == "draft"
+        and ContentVersion.objects.filter(
+            campaign_id=campaign.pk,
+            record_id=text_id(campaign.pk, "email.confirmation"),
+        ).exists()
+    )
+
+
+def to_check_later(campaign):
+    """Whether the page of the kept file still shows what to check in ``campaign``: a
+    draft made from it, until go-live deletes the file."""
+    return files.waiting() is not None and made_from_file(campaign)
 
 
 def _hosted(pictures):

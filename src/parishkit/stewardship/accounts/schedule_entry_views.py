@@ -103,6 +103,7 @@ from parishkit.stewardship.web.refusals import (
 
 from . import (
     admin_navigation,
+    campaign_setup_mailings,
     campaign_wizard,
     schedule_email,
     schedule_local,
@@ -865,6 +866,7 @@ def review(
     key=None,
     zone=None,
     added_reports=(),
+    added_due=(),
 ):
     """Bind a change document to the review's forms and build the review.
 
@@ -882,7 +884,8 @@ def review(
     (#1404 PR 4b, ``admin_editing.direct_key``). ``zone`` is
     the browser's posted zone, which the review's send times are shown in
     (#1129). ``added_reports`` are report
-    email rows added in the same change (``build_preview``'s, #2038).
+    email rows added in the same change (``build_preview``'s, #2038), and
+    ``added_due`` their one-time send instants.
     """
     # The binding Dates and mail schedules' review and Send to the rest
     # share, so no two of them read the same change differently.
@@ -924,6 +927,7 @@ def review(
         request_key=key,
         zone=zone,
         added_reports=added_reports,
+        added_due=added_due,
     )
     return context, window, schedules, identifiers
 
@@ -2579,6 +2583,10 @@ NOTHING_TO_SUGGEST = _("The suggested schedules no longer apply, so nothing was 
 NOTHING_TO_SUGGEST_FIX = _(
     "Reload the page to see the campaign's schedules, then add any you need."
 )
+REPORT_NOT_OFFERED = _(
+    "A report email you ticked can't be added any more, so nothing was saved."
+)
+REPORT_NOT_OFFERED_FIX = _("Reload the page to see what is suggested now.")
 # The fix when the suggested set breaks a schedule rule (an email that no
 # longer fits its mail type, say): the schedules can still be added one by one.
 NOT_ADDED_FIX = _(
@@ -2587,14 +2595,16 @@ NOT_ADDED_FIX = _(
 
 
 def _report_rows(configuration, campaign, entries):
-    """The configuration rows of the ticked suggested report emails (#2038).
+    """``(rows, due)`` of the ticked suggested report emails (#2038).
 
     ``entries`` are their ``create`` entries (``SuggestedReports.entries``),
     checked and built by the Report emails page's own code, which refuses a
-    value New report email would refuse, naming its field.
+    value New report email would refuse, naming its field. ``due`` are the
+    one-time send instants (only last year's reports have any, #527), which the
+    save signs, so one that has passed by then is refused (#1464).
     """
     if not entries:
-        return []
+        return [], []
     from parishkit.stewardship.reports.report_email_changes import change_rows
     from parishkit.stewardship.reports.report_email_editor import portal_users
     from parishkit.stewardship.reports.report_email_list import report_records
@@ -2610,13 +2620,7 @@ def _report_rows(configuration, campaign, entries):
         campaign_id=campaign.pk,
         users=portal_users(configuration),
     )
-    # Both starting points repeat, so no send time is ever returned. A
-    # one-time starting point would return one, which Apply must sign so it
-    # refuses a time that has passed (#1464); this save signs none, so
-    # refuse rather than save such a report unchecked.
-    if due:
-        raise RuntimeError("a suggested report email has a one-time send time")
-    return patch
+    return patch, due
 
 
 @require_http_methods(["POST"])
@@ -2644,7 +2648,9 @@ def schedule_suggested(request, campaign_id):
     the first change's status. Refused, with nothing saved: a stale page,
     setup that has ended, a campaign with a schedule saved meanwhile (or
     whose Initial invitation time has passed) or send work that blocks it.
-    The answer is the change's status, which the page follows.
+    The answer is the change's status, which the page follows. A campaign that was
+    created from last year's starting file gets last year's schedules and
+    reports, as the page listed them (#527, ``campaign_setup_mailings``).
     """
     try:
         service = runtime()
@@ -2658,7 +2664,9 @@ def schedule_suggested(request, campaign_id):
                 "csrfmiddlewaretoken",
                 "base_digest",
                 "request_key",
-                *suggested_reports.fields(STARTING_POINTS),
+                *suggested_reports.fields(
+                    (*STARTING_POINTS, *suggested_reports.LAST_YEAR)
+                ),
             },
         )
         key = direct_key(request.POST)
@@ -2671,10 +2679,12 @@ def schedule_suggested(request, campaign_id):
             # Asked before the page's version: saving any schedule changes
             # the version, so a stale page would otherwise always hide this
             # more specific answer.
+            last = campaign_setup_mailings.last_year(state[0], campaign)
             entries = schedule_suggestions.entries(
                 campaign.active_configuration.values,
                 _records(state[0], campaign_id),
                 timezone.now(),
+                last,
             )
             if not editable or campaign_schedules(state[0], campaign_id) or not entries:
                 raise UserFacingStale(
@@ -2685,10 +2695,10 @@ def schedule_suggested(request, campaign_id):
             if values.get("base_digest") != state[0].active_configuration.digest:
                 raise stale_page()
             ticked = schedule_views.suggested_form(
-                request.POST, state[0], campaign, database_now()
+                request.POST, state[0], campaign, database_now(), last
             )
-            # A starting point no longer offered (a report of its name was
-            # saved since) is refused rather than silently left out.
+            # A report no longer offered (one of its name was saved since, or its
+            # one send has passed) is refused rather than silently left out.
             allowed = {
                 "csrfmiddlewaretoken",
                 "base_digest",
@@ -2696,7 +2706,9 @@ def schedule_suggested(request, campaign_id):
                 *suggested_reports.fields(ticked.keys),
             }
             if set(request.POST) - allowed:
-                raise unexpected_fields(request.POST, allowed=allowed)
+                raise UserFacingStale(
+                    REPORT_NOT_OFFERED, fix=REPORT_NOT_OFFERED_FIX, reason="stale_page"
+                )
             refused = None
             if not ticked.is_valid():
                 # The page drawn again with the refusal at its fields, which
@@ -2714,6 +2726,7 @@ def schedule_suggested(request, campaign_id):
                 refused.stewardship_safe_error = True
                 with_default_code(refused)
             else:
+                added, due = _report_rows(state[0], campaign, ticked.entries())
                 reviewed, window, schedules, _forms = review(
                     service,
                     actor,
@@ -2723,7 +2736,8 @@ def schedule_suggested(request, campaign_id):
                     entries,
                     base_digest=values["base_digest"],
                     key=key,
-                    added_reports=_report_rows(state[0], campaign, ticked.entries()),
+                    added_reports=added,
+                    added_due=due,
                 )
                 if reviewed is None:
                     raise _refusal(

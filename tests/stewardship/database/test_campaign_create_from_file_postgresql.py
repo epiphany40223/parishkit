@@ -2,8 +2,10 @@
 
 The most valuable test is the round trip: the writer's full example is read by a new,
 empty site, which creates its campaign from it, and that site's own starting file is
-the same again. The others hold that a creation is all or nothing, that it takes the
-file which the person saw, and that a start without the file is as before.
+the same again, with the schedules and report emails that Dates and mail schedules
+suggests. The others hold that a creation is all or nothing, that it takes the file
+which the person saw, that a start without the file is as before, and what is suggested
+and shown of the file until the campaign goes live.
 
 A form is posted as the page drew it (``filled``), so what the page fills in counts.
 """
@@ -11,14 +13,24 @@ A form is posted as the page drew it (``filled``), so what the page fills in cou
 import base64
 import json
 from dataclasses import replace
+from datetime import date
 from html.parser import HTMLParser
 from io import BytesIO
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from django.core import signing
 from django.db import DatabaseError
+from django.urls import reverse
 
-from parishkit.stewardship.accounts import admin_editing, families_choice, hosted_files
+from parishkit.stewardship.accounts import (
+    admin_editing,
+    campaign_setup_mailings,
+    families_choice,
+    hosted_files,
+    schedule_entry_views,
+)
 from parishkit.stewardship.accounts import campaign_create_views as create_views
 from parishkit.stewardship.accounts import campaign_setup_create as from_file
 from parishkit.stewardship.accounts import campaign_setup_file as setup_file
@@ -31,13 +43,18 @@ from parishkit.stewardship.accounts.hosted_file_models import HostedFile
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.campaigns.models import Campaign, ScheduleDefinition
+from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
+from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 
-from ..campaign_setup_example import SAMPLE
+from ..campaign_setup_example import SAMPLE, clean, packed
 from ..source_samples import source
 from .admin_cli_helpers.generic import generic, out
 from .auth_builders import signed_in
 from .automation_builders import paired
+from .campaign_builders import change
+from .leader_builders import grant_role
+from .report_builders import users_form
 from .task_logins import web_login
 from .test_campaign_setup_upload_postgresql import (
     CREATE,
@@ -57,6 +74,9 @@ from .test_source_families_postgresql import (  # noqa: F401
 pytestmark = pytest.mark.django_db(transaction=True)
 FILE = SAMPLE.read_bytes()
 LOGO = FOUND + "logo.png"
+LIST = "/admin/campaign/schedules/"
+SUGGESTED = LIST + "suggestion/"
+CONTENT = reverse("admin:content_catalog")
 # What a person fills in on a form that starts fresh.
 DATES = {"start_date": ["2055-10-01"], "end_date": ["2055-10-31"]}
 FAMILIES = {
@@ -207,14 +227,64 @@ def made_again():
     return setup_file.current_setup(configuration, Campaign.objects.get())
 
 
+def created(store, browser, data=FILE, without=()):
+    """An applied campaign from the file, with the users form that every real site has,
+    which report emails need. A new sign-in, since the conversion ends the others. The
+    form is posted without the fields that start with one of ``without``."""
+    assert upload(browser, data).status_code == 302
+    off = {name: None for name in filled(browser) if name.startswith((*without,))}
+    accepted = confirm(browser, review(browser, **off))
+    assert accepted.status_code == 302, text(accepted)
+    apply(store, accepted)
+    users_form(store)
+    return signed_in()[0]
+
+
+def suggested(browser):
+    """The page's suggestions as its form posts them, and the page's words."""
+    with web_login():
+        page = browser.get(LIST)
+    assert page.status_code == 200, page.content
+    form = _Form("suggested-schedules-form")
+    form.feed(page.content.decode())
+    form.sent.pop("csrfmiddlewaretoken", None)
+    return form.sent, text(page)
+
+
+def nothing_scheduled():
+    """No schedule, no send of one and no email is there."""
+    assert not ScheduleDefinition.objects.exists()
+    assert not ScheduleOccurrence.objects.exists()
+    assert not OutboxMessage.objects.exists()
+
+
+def add_all(store, browser):
+    """Press Add these schedules and continue with every tick as it is drawn."""
+    sent, _page = suggested(browser)
+    with web_login():
+        accepted = post(browser, SUGGESTED, sent)
+    assert accepted.status_code == 302, text(accepted)
+    apply(store, accepted)
+
+
 def test_a_campaign_is_the_same_on_the_new_site(auth_service, browser, media):
     """The round trip: write, read, create, and write again.
 
     The web login does all of it, in one configuration request that holds the parish's
-    look, the campaign, every text and every picture.
+    look, the campaign, every text and every picture. One report email chose among its
+    charts, which is the one option that is a list.
     """
+    data = changed(
+        lambda document: document["reports"][1]["blocks"].append(
+            {
+                "block": "participation_charts",
+                "version": 1,
+                "options": {"charts": ["first_submissions", "pledges"]},
+            }
+        )
+    )
     with web_login():
-        assert upload(browser).status_code == 302
+        assert upload(browser, data).status_code == 302
         looks = {f"look_{part}": "last_year" for part in from_file.LOOKS}
         reviewed = review(browser, setup_workgroup="on", **looks)
         assert reviewed.status_code == 200, text(reviewed)
@@ -234,7 +304,7 @@ def test_a_campaign_is_the_same_on_the_new_site(auth_service, browser, media):
     assert set(BrandingBundle.objects.values_list("state", flat=True)) == {"ready"}
     apply(auth_service.store, accepted)
 
-    before, after = json.loads(FILE), made_again()
+    before, after = json.loads(data), made_again()
     assert not after.dropped
     new, old = after.content, before
     assert new["parish"] == old["parish"]
@@ -257,6 +327,17 @@ def test_a_campaign_is_the_same_on_the_new_site(auth_service, browser, media):
     assert new["campaign"] == old["campaign"] | moved
     # Suggested on their own page (Dates and mail schedules), not stored here.
     assert new["schedules"] == new["reports"] == []
+    nothing_scheduled()
+    users_form(auth_service.store)
+    add_all(auth_service.store, signed_in()[0])
+    added = made_again().content
+    later = [*old["schedules"], old["reports"][0]["schedule"]]
+    for row in later:
+        # The new start is a year of whole weeks after the old one.
+        row["date"] = str(date.fromisoformat(row["date"]) + from_file.YEAR)
+    assert added["schedules"] == old["schedules"]
+    assert added["reports"] == old["reports"]
+    assert not OutboxMessage.objects.exists()
     pictures = {row["key"]: row for row in old["pictures"]}
     assert {one.key for one in after.pictures} == pictures.keys()
     for one in after.pictures:
@@ -264,6 +345,277 @@ def test_a_campaign_is_the_same_on_the_new_site(auth_service, browser, media):
         assert (one.name, one.kind) == (wanted["name"], wanted["kind"])
         assert (one.row.width, one.row.height) == (wanted["width"], wanted["height"])
         assert setup_file.read_picture(one) is not None
+
+
+def test_suggestions_store_and_send_nothing(auth_service, browser):
+    """Whoever opens the page, however often: only the button saves."""
+    browser = created(auth_service.store, browser)
+    requests = ConfigurationChangeRequest.objects.count()
+    for _again in range(2):
+        sent, page = suggested(browser)
+    assert "These are last year's, each as many days after" in page
+    assert "Check each date." in page
+    assert f'href="{FOUND}?from=schedules" target="_blank"' in page
+    assert ">Last days</td>" in page and "Council report" in page
+    # Last year's times are known, so there is nothing to type.
+    assert "report_last_1" in sent and "report_last_2" in sent
+    assert not [name for name in sent if name.endswith("_time") or name == "zone"]
+    assert ConfigurationChangeRequest.objects.count() == requests
+    nothing_scheduled()
+
+
+def test_what_is_unticked_does_not_come(auth_service, browser):
+    """The schedules and the other report do, in one change."""
+    browser = created(auth_service.store, browser)
+    sent, _page = suggested(browser)
+    del sent["report_last_1"]
+    with web_login():
+        accepted = post(browser, SUGGESTED, sent)
+    assert accepted.status_code == 302, text(accepted)
+    apply(auth_service.store, accepted)
+    after = made_again().content
+    assert [row["name"] for row in after["reports"]] == ["Weekly report"]
+    assert len(after["schedules"]) == 3
+    # The page has nothing more to suggest.
+    assert "suggested-schedules-form" not in suggested(browser)[1]
+
+
+def test_the_save_signs_the_time_of_a_one_time_report(
+    auth_service, browser, monkeypatch
+):
+    """So that the save is refused once that time has passed (#1464)."""
+    browser = created(auth_service.store, browser)
+    sent, _page = suggested(browser)
+    signed, real = [], schedule_entry_views.campaign_wizard.save_step
+
+    def noted(*args, token, salt, **kwargs):
+        """The save, once its signed intent is read."""
+        signed.append(signing.loads(token, salt=salt))
+        return real(*args, token=token, salt=salt, **kwargs)
+
+    monkeypatch.setattr(schedule_entry_views.campaign_wizard, "save_step", noted)
+    with web_login():
+        assert post(browser, SUGGESTED, sent).status_code == 302
+    [intent] = signed
+    # Council report's one send, 7:00 AM Eastern daylight time.
+    assert "2055-10-14T11:00:00+00:00" in intent["due"]
+
+
+def test_a_campaign_without_financial_stewardship(auth_service, browser):
+    """A report that chose the pledges chart comes without it, and all can be saved."""
+
+    def pledges(document):
+        """Weekly report chose two charts."""
+        document["reports"][1]["blocks"] = [
+            {
+                "block": "participation_charts",
+                "version": 1,
+                "options": {"charts": ["first_submissions", "pledges"]},
+            }
+        ]
+
+    store, off = auth_service.store, ("financial", "comparison", "fund")
+    browser = created(store, browser, changed(pledges), off)
+    assert "“Effective annual pledges” is left out" in suggested(browser)[1]
+    add_all(store, browser)
+    [block] = made_again().content["reports"][1]["blocks"]
+    assert block["options"] == {"charts": ["first_submissions"]}
+
+
+def test_an_edited_text_is_the_one_that_is_sent(auth_service, browser):
+    """An edit gives the email another ID; a deleted one's reminder is named."""
+    store = auth_service.store
+    browser = created(store, browser)
+    campaign = Campaign.objects.get()
+    first, second = (
+        from_file.text_id(campaign.pk, f"email.reminder.{number}") for number in (1, 2)
+    )
+    rows = store.active().document()["sections"]["content"]
+    (old,) = [row for row in rows if row["id"] == first]
+    edited = {"id": str(uuid4()), "values": old["values"] | {"subject": "Edited"}}
+    for patch in (
+        [
+            {"operation": "remove", "section": "content", "id": first},
+            {"operation": "add", "section": "content", **edited},
+        ],
+        [{"operation": "remove", "section": "content", "id": second}],
+    ):
+        assert change(store, store.active(), uuid4(), patch).state == "applied"
+    _sent, page = suggested(browser)
+    assert ">Edited</td>" in page
+    assert "Not suggested from last year" in page and "Its email isn't there." in page
+    add_all(store, browser)
+    reminder = ScheduleDefinition.objects.get(kind="reminder")
+    assert reminder.current_revision.values["template_version"] == edited["id"]
+
+
+def test_a_changed_start_moves_the_suggestions(auth_service, browser):
+    """Also between the page and its save, which is refused then."""
+    store = auth_service.store
+    browser = created(store, browser)
+    sent, _page = suggested(browser)
+    campaign = Campaign.objects.get()
+    moved = {"start_date": "2055-10-07", "end_date": "2055-11-06"}
+    patch = [
+        {
+            "operation": "update",
+            "section": "campaigns",
+            "id": str(campaign.pk),
+            "values": moved,
+        }
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    with web_login():
+        assert post(browser, SUGGESTED, sent).status_code == 409
+    nothing_scheduled()
+    add_all(store, browser)
+    assert [row["date"] for row in made_again().content["schedules"]] == [
+        "2055-10-07",
+        "2055-10-16",
+        "2055-10-26",
+    ]
+
+
+def test_a_report_whose_one_send_has_passed_is_refused(
+    auth_service, browser, monkeypatch
+):
+    """It was ticked while it was still ahead."""
+    browser = created(auth_service.store, browser)
+    sent, _page = suggested(browser)
+    real = schedule_entry_views.campaign_setup_mailings.reports
+
+    def without_first(*args):
+        """What is offered once the report's time has passed."""
+        offered, left = real(*args)
+        del offered["last_1"]
+        return offered, left
+
+    monkeypatch.setattr(
+        schedule_entry_views.campaign_setup_mailings, "reports", without_first
+    )
+    with web_login():
+        refused = post(browser, SUGGESTED, sent)
+    assert refused.status_code == 409
+    assert "A report email you ticked can't be added any more" in text(refused)
+    nothing_scheduled()
+
+
+def test_a_campaign_made_by_hand_has_the_usual_set(auth_service, browser):
+    """Also while a file is kept that it doesn't come from."""
+    sent = filled(browser, name="Our stewardship", **DATES, **FAMILIES)
+    assert upload(browser).status_code == 302
+    accepted = confirm(browser, post(browser, CREATE, sent))
+    apply(auth_service.store, accepted)
+    users_form(auth_service.store)
+    browser = signed_in()[0]
+    sent, page = suggested(browser)
+    assert "report_daily_time" in sent and "report_last_1" not in sent
+    assert "last year" not in page
+    assert browser.get(FOUND).status_code == 409
+    assert FOUND not in text(browser.get(CONTENT))
+
+
+def test_a_file_with_nothing_to_say_is_not_linked(auth_service, browser):
+    """Its page would be empty; it still opens for whoever has its address."""
+    browser = created(auth_service.store, browser, packed(clean()))
+    with web_login():
+        assert FOUND not in text(browser.get(CONTENT))
+        assert FOUND not in text(browser.get(LIST))
+        page = text(browser.get(FOUND))
+    assert "There is nothing to check." in page
+    assert "Not suggested from last year" not in page
+
+
+def test_what_was_not_suggested_stays_to_read(auth_service, browser):
+    """Before and after the suggestions are added, on the page of the file too."""
+
+    def late(document):
+        """One reminder whose day the new campaign doesn't have."""
+        document["campaign"]["end_date"] = "2054-11-30"
+        document["schedules"][2]["date"] = "2054-11-20"
+
+    store = auth_service.store
+    assert upload(browser, changed(late)).status_code == 302
+    accepted = confirm(browser, review(browser, end_date=["2055-10-30"]))
+    assert accepted.status_code == 302, text(accepted)
+    apply(store, accepted)
+    users_form(store)
+    browser = signed_in()[0]
+    named = "Reminder that would be sent on November 19, 2055"
+    assert named in suggested(browser)[1]
+    with web_login():
+        before = text(browser.get(FOUND + "?from=schedules"))
+    assert named in before and "First add what Dates and mail schedules" in before
+    assert "Not taken over" in before and "are not in the file: 1." in before
+    assert f'href="{LIST}"' in before and "Return to Dates and mail schedules" in before
+    add_all(store, browser)
+    with web_login():
+        after = text(browser.get(FOUND))
+        assert FOUND in text(browser.get(LIST))
+        for wrong in ("?from=/admin/", "?from=content&from=content", "?next=content"):
+            assert browser.get(FOUND + wrong).status_code == 400
+    assert named in after and "Add yourself what you still need." in after
+    assert "already has a report email" not in after
+    assert "Return to Pages and emails" in after
+
+
+@pytest.mark.parametrize("why", ["passed", "refused", "no_invitation"])
+def test_the_page_says_why_last_years_are_not_suggested(
+    auth_service, browser, monkeypatch, why
+):
+    """Never a silent gap: the file promised them."""
+
+    def without(document):
+        """Last year sent no invitation."""
+        if why == "no_invitation":
+            document["schedules"] = []
+
+    browser = created(auth_service.store, browser, changed(without))
+    if why == "passed":
+        monkeypatch.setattr(
+            schedule_entry_views.schedule_suggestions, "entries", lambda *_args: []
+        )
+    if why == "refused":
+        monkeypatch.setattr(campaign_setup_mailings, "_read", lambda _sha256: None)
+    page = suggested(browser)[1]
+    words = {
+        "passed": "because the time for the invitation has passed.",
+        "refused": "doesn't accept last year's file, so this is the usual",
+        "no_invitation": "has no invitation that fits this campaign, so this is",
+    }
+    assert [key for key, said in words.items() if said in page] == [why]
+    assert ("suggested-schedules-form" in page) == (why != "passed")
+
+
+def test_the_list_stays_open_to_read(auth_service, browser, google):
+    """Linked from Pages and emails, for every Administrator, without an action."""
+    store = auth_service.store
+    # Before the conversion to users, which this helper doesn't know.
+    grant_role(store, "other@example.org", "administrator")
+    grant_role(store, "staff@example.org", "staff")
+    browser = created(store, browser)
+    google[0].update(email="other@example.org", sub="synthetic-other")
+    other = signed_in()[0]
+    google[0].update(email="staff@example.org", sub="synthetic-staff")
+    staff = signed_in()[0]
+    with web_login():
+        for one in (browser, other):
+            assert f'href="{FOUND}"' in text(one.get(CONTENT))
+            page = one.get(FOUND)
+            assert page.status_code == 200 and page["Cache-Control"] == "no-store"
+            shown = text(page)
+            assert "Please check" in shown and "Our building" in shown
+            assert "It holds:" in shown
+            for gone in ("campaign-setup-discard", "Use this file", "uploads/"):
+                assert gone not in shown
+            assert f'href="{CONTENT}"' in shown
+        assert staff.get(FOUND).status_code == 403
+        # Nothing else about the file is open any more.
+        assert browser.get(LOGO).status_code == 409
+        assert start_fresh(browser, 1).status_code == 409
+        assert upload(browser).status_code == 409
+        with held(files.READ_LOCK):
+            assert "The file is being read right now." in text(browser.get(FOUND))
 
 
 def test_the_default_texts_of_a_file(auth_service, browser):

@@ -1739,7 +1739,7 @@ def runtime_grants(role, *, target=None):
         # reviewed step can never be withdrawn or rewritten.
         tables["stewardship_campaign_setup_review"] = {"SELECT", "INSERT"}
         # Last year's starting file (#527): one row, replaced by the next upload
-        # and deleted by Start fresh.
+        # and deleted by Start fresh and by go-live.
         tables["stewardship_campaign_setup_file"] = {
             "SELECT",
             "INSERT",

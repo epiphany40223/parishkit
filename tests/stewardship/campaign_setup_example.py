@@ -7,6 +7,7 @@ example of the format's specification (campaign-setup-file/spec.md).
 """
 
 import hashlib
+import json
 import struct
 import zlib
 from datetime import date
@@ -296,6 +297,33 @@ def document():
             ],
         }
     }
+
+
+def example():
+    """The writer's example, to change."""
+    return json.loads(SAMPLE.read_bytes())
+
+
+def packed(value):
+    """A value as the bytes of a file."""
+    return json.dumps(value).encode()
+
+
+def clean():
+    """A file in which nothing asks for a look."""
+    value = example()
+    campaign = value["campaign"]
+    del campaign["reminder_workgroup"]
+    campaign["financial"]["comparison_funds"] = [{"number": 1, "name": "Offertory"}]
+    for entry in value["texts"]:
+        if entry["key"] == "page.own_2":
+            entry |= {"html": "<p>Come and see.</p>", "text": "Come and see."}
+    value["reports"] = []
+    value["left_out"] = {
+        key: [] if isinstance(old, list) else 0 if type(old) is int else old
+        for key, old in value["left_out"].items()
+    }
+    return value
 
 
 def planned(changed=None, **changes):

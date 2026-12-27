@@ -62,8 +62,9 @@ Pledges and Limitations.
 ## Download next year's starting file {#starting-file}
 
 Next year's campaign gets a new site. This file holds what it can start from:
-your pages, texts, questions, emails, pictures, colors and campaign settings. Choose
-**Download next year's starting file** and keep the file until then. On the new
+your pages, texts, questions, emails, mail schedules, report emails, pictures, colors
+and campaign settings. Choose **Download next year's starting file** and keep the file
+until then. On the new
 site, [start from it](help:campaign-settings#from-file) when you create the campaign.
 Also keep what the [take-down steps](help:after-the-campaign#keep) name.
 

@@ -260,7 +260,10 @@ def _campaign_wizard(request, match, campaign, configuration, *, admin, go_live)
         campaign, configuration.mode, admin=admin, go_live=go_live
     ):
         return None
-    return campaign_wizard.for_request(match, campaign, configuration)
+    placed = admin_navigation.placement(request)
+    return campaign_wizard.for_request(
+        match, campaign, configuration, parent=placed and placed.parent
+    )
 
 
 def _key_changes():

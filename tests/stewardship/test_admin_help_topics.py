@@ -1015,6 +1015,7 @@ MODULE_TEMPLATES = {
     # continue saves these pages inside the wizard.
     "campaign_settings": ("campaign-step-actions.html",),
     "artwork_settings": ("campaign-step-actions.html",),
+    "schedule_settings": ("campaign-step-actions.html",),
 }
 MODULE_TEMPLATES |= {
     # Each System health tile's panel, which its tile includes by name (#2744).

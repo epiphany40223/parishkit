@@ -19,6 +19,7 @@ from .campaign_setup_upload_components import (
     FOUND,
     FROM_REVIEW,
     HOSTILE,
+    LATER,
     MANY,
     MAX_BYTES,
     NAME,
@@ -213,6 +214,11 @@ def test_a_busy_site_is_said_and_the_file_stays_chosen(
         f"{FOUND}-unusable",
         f"{FOUND}-reading",
         f"{FOUND}-many",
+        LATER,
+        f"{LATER}-schedules",
+        f"{LATER}-none",
+        f"{LATER}-reading",
+        f"{LATER}-unusable",
         NONE,
         f"{NONE}-waiting",
     ],
@@ -224,7 +230,7 @@ def test_each_page_is_accessible_and_keeps_its_width(
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + path)
-    for summary in page.locator("#campaign-setup-file summary").all():
+    for summary in page.locator(".campaign-setup-page summary").all():
         summary.click()
     assert axe_violations(page, axe_source) == []
     assert page.evaluate(
@@ -239,6 +245,29 @@ def test_names_that_are_markup_are_words(page, component_origin):
     expect(page.locator("#campaign-setup-file img")).to_have_count(0)
     page.locator("summary", has_text="Your own questions").click()
     expect(page.get_by_role("listitem").filter(has_text=HOSTILE).first).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("path", "step", "order"),
+    [
+        (LATER, "Pages and emails", "First add what Dates and mail schedules suggests"),
+        (f"{LATER}-schedules", "Dates and mail schedules", "Add yourself what you"),
+    ],
+)
+def test_the_lists_can_only_be_read_once_the_campaign_exists(
+    page, component_origin, path, step, order
+):
+    """All three, no button or form of the file's, and the way back to the step that
+    the page was opened from."""
+    page.goto(component_origin + path)
+    panel = page.locator(".campaign-setup-page")
+    expect(panel.get_by_role("heading", level=2)).to_have_text(
+        ["Please check", "Not suggested from last year", "Not taken over"]
+    )
+    expect(panel.get_by_text("It holds:").first).to_be_visible()
+    expect(panel.get_by_text(order)).to_be_visible()
+    expect(panel.locator("form, button, img")).to_have_count(0)
+    expect(page.locator("[data-campaign-step-back]")).to_have_text(f"Return to {step}")
 
 
 def test_start_fresh_asks_first_and_brings_the_choices_back(page, component_origin):

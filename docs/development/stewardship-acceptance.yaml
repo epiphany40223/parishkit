@@ -453,6 +453,7 @@ sections:
     "Rules for a reader": [DAT-07]
     "A new site's upload": [ADM-03, ARC-07, DAT-07]
     "Creating the campaign from the file": [ADM-03, DAT-07]
+    "Suggesting last year's schedules and report emails": [ADM-03, DAT-07]
     "Rejected alternatives": [DOM-01]
   hosted-files/spec.md:
     "Scope and decisions": [DAT-07, ADM-04]

@@ -61,6 +61,7 @@ from .admin_editing import (
 )
 from .artwork_views import artwork_patch
 from .authentication import runtime
+from .campaign_setup_mailings import to_read
 from .campaign_views import _scope, _state
 from .campaign_wizard_models import CampaignSetupReview, item_key
 from .content_defaults import default_initial, drawn_values
@@ -539,6 +540,8 @@ def _catalog(request, configuration, campaign):
         "stewardship/content-catalog.html",
         {
             "campaign": campaign,
+            # Last year's starting file, while its page has something to say (#527).
+            "from_file": to_read(configuration, campaign, timezone.now()),
             "tabs": tabs,
             "outcome_id": outcome_id(tabs.selected),
             "page_list": page_list(

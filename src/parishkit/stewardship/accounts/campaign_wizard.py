@@ -772,6 +772,10 @@ ROUTES = {page.route: page.key for page in PAGES}
 SUBPAGES = {
     "content_edit": "content",
     "content_revision": "content",
+    # What last year's starting file leaves to do (#527); before the campaign
+    # exists the page belongs to step 1 (``CREATION_PAGES``). Opened from Dates and
+    # mail schedules, it belongs to that step (``for_request``'s ``parent``).
+    "campaign_setup_upload": "content",
     # Its page is reviewed there too, as the list's changes are (#1063).
     "content_page_add": "content",
     # Content history is opened from Campaign settings, its trail's parent.
@@ -1032,19 +1036,23 @@ def _load_state(campaign, done):
     return "empty", task, progress, None
 
 
-def for_request(match, campaign, configuration):
+def for_request(match, campaign, configuration, *, parent=None):
     """The stepper for the page ``match`` resolved, or None off the steps.
 
     The caller has already decided the stepper is ``shown``. Only the steps'
     own pages and their sub-pages (``SUBPAGES``) draw it, and Preview and
     test email only for the invitation's current revision, the one its step
     opens. Off those pages nothing is read, so other Admin pages pay nothing
-    for it.
+    for it. ``parent`` is the parent page that the view placed itself under
+    (``admin_navigation.Placement``): the page of last year's starting file
+    returns to the one of two steps that it was opened from.
     """
     name = getattr(match, "url_name", None)
     if getattr(match, "namespace", None) != "admin":
         return None
     current = ROUTES.get(name) or _SAME_PAGE.get(name) or SUBPAGES.get(name)
+    if name == "campaign_setup_upload":
+        current = ROUTES.get(parent, current)
     if current is None:
         return None
     financial = _financial(campaign)
@@ -1059,13 +1067,15 @@ def for_request(match, campaign, configuration):
         from parishkit.stewardship.campaigns.domain import CampaignState
         from parishkit.stewardship.campaigns.lifecycle import structural_edit_admitted
 
+        from .campaign_setup_mailings import last_year
         from .content_views import _records
         from .schedule_reads import campaign_schedules
         from .schedule_suggestions import entries
 
         no_schedules = not campaign_schedules(configuration, campaign.pk)
         # The same set the page lists and its save adds (#1404 PR 6); read
-        # from the applied document already in hand, so no query.
+        # from the applied document already in hand. One query asks
+        # whether the campaign came from last year's file (#527).
         # Only while the campaign's dates may still change, as the page
         # draws the panel and its form only then (``schedule_views``). Work
         # holding the campaign needs no check here: the page itself is then
@@ -1083,6 +1093,7 @@ def for_request(match, campaign, configuration):
                     campaign.active_configuration.values,
                     _records(configuration, campaign.pk),
                     timezone.now(),
+                    last_year(configuration, campaign),
                 )
             )
         )

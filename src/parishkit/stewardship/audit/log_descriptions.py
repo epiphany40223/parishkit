@@ -1026,8 +1026,8 @@ DESCRIPTIONS = {
         "used as last year's starting file. Nothing of it was kept."
     ),
     "campaign_setup_file_discarded": _(
-        "An Administrator chose to start fresh, so the site forgot last year's "
-        "starting file."
+        "The site forgot last year's starting file, because an Administrator chose "
+        "to start fresh or took the campaign live."
     ),
     "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
     "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),

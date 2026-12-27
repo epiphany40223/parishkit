@@ -49,6 +49,9 @@ choose Send now as well. A failed Send now isn't sent again by itself.
 Once the campaign is archived, its report emails stop sending and can't
 change.
 
+Report emails added from [last year's file](help:mail-schedules#last-year) go only to
+All Administrators or All Staff. Add other people here.
+
 ## Open a saved copy {#copy}
 
 Open a report's past sends, then choose **Saved copy** beside a send. It shows
