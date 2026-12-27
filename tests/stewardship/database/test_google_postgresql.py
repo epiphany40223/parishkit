@@ -265,12 +265,13 @@ def test_a_replayed_sign_in_reads_as_unfinished(auth_service, google):
     client = Client(enforce_csrf_checks=True)
     query = start(client)
     data = {"code": "synthetic", "state": query["state"][0]}
-    assert client.get("/admin/oauth/callback", data).status_code == 302
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    assert client.get("/admin/oauth/callback", data).status_code == 403
     response = client.get("/admin/oauth/callback", data)
     assert response.status_code == 403
     body = response.content.decode()
     assert "<h1>Sign-in didn't finish</h1>" in body
-    assert "admin@example.org" not in body
+    assert "outsider" not in body
     assert '<a href="/admin/login">Try signing in again</a>' in body
 
 
@@ -294,11 +295,8 @@ def test_the_sign_in_card_and_its_refusals_name_the_parish(auth_service, google)
     page = Client().get("/admin/login").content.decode()
     google[0].update(email="outsider@example.net", sub="outsider-subject")
     refused = signed_in()[1].content.decode()
-    client = Client(enforce_csrf_checks=True)
-    query = start(client)
-    data = {"code": "synthetic", "state": query["state"][0]}
-    client.get("/admin/oauth/callback", data)
-    unfinished = client.get("/admin/oauth/callback", data).content.decode()
+    data = {"code": "synthetic", "state": "invented"}
+    unfinished = Client().get("/admin/oauth/callback", data).content.decode()
     assert "<h1>Sign-in didn't finish</h1>" in unfinished
     name = coherent_configuration(auth_service.store).active_configuration.parish.name
     (shown, above) = brand(page)
@@ -534,12 +532,12 @@ def test_identity_limited_attempt_stays_an_anonymous_sample(
 
 
 def test_anonymous_refusal_stays_a_sample_with_no_actor(auth_service, google):
-    """A replayed sign-in state names no one: the sampled record (#953)."""
+    """A state replayed elsewhere names no one: the sampled record (#953)."""
     client = Client(enforce_csrf_checks=True)
     query = start(client)
     data = {"code": "synthetic", "state": query["state"][0]}
     assert client.get("/admin/oauth/callback", data).status_code == 302
-    assert client.get("/admin/oauth/callback", data).status_code == 403
+    assert Client().get("/admin/oauth/callback", data).status_code == 403
     denied = AuditEvent.objects.get(event_type="admin_login_denied")
     assert denied.actor_id is None
     assert not refusals()
@@ -553,8 +551,190 @@ def test_google_state_is_one_use_and_unknown_state_never_calls_provider(
     query = start(client)
     data = {"code": "synthetic", "state": query["state"][0]}
     assert client.get("/admin/oauth/callback", data).status_code == 302
-    assert client.get("/admin/oauth/callback", data).status_code == 403
+    # Still signed in, so the second try only opens Home (#4021).
+    assert client.get("/admin/oauth/callback", data)["Location"] == "/admin/"
+    assert Client().get("/admin/oauth/callback", data).status_code == 403
     assert len(google[1]) == 1
+
+
+def choose_again(client, state, **extra):
+    """Go Back to Google's list and choose: the used state with a new code."""
+    data = {"code": "another", "state": state, "next": "/admin/users", **extra}
+    return client.get("/admin/oauth/callback", data)
+
+
+def counted(limiter):
+    """How often this address, and the whole deployment, counted a failure."""
+    keys = (
+        limit_key(limiter, "window:admin_callback"),
+        f"{limiter.namespace}:aggregate:admin:attempts",
+    )
+    return [limiter.client.zcard(key) for key in keys]
+
+
+def session_rows():
+    """Everything the database holds of every Admin session."""
+    return list(PortalSession.objects.order_by("pk").values()), list(
+        Session.objects.order_by("pk").values()
+    )
+
+
+@pytest.mark.parametrize("state", ["used", "invented", None])
+def test_a_signed_in_browser_choosing_again_opens_home(auth_service, google, state):
+    """#4021: a signed-in browser's unknown state opens Home and counts nothing,
+    even more often than the limit. The session is neither replaced nor renewed,
+    whoever prepared the link, and nothing of the request picks the address."""
+    limiter = auth_service.limiter
+    client = Client(enforce_csrf_checks=True)
+    used = start(client)["state"][0]
+    assert choose_again(client, used).status_code == 302
+    cookie, before = client.cookies["pk_admin"].value, session_rows()
+    audited = AuditEvent.objects.count()
+    # Another account is chosen this time; nobody can know, nothing changes.
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    sent = {"used": used, "invented": "invented", None: ""}[state]
+    for _ in range(limiter.limits.admin_callbacks + 2):
+        again = choose_again(client, sent)
+        assert (again.status_code, again["Location"]) == (302, "/admin/")
+        assert not again.cookies
+    assert client.cookies["pk_admin"].value == cookie
+    assert session_rows() == before
+    assert AuditEvent.objects.count() == audited
+    assert len(google[1]) == 1
+    assert counted(limiter) == [0, 0]
+    # Cancelling at Google the second time is no different.
+    assert choose_again(client, sent, error="access_denied")["Location"] == "/admin/"
+    # The bucket still holds a signed-in browser, and a closed network too.
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    seen = {choose_again(client, sent).status_code for _ in range(40)}
+    assert seen == {302, 429}
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    for _ in range(limiter.limits.admin_callbacks):
+        choose_again(Client(), "invented")
+    assert choose_again(client, sent).status_code == 429
+
+
+@pytest.mark.parametrize("changed", ["roles", "Ministries"])
+def test_a_session_whose_access_changed_still_opens_home(
+    auth_service, google, monkeypatch, changed
+):
+    """#4021: a changed role is no sign-out; Home, not the callback, applies it."""
+    from parishkit.stewardship.accounts import sessions
+    from parishkit.stewardship.accounts.policy import Principal
+
+    client = Client(enforce_csrf_checks=True)
+    used = start(client)["state"][0]
+    assert choose_again(client, used).status_code == 302
+    roles = {"staff"} if changed == "roles" else {"administrator"}
+    now = Principal(
+        PortalSession.objects.get().principal_id,
+        frozenset(roles),
+        frozenset({7} if changed == "Ministries" else ()),
+    )
+    monkeypatch.setattr(sessions, "current_principal", lambda *args: now)
+    before = session_rows()
+    again = choose_again(client, used)
+    assert (again.status_code, again["Location"]) == (302, "/admin/")
+    assert not again.cookies and session_rows() == before
+    assert counted(auth_service.limiter) == [0, 0]
+
+
+def test_the_second_of_two_tabs_opens_home(auth_service, google):
+    """#4021: signing in in one tab ends the other's waiting sign-in, whose
+    account is then never asked for: Home, uncounted, as the first account."""
+    client = Client(enforce_csrf_checks=True)
+    first, second = (start(client)["state"][0] for _ in range(2))
+    assert choose_again(client, first).status_code == 302
+    before = session_rows()
+    assert choose_again(client, second)["Location"] == "/admin/"
+    assert session_rows() == before and len(google[1]) == 1
+    assert counted(auth_service.limiter) == [0, 0]
+
+
+@pytest.mark.parametrize(
+    "ending", ["signed out", "idle", "expired", "recovery", "no role", "disabled"]
+)
+def test_an_ended_session_choosing_again_counts_as_before(
+    auth_service, google, monkeypatch, ending
+):
+    """#4021: only a live session opens the portal; the check itself ends none.
+    Changed roles, which alone are no sign-out, don't admit an ended one."""
+    from parishkit.stewardship.accounts import sessions
+    from parishkit.stewardship.accounts.policy import Principal
+
+    client = Client(enforce_csrf_checks=True)
+    used = start(client)["state"][0]
+    assert choose_again(client, used).status_code == 302
+    if ending != "disabled":
+        roles = frozenset(() if ending == "no role" else {"staff"})
+        now = Principal(PortalSession.objects.get().principal_id, roles)
+        monkeypatch.setattr(sessions, "current_principal", lambda *args: now)
+    if ending == "disabled":
+        PortalUser.objects.update(disabled=True, version=F("version") + 1)
+    elif ending == "recovery":
+        monkeypatch.setattr(sessions, "revocation_epoch", lambda: "later")
+    elif ending == "signed out":
+        PortalSession.objects.update(
+            revoked_at=sessions.database_now(), version=F("version") + 1
+        )
+    elif ending != "no role":
+        row = PortalSession.objects.get()
+        idle = row.last_activity_at + sessions.ADMIN_IDLE
+        limit = idle if ending == "idle" else row.expires_at
+        monkeypatch.setattr(sessions, "database_now", lambda: limit)
+    before = session_rows()
+    refused = choose_again(client, used)
+    assert refused.status_code == 403
+    assert b"<h1>Sign-in didn't finish</h1>" in refused.content
+    assert session_rows() == before
+    assert counted(auth_service.limiter) == [1, 1]
+
+
+@pytest.mark.parametrize("first", ["no access", "cancelled"])
+def test_choosing_again_after_no_sign_in_is_not_a_second_failure(
+    auth_service, google, first
+):
+    """#4021: with nobody signed in, the browser that used the state up reads
+    that the sign-in didn't finish, uncounted; any other state, or the same
+    from another browser, counts, and no code reaches Google twice."""
+    limiter = auth_service.limiter
+    client = Client(enforce_csrf_checks=True)
+    used = start(client)["state"][0]
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    extra = {"error": "access_denied"} if first == "cancelled" else {}
+    assert choose_again(client, used, **extra).status_code == 403
+    before, exchanges = counted(limiter), len(google[1])
+    google[0].update(email="admin@example.org", sub="synthetic-google-subject")
+    for _ in range(limiter.limits.admin_callbacks + 2):
+        again = choose_again(client, used)
+        assert again.status_code == 403
+        assert b"<h1>Sign-in didn't finish</h1>" in again.content
+        assert b"outsider" not in again.content
+    assert counted(limiter) == before and before[0] == 0
+    assert len(google[1]) == exchanges and not PortalSession.objects.exists()
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    assert choose_again(client, "invented").status_code == 403
+    assert choose_again(Client(), used).status_code == 403
+    assert counted(limiter) == [2, before[1] + 2]
+    # The same browser then signs in as usual.
+    assert signed_in(client)[1].status_code == 302
+
+
+def test_a_signed_in_browser_still_changes_the_account(auth_service, google):
+    """#4021: a sign-in that is waiting goes on; one whose account is refused
+    leaves the session, and choosing again after that opens Home."""
+    client, _ = signed_in()
+    live = PortalSession.objects.get()
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    used = start(client)["state"][0]
+    assert b"No access with this account" in choose_again(client, used).content
+    assert choose_again(client, used)["Location"] == "/admin/"
+    live.refresh_from_db()
+    assert live.revoked_at is None
+    google[0].update(email="admin@example.org", sub="synthetic-second-subject")
+    assert signed_in(client)[1].status_code == 302
+    live.refresh_from_db()
+    assert live.revoked_at is not None
 
 
 def test_csrf_logout_clears_only_admin_and_ordered_cleanup_works(auth_service, google):

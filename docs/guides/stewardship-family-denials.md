@@ -69,7 +69,9 @@ category, never a reason within it. The kinds and their callers:
   against its network, so wrong first choices don't lock a room of leaders out
   ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)). An
   `unfinished` one counts against the network, unless the person cancelled at
-  Google or the recovery epoch changed after Google verified the account.
+  Google, the recovery epoch changed after Google verified the account, or the
+  same browser had just used up that sign-in
+  ([#4021](https://github.com/epiphany40223/parishkit/issues/4021)).
 - Signed-in Admin refusals keep the original default text, and every Admin
   page except `no_access` keeps the Admin retry route, but for `busy`, whose
   link loads the page's own address again.

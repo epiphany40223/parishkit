@@ -69,8 +69,9 @@ has one fixed page; the reason within a kind is never shown:
    was cancelled at Google, the provider returned an error, the OAuth state
    was expired, reused or already spent, or the recovery epoch changed
    during the sign-in. The page says "Signing in with Google didn't
-   complete. This can happen if it was cancelled or the sign-in page was
-   open for a while." and offers **Try signing in again**.
+   complete. This can happen if it was cancelled, the sign-in page was open
+   for a while, or you went back to choose an account again." and offers
+   **Try signing in again**.
 3. A sign-in `429` says how long to wait
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a
@@ -94,8 +95,18 @@ has one fixed page; the reason within a kind is never shown:
 attempts" put `/admin/login` in the place of their own address in the browser's
 history, by script. A reload, or a phone that loads a sleeping tab again, then
 opens the sign-in page. Otherwise it would send Google's spent callback again,
-which counts as a failed one of the whole network
+which can count as a failed one of the whole network
 ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
+
+A signed-in person who goes Back to Google's list of accounts and chooses again
+lands on the Admin home, still signed in as before
+([#4021](https://github.com/epiphany40223/parishkit/issues/4021)). The portal
+can't know which account the second choice was, since a used sign-in is never
+sent to Google again. The sidebar names the person who is signed in, beside
+**Sign out**; changing the account takes a new sign-in. After a refused or
+cancelled sign-in the second choice shows "Sign-in didn't finish". Neither
+[counts as a failed sign-in](../architecture/spec.md#identity-and-session-security)
+while the network is under its limit.
 
 The usual rule of not revealing whether an account exists does not apply
 here, because Google does the authentication and the portal only does

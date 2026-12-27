@@ -18,6 +18,7 @@ from uuid import UUID
 import jwt
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter, get_adapter
+from allauth.socialaccount.internal import statekit
 from allauth.socialaccount.models import SocialApp
 from allauth.socialaccount.providers.base import AuthError
 from allauth.socialaccount.providers.google.views import (
@@ -431,10 +432,37 @@ def _started_before_restore(data):
     return type(initiated) is not int or initiated < int(restored_at.timestamp())
 
 
+# The session key naming the last sign-in this browser itself used up.
+SPENT_STATE = "spent_sign_in"
+
+
 class GoogleCallback(OAuth2CallbackView):
     """State is one-use and recovery-bound before any external provider request."""
 
     def _get_state(self, request, provider):
+        """Admit a sign-in this browser started, once.
+
+        After Back to Google's list of accounts a second choice brings a state
+        that is used up (#4021). It never reaches Google, so which account was
+        chosen stays unknown. Two such callbacks are no failed sign-in:
+
+        - A signed-in browser's goes to Home, at a fixed address (SEC-R-002).
+          The check reads only: a prepared link neither replaces nor renews
+          the session, and does no more than a link to Home would. Changed
+          roles are no sign-out (``stale_authority``): Home applies them.
+        - One for the sign-in this browser's own session used up last was
+          judged at its first use. Only the page says that it didn't finish.
+
+        Every other unknown state counts against its network.
+        """
+        state_id = request.GET.get("state")
+        if state_id not in statekit.get_states(request):
+            if authenticated_admin(
+                request, store=runtime().store, read_only=True, stale_authority=True
+            ):
+                return None, HttpResponseRedirect(ADMIN_HOME)
+            if state_id and state_id == request.session.get(SPENT_STATE):
+                return None, denial(sign_in=True)
         state, response = super()._get_state(request, provider)
         if response:
             return state, response
@@ -459,6 +487,7 @@ class GoogleCallback(OAuth2CallbackView):
             return None, denial(status=429 if delay else 403, retry=delay, sign_in=True)
         # Persist the one-use receipt before provider I/O, independently of later
         # session saves by simultaneous browser tabs or callback requests.
+        request.session[SPENT_STATE] = state_id
         request.session.save()
         return state, response
 
