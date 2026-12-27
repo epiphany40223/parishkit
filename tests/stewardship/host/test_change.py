@@ -2758,6 +2758,9 @@ EXCUSED = {
     "wait_timeout": "part of up_limit, which is counted",
     "oneoff_wait": "part of full_stop_window, which is counted",
     "updater_wait": "only a run that is not the updater's takes its locks",
+    # #4023: a person brings back a site that is down; never under the updater.
+    "offline_copy_wait": "only a person's run without the internet",
+    "verify_limit": "the same",
 }
 
 
