@@ -180,10 +180,10 @@ RUNNING_TAG, TARGET_TAG = "example-v1.0.0", "example-v1.1.0"
 # barrier_on on; a kill in the first list leaves nothing for the next run.
 # The kill stops at a hook's first call, so the one at ``busy`` now lands
 # on stage 2's cheap check (#3616); stage 4's first ``busy`` would leave
-# what a kill at ``link_needs`` does.
+# what a kill at ``schema_read`` does.
 BEFORE_RECORD = (
     *("running_release", "busy", "preflight", "prune", "disk_needs"),
-    *("images", "schema_read", "link_needs"),
+    *("images", "schema_read"),
 )
 AFTER_RECORD = (
     *("barrier_on", "quiesce", "backup", "change", "start", "health"),
