@@ -2,15 +2,23 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
-from parishkit.stewardship.jobs.operational_content import AlertPhase, IncidentLevel
+from parishkit.stewardship.jobs.operational_content import (
+    AlertPhase,
+    IncidentKind,
+    IncidentLevel,
+)
 from parishkit.stewardship.jobs.operational_policy import (
     MAX_OCCURRENCES,
+    QUIET_KINDS,
+    TOLD_LATER_KINDS,
     IncidentPolicy,
     IncidentState,
     observe_incident,
+    reminder_due,
     repeat_gap,
     resolve_incident,
 )
@@ -266,13 +274,21 @@ def test_invalid_stored_state_never_allocates_a_notice(changes):
         replace(observation().state, **changes)
 
 
-def test_reversed_clock_and_untyped_calls_fail_without_mutating_state():
-    """Wrong inputs cannot silently reset suppression or retroactively resolve."""
+def test_a_clock_that_was_put_back_holds_the_episode_still():
+    """It counts, sends nothing, and never moves a stored time back (#3766)."""
     state = observation().state
-    with pytest.raises(ValueError):
-        observation(state, seconds=-1)
-    with pytest.raises(ValueError):
-        resolve_incident(state, START - timedelta(seconds=1))
+    later = observe_incident(
+        state, IncidentLevel.CRITICAL, START - timedelta(hours=1), IncidentPolicy()
+    )
+    assert later.notification is None
+    assert later.state == replace(state, occurrences=2)
+    ended = resolve_incident(state, START - timedelta(hours=1))
+    assert ended.state.resolved_at == START
+
+
+def test_untyped_calls_fail_without_mutating_state():
+    """Wrong inputs cannot silently reset suppression."""
+    state = observation().state
     with pytest.raises(TypeError):
         observe_incident(state, "CRITICAL", START, POLICY)
     with pytest.raises(TypeError):
@@ -282,3 +298,85 @@ def test_reversed_clock_and_untyped_calls_fail_without_mutating_state():
     with pytest.raises(TypeError):
         resolve_incident({}, START)
     assert state == IncidentState(IncidentLevel.CRITICAL, START, START, 1, START)
+
+
+QUIET, PROVEN = IncidentKind.TASK_FAILED, IncidentKind.BACKUP_KEY_UNUSABLE
+
+
+@pytest.mark.parametrize(
+    "kind, opened, told, seen, due",
+    [
+        # Minutes before now: the opening, the last notice and the last failure.
+        (QUIET, 15, 15, 10, True),  # the first pause is over
+        (QUIET, 14, 14, 10, False),
+        (QUIET, 15, 15, 15, False),  # nothing came after the notice
+        (QUIET, 60, 30, 29, True),  # told after 30 minutes: a 30 minute pause
+        (QUIET, 60, 29, 28, False),
+        (QUIET, 60, 5, 10, False),  # told already
+        (QUIET, 1500, 361, 360, True),  # a 19 hour pause, but about to end
+        (QUIET, 1500, 361, 359, False),
+        (PROVEN, 1500, 361, 360, False),  # only the pause counts
+        (PROVEN, 1500, 750, 700, True),
+        (PROVEN, 9000, 1442, 1441, True),  # a day's pause, just over
+        (PROVEN, 9000, 8000, 2881, False),  # no news any more
+        (QUIET, 60, 30, -1, False),  # a clock that was put back
+    ],
+)
+def test_a_failure_in_a_pause_is_told_once_the_pause_is_over(
+    kind, opened, told, seen, due
+):
+    """One notice for the pause, or just before a quiet end (#3766)."""
+
+    def ago(minutes):
+        return START - timedelta(minutes=minutes)
+
+    row = SimpleNamespace(
+        kind=kind.value,
+        first_seen=ago(opened),
+        last_notice_at=ago(told),
+        last_seen=ago(seen),
+        suppression_seconds=900,
+    )
+    assert reminder_due(row, START) is due
+
+
+def test_a_warning_that_told_nobody_has_nothing_left_to_tell():
+    """It escalates by its own rule."""
+    row = SimpleNamespace(last_notice_at=None, last_seen=START)
+    assert reminder_due(row, START + timedelta(days=1)) is False
+
+
+def test_the_pause_of_a_longer_window_is_kept():
+    """The episode pins the parish's own suppression window."""
+    row = SimpleNamespace(
+        kind=QUIET.value,
+        first_seen=START,
+        last_notice_at=START,
+        last_seen=START + timedelta(minutes=1),
+        suppression_seconds=3600,
+    )
+    assert not reminder_due(row, START + timedelta(minutes=59))
+    assert reminder_due(row, START + timedelta(minutes=60))
+
+
+def test_an_open_episode_may_be_told_after_its_last_failure():
+    """Not one that has ended, and never before it was first seen."""
+    state = IncidentState(
+        IncidentLevel.CRITICAL, START, START, 1, START + timedelta(hours=1)
+    )
+    for change in (
+        {"resolved_at": START + timedelta(minutes=30)},
+        {"last_notice_at": START - timedelta(seconds=1)},
+    ):
+        with pytest.raises(ValueError):
+            replace(state, **change)
+
+
+def test_every_quiet_kind_is_told_later_and_none_is_observed_all_the_time():
+    """What a check observes each minute must not be told by a reminder too."""
+    assert set(QUIET_KINDS) < set(TOLD_LATER_KINDS)
+    assert set(TOLD_LATER_KINDS) - set(QUIET_KINDS) == {
+        IncidentKind.BACKUP_KEY_UNUSABLE,
+        IncidentKind.PRODUCTION_CLEANUP_FAILED,
+        IncidentKind.FAMILY_SUBMIT_FAILED,
+    }

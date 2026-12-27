@@ -881,6 +881,9 @@ FROZEN = {
     "0282_new_member_request_checks.sql": (
         "dfd86980e26b3741b8b335a3e4af2cc7d0e65cfa6c578a2addf63cf3fe62409c"
     ),
+    "0283_incident_ends.sql": (
+        "d3ae7bb34b1892ecfc16c8301a29818c1b4f6566a060ef1125ac34f1656f9ec1"
+    ),
 }
 
 

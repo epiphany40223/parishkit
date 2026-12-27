@@ -318,7 +318,9 @@ def alert_counts(since, *, limit):
     ``ended`` names, for each event whose problem has ended, when it ended
     (#633): every counted row was taken in by an operational incident (its
     receipt) and every such incident has resolved. A row not yet taken in,
-    or an incident still open, means the problem may be going on.
+    or an incident still open, means the problem may be going on. So does one
+    that only six quiet hours ended (``QUIET_KINDS``, #3766): nothing showed
+    that it is over.
 
     A key that ParishSoft refused is logged as ``source_provider_failed``
     with its HTTP status. It counts as ``source_credential_failed``, so the
@@ -326,6 +328,9 @@ def alert_counts(since, *, limit):
     """
     from parishkit.stewardship.accounts.setup_finishing import REFUSED_STATUSES
 
+    from .operational_policy import QUIET_KINDS
+
+    quiet = [kind.value for kind in QUIET_KINDS]
     refused = [str(status) for status in sorted(REFUSED_STATUSES)]
     # The uncertain emails are counted by Sent mail's own query (by_mode),
     # compiled into this statement, so the count is what its link lists.
@@ -343,7 +348,8 @@ def alert_counts(since, *, limit):
             "(SELECT 1 FROM stewardship_critical_event_ack AS ack "
             "WHERE ack.log_id=log.id)), "
             "grouped AS (SELECT pending.event, count(*) AS total, "
-            "bool_and(incident.resolved_at IS NOT NULL) AS ended, "
+            "bool_and(incident.resolved_at IS NOT NULL "
+            "AND incident.kind<>ALL(%s)) AS ended, "
             "max(incident.resolved_at) AS ended_at FROM pending "
             "LEFT JOIN stewardship_ops_log_receipt AS receipt "
             "ON receipt.log_id=pending.id "
@@ -360,7 +366,7 @@ def alert_counts(since, *, limit):
             "FROM grouped WHERE ended), "
             "(SELECT coalesce(array_agg(ended_at ORDER BY event), '{}') "
             "FROM grouped WHERE ended)",
-            (refused, since, limit, *uncertain_params),
+            (refused, since, quiet, limit, *uncertain_params),
         )
         events, ids, unknown, ended_events, ended_times = cursor.fetchone()
     if isinstance(events, str):

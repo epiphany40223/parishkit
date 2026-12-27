@@ -88,7 +88,16 @@ def test_python_and_sql_critical_logs_are_consumed_once_with_current_policy(
     assert consume(identifiers[0])
     assert OperationalLogReceipt.objects.count() == 3
     assert OperationalLogReceipt.objects.filter(log=raw).exists()
-    assert OperationalNotice.objects.count() == 2
+    # No go-live has a cleanup to finish, so that incident also ended (#3766).
+    assert list(
+        OperationalNotice.objects.order_by("incident__kind", "created_at").values_list(
+            "incident__kind", "phase"
+        )
+    ) == [
+        ("production_cleanup_failed", "opened"),
+        ("production_cleanup_failed", "resolved"),
+        ("task_failed", "opened"),
+    ]
     incident = OperationalIncident.objects.get(kind="task_failed")
     assert (
         incident.occurrences,
@@ -120,25 +129,74 @@ def test_collection_is_bounded_without_skipping_unconsumed_rows():
     assert OperationalIncident.objects.get().occurrences == BATCH_SIZE
 
 
-def test_intake_failure_keeps_source_log_and_rolls_back_receipt_and_notice(monkeypatch):
-    """A later retry can safely consume the original signal; no partial ACK survives."""
-    operational(Event.TASK_FAILED, level="CRITICAL", **log_sample(Event.TASK_FAILED))
+def test_an_entry_that_cannot_be_taken_in_waits_and_holds_back_no_other(monkeypatch):
+    """No partial ACK survives, and a later run consumes the original signal. The
+    other entries and the health checks go on (#3766)."""
+    from parishkit.stewardship.jobs import operational_collection
+
+    checked = []
+    monkeypatch.setattr(
+        operational_collection, "observe_backup_health", lambda: checked.append(1)
+    )
+    for event in (Event.TASK_FAILED, Event.TASK_FAILED, Event.FACT_DRIFT):
+        operational(event, level="CRITICAL", **log_sample(event))
     (identifier,) = schedule()
     original = OperationalLogReceipt.objects.create
 
     def fail(**kwargs):
         """Fail after the SQL notice exists but before the input is acknowledged."""
         original(**kwargs)
-        raise RuntimeError("synthetic collector interruption")
+        if kwargs["log"].event == Event.TASK_FAILED:
+            raise RuntimeError("synthetic collector interruption")
 
-    monkeypatch.setattr(OperationalLogReceipt.objects, "create", fail)
-    with pytest.raises(RuntimeError):
-        consume(identifier)
-    assert OperationalLog.objects.count() == 1
-    assert not OperationalIncident.objects.exists()
-    assert not OperationalNotice.objects.exists()
-    assert not OperationalLogReceipt.objects.exists()
-    assert TaskRun.objects.get(pk=identifier).state == "running"
+    with monkeypatch.context() as patch:
+        patch.setattr(OperationalLogReceipt.objects, "create", fail)
+        assert consume(identifier)
+    assert TaskRun.objects.get(pk=identifier).state == "succeeded"
+    assert pending_logs().count() == 2 and checked
+    assert [row.kind for row in OperationalIncident.objects.all()] == [
+        "storage_integrity"
+    ]
+    assert OperationalNotice.objects.count() == 1
+    assert OperationalLogReceipt.objects.count() == 1
+    # One entry for the minute, however many could not be taken in.
+    entry = OperationalLog.objects.get(level="ERROR")
+    assert entry.context["failure"] == "due_work_health_check"
+
+    monkeypatch.setattr(operational_collection, "_minute_key", lambda now: uuid4())
+    (identifier,) = schedule()
+    assert consume(identifier)
+    assert not pending_logs().exists()
+    assert OperationalIncident.objects.get(kind="task_failed").occurrences == 2
+
+
+def test_a_page_of_entries_that_cannot_be_taken_in_holds_back_no_newer_one(
+    monkeypatch,
+):
+    """They stay the oldest, so without more the page would hold nothing else."""
+    from parishkit.stewardship.jobs import operational_collection
+
+    def refuse(event):
+        """Fail for one event, as a defect in its handling would."""
+        if event is Event.TASK_FAILED:
+            raise RuntimeError("synthetic")
+        return critical_log(event)
+
+    monkeypatch.setattr(operational_collection, "critical_log", refuse)
+    OperationalLog.objects.bulk_create(
+        [
+            OperationalLog(
+                event="task_failed", level="CRITICAL", schema="exception", context={}
+            )
+            for _ in range(BATCH_SIZE + 5)
+        ]
+    )
+    operational(Event.FACT_DRIFT, level="CRITICAL", **log_sample(Event.FACT_DRIFT))
+    (identifier,) = schedule()
+    assert consume(identifier)
+    assert OperationalIncident.objects.get().kind == "storage_integrity"
+    assert pending_logs().count() == BATCH_SIZE + 5
+    assert OperationalLog.objects.filter(level="ERROR").count() == 1
 
 
 def test_receipt_requires_fenced_collector_and_cannot_be_forged():

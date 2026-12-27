@@ -25,7 +25,11 @@ and a linked guide disagree, the guide is right.
 The application records operational incidents and notifies every current
 Administrator by email, and by Slack when the optional channel is configured,
 when an incident opens, escalates or resolves, and repeats its notice while
-it stays open, less often the longer it lasts (down to once a day). Warnings
+it stays open, less often the longer it lasts (down to once a day). Some, such
+as **Background task failed**,
+[end without a message](../specs/stewardship/background-processing/spec.md#how-an-incident-ends)
+after six hours without a new failure, so look for the cause even when nothing
+more arrives. Warnings
 escalate to critical, and the first repeat goes out, after the windows set in
 the deployment YAML's `operational_alerts` (900 seconds each by default, 30
 minutes for source staleness; set before provisioning, since a later change
@@ -41,7 +45,7 @@ every Admin page shows **Critical problems in the past 24 hours** when
 there are any, the home page lists open security events and recent failed
 background tasks, and the Background work page carries the Admin-only warning
 that links to unresolved `delivery_unknown` messages. Notices are sent only
-when an incident opens, escalates or resolves, so a quiet day is normal and
+about an incident, so a quiet day is normal and
 proves nothing; for a heartbeat, watch for the daily Admin report arriving on
 schedule.
 

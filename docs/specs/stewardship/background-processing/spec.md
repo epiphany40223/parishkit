@@ -3823,7 +3823,8 @@ CRITICAL events create deduplicated notification occurrences to current Admin
 email addresses and optional Slack. Repeated identical events while an episode
 stays open update its occurrence count, and a repeat notification goes out
 only once its gap has passed, rather than storming. Recovery sends one
-resolved notification where useful.
+resolved notification where useful; [How an incident ends](#how-an-incident-ends)
+says when.
 
 Repeats back off (#2986). The gap before an open episode's next repeat is its
 age at its last notification, at least the configured suppression window
@@ -3872,14 +3873,66 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
-Every other kind keeps its backed-off repeats and its resolved notification;
-the two about [the server's updates](#the-servers-updates) and the two about
+Every other kind keeps its backed-off repeats, and its resolved notification
+unless it [ends by quiet](#how-an-incident-ends); the two about [the server's updates](#the-servers-updates) and the two about
 [mail that waits for a person](#mail-that-waits-for-a-person) wait a day
 between repeats.
 
 CRITICAL and other privileged operational notifications follow the
 [operational routing exception](#mode-routing), including while the deployment
 is in Testing or restore review.
+
+### How an incident ends
+
+Most incidents end when a health check sees that the problem is over. Those
+that start from a CRITICAL log entry alone have no such check, and end as
+follows ([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
+
+- **By quiet.** `task_failed`, `storage_integrity`, `system_failure` and
+  `retry_refusal_unrecorded` end six hours after their last failure (decided
+  2026-12-27). Nothing proves that the cause is gone, so no resolved
+  notification goes out, System logs reads "Ended", never "Recovered", and the
+  [critical-problems banner](../admin-portal/spec.md) does not call it ended.
+  The next failure opens a new incident and alerts at once.
+- **By proof, with the resolved notification.** `backup_key_unusable` ends when
+  a backup has finished since the newest refusal's log entry.
+  `production_cleanup_failed` ends when no go-live has a cleanup left to finish:
+  it finished, or the go-live was stopped. A Retry alone ends nothing.
+- `family_submit_failed` ends as [A Family's submit that
+  failed](#a-familys-submit-that-failed) says.
+
+`backup_key_unusable` and `retry_refusal_unrecorded` are kinds of their own, so
+that neither alert is held back by an unrelated `system_failure`, which any
+other CRITICAL entry without a kind opens.
+
+**A failure in the pause between repeats is told.** An alert repeats only when
+it is observed again, so a single failure soon after an alert used to reach
+nobody. For the kinds above, which nothing observes again by itself, it is told
+as a repeat once the pause is over or, for a kind that ends by quiet, just
+before it ends. That is one notification for the whole pause, however many
+failures it held, with the time of the last one. A failure more than two days
+old, after a long stop, is no longer told. The other kinds are observed again while they last, or have
+a rule of their own ([mail](#when-the-provider-keeps-refusing-the-emails)).
+
+There is no timer of its own: the operational collector (once a minute) decides
+all of this in `jobs/incident_ends.py` and `backup_health.end_key_unusable`,
+each in a savepoint, so a fault holds back no alert. It ends the quiet incidents
+before it takes in new entries, so that a failure after a long stop opens its
+own incident, and tells what a pause held back after the health checks. Each
+entry has a savepoint too: one that cannot be taken in is tried again every
+minute, with one ERROR entry a minute, and holds back nothing else: a run takes
+in the 50 oldest entries and, when one of them fails, the 50 newest as well.
+Only while all of those fail too must another entry wait. After a
+clock that ran ahead is put back, an open incident stands still until the clock
+has passed its last failure; only that kind's repeats wait. The
+rules are `QUIET_KINDS`, `QUIET`, `TOLD_LATER_KINDS` and `reminder_due` in
+`jobs/operational_policy.py`. The state trigger holds the same lists and times,
+and refuses the reminder (the incident action `remind`) before its time; the
+notice trigger sends nothing for a quiet end (frozen migration
+`0283_incident_ends.sql`). `stewardship_ops_log_receipt_binding_v1` checks which
+kind each entry opened, against `operational_sources.EVENT_KINDS`. It also takes
+the two newer kinds' entries as `system_failure`, as the release before files
+them, so that this release's schema never silences an older one's alerts.
 
 Each incident alert, opened, repeated or resolved, ends in email and in Slack
 with a link to the Admin page to open
@@ -4419,7 +4472,9 @@ log entry (backup and sign-in health) keeps its own correlation. An episode
 whose end still needs follow-up (a backup encryption key change, which ends
 when the change is no longer recent, or when an Administrator confirms the
 newest backup opens with the kept private key, rather than when anything
-checked the key) reads "Ended", with the instruction a resolved notice of its
+checked the key), or that nothing proved over ([a quiet end, or a stopped
+go-live](#how-an-incident-ends)), reads "Ended", with the instruction a
+resolved notice of its
 kind would carry (`operational_content.RESOLVED_INSTRUCTIONS`), never
 "Recovered"; a key change itself sends no resolved notice (#2637). Automation-session notices get no entry: they end after an hour
 without events, which is not a recovery, and the dashboard's automation

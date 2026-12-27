@@ -48,6 +48,7 @@ def needs_backup_observation():
                 IncidentKind.BACKUP_RPO_BREACH,
                 IncidentKind.BACKUP_OFFSITE_FAILED,
                 IncidentKind.BACKUP_KEY_CHANGED,
+                IncidentKind.BACKUP_KEY_UNUSABLE,
             ],
             resolved_at__isnull=True,
         ).exists()
@@ -306,6 +307,36 @@ def _log_key_change():
     )
 
 
+def end_key_unusable():
+    """End ``backup_key_unusable`` once a backup has finished since the refusal.
+
+    The backup worker's own entry opens it (``record_key_unusable``). The
+    entry's time counts, not when it was taken in, as on System health's Backups
+    tile (``system_health._key_unusable``): a backup that finished before a slow
+    intake still ends it.
+    """
+    from parishkit.stewardship.audit.models import OperationalLog
+    from parishkit.stewardship.observability import Event
+
+    kind = IncidentKind.BACKUP_KEY_UNUSABLE
+    if not OperationalIncident.objects.filter(
+        kind=kind, resolved_at__isnull=True
+    ).exists():
+        return
+    refused = (
+        OperationalLog.objects.filter(level="CRITICAL", event=Event.BACKUP_KEY_UNUSABLE)
+        .order_by("-created_at")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    finished = BackupRun.objects.all()
+    if refused is not None:
+        finished = finished.filter(completed_at__gte=refused)
+    if finished.exists():
+        # Not one last seen later than now: the clock ran ahead, and was put back.
+        record_recovery(kind, healthy_since=database_now())
+
+
 def observe_backup_health():
     """Open or resolve the backup episodes from the newest recorded runs."""
     require_work_order()
@@ -356,3 +387,4 @@ def observe_backup_health():
             _log_key_change()
     else:
         record_recovery(IncidentKind.BACKUP_KEY_CHANGED)
+    end_key_unusable()

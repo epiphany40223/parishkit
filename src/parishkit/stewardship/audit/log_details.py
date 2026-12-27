@@ -78,7 +78,8 @@ FAILURE_TEXT = {
     "source_health_check": gettext_lazy("The ParishSoft health check could not run."),
     "mail_health_check": gettext_lazy("The email health check could not run."),
     "due_work_health_check": gettext_lazy(
-        "The scheduled-work health check could not run."
+        "The scheduled-work health check could not run, or the step that takes "
+        "in critical problems for the alerts and ends past ones."
     ),
     "backup_health_check": gettext_lazy("The backup health check could not run."),
     "web_health_check": gettext_lazy("The web server health check could not run."),

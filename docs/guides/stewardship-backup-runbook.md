@@ -225,7 +225,7 @@ format; install a new key as the backup runbook describes under "Installing
 the public key"` and,
 where the database allows it, records a CRITICAL `backup_key_unusable`
 entry, which opens an incident at once and shows on System health's
-Backups tile.
+Backups tile. Both end with the next backup that finishes.
 
 Every backup prints the `recipient_fingerprint` of the public key it sealed
 to; after the first one, confirm it equals the fingerprint recorded with

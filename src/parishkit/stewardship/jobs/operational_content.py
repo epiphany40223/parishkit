@@ -67,6 +67,11 @@ class IncidentKind(StrEnum):
     # more (#3734).
     MAIL_PREPARATION_FAILED = "mail_preparation_failed"
     SEND_EMAILS_FAILED = "send_emails_failed"
+    # Two failures that were filed as system_failure before (#3766), so that one
+    # held back the other's alert: a backup refused for want of a usable key
+    # (#2548), and a refused address that could not be set aside (#1201).
+    BACKUP_KEY_UNUSABLE = "backup_key_unusable"
+    RETRY_REFUSAL_UNRECORDED = "retry_refusal_unrecorded"
 
 
 class IncidentLevel(StrEnum):
@@ -177,6 +182,13 @@ TITLES = MappingProxyType(
         IncidentKind.SEND_EMAILS_FAILED: gettext_noop(
             "Email of a send failed before it was sent"
         ),
+        # The critical-problems banner's words for both.
+        IncidentKind.BACKUP_KEY_UNUSABLE: gettext_noop(
+            "Backup refused: no usable backup encryption key"
+        ),
+        IncidentKind.RETRY_REFUSAL_UNRECORDED: gettext_noop(
+            "A refused email address could not be set aside"
+        ),
     }
 )
 
@@ -199,6 +211,12 @@ _AUTOMATION_RESOLVED = gettext_noop(
 _UPDATE_RESOLVED = gettext_noop(
     "The server no longer reports this problem. The last line of Home shows "
     "the installed version and what is known about updates."
+)
+# These end by six quiet hours (operational_policy.QUIET_KINDS), and send no
+# message then (#3766): only System logs shows this.
+_QUIET_RESOLVED = gettext_noop(
+    "It has not happened again in six hours. That does not show that the cause "
+    "is gone, so look into it if nobody has."
 )
 
 
@@ -287,6 +305,17 @@ INSTRUCTIONS = MappingProxyType(
             "the emails and choose Try again now. This alert comes again once a day "
             "while such an email is left."
         ),
+        IncidentKind.BACKUP_KEY_UNUSABLE: (
+            "A backup was refused because the site has no usable backup encryption "
+            "key. No backup is made until that is put right. Ask your server "
+            "operator to install the key, as the backup runbook describes. This "
+            "alert ends when a backup has finished again."
+        ),
+        IncidentKind.RETRY_REFUSAL_UNRECORDED: (
+            "The mail service refused an email address for good, but the site could "
+            "not set the address aside, so later emails still go to it. Open System "
+            "health: its Mail tile links the email and says what to do."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -334,6 +363,23 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "tried again or stopped, or is no longer needed or possible. Sent mail "
             "shows what became of the emails that were made."
         ),
+        IncidentKind.BACKUP_KEY_UNUSABLE: gettext_noop(
+            "A backup has finished again, so the site has a usable backup "
+            "encryption key."
+        ),
+        # Never "recovered": the go-live may have been stopped.
+        IncidentKind.PRODUCTION_CLEANUP_FAILED: gettext_noop(
+            "The cleanup has finished, or the go-live was stopped. Go live shows which."
+        ),
+        **dict.fromkeys(
+            (
+                IncidentKind.TASK_FAILED,
+                IncidentKind.STORAGE_INTEGRITY,
+                IncidentKind.SYSTEM_FAILURE,
+                IncidentKind.RETRY_REFUSAL_UNRECORDED,
+            ),
+            _QUIET_RESOLVED,
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_RESOLVED),
     }
 )
@@ -361,9 +407,12 @@ PAGES = MappingProxyType(
             "/admin/system/background/?state=failed",
         ),
         # Any CRITICAL entry without a kind of its own. System logs always has
-        # it; System health may not know it, and does not open while the
-        # configured backup key cannot be read, which is one of the causes.
+        # it; System health may not know it.
         IncidentKind.SYSTEM_FAILURE: _LOGS,
+        # Not System health, which does not open while the configured backup
+        # key cannot be read, one of the causes.
+        IncidentKind.BACKUP_KEY_UNUSABLE: _LOGS,
+        IncidentKind.RETRY_REFUSAL_UNRECORDED: _MAIL_TILE,
         IncidentKind.SOURCE_REFRESH_FAILED: _SOURCE_TILE,
         IncidentKind.SOURCE_STALE: _SOURCE_TILE,
         IncidentKind.SOURCE_TENANT_MISMATCH: _SOURCE_TILE,

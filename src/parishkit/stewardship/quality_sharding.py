@@ -493,6 +493,7 @@ MODULE_SECONDS = {
     "test_google_postgresql.py": 1,
     "test_hosted_files_postgresql.py": 1,
     "test_ignored_member_requests_postgresql.py": 4,
+    "test_incident_ends_postgresql.py": 1,
     "test_integration_views_postgresql.py": 1,
     "test_kept_response_postgresql.py": 5,
     "test_leader_email_bulk_postgresql.py": 5,

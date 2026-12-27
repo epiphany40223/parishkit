@@ -483,10 +483,9 @@ def test_enabling_slack_drains_retained_notices_without_replaying_them(
     )
     from parishkit.stewardship.jobs.operational_models import OperationalNotice
     from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
-    from parishkit.stewardship.jobs.operational_storage import (
-        record_observation,
-        record_recovery,
-    )
+    from parishkit.stewardship.jobs.operational_storage import record_observation
+
+    from .test_send_alerts_postgresql import pass_time
 
     record_observation(
         IncidentKind.STORAGE_INTEGRITY, IncidentLevel.CRITICAL, policy=IncidentPolicy()
@@ -503,9 +502,12 @@ def test_enabling_slack_drains_retained_notices_without_replaying_them(
         for row in store.active().document()["sections"]["integrations"]
         if row["values"]["kind"] == "slack"
     )
-    record_recovery(IncidentKind.STORAGE_INTEGRITY)
+    pass_time(minutes=16)
+    record_observation(
+        IncidentKind.STORAGE_INTEGRITY, IncidentLevel.CRITICAL, policy=IncidentPolicy()
+    )
     retained = list(OperationalNotice.objects.order_by("created_at", "pk"))
-    assert [notice.phase for notice in retained] == ["opened", "resolved"]
+    assert [notice.phase for notice in retained] == ["opened", "repeated"]
     identifiers = schedule()
     assert len(identifiers) == 2 and schedule() == ()
     delivered = []
@@ -555,7 +557,10 @@ def test_configured_channel_absence_retains_oldest_bounded_backlog(slack_setup):
         IncidentLevel,
     )
     from parishkit.stewardship.jobs.operational_models import OperationalNotice
-    from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
+    from parishkit.stewardship.jobs.operational_policy import (
+        QUIET_KINDS,
+        IncidentPolicy,
+    )
     from parishkit.stewardship.jobs.operational_storage import (
         record_observation,
         record_recovery,
@@ -569,9 +574,8 @@ def test_configured_channel_absence_retains_oldest_bounded_backlog(slack_setup):
     )
     remove_channel(slack_setup, "slack")
     assert OperationalNotice.objects.count() == 1
-    for kind in [
-        kind for kind in IncidentKind if kind is not IncidentKind.STORAGE_INTEGRITY
-    ][:13]:
+    # A quiet end sends nothing (#3766).
+    for kind in [kind for kind in IncidentKind if kind not in QUIET_KINDS][:13]:
         record_observation(kind, IncidentLevel.CRITICAL, policy=IncidentPolicy())
         record_recovery(kind)
     notices = list(
