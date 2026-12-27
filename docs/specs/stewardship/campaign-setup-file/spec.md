@@ -135,8 +135,10 @@ doesn't have is absent.
 | `artwork` | `images` (the picture key of each place that has one) and `hide_banner` (the emails without the banner) | Taken |
 
 Never in the file: `content_versions` and every record's ID, which mean nothing
-elsewhere; the retired `talent_options`; and `overlap_confirmed`, which a
-person confirms for each campaign's own dates.
+elsewhere; the retired `talent_options`; `overlap_confirmed`, which a
+person confirms for each campaign's own dates; and the
+[update settings](../../host-tooling/spec.md#timer-and-policy), which belong to
+the server.
 
 The writer names each key that it takes and each that it leaves out. A test
 fails for a key of the configuration, also one inside a setting, and for a

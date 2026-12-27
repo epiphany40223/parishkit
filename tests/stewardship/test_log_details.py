@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from parishkit.stewardship.audit.log_details import duration, explain
+from parishkit.stewardship.audit.log_details import duration, explain, update_settings
 from parishkit.stewardship.audit.log_rows import operational_row
 from parishkit.stewardship.audit.schemas import (
     FAILURES,
@@ -422,3 +422,39 @@ def test_every_refusal_reason_has_words():
     from parishkit.stewardship.audit.refusal_context import REASONS
 
     assert set(REFUSAL_TEXT) == REASONS - {"unclassified"}
+
+
+def test_a_change_of_the_update_settings_says_what_was_and_is():
+    """Only what changed, in the settings' own words (#3214); all of them when
+    nothing usable was replaced, and no sentence for any other record."""
+    before = (
+        "check=on install=on cadence=daily day=none window=02:00-05:00 "
+        "zone=America/New_York wait=2 hold=off"
+    )
+    after = (
+        "check=on install=off cadence=weekly day=sunday window=22:30-00:00 "
+        "zone=America/New_York wait=1 hold=off"
+    )
+    context = {"outcome": "changed", "update_settings": after}
+    assert update_settings(context | {"previous_update_settings": before}) == (
+        "Changed: Install updates automatically: on → off; "
+        "How often: once a day → once a week, on Sunday; "
+        "Start between: 2:00 AM and 5:00 AM, America/New_York → "
+        "10:30 PM and 12:00 AM, America/New_York; "
+        "Wait after a release is published: 2 days → 1 day."
+    )
+    assert update_settings(context | {"update_settings": before}) == (
+        "Saved: Check for new releases: on; Install updates automatically: on; "
+        "How often: once a day; "
+        "Start between: 2:00 AM and 5:00 AM, America/New_York; "
+        "Wait after a release is published: 2 days; "
+        "Hold all updates during the campaign: off."
+    )
+    # An old time zone's name was put right, or a repeat: nothing differs.
+    same = {"update_settings": before, "previous_update_settings": before}
+    assert update_settings(same) == update_settings({"update_settings": before})
+    whole = before.replace("02:00-05:00", "02:00-02:00")
+    said = update_settings({"update_settings": whole})
+    assert "Start between: any time of day, America/New_York;" in said
+    for other in (None, {}, {"update_settings": "off"}, {"outcome": "changed"}):
+        assert update_settings(other) is None

@@ -856,6 +856,8 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0283 (#3766) creates nothing: it replaces 0275's alert content and the incident
 # functions that 0248's rerun brings back older, with the kinds 0266's does, so it
 # runs again whole, after them.
+# 0284 (#3214) creates nothing: it replaces the action kind's part of the audit
+# check, which 0272's rerun brings back older, so it runs again whole, after it.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3586,6 +3588,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_jobs", "0059_incident_ends")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0284 (#3214): 0272's rerun knows no update settings.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_audit", "0017_update_settings_audit")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

@@ -16572,7 +16572,12 @@ Only Admins access the combined log screen. It supports:
   long and on which attempt, or given up), or which problem ended and after
   how long (#633; see
   [what went wrong, and recovery](../background-processing/spec.md#what-went-wrong-and-recovery)).
-  An older entry without that context lists its fields only;
+  An older entry without that context lists its fields only. A saved change
+  of the server's update settings (`update_settings_changed`, *Proposed*,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214)) says in a
+  sentence each setting that changed, old and new ("Changed: Install updates
+  automatically: on → off."), or all of them when there was nothing usable
+  before or none changed;
 - cross-links from each entry, as small icon buttons in the Related column
   ([#1065](https://github.com/epiphany40223/parishkit/issues/1065);
   [row links](../ui-conventions/spec.md#row-actions-and-confirmation)), in
@@ -16820,7 +16825,8 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   (`admin_cmd_report_email_confirm`), hosted files (`hosted_file_*`, and the
   command line's `admin_cmd_files_*`), past campaigns' archives
   (`campaign_archive_*` but its download, `admin_cmd_history_*`), a Campaign
-  setup step kept as it was (`campaign_setup_step_reviewed`), stored key
+  setup step kept as it was (`campaign_setup_step_reviewed`), the server's
+  update settings (`update_settings_changed`), stored key
   replacements
   (`secret_replacement_requested`, `secret_request_*`,
   `credential_key_organization_mismatch`, `credential_consumer_acknowledged`) and initial setup, which is

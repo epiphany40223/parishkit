@@ -14,7 +14,8 @@ this release writes. Whatever is wrong is one of the answers, never an
 exception, and no text of the file's own gets out: a release is shown only
 as a version number, a step only as a plain word, a time only once parsed.
 
-Only the standard library and this release's version are imported here:
+Only the standard library, this release's version and ``update_policy``, which
+needs no more at import, are imported here:
 ``runtime_topology`` and ``service_boundaries`` take ``DIRECTORY`` from here
 before Django is set up.
 The portal may not import the updater's own code, so the names below repeat
@@ -30,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
+from . import update_policy
 from .version import VERSION
 
 DIRECTORY = Path("/var/lib/parishkit-stewardship/status")
@@ -69,6 +71,9 @@ PUT_OFF_NIGHTS = 3
 NEXT_DAY = timedelta(hours=20)
 RELEASE = re.compile(r"stewardship-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})", re.ASCII)
 STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
+# Where the updater had its settings from (P-9): the portal's file; its own copy
+# of the last good one, for a file that is lost or damaged; or its default.
+SOURCES = frozenset({"file", "last good copy", "default"})
 
 
 class Trouble(NamedTuple):
@@ -102,6 +107,21 @@ class RolledBack(NamedTuple):
     version: str | None = None
 
 
+class InUse(NamedTuple):
+    """The update settings the updater's last run used (*Proposed, #3214*), for
+    the page that sets them: its ``source`` (``SOURCES``) and the ``settings``;
+    when it read them (``read_at``); and the window in which an update may next
+    start, from ``opens`` to ``closes``, both None while the settings start
+    none, or once that window is past. Until ``read_at`` is later than a save,
+    the updater has not seen what was saved."""
+
+    source: str
+    settings: update_policy.Settings
+    read_at: datetime
+    opens: datetime | None = None
+    closes: datetime | None = None
+
+
 class Updates(NamedTuple):
     """``state`` is "missing" (no file: automatic updates are not set up),
     "unreadable", "newer" (an updater whose file this release does not know;
@@ -113,7 +133,9 @@ class Updates(NamedTuple):
     None while its policy has checks turned off (``_allowed``): then
     ``checked`` is no check, only when it last ran. ``since`` is when that
     time starts (``_since``, or a later change of how often it checks).
-    ``rolled_back`` is the ``RolledBack`` release, if any."""
+    ``rolled_back`` is the ``RolledBack`` release, if any, and ``in_use``
+    the settings the updater goes by, None when it does not say
+    (``_in_use``)."""
 
     state: str
     version: str | None = None
@@ -125,6 +147,7 @@ class Updates(NamedTuple):
     since: datetime | None = None
     allowed: timedelta | None = STALE
     rolled_back: RolledBack | None = None
+    in_use: InUse | None = None
 
 
 def read(now, path=None):
@@ -158,7 +181,8 @@ def _content(path):
 def _updates(fields, now):
     """The answer the file's fields give; ``ValueError`` for a field of the
     wrong type or a check in the future, as for a file that is not JSON; but
-    ``checks`` in no form is only taken as not known (``_allowed``). Unknown
+    ``checks`` or ``policy`` in no form is only taken as not known
+    (``_allowed``, ``_in_use``). Unknown
     fields are passed over (HT-R-031).
 
     Home says one trouble, the one that most needs a person. A failed update is
@@ -201,7 +225,39 @@ def _updates(fields, now):
     first = troubles[0] if troubles else None
     done = update.get("outcome") == "done"
     found = Updates("known", None, checked, updated, done, first, tuple(troubles))
-    return found._replace(since=since, allowed=allowed, rolled_back=rolled_back)
+    return found._replace(
+        since=since,
+        allowed=allowed,
+        rolled_back=rolled_back,
+        in_use=_in_use(fields, now),
+    )
+
+
+def _in_use(fields, now):
+    """``InUse`` from the file's ``policy``, or None: from an updater before
+    #3214, from a run that could not tell them, or in no form this release
+    knows. No alert depends on it, so it never makes the file unusable. Its
+    ``said`` is the updater's own text, which is not let out."""
+    policy = fields.get("policy")
+    try:
+        source = _typed(policy, dict).get("source")
+        if _typed(source, str) not in SOURCES:
+            return None
+        settings = update_policy.settings_of(policy.get("settings"))
+        if settings is None:
+            return None
+        found = InUse(source, settings, _when(policy.get("read_at"), now))
+        span = policy.get("next")
+        if span is None:
+            return found
+        opens, closes = (
+            _time(_typed(span, dict).get(name)) for name in ("opens", "closes")
+        )
+    except ValueError:
+        return None
+    if opens >= closes:
+        return None
+    return found._replace(opens=opens, closes=closes) if closes > now else found
 
 
 def _allowed(fields, now):

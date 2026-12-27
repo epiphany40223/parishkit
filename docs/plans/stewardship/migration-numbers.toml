@@ -428,3 +428,9 @@ number = 283
 issue = 3766
 branch = "pr/incident-ends"
 status = "reserved"
+
+[[reservation]]
+number = 284
+issue = 3214
+branch = "pr/update-settings-file"
+status = "reserved"
