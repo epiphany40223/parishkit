@@ -162,6 +162,9 @@ Ministry's requests:
 Otherwise it shows how many leaders have signed in at least once and still
 can. It is read again each time the page or its table is shown.
 
+It doesn't say whether a leader decides anything:
+[look at To review each week](help:during-the-campaign#leaders).
+
 ## The table {#table roles=administrator,staff}
 
 - Member DUID is ParishSoft's [DUID](help:glossary#duid) for the Member.

@@ -339,6 +339,7 @@ def test_glossary_terms_say_which_topics_use_them():
     assert everything["Stage"] == (
         "Additional information",
         "Census changes",
+        "During the campaign",
         "Limitations",
         "Ministry requests",
         "Pledges",
