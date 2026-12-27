@@ -7,29 +7,41 @@ that the shared ParishKit provider (used by ParishKit Sync) keeps its own
 """
 
 import smtplib
+import socket
 import ssl
+from contextlib import nullcontext, suppress
 from dataclasses import replace
+from threading import Event, Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from parishkit.config import ConfigError
+from parishkit.stewardship import family_delivery, readiness_delivery, smtp_relay
 from parishkit.stewardship import provider_check_worker as worker
-from parishkit.stewardship import smtp_relay
-from parishkit.stewardship.deployment import load_deployment, recorded_ehlo_name
+from parishkit.stewardship.deployment import (
+    DeploymentProfile,
+    load_deployment,
+    recorded_ehlo_name,
+)
 from parishkit.stewardship.family_delivery import (
     FamilyDeliveryResult,
     ProviderHealth,
+    SmtpSession,
     _handshake,
     sending_limit,
 )
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import family_mail_delivery_tasks as tasks
+from parishkit.stewardship.jobs.family_mail_bulk import MIN_LAUNCH_SECONDS
 from parishkit.stewardship.jobs.outbox_validation import recipients
+from parishkit.stewardship.readiness_delivery import deliver_sample
 from parishkit.stewardship.runtime_database import profile_settings
 
-from .test_family_delivery import EHLO_NAME, delivery
+from . import test_readiness_delivery as readiness
+from .test_family_delivery import EHLO_NAME, SETTINGS, delivery
+from .test_family_delivery import sample as family_sample
 from .test_provider_checks import payload
 from .test_smtp_replies import DENIED
 
@@ -39,6 +51,8 @@ def test_the_relay_endpoint_is_implicit_tls_on_465():
     assert smtp_relay.RELAY_HOST == "smtp-relay.gmail.com"
     assert smtp_relay.RELAY_PORT == 465
     assert smtp_relay.CONNECT_SECONDS == 10
+    assert smtp_relay.ANSWER_SECONDS == 20
+    assert smtp_relay.QUIT_SECONDS == 2
     assert smtp_relay.MAX_RECIPIENTS == 100
 
 
@@ -297,3 +311,333 @@ def test_the_shared_provider_keeps_its_gmail_default_for_sync(monkeypatch):
         }
     )
     assert (provider.smtp_host, provider.smtp_port) == ("smtp.gmail.com", 465)
+
+
+# --- A slow relay, over a real socket (#4049) --------------------------------
+
+
+class Relay:
+    """A loopback server speaking just enough SMTP, and the client it is given.
+
+    ``replies`` maps a stage (``greeting``, a lowercase command, or ``content``
+    for the end of the message) to what it does there instead of saying yes, one
+    entry taken per use: the seconds to wait first (None waits until the test
+    ends), and then the answer (None closes the connection).
+
+    ``limits`` lists, for each connection, each wait of the client's with the
+    limit its socket then has. ``write`` is the writing of the message. The
+    client notes them itself, so no thread has to be on time. ``takes`` maps a
+    stage to the seconds its answer costs on ``clock``, which only that moves.
+    """
+
+    YES = {"greeting": b"220 ready", "data": b"354 go on", "auth": b"235 welcome"}
+
+    def __init__(self, replies=None, takes=None, clock=None):
+        """Listen on a free loopback port and serve until ``close``."""
+        self.replies = replies or {}
+        self.takes, self.clock = takes or {}, clock
+        self.limits, self.over = [], Event()
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        Thread(target=self.serve, daemon=True).start()
+
+    def close(self):
+        """End the server and every wait it is in."""
+        self.over.set()
+        self.listener.close()
+
+    def serve(self):
+        """Give every connection its own thread; closing the listener ends it."""
+        with suppress(OSError):
+            while True:
+                peer, _ = self.listener.accept()
+                Thread(target=self.talk, args=(peer,), daemon=True).start()
+
+    def talk(self, peer):
+        """Answer one connection until either side leaves."""
+        with suppress(OSError), peer, peer.makefile("rwb") as stream:
+            stage = "greeting"
+            while self.answer(stage, stream):
+                if stage == "data":
+                    while stream.readline() not in (b".\r\n", b""):
+                        pass
+                    stage = "content"
+                elif line := stream.readline():
+                    stage = line.split()[0].decode().lower()
+                else:
+                    return
+
+    def answer(self, stage, stream):
+        """Do what ``replies`` says for this stage; false ends the connection."""
+        reply = self.YES.get(stage, b"250 ok")
+        if planned := self.replies.get(stage):
+            wait, reply = planned.pop(0)
+            if self.over.wait(wait):
+                return False
+        if reply is None:
+            return False
+        stream.write(reply + b"\r\n")
+        stream.flush()
+        return True
+
+    def factory(self, host, port, *, context, **options):
+        """The real client, sent here instead of to the relay and without TLS."""
+        assert (host, port) == ("smtp-relay.gmail.com", 465)
+        relay, limits = self, []
+        self.limits.append(limits)
+
+        class Client(smtplib.SMTP):
+            """Notes the limit of each wait."""
+
+            stage = "greeting"
+
+            def putcmd(self, command, args=""):
+                self.stage = command.lower()
+                super().putcmd(command, args)
+
+            def send(self, data):
+                if self.stage == "content":
+                    limits.append(("write", self.sock.gettimeout()))
+                super().send(data)
+
+            def getreply(self):
+                stage = self.stage
+                limits.append((stage, self.sock and self.sock.gettimeout()))
+                try:
+                    reply = super().getreply()
+                finally:
+                    if relay.clock:
+                        relay.clock[0] += relay.takes.get(stage, 0)
+                if stage == "data":
+                    self.stage = "content"
+                return reply
+
+        return Client("127.0.0.1", self.listener.getsockname()[1], **options)
+
+    def limit(self, stage, connection=-1):
+        """The limits of one stage's waits on one connection."""
+        return [limit for name, limit in self.limits[connection] if name == stage]
+
+
+@pytest.fixture
+def relay(monkeypatch):
+    """Start servers; the sign-in token is made up."""
+    token = SimpleNamespace(token="synthetic-token", expiry=None)
+    for module in (family_delivery, readiness_delivery):
+        monkeypatch.setattr(module, "_credentials", lambda *args: token)
+    servers = []
+
+    def start(**options):
+        """One server, closed after the test."""
+        servers.append(Relay(**options))
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.close()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The time as every sender and the relay's limits see it; it stands still."""
+    now = [1000]
+    monkeypatch.setattr(smtp_relay, "monotonic", lambda: now[0])
+    for module in (family_delivery, readiness_delivery):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    return now
+
+
+@pytest.fixture
+def short(monkeypatch):
+    """Limits for the few tests that really wait. No step but the one under
+    test comes near them, and nothing asserts that a wait was short."""
+    monkeypatch.setattr(smtp_relay, "CONNECT_SECONDS", 1)
+    monkeypatch.setattr(smtp_relay, "QUIT_SECONDS", 0.1)
+
+
+# Say nothing until the test ends.
+SILENT = (None, None)
+
+
+def family_session(server):
+    """A Family mail session whose relay is ``server``."""
+    return SmtpSession(
+        b"synthetic-key",
+        SETTINGS,
+        profile=DeploymentProfile.PRODUCTION,
+        ehlo_name=EHLO_NAME,
+        smtp_factory=server.factory,
+        session_factory=nullcontext,
+    )
+
+
+def send_family(server):
+    """One Family email through a one-message helper's path: its status."""
+    return family_delivery.deliver_family(
+        b"synthetic-key",
+        SETTINGS,
+        family_sample(),
+        profile=DeploymentProfile.PRODUCTION,
+        ehlo_name=EHLO_NAME,
+        smtp_factory=server.factory,
+        session_factory=nullcontext,
+    ).status
+
+
+def send_sample(server):
+    """One readiness test email: its outcome."""
+    return deliver_sample(
+        b"synthetic-key",
+        readiness.SETTINGS,
+        readiness.sample(),
+        profile=DeploymentProfile.PRODUCTION,
+        ehlo_name=EHLO_NAME,
+        smtp_factory=server.factory,
+        session_factory=nullcontext,
+    )
+
+
+SENDERS = pytest.mark.parametrize("send", [send_family, send_sample])
+
+
+@SENDERS
+def test_each_wait_has_its_own_limit(relay, clock, send):
+    """Ten seconds up to DATA, twenty in it, two for the QUIT of a known result."""
+    server = relay(clock=clock)
+    assert send(server) == "accepted"
+    ((*before, data, write, content, quitting),) = server.limits
+    assert [stage for stage, _ in before][:4] == ["greeting", "ehlo", "auth", "mail"]
+    assert {limit for _, limit in before} == {10}
+    assert [data, write, content] == [("data", 20), ("write", 20), ("content", 20)]
+    assert quitting == ("quit", 2)
+
+
+@SENDERS
+@pytest.mark.parametrize("spent,limit", [(4, 18), (9, 13), (14, 10), (29, 10)])
+def test_data_gets_what_is_left_of_the_exchange(relay, clock, send, spent, limit):
+    """Less after slow steps before it, but never less than the connect limit."""
+    server = relay(clock=clock, takes={"mail": spent})
+    assert send(server) == "accepted"
+    assert server.limit("data") == server.limit("content") == [limit]
+
+
+@SENDERS
+def test_a_slow_go_ahead_leaves_less_for_the_message(relay, clock, send):
+    """The go-ahead after 15 s, then silence: over at 25 s, before the helper is
+    killed, not at 35 s."""
+    server = relay(clock=clock, takes={"data": 15})
+    assert send(server) == "accepted"
+    assert server.limit("data") == [20]
+    assert server.limit("write") == server.limit("content") == [10]
+
+
+def test_silence_after_a_slow_go_ahead_keeps_the_refused_address(relay, clock, short):
+    """MAIL after 6 s, the go-ahead after 15 s, then silence: the helper ends by
+    itself in the second that is left, and says which address was refused."""
+    server = relay(
+        clock=clock,
+        takes={"mail": 6, "data": 15},
+        replies={"content": [SILENT], "rcpt": [(0, b"550 5.1.1 no user")]},
+    )
+    result = family_session(server).deliver(family_sample())
+    assert result.status is Status.UNKNOWN and result.permanent == (0,)
+    assert server.limit("content") == [1]
+
+
+def test_each_message_of_a_kept_connection_has_its_own_time(relay, clock):
+    """The time counts from the message, not from the opening of the connection,
+    which a batch keeps for minutes; and the limits before DATA are back."""
+    server = relay(clock=clock)
+    session = family_session(server)
+    for _ in range(2):
+        assert session.deliver(family_sample()).status is Status.ACCEPTED
+        clock[0] += 100
+    session.close()
+    assert len(server.limits) == 1
+    assert server.limit("mail") == [10, 10] and server.limit("content") == [20, 20]
+    assert server.limit("quit") == [2]
+
+
+@pytest.mark.parametrize(
+    "module,send",
+    [(family_delivery, send_family), (readiness_delivery, send_sample)],
+)
+def test_the_sign_in_token_counts_in_the_time(relay, clock, monkeypatch, module, send):
+    """The message's work begins before its connection is opened."""
+
+    def slow(*args):
+        """A token that took nine seconds."""
+        clock[0] += 9
+        return SimpleNamespace(token="synthetic-token", expiry=None)
+
+    monkeypatch.setattr(module, "_credentials", slow)
+    server = relay(clock=clock)
+    assert send(server) == "accepted"
+    assert server.limit("content") == [13]
+
+
+def test_a_dead_kept_connection_counts_in_the_time(relay, clock):
+    """The message goes out once, on a fresh connection, in the time left."""
+    replies = {"mail": [(0, b"250 ok"), (0, None)]}
+    server = relay(clock=clock, takes={"mail": 4}, replies=replies)
+    session = family_session(server)
+    assert session.deliver(family_sample()).status is Status.ACCEPTED
+    assert session.deliver(family_sample()).status is Status.ACCEPTED
+    session.close()
+    assert len(server.limits) == 2
+    assert [server.limit("content", number) for number in (0, 1)] == [[18], [14]]
+
+
+@pytest.mark.parametrize(
+    "send,reply,outcome",
+    [
+        (send_family, b"250 ok", "accepted"),
+        (send_family, b"451 4.3.0 try later", "transient"),
+        (send_family, b"550 5.7.1 refused", "permanent"),
+        (send_family, None, "delivery_unknown"),
+        (send_sample, b"250 ok", "accepted"),
+        (send_sample, b"550 5.7.1 refused", "not_sent"),
+        (send_sample, None, "delivery_unknown"),
+    ],
+)
+def test_an_answer_slower_than_the_connect_limit_counts(
+    relay, short, send, reply, outcome
+):
+    """A late yes is sent and a late no is refused, not "Not sure it arrived"; a
+    connection closed after the message is uncertain. None is sent again."""
+    server = relay(replies={"content": [(1.2, reply)]})
+    assert send(server) == outcome
+    assert len(server.limits) == len(server.limit("content")) == 1
+
+
+def test_an_answer_that_never_comes_is_uncertain(relay, short, monkeypatch):
+    """Never sent again by itself, and the refused address is still reported."""
+    monkeypatch.setattr(smtp_relay, "ANSWER_SECONDS", 2)
+    server = relay(replies={"content": [SILENT], "rcpt": [(0, b"550 5.1.1 no user")]})
+    result = family_session(server).deliver(family_sample())
+    assert result == FamilyDeliveryResult(
+        Status.UNKNOWN, 2, permanent=(0,), health=ProviderHealth.UNAVAILABLE
+    )
+    assert len(server.limits) == len(server.limit("content")) == 1
+
+
+@pytest.mark.parametrize("stage", ["greeting", "mail"])
+def test_silence_before_data_is_definitely_not_sent(relay, short, stage):
+    """The connect limit ends it, and no message was offered."""
+    server = relay(replies={stage: [SILENT]})
+    assert send_family(server) is Status.UNAVAILABLE
+    assert not server.limit("data")
+
+
+@SENDERS
+def test_a_silent_quit_does_not_lose_the_answer(relay, short, send):
+    """The result is known, so QUIT gets only its own short limit."""
+    server = relay(replies={"quit": [SILENT]})
+    assert send(server) == "accepted"
+    assert server.limit("quit") == [0.1]
+
+
+def test_an_exchange_ends_within_the_shortest_launch_budget():
+    """A send batch launches a message with at least this many seconds left."""
+    assert smtp_relay.CONNECT_SECONDS < smtp_relay.ANSWER_SECONDS
+    assert smtp_relay.ANSWER_SECONDS < smtp_relay.EXCHANGE_SECONDS
+    assert smtp_relay.EXCHANGE_SECONDS + smtp_relay.QUIT_SECONDS < MIN_LAUNCH_SECONDS
