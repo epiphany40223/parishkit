@@ -77,7 +77,7 @@ def row(body, email):
     """
     found = re.findall(
         r'<tr>\s*<th scope="row"><a href="/admin/users/[0-9a-f-]+/timeline/" '
-        rf'class="cell-ellipsis" title="{re.escape(email)}">.*?</tr>',
+        rf'class="cell-ellipsis" data-clip-tip data-room="{re.escape(email)}">.*?</tr>',
         body,
         flags=re.S,
     )

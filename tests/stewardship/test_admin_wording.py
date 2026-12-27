@@ -217,8 +217,8 @@ RETIRED = {
     # Setup's Admin text says sign-in or session (#3424); elsewhere "login"
     # also names database logins in CLI help, which keep that name.
     "login (setup)": (re.compile(r"\b[Ll]ogin(?:s|'s)?\b"), re.compile("set-?up")),
-    # Review decisions are labelled buttons (#2767, #3424); the Family hub's
-    # icon buttons open the same dialogs, so those say "button" too.
+    # Review decisions are labelled buttons (#2767, #3424), the Family hub's
+    # too (#3792).
     "filled icon": re.compile(r"\bfilled icons?\b|\b(?:its|own) icons?\b"),
     "Family timeline": re.compile(r"\bFamily timeline\b"),
     "the response dashboard": re.compile(

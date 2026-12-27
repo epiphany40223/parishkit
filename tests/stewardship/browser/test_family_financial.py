@@ -319,7 +319,11 @@ def test_refused_submit_shows_the_current_pledge_and_methods(page, component_ori
     begin(page, component_origin, form, submit)
     show(page, page.get_by_label("Annual pledge in dollars")).fill("25.00")
     show(page, page.get_by_label("I will share another way", exact=True)).check()
-    page.get_by_label("Details for I will share another way").fill("Stock")
+    # A paste can bring control characters unseen, which the server refuses (#3986).
+    page.get_by_label("Details for I will share another way").evaluate(
+        "(e, text) => { e.value = text; e.dispatchEvent(new Event('input')); }",
+        "Stock\x0bgift\x01",
+    )
     final_submit(page)
     expect(page.locator("#family-flow-message")).to_have_text(CHANGED)
     expect(show(page, page.get_by_label("Annual pledge in dollars"))).to_have_value(
@@ -330,6 +334,7 @@ def test_refused_submit_shows_the_current_pledge_and_methods(page, component_ori
     expect(
         show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
     ).to_be_visible()
+    assert submissions[0]["answers"]["financial"]["shares"][OTHER] == "Stock\ngift"
     assert submissions[1]["baseline"] == "fresh-baseline"
     assert submissions[1]["answers"]["financial"]["annual_pledge"] == "12.00"
     assert submissions[1]["answers"]["financial"]["shares"] == {CHECK: ""}

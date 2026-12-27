@@ -729,7 +729,7 @@ def test_an_applied_import_goes_on_to_its_email_step(deployment):
     assert "Nothing is sent until you choose Send 2 emails.</p>" in body
     assert "Each one sends again" not in body and "Skipped" not in body
     for email in ("ann@example.org", "shared@example.org"):
-        assert f'title="{email}"' in body
+        assert f'data-room="{email}"' in body
     # See the email: the send's own compiled email, links shown as text.
     sample = body[body.index('<details class="disclosure email-sample"') :]
     assert "How to sign in" in sample and "When the campaign opens" in sample

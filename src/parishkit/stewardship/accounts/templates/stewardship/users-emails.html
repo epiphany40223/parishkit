@@ -40,8 +40,8 @@ no count. Nothing here is ever sent automatically.
     <tbody>
     {% for row in emails.rows %}<tr>
       <td class="select-col"><input type="checkbox" name="email" value="{{ row.email }}" data-select-row aria-label="{% blocktranslate with name=row.name email=row.email %}Select {{ name }} ({{ email }}){% endblocktranslate %}"></td>
-      <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
-      <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
+      <th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ row.name }}">{{ row.name }}</span></th>
+      <td><span class="cell-ellipsis" data-clip-tip data-room="{{ row.email }}">{{ row.email }}</span></td>
       <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
       <td>{% if row.last_emailed %}<time class="nowrap" datetime="{{ row.last_emailed|instant }}" data-local-instant data-compact>{{ row.last_emailed|instant }}</time> · {% endif %}{{ row.emailed_label }}{% if row.emailed_failed %} <span class="cell-detail">{% translate "To send a new one, select this leader and use Email selected." %}</span>{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="5">{% translate "No user has the role Ministry leader, so there is nobody to email. Import some on the Leaders to add tab, or give a user that role." %}</td></tr>{% endfor %}
