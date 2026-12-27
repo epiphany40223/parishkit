@@ -2439,7 +2439,7 @@ def offsite_copies(configuration):
     """The off-site copy status Home shows, or None when copies are not set up."""
     from .accounts.backup_destination import offsite_status
 
-    return offsite_status() if _offsite_set_up(configuration) else None
+    return offsite_status() if offsite_set_up(configuration) else None
 
 
 def _pause(campaign):
@@ -2613,7 +2613,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "reminders_scheduled": facts.reminders_scheduled,
         "backup_key": backup_key,
         "backup_request": request_from_row(facts.request, now),
-        "offsite_set_up": _offsite_set_up(configuration),
+        "offsite_set_up": offsite_set_up(configuration),
         "organization": _tenant_organization(facts.incidents),
         "key_unusable_at": _key_unusable(facts),
         "submit_failures": facts.submit_failures,
@@ -2647,7 +2647,7 @@ def _tenant_organization(incidents):
     return loaded_organization_label()
 
 
-def _offsite_set_up(configuration):
+def offsite_set_up(configuration):
     """Whether off-site copies are set up (a ``backup`` integration exists)."""
     return any(
         record["values"]["kind"] == "backup"
@@ -2814,7 +2814,7 @@ def read_health(store):
         drop_acceptance=drop_acceptance,
         links_missing=links_missing,
         rolled_back=updates.rolled_back,
-        update_choice=update_notes.choice(updates),
+        update_choice=update_notes.choice(updates, offsite_set_up(configuration)),
         speed=inputs["speed"],
         disk=inputs["disk"],
     )

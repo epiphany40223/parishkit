@@ -13,6 +13,9 @@ folder keeps the same backups as the server, the newest of each of the last 30
 days and 12 months, and moves older ones to Drive's trash. They use Google
 Workspace mail's service account and delegated mailbox, so set that up first.
 
+Where automatic updates are set up, the server installs none until off-site
+copies are set up too.
+
 The page lists the one-time steps in Google: enable the Google Drive API, add
 the Drive scope to the service account's domain-wide delegation, and make a
 folder, preferably in a shared drive, with the delegated mailbox as a Content

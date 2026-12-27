@@ -2,8 +2,9 @@
 updater goes by (*Proposed, #3214*; the admin-portal spec, "Home page").
 
 It rests on what the updater's last run reported (``update_status``), so it says
-when that was. An updater that reports no settings gives nothing: these
-pages never say that updates are on.
+when that was. But whether off-site backup copies are set up (*Proposed, #4014*)
+is the portal's own fact (``system_health.offsite_set_up``), true now. An updater
+that reports no settings gives nothing: these pages never say that updates are on.
 """
 
 from datetime import datetime
@@ -16,17 +17,23 @@ from .update_status import Trouble
 class Choice(NamedTuple):
     """Why the server installs no update by itself: ``kind`` is "off" (it does
     not even look for one), "reporting" (it looks, and installs none) or "held"
-    (the campaign hold). ``at`` is when the updater last went by it."""
+    (the campaign hold); or, though its settings install them, "offsite": it
+    refuses every one until off-site backup copies are set up (P-8 of the
+    host-tooling spec). ``at`` is when the updater last went by its settings; it
+    is not shown for "offsite", which is the portal's own fact, true now."""
 
     kind: str
     at: datetime
 
 
-def choice(updates):
+def choice(updates, offsite_set_up):
     """The ``Choice`` in force by ``update_status.Updates``, or None.
+    ``offsite_set_up`` is whether off-site backup copies are.
 
     One alone, the one that stops the most: with checks off nothing is there to
     install or hold, and with installing off, ending the hold installs nothing.
+    The copies come last: setting them up changes nothing while somebody chose
+    that no update goes in.
     Checks turned off are known by ``allowed``, as an older updater tells them
     too; settings that say otherwise than ``allowed`` say nothing here."""
     if updates.state != "known":
@@ -38,7 +45,9 @@ def choice(updates):
         return None
     if not in_use.settings.install:
         return Choice("reporting", in_use.read_at)
-    return Choice("held", in_use.read_at) if in_use.settings.campaign_hold else None
+    if in_use.settings.campaign_hold:
+        return Choice("held", in_use.read_at)
+    return None if offsite_set_up else Choice("offsite", in_use.read_at)
 
 
 def unused(updates, saved):
@@ -65,7 +74,7 @@ def unused(updates, saved):
     return Trouble("settings_barred", in_use.read_at)
 
 
-def home_facts(updates, saved):
+def home_facts(updates, saved, offsite_set_up):
     """Home's values about updates: ``updates``, whose ``trouble`` is the one line
     Home says, and the ``update_choice``.
 
@@ -82,5 +91,5 @@ def home_facts(updates, saved):
         trouble = fault
     return {
         "updates": updates._replace(trouble=trouble),
-        "update_choice": choice(updates),
+        "update_choice": choice(updates, offsite_set_up),
     }

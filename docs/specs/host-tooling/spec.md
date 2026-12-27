@@ -5926,11 +5926,14 @@ from the timer or by hand with `update --now`
   and automatic updates on Production need the off-site uploader
   configured, since the production upgrade already abandons without an
   off-host copy. Until then, a new install included, the updater only
-  reports available releases, and Home says "Automatic updates wait
-  for off-site backup copies". *Proposed (#3677):* the lines are written
-  at the end of `first_start` instead of in `setup`. Until the site runs
-  they could only fail, two of them every five minutes, and an install that
-  waits for its next run can stay so for days.
+  reports available releases, and Home says that updates wait for
+  off-site backup copies (*Proposed, #4014:* in its
+  [updates line](../stewardship/admin-portal/spec.md#home-page), by the
+  portal's own configuration; not yet when the uploader's cron line is
+  missing, or when a copy fails during an update). *Proposed (#3677):* the
+  lines are written at the end of `first_start` instead of in `setup`. Until
+  the site runs they could only fail, two of them every five minutes, and an
+  install that waits for its next run can stay so for days.
 - **Fail forward.** *Decided (Stewardship's existing fail-forward
   policy, in its operations spec and the deployment runbook's
   [Rollback](../../guides/stewardship-deployment-runbook.md#rollback),

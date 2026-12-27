@@ -168,6 +168,38 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
         home = browser.get("/admin/").content.decode()
     assert 'data-home-update-choice="held"' in home
     assert 'data-home-update-trouble="settings_copy"' in home
+    # The hold turned off: updates wait for off-site copies (#4014), by the
+    # applied configuration, until they are set up.
+    report["policy"] |= {
+        "source": "file",
+        "settings": settings | {"campaign_hold": False},
+    }
+    path.write_text(json.dumps(report))
+    waits = "Updates wait until off-site backup copies are set up."
+
+    def said():
+        """Whether the page, its fragment and Home each say so."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            pages = [browser.get(url).content.decode() for url in (PAGE, STATUS)]
+            home = browser.get("/admin/").content.decode()
+        assert "data-home-update-trouble" not in home
+        found = [waits in body for body in pages]
+        return [*found, 'data-home-update-choice="offsite"' in home]
+
+    assert said() == [True] * 3
+    folder = "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv"
+    added = {
+        "operation": "add",
+        "section": "integrations",
+        "id": str(uuid4()),
+        "values": {
+            "kind": "backup",
+            "settings": {"target": folder},
+            "credential_fingerprint": None,
+        },
+    }
+    change(auth_service.store, auth_service.store.active(), uuid4(), [added])
+    assert said() == [False] * 3
 
 
 def test_problems_come_from_status_rows_incidents_and_retries(auth_service, google):

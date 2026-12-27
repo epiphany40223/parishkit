@@ -576,6 +576,32 @@ def test_updates_on_hold_or_not_installed_are_a_quiet_fact(kind, words):
     assert "home-alerts" not in html
 
 
+def test_updates_that_wait_for_off_site_copies_link_their_page():
+    """#4014: what an Administrator can set up, in the same place."""
+    html = updates_home("known", None, LOOKED, choice=Choice("offsite", LOOKED))
+    assert text(html, "data-home-updates").endswith(
+        "Installing updates: waiting until off-site backup copies are set up. "
+        "Set up off-site backups"
+    )
+    row = html[html.index("data-home-update-choice") :]
+    assert 'href="/admin/system/integrations/backup/"' in row
+    assert "home-alerts" not in html
+
+
+def test_a_server_that_waits_for_off_site_copies_says_first_what_to_do():
+    """#4014: the Administrator's own step, before any call to the IT person."""
+    trouble = update_status.Trouble("stopped", LOOKED)
+    choice = Choice("offsite", LOOKED)
+    html = updates_home("known", None, LOOKED, trouble=trouble, choice=choice)
+    assert text(html, "data-home-update-trouble") == (
+        "Warning The server could not install updates when it last looked ( "
+        f"{LOOKED_TEXT} ). It installs none until off-site backup copies are set "
+        "up. Set up off-site backups . If this is still here the day after that, "
+        "ask your IT person to look at the updater on the server."
+    )
+    assert html.count('href="/admin/system/integrations/backup/"') == 2
+
+
 def test_checks_turned_off_are_said_once():
     """Their own words say it, and no second fact about installing."""
     choice = Choice("off", LOOKED)
@@ -594,7 +620,7 @@ def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
     report = ("known", None, LOOKED, INSTALLED, True, trouble)
     said = text(updates_home(*report), "data-home-update-trouble")
     assert any(promise in said for promise in PROMISES)
-    for chosen in ("off", "reporting", "held"):
+    for chosen in ("off", "reporting", "held", "offsite"):
         html = updates_home(*report, choice=Choice(chosen, LOOKED))
         said = text(html, "data-home-update-trouble")
         assert "ask your IT person" in said or "Ask your IT person" in said

@@ -2196,7 +2196,15 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    alone is said, the one that stops the most: checks off, then installing
    off, then the hold. The row never says that updates are on, and an updater
    that does not report its settings adds nothing.
-   Nothing in the row asks anybody to act: when something is wrong, Needs
+   *Proposed ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)):*
+   when none of these holds and off-site backup copies are not set up, the
+   same fact is "Installing updates: waiting until off-site backup copies are
+   set up", with a link to Off-site backups, since the updater refuses every
+   update until then
+   ([P-8](../../host-tooling/spec.md#stewardship)). Whether they are set up is
+   the applied configuration's word, the one the Backups tile goes by, not the
+   updater's.
+   Nothing else in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
    The first of these that applies is said: an update that waits for a
@@ -2226,7 +2234,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    is installed, also before an update put off or without an answer, whose
    marks then stay as well. It is not said
    of a server whose settings nobody ever wrote, nor of good ones saved since
-   the updater last looked, and it sends no alert. While somebody chose that
+   the updater last looked, and it sends no alert. *Proposed (#4014):* where
+   updates wait until off-site copies are set up, the line of a server that
+   could not install updates says that it installs none until then, with the
+   link, and only after that to ask the IT person. While the row says that
    nothing is installed, no sentence says that the server tries again or takes
    a newer version.
    Each says what happened, when if that is known, and what to do. It is
@@ -15464,7 +15475,10 @@ This panel answers "what is running?" (ADM-40):
 - *Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)):*
   updates on hold for the campaign, installing turned off or checks turned
   off, the one of them that Home's updates line says, in a full sentence with
-  the time the updater last went by it. No problem either;
+  the time the updater last went by it; or that updates wait until off-site
+  backup copies are set up, with the link
+  ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). No problem
+  of this tile's either;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
 - the server's [free disk space](#free-disk-space);

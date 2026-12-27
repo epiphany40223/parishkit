@@ -164,6 +164,7 @@ def test_a_rollback_is_a_fact_of_the_version_panel_and_no_problem(version, left,
         ("held", "Updates were on hold for the campaign when the server last looked ("),
         ("reporting", "Installing updates automatically is turned off (as of"),
         ("off", "Checking for updates is turned off (as of"),
+        ("offsite", "Updates wait until off-site backup copies are set up."),
     ],
 )
 def test_updates_somebody_stopped_are_a_fact_of_the_version_panel(kind, words):

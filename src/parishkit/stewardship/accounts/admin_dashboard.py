@@ -42,6 +42,7 @@ def observe(actor, store):
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
+    from parishkit.stewardship.system_health import offsite_set_up
 
     from .configuration_installation import coherent_configuration
     from .sessions import database_now
@@ -64,7 +65,9 @@ def observe(actor, store):
         # Two small files, so read after the snapshot; whatever is wrong with
         # one is one of its answers, never an error.
         result["installed"] = VERSION
-        result |= update_notes.home_facts(update_status.read(now), update_policy.read())
+        result |= update_notes.home_facts(
+            update_status.read(now), update_policy.read(), offsite_set_up(config)
+        )
     return config, result, now
 
 

@@ -29,8 +29,10 @@ UPDATE_STALE_PATH = "/home-update-stale"
 UPDATE_STOPPED_PATH = "/home-update-stopped"
 # The updater's policy has checks turned off (#3641).
 UPDATES_OFF_PATH = "/home-updates-off"
-# Updates on hold for the campaign, and settings the updater cannot use (#3214).
+# Updates on hold for the campaign, or waiting for off-site copies (#4014), and
+# settings the updater cannot use (#3214).
 UPDATES_HOLD_PATH = "/home-updates-hold"
+UPDATES_OFFSITE_PATH = "/home-updates-offsite"
 UPDATES_SETTINGS_PATH = "/home-updates-settings"
 UPDATES_MISSING_PATH = "/home-updates-missing"
 UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
@@ -93,6 +95,7 @@ def updates_states(now):
         UPDATE_STOPPED_PATH: Updates("known", None, checked, updated, True, stopped),
         UPDATES_OFF_PATH: Updates("known", None, checked, updated, True, allowed=None),
         UPDATES_HOLD_PATH: Updates("known", None, checked, updated, True),
+        UPDATES_OFFSITE_PATH: Updates("known", None, checked, updated, True, stopped),
         UPDATES_SETTINGS_PATH: Updates("known", None, checked, updated, True, unused),
         UPDATES_MISSING_PATH: Updates("missing"),
         UPDATES_UNREADABLE_PATH: Updates("unreadable", trouble=Trouble("unreadable")),
@@ -197,6 +200,7 @@ def components(context, admin):
     hold = {"update_choice": Choice("held", now - timedelta(minutes=10))}
     changes = {LEADERLESS_PATH: leaderless, MISSING_PATH: missing}
     changes[UPDATES_HOLD_PATH] = hold
+    changes[UPDATES_OFFSITE_PATH] = {"update_choice": Choice("offsite", now)}
     # The last week's date is the longest an American style writes; a closed
     # campaign has no days left and no next mailing.
     last_week = {"days_left": 6, "extend_until": date(2026, 9, 16)}

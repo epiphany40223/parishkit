@@ -25,6 +25,7 @@ from .home_overview_components import (
     UPDATE_FAILED_PATH,
     UPDATES_HOLD_PATH,
     UPDATES_OFF_PATH,
+    UPDATES_OFFSITE_PATH,
     UPDATES_SETTINGS_PATH,
 )
 from .home_steps_components import HEALTH_PATH
@@ -338,6 +339,24 @@ def test_updates_on_hold_are_quiet_and_unused_settings_are_not(
     expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
         "Warning When the server last looked (September 10, 2026"
     )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_updates_that_wait_for_off_site_copies_link_the_page(
+    page, component_origin, axe_source, width
+):
+    """One more fact of the quiet row (#4014), with the page that ends it; and the
+    warning that the server could not install updates links it too."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + UPDATES_OFFSITE_PATH)
+    line = page.locator("[data-home-updates]")
+    expect(line).to_contain_text("waiting until off-site backup copies are set up.")
+    for place in (line, page.locator("[data-home-update-trouble]")):
+        link = place.get_by_role("link", name="Set up off-site backups")
+        expect(link).to_have_attribute("href", "/admin/system/integrations/backup/")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []

@@ -65,16 +65,21 @@ HOLD = {"campaign_hold": True}
 )
 def test_one_choice_is_said_the_one_that_stops_the_most(changes, found):
     """Never two that contradict one another, and never "on"."""
-    assert update_notes.choice(updates(**changes)) == found
+    assert update_notes.choice(updates(**changes), True) == found
+    # Off-site copies not set up say something only where nobody chose it.
+    waits = found if changes else Choice("offsite", READ)
+    assert update_notes.choice(updates(**changes), False) == waits
 
 
 def test_an_updater_that_reports_no_settings_gives_no_choice():
     """An updater before #3214 tells only that checks are off."""
     known = updates(**HOLD)._replace(in_use=None)
-    assert update_notes.choice(known) is None
-    assert update_notes.choice(known._replace(allowed=None)) == Choice("off", CHECKED)
+    off = known._replace(allowed=None)
+    for copies in (True, False):
+        assert update_notes.choice(known, copies) is None
+        assert update_notes.choice(off, copies) == Choice("off", CHECKED)
     for state in ("missing", "unreadable", "newer"):
-        assert update_notes.choice(Updates(state)) is None
+        assert update_notes.choice(Updates(state), False) is None
         assert update_notes.unused(Updates(state), BROKEN) is None
     assert update_notes.unused(known, BROKEN) is None
 
@@ -107,15 +112,15 @@ def test_home_says_one_trouble_and_the_alerts_see_none_of_it(kind):
     """The settings' fault gives way to what stops updates now, but not to the
     mark of a failed update, which can stay for weeks."""
     report = updates("last good copy", Trouble(kind, READ), **HOLD)
-    facts = update_notes.home_facts(report, BROKEN)
+    facts = update_notes.home_facts(report, BROKEN, False)
     assert facts == {"updates": report, "update_choice": Choice("held", READ)}
     for trouble in (None, Trouble("failed", READ)):
         report = updates("last good copy", trouble)
-        found = update_notes.home_facts(report, BROKEN)["updates"]
+        found = update_notes.home_facts(report, BROKEN, True)["updates"]
         assert found == report._replace(trouble=COPY)
         assert found.troubles == ()
     failed = updates(trouble=Trouble("failed", READ))
-    assert update_notes.home_facts(failed, BEFORE)["updates"] == failed
+    assert update_notes.home_facts(failed, BEFORE, True)["updates"] == failed
 
 
 @pytest.mark.parametrize("kind", ["failed", "put_off", "unanswered"])
@@ -123,10 +128,10 @@ def test_settings_that_bar_every_update_are_not_hidden_by_a_lasting_mark(kind):
     """Those marks stay while nothing is tried, and what they promise of the next
     try would be false."""
     report = updates("default", Trouble(kind, READ))
-    facts = update_notes.home_facts(report, BROKEN)
+    facts = update_notes.home_facts(report, BROKEN, True)
     assert facts["updates"].trouble == BARRED
     # Nobody ever saved any: no fault, so the trouble stays.
-    facts = update_notes.home_facts(report, NOTHING_SAVED)
+    facts = update_notes.home_facts(report, NOTHING_SAVED, True)
     assert facts["updates"] == report
 
 
@@ -134,7 +139,7 @@ def test_settings_that_bar_every_update_are_not_hidden_by_a_lasting_mark(kind):
 def test_what_stops_everything_comes_before_settings_that_bar_updates(kind):
     """A person must settle it, or the next check replaces it."""
     report = updates("default", Trouble(kind, READ))
-    assert update_notes.home_facts(report, BROKEN)["updates"] == report
+    assert update_notes.home_facts(report, BROKEN, True)["updates"] == report
 
 
 def test_the_file_is_read_as_the_portal_reads_it(tmp_path):
