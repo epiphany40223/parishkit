@@ -176,8 +176,9 @@ def saved_tiles(section):
 
     The section stores each figure as the email showed it (label, value
     text, comparison lines), so each tile takes that text word for word
-    (``shown``); nothing is formatted again. The section stores no reason
-    for a figure that read "—", so its toggletip says it was not available.
+    (``shown``); nothing is formatted again. A figure that read "—" has the
+    reason its email gave; one stored without a reason (before #4034) says
+    that it was not available.
     """
     missing = _("This figure was not available on the report day.")
     return [
@@ -185,7 +186,9 @@ def saved_tiles(section):
             f"figure-{index}",
             figure["label"],
             figure["value"],
-            unknown_reason=missing if figure["value"] == UNKNOWN else "",
+            unknown_reason=(figure.get("reason") or missing)
+            if figure["value"] == UNKNOWN
+            else "",
             details=figure["lines"],
         )
         for index, figure in enumerate(section["tiles"], start=1)
