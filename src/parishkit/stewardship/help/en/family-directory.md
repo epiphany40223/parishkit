@@ -29,8 +29,20 @@ page never shows the private part of a Family's email link
 
 ## Find a Family {#find}
 
-Type a name, DUID, envelope number or address in the search, or the whole code
-in **Exact Family code**. Then choose **Apply filters**.
+Type what the caller says in the search: a name, street, phone number, a Family
+head's email address, DUID or envelope number. Or type the whole code in **Exact
+Family code**. Then choose **Apply filters**. Find a Family in the menu
+searches the same way.
+
+- The order of the words doesn't matter, nor do accents, apostrophes and full
+  stops. Each word must be found, so fewer words find more.
+- Short and long street words are the same, such as St and Street.
+- Type a whole phone number, or at least its last seven digits.
+- The spelling must be right. If nothing is found, try only the surname or the
+  street.
+
+A Family that isn't found may not be in this campaign. To see it, look in
+ParishSoft.
 
 ## Fill in the form for a Family {#open-form}
 

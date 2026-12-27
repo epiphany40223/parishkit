@@ -120,12 +120,14 @@ def test_results_open_the_timeline_and_offer_the_rest_in_the_directory():
         {
             "family_id": str(FAMILY),
             "display_name": "Example, Anna and Ben",
+            "street": "9 <Elm> St",
             "family_duid": 12,
             "envelope": "345",
         },
         {
             "family_id": None,
             "display_name": "Newcomer",
+            "street": "",
             "family_duid": 13,
             "envelope": None,
         },
@@ -133,8 +135,10 @@ def test_results_open_the_timeline_and_offer_the_rest_in_the_directory():
     html = _results(rows, 1234, search='"><b>x')
     assert "1,234 Families found" in html
     timeline = reverse("admin:timeline", args=[FAMILY])
+    # The street first (#4045).
+    details = "9 &lt;Elm&gt; St · DUID 12 · Envelope 345"
     assert f'<a href="{timeline}" data-find-family-result>' in html
-    assert "DUID 12 · Envelope 345" in html
+    assert f">{details}</span></a>" in html
     # A Family without a campaign record has no timeline to open.
     assert "Newcomer</span> <span" in html and html.count("<a ") == 1
     assert "DUID 13 · No campaign record yet" in html
@@ -150,7 +154,10 @@ def test_results_say_when_one_or_none_match():
     html = _results([one], 1)
     assert "1 Family found" in html and "See all" not in html
     html = _results([], 0)
-    assert "No Family matches." in html and "<ul" not in html
+    # Only the first sentence is the summary that is read aloud.
+    said = "<span data-find-family-summary>No Family matches.</span> Check the spell"
+    assert said in html and html.count("data-find-family-summary") == 1
+    assert "may not be in this campaign." in html and "<ul" not in html
 
 
 def test_the_script_waits_for_a_pause_and_posts():
@@ -174,6 +181,7 @@ def _row(duid, envelope, name="Family", family_id=None):
         "heads": [],
         "family_duid": duid,
         "envelope": envelope,
+        "address": {"primaryAddress1": " ", "primaryAddress2": f"{duid} Oak St "},
     }
 
 
@@ -209,6 +217,8 @@ def _find(monkeypatch, text, page, total, exact=()):
 
         def fetchone(self):
             options = json.loads(statements[-1][1][1])
+            # The likely Family first (#4045), before the list is cut.
+            assert options["filters"] == {"sort": "likely"}
             if options.get("exact"):
                 chosen = options["family_id"]
                 return self._report([r for r in exact if r["family_id"] == chosen])
@@ -225,7 +235,7 @@ def _find(monkeypatch, text, page, total, exact=()):
     monkeypatch.setattr(
         directories,
         "selection_parameters",
-        lambda *args, **kwargs: {"exact": False, "family_id": None},
+        lambda *args, **kwargs: {"exact": False, "family_id": None, "filters": {}},
     )
     found = directories.find_families(
         UUID(int=561), directories.DirectoryQuery(search=text)
@@ -244,6 +254,8 @@ def test_an_exact_match_on_the_page_is_listed_first(monkeypatch):
     page = [_row(1120, "5"), _row(512, None), _row(9, "12"), _row(12, "77")]
     found, statements = _find(monkeypatch, "12", page, total=4)
     assert [row["family_duid"] for row in found["rows"]] == [9, 12, 1120, 512]
+    # The first street line that is not blank.
+    assert found["rows"][0]["street"] == "9 Oak St"
     # The page holds every match, so nothing more is read.
     assert len(statements) == 1 and statements[0][1][2] == 1
     # Text that is not a whole number, or no exact match, never reorders.
@@ -301,6 +313,7 @@ def test_pick_results_add_a_duid_and_open_nothing():
         {
             "family_id": str(FAMILY),
             "display_name": "Example, <b>Anna</b>",
+            "street": "9 Elm St",
             "family_duid": 12,
             "envelope": "345",
             "reason": None,
@@ -320,6 +333,7 @@ def test_pick_results_add_a_duid_and_open_nothing():
     assert 'data-find-family-result data-family-pick="12"' in html
     assert 'data-family-name="Example, &lt;b&gt;Anna&lt;/b&gt;"' in html
     assert '>Add<span class="visually-hidden"> Example, &lt;b&gt;Anna' in html
+    assert ">9 Elm St · Family DUID 12 · Envelope 345</span>" in html
     assert "Family DUID 13 · Can't be tried: not part of this campaign" in html
     assert "Family ID" not in html
     one = _picks(rows[:1], 1)
@@ -477,7 +491,7 @@ def test_chosen_families_offers_its_own_box_outside_the_checked_region():
     assert 'aria-label="Add a Family"' in box
     assert '<input type="hidden" name="pick" value="1">' in box
     assert '<label for="family-test-search">Add a Family</label>' in box
-    assert "Type a name, envelope number, street or Family DUID" in box
+    assert "Type a name, envelope number, street, phone number or Family DUID" in box
     assert 'aria-controls="family-test-search-results"' in box
     field = box[box.index('<div class="find-family-field">') :]
     assert field.index('id="family-test-search"') < field.index(

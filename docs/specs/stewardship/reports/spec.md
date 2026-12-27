@@ -2572,11 +2572,8 @@ surname followed by its heads of household, so same-surname Families can be
 told apart: "Smith, Anna and John" (three or more heads read "A, B and C"); a
 head whose surname differs from the Family's is shown in full ("Smith, Anna and
 John Jones"); without heads it is just the surname. The default order is
-surname, then that whole name, then DUID. Search supports full/partial
-case-insensitive match of that name (so a head's first name finds the Family),
-any active Member's first and last name or nickname and last name
-([#664](https://github.com/epiphany40223/parishkit/issues/664)), DUID,
-envelope number and address. A Member match changes nothing in the row: it
+surname, then that whole name, then DUID. Search follows
+[one rule](#finding-a-family). A Member match changes nothing in the row: it
 shows the same Family name, heads and columns as any other match, and never
 the matched Member. Searching by a Member's name can still confirm that some
 Family has an active Member by that name, even one the directory does not list
@@ -2605,10 +2602,12 @@ Include mailing columns and no other filter, nothing is wrong: "No campaign
 Family needs a postal invitation: each one has a Family head email that
 campaign mail can reach, or no usable mailing address. Turn off Include
 mailing columns to list every Family." With any other filter: "No Families
-match these filters. Select Clear filters to list every campaign Family."
-With none: "No campaign Families in the ParishSoft data yet. Families are
-listed here once a ParishSoft refresh loads them; an Administrator starts
-one from Refresh from ParishSoft." Include response columns adds columns
+match these filters. Select Clear filters to list every campaign Family.";
+with a search it also says, before its last sentence, "Check the spelling, or
+search for only the surname, the street or a whole phone number. A Family that isn't
+found may not be in this campaign." With none: "No campaign Families in the
+ParishSoft data yet. Families are listed here once a ParishSoft refresh loads
+them; an Administrator starts one from Refresh from ParishSoft." Include response columns adds columns
 and lists the same Families, so it does not count as a filter here, though
 the panel's summary counts it.
 
@@ -2739,6 +2738,46 @@ the file holds every listed Family's code. Interactive report execution and expo
 report, campaign, actor, filter, and row-count granularity without copying
 codes into the audit payload. Exact-code-search audit records omit the raw filter and store
 only a keyed fingerprint when correlation is operationally necessary.
+
+### Finding a Family
+
+One rule finds a Family by what a caller says
+([#4045](https://github.com/epiphany40223/parishkit/issues/4045)): in the
+directory's Search, its exports, the menu's Find a Family and Add a Family on
+Try this email as real Families. It is part of the directory's SQL selection,
+so the four can't differ.
+
+- **Every typed word must be found**, in any order, anywhere in a word: in the
+  Family's name as shown, any active Member's first name, nickname and last name
+  ([#664](https://github.com/epiphany40223/parishkit/issues/664)), and the
+  primary address. A single letter must start a word ("J Smith"). An "and"
+  beside other words is left out.
+- **Spelling is compared without** capitals, accents, apostrophes, full stops and
+  extra spaces; ß is ss, ø is o. Other marks, such as a hyphen, are spaces.
+- **Street words** match their short forms (Street and St, North and N, Saint and
+  St), but only beside a word of the address: "Mary Lane" doesn't list each Mary
+  on some "Ln".
+- **DUID and envelope number**: a number typed alone matches a part of them;
+  beside other words it must be the whole number.
+- **Telephone**: a run of seven or more digits, written in any way, matches the
+  end of a number that Contact details shows (the Family's and its active
+  Members'), without its extension; a number stored without area code matches the
+  end of the one typed. A shorter number never matches a telephone. Another
+  number must not stand directly beside it: "4120 555-0123" reads as one number.
+- **Email**: a word with "@" matches a part of an address that Contact details
+  shows (the active Family heads') of a Family in this campaign, not of one that
+  left it.
+- What was typed as one run is enough by itself, so no search finds less than
+  the plain search before it did.
+
+Everybody who may open the directory sees these numbers and addresses there, and
+Find a Family needs the same capability, so a match tells nobody anything new. A
+similar spelling is never guessed at: it would put wrong Families first while
+somebody waits on the phone. Marks alone find nothing. The search text stays out
+of addresses, logs and the audit. The review lists, Sent mail and the Financial
+stewardship, Additional information and Ministry pages keep their own plain
+search of a name or DUID: they narrow a list, and the way to a caller's Family
+is Find a Family.
 
 ### Response filters
 

@@ -2012,8 +2012,8 @@ shared shell ([shells](../ui/spec.md#shells),
 The sidebar holds a **Find a Family** search box (#561), at its top, for
 Administrators and Staff only; Ministry leaders get none, since they cannot
 open the [Campaign Family directory](../reports/spec.md#campaign-family-directory). It uses the
-directory's search query (the Family name with its heads of household, DUID
-and address) and its permission checks, so results show only Families the role
+directory's search ([one rule](../reports/spec.md#finding-a-family)) and its
+permission checks, so results show only Families the role
 may already see, and a result opens that Family's
 [Timeline](../reports/spec.md#timeline) (the summary only for
 Staff). It searches by a CSRF-protected POST, never a GET, so the search text
@@ -2022,11 +2022,14 @@ does.
 Results appear in place under the box as the reader types: a search starts
 after a short pause in typing and needs at least 2 characters, and a newer
 search cancels an older one, so typing does not send a request per keystroke.
-The box lists the first 8 matches, each with its DUID and envelope number, and a
-"See all" button that opens the directory with the same search when more match.
+The box lists the first 8 matches, each with its street, DUID and envelope
+number, and a "See all" button that opens the directory with the same search when more match.
 A Family whose envelope number or DUID is exactly the search text comes first,
-however far down the directory lists it; the rest follow in the directory's
-order ([#712](https://github.com/epiphany40223/parishkit/issues/712)). Only the
+however far down the directory lists it
+([#712](https://github.com/epiphany40223/parishkit/issues/712)); then the
+Families whose shown name has the most of the typed words, each at the start of a
+word, and equal ones by name, so "Ann Hill" is not below every Joanne on some Hill
+Road ([#4045](https://github.com/epiphany40223/parishkit/issues/4045)). Only the
 box ranks this way: the directory and its exports keep their own order. The box
 reads only the directory's first page, then looks the exact Family up and reads
 it alone, so a Family without a campaign record keeps its place. A Family without a
@@ -2037,9 +2040,13 @@ script cancels because a newer one started still runs to its end on the
 server, so it is audited too: a few audit records per lookup is the accepted
 cost of keeping one audit path with the directory. Down arrow moves
 from the box to the results, Up and Down move between them, and Escape closes
-them and returns to the box. Because it is the directory's search, it also
-finds a Family by any active Member's name and by its envelope number
-([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
+them and returns to the box. The street tells two Families of one name apart
+([#4045](https://github.com/epiphany40223/parishkit/issues/4045)), and long
+details wrap, so the numbers always show. When nothing matches, the box says "No
+Family matches. Check the spelling, or try only the surname, the street, a whole
+phone number, the DUID or the envelope number. A Family that isn't found may not
+be in this campaign."; only the first sentence is read aloud, since it comes at each pause in
+typing. Its route
 (`find_family`) is a non-page action. Try this email as real Families
 uses the same route for its own Add a Family box, whose results add a
 Family to the page's list instead of opening its Timeline (see
@@ -8395,7 +8402,7 @@ Families are found by name
 Family** runs the sidebar's [Find a Family](#admin-navigation) search (the
 same route, query, permission checks, audit, pause in typing, 2-character
 minimum and keyboard use) and lists its first 8 matches in place, each with
-its name, Family DUID and envelope number. A Family that can be tried has an
+its name, street, Family DUID and envelope number. A Family that can be tried has an
 **Add** button; one that can't says "Can't be tried:" and why in its place
 (D8), so it is never chosen: "ParishSoft has no email address for this
 Family, so it gets no campaign email", "not part of this campaign", "left
