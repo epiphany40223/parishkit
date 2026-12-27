@@ -2305,9 +2305,29 @@ second path: Stewardship never connects to `smtp.gmail.com`. The shared
 ParishKit email provider keeps `smtp.gmail.com` as its default for other
 tools (see the [intro spec](../../intro/spec.md)).
 
-- **Connection.** Port 465, TLS from the first byte, certificate checked,
-  10-second connect limit; one constant names the host, port and limit
-  for every caller (`smtp_relay`).
+- **Connection.** Port 465, TLS from the first byte, certificate checked.
+  One module names the host, the port and the limits below for every
+  caller (`smtp_relay`).
+- **Time limits.** Each applies to one wait for the relay
+  ([#4049](https://github.com/epiphany40223/parishkit/issues/4049)):
+
+  | Waiting for | Limit |
+  |---|---|
+  | each step before `DATA`: the connection to one address, TLS, the greeting, and the answers to `EHLO`, `AUTH`, `MAIL` and `RCPT` | 10 seconds |
+  | each step of `DATA`: the go-ahead, writing the message, and the last answer, "accepted" | 20 seconds, or what is then left of the 22 seconds after the message's work began, but at least 10 |
+  | the answer to `QUIT` once the email's result is known | 2 seconds |
+
+  Before `DATA` nothing was sent, so giving up early is safe, and a kept
+  connection that died is noticed in time to use a fresh one. After it, giving
+  up makes an email the relay took "Not sure it arrived". RFC 5321's ten
+  minutes don't fit: a mail helper is ended after 30 seconds, and after 25 at
+  the least in a [send batch](#bulk-family-send). The 22 seconds let it
+  normally end by itself first and report which addresses were refused.
+  `QUIT` decides nothing, and a helper for one message reports only after it,
+  so a silent one must not hold back a known "accepted". A
+  relay that sends its answer in drips can outlast these limits; the helper's
+  own limit then ends it, and the email is uncertain. The `smoke` command has
+  no helper, so its operator ends it.
 - **Greeting.** `EHLO` carries the deployment's public host name, the
   host of `public_origin` lowercased and without a trailing dot, as Google
   recommends, never `localhost`. An origin whose host is not a DNS name of
