@@ -21,7 +21,7 @@ them. It changes nothing. It has three tabs:
   Ministries, with the Ministries they lead, and each Ministry leader user who
   leads none.
 - Leaders by Ministry: each of this campaign's Ministries with its leaders,
-  and whether each one is a user.
+  whether each one is a user, and how many Ministries have no leader.
 
 ## Who leads a Ministry {#leaders}
 
@@ -33,7 +33,8 @@ refresh. A leader can sign in only once they are a user: import them on
 
 If ParishSoft names no leaders, give each leader their role in ParishSoft and
 refresh. Then [choose that role in Campaign
-settings](help:campaign-settings#leader-roles).
+settings](help:campaign-settings#leader-roles). For many leaders at once,
+see “Name many leaders” in the help of [Users](page:users).
 
 ## A leader is missing {#missing}
 
@@ -66,6 +67,15 @@ at the end of a year. If that was a mistake, correct the role in ParishSoft.
 If the Ministry has no leader on purpose, there is nothing to do. The count on
 Home stays.
 
+## A Ministry renamed or made again {#again}
+
+To rename a Ministry, change its name in ParishSoft; don't delete it. If it was
+made again, refresh, add the new one in [Campaign
+settings](page:campaign_settings), then remove the old one. On [Ministry
+requests](page:ministry_report), **Edit** the old one's open requests to the new
+one. Its rows in [Memberships to renew](help:memberships-to-renew) stay: ignore
+them once the Members are in the new one.
+
 ## Leaders with no usable email {#email}
 
 A leader whose ParishSoft contact record has no usable email address can't
@@ -81,5 +91,4 @@ when ParishSoft lists none.
 ## Related {#related}
 
 - [Before the campaign: choose Ministries and Share options](help:before-the-campaign#choices)
-- [Before the campaign: add the people who use the portal](help:before-the-campaign#people)
 - [During the campaign: help Ministry leaders](help:during-the-campaign#leaders)

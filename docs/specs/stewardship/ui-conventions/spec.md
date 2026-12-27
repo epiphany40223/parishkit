@@ -7282,7 +7282,7 @@ name as long as any in use shows whole; only a name too long even for two lines 
 ([#1136](https://github.com/epiphany40223/parishkit/issues/1136)). A name
 cut short this way shows whole in a tip on hover, keyboard focus and
 tap (`data-clip-tip`, shown by the
-[one unavailable-control tip](#row-actions-and-confirmation); a cut name
+[one unavailable-control tip](#row-actions-and-confirmation); a cut name, or Campaign setup's cut status line,
 joins the tab order for that while it is cut, unless it
 is a link's text, as on a worklist, where focus on the link shows the
 tip), not in a bare `title`, which keyboard and touch cannot reach; the

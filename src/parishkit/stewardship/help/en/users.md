@@ -40,6 +40,11 @@ count. Times are in your computer's time zone.
    choose **Apply**. Nothing takes effect until the status says Applied, and
    you then return to Users.
 
+Adding a user with the role Ministry leader doesn't make them lead anything:
+ParishSoft says who leads. If their address leads none of this campaign's
+Ministries, the dialog says so. To add leaders, see
+[Name many leaders](help:users#many-leaders).
+
 Making someone an Administrator tells every other Administrator. Your own
 user, and the only Administrator, must stay an Administrator. To change an
 address, delete the user and add the new address.
@@ -63,6 +68,26 @@ Adding a user sends them no email. Tell them yourself:
 
 A user's Delete icon asks first. The person can no longer sign in, and their
 open sessions end on their next request. You can't delete your own user.
+
+## Name many leaders {#many-leaders}
+
+The quickest way, without New user:
+
+1. In [Campaign settings](page:campaign_settings), look at the **Ministry leader
+   roles**. Each shows how many people have it. If ParishSoft already uses another
+   role for your leaders, tick it, save and go to step 4. Don't tick a role that
+   ordinary members have.
+2. Otherwise, in ParishSoft, give each leader a ticked role on their Ministry, with
+   a start date of today or earlier. Check that their Member record has the
+   [email address they sign in with](help:users#address).
+3. [Refresh from ParishSoft](page:source_refresh) once for each batch, not for each
+   leader.
+4. On [Ministries](page:ministries), look at Leaders by Ministry. It counts the
+   Ministries still without a leader, and marks leaders with
+   [no usable email](help:ministries#email).
+5. On the Leaders to add tab here, choose **Import all**, then **Apply**. It
+   adds up to 100 at once. If a leader has [two addresses](help:users#address),
+   tick rows instead.
 
 ## Import Ministry leaders {#import}
 
@@ -103,6 +128,10 @@ address isn't there can sign in but finds nothing to review.
 If a leader signs in to Google with another address, add it to their Member
 record after the first one, with a semicolon between them, not a comma. Then
 refresh. If the new address isn't a user yet, import it.
+
+If the leader is a head of household, husband or wife, their household's campaign
+emails then go there too, with its personal link, so use an address that only
+they read.
 
 A leader with two addresses has a row for each. Tick only the one they sign in
 with: **Import all** makes a user of both, and offers to email both. The other

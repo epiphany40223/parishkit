@@ -13,11 +13,14 @@
   (ministry.no_user). A Ministry ParishSoft lists no leader for says that.
   Those words are ministry.note (ministry_leaders.ministry_rows), which the
   download and pk-admin share. There is no count column (Administrator,
-  2026-12-02). The export row (#2523) is drawn only under a table with rows;
+  2026-12-02). A line above the table counts the Ministries without any
+  leader, over every page of it (unled, #4054); it sits in the table's region,
+  so a redraw keeps it true. The export row (#2523) is drawn only under a table with rows;
   its form's sort follows an in-place sort (data-table-sync).
 {% endcomment %}{% if no_campaign %}<p id="ministry-coverage-none">{% translate "Nobody leads a Ministry now, because there is no current campaign that asks about Ministries." %}</p>{% elif leaders_status %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% translate "Leaders by Ministry pages" as navigator_label %}
 <div id="{{ coverage.anchor }}" data-table-region>
+{% if coverage.count %}<p id="ministry-coverage-unled">{% if unled %}{% blocktranslate trimmed with total=coverage.count %}Ministries without a leader in ParishSoft: {{ unled }} of {{ total }}.{% endblocktranslate %}{% else %}{% translate "Every Ministry here has a leader in ParishSoft." %}{% endif %}</p>{% endif %}
 {% include "stewardship/table-navigator.html" with table=coverage label=navigator_label %}
   <div class="table-scroll" tabindex="0" role="region" aria-labelledby="ministry-coverage-caption">
   <table class="data-table ministry-coverage-table">

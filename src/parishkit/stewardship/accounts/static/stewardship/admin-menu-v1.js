@@ -35,6 +35,12 @@
 //   aria-hidden, BELOW the name, or above with no room. A name that fits
 //   shows no tip. A clipped name that is not a link joins the tab
 //   order (mark(), below); one inside a link is reached through the link.
+//   Campaign setup's status line (data-clip-tip="status", #4054) is one too:
+//   ui-v1.js moves focus to it as the page opens, before this script runs,
+//   so its tip then opens here. Focus shows it in tapped mode (below), so
+//   the next tap or click anywhere hides it and still does its own work,
+//   although the tip lies over the step's heading. The line rests at
+//   tabindex -1, not none, so that it can always take that focus.
 //
 // The two aria-hidden kinds share one tip element, made on first use and
 // kept in the open dialog while its control is in one, since a modal dialog
@@ -89,6 +95,7 @@
 
   const isMenu = (control) => control.hasAttribute("data-menu-tip");
   const isClip = (control) => !isMenu(control) && !control.hasAttribute("data-unavailable-tip");
+  const isStatus = (control) => control.getAttribute("data-clip-tip") === "status";
   const clipped = (name) =>
     name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1;
   const menuTipOf = (control) => {
@@ -213,10 +220,14 @@
     place();
   };
   // Keep a shown tip by its control as anything scrolls or resizes; a
-  // control redrawn away, or no longer wanting its tip, hides it.
+  // control redrawn away, or no longer wanting its tip, hides it. So does a
+  // status line scrolled out of view: its tip opened by itself, and must not
+  // stay over the page.
   const follow = () => {
     if (!shown) return;
-    if (shown.isConnected && wanted(shown)) place();
+    const box = shown.getBoundingClientRect();
+    const gone = isStatus(shown) && (box.bottom < 0 || box.top > window.innerHeight);
+    if (shown.isConnected && wanted(shown) && !gone) place();
     else hide();
   };
 
@@ -226,9 +237,13 @@
   // is the keyboard's way to it, so it adds no tab stop (#2124). Each is
   // measured again whenever its own width or height changes (#3786): a tab
   // chosen, a column squeezed, the window resized.
+  const release = (name) => {
+    if (isStatus(name)) name.setAttribute("tabindex", "-1");
+    else name.removeAttribute("tabindex");
+  };
   const measure = (name) => {
     if (clipped(name)) name.setAttribute("tabindex", "0");
-    else if (name !== document.activeElement) name.removeAttribute("tabindex");
+    else if (name !== document.activeElement) release(name);
   };
   const sizes = new ResizeObserver((entries) => entries.forEach(({target}) => measure(target)));
   // It starts over each time, so that no value redrawn away is kept.
@@ -282,7 +297,9 @@
   document.addEventListener("focusin", (event) => {
     forgetHidden();
     const control = controlOf(event.target);
-    if (control && control !== shown) show(control, false);
+    // New words do not resize a status line, so it is measured here.
+    if (control && isStatus(control)) measure(control);
+    if (control && control !== shown) show(control, isStatus(control));
   });
   // Focus leaving hides the tip unless the pointer still rests on the
   // control or its tip (a tapped tip ignores the pointer, so it hides).
@@ -291,7 +308,7 @@
     if (!control) return;
     if (control === shown && (tapped || !hovered())) hide();
     if (isClip(control) && holderOf(control) === control && !control.matches("a") && !clipped(control)) {
-      control.removeAttribute("tabindex");
+      release(control);
     }
   });
   // pointerdown, not click: touch browsers send no click for a tap on
@@ -341,4 +358,7 @@
   }, {passive: true});
   window.addEventListener("scroll", follow, {capture: true, passive: true});
   window.addEventListener("resize", () => { follow(); mark(); });
+  // The status line focused before this script ran (see the top).
+  const arrived = controlOf(document.activeElement);
+  if (arrived && isStatus(arrived)) show(arrived, true);
 })();

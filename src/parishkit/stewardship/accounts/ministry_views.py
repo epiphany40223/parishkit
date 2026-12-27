@@ -65,9 +65,14 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_create_views import created_campaign_refresh
-from .configuration_request_reads import change_receipt, readable_status
+from .configuration_request_reads import (
+    change_receipt,
+    ministries_line,
+    readable_status,
+)
 from .content_tabs import origin_tab
 from .limiting import LimiterUnavailable
+from .ministries_without_leader import asks_about_ministries
 from .ministry_leaders import (
     LEADER_SORTING,
     MINISTRY_SORTING,
@@ -222,11 +227,6 @@ PARTS = {
 }
 
 
-def asks_about_ministries(campaign):
-    """Whether anybody can lead a Ministry: a current campaign that asks."""
-    return campaign is not None and "ministry" in campaign["modules"]
-
-
 def page_people(service):
     """The page's users and their identities, as ``leader_rows`` takes them.
 
@@ -340,7 +340,9 @@ def _leaders_context(request, chosen, selected, catalog, campaign, people):
     return {
         "coverage": paginate(
             rows, selected, prefix=prefix, carry=carry, sorting=sorting
-        )
+        ),
+        # Over every row, not only the page shown (#4054).
+        "unled": sum(1 for row in rows if not row["leaders"]),
     }
 
 
@@ -500,6 +502,8 @@ def configuration_request(request, request_id):
                     "cancel_limit": live_end_date.REASON_LIMIT,
                     "cancel_limit_text": f"{live_end_date.REASON_LIMIT:,}",
                     "refresh_key": created_campaign_refresh(receipt),
+                    # What it did to the campaign's Ministries (#4054).
+                    "ministries": ministries_line(receipt),
                     # The Campaign setup stepper's next page (#142).
                     "continue_step": campaign_wizard.continue_for(
                         receipt, tab=origin_tab(origin, query)

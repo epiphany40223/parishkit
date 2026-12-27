@@ -310,18 +310,45 @@ def test_an_empty_leaders_table_says_whether_anybody_leads(unheld):
     assert "?tab=by-ministry" in text
 
 
+def test_without_a_campaign_the_empty_leaders_table_says_so():
+    """Neither that every leader is a user, nor to give roles in ParishSoft
+    (#4054)."""
+    text = render_to_string(
+        "stewardship/users-leaders.html",
+        {
+            "leaders": whole_table(
+                [], sorting=leader_import.LEADER_SORTING, sort="name"
+            ),
+            "leaders_unheld": None,
+            "leaders_no_campaign": True,
+            "import_url": "/import",
+        },
+    )
+    assert re.search(r'data-empty-hint="([^"]+)"', text)[1] == (
+        "Nothing to import yet: no current campaign asks about Ministries."
+    )
+    assert "Nobody leads a Ministry yet, because there is no current campaign" in text
+    assert "already a user" not in text and "already has one" not in text
+
+
 @pytest.mark.parametrize(
     ("rows", "unreachable", "asked"),
     [(LEADERS.rows, 0, False), ([], 2, False), ([], 0, True)],
     ids=["leaders to add", "only unreachable leaders", "nobody"],
 )
+@pytest.mark.parametrize("modules", [["ministry"], ["census"], None])
 def test_the_page_asks_who_leads_only_with_nobody_to_list(
-    monkeypatch, rows, unreachable, asked
+    monkeypatch, rows, unreachable, asked, modules
 ):
-    """One more read, only when the leaders' own read leaves it open."""
+    """One more read, only when the leaders' own read leaves it open. Nobody can
+    lead without a current campaign (``modules`` None) that asks about
+    Ministries (#4054)."""
     from types import SimpleNamespace
 
     calls = []
+    current = modules and SimpleNamespace(
+        active_configuration=SimpleNamespace(values={"modules": modules})
+    )
     views = leader_import_views
     monkeypatch.setattr(
         views, "read_leaders", lambda key: Leaders(rows=rows, unreachable=unreachable)
@@ -334,7 +361,7 @@ def test_the_page_asks_who_leads_only_with_nobody_to_list(
         SimpleNamespace(
             objects=SimpleNamespace(
                 select_related=lambda name: SimpleNamespace(
-                    first=lambda: SimpleNamespace(current_campaign="campaign")
+                    first=lambda: SimpleNamespace(current_campaign=current)
                 )
             )
         ),
@@ -346,5 +373,6 @@ def test_the_page_asks_who_leads_only_with_nobody_to_list(
     )
     request = SimpleNamespace(session=SimpleNamespace(session_key="key"))
     context = views.leaders_context(request, {}, [])
-    assert calls == (["campaign"] if asked else [])
+    assert calls == ([current] if asked else [])
+    assert context["leaders_no_campaign"] is (asked and modules != ["ministry"])
     assert context["leaders_unheld"] == ("Chairperson or Staff" if asked else None)

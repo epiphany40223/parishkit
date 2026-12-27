@@ -11,13 +11,26 @@ configuration_request`` reads the page itself. Neither takes a request:
 
 from dataclasses import replace
 
+from django.db import DatabaseError, transaction
+from django.utils.translation import gettext as _
+
+from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.live_end_date import (
     end_change_author,
     refusal_text,
 )
+from parishkit.stewardship.observability import debug_swallowed
+from parishkit.stewardship.source.catalog_names import ministry_display_name
+from parishkit.stewardship.source.ministry_catalog import (
+    configured_organization,
+    last_names,
+)
+from parishkit.stewardship.source.version_models import SnapshotMinistry
 
+from .campaign_preview import ministries_words
 from .configuration_requests import request_status
 from .policy import Capability, allows
+from .request_models import ConfigurationChangeRequest
 from .sessions import authenticated_admin
 
 
@@ -75,3 +88,74 @@ def change_receipt(caller, service, request_id, actor):
     """
     status, author_id = readable_status(request_id, actor.identity)
     return _checked(caller, service, status), author_id
+
+
+def _ministry_lists(request_id):
+    """An applied request's Ministries before and after, and its base document.
+
+    None unless its patch updates a campaign's Ministries. The patch is read
+    first, so no other change loads the version it was made on.
+    """
+    requests = ConfigurationChangeRequest.objects.filter(pk=request_id)
+    patch = requests.values_list("patch", flat=True).first()
+    for item in patch if isinstance(patch, list) else ():
+        if (
+            isinstance(item, dict)
+            and item.get("operation") == "update"
+            and item.get("section") == "campaigns"
+            and "ministry_duids" in (item.get("values") or {})
+        ):
+            break
+    else:
+        return None
+    document = requests.select_related("base").get().base.canonical_document
+    before = next(
+        (
+            row["values"].get("ministry_duids") or []
+            for row in document["sections"].get("campaigns", [])
+            if row["id"] == item["id"]
+        ),
+        [],
+    )
+    return set(before), set(item["values"]["ministry_duids"] or []), document
+
+
+def ministries_line(status):
+    """The Ministries an applied change removed and added, by name, or None.
+
+    A draft's direct save shows no review, so this is where a slip in
+    Included Ministries is seen (#4054). It compares the change with the
+    version it was made on, so a repeat of the same save says the same. A
+    Ministry gone from ParishSoft keeps its last known name, as in the list
+    itself; one with no known name is "Unavailable Ministry", never a number
+    (#1123).
+
+    It only informs: a read that fails leaves it out, so that Change status
+    still says the change was applied. The savepoint keeps the caller's
+    transaction usable after a failed query.
+    """
+    if status.state != "applied":
+        return None
+    try:
+        with transaction.atomic():
+            lists = _ministry_lists(status.request_id)
+            if lists is None:
+                return None
+            before, after, document = lists
+            known = last_names(
+                SnapshotMinistry, configured_organization(document), before ^ after
+            )
+    except (ConfigError, DatabaseError, LookupError, ValueError):
+        debug_swallowed("Changed Ministries unavailable for an applied change")
+        return None
+
+    def names(duids):
+        """Their display names, as Campaign settings' list words them."""
+        return [
+            ministry_display_name(duid, known[duid])
+            if duid in known
+            else _("Unavailable Ministry")
+            for duid in duids
+        ]
+
+    return ministries_words(names(before - after), names(after - before))

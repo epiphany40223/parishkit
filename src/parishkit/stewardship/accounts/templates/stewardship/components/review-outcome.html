@@ -9,6 +9,10 @@
   since they also say why an upload was refused (#1410,
   stewardship-options.css), and Report emails' line two (four on a phone),
   since it also says why a test was refused (#3849, stewardship-mail.css).
+  Campaign setup's line under its stepper keeps two (three on a phone), since
+  it also names the Ministries a save removed and added (#4054,
+  stewardship-stepper.css); with clip=True, as there, a line cut short is
+  whole in the shared tip (admin-menu-v1.js), not in a title.
   It sits next to the control that makes the change: under a page's one form, or, where panes share one dialog, inside each pane,
   its
   forms naming it with data-review-outcome (Campaign images' slots), so the
@@ -21,4 +25,4 @@
   row keeps the button's height whether or not one is there, and the
   line's text, not the button, is cut short, so filling the slot moves
   nothing.
-{% endcomment %}{% if action %}<div class="review-outcome-row"><p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome></p><span class="review-outcome-action" id="{{ outcome_id }}-action" data-outcome-action></span></div>{% else %}<p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome></p>{% endif %}
+{% endcomment %}{% if action %}<div class="review-outcome-row"><p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome></p><span class="review-outcome-action" id="{{ outcome_id }}-action" data-outcome-action></span></div>{% else %}<p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome{% if clip %} data-clip-tip="status"{% endif %}></p>{% endif %}
