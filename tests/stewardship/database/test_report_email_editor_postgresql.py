@@ -632,11 +632,25 @@ def test_apply_is_refused_after_a_stale_or_raced_review(
         path = reverse("admin:report_email_new")
         stale = post(admin, path, fields() | {"base_digest": "0" * 64})
         assert stale.status_code == 409, stale.content
+        # The Introduction may have been typed, so the words save it (#3998).
+        refusal = stale.json()["refusal"]
+        assert refusal["message"].startswith("This text or other settings changed")
+        assert "Copy your text first" in refusal["fix"]
         # The configuration changes between Review and Apply.
         answer = post(admin, path, fields())
         assert answer.status_code == 200, answer.content
         identifier = add_digest(store, harness.campaign, weekly=True)
         assert stale_apply(admin, path, answer) == "This preview is out of date."
+        # A link would load the page again, without what was typed (#3998).
+        assert confirm(admin, path, answer).json()["refusal"]["link"] is None
+        # A user is a recipient, so a change of the users alone counts here.
+        answer = post(admin, path, fields())
+        assert answer.status_code == 200, answer.content
+        applied = SystemConfiguration.objects.get().active_configuration
+        opened = fields(base_digest=applied.digest)
+        set_user(store, "later@example.org", role="staff", name="Later")
+        assert stale_apply(admin, path, answer) == "This preview is out of date."
+        assert post(admin, path, opened).status_code == 409
         # The report work changes between Review and Apply.
         answer = post(admin, path, fields())
         assert answer.status_code == 200, answer.content

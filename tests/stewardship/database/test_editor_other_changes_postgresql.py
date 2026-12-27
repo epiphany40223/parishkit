@@ -3,7 +3,9 @@
 A Ministry leader is added on Users while a page's or an email's text is being
 edited: before Preview changes, between it and Apply, or between Apply and the
 installer. The text is applied and the leader stays. Any other change since the
-form was opened is refused, with words that say to copy the text first. Real
+form was opened is refused, with words that say to copy the text first. A
+schedule's own email follows the same rule; a report email reads the users, so
+there only the words are the same. Real
 sessions, the restricted web role and the installer.
 """
 
@@ -43,6 +45,13 @@ from .test_page_order_postgresql import (
     listed,
 )
 from .test_parish_views_postgresql import token
+from .test_schedule_entry_postgresql import (
+    LIST,
+    definition,
+    email_fields,
+    entry,
+)
+from .test_schedule_entry_postgresql import setup as schedule_setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -354,6 +363,76 @@ def test_the_pages_are_reordered_after_a_leader(auth_service, google):
     refused = send(browser, PATH, data | {"page": list(BUILT_IN)})
     assert refused.status_code == 409
     assert refused.stewardship_reason == "stale_page"
+
+
+def own_email(store, emails_, html="<p>Typed {{ family_code }} {{ family_url }}</p>"):
+    """Edit scheduled email's post with the schedule's own email typed."""
+    return entry(
+        store,
+        date="2054-10-25",
+        time="09:00",
+        template_version=emails_["reminder"]["id"],
+    ) | email_fields(subject="Typed", html=html)
+
+
+def test_a_schedules_own_email_goes_on_after_leaders(auth_service, google):
+    """Edit this schedule's email: a leader before Review changes and one before
+    Apply stay, and the schedule sends the typed text."""
+    store = auth_service.store
+    _, saved = schedule_setup(store)
+    browser, _ = signed_in()
+    path = f"{LIST}{definition('reminder').pk}/"
+    data = own_email(store, saved)
+    add_leader(store, "first@example.org")
+    review = send(browser, path, data)
+    assert review.status_code == 200, review.content
+    add_leader(store, "second@example.org")
+    apply(store, confirm(browser, LIST, review))
+    assert definition("reminder").current_revision.values["subject"] == "Typed"
+    assert {"first@example.org", "second@example.org"} <= emails(store)
+
+
+def test_a_schedules_own_email_is_saved_directly_after_a_leader(auth_service, google):
+    """Campaign setup's Save and go back follows the same rule."""
+    store = auth_service.store
+    _, saved = schedule_setup(store)
+    browser, _ = signed_in()
+    path = f"{LIST}{definition('reminder').pk}/"
+    with web():
+        body = browser.get(path).content.decode()
+    data = own_email(store, saved) | {
+        "action": "save",
+        "request_key": str(drawn_key(body)),
+    }
+    add_leader(store, "first@example.org")
+    apply(store, send(browser, path, data))
+    assert definition("reminder").current_revision.values["subject"] == "Typed"
+    assert "first@example.org" in emails(store)
+    assert_refused(send(browser, path, data | {"subject": "Later"}))
+
+
+def test_a_schedules_own_email_refused_says_to_copy_it(auth_service, google):
+    """Another change refuses Review changes and Apply in the text's words; a
+    schedule without typed text keeps the ordinary ones."""
+    store = auth_service.store
+    campaign, saved = schedule_setup(store)
+    browser, _ = signed_in()
+    path = f"{LIST}{definition('reminder').pk}/"
+    data = own_email(store, saved)
+    chosen = saved["reminder"]["id"]
+    plain = entry(store, date="2054-10-25", time="10:00", template_version=chosen)
+    reviews = [send(browser, path, posted) for posted in (data, plain)]
+    assert [review.status_code for review in reviews] == [200, 200]
+    update(store, "campaigns", campaign.pk, {"name": "Another name"})
+    assert_refused(confirm(browser, LIST, reviews[0]))
+    refused = confirm(browser, LIST, reviews[1])
+    assert refused.status_code == 409
+    assert refused.json()["refusal"]["message"] == "This preview is out of date."
+    assert_refused(send(browser, path, data))
+    refused = send(browser, path, plain)
+    assert refused.status_code == 409
+    message = refused.json()["refusal"]["message"]
+    assert message == "This page changed in another tab or session."
 
 
 def test_pk_admin_posts_a_page_read_before_a_leader_was_added(

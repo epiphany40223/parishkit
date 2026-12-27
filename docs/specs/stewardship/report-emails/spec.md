@@ -1420,7 +1420,12 @@ and the review dialog stays shut. The name, the recipients and the blocks
 are each checked even when another field is refused, so a name another
 report has is shown in the same round as a missing recipient or block. A
 stale page, another Administrator's change or work that blocks the change
-is shown in the dialog.
+is shown in the dialog. The recipients are users, so here a change of the users
+makes the page stale too, unlike on
+[Pages and emails](../admin-portal/spec.md#pages-and-emails). The words are that
+editor's, which say to copy the text before a reload
+([#3998](https://github.com/epiphany40223/parishkit/issues/3998)), and an
+out-of-date preview has no link, which would load the page again.
 
 ### Recipients field
 

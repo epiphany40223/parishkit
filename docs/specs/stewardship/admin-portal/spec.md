@@ -5836,7 +5836,13 @@ replaced; the help under the fields says so, and that Cancel and Edit again
 start over from a saved email. The fields take the same cleaning and rules as
 the Pages and emails editor (placeholders, hosted files, and an invitation's or
 reminder's `{{ family_code }}` and `{{ family_url }}` in both parts), and a
-refusal shows at its field with the page's other errors. The visual editor and the campaign
+refusal shows at its field with the page's other errors. New and Edit scheduled
+email go on when only the users changed since they were opened, and otherwise say to
+copy the typed text before a reload, as
+[Pages and emails' editor](#pages-and-emails) does
+([#3998](https://github.com/epiphany40223/parishkit/issues/3998)): neither they nor
+their review reads the users. Without the box ticked the refusal is the ordinary
+stale page's. The visual editor and the campaign
 banner choice stay on Pages and emails. Unticked, the fields are not sent.
 Changed text is always saved as a **new email that only this schedule sends**:
 the one reviewed change adds that email and points the schedule (its email and

@@ -38,6 +38,10 @@ email now. The review then says when the email goes out. While the campaign is
 sending, that is right after you apply the change, to every Family still owed
 it, and it cannot be recalled.
 
+If you typed the email's text here and a message says that it or other settings
+changed, copy your text before you reload the page. A user or Ministry leader added
+meanwhile doesn't matter.
+
 While you set up the campaign in Testing, New and Edit save without a review;
 the email then goes only to the Testing recipient.
 

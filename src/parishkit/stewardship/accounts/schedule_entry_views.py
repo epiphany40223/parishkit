@@ -97,6 +97,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingMissing,
     UserFacingStale,
     stale_page,
+    stale_text,
     unexpected_fields,
     with_default_code,
 )
@@ -118,6 +119,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    same_but_users,
 )
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
@@ -1993,6 +1995,12 @@ def _entry(request, campaign_id, schedule_id=None):
         admin_navigation.place(request, flow="change", step="edit")
         if posted is None:
             return _entry_page(request, context)
+        # Neither this form nor its review reads the users, so a change of them
+        # alone goes on, with the current version (#3998). First, since a form
+        # out of date in another way may refuse a field for that reason alone.
+        stale = stale_text if email.is_bound else stale_page
+        if not same_but_users(posted.get("base_digest"), state[0]):
+            raise stale()
         valid = (
             entry.is_valid()
             & (repeat is None or repeat.is_valid())
@@ -2161,7 +2169,7 @@ def _entry(request, campaign_id, schedule_id=None):
             campaign,
             editable,
             entries,
-            base_digest=request.POST.get("base_digest"),
+            base_digest=state[0].active_configuration.digest,
             content=[added] if added else (),
             series=series,
             series_changes=series_changes,
@@ -2247,6 +2255,7 @@ def _entry(request, campaign_id, schedule_id=None):
         salt=preview_salt(campaign_id),
         current_scope=lambda service: confirm_scope(service, campaign_id, page=True),
         campaign_id=campaign_id,
+        over_users=stale,
     )
 
 

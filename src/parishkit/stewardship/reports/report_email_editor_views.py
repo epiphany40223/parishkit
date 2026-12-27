@@ -73,6 +73,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.error_pages import page_request
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
+    stale_text,
     unexpected_fields,
     with_default_code,
 )
@@ -488,6 +489,13 @@ def _review(request, service, actor, report_id, entries, *, kind):
 
     with work_transaction():
         state, campaign = change_state(service, request.campaign_id)
+        if (
+            kind == "write"
+            and request.POST.get("base_digest") != state[0].active_configuration.digest
+        ):
+            # A report's recipients are users, so a change of the users counts
+            # here too; the words save the Introduction that was typed (#3998).
+            raise stale_text()
         reviewed = build_review(
             service,
             actor,
@@ -539,7 +547,9 @@ def _confirm(request, service, actor, campaign_id):
         actor,
         token=token,
         salt=preview_salt(campaign_id),
-        link=request.path,
+        # No link: it would load the page again, without what was typed. The
+        # form is still behind the dialog, and its next review says what to do.
+        link=None,
         current_scope=lambda service: confirm_scope(service, campaign_id),
     )
     admin_navigation.remember_origin(request, receipt.request_id, path=listing)
