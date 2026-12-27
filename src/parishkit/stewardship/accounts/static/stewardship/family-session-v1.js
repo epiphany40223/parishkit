@@ -20,11 +20,17 @@
   const session = document.querySelector("[data-family-session]");
   if (!session) return;
   const WARN_MS = 5 * 60 * 1000;
-  // The automatic keepalive's pacing (architecture spec). One that fails
-  // while the warning shows is retried after RETRY_MS, since five minutes
-  // would outlast the session; the server paces only successful renewals.
+  // The automatic keepalive's pacing (architecture spec). One that fails or
+  // has no answer in LIMIT_MS is retried after RETRY_MS when five minutes
+  // would run into the warning or past the session's end; the server paces
+  // only successful renewals. At most OUT_MAX are out at once: a browser may
+  // have only six connections to a site, and Submit needs one.
   const KEEPALIVE_MS = 5 * 60 * 1000;
   const RETRY_MS = 30 * 1000;
+  const LIMIT_MS = 30 * 1000;
+  const OUT_MAX = 4;
+  // A presence beat is ended after this, so a hung one doesn't stop the next.
+  const BEAT_MS = 2 * 60 * 1000;
   // The tab's clock trails the server's by the page's load time, long on a
   // slow phone, so a refusal this near a deadline counts as that deadline.
   const GRACE_MS = 60 * 1000;
@@ -48,7 +54,8 @@
   // exactly when deadline >= absolute.
   let deadline = Math.min(Date.parse(session.dataset.idleDeadline), absolute);
   const valid = [offset, deadline, absolute].every(Number.isFinite);
-  let dirty = false, inflight = null, lastAttempt = Date.now();
+  // Interactions so far, and how many of them an answered keepalive carried.
+  let activity = 0, claimed = 0, lastAttempt = Date.now();
   let expiryAnnounced = false, familyFinished = false;
   // What the polite status last said: the warning's kind and minutes.
   let spokenKind = null, spokenCount = null;
@@ -217,9 +224,17 @@
     if (familyFinished || !session.hasAttribute("data-family-session") || document.hidden ||
         familyPresencePending || !csrf || now() >= deadline) return;
     familyPresencePending = true;
+    // A window timer, not AbortSignal.timeout, so a test's fake clock can
+    // run it out.
+    const stop = new AbortController(), sent = Date.now();
+    const timer = window.setTimeout(() => {
+      console.warn("Stewardship: ended the presence beat: no whole answer, " +
+        `limit ${BEAT_MS} ms, elapsed ${Date.now() - sent} ms.`);
+      stop.abort();
+    }, BEAT_MS);
     try {
       const response = await fetch("/family/presence", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
+        method: "POST", credentials: "same-origin", cache: "no-store", signal: stop.signal,
         headers: {"X-CSRFToken": csrf.value, "Content-Type": "application/x-www-form-urlencoded"},
         body: new URLSearchParams({section: session.dataset.presenceSection || "welcome"})
       });
@@ -230,46 +245,95 @@
       }
     } catch {
       // Presence failure neither renews the session nor replays any form values.
-    } finally { familyPresencePending = false; }
+    } finally {
+      window.clearTimeout(timer);
+      familyPresencePending = false;
+    }
   }
   if (session.hasAttribute("data-family-session")) {
     familyPresence();
     window.setInterval(familyPresence, 30000);
   }
 
-  async function renew() {
-    // Send the empty keepalive and adopt its deadline: true on success; a
-    // 403 ends the session; a failure never moves the deadline and keeps
-    // the claim for a retry (sooner while the warning shows).
-    dirty = false;
-    lastAttempt = Date.now();
-    try {
-      const response = await fetch("/family/keepalive", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: {"X-CSRFToken": csrf.value, "Accept": "application/json"}
-      });
-      if (response.ok) {
-        const next = Date.parse((await response.json()).idle_deadline);
-        if (!Number.isFinite(next)) throw new Error("Invalid activity response");
-        deadline = Math.min(next, absolute);
-        return true;
-      }
-      if (response.status === 403) {
-        refused(await answerOf(response));
-        return false;
-      }
-    } catch {
-      // Kept for the retry below.
-    }
-    dirty = true;
-    if (!warning.hidden) lastAttempt = Date.now() - KEEPALIVE_MS + RETRY_MS;
-    return false;
+  // A hung or slow keepalive must not stop the next (#3785). After LIMIT_MS
+  // the page stops waiting for one, but it runs on: a slow server may have
+  // renewed the session already, so its late answer still counts.
+  const out = new Set(); // those without an answer yet, oldest first
+  let waiting = null, endWait = () => {}; // the wait for the last one sent
+
+  async function ask(signal) {
+    // One keepalive to its whole answer: true once its deadline is adopted.
+    // A 403 ends the session, which no later answer brings back.
+    const response = await fetch("/family/keepalive", {
+      method: "POST", credentials: "same-origin", cache: "no-store", signal,
+      headers: {"X-CSRFToken": csrf.value, "Accept": "application/json"}
+    });
+    if (response.status === 403) refused(await answerOf(response));
+    if (!response.ok) return false;
+    const next = Date.parse((await response.json()).idle_deadline);
+    if (!Number.isFinite(next)) return false;
+    // Never earlier: an old answer can come after a newer one.
+    deadline = Math.max(deadline, Math.min(next, absolute));
+    return true;
   }
   function keepalive() {
-    // One at a time: a Stay signed in press during an automatic keepalive
-    // shares its answer.
-    if (!inflight) inflight = renew().finally(() => { inflight = null; });
-    return inflight;
+    // Send the empty keepalive, or share the wait for the last one (a Stay
+    // signed in press during an automatic one): true once any answer moved
+    // the deadline, false when this one failed or had none in LIMIT_MS.
+    if (waiting) return waiting;
+    if (out.size >= OUT_MAX) {
+      // Drop the second oldest: the oldest is the next to be answered.
+      const old = [...out][1];
+      out.delete(old);
+      console.warn("Stewardship: ended a keepalive: no whole answer, " +
+        `elapsed ${Date.now() - old.sent} ms, ${OUT_MAX} were out.`);
+      old.stop.abort();
+    }
+    const one = {sent: Date.now(), claims: activity, stop: new AbortController()};
+    out.add(one);
+    lastAttempt = one.sent;
+    let done;
+    const timer = window.setTimeout(() => {
+      console.warn("Stewardship: ended the wait for a keepalive: no whole answer, " +
+        `limit ${LIMIT_MS} ms, elapsed ${Date.now() - one.sent} ms.`);
+      done(false);
+    }, LIMIT_MS);
+    waiting = new Promise((resolve) => { done = endWait = resolve; }).then((ok) => {
+      window.clearTimeout(timer);
+      waiting = null;
+      if (!ok) retrySoon();
+      return ok;
+    });
+    ask(one.stop.signal).catch(() => false).then((ok) => {
+      out.delete(one);
+      if (!ok) {
+        done(false);
+        return;
+      }
+      claimed = Math.max(claimed, one.claims);
+      renewed();
+    });
+    return waiting;
+  }
+  function retrySoon() {
+    // After a failure: the next in RETRY_MS, unless it is due earlier (a
+    // phone that slept) or nothing can extend the session. A warning in view
+    // counts as near the end, even if the phone's clock was just set back.
+    const near = !warning.hidden || deadline - now() <= WARN_MS + KEEPALIVE_MS;
+    if (near && !limited()) {
+      lastAttempt = Math.min(lastAttempt, Date.now() - KEEPALIVE_MS + RETRY_MS);
+    }
+  }
+  function renewed() {
+    // An answer, perhaps a late one, moved the deadline: end the wait and
+    // close the warning, or take its button away once the limit binds.
+    // Focus, if it was on the button, goes back.
+    endWait(true);
+    if (familyFinished || expired.hasAttribute("data-expired")) return;
+    stayError.hidden = true;
+    const focused = document.activeElement === stay;
+    tick();
+    if (focused && (warning.hidden || stay.hidden)) focusBack();
   }
 
   function render(remaining) {
@@ -292,9 +356,9 @@
   // Polling, focus and visibility do not imply activity. The empty server-side
   // keepalive is explicitly an untrusted claim, capped there too at five minutes.
   ["input", "keydown", "pointerdown"].forEach((event) => {
-    document.addEventListener(event, () => { dirty = true; }, {passive: true});
+    document.addEventListener(event, () => { activity += 1; }, {passive: true});
   });
-  async function tick() {
+  function tick() {
     if (familyFinished) return;
     const remaining = deadline - now();
     // Once the form has ended the session, keep the ended screen shown.
@@ -313,10 +377,9 @@
     if (warn) render(remaining);
     showWarning(warn);
     if (!session.hasAttribute("data-family-session") ||
-        !dirty || inflight || document.hidden || !csrf ||
+        activity <= claimed || waiting || document.hidden || !csrf ||
         Date.now() - lastAttempt < KEEPALIVE_MS) return;
-    await keepalive();
-    if (!familyFinished && !expired.hasAttribute("data-expired")) tick();
+    keepalive();
   }
 
   stay.addEventListener("focus", (event) => {
@@ -336,8 +399,7 @@
     // Stay signed in: the keepalive at once (the server still paces it).
     // While it runs the button is busy, and the working line above it
     // (UI-R-023), like the error line, grows the bar upwards, so the button
-    // stays put. On success the warning closes, or loses the button once
-    // the limit binds; focus, if it was on the button, goes back.
+    // stays put. renewed() handles success.
     if (!csrf || stay.getAttribute("aria-disabled") === "true") return;
     stay.setAttribute("aria-disabled", "true");
     stay.setAttribute("aria-busy", "true");
@@ -348,15 +410,9 @@
     stay.removeAttribute("aria-disabled");
     stay.removeAttribute("aria-busy");
     stayWorking.hidden = true;
-    if (familyFinished || expired.hasAttribute("data-expired")) return;
-    if (!ok) {
-      stayError.hidden = false;
-      speak(stayError.textContent);
-      return;
-    }
-    const focused = document.activeElement === stay;
-    await tick();
-    if (focused && (warning.hidden || stay.hidden)) focusBack();
+    if (ok || familyFinished || expired.hasAttribute("data-expired")) return;
+    stayError.hidden = false;
+    speak(stayError.textContent);
   });
   tick();
   window.setInterval(tick, 15000);
