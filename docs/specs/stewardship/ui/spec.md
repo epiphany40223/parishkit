@@ -777,7 +777,7 @@ phases as its stages of work and its three Admin roles as its roles
 | Group | `group` | Topics | Rules |
 |---|---|---|---|
 | Introduction | `intro` | How Stewardship works (`getting-started`), concept topics such as how an answer reaches ParishSoft (`review-work`), and the glossary | `phase: any` |
-| The campaign year | `phase` | Before, During and After the campaign, each a guide; and topics for a task that spans pages, such as using the review lists (`review-lists`) | `phase` is `before`, `during` or `after`. Each phase has one guide, the topic with `steps`, which ends with a `## Common problems {#problems}` section |
+| The campaign year | `phase` | Before, During and After the campaign, each a guide; and topics for a task that spans pages, such as using the review lists (`review-lists`) or what to do on a bad day (`when-something-goes-wrong`, which is meant to be printed before the campaign) | `phase` is `before`, `during` or `after`. Each phase has one guide, the topic with `steps`, which ends with a `## Common problems {#problems}` section |
 | By role | `role` | For Administrators, For Staff, For Ministry leaders | One topic for each role. The role it is for is the one of its `roles` with the fewest rights; `phase: any` |
 | Questions | `faq` | Questions (church staff and Ministry leaders) and Questions for IT staff | `phase: any`. Each `##` heading is a question that ends in `?` |
 | Page help | `page` | Every topic of one or more Admin pages | `pages` names at least one page |

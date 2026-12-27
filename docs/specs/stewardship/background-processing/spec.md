@@ -2348,7 +2348,9 @@ tools (see the [intro spec](../../intro/spec.md)).
   "Require TLS encryption". Google says a change can take up to 24 hours
   to apply. Comprehensive mail storage must also be on, or relayed mail is
   not kept in the delegated mailbox's Sent folder, which the runbooks use
-  to settle uncertain deliveries.
+  to settle uncertain deliveries. Nothing in the product checks that
+  setting, so a copy there shows that an email was sent, but a missing copy
+  never shows that it wasn't: only the Google Workspace email log does.
 - **Limits.** The relay lets one sending user reach 10,000 recipients per
   rolling 24 hours and takes at most 100 recipients in one SMTP
   transaction. Each message is its own transaction, and a message has at
