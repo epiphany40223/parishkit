@@ -271,12 +271,17 @@ class DateFormatMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        def resolve():
-            parish = display_parish(request)
-            return None if parish is None else parish.date_format
+        # The parish the page was drawn for, kept when the page asks for the
+        # date format, as every streamed page does: its first times then need
+        # no read of their own, which its read guard would have to carry
+        # (#3994). A page drawn inside ``dates.using`` (a report email's saved
+        # copy) never asks here, so its parish is looked up afterwards.
+        drawn = None
 
-        def timezone():
-            return getattr(display_parish(request), "timezone", None)
+        def resolve():
+            nonlocal drawn
+            drawn = display_parish(request)
+            return None if drawn is None else drawn.date_format
 
         def branding():
             return parish_branding(request).get("parish_branding") or {}
@@ -288,7 +293,11 @@ class DateFormatMiddleware:
         )
         lent = _request_branding.set(branding)
         try:
-            return first_times.readable(request, self.get_response(request), timezone)
+            return first_times.readable(
+                request,
+                self.get_response(request),
+                lambda: drawn or display_parish(request),
+            )
         finally:
             _request_branding.reset(lent)
             design_tokens.reset_palette(palette)

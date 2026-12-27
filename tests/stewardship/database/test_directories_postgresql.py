@@ -4,13 +4,14 @@ import json
 import re
 import socket
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from django.db import connection, transaction
 from django.http import QueryDict
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import sessions
@@ -23,6 +24,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.directories import DirectoryQuery, directory_page
 from parishkit.stewardship.reports.statistics import calculate_statistics
 from parishkit.stewardship.reports.statistics_selection import capture_statistics
+from parishkit.stewardship.web.dates import format_instant
 
 from ..policy_factory import address
 from .auth_builders import signed_in
@@ -717,6 +719,48 @@ def test_directory_terminal_event_keeps_request_correlation(
         "started",
         "succeeded" if complete else "failed",
     ]
+
+
+def test_an_opened_report_has_readable_first_times(live_response_service, google):
+    """A report the browser opens shows its times in the parish's zone before
+    any script runs, though it is a guarded stream (#3994). Sending it runs
+    the same SQL as sending the exact text to a script or pk-admin does, ends
+    the guard's transaction as before, and is audited the same."""
+    browser, _ = signed_in()
+    parish = SystemConfiguration.objects.get().active_configuration.parish
+    times = re.compile(r'<time datetime="([^"]+)" data-local-instant>([^<]*)<')
+    route = reverse("admin:family_directory")
+
+    def sent(**headers):
+        """The page's times, and the SQL run while its bytes were sent, without
+        its values (each audit entry has its own identifiers)."""
+        server, peer = socket.socketpair()
+        try:
+            response = browser.get(route, **{"gunicorn.socket": server}, **headers)
+            assert response.status_code == 200 and response.streaming
+            assert connection.in_atomic_block
+            with CaptureQueriesContext(connection) as queries:
+                pieces = list(response.streaming_content)
+            response.close()
+            assert not connection.in_atomic_block
+        finally:
+            server.close()
+            peer.close()
+        assert len(pieces) == 1
+        sql = [re.sub(r"'[^']*'", "''", query["sql"]) for query in queries]
+        return times.findall(pieces[0].decode()), sql
+
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        shown, opened_sql = sent(HTTP_SEC_FETCH_DEST="document")
+        exact, fetched_sql = sent(HTTP_SEC_FETCH_DEST="empty")
+        plain, plain_sql = sent()
+    assert shown and len(shown) == len(exact) == len(plain)
+    for stamp, text in shown:
+        moment = datetime.fromisoformat(stamp)
+        assert text == format_instant(moment, parish.timezone, parish.date_format)
+    assert all(stamp == text for stamp, text in exact + plain)
+    assert opened_sql and opened_sql == fetched_sql == plain_sql
+    assert directory_outcomes() == ["started", "succeeded"] * 3
 
 
 def test_changed_authority_can_immediately_open_the_directory(

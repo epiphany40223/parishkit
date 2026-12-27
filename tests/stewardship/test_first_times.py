@@ -1,6 +1,7 @@
 """The readable first text of a page's times, before its script runs (#3840)."""
 
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -169,59 +170,154 @@ def test_a_big_page_is_quick():
     assert html.count(b">Jan 5, 2027 3:04 PM</time>") == 1000
 
 
-def through(monkeypatch, response, dest="document", parish=True):
-    """``response`` after the middleware, and how often it read the parish."""
+def whole(*parts):
+    """A complete HTML page, as a report's one piece is."""
+    return f"\n<!doctype html>\n<html>{''.join(parts)}</html>\n".encode()
+
+
+def through(monkeypatch, response, dest="document", parish=True, pinned=None):
+    """``response`` after the middleware, for a page drawn as every template
+    is: it asks for the date format once, inside ``dates.using`` when
+    ``pinned``. A parish once found is never read again, not even while a
+    streamed page is sent."""
     reads = []
 
     def display_parish(request):
+        assert not (parish and reads), "read again after the page was drawn"
         reads.append(request)
         values = {"timezone": "America/New_York", "date_format": "iso"}
         return SimpleNamespace(**values) if parish else None
 
+    def view(request):
+        with dates.using(pinned) if pinned else nullcontext():
+            dates.current()
+        return response
+
     monkeypatch.setattr(branding_context, "display_parish", display_parish)
     headers = {"Sec-Fetch-Dest": dest} if dest else {}
     request = RequestFactory().get("/admin/", headers=headers)
-    middleware = branding_context.DateFormatMiddleware(lambda _: response)
-    return middleware(request), len(reads)
+    return branding_context.DateFormatMiddleware(view)(request)
 
 
 def test_an_opened_page_uses_the_parishs_zone_and_format(monkeypatch):
     """The middleware lends both; before setup it is UTC in the default."""
-    response, _ = through(monkeypatch, HttpResponse(element()))
+    response = through(monkeypatch, HttpResponse(element()))
     assert b">2027-01-05 15:04 EST</time>" in response.content
-    response, _ = through(monkeypatch, HttpResponse(element()), parish=False)
+    response = through(monkeypatch, HttpResponse(element()), parish=False)
     assert b">January 5, 2027 at 8:04 PM UTC</time>" in response.content
+
+
+def test_a_page_drawn_in_a_pinned_format_uses_the_parishs_zone(monkeypatch):
+    """A report email's saved copy never asks the middleware for the format,
+    yet its times are the parish's, not UTC."""
+    response = through(monkeypatch, HttpResponse(element()), pinned="iso")
+    assert b">2027-01-05 15:04 EST</time>" in response.content
 
 
 @pytest.mark.parametrize("dest", ["empty", "iframe", None])
 def test_a_fetched_answer_keeps_its_bytes(monkeypatch, dest):
-    """A poll, an in-place answer and pk-admin (no such header) read nothing."""
-    response, reads = through(monkeypatch, HttpResponse(element()), dest)
-    assert response.content == element().encode() and reads == 0
+    """A poll, an in-place answer and pk-admin (no such header), streamed or not."""
+    response = through(monkeypatch, HttpResponse(element()), dest)
+    assert response.content == element().encode()
+    page = whole(element())
+    response = through(monkeypatch, StreamingHttpResponse(iter([page])), dest)
+    assert response.getvalue() == page
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Content-Type": "text/plain"},
+        {"Content-Encoding": "gzip"},
+        {"Content-Disposition": "attachment"},
+        {"ETag": '"a"'},
+        {"Content-Length": "9"},
+    ],
+    ids=["text", "compressed", "download", "etag", "length"],
+)
+def test_other_answers_keep_their_bytes(monkeypatch, headers, streamed):
+    """A download or export keeps every byte, whichever way it is sent."""
+    page = whole(element())
+    kind = StreamingHttpResponse if streamed else HttpResponse
+    response = through(monkeypatch, kind([page], headers=headers))
+    assert response.getvalue() == page
 
 
 @pytest.mark.parametrize(
     "response",
-    [
-        HttpResponse("<p>A Family page</p>"),
-        HttpResponse(element(), content_type="text/plain"),
-        JsonResponse({"html": element()}),
-        HttpResponse(element(), headers={"Content-Encoding": "gzip"}),
-        HttpResponse(element(), headers={"Content-Disposition": "attachment"}),
-        HttpResponse(element(), headers={"ETag": '"a"'}),
-        HttpResponse(element(), headers={"Content-Length": str(len(element()))}),
-    ],
-    ids=["family", "text", "json", "compressed", "download", "etag", "length"],
+    [HttpResponse("<p>A Family page</p>"), JsonResponse({"html": element()})],
+    ids=["family", "json"],
 )
-def test_other_answers_keep_their_bytes(monkeypatch, response):
-    """Nothing is read or changed for an answer that is no Admin page."""
+def test_an_answer_without_the_element_is_unchanged(monkeypatch, response):
+    """A page with no such time, and JSON that holds one."""
     before = response.content
-    after, reads = through(monkeypatch, response)
-    assert after.content == before and reads == 0
+    assert through(monkeypatch, response).content == before
 
 
-def test_a_streamed_answer_is_never_read(monkeypatch):
-    """Its producer still holds its guard, so it must not be consumed here."""
-    response, reads = through(monkeypatch, StreamingHttpResponse(iter([element()])))
-    assert reads == 0
-    assert b"".join(response.streaming_content) == element().encode()
+class Pieces:
+    """A guarded stream's outline: counts its steps, may refuse, and closes."""
+
+    def __init__(self, pieces, refuse_at=None):
+        self.pieces, self.refuse_at = list(pieces), refuse_at
+        self.steps = self.closes = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.steps += 1
+        if self.steps == self.refuse_at:
+            raise PermissionError("refused")
+        if not self.pieces:
+            raise StopIteration
+        return self.pieces.pop(0)
+
+    def close(self):
+        self.closes += 1
+
+
+def test_a_streamed_page_is_readable_and_its_stream_untouched(monkeypatch):
+    """Nothing is taken from the stream before the server asks for it, and
+    the response still closes it exactly once (#3994)."""
+    content = Pieces([whole(element())])
+    response = through(monkeypatch, StreamingHttpResponse(content))
+    assert response.streaming and content.steps == 0
+    closers = list(response._resource_closers)
+    assert closers == [content.close]
+    assert list(response) == [
+        whole(element(text="2027-01-05 15:04 EST")),
+    ]
+    assert content.steps == 2 and content.closes == 0
+    response.close()
+    assert content.closes == 1
+
+
+def test_a_guard_that_refuses_in_the_middle_still_refuses(monkeypatch):
+    """Its own error comes through, after the pieces it let pass."""
+    content = Pieces([whole(element()), b"never sent"], refuse_at=2)
+    stream = iter(through(monkeypatch, StreamingHttpResponse(content)))
+    assert b">2027-01-05 15:04 EST</time>" in next(stream)
+    with pytest.raises(PermissionError, match="refused"):
+        next(stream)
+    assert content.steps == 2
+
+
+@pytest.mark.parametrize("pieces", [[], [b""]])
+def test_an_empty_stream_stays_empty(monkeypatch, pieces):
+    """An unchanged poll's answer is one empty piece."""
+    response = through(monkeypatch, StreamingHttpResponse(iter(pieces)))
+    assert list(response) == pieces
+
+
+def test_a_page_in_parts_keeps_its_bytes_wherever_it_is_cut(monkeypatch):
+    """Only a whole page is rewritten: a part could begin inside a script, a
+    comment or the element itself."""
+    page = whole(f"<script>'{element()}'</script>", element())
+    for cut in range(1, len(page) - 1):
+        parts = [page[:cut], page[cut:]]
+        # The page's outer line breaks may be cut off without harm.
+        if any(part.strip() == page.strip() for part in parts):
+            continue
+        response = through(monkeypatch, StreamingHttpResponse(iter(parts)))
+        assert list(response) == parts

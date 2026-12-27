@@ -154,6 +154,8 @@ def campaign_response(
 
     ``open_content`` must open files/query data only when called under this guard.
     Filename selects bounded download admission; HTML uses the interactive class.
+    An HTML page is one piece, whole: only then are its times made readable on
+    the way out (``first_times.readable``, #3994).
     Missing transport support fails before querying or opening private content.
     Optional on_close receives whether the producer exhausted normally, after
     the read-only guard closes; it may record a terminal server-side audit, not
