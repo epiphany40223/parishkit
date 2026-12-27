@@ -724,6 +724,130 @@ def test_the_notice_never_outlives_the_session(auth_service, google):
     assert signed_in(Client(), next=STILL)[1]["Location"] == "/admin/"
 
 
+def waited(client, state, seconds):
+    """Let ``state`` have waited at Google for ``seconds``, as its browser's own
+    stored session records it."""
+    from parishkit.stewardship.accounts.admin_session_store import SessionStore
+
+    session = SessionStore(session_key=client.cookies["pk_admin"].value)
+    session["socialaccount_states"][state][1] -= seconds
+    session.modified = True
+    session.save()
+
+
+def unfinished(response):
+    """Whether the answer is the plain "Sign-in didn't finish" page."""
+    return (
+        response.status_code == 403
+        and b"<h1>Sign-in didn't finish</h1>" in response.content
+    )
+
+
+@pytest.mark.parametrize("extra", [{}, {"error": "access_denied"}])
+def test_an_own_sign_in_that_waited_too_long_is_no_failure(auth_service, google, extra):
+    """#4025: refused as before, but uncounted, and used up: Back and choosing
+    again is the same page. Google is never asked, and a new sign-in works."""
+    limiter = auth_service.limiter
+    client = Client(enforce_csrf_checks=True)
+    late = start(client)["state"][0]
+    waited(client, late, 601)
+    for _ in range(limiter.limits.admin_callbacks + 2):
+        assert unfinished(choose_again(client, late, **extra))
+    assert counted(limiter) == [0, 0]
+    assert not google[1] and not PortalSession.objects.exists()
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    assert signed_in(client)[1].status_code == 302
+
+
+def test_a_sign_in_within_its_ten_minutes_goes_on(auth_service, google):
+    """#4025: only one that is too old is refused early."""
+    client = Client(enforce_csrf_checks=True)
+    state = start(client)["state"][0]
+    waited(client, state, 590)
+    assert choose_again(client, state)["Location"] == "/admin/"
+    assert len(google[1]) == 1
+
+
+@pytest.mark.parametrize("sender", ["another browser", "ended", "cleared"])
+def test_a_late_sign_in_nobody_can_place_counts_as_before(auth_service, google, sender):
+    """#4025: only the session that holds the state proves who started it. One
+    from elsewhere, or whose session ended or cleared it, is a failure."""
+    limiter = auth_service.limiter
+    client = Client(enforce_csrf_checks=True)
+    late = start(client)["state"][0]
+    waited(client, late, 601)
+    if sender == "another browser":
+        # One with a waiting sign-in of its own, which stays usable.
+        client = Client(enforce_csrf_checks=True)
+        own = start(client)["state"][0]
+    elif sender == "ended":
+        from parishkit.stewardship.accounts.sessions import database_now
+
+        Session.objects.update(expire_date=database_now())
+    else:
+        own = start(client)["state"][0]
+    assert unfinished(choose_again(client, late))
+    assert counted(limiter) == [1, 1]
+    if sender != "ended":
+        assert choose_again(client, own)["Location"] == "/admin/"
+
+
+def test_a_late_sign_in_is_late_first_after_a_recovery(
+    auth_service, google, monkeypatch
+):
+    """#4025: one from before an offline recovery is refused either way; age is
+    looked at first, so only the one that isn't too old counts."""
+    from parishkit.stewardship.accounts import authentication
+
+    client = Client(enforce_csrf_checks=True)
+    late, fresh = (start(client)["state"][0] for _ in range(2))
+    waited(client, late, 601)
+    monkeypatch.setattr(authentication, "revocation_epoch", lambda: "later")
+    assert unfinished(choose_again(client, late))
+    assert counted(auth_service.limiter) == [0, 0]
+    assert unfinished(choose_again(client, fresh))
+    assert counted(auth_service.limiter) == [1, 1]
+    assert not google[1] and not PortalSession.objects.exists()
+
+
+def test_late_sign_ins_stay_behind_every_limit(auth_service, google):
+    """#4025: each uncounted one took a counted start, the limit per minute
+    holds, and a network that reached its ten gets none through."""
+    limiter = auth_service.limiter
+    client = Client(enforce_csrf_checks=True)
+    late = [start(client)["state"][0] for _ in range(3)]
+    starts = limit_key(limiter, "window:admin_start")
+    assert limiter.client.zcard(starts) == 3
+    for state in late:
+        waited(client, state, 601)
+    assert unfinished(choose_again(client, late[0]))
+    # A used one is remembered only until the next; an older one counts.
+    assert unfinished(choose_again(client, late[1]))
+    assert counted(limiter) == [0, 0]
+    assert unfinished(choose_again(client, late[0]))
+    assert counted(limiter) == [1, 1]
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    seen = {choose_again(client, late[1]).status_code for _ in range(40)}
+    assert seen == {403, 429}
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    for _ in range(limiter.limits.admin_callbacks):
+        choose_again(Client(), "invented")
+    assert choose_again(client, late[2]).status_code == 429
+
+
+def test_a_signed_in_browsers_late_sign_in_keeps_the_session(auth_service, google):
+    """#4025: a second sign-in that waited too long is refused, uncounted, and
+    the person stays signed in; choosing again after that opens Home."""
+    client, _ = signed_in()
+    late = start(client)["state"][0]
+    waited(client, late, 601)
+    assert unfinished(choose_again(client, late))
+    assert choose_again(client, late)["Location"] == STILL
+    assert client.get("/admin/").status_code == 200
+    assert PortalSession.objects.get().revoked_at is None
+    assert counted(auth_service.limiter) == [0, 0] and len(google[1]) == 1
+
+
 def test_the_second_of_two_tabs_opens_home(auth_service, google):
     """#4021: signing in in one tab ends the other's waiting sign-in, whose
     account is then never asked for: Home, uncounted, as the first account."""

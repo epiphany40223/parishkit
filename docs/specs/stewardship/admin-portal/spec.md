@@ -71,7 +71,11 @@ has one fixed page; the reason within a kind is never shown:
    during the sign-in. The page says "Signing in with Google didn't
    complete. This can happen if it was cancelled, the sign-in page was open
    for a while, or you went back to choose an account again." and offers
-   **Try signing in again**.
+   **Try signing in again**. A sign-in that this browser started and that
+   waited at Google for more than ten minutes
+   [isn't counted as a failed one](../architecture/spec.md#identity-and-session-security)
+   for about five minutes more
+   ([#4025](https://github.com/epiphany40223/parishkit/issues/4025)).
 3. A sign-in `429` says how long to wait
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a

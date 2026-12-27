@@ -9,6 +9,7 @@ import logging
 import re
 import secrets
 import sys
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -458,16 +459,29 @@ class GoogleCallback(OAuth2CallbackView):
         - One for the sign-in this browser's own session used up last was
           judged at its first use. Only the page says that it didn't finish.
 
+        Nor is a sign-in that this browser's own session still holds, but that
+        waited at Google longer than allauth's ten minutes (#4025). It is used
+        up here. Each took a counted start; the per-minute limit holds repeats,
+        which reach no provider and say nothing new. The session, which only
+        this browser's cookie opens, proves who started it, and keeps it until
+        it ends itself (15 minutes after the last start, unless signed in) or a
+        new start clears it.
+
         Every other unknown state counts against its network.
         """
         state_id = request.GET.get("state")
-        if state_id not in statekit.get_states(request):
+        started = statekit.get_states(request).get(state_id)
+        if started is None:
             if authenticated_admin(
                 request, store=runtime().store, read_only=True, stale_authority=True
             ):
                 return None, HttpResponseRedirect(f"{ADMIN_HOME}?{STILL_SIGNED_IN}")
             if state_id and state_id == request.session.get(SPENT_STATE):
                 return None, denial(sign_in=True)
+        elif time.time() - started[1] > statekit.STATE_TTL:
+            statekit.unstash_state(request, state_id)
+            request.session[SPENT_STATE] = state_id
+            return None, denial(sign_in=True)
         state, response = super()._get_state(request, provider)
         if response:
             return state, response

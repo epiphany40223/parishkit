@@ -383,8 +383,10 @@ deployment-wide detector counts signed-but-denied callbacks too.
 Somebody who goes Back to Google's list of accounts and chooses again sends a
 state that is already used up
 ([#4021](https://github.com/epiphany40223/parishkit/issues/4021)). Such a
-callback never reaches Google. While its address is under its ten, two kinds
-count only in the token bucket below:
+callback never reaches Google. Nor does one whose state waited there longer than
+the ten minutes it is good for
+([#4025](https://github.com/epiphany40223/parishkit/issues/4025)). While the
+address is under its ten, three kinds count only in the token bucket below:
 
 - A browser with a live Admin session goes to the Admin home, whatever unknown
   or used state it sends, also when the person's roles or Ministries have
@@ -397,11 +399,19 @@ count only in the token bucket below:
   nobody and grants nothing. The Admin home, once opened, counts as activity,
   as it does from any link.
 - A browser with no live session, whose own session used up that very state
-  last, reads "Sign-in didn't finish". Its first use was counted for what it
+  last, reads "Sign-in didn't finish". Its first use was judged for what it
   was.
+- A browser whose own session still holds the state, which is too old, reads
+  the same, signed in or not. The session is kept on the server and opened by
+  the browser's cookie alone, so it proves that this browser started that
+  sign-in. The state is then used up. Each such state took a counted
+  initiation; repeats are held by the token bucket, reach no provider and say
+  nothing new. It works for as long as the session holds the state: with nobody
+  signed in until 15 minutes after the last initiation, and until another
+  initiation clears it. Later, the callback counts.
 
-Any other unknown or used state counts as an invalid callback, as does any
-callback from an address that has reached its ten.
+Any other unknown, used or too old state counts as an invalid callback, as does
+any callback from an address that has reached its ten.
 
 Exceeding a limit returns the safe "Too many sign-in attempts" denial
 response with `429` and a progressive `Retry-After`, capped at one hour; the
