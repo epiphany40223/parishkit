@@ -667,6 +667,8 @@ STEP_REASONS = {
     # The same inputs, but emails fell due since the Review, so the counts
     # it showed are no longer the ones Apply would confirm.
     "due": "stale_page",
+    # People or settings changed since the Review (#4026).
+    "settings": "stale_page",
     "typed": "unexpected_fields",
     # Production activation's Cancel go-live (#1585 slice 5): the reason
     # missing is an incomplete form the dialog gates; mail being sent (or

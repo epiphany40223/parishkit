@@ -117,6 +117,27 @@ BEGIN
             FROM public.stewardship_campaign_configuration WHERE id=campaign.active_configuration_id) THEN
         RAISE EXCEPTION 'Production confirmation inputs changed' USING ERRCODE='23514';
     END IF;
+    -- Start proved a sample test on the configuration it recorded. Users,
+    -- leaders and other settings may have changed since (#4026); what the
+    -- sample showed, and the account that sent it, may not. A campaign's
+    -- leader roles, inactive roles and No-reminders WorkGroup are in no email.
+    -- accounts/confirmation_readiness.py asks the same first, in words.
+    IF (SELECT count(DISTINCT shown.parts)
+            FROM public.stewardship_configuration_version version
+            CROSS JOIN LATERAL (SELECT version.canonical_document->'sections' AS sections) document
+            CROSS JOIN LATERAL (SELECT jsonb_build_array(
+                (SELECT jsonb_agg(jsonb_build_array(item->'id',(item->'values')-ARRAY[
+                            'ministry_leader_roles','ministry_inactive_roles','reminder_workgroup']) ORDER BY place)
+                    FROM jsonb_array_elements(document.sections->'campaigns') WITH ORDINALITY AS campaigns(item,place)),
+                document.sections->'schedules',
+                document.sections->'content',
+                (SELECT jsonb_agg(item->'values' ORDER BY item->'values'->>'kind')
+                    FROM jsonb_array_elements(document.sections->'integrations') item
+                    WHERE item->'values'->>'kind' IN ('google_workspace','email'))) AS parts) shown
+            WHERE version.id IN (request.configuration_id,runtime.active_configuration_id))<>1 THEN
+        RAISE EXCEPTION 'Production confirmation requires the campaign, emails and mail account that go-live started with'
+            USING ERRCODE='23514';
+    END IF;
     -- The Testing-cleanup checks token activation made until #205: no
     -- current rehearsal, Testing submission, Testing form baseline or
     -- Testing digest or report-email snapshot remains.
@@ -156,7 +177,9 @@ BEGIN
         configuration_id,token_generation_id,reason,actor_id,correlation_id)
     VALUES(NEW.activation_id,request.campaign_id,NEW.request_key,'activate',
         NEW.expected_campaign_version,NEW.expected_runtime_version,'draft',NEW.target_state,'testing','production',
-        request.configuration_id,NEW.generation_id,'',NEW.actor_id,NEW.correlation_id);
+        -- The version in use now, which the guard has locked, not Start's (#4026).
+        (SELECT active_configuration_id FROM public.stewardship_system_configuration),
+        NEW.generation_id,'',NEW.actor_id,NEW.correlation_id);
     -- Match the existing allocate_activation contract: one opaque root, one
     -- demand, pinned source, no Family/occurrence/message enumeration here.
     IF NEW.target_state='active' THEN

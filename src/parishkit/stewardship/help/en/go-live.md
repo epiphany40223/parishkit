@@ -53,8 +53,13 @@ Testing answers that is still being made is cancelled.
 
 Apply ends every Testing sign-in and starts deleting the Testing data, which
 can't be restored, even if you stop. Family codes and links keep working, so a
-code or link in a Testing email then opens that Family's real form. Campaign
-settings lock while going live.
+code or link in a Testing email then opens that Family's real form.
+
+While going live, most campaign settings, the mail schedules, and Pages and
+emails are locked. Users, Ministry leaders, Ministry roles, the No-reminders
+WorkGroup and the parish settings can still change: that stops nothing.
+
+Leave the campaign images and the email account alone until you have confirmed.
 
 > **Ask IT:** If the public web address check fails, ask your IT person to
 > check the site's URL and its DNS record.
@@ -92,6 +97,13 @@ Families, it checks readiness and the site's public web address again, and
 refuses if anything shown changed. It also refuses if any Testing data was
 made after the deletion: stop go-live and start it again, which deletes that
 too.
+
+If a campaign image, the email account, or the From or Reply-to address changed
+after you started, the sample test no longer shows what goes out. No sample can
+be sent while going live, so stop go-live, send a new sample test and start
+again.
+
+An email account or address can also be put back as it was; an image can't.
 
 From the campaign's start, Families can open the form and emails go out.
 This can't be undone once the campaign starts.

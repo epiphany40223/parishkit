@@ -25,8 +25,9 @@
   - ``refused``: why Review or Apply was refused, marked data-review-refusal
     so the dialog shows it as drawn, naming the change and the way on: the
     typed word missing;
-    ParishSoft data or the target changed since the review, or emails fell
-    due since it (``due``); the hold ended;
+    ParishSoft data, people or settings (``settings``, #4026) or the target
+    changed since the review, or emails fell due since it (``due``); the hold
+    ended;
     the campaign closed; the Family links no longer checked; another problem;
     another Administrator's stop or confirmation; or the public web address
     check, run again at Apply, failed.
@@ -47,6 +48,7 @@
 </div>
 {% else %}<div data-review-refusal>{% if refused == "typed" %}<p data-go-live-confirm-refused="typed">{% translate "Type Production exactly as shown to confirm. Nothing was confirmed." %}</p>
 {% elif refused == "target" %}<p data-go-live-confirm-refused="target">{% translate "The campaign start time has passed, so it will become active at once. Review the updated preview: close this, then select Confirm Production again." %}</p>
+{% elif refused == "settings" %}<p data-go-live-confirm-refused="settings">{% translate "People or settings changed since this preview, so nothing was confirmed. Review the updated preview: close this, then select Confirm Production again." %}</p>
 {% elif refused == "due" %}<p data-go-live-confirm-refused="due">{% translate "Emails fell due since this preview, so the counts changed and nothing was confirmed. Review the updated preview: close this, then select Confirm Production again." %}</p>
 {% elif refused == "hold_ended" %}<p data-go-live-confirm-refused="hold_ended">{% translate "ParishSoft refreshes resumed while this waited, so nothing was confirmed. Close this, then select Refresh and check again." %}</p>
 {% elif refused == "closed" %}<p data-go-live-confirm-refused="closed">{% translate "The campaign has ended, so it cannot go live. Nothing was confirmed." %}</p>

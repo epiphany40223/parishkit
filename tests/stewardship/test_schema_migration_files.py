@@ -887,6 +887,9 @@ FROZEN = {
     "0284_update_settings_audit.sql": (
         "dcc4ce43905575226a0f01bd729420171533234dcb9c9186db8faa5c109a79a3"
     ),
+    "0285_going_live_changes.sql": (
+        "32212eafe7c5229efe456de5a35dc979a244c3e93437e0a1898939663a011d40"
+    ),
 }
 
 

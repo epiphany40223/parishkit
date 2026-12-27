@@ -74,7 +74,8 @@ someone reads, such as the parish office.
 
 An address changed without pasting a key isn't checked. A changed **Delegated
 mailbox**, **From address** or **Reply-to address** is used for the next email
-sent.
+sent. While going live, leave them alone: see [Confirm
+Production](help:go-live#confirm).
 
 If the old mailbox has stopped working, apply the change at once. If sending
 has halted, then choose **Clear the halt** on [System

@@ -128,6 +128,13 @@ PROBLEMS = {
         "Testing records were made after the Testing data was deleted. Stop "
         "go-live, then start it again, so they are deleted too."
     ),
+    # Confirm Production (#4026): no sample can be sent while going live.
+    "go_live_settings_changed": _(
+        "The campaign, its emails or the email account changed after go-live "
+        "started, so the sample test no longer shows what goes out. Stop "
+        "go-live, send a new sample test, then start go-live again. If only the "
+        "email account or its addresses changed, you can put them back instead."
+    ),
     "configuration_pending": _("Wait for the pending configuration change to finish."),
     "parishsoft_check_required": _(
         "Verify the current ParishSoft credential and organization."

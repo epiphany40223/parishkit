@@ -828,6 +828,7 @@ def confirm_pages(context, admin):
         ("/go-live-confirm-review", {"review": "synthetic-review", "shown": ready}),
         ("/go-live-confirm-review-typed", {"refused": "typed"}),
         ("/go-live-confirm-review-changed", {"refused": "changed"}),
+        ("/go-live-confirm-review-settings", {"refused": "settings"}),
         ("/go-live-confirm-review-due", {"refused": "due"}),
         ("/go-live-confirm-review-closed", {"refused": "closed"}),
         ("/go-live-confirm-review-origin", {"refused": "origin_unverified"}),

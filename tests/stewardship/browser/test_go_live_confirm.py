@@ -78,6 +78,10 @@ STATES = (
 # The dialog's refusals the fixture server draws: its path and the words.
 REFUSALS = (
     ("/go-live-confirm-review-changed", "ParishSoft data changed since this preview"),
+    (
+        "/go-live-confirm-review-settings",
+        "People or settings changed since this preview",
+    ),
     ("/go-live-confirm-review-due", "Emails fell due since this preview"),
     (
         "/go-live-confirm-review-closed",

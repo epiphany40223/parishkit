@@ -486,6 +486,7 @@ MODULE_SECONDS = {
     "test_financial_guard_postgresql.py": 1,
     "test_financial_report_postgresql.py": 5,
     "test_financial_responses_postgresql.py": 4,
+    "test_go_live_changes_postgresql.py": 6,
     "test_go_live_check_postgresql.py": 6,
     "test_go_live_cleanup_postgresql.py": 4,
     "test_go_live_confirm_postgresql.py": 5,
@@ -641,6 +642,7 @@ SNAPSHOT_AFFINITY = {
     "confirmed campaign, second half": (
         15,
         _modules(
+            "go_live_changes",
             "go_live_check",
             "go_live_cleanup",
             "go_live_confirm",

@@ -8765,7 +8765,8 @@ outcome.
      is the line "Testing records were made after the Testing data was
      deleted. Stop go-live, then start it again, so they are deleted
      too." with no link: the step's own Stop go-live is the way on, and a
-     new Start inventories and deletes them.
+     new Start inventories and deletes them. Another is a change of what
+     Start's sample test showed ("Changes while going live", below).
    - **Campaign closed** while waiting: "The campaign has ended, so it cannot
      go live." No primary; the line adds "Stop go-live, then review the
      campaign dates on Check." Prepare shows the same state if the campaign
@@ -8885,8 +8886,11 @@ preview, so the guard's limit never reaches the Administrator however long
 the dialog stays open. A real change is refused with a message that names
 it and shows the updated step, never "Check this value.":
 
+- "People or settings changed since this preview, so nothing was confirmed."
+  when another configuration was applied since the Review
+  ([#4026](https://github.com/epiphany40223/parishkit/issues/4026));
 - "ParishSoft data changed since this preview. Review the updated preview,
-  then confirm." when the inputs digest differs;
+  then confirm." when the inputs digest differs in anything else;
 - "Emails fell due since this preview, so the counts changed. Review the
   updated preview." when the inputs are the same but the counts shown
   differ, because a mail schedule's send came due in between;
@@ -8902,6 +8906,31 @@ it and shows the updated step, never "Check this value.":
   started." when Start's Apply runs that check again and it fails;
 - "Another Administrator stopped go-live." or "Another Administrator already
   confirmed Production." when the request moved on in another tab.
+
+**Changes while going live.** Start records the configuration in use
+([#4026](https://github.com/epiphany40223/parishkit/issues/4026)). A change
+applied afterwards stops neither the deletion of Testing data nor Confirm
+Production: readiness is checked again on the configuration in use at that
+moment, and the campaign's transition records that one. So users and Ministry
+leaders can be added, changed and removed, and the Ministry leader roles, the
+roles that count as active, the No-reminders WorkGroup and the Parish settings
+changed.
+
+The exception is what Start's sample test proved: the campaign's other values
+with its images, its mail schedules, its pages and emails, the Google Workspace
+account and key, and the From name, From address and Reply-to address. If any of
+these is not Start's, Confirm Production is a readiness problem without a link:
+"The campaign, its emails or the email account changed after go-live started, so
+the sample test no longer shows what goes out. Stop go-live, send a new sample
+test, then start go-live again. If only the email account or its addresses
+changed, you can put them back instead." No sample can be sent while going live.
+Putting back works for values only: a text or an image that is saved again is a
+new revision, even with the old content. The SQL confirmation guard asks the
+same.
+
+Parish settings are not compared, although emails show some of them (name,
+phone, website, giving link, logo): a corrected phone number is no reason to
+start again.
 
 **Freshness during a go-live.** Each Start, and each **Refresh and check
 again** below, begins an **attempt**, numbered from 1 within the transition
