@@ -176,6 +176,10 @@
     // history entry must never stop the page from rendering.
     try { history.pushState(state, title); } catch {}
   }
+  function replacePage(state) {
+    // Rename the page now shown for Back/Forward; as pushPage, it may be lost.
+    try { history.replaceState(state, ""); } catch {}
+  }
   function node(tag, text, parent, attributes = {}) {
     const element = document.createElement(tag);
     if (text !== null) element.textContent = text;
@@ -455,7 +459,7 @@
     return digits.length && digits.length <= 15 ? [
       international ? "international" : "national", digits, match[2] || ""] : null;
   }
-  // Phone display and comparison come from the shared site-wide helper
+  // Phone display, cleaning and comparison come from the shared helper
   // (phone-v1.js, loaded first by family.html).
   const Phone = window.StewardshipPhone;
   function canonical(value, name) {
@@ -977,6 +981,10 @@
   // short line on a phone, without the field's name: nearly every text field
   // keeps room for it, and it almost never shows (#2598).
   const PLAIN_TEXT = "Retype as plain text.";
+  // The first birth or death date a Family may give, and the words for an
+  // earlier one: a computer's date field reads a year typed with two digits
+  // as that year (85, not 1985) (#4010). member_census.py has both too.
+  const FIRST_DATE = "1900-01-01", FULL_YEAR = "Type all four digits of the year (1900 or later).";
   function fieldMessages(definition) {
     // What each check of this field says, naming the field (#2598). They only
     // word a refusal: validateField alone decides what is refused. A blank
@@ -990,6 +998,7 @@
     if (date) {
       messages.invalid = "Enter a valid " + name + ".";
       messages.future = definition.label + " cannot be in the future.";
+      messages.year = FULL_YEAR;
     } else messages.plain = choose ? "Choose " + one + "." : PLAIN_TEXT;
     if (definition.name === "email") {
       messages.addresses = "Enter valid email addresses separated by commas.";
@@ -1023,10 +1032,14 @@
     if (definition.kind === "date" && !input.readOnly && value && value > form.today) {
       input.setCustomValidity(messages.future);
     }
+    // ParishSoft's own date stands while it is left alone, whatever it is. A
+    // change of the Family's or the parish's (``changed``) does not.
+    if (definition.kind === "date" && value && value < FIRST_DATE &&
+        (definition.changed !== false || value !== definition.value)) input.setCustomValidity(messages.year);
     if (definition.kind === "phone" && value && !Phone.same(value, definition.value)) {
       // Formatting alone never needs re-validation; a new number must be
       // complete (+ country code outside the US). The server stays authoritative.
-      const key = phoneKey(value);
+      const key = phoneKey(Phone.clean(value));
       if (!key || key[0] !== "international" || !/^[1-9][0-9]{1,14}$/.test(key[1])) {
         input.setCustomValidity(messages.phone);
       }
@@ -1235,7 +1248,11 @@
       errorLine(panel, deathId + "-inline-error", Object.values(fieldMessages(definition)));
       input.addEventListener("input", () => { request.death_date = input.value; input.setCustomValidity(""); });
       const validate = () => validateField(input, definition);
-      input.addEventListener("change", validate);
+      // Not at each change: a computer reports one for every digit of the year,
+      // so a year half typed would be refused (#4010). Next checks it as well.
+      input.addEventListener("blur", (event) => {
+        if (!event.relatedTarget?.closest?.(".family-nav")) validate();
+      });
       fields.push(validate);
     }
     return drop;
@@ -1255,7 +1272,14 @@
           yes: "Remove", no: "Keep them", danger: true, from: remove});
         // The session may have ended while the question was open (clear()).
         if (finished || !form) return;
-        if (removing) { delete answers.proposed_members[member.id]; edit(); }
+        if (!removing) return;
+        // Stay in place: the page before the removed one, from its heading
+        // (#4010). The history entry then names that page.
+        const at = pages.findIndex((page) => page.key === "member-" + member.id);
+        delete answers.proposed_members[member.id];
+        currentPage = pages[Math.max(at - 1, 0)].key;
+        edit();
+        replacePage({familyPage: currentPage});
       });
     }
     // The census fields fall into the family's panels (#2668): the household
@@ -1841,13 +1865,14 @@
     setValue(memberValues(member)[definition.name]);
     function update() {
       // A reformatted but unchanged phone keeps the parish record's exact
-      // value; a real change is sent as typed and normalized by the server.
+      // value; a real change is sent as typed, less what can't be seen, and
+      // normalized by the server.
       const original = initialMember(member)[definition.name];
       // A newly added person has no record to keep, so only a stored value
       // (never undefined) can replace what was typed.
       const value = unknown?.checked ? "unknown" :
         definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
-          original : input.value;
+          original : definition.kind === "phone" ? Phone.clean(input.value) : input.value;
       memberValues(member)[definition.name] = value;
       if (language?.value === "other" && !value.trim()) languageTyping.add(path);
       else if (language) languageTyping.delete(path);
@@ -1868,9 +1893,11 @@
     }
     input.addEventListener("input", () => { update(); input.setCustomValidity(""); });
     const validate = () => validateField(input, {...definition, required: input.required});
-    // Reformat a recognized phone number once the Family leaves the field.
+    // Reformat a recognized phone number once the Family leaves the field;
+    // any other keeps its form, less what can't be seen.
     if (definition.kind === "phone") input.addEventListener("blur", () => {
-      if (Phone.parse(input.value) !== null) input.value = Phone.format(input.value);
+      const shown = Phone.parse(input.value) === null ? Phone.clean(input.value) : Phone.format(input.value);
+      if (shown !== input.value) input.value = shown;
     });
     input.addEventListener("blur", (event) => {
       // Revealing an error during a button's mousedown can move that button
@@ -4031,7 +4058,8 @@
       return;
     }
     if (!editing) edit();
-    showPage(key);
+    // The history can still name a proposed Member removed since (#4010).
+    showPage(pages.some((page) => page.key === key) ? key : currentPage);
   });
   window.addEventListener("pagehide", clear);
   window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });

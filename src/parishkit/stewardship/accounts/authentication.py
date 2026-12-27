@@ -37,7 +37,6 @@ from django.template.loader import render_to_string
 from django.views.decorators.http import (
     require_GET,
     require_http_methods,
-    require_POST,
     require_safe,
 )
 
@@ -59,6 +58,7 @@ from parishkit.stewardship.web.refusals import (
     with_reason,
 )
 from parishkit.stewardship.web.security import login_denial
+from parishkit.stewardship.web.sign_out import is_unfinished, unfinished_redirect
 
 from .admin_session_store import SessionStore as AdminSessionStore
 from .auth_incidents import record_account_refusal, record_login_rejection
@@ -106,10 +106,12 @@ def runtime():
     return value
 
 
-# The longest wait, in seconds, that the busy-link page's "a few seconds" is
-# true of (#3802). By default a link refused by the link budget is admitted
-# again after 1 second; a budget set much lower, or the in-memory fallback
-# with no room for a new address (60 seconds), keeps "try again later".
+# The longest wait, in seconds, that "Wait a few seconds" is true of, on the
+# busy-link page (#3802) and the Admin's busy page (#4011: by default its bucket
+# waits 1 second, and no failure window less than 30). By default a link refused
+# by the link budget is admitted again after 1 second; a budget set much lower,
+# or the in-memory fallback with no room for a new address (60 seconds), keeps
+# "try again later".
 BUSY_LINK_SECONDS = 5
 # The path of an emailed link: one segment, in the characters its token is made
 # of (cryptography.encode). It has no dot, slash, backslash, control or encoded
@@ -125,14 +127,16 @@ def denial(
     sign_in=False,
     account=None,
     link_address="",
+    account_limit=False,
 ):
     """Retryable response, with no provider details, naming its refusal kind.
 
     The kind follows the status first: an outage (503) uses the
     temporary-unavailability text; a rate limit (429) reads "Too many
     sign-in attempts" on the Admin side (every Admin 429 is a sign-in
-    route's) and the temporary text on the Family side, as Family
-    ``denied()`` does, except an emailed link's short wait (#3802).
+    route's), or "Sign-in is busy right now" when ``retry`` is at most
+    ``BUSY_LINK_SECONDS`` (#4011), and the temporary text on the Family
+    side, as Family ``denied()`` does, except an emailed link's short wait (#3802).
     ``link_address`` is that link request's own address: when ``retry`` is at
     most ``BUSY_LINK_SECONDS``, the page says to wait a few seconds and its
     button opens the same address again. Report views answer an outage with
@@ -191,8 +195,12 @@ def denial(
         extra = {"link_address": link_address}
     elif status == 503 or (status == 429 and not admin):
         kind = "unavailable"
+    elif status == 429 and retry and retry <= BUSY_LINK_SECONDS:
+        kind = "busy"
     elif status == 429:
         kind = "rate_limited"
+        # A verified account's own window is fifteen minutes, a network's ten.
+        extra = {"account_limit": account_limit or account is not None}
     elif account is not None:
         request, address = account
         kind = "no_access"
@@ -228,6 +236,8 @@ def ip_counter(limiter, source, *, initiation=False):
 def record_failure(request, *, identity="", counter=None, sampled=True):
     """Even early rejected callbacks contribute once; never parse tokens here.
 
+    A request that only the per-minute bucket refused is ``record_busy``'s.
+
     ``sampled=False`` skips the anonymous ``admin_login_denied`` sample for a
     refusal its caller has already named (``record_account_refusal``); the
     limiter accounting is the same either way.
@@ -250,6 +260,17 @@ def record_failure(request, *, identity="", counter=None, sampled=True):
     return min(3600, delay * (2 if limiter.elevated("admin") else 1))
 
 
+def record_busy(kind, source):
+    """Count a request that only the per-minute bucket refused (#4011).
+
+    Nothing looked at it, so it is no failed sign-in: it counts in the
+    deployment-wide detector, never in its address's failures. Otherwise a
+    room of leaders pressing at once would lock its own network out.
+    """
+    with suppress(LimiterUnavailable):
+        runtime().limiter.failed(kind, source)
+
+
 class AuthLimitMiddleware:
     """Run after trusted-client resolution, before session/state/provider access."""
 
@@ -269,17 +290,15 @@ class AuthLimitMiddleware:
             return self.get_response(request)
         try:
             limiter = runtime().limiter
-            delay = limiter.bucket(
-                "admin" if admin else "access", request.client_address
-            )
-            if not delay and callback:
-                delay = limiter.counters([ip_counter(limiter, request.client_address)])
+            source = request.client_address
+            delay = busy = limiter.bucket("admin" if admin else "access", source)
+            if not busy and callback:
+                delay = limiter.counters([ip_counter(limiter, source)])
             if delay:
-                if callback:
+                if callback and not busy:
                     record_failure(request)
-                elif access:
-                    with suppress(LimiterUnavailable):
-                        limiter.failed("family", request.client_address)
+                elif callback or access:
+                    record_busy("admin" if admin else "family", source)
                 # Decided before the token is read, so a refusal says nothing
                 # of whether the link is valid. This runs before URL matching,
                 # so the path can be anything under /access/, even one that a
@@ -523,7 +542,7 @@ def establish_identity(
     delay = service.limiter.counters([counter])
     if delay:
         record_failure(request, identity=fingerprint, counter=counter)
-        return denial(status=429, retry=delay)
+        return denial(status=429, retry=delay, account_limit=True)
     with transaction.atomic():
         if recovery_epoch != revocation_epoch():
             return denial(sign_in=True)
@@ -616,6 +635,7 @@ def login(request):
                 "stewardship/login.html",
                 {
                     "ended": request.GET.get("ended") == "1",
+                    "signout_unfinished": is_unfinished(request),
                     # A cancelling Sign out during setup (#2272): fixed flags.
                     "setup_cancelled": request.GET.get("setup")
                     in {"cancelled", "cancelled-finishing"},
@@ -664,13 +684,16 @@ def callback(request):
         return denial(status=503, retry=5)
 
 
-@require_POST
+@require_http_methods(["GET", "HEAD", "POST"])
 def logout(request):
     """CSRF-protected logout revokes authority and drops only the Admin cookie.
 
+    A GET signs nobody out (``web/sign_out.py``).
     A command session's key presented here is refused as tampering first,
     which also ends its automation session (``misused``).
     """
+    if request.method != "POST":
+        return unfinished_redirect(request)
     from .automation_sessions import MARKER, refuse_web_session
 
     if request.session.get(MARKER) is not None:

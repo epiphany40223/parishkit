@@ -34,6 +34,8 @@ SCRIPT = {"HTTP_ACCEPT": "application/json", "HTTP_SEC_FETCH_MODE": "cors"}
 NOT_SENT_TO_SIGN_IN = {
     # The sign-in page itself.
     "login",
+    # Goes there without a way back, and says that signing out did not finish.
+    "logout",
     # The session-ended dialog's own script read, a 401 by contract.
     "session_status",
     # Only its JSON reads answer here; any other read is 404 (#864).

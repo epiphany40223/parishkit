@@ -71,9 +71,16 @@ has one fixed page; the reason within a kind is never shown:
    during the sign-in. The page says "Signing in with Google didn't
    complete. This can happen if it was cancelled or the sign-in page was
    open for a while." and offers **Try signing in again**.
-3. **Too many sign-in attempts**: any Admin sign-in `429`, including the
-   per-identity counter, says "Too many sign-in attempts. Try again later."
-   It shows no minute count; `Retry-After` is unchanged.
+3. A sign-in `429` says how long to wait
+   ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
+   - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a
+     network sends many requests at once: "Sign-in is busy right now. Wait a
+     few seconds, then try again."
+   - **Too many sign-in attempts**, for any longer wait: "Too many sign-in
+     attempts. Wait ten minutes, then try again." That is the window of the
+     limits per network. Once Google has verified the account it says fifteen
+     minutes, the window of the limit per account. The page doesn't say how
+     much of the window is left.
 4. An outage (`503`: the limiter is unavailable or the provider is
    misconfigured) keeps the heading "Sign-in temporarily unavailable" and
    "Sign-in is temporarily unavailable. Please try again later."
@@ -196,7 +203,19 @@ sign out; reloading the page tries again. Family routes behave similarly.
 Once configured, a successful login returns to a validated local destination
 or the role-appropriate home; open redirects are prohibited.
 
-Logout revokes the application session and records an audit event. Idle and
+Logout revokes the application session and records an audit event. Only its
+button's POST does so. While web is stopped for an update, that POST gets the
+[update page](../operations/spec.md#production-ingress-and-tls), which after a minute loads itself again at
+the same address by GET. Such a plain visit, or a HEAD, to either sign-out address
+(`/admin/logout`, `/family/logout`) ends no session and changes none: it redirects
+to `/admin/login` or `/`, never to an address the browser sent
+([SEC-R-002](../../security/spec.md#return-addresses)). If the browser still sent
+that portal's session cookie, the redirect adds the fixed flag
+`signout=unfinished`, and the sign-in page, which otherwise looks the same signed in
+or out, says "Signing out didn't finish, so you may still be signed in." with a
+**Sign out** button. Signing out by GET was rejected: a link on another site could
+then sign people out
+([#4011](https://github.com/epiphany40223/parishkit/issues/4011)). Idle and
 absolute expiry follow the [architecture session policy](../architecture/spec.md#identity-and-session-security).
 
 ## Bootstrap and first-Admin wizard

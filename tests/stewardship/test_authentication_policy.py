@@ -64,6 +64,15 @@ def test_production_warns_for_weaker_but_not_stricter_thresholds(caplog):
     assert not caplog.records
 
 
+def test_a_room_of_leaders_may_start_signing_in_and_a_sites_own_limit_stays(tmp_path):
+    """100 starts in ten minutes from one address (#4011), unless the file says."""
+    path = tmp_path / "limits.yaml"
+    path.write_text("deployment: {}\n")
+    assert load_deployment(path, environ={}).authentication_limits.admin_starts == 100
+    path.write_text("deployment: {authentication_limits: {admin_starts: 20}}\n")
+    assert load_deployment(path, environ={}).authentication_limits.admin_starts == 20
+
+
 def test_unknown_threshold_key_is_not_reflected(tmp_path):
     """Unknown names do not enter warnings, exception messages or configuration."""
     path = tmp_path / "invalid.yaml"

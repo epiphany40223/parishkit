@@ -199,6 +199,7 @@ def test_the_sign_in_page_reads_only_the_fixed_flag_and_a_checked_next(
         "next": next_path,
         "setup_cancelled": False,
         "setup_finishing": False,
+        "signout_unfinished": False,
     }
 
 

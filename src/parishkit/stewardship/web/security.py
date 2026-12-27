@@ -123,8 +123,9 @@ def private_response(message, *, status=200):
 # codes cause, whether the code now typed is right or wrong (#3753).
 # The Admin sign-in kinds (#2116) say what kind of refusal it was, because
 # Google does the authentication: "no_access" (Google verified the account
-# but it has no Admin access), "unfinished" (Google sign-in didn't complete)
-# and "rate_limited" (too many attempts). The empty default keeps the
+# but it has no Admin access), "unfinished" (Google sign-in didn't complete),
+# "busy" (too many requests this minute, over within seconds, #4011) and
+# "rate_limited" (too many attempts). The empty default keeps the
 # original generic text used by signed-in Admin refusals and by Family fetch
 # endpoints whose bodies are never displayed.
 DENIAL_KINDS = frozenset(
@@ -137,6 +138,7 @@ DENIAL_KINDS = frozenset(
         "unavailable",
         "no_access",
         "unfinished",
+        "busy",
         "rate_limited",
     }
 )
@@ -153,6 +155,7 @@ def login_denial(
     branding=None,
     admin_return=False,
     link_address="",
+    account_limit=False,
 ):
     """Accessible error with a fixed retry route, never an input redirect.
 
@@ -169,6 +172,8 @@ def login_denial(
     callback, and a CSRF-protected "Sign in with a different account" form,
     so it needs the request's ``csrf_token``; the address is rendered into
     this response only, never into a URL, query string or cookie (#2116).
+    ``account_limit`` makes an Admin ``rate_limited`` page say fifteen
+    minutes, the window of one account's limit, instead of a network's ten.
 
     ``branding`` is the parish name and logo for the header (#2597), the same
     public values the Family sign-in page shows. A Family caller looks them
@@ -217,6 +222,7 @@ def login_denial(
                 "csrf_token": csrf_token,
                 "parish_branding": branding or {},
                 "admin_return": admin_return,
+                "account_limit": account_limit,
             },
         )
     response = HttpResponse(content, status=status)

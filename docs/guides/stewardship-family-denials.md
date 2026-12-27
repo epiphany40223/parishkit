@@ -37,7 +37,8 @@ category, never a reason within it. The kinds and their callers:
 | `unavailable` | Sign-in is temporarily unavailable. Please try again later. | Any other Family 429; any 503, Family or Admin |
 | `no_access` | You signed in with Google as the verified address, but that address doesn't have access to the Administration portal. | Admin sign-in refused by policy after Google verified the address, 403 |
 | `unfinished` | Signing in with Google didn't complete. | Other Admin sign-in refusals (cancelled, provider error, used or expired state, local test link), 403 |
-| `rate_limited` | Too many sign-in attempts. Try again later. | Every Admin 429 |
+| `busy` | Sign-in is busy right now. Wait a few seconds, then try again. | Admin 429 with a wait of at most 5 seconds ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)) |
+| `rate_limited` | Too many sign-in attempts. Wait ten minutes, then try again. (Fifteen once Google has verified the account.) | Any other Admin 429 |
 | default | Sign-in is unavailable. Please try again. | Admin refusals such as report views for a reader without a current session (a signed-in reader's page load gets the [signed-in refusal page](../specs/stewardship/ui-conventions/spec.md#pages-the-role-may-not-open), #2165, and a signed-in reader's script its typed `denied` JSON, #2172); Family fetch 400/403 |
 
 - Family `denied()` maps any 429 or 503 to `unavailable`, except the
@@ -56,8 +57,9 @@ category, never a reason within it. The kinds and their callers:
   temporary-unavailability response. That reaches the sign-in routes, the
   access gate and signed-in pages such as the report views, which call the
   same helper for restore review, database and limiter outages.
-- Admin sign-in refusals say which kind they are (#2116): every Admin 429
-  (all are sign-in routes') uses `rate_limited`; a refusal after Google
+- Admin sign-in refusals say which kind they are (#2116): an Admin 429
+  (all are sign-in routes') uses `busy` when it ends within seconds, otherwise
+  `rate_limited`; a refusal after Google
   verified the address uses `no_access`, which shows only that address and
   a "Sign in with a different account" form; every other sign-in refusal
   uses `unfinished`. The

@@ -13,6 +13,7 @@ from parishkit.stewardship.responses.comparison import (
     canonical_value,
 )
 from parishkit.stewardship.responses.inputs import CensusInputs, FieldInput
+from parishkit.stewardship.responses.member_census import FULL_YEAR
 from parishkit.stewardship.responses.member_requests import (
     MAX_PROPOSED_MEMBERS,
     InvalidMemberAnswers,
@@ -88,6 +89,15 @@ def test_death_date_is_optional_civil_not_future_and_not_before_recorded_birth(v
     assert set(error.value.fields) == {"death_date"}
     # The Family's name for the field, "Date of death" (#3089).
     assert error.value.fields["death_date"].startswith("Enter a valid date of death,")
+
+
+@pytest.mark.parametrize("birth", [KnownValue(False), KnownValue(True, "0085-01-02")])
+def test_a_death_date_before_1900_asks_for_the_whole_year(birth):
+    """Without a recorded birth date nothing else would refuse year 25 (#4010)."""
+    raw = {"deceased_status": True, "death_date": "0125-03-04", "confirmed": True}
+    with pytest.raises(InvalidMemberAnswers) as error:
+        existing_answers(raw, SOURCES | {"birth_date": birth}, today=TODAY)
+    assert error.value.fields == {"death_date": FULL_YEAR}
 
 
 @pytest.mark.parametrize("value", ["", "1960-01-01", "2024-02-29", "2026-09-13"])

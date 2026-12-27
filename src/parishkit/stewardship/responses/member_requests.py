@@ -12,6 +12,8 @@ from uuid import UUID
 
 from .comparison import ValueKind
 from .member_census import (
+    FIRST_DATE,
+    FULL_YEAR,
     MEMBER_FIELDS,
     CensusField,
     InvalidMemberValue,
@@ -130,6 +132,8 @@ def existing_answers(raw, sources, *, today, held=frozenset()):
                 )
             }
         ) from None
+    if parsed and parsed < FIRST_DATE:
+        raise InvalidMemberAnswers({"death_date": FULL_YEAR})
     return {
         "deceased_status": True,
         "death_date": parsed.isoformat() if parsed else None,

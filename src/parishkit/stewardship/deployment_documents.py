@@ -3,6 +3,7 @@
 from dataclasses import asdict, fields
 from pathlib import Path
 
+from .authentication_policy import AuthenticationLimits
 from .deployment import BULK_SEND_BATCH_DEFAULT
 from .reports.export_window import DEFAULT_MINUTES
 from .runtime_network import network_document
@@ -17,7 +18,8 @@ def deployment_document(configuration, *, switches=True):
     ParishSoft base URL, #1399, and the mail redirect ``mail_redirect``,
     #1399): the provisioning record keeps only inputs, so changing a switch
     is never an input change, and an earlier release can still read the
-    record.
+    record. It also leaves out a default ``admin_starts``, which a rollback
+    then reads as its own release's default (#4011).
     """
     postgres = {
         item.name: getattr(configuration.postgres, item.name)
@@ -41,6 +43,9 @@ def deployment_document(configuration, *, switches=True):
                     values.pop(key)
                 else:
                     values[key] = str(path)
+    limits = asdict(configuration.authentication_limits)
+    if not switches and limits["admin_starts"] == AuthenticationLimits.admin_starts:
+        del limits["admin_starts"]
     result = {
         "schema_version": 1,
         "profile": str(configuration.profile),
@@ -52,7 +57,7 @@ def deployment_document(configuration, *, switches=True):
         "postgres": postgres,
         "valkey": valkey,
         "secrets": {name: str(path) for name, path in configuration.secrets.items()},
-        "authentication_limits": asdict(configuration.authentication_limits),
+        "authentication_limits": limits,
         "runtime_budget": asdict(configuration.runtime_budget),
         "runtime_network": network_document(configuration.runtime_network),
         # Every service loads its rendered document, not the operator's YAML,

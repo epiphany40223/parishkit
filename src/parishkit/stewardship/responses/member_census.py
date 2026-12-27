@@ -7,6 +7,7 @@ but never authorize arbitrary new values. No lookup sends personal data out.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
@@ -51,6 +52,11 @@ MARITAL_STATUSES = (
     "Widowed",
 )
 UNAVAILABLE = KnownValue(False)
+# The first birth or death date a Family may give, and what an earlier one gets: a
+# computer's date field reads a year typed with two digits as that year (#4010).
+# family-v1.js has both too.
+FIRST_DATE = date(1900, 1, 1)
+FULL_YEAR = "Type all four digits of the year (1900 or later)."
 MEMBER_FIELDS = (
     CensusField("prefix", "salutation", "Prefix"),
     CensusField("first_name", "firstName", "First name", required=True),
@@ -125,8 +131,11 @@ def browser_value(field, known, *, previous_unknown=False):
     return value or ""
 
 
-def _date(value, today):
-    """Require a civil date or explicit Unknown, with no host-timezone inference."""
+def _date(value, source, today):
+    """Require a civil date or explicit Unknown, with no host-timezone inference.
+
+    ParishSoft's own date stands while the Family leaves it alone, however old.
+    """
     if value == "unknown":
         return None
     try:
@@ -135,11 +144,26 @@ def _date(value, today):
         parsed = date.fromisoformat(value)
         if parsed > today:
             raise ValueError
-        return parsed.isoformat()
     except ValueError:
         raise InvalidMemberValue(
             "Enter a valid birth date, or choose Unknown."
         ) from None
+    if parsed < FIRST_DATE and not (source.available and source.value == value):
+        raise InvalidMemberValue(FULL_YEAR)
+    return parsed.isoformat()
+
+
+def plain_phone(value):
+    """A typed number as it looks (phone-v1.js's ``clean``, #4010).
+
+    A number pasted from a phone's contacts can hold direction marks and other
+    characters that nobody sees, and spaces and dashes that only look plain.
+    """
+    plain = {"Cf": "", "Zs": " ", "Pd": "-"}
+    return "".join(
+        "-" if char == "\u2212" else plain.get(unicodedata.category(char), char)
+        for char in value
+    ).strip()
 
 
 def _phone(value, source):
@@ -152,6 +176,8 @@ def _phone(value, source):
     record = phone_record(value)
     if source.available and record == source.value:
         return record
+    value = plain_phone(value)
+    record = phone_record(value)
     try:
         parsed = phonenumbers.parse(value, "US")
         if (
@@ -188,7 +214,7 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
             "Enter a valid value within the displayed length limit."
         )
     if field.kind is ValueKind.DATE:
-        return _date(value, today)
+        return _date(value, source, today)
     if field.required and not value:
         if held and not (source.value or "").strip():
             return None if source.value is None else value
