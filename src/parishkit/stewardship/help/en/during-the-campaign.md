@@ -100,6 +100,13 @@ A Family's name opens its [Timeline](help:timeline): everything about
 that Family. [Families and codes](help:families-and-codes) says which Families
 the reports count.
 
+To see which Families the next reminder is for, open
+[Campaign Family directory](page:family_directory). Set **Response** to Not
+submitted and **Campaign mail can reach** to By email, then choose
+**Apply filters**. The list also counts some that get no reminder: Families in
+the [No-reminders WorkGroup](help:no-reminders-workgroup), and those whose
+invitation [hasn't reached them](help:how-campaign-mail-works#none) by then.
+
 ## Two records for one household {#two-records}
 
 ParishSoft may hold a duplicate: two Family records for one household. Each
@@ -205,6 +212,18 @@ On [Campaign Family directory](page:family_directory), find the Family:
 email, a letter or neither.
 [Why a Family gets no email](help:how-campaign-mail-works#none) lists the
 other reasons, such as an address the mail service refused.
+
+### A Family answered, and still got a reminder {#answered}
+
+The reminder may have been on its way when the Family submitted: its
+[Timeline](help:timeline) shows both times. If not, find the household on
+[Campaign Family directory](page:family_directory), by name and by address. It
+may have [a second record](help:during-the-campaign#two-records), which hasn't
+answered. An Administrator can
+[stop the reminders](help:no-reminders-workgroup) to that one.
+
+If there is only one record and it hasn't submitted, the Family didn't finish
+the form: it needs to choose Submit.
 
 ### A Family opted out of parish email but got one {#opted-out}
 

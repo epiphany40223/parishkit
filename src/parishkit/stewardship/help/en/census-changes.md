@@ -83,6 +83,10 @@ Just mark it.
 For a Member who died, mark both Deceased and Death date. They are entered
 together.
 
+The form doesn't ask how a New Member is related to the household. If it isn't
+clear, ask the Family. Enter a spouse as Head, Husband or Wife in ParishSoft:
+campaign email goes only to those Members.
+
 For a New Member, type the ParishSoft Member DUID as you mark it, or add it
 later on the same row. A refresh can check the person only if you do. It finds
 [their Ministry requests](help:ministry-requests#enter) by the same DUID.
