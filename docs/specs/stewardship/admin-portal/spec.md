@@ -1678,8 +1678,9 @@ hours are unacknowledged; Staff and Ministry leaders never see it. It names
 each kind of problem in plain language with its count (for example "ParishSoft
 refresh failed (2×)"), links to the [log screen](#logs) filtered to CRITICAL
 operational entries from that window, and offers Acknowledge. It is drawn when
-a page loads, so today a new problem does not appear on a page left open
-([#3766](https://github.com/epiphany40223/parishkit/issues/3766)). One acknowledgement is shared: it records each
+a page loads; a problem recorded later is told on the open page by the
+[notice of a new critical problem](#new-critical-problem-on-an-open-page).
+One acknowledgement is shared: it records each
 CRITICAL entry the rendered banner counted and the acknowledging Administrator
 in append-only rows with one audit event, hides those entries for every Admin,
 and changes no log entry. The banner's form carries a signed list of those
@@ -1738,6 +1739,53 @@ and its help line. Its general "See what needs attention now in System
 health" link is left out when every listed problem links its own tile,
 and shown when any does not, so the banner always offers a way to System
 health.
+
+### New critical problem on an open page
+
+A page can stay open for hours, so an Administrator's open Admin page tells of
+a critical problem recorded after it was drawn, without a reload
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
+
+- **Where.** A small button, "New critical problem" (or "2 new critical
+  problems"), in a place kept free for it: a strip under the sidebar, which is
+  shorter by as much on every page of an Administrator, and below 60rem the end
+  of the top bar. It is in view however far the page is scrolled, covers no
+  control and moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Its
+  accessible name says which problems.
+- **Not the banner itself.** The page never draws the banner on its own, not
+  even for a reader at the top of the page: that would push the whole page down
+  just as they click, and a script cannot tell that nobody is about to. So an
+  answer that redraws other parts of the page (a page's own timed read, a sort,
+  a save) leaves the banner alone if it would add a problem to it, and the
+  notice tells of that problem. It still shortens or removes the banner when
+  problems were acknowledged elsewhere or ended.
+- **What the button does.** It draws the banner on this page, taken from Home's
+  answer as Acknowledge takes it, and moves focus to its title, which is in
+  view even where the banner is taller than the window. Nothing else on the
+  page changes, so typed text stays. The banner drawn this way carries its own
+  signed list, so Acknowledge still covers exactly what the person was shown.
+  If the read fails, the button says so and can be used again; it never loads
+  another page.
+- **When.** For each kind of problem that has an unacknowledged entry, has not
+  ended, and is not named as still going on by the banner on this page. A
+  screen reader hears it once, politely; more failures of the same kind say
+  nothing more. The notice goes when the problem was acknowledged anywhere, has
+  ended or left the 24 hours, or its banner was drawn; the same kind failing
+  again after that is new. While the button has focus it stays until focus
+  leaves it. While a modal dialog or the menu's drawer is open, which a screen
+  reader could not hear past, a new problem waits for the next poll after it.
+- **How.** The [Background work](#background-indicators) poll, every 30 seconds
+  while the page is visible, also answers `critical`: each such kind and its
+  words, no count and no entry's id. It is read by the banner's own statement
+  in place of the delivery warning's, so there is no further request, and the
+  only further query looks whether initial setup is done.
+  The poll never extends the sign-in. Only an Administrator's answer has the
+  list, and none before initial setup is done; a
+  [restore review](#restore-release) refuses the poll. After a refusal because
+  the sign-in ended, the notice goes and the polling stops.
+- **Each open tab** tells by itself, when it is visible. A page and a server of
+  different releases work together: a missing or unknown list changes nothing.
 
 ### JavaScript requirement
 
@@ -3103,7 +3151,9 @@ Administrators have two always-visible indicators:
 Family clients heartbeat while a form is actively visible, at no more than one
 request every 30 seconds. Expired/closed/ineligible sessions disappear. Worker
 heartbeats identify abandoned runs; recovery behavior is task-specific.
-Family heartbeat and Admin background-indicator polling are presence-only
+The Background work poll also carries what the
+[notice of a new critical problem](#new-critical-problem-on-an-open-page)
+needs. Family heartbeat and Admin background-indicator polling are presence-only
 requests: neither refreshes the authenticated session's idle-expiry timestamp.
 When the Admin session has ended, an indicator poll is refused and the page
 stops polling rather than repeating the refused request. Any Admin request made

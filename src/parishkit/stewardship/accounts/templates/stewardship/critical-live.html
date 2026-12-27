@@ -1,0 +1,18 @@
+{% load i18n static stewardship %}{% comment %}
+  The notice that a critical problem was recorded after this page was drawn
+  (#3766). The banner stands at the top of the page column, so drawing it by
+  itself would push the page down under the reader (UI-R-011). This notice has
+  a place of its own instead: a strip under the sidebar's menu, always kept
+  free for it, or the top bar's end below 60rem (stewardship-admin.css). It
+  covers nothing and moves nothing, however far the page is scrolled.
+
+  ui-v1.js fills and shows it from the Background work poll, which every open
+  Admin page already makes. Its button draws the banner itself on this page,
+  so typed text stays; the banner's own form then carries the list of exactly
+  what it shows. The button's words are in data attributes for the script;
+  the hidden part of its name says which problems.
+{% endcomment %}<div class="critical-live" data-critical-live data-admin-chrome data-home-url="{% url 'admin:index' %}">
+  <aside aria-label="{% translate 'New critical problems' %}" hidden>
+    {% button type="button" variant="secondary" class="button-small critical-live-show" data-critical-live-show %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span><span data-critical-live-text data-one="{% translate 'New critical problem' %}" data-many="{% translate '{count} new critical problems' %}" data-failed="{% translate "Couldn't show it. Try again" %}"></span><span class="visually-hidden" data-critical-live-kinds></span></span>{% endbutton %}
+  </aside>
+</div>

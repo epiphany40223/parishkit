@@ -96,6 +96,21 @@ def summary(counts, ended=None):
     return groups
 
 
+def open_kinds(counts, ended):
+    """The kinds of problem the banner would name as still going on, by name.
+
+    ``counts`` and ``ended`` are ``alert_counts``'s. An open Admin page's
+    poll carries them (#3766), so the page can tell of one it does not show.
+    Only the kind and the banner's own words for it: no count and no log ids,
+    which only a drawn banner signs into its Acknowledge form.
+    """
+    return [
+        {"event": event, "label": label(event)}
+        for event in sorted(counts, key=label)
+        if event not in ended
+    ]
+
+
 def all_tiled(groups):
     """Whether every one of ``summary``'s groups links its own tile.
 
