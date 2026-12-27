@@ -34,7 +34,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import refused_step, unexpected_fields
 
 from . import confirmation_commands, go_live_check, go_live_confirm
-from .admin_editing import principal
+from .admin_editing import editable_configuration, principal
 from .authentication import runtime
 from .go_live_views import _problems
 from .installation_lock import ConfigurationBusy
@@ -53,6 +53,7 @@ _FIELDS = {"review": set(), "confirm": {"review", "typed"}}
 _REFUSALS = {
     "typed": 400,
     "changed": 409,
+    "settings": 409,
     "due": 409,
     "target": 409,
     "closed": 409,
@@ -144,7 +145,8 @@ def _context(shown):
             SimpleNamespace(
                 problems=shown.preview.problems,
                 configuration=shown.preview.readiness.configuration,
-            )
+            ),
+            going_live=True,
         )
         context["preview"] = shown.preview
     return context
@@ -186,6 +188,7 @@ def review_confirm(caller, service, campaign_id):
             "request": str(shown.request.pk),
             "generation": str(shown.prepare.prepared.pk),
             "digest": readiness.digest,
+            "settings": readiness.settings,
             "target": readiness.target_state,
             "counts": confirmation_commands.preview_counts(shown.preview),
             "key": str(uuid4()),
@@ -204,6 +207,7 @@ def _binding(token):
         "request",
         "generation",
         "digest",
+        "settings",
         "target",
         "counts",
         "key",
@@ -271,7 +275,7 @@ def apply_review(caller, service, campaign_id, *, review, typed):
             caller, service, campaign_id, row.pk, prepared.pk, key=key
         )
     except StaleRecordError:
-        return _settled(caller, service, campaign_id)
+        return _settled(caller, service, campaign_id, binding)
     if not verified:
         return "origin_unverified", None
     readiness = preview.readiness
@@ -283,6 +287,8 @@ def apply_review(caller, service, campaign_id, *, review, typed):
         return "problems", None
     if readiness.target_state != binding["target"]:
         return "target", None
+    if readiness.settings != binding["settings"]:
+        return "settings", None
     if readiness.digest != binding["digest"] or token is None:
         return "changed", None
     # The counts shown depend on the preview's instant, not only on its
@@ -304,20 +310,24 @@ def apply_review(caller, service, campaign_id, *, review, typed):
         # Another Administrator's confirmation or stop won the final locks
         # (the request is no longer the open Testing draft's), or an input
         # moved under them: say which. Anything else is raised again.
-        return _settled(caller, service, campaign_id)
+        return _settled(caller, service, campaign_id, binding)
     return None
 
 
-def _settled(caller, service, campaign_id):
+def _settled(caller, service, campaign_id, binding):
     """The refusal of an Apply whose step moved while it ran, or None.
 
     A confirmation or a stop that won is said as such (None for this
     Administrator's own confirmation from another tab); a step still ready
-    had an input move under the owner's locks: "changed", to review again.
+    had an input move under the owner's locks, to review again: "settings"
+    when people or settings are not the Review's (#4026), else "changed".
     """
     shown = go_live_confirm.read(caller, service, campaign_id, preview=False)
     if shown.state != "ready":
         return _not_ready(shown)
+    applied = editable_configuration(service).active_configuration
+    if applied.digest != binding["settings"]:
+        return "settings", None
     return "changed", None
 
 

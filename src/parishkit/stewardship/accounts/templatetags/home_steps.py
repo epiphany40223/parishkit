@@ -18,6 +18,12 @@ def home_next_steps(context):
 
 
 @register.simple_tag(takes_context=True)
+def home_not_live(context):
+    """Return ``home_steps.not_live`` for this render, or None (#4019)."""
+    return home_steps.not_live(context)
+
+
+@register.simple_tag(takes_context=True)
 def home_getting_started(context):
     """Return ``home_steps.getting_started`` for the dashboard's campaign."""
     dashboard = context.get("dashboard") or {}

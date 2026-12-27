@@ -88,7 +88,6 @@ RETURNS boolean LANGUAGE sql VOLATILE SET search_path TO pg_catalog, public, pg_
           AND t.state='running' AND t.fence=r.task_fence AND t.worker_id=r.worker_id
           AND t.lease_expires_at>clock_timestamp()
           AND s.mode='testing' AND NOT s.restore_review_required
-          AND s.active_configuration_id=r.configuration_id
           AND c.go_live_gate AND c.rehearsal_epoch_id IS NULL AND c.version>=r.gate_version
           AND NOT EXISTS (SELECT 1 FROM public.stewardship_production_cancellation WHERE request_id=r.id)
           AND NOT EXISTS (SELECT 1 FROM public.stewardship_campaign_work_gate WHERE state IN ('preparing','running'))
@@ -520,7 +519,7 @@ BEGIN
         JOIN public.stewardship_campaign c ON c.id=s.current_campaign_id
         JOIN public.stewardship_campaign_credentials g ON g.campaign_id=c.id
         WHERE c.id=request.campaign_id AND c.state='draft' AND s.mode='testing'
-          AND NOT s.restore_review_required AND s.active_configuration_id=request.configuration_id
+          AND NOT s.restore_review_required
           AND g.go_live_gate AND g.rehearsal_epoch_id IS NULL AND g.version>=request.gate_version
     ) OR EXISTS (SELECT 1 FROM public.stewardship_campaign_work_gate WHERE state IN ('preparing','running'))
       OR NOT EXISTS (SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory'

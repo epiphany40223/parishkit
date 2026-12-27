@@ -63,6 +63,7 @@ SHELL_PARTS = {
     "admin-status.html",
     "admin-banners.html",
     "critical-live.html",
+    "go-live-banner.html",
     "help-panel.html",
     "help-control.html",
 }
@@ -413,6 +414,7 @@ CONVERTED_PARTS_GROUPS = {
         "share-error.html",
         "share-preview.html",
         "go-live-steps.html",
+        "planned-invitation.html",
         # Check's public web address result and its lists to re-save, which
         # System health draws too, with each row's state as Pages and emails
         # draws it (#3416).

@@ -11,7 +11,6 @@ from django.utils.translation import gettext as _
 from parishkit.stewardship import update_notes, update_policy, update_status
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.domain import Percentage
-from parishkit.stewardship.campaigns.models import ScheduleRevision
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
@@ -24,11 +23,14 @@ from parishkit.stewardship.web.stat_tiles import tile
 
 from . import campaign_wizard
 from .campaign_wizard import invitation_revision
+from .next_mail import next_family_mail
 from .policy import Capability, allows
 
 # The last days of a running campaign, its last day included, in which
 # Home says until when the end date can still be extended (#527).
 LAST_DAYS = 7
+# How many days before its start Home first says that a draft isn't live (#4019).
+NOT_LIVE_DAYS = 3
 
 
 def observe(actor, store):
@@ -114,16 +116,8 @@ def summary(actor, configuration, now):
         # the campaign's own dates, so no query.
         result["campaign_facts"] = campaign_facts(campaign, now)
     if campaign is not None:
-        result["next_mail"] = (
-            ScheduleRevision.objects.filter(
-                configuration_id=configuration.active_configuration_id,
-                campaign_id=campaign.pk,
-                kind__in=["initial", "reminder"],
-                due_at__gt=now,
-            )
-            .order_by("due_at", "record_id")
-            .values("kind", "due_at")
-            .first()
+        result["next_mail"] = next_family_mail(
+            configuration.active_configuration_id, campaign.pk, now
         )
         if allows(actor, Capability.CAMPAIGN_REPORT):
             from parishkit.stewardship.reports.responded import answers, responded
@@ -179,6 +173,8 @@ def summary(actor, configuration, now):
                 configuration, revision=result["test_email"]
             )
             result["setup_next"] = campaign_wizard.resume(wizard) if wizard else None
+            # The sample test counted until people or settings changed (#4020).
+            result["sample_resend"] = bool(wizard and wizard.resend)
     if allows(actor, Capability.CONFIGURE):
         from .integration_credentials import STOPPED, unfinished_switches
         from .integration_forms import LABELS
@@ -368,6 +364,10 @@ def campaign_facts(campaign, now):
     undone (#527). It is a calendar date, so no browser's zone shifts it, and
     the days are calendar days, so a daylight-saving change never moves the
     day the line first shows.
+
+    From ``NOT_LIVE_DAYS`` days before the start until the end date, a draft
+    has ``not_live`` (#4019): its start date, and whether that has come.
+    ``home_steps.not_live`` words it.
     """
     from zoneinfo import ZoneInfo
 
@@ -385,10 +385,13 @@ def campaign_facts(campaign, now):
     ):
         return {}
     today = now.astimezone(ZoneInfo(settings.timezone)).date()
+    facts = {}
+    if campaign.state == "draft" and start - timedelta(NOT_LIVE_DAYS) <= today <= end:
+        facts["not_live"] = {"start": start, "come": today >= start}
     if today < start:
-        return {"opens_in": (start - today).days}
+        return facts | {"opens_in": (start - today).days}
     if today <= end:
-        facts = {"days_left": (end - today).days}
+        facts["days_left"] = (end - today).days
         if campaign.state == "active" and facts["days_left"] < LAST_DAYS:
             facts["extend_until"] = end
         return facts

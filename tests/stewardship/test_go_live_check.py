@@ -164,9 +164,10 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
         "_family_emails",
         lambda preview: [(revision, "Your 2027 stewardship response")],
     )
-    (line,) = go_live_views._problems(
-        SimpleNamespace(problems=("family_test_mail_required",))
+    preview = SimpleNamespace(
+        problems=("family_test_mail_required",), mail_test_changed=False
     )
+    (line,) = go_live_views._problems(preview)
     text = str(line["text"])
     assert text.startswith("Send a sample test of an invitation or reminder, after")
     assert "Only the sample test counts" in text and "real Families" in text
@@ -177,6 +178,13 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
             "Test “Your 2027 stewardship response”",
         )
     ]
+    # One that counted until something changed says so (#4020).
+    preview.mail_test_changed = True
+    (changed,) = go_live_views._problems(preview)
+    assert str(changed["text"]) == (
+        "People or settings changed since the sample: send it again, last of all."
+    )
+    assert changed["links"] == line["links"]
 
 
 def test_an_ended_hold_names_the_buttons_own_words():

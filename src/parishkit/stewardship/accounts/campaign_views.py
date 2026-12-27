@@ -347,10 +347,11 @@ def _target(configuration, campaigns, held, campaign_id):
 
 
 def _roles_editable(configuration, campaign, editable):
-    """Whether a live campaign's Ministry roles stay open (#922, #3369).
+    """Whether a locked campaign's Ministry roles stay open (#922, #3369).
 
-    True for a locked current campaign that is not archived and asks about
-    Ministries. A draft changes the roles with its other settings instead.
+    True for a current campaign whose other settings are locked (a live one, or
+    a draft while going live, which they don't stop: #4026), that is not archived
+    and asks about Ministries. Any other draft changes them with its settings.
     """
     return (
         not editable

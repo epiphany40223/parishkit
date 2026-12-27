@@ -1,5 +1,6 @@
 """Real go-live templates with synthetic nonprivate view projections."""
 
+from datetime import timedelta
 from types import SimpleNamespace as Value
 from urllib.parse import parse_qs
 from uuid import UUID
@@ -10,6 +11,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts import (
     campaign_wizard,
     confirmation_views,
+    go_live_banner,
     go_live_check,
     go_live_confirm_views,
     stages,
@@ -223,6 +225,9 @@ def production_shown(context, campaign, state, **values):
         ]
         if direct
         else [],
+        "invitation_at": context["server_now"] + timedelta(days=2)
+        if state == "scheduled"
+        else None,
         "withdrawal_available": state == "scheduled",
     }
     return shown | values
@@ -388,9 +393,8 @@ def check_pages(context, admin, ready):
             None,
             idle | {"admin_chrome": admin | {"campaign_wizard": stepper}},
         ),
-        # The stepper counts the invitation's test as done, but Check finds
-        # no sample test that counts: the summary line follows Check (#3227
-        # D14), so the two never disagree on one page.
+        # Check finds no sample test that counts: the summary line follows
+        # Check's own read (#3227 D14), whatever the stepper read before it.
         (
             "/go-live-back-untested",
             "not_ready",
@@ -576,6 +580,15 @@ def prepare_stage(state, reason=None, index=0, current="active", **values):
     )
 
 
+def going_live(admin, stage):
+    """The chrome while Prepare stands at ``stage``: with the going-live
+    notice (#4019) of a go-live in progress, as every Admin page has it."""
+    if not stage.started:
+        return admin
+    step = go_live_banner.step(stage.state, admin=True)
+    return admin | {"go_live": True, "go_live_step": step}
+
+
 def prepare_pages(context, admin):
     """The Prepare step in each of its states (#1585 slice 3), by fixture path.
 
@@ -653,7 +666,7 @@ def prepare_pages(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/go-live-prepare.html",
-                context | {"admin_chrome": admin} | values,
+                context | {"admin_chrome": going_live(admin, stage)} | values,
             ),
         )
     review = prepare_stage("ready", None, 3)
@@ -739,7 +752,14 @@ def confirm_shown(context, state, prepare_state="ready", reason=None, **values):
         )
     )
     shows_preview = state in {"ready", "problems"}
-    return Confirm(state, prepare, preview if shows_preview else None)
+    return Confirm(
+        state,
+        prepare,
+        preview if shows_preview else None,
+        invitation_at=context["server_now"] + timedelta(days=2)
+        if target == "scheduled"
+        else None,
+    )
 
 
 def confirm_pages(context, admin):
@@ -800,7 +820,7 @@ def confirm_pages(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/go-live-confirm.html",
-                context | {"admin_chrome": admin} | values,
+                context | {"admin_chrome": going_live(admin, shown.prepare)} | values,
             ),
         )
     ready = states[0][1]
@@ -808,6 +828,7 @@ def confirm_pages(context, admin):
         ("/go-live-confirm-review", {"review": "synthetic-review", "shown": ready}),
         ("/go-live-confirm-review-typed", {"refused": "typed"}),
         ("/go-live-confirm-review-changed", {"refused": "changed"}),
+        ("/go-live-confirm-review-settings", {"refused": "settings"}),
         ("/go-live-confirm-review-due", {"refused": "due"}),
         ("/go-live-confirm-review-closed", {"refused": "closed"}),
         ("/go-live-confirm-review-origin", {"refused": "origin_unverified"}),

@@ -5297,7 +5297,8 @@ without scrolling. **Exception:** Home after a close while mail is paused
   of **link cards**: each card is one link whose text reads the page's
   name, then its count in large tabular figures and what the count means
   ("12", "not yet entered"), in that DOM order; a name that already says
-  what the count means has the count alone. A card is two short
+  what the count means has the count alone. A card without a count may say
+  under its name why it is the next thing to do (#4020). A card is two short
   lines, so a row of them stays compact in wide fonts: the page's name
   above what the count means, with the count large at the card's end,
   spanning both lines. The card's start bar reinforces the count and is

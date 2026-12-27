@@ -99,7 +99,7 @@ def test_paused_testing_draft_resumes_first():
     """A paused Testing draft (#531): Pause and resume mail, then the whole
     Testing list, Continue campaign setup included."""
     revision = uuid4()
-    setup = SimpleNamespace(label="Mail settings", url="/setup/mail/")
+    setup = SimpleNamespace(key="mail", label="Mail settings", url="/setup/mail/")
     testing = home_steps.next_steps(
         "testing", menu(), test_email=revision, setup_next=setup
     )
@@ -108,6 +108,70 @@ def test_paused_testing_draft_resumes_first():
     )
     assert labels(paused) == ["Pause and resume mail", *labels(testing)]
     assert labels(testing)[0] == "Continue campaign setup: Mail settings"
+
+
+def test_the_changed_sample_is_said_once_where_it_is_sent():
+    """People or settings changed since the sample (#4020): the first step
+    leads to sending it again and says why; while an earlier step is to do,
+    the email's own card says it. Drawn under the card's name."""
+    words = "People or settings changed since the sample: send it again, last of all."
+    revision = uuid4()
+    url = reverse("admin:campaign_mail", args=[revision])
+
+    def noted(key, state="testing", resend=True):
+        """The noted cards' names and links while step ``key`` is next."""
+        steps = home_steps.next_steps(
+            state,
+            menu(),
+            test_email=revision,
+            setup_next=SimpleNamespace(key=key, label="Preview", url=url),
+            resend=resend,
+        )
+        assert {step.why for step in steps} <= {None, words}
+        return [(step.label, step.url) for step in steps if step.why]
+
+    first = [("Continue campaign setup: Preview", url)]
+    assert noted("mail_test") == noted("mail_test", "testing_paused") == first
+    assert noted("images") == [("Preview and test email", url)]
+    assert noted("mail_test", resend=False) == []
+    html = render_to_string(
+        "stewardship/components/link-cards.html",
+        {"cards": [home_steps.Step("Preview", url, why=words)]},
+    )
+    assert (
+        f'<a href="{url}"><span class="link-card-label">Preview</span> '
+        f'<span class="link-card-note">{words}</span></a>'
+    ) in html
+
+
+def test_a_card_without_its_count_does_not_say_what_the_count_means():
+    """A count that can't be read leaves the card its name alone: never "To
+    review changes" with the number missing (#1690)."""
+    html = render_to_string(
+        "stewardship/components/link-cards.html",
+        {"cards": [home_steps.Step("To review", "/admin/", note="changes")]},
+    )
+    assert (
+        '<a href="/admin/"><span class="link-card-label">To review</span></a>' in html
+    )
+
+
+def test_the_near_start_line_replaces_continue_setup_go_live():
+    """Needs attention asks to go live close to the start (#4019), so Next
+    steps doesn't ask for the same thing; its Go live card stays."""
+    setup = SimpleNamespace(key="go_live", label="Go live", url="/go-live/")
+    context = {
+        "admin_chrome": {"admin": True, "sections": [{"items": list(menu().values())}]},
+        "configuration": SimpleNamespace(mode="testing"),
+        "principal": SimpleNamespace(roles={"administrator"}),
+        "dashboard": {"campaign": campaign(), "setup_next": setup},
+    }
+    asked = labels(home_steps.home(context))
+    assert asked[0] == "Continue campaign setup: Go live" and asked[-1] == "Go live"
+    context["dashboard"]["campaign_facts"] = {
+        "not_live": {"start": None, "come": False}
+    }
+    assert labels(home_steps.home(context)) == asked[1:]
 
 
 def test_steps_follow_the_viewers_menu():
@@ -216,6 +280,7 @@ def test_active_and_paused_steps_carry_the_open_counts():
         "/ministry_report/?stage=to_enter_by_hand",
         None,
         6,
+        None,
         None,
         None,
         None,
