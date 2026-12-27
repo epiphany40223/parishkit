@@ -3212,7 +3212,9 @@ the engine collects them, and each product only declares its own.
     which applies only while checking is on. With checking on and
     installing off, the updater checks once a day, at the first check
     inside the window, and reports an available release on Home and in
-    the log, installing nothing.
+    the log, installing nothing. *(Proposed, #3214)* The status file keeps
+    it for Home (**The release not installed**,
+    [HT-R-031](#logging-and-status)).
   - **`parishkit-PRODUCT-update --now`,** run by hand on the host, is an
     explicit operator action and the one hand-run upgrade path
     ([HT-R-033](#host-state-and-locks)). It contacts GitHub even when
@@ -4021,9 +4023,9 @@ notices.
     turn last used (likewise, #3574), the last refusal notified
     (sent once while its cause repeats, as **The refusal notified**
     says), the two fields of **A stuck update** (#3628), how often
-    the policy checks (**How often it checks**, #3641) and the policy
-    used (**The settings in force**, #3214), and reading
-    nothing from one
+    the policy checks (**How often it checks**, #3641), the policy
+    used (**The settings in force**, #3214) and the release not installed
+    (**The release not installed**, #3214), and reading nothing from one
     of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
     ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
@@ -4158,6 +4160,47 @@ notices.
       writes `source` and `said` alone, since its window would be told in
       the wrong zone. If the three cannot be reckoned, the log says so and
       the file is written without them: no update depends on them.
+  - **The release not installed.** *(Proposed, #3214)* `available` names
+    the release that this server could install and has not, so that the
+    portal can tell of it while nothing installs it by itself (P-21).
+    `waiting` cannot serve: it is what this run alone did not install, so
+    the next firing, which looks for nothing, clears it.
+
+    ```json
+    {
+      "release": "stewardship-v1.60.0",
+      "found": "2027-01-15T07:30:00Z",
+      "not_before": null
+    }
+    ```
+
+    - `found` is since when it is the release named here, without a break.
+      `not_before` is null for a release whose record the run verified and
+      that may be installed. It is a time while no newer release is old
+      enough (P-4): from then on the oldest of them, which this then names,
+      is. That one is not verified yet. The time goes by the policy of the
+      run that looked: a changed `deferral_days` counts from the next look.
+    - Each run whose resolution gave an answer writes it anew, with null when
+      no release may be installed: none newer, each withdrawn (P-5), marked on
+      this server or behind such a one (HT-R-032), or waiting for a person or
+      for a newer running release. Any other run carries it over: one that
+      looks for nothing, that got no answer, or that was cut short. So does
+      one to a release that `--to` names, if that one may not be installed or
+      the one kept is newer, since it verified none above that; one withdrawn
+      meanwhile goes at the next look.
+    - It is never a release that runs or is older than the one that does. So
+      an update, and `--record-running`, end it; a person's rollback does too,
+      by its mark. While a change waits for a person it may stay, and the
+      portal does not show it.
+    - It is always written. A file of an updater before this has none, which
+      reads as none known, also when such an updater writes the file between
+      two runs of a newer one: the next look finds the release again. So does
+      a value in no form. A `found` still to come, from a clock put right,
+      starts again now.
+    - It does not say whether a release carries security fixes, since
+      [the release record](#the-release-record) does not.
+    - No notice tells of it (HT-R-026): installing turned off is somebody's
+      choice.
   - **How often it checks.** *(Proposed,
     [#3641](https://github.com/epiphany40223/parishkit/issues/3641))*
     `checks` is `{"every": "day", "since": null}`, by which the portal

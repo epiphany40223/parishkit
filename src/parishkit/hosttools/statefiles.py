@@ -58,12 +58,13 @@ MIGRATIONS = ("none", "partial", "finished")
 # because the site was busy and since when ``busy`` has given no answer
 # (*Proposed, #3628*, ``engine.Update.busy_status``); and how often the
 # policy has the timer check (*Proposed, #3641*, ``engine.Update.checks_due``);
-# and the policy the last run that read one used (*Proposed, #3214*,
-# ``engine.Update.policy_used``).
+# the policy the last run that read one used (*Proposed, #3214*,
+# ``engine.Update.policy_used``); and the release found that is not installed
+# (*Proposed, #3214*, ``engine.Update.not_installed``).
 CARRIED = (
     *("last_update", "notified", "last_check", "last_successful_check"),
     *("first_written", "turn_used", "put_off", "busy_unanswered", "checks"),
-    "policy",
+    *("policy", "available"),
 )
 # The fields of ``policy``, and the only ones of it carried over.
 POLICY = ("source", "said", "settings", "read_at", "next")
