@@ -98,6 +98,10 @@ These are the campaign Families that no Family head's valid email reaches and
 that have a usable mailing address. While the box is ticked,
 **Campaign mail can reach** is set to By postal mail only.
 
+ParishSoft gives this site only the Home address. Before you send letters, look
+in ParishSoft for Families with a separate mailing address, and use that one. A
+Family without a usable Home address isn't on the postal list.
+
 ## List the Families behind a count {#response}
 
 **Response** lists the Families behind a count on [Response

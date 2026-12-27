@@ -15,6 +15,7 @@ from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.exports import csv_cell
 
 from .directory_documents import (
+    ADDRESS_DETAIL,
     COUNTED_DETAIL,
     HEAD_EMAILS_DETAIL,
     UNADDRESSED_DETAIL,
@@ -132,7 +133,8 @@ def address_blocks(document):
 
 
 def directory_frame(document):
-    """The shared page frame with the directory's counts and filters."""
+    """The shared page frame with the directory's counts and filters, and, on
+    the postal file, which address it holds."""
     from .pdf_design import PdfFrame
 
     details = dict(document.metadata)
@@ -143,6 +145,8 @@ def directory_frame(document):
             "(address left blank)"
         )
     lines = [f"{counts} · Filters: {details['Filters applied']}"]
+    if document.postal:
+        lines.append(details[ADDRESS_DETAIL])
     # Head emails read from newer ParishSoft data than the capture, and the
     # moment the Response choice was counted (#933), when the file has them.
     for key in (HEAD_EMAILS_DETAIL, COUNTED_DETAIL):

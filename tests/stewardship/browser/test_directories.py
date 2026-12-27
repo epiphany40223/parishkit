@@ -428,7 +428,8 @@ def test_mailing_columns_lock_reach_to_postal_mail_only(page, component_origin):
     page.locator('[aria-controls="directory-reach-tip"]').click()
     assert "By postal mail only" in page.locator("#directory-reach-tip").inner_text()
     page.locator('[aria-controls="directory-mailing-tip"]').click()
-    assert "mail-merge" in page.locator("#directory-mailing-tip").inner_text()
+    mailing_tip = page.locator("#directory-mailing-tip").inner_text()
+    assert "mail-merge" in mailing_tip and "only the Home address" in mailing_tip
     # While locked, the reader's own reach is what the form sends; the server
     # applies "By postal mail only" itself.
     mailing.check()

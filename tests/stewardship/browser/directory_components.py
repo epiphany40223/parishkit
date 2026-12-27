@@ -26,6 +26,7 @@ from parishkit.stewardship.reports.directories import (
     head_email_groups,
     response_columns,
 )
+from parishkit.stewardship.reports.directory_documents import ADDRESS_NOTE
 from parishkit.stewardship.reports.directory_views import (
     FIELD_IDS,
     FIELD_LINES,
@@ -330,6 +331,7 @@ def components(context, admin):
                 # ... and may see codes (#3018) unless the page says not.
                 context
                 | {"admin_chrome": admin, "request": VIEWER, "show_codes": True}
+                | {"address_note": ADDRESS_NOTE}
                 | data,
             ),
         )

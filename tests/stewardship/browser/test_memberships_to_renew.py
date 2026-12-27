@@ -96,20 +96,22 @@ def test_a_filter_applies_in_place_and_updates_the_counts(page, component_origin
     page.evaluate(MARK)
     menu = page.locator("#renewals-status option")
     assert menu.all_text_contents() == [
-        "To renew (19)",
+        "To renew (18)",
+        "Leave to review (1)",
         "Renewed (8)",
         "No end date (1)",
         "Role no longer counts (1)",
         "Member gone (1)",
         "Every status (30)",
     ]
-    has_count(page.locator("#table tbody tr"), 19)
+    has_count(page.locator("#table tbody tr"), 18)
     page.locator("#renewals-ministry").select_option("5")
     page.get_by_role("button", name="Apply filters").click()
     has_count(page.locator("#table tbody tr"), 6)
     has_text(menu.first, "To renew (6)")
     assert menu.all_text_contents() == [
         "To renew (6)",
+        "Leave to review (0)",
         "Renewed (8)",
         "No end date (1)",
         "Role no longer counts (0)",

@@ -9225,6 +9225,12 @@ plan, cancels redundant pending outbox rows, records semantic coverage, clears
 pause holds/control, and queues only selected messages in one transaction.
 Submission receipts remain distinct and are all released. Failure leaves every
 message held; stable fulfillment keys prevent duplicate delivery.
+Only an overdue reminder is combined with an overdue invitation; a reminder
+still to come keeps its time. So when the resume would send an invitation and a
+reminder is due within two days, the preview gives that reminder's time and says
+to move it on Campaign calendar first if that is too soon
+([#4034](https://github.com/epiphany40223/parishkit/issues/4034)). Schedules can
+be changed while mail is paused.
 
 If the campaign closes while paused, invitation/reminder work is terminally
 skipped and its pending outbox cancelled under the ordinary close policy. A
@@ -11324,7 +11330,7 @@ their counts:
 
 | Group | Row | Counted by | Above zero |
 | --- | --- | --- | --- |
-| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, with how many of them ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
 | Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh; Look at zero too | Look |

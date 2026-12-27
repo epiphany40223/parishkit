@@ -82,6 +82,10 @@ gets its invitation by postal mail. For the others, no campaign mail reaches
 them. [Campaign Family directory](help:family-directory#reach) shows which
 is which.
 
+ParishSoft gives this site only the Home address. Before you send letters, look
+in ParishSoft for Families with a separate mailing address, and use that one. A
+Family without a usable Home address isn't on the postal list.
+
 ## Related {#related}
 
 - [During the campaign: follow responses](help:during-the-campaign#responses)

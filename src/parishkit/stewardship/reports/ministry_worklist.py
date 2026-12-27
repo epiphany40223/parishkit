@@ -654,7 +654,7 @@ UNDONE = (
 )
 
 
-def _asked_again(rows):
+def asked_again(rows):
     """When the Family last asked again for, or undid, each decided request shown.
 
     Returns ``{request id: (asked, undone, taken off)}``: the first two each the
@@ -974,7 +974,7 @@ def decorate(
         hub = allows(principal, Capability.CAMPAIGN_REPORT)
         families = _family_ids(rows) if hub else {}
     decisions = _last_decisions(rows, leader) if decisions is None else decisions
-    asked = _asked_again(rows) if asked is None else asked
+    asked = asked_again(rows) if asked is None else asked
     contacts = contacts or {}
     replacements = {}
     for other in every:

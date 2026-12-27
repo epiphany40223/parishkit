@@ -48,6 +48,7 @@ from .test_delivery_control_postgresql import (  # noqa: F401
     accepted_sender_check,
     delivery_scheduled,
 )
+from .test_family_send_stop_postgresql import stop
 from .test_reminder_workgroup_postgresql import NAME, record
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
@@ -212,6 +213,41 @@ def test_resume_skips_workgroup_reminders_and_keeps_the_invitation(
         reminders * (count - 1)
     )
     assert ScheduleOccurrence.objects.filter(state="skipped").count() == reminders
+
+
+def test_the_preview_names_no_reminder_that_nobody_gets(delivery_scheduled):
+    """``reminder_soon`` (#4034) follows the plan: no reminder follows an
+    invitation to a WorkGroup Family, nor one that was stopped."""
+    item = delivery_scheduled
+    due = {
+        kind: ScheduleDefinition.objects.filter(kind=kind)
+        .order_by("current_revision__due_at")
+        .values_list("current_revision__due_at", flat=True)
+        .first()
+        for kind in ("initial", "reminder")
+    }
+    duids = set(
+        FamilyCampaign.objects.filter(campaign=item.campaign).values_list(
+            "family_duid", flat=True
+        )
+    )
+
+    def soon():
+        """What the preview would say once the invitation is due."""
+        with campaign_clock(due["initial"]), web_login():
+            return commands.reminder_soon(item.campaign.pk)
+
+    follows = due["reminder"].isoformat()
+    record(NAME, duids)
+    # A recorded WorkGroup counts only while the campaign names one.
+    assert soon() == follows
+    set_workgroup(item, NAME)
+    assert soon() is None
+    record(NAME, set())
+    assert soon() == follows
+    with campaign_clock(due["initial"]):
+        stop(item.campaign)
+    assert soon() is None
 
 
 def deliver_invitation(item, family):

@@ -34,13 +34,15 @@ from parishkit.stewardship.storage import StaleRecordError
 from ..campaign_factory import schedule
 from ..content_factory import content
 from . import test_setup_preview_postgresql as preview_inputs
-from .campaign_builders import advance, campaign_clock
+from .auth_builders import unguarded
+from .campaign_builders import advance, campaign_clock, change
 from .preview_builders import assert_out_of_date, previews_aged
 from .report_builders import add_digest
 from .setup_inputs import stage
 from .snapshots import db_snapshots  # noqa: F401
 from .task_logins import web_login
 from .test_campaign_mail_postgresql import deliver
+from .test_family_send_stop_postgresql import stop
 from .test_outbox_postgresql import claim
 from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
@@ -459,6 +461,113 @@ def test_failed_initial_defers_only_its_family_not_campaign_resume(
             execution = claim_delivery(held_reminder)
             with pytest.raises(FamilyDeliveryHeld, match="recovery is held"):
                 begin(held_reminder, execution)
+
+
+def reminders_due():
+    """The reminder schedules' current send times, in order."""
+    return list(
+        ScheduleDefinition.objects.filter(kind="reminder")
+        .order_by("current_revision__due_at")
+        .values_list("current_revision__due_at", flat=True)
+    )
+
+
+def test_resume_preview_says_that_a_reminder_follows(delivery_scheduled):
+    """A held invitation and a reminder due within two days: the preview gives
+    the reminder's time. Once the reminders are moved, which a pause allows,
+    or their times have passed, it says nothing (#4034)."""
+    item = delivery_scheduled
+    path = reverse("admin:delivery_control")
+    words = "A reminder goes out soon after these invitations"
+    first, *_, last = reminders_due()
+    initial = ScheduleDefinition.objects.select_related("current_revision").get(
+        kind="initial"
+    )
+    invited = initial.current_revision.due_at
+
+    def preview():
+        """The Resume preview as the page draws it, and the time it gives."""
+        with web_login():
+            response = post(
+                item.browser, path, {"action": "preview_resume", "reason": "Ready"}
+            )
+        assert response.status_code == 200, response.content
+        shown = response.context["preview"]
+        assert shown["selection"]["family"]["selected"] == 1
+        assert (words in response.content.decode()) is bool(shown["reminder"])
+        return shown["reminder"]
+
+    with campaign_clock(invited), web_login():
+        # The page sets the CSRF cookie that the posts below need.
+        assert item.browser.get(path).status_code == 200
+        _, token = commands.preview_pause(*item.arguments, reason="Look first")
+        commands.confirm(*item.arguments, token=token)
+    with campaign_clock(invited):
+        assert preview() == first.isoformat()
+    with campaign_clock(last):
+        assert preview() is None
+    store = item.arguments[1].store
+    with campaign_clock(invited):
+        rows = [
+            {
+                "operation": "update",
+                "section": "schedules",
+                "id": str(row.pk),
+                "values": row.current_revision.values
+                | {
+                    "date": (
+                        datetime.fromisoformat(row.current_revision.values["date"])
+                        + timedelta(days=3)
+                    )
+                    .date()
+                    .isoformat()
+                },
+            }
+            for row in ScheduleDefinition.objects.select_related(
+                "current_revision"
+            ).filter(kind="reminder")
+        ]
+        assert change(store, store.active(), uuid4(), rows).state == "applied"
+        assert min(reminders_due()) > invited + timedelta(days=2)
+        assert preview() is None
+    item.campaign.refresh_from_db()
+    assert item.campaign.delivery_paused
+
+
+def test_no_reminder_follows_an_invitation_that_resume_does_not_send(
+    delivery_scheduled,
+):
+    """Not before the invitation is due, nor to a Family that answered, nor
+    once its email has failed. A stopped reminder gives way to the next."""
+    item = delivery_scheduled
+    first, second, *_ = reminders_due()
+    occurrence, message = future_message(item)
+
+    def soon(moment):
+        """What the preview would say at ``moment``."""
+        with campaign_clock(moment), web_login():
+            return commands.reminder_soon(item.campaign.pk)
+
+    due = occurrence.due_at
+    assert soon(due - timedelta(minutes=1)) is None
+    assert soon(due) == first.isoformat()
+    # A reminder still to come can be stopped once it is prepared.
+    reminder = ScheduleDefinition.objects.select_related("current_revision").get(
+        kind="reminder", current_revision__due_at=first
+    )
+    future_message(item, definition=reminder)
+    with campaign_clock(due):
+        stop(item.campaign, definition=reminder)
+    assert soon(due) == second.isoformat()
+    families = FamilyCampaign.objects.filter(campaign=item.campaign)
+    with unguarded():
+        families.update(effective_submission_id=uuid4())
+    assert soon(due) is None
+    with unguarded():
+        families.update(effective_submission_id=None)
+    assert soon(due) == second.isoformat()
+    fail_retained(occurrence, message)
+    assert soon(due) is None
 
 
 def accepted_sender_check(item, monkeypatch, tmp_path):

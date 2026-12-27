@@ -8,10 +8,10 @@ roles: [administrator, staff]
 phase: after
 ---
 
-This list has a row for each Member and Ministry a Family kept on the
-form: everything it did not ask to leave. Use it after the campaign to set a
-new end date in ParishSoft for each one. Joins and leaves are on
-[Ministry requests](page:ministry_report) instead.
+This list has a row for each Member and Ministry that a Family kept on the
+form, or that the Member keeps because you ignored the request to leave. Use it
+after the campaign to set a new end date in ParishSoft for each one. Joins and
+leaves are on [Ministry requests](page:ministry_report).
 
 Each row shows the end date ParishSoft has now, from its last
 refresh. The list is shown for every campaign that asks about Ministries.
@@ -29,6 +29,12 @@ memberships have no end date, nearly every row says **No end date**.
   form did not show, because its role doesn't count, is not listed.
 - A Family's latest answer decides what it kept. If it answers again, or
   you enter its paper card, its rows follow the new answer.
+- Your decision on a request to leave counts too. An accepted one, or one you
+  added, has no row. If you edited it into another Ministry, the first Ministry
+  is listed and the other is not. An ignored one is listed as **To renew**.
+- A Member the Family reported as moved or deceased has rows only while you
+  haven't accepted that on [Census changes](page:census_changes): **Leave to
+  review** until you decide, and **To renew** once you ignore it.
 - A Member with two roles in one Ministry has one row. Its end date is the
   later one, so renewing either role counts.
 - A Family that answers after a membership's end date has passed has no row
@@ -54,8 +60,9 @@ the filters.
 Each row compares the end date ParishSoft has now with the one it had when
 the Family first answered.
 
-- **To renew**: ParishSoft's end date is not later yet. These are the only
-  rows that need you.
+- **To renew**: ParishSoft's end date is not later yet. Renew these.
+- **Leave to review**: don't renew it yet: somebody must decide whether the
+  Member leaves. See [Decide a leave](help:memberships-to-renew#leave).
 - **Renewed**: ParishSoft now has a later end date, or none. A later answer
   from the Family does not undo this.
 - **No end date**: the membership had no end date when the Family answered,
@@ -70,6 +77,22 @@ the Family first answered.
 Any later date counts as renewed. A date set before the Family first
 answered does not: it was already there when they answered. Each **Status**
 choice shows how many rows it has.
+
+## Decide a leave {#leave}
+
+For a row at **Leave to review**, find the request on
+[Ministry requests](page:ministry_report) before the end date, or on
+[Census changes](page:census_changes) if the Family reported that the Member
+moved or died. Ignore it, and the row moves to **To renew**. Accept it, and the
+row goes away.
+
+Some requests are already accepted, entered or confirmed. The Family chose to
+continue since, or ParishSoft has the Member in the Ministry again. Ask the
+Family, send the request back to To review, then decide it again.
+
+If there is no request, ask the Family. Then add the leave on
+[Ministry requests](page:ministry_report): the row goes away. If the Member
+stays, send that leave back to To review and ignore it.
 
 ## A membership says Not in ParishSoft {#gone}
 
