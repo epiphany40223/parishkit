@@ -59,6 +59,8 @@ class Household:
     values: dict = field(default_factory=dict)
     # The same for the Family.
     family: dict = field(default_factory=dict)
+    # The end date of the Member's Choir membership; None has them in none.
+    choir: str | None = None
 
     def begin(self, *, live=True):
         """Read ParishSoft, open the campaign (or keep its Testing rehearsal)
@@ -94,6 +96,11 @@ class Household:
             "memberStatus": self.status,
             **self.values,
         }
+        if self.choir:
+            [role] = data.ministry_type_memberships[4]["membership"]
+            data.ministry_type_memberships[4]["membership"] = [
+                role | {"memberId": 5, "endDate": self.choir}
+            ]
         if self.dated:
             data.members[5]["dateOfDeath"] = self.died
         if self.listed:

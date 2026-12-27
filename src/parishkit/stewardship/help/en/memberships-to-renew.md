@@ -32,6 +32,9 @@ memberships have no end date, nearly every row says **No end date**.
 - Your decision on a request to leave counts too. An accepted one, or one you
   added, has no row. If you edited it into another Ministry, the first Ministry
   is listed and the other is not. An ignored one is listed as **To renew**.
+- A Member the Family reported as moved or deceased has rows only while you
+  haven't accepted that on [Census changes](page:census_changes): **Leave to
+  review** until you decide, and **To renew** once you ignore it.
 - A Member with two roles in one Ministry has one row. Its end date is the
   later one, so renewing either role counts.
 - A Family that answers after a membership's end date has passed has no row
@@ -78,8 +81,10 @@ choice shows how many rows it has.
 ## Decide a leave {#leave}
 
 For a row at **Leave to review**, find the request on
-[Ministry requests](page:ministry_report) before the end date. Ignore it, and
-the row moves to **To renew**. Accept it, and the row goes away.
+[Ministry requests](page:ministry_report) before the end date, or on
+[Census changes](page:census_changes) if the Family reported that the Member
+moved or died. Ignore it, and the row moves to **To renew**. Accept it, and the
+row goes away.
 
 Some requests are already accepted, entered or confirmed. The Family chose to
 continue since, or ParishSoft has the Member in the Ministry again. Ask the

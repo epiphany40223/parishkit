@@ -34,6 +34,7 @@ from ..campaign_factory import financial
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
+from .household_reports import DECEASED, MOVED, Household, died, moved
 from .leader_builders import grant_role
 from .response_builders import (
     activate_response_service,
@@ -124,10 +125,10 @@ def answered(harness, *, pantry=False, commitment=False, **choices):
     return harness, FamilyCampaign.objects.get(pk=submission.family_id).family_duid
 
 
-def staff_browser(harness, google):
+def staff_browser(harness, google, email="staff@example.org"):
     """A signed-in Staff member's browser."""
-    grant_role(harness.service.store, "staff@example.org", "staff")
-    google[0]["email"] = "staff@example.org"
+    grant_role(harness.service.store, email, "staff")
+    google[0]["email"] = email
     browser, login = signed_in()
     assert login.status_code == 302
     return browser
@@ -201,6 +202,14 @@ class Reviewed:
         self.staff = actor(self.harness, {"staff"}, ())
         self.browser = staff_browser(self.harness, google)
 
+    @classmethod
+    def over(cls, harness, google):
+        """The same reading of a harness that has its answers already."""
+        self = cls.__new__(cls)
+        self.harness = harness
+        self.browser = staff_browser(harness, google, "reader@example.org")
+        return self
+
     def leave(self, ministry=4):
         """The request to leave ``ministry`` that nobody withdrew."""
         return MinistryRequest.objects.exclude(
@@ -231,13 +240,14 @@ class Reviewed:
         }
         decide(self.harness, self.staff, "add", fields=fields)
 
-    def listed(self):
-        """Each listed Ministry's Status. Finish the campaign's count is the
-        page's own To renew."""
+    def listed(self, member="3"):
+        """Each Ministry's Status listed for ``member``, the only one with rows.
+        Finish the campaign's counts are the page's own."""
         _, body = get(self.browser, ROUTE + "?status=all")
         found = {}
         for row in re.findall(r"<tr>.*?</tr>", rows_of(body), re.S):
             if status := re.search(r"</svg>([^<]+)</span>", row):
+                assert f">{member}</td>" in row
                 name = "Choir" if "<td>Choir</td>" in row else "Food pantry"
                 assert f"<td>{name}</td>" in row and name not in found
                 found[name] = status[1]
@@ -411,6 +421,31 @@ def test_a_member_who_left_the_parish(response_service, google):
     assert home.listed() == {"Choir": "To renew"}
     refresh(home.harness, "2099-12-31", memberStatus="Inactive")
     assert home.listed() == {"Choir": "Member gone"}
+
+
+@pytest.mark.parametrize("says, field", [(moved, MOVED), (died(), DECEASED)])
+def test_a_member_reported_as_gone(response_service, google, says, field):
+    """Their memberships wait for the decision, are to renew once Staff ignore
+    the report, and have no row once Staff accept it (#4035)."""
+    home = Household(response_service, choir="2099-12-31").begin()
+    page = Reviewed.over(home.harness, google)
+    home.answer(says)
+    waits, renew = {"Choir": "Leave to review"}, {"Choir": "To renew"}
+    assert page.listed("5") == waits
+    home.decide(field, "ignore")
+    assert page.listed("5") == renew
+    # The Family's next answer has the Member again.
+    home.answer()
+    assert page.listed("5") == renew
+    home.answer(says)
+    assert page.listed("5") == waits
+    home.enter(field)
+    assert page.listed("5") == {}
+    # A refresh Confirms it; then ParishSoft has the Member in the Family again.
+    home.refresh(status="Inactive" if field == MOVED else "Deceased")
+    assert page.listed("5") == {}
+    home.refresh(status="Active")
+    assert page.listed("5") == waits
 
 
 def test_a_request_to_join_a_ministry_the_member_is_in(response_service, google):

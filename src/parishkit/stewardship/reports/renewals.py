@@ -26,6 +26,9 @@ What a row is, read with no schema change:
   still to review ends nothing yet. Each request's stage, its choice and
   "Family chose to continue" come from the code that owns them
   (``workflows.review.placement``, ``ministry_rule``, ``asked_again``).
+- **A Member reported as moved or deceased.** The answer then has no Ministry
+  part for them. Their memberships are kept once Staff Ignore the report, and
+  wait like a leave while it is to review (``staying``, #4035).
 - **The end date to beat.** The one the membership had in the snapshot of
   the Family's first response that showed it. Not the latest response's: a
   Family that answers again after Staff renewed, or whose paper card Staff
@@ -58,9 +61,9 @@ A row's **Status** (``status_of``):
 
 The rows are read in Python, by the web login, from tables it already reads
 for the Family form (``responses/grants.py``): one read of the responses, one
-of their configurations, two of the requests to leave, one of the rosters and
-one of the Members, the last two over every snapshot the responses were
-checked against and the current one.
+of their configurations, two of the requests to leave, up to three of the
+Members reported gone, one of the rosters and one of the Members, the last
+two over every snapshot the responses were checked against and the current one.
 """
 
 import csv
@@ -71,6 +74,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import reduce
 from operator import or_
+from types import MappingProxyType
 
 from django.db.models import F, OuterRef, Q, Subquery
 from django.utils.translation import gettext_lazy as _
@@ -82,9 +86,15 @@ from parishkit.stewardship.campaigns.active_roles import (
 )
 from parishkit.stewardship.campaigns.configuration import commitment_start
 from parishkit.stewardship.campaigns.models import Campaign, CampaignConfiguration
+from parishkit.stewardship.pipeline import Stage, census_placement
 from parishkit.stewardship.responses.ministry_rule import Standing
-from parishkit.stewardship.responses.models import Submission
-from parishkit.stewardship.responses.reviewed import MINISTRY_HISTORY, standing
+from parishkit.stewardship.responses.models import ProposedChange, Submission
+from parishkit.stewardship.responses.refresh_checks import check_states
+from parishkit.stewardship.responses.reviewed import (
+    HISTORY_EXECUTIONS,
+    MINISTRY_HISTORY,
+    standing,
+)
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.snapshot_names import current_snapshot, name_rows
@@ -365,6 +375,22 @@ def status_of(then, now, *, present=None, gone=False):
     return TO_RENEW
 
 
+def staying(stages, *, gone):
+    """Whether a Member the Family reported as moved or deceased stays (#4035).
+
+    ``stages`` are those of the reports in force, and ``gone`` is whether
+    today's data no longer has the Member (``member_gone``). False when there
+    is no report, or Staff accepted one; None while that is to be decided, also
+    when a refresh Confirmed that they left and ParishSoft has them again.
+    """
+    undecided = {Stage.TO_REVIEW, Stage.CONFLICT}
+    if not gone:
+        undecided.add(Stage.CONFIRMED)
+    if not stages or stages - undecided - {Stage.IGNORED}:
+        return False
+    return None if stages & undecided else True
+
+
 def first_held(responses, member, ministry, answered):
     """The membership as the first of ``responses`` that showed it held it.
 
@@ -376,7 +402,7 @@ def first_held(responses, member, ministry, answered):
     return next(
         answered[response.form][(member, ministry)]
         for response in responses
-        if member in response.members
+        if (member in response.members or response is responses[-1])
         and (member, ministry) in answered.get(response.form, {})
     )
 
@@ -435,7 +461,16 @@ def held_on(membership, day):
     )
 
 
-def kept_rows(families, answered, today, present, members_now, leaves, commitment=None):
+def kept_rows(
+    families,
+    answered,
+    today,
+    present,
+    members_now,
+    leaves,
+    commitment=None,
+    reports=MappingProxyType({}),
+):
     """One row for each membership that was kept, with today's end date.
 
     ``families`` holds each Family's counted responses, oldest first; the
@@ -446,21 +481,28 @@ def kept_rows(families, answered, today, present, members_now, leaves, commitmen
     its Member records by DUID text. A Member the response does not answer for
     (moved out, deceased, added on the form) has no row, nor has a Ministry
     they leave. ``commitment`` is the first day of the commitment period, which
-    a leave is dated for. Names are added later.
+    a leave is dated for, and ``reports`` are ``read_reports``: a Member reported
+    gone who stays after all is judged by the last answer that had them. Names
+    are added later.
     """
     rows = []
     for responses in families:
         latest = responses[-1]
         for (member, ministry), shown_then in answered.get(latest.form, {}).items():
-            entry = latest.members.get(member)
-            if type(entry) is not dict:
+            person = (latest.family_duid, member)
+            gone = member_gone(members_now.get(member), latest.family_duid)
+            stays = type(latest.members.get(member)) is dict or staying(
+                reports.get(person, frozenset()), gone=gone
+            )
+            if stays is False:
                 continue
+            answer = next((r for r in reversed(responses) if member in r.members), None)
             now = today.get((member, ministry))
             leaving = leave_of(
                 int(ministry),
-                leaves.get((latest.family_duid, member), ()),
-                entry.get("leave", ()),
-                latest,
+                leaves.get(person, ()),
+                answer.members[member].get("leave", ()) if answer else (),
+                answer or latest,
                 held_then=held_on(shown_then, commitment),
                 held_now=held_on(now, commitment),
             )
@@ -472,9 +514,9 @@ def kept_rows(families, answered, today, present, members_now, leaves, commitmen
                 then,
                 now,
                 present=present.get((member, ministry)),
-                gone=member_gone(members_now.get(member), latest.family_duid),
+                gone=gone,
             )
-            if status == TO_RENEW and leaving is None:
+            if status == TO_RENEW and None in (leaving, stays):
                 status = LEAVE_TO_REVIEW
             rows.append(
                 {
@@ -597,6 +639,44 @@ def read_leaves(campaign_id, scope):
     return leaves
 
 
+def read_reports(campaign_id, scope):
+    """The stages of each Member's reports of a move or a death in ``scope``.
+
+    ``{(Family DUID, Member DUID text): {Stage, ...}}``, from the newest report
+    of each kind; one the Family took back is none. One read of the reports and,
+    if there are any, ``check_states``' two.
+    """
+    rows = list(
+        ProposedChange.objects.filter(
+            submission__campaign_id=campaign_id,
+            entity_kind="member",
+            field__in=("moved_household", "deceased_status"),
+            **{f"submission__{name}": value for name, value in scope.answers.items()},
+        )
+        .exclude(execution__in=HISTORY_EXECUTIONS)
+        .annotate(family_duid=F("submission__family__family_duid"))
+        .order_by("submission__family_version")
+    )
+    newest = {(row.family_duid, row.entity_key, row.field): row for row in rows}
+    checks = check_states(proposals=[row.pk for row in newest.values()])
+    reports = {}
+    for (family, member, _field), row in newest.items():
+        if row.submitted_value is not True:
+            continue
+        check = checks.get(str(row.pk))
+        found = census_placement(
+            decision=row.decision,
+            execution=row.execution,
+            handling=row.handling,
+            entity_kind=row.entity_kind,
+            admin_value_set=row.admin_value_set,
+            updates_on=False,  # it only names where an accepted one waits
+            check=check.outcome if check else None,
+        )
+        reports.setdefault((family, member), set()).add(found.stage)
+    return reports
+
+
 def form_settings(campaign_id, configurations):
     """Each configuration's Ministries (DUID text) and roles that don't count.
 
@@ -702,10 +782,16 @@ def read_rows(campaign_id, scope):
     settings = form_settings(
         campaign_id, {response.configuration_id for response in responses}
     )
+    reports = read_reports(campaign_id, scope)
+    reported = {}
+    for family, member in reports:
+        reported.setdefault(family, set()).add(member)
     # The Members each snapshot is read for, the current one with everyone.
     wanted = {}
     for response in responses:
-        wanted.setdefault(response.snapshot_id, set()).update(response.members)
+        wanted.setdefault(response.snapshot_id, set()).update(
+            response.members, reported.get(response.family_duid, ())
+        )
     everyone = set().union(*wanted.values())
     wanted[current] = wanted.get(current, set()) | everyone
     asked = set(selected).union(*(shown for shown, _roles in settings.values()))
@@ -743,6 +829,7 @@ def read_rows(campaign_id, scope):
         },
         read_leaves(campaign_id, scope),
         commitment_start(values),
+        reports,
     )
     # Each Member is named as the snapshot of the Family's latest answer has
     # them, so a Member who left ParishSoft keeps a name.

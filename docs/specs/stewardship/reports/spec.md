@@ -5250,8 +5250,8 @@ added to the campaign or a role setting changed after the Family answered
 does not change its rows. It is the Member's current roster rows in that
 configuration's Ministries whose role counted there
 ([active Ministry roles](../data/spec.md#active-ministry-roles)). A Member
-the response does not answer for (deceased, moved out, added on the form)
-has no row, and nor has a membership that lapsed before the Family
+the response does not answer for (added on the form, or
+reported gone unless Staff turned that down) has no row, and nor has a membership that lapsed before the Family
 answered (the form no longer showed it). A Member with two roles in one
 Ministry is one row, its roles joined, and its end date the latest of
 theirs, or none while any has none, so renewing either role renews the
@@ -5314,6 +5314,14 @@ tell, the row is Leave to review: never no row, and never To renew.
 | Confirmed, and ParishSoft does not have the Member there on the first day of the commitment period, though perhaps until then | No row; Leave to review if a newer request about this Ministry is not accepted |
 | Confirmed, and ParishSoft has the Member there again | As a newer request says. With none: kept if the Family has since answered that the Member continues, else Leave to review |
 | In the answer, with no request about it: Staff took back an Edit that the Family's form had shown, or the database [refused the request](../background-processing/spec.md#a-response-kept-without-its-ministry-changes) | Leave to review |
+
+A Member the Family reports as moved or deceased has no Ministry part in that
+answer, so their memberships go by the report
+([#4035](https://github.com/epiphany40223/parishkit/issues/4035)): at To review
+or Conflict they are at Leave to review; Ignored, they are kept, less what the
+Member leaves by the table above, read from the last answer that had them;
+accepted, or entered since, they have no row. A report a refresh Confirmed, of a
+Member ParishSoft has in the Family again, is Leave to review.
 
 A request to join never changes a row. The downloads and the count on
 [Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same

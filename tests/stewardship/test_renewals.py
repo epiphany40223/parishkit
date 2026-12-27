@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Capability, Principal, allows
+from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports import renewals
 from parishkit.stewardship.reports.renewals import (
     EVERY_STATUS,
@@ -318,6 +319,41 @@ def test_a_leave_to_review_only_takes_the_place_of_to_renew(then, now, status):
         leaves=[made("open")],
     )
     assert row["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("stages", "gone", "stays"),
+    [
+        (set(), False, False),
+        ({Stage.IGNORED}, False, True),
+        ({Stage.TO_REVIEW}, False, None),
+        ({Stage.CONFLICT, Stage.IGNORED}, False, None),
+        ({Stage.TO_ENTER_BY_HAND}, False, False),
+        ({Stage.ENTERED_BY_HAND, Stage.IGNORED}, False, False),
+        ({Stage.CONFIRMED}, True, False),
+        ({Stage.CONFIRMED}, False, None),
+    ],
+)
+def test_a_member_reported_gone_stays_once_that_is_ignored(stages, gone, stays):
+    """Moved or deceased, as Staff decided it (#4035)."""
+    assert renewals.staying(stages, gone=gone) is stays
+
+
+def test_a_member_reported_gone_is_judged_by_the_answer_that_had_them():
+    """An earlier answer's accepted leave still ends its membership."""
+    answered = renewals.held([roster(), roster(ministry="5")], frozenset())
+    earlier = response({"11": {"join": [], "leave": [5]}})
+    latest = replace(response({}), version=2)
+    rows = renewals.kept_rows(
+        [[earlier, latest]],
+        {latest.form: answered},
+        answered,
+        answered,
+        HERE,
+        {(7, "11"): [made("accepted", 5, decided=AFTER)]},
+        reports={(7, "11"): {Stage.IGNORED}},
+    )
+    assert [(row["ministry_duid"], row["status"]) for row in rows] == [(4, TO_RENEW)]
 
 
 def test_kept_rows_marks_a_membership_parishsoft_no_longer_sends():
