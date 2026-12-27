@@ -1,8 +1,10 @@
 """Google cryptographic claims, durable sessions, early limits and namespace tests."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta
 from threading import Barrier
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.contrib.sessions.models import Session
@@ -14,7 +16,8 @@ from parishkit.stewardship.accounts.models import PortalSession, PortalUser
 from parishkit.stewardship.accounts.sessions import cleanup_admin_sessions
 from parishkit.stewardship.audit.models import AuditEvent
 
-from .auth_builders import OMIT, signed_in, start, unguarded
+from ..policy_factory import address
+from .auth_builders import OMIT, auth_runtime, signed_in, start, unguarded
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -627,17 +630,130 @@ def test_a_full_room_is_not_locked_out_of_signing_in(auth_service, google):
         refused = waiting.get("/admin/oauth/callback", data)
         assert refused.status_code == 429 and refused["Retry-After"] == "1"
         assert b"Sign-in is busy right now. Wait a few seconds" in refused.content
+        assert b'<a href="">Try signing in again</a>' in refused.content
     assert not google[1]
     seen = limiter.client.zcard(limiter.namespace + ":aggregate:admin:attempts")
     assert seen == limiter.limits.admin_callbacks + 2
     assert not AuditEvent.objects.filter(event_type="admin_login_denied").exists()
     limiter.client.delete(bucket)
+    # What the busy page's link does (#4017): the same sign-in, no other start.
     assert waiting.get("/admin/oauth/callback", data).status_code == 302
+    assert limiter.client.zcard(limit_key(limiter, "window:admin_start")) == 1
     assert PortalSession.objects.count() == 1
     for _ in range(limiter.limits.admin_callbacks):
         blocked = Client().get("/admin/oauth/callback", {"code": "sensitive"})
     assert blocked.status_code == 429 and b"Wait ten minutes" in blocked.content
     assert len(google[1]) == 1
+
+
+def limit_key(limiter, kind):
+    """The Valkey key of one limit of the test client's own address."""
+    return f"{limiter.namespace}:{kind}:" + limiter.fingerprint("ip", "127.0.0.1")
+
+
+def test_twenty_wrong_first_choices_leave_sixty_sign_ins_within_the_limits(
+    tmp_path, settings, real_limiter, google
+):
+    """#4017: behind one address, twenty accounts without access and then sixty
+    sign-ins fit the default limits. One request at a time, and a busy one is
+    repeated as it is: how a crowd behaves is not tried here."""
+    leaders = [f"leader{n}@example.org" for n in range(60)]
+    records = [address(), *(address(email, ("staff",)) for email in leaders)]
+    auth_runtime(tmp_path, settings, real_limiter, records)
+    valkey, bucket = real_limiter.client, limit_key(real_limiter, "bucket:admin")
+
+    def patiently(ask):
+        """Ask again after the busy page's second, which passes at once here."""
+        while (response := ask()).status_code == 429:
+            assert b"Sign-in is busy right now" in response.content
+            valkey.hincrbyfloat(bucket, "at", -1)
+        return response
+
+    def choose(client, email):
+        """Press the page's sign-in button and choose ``email`` at Google."""
+        token = client.cookies["pk_admin_csrf"].value
+        away = patiently(
+            lambda: client.post("/admin/login", {"csrfmiddlewaretoken": token})
+        )
+        state = parse_qs(urlsplit(away["Location"]).query)["state"][0]
+        google[0].update(email=email, sub=f"subject-{email}")
+        data = {"code": "synthetic", "state": state}
+        return patiently(lambda: client.get("/admin/oauth/callback", data))
+
+    room = [Client(enforce_csrf_checks=True) for _ in leaders]
+    for client in room:
+        assert patiently(lambda c=client: c.get("/admin/login")).status_code == 200
+    for n, client in enumerate(room[:20]):
+        refused = choose(client, f"private{n}@example.net")
+        assert refused.status_code == 403
+        assert b"No access with this account" in refused.content
+    for client, email in zip(room, leaders, strict=True):
+        assert choose(client, email).status_code == 302
+    assert PortalSession.objects.filter(revoked_at__isnull=True).count() == 60
+    assert not valkey.exists(limit_key(real_limiter, "window:admin_callback"))
+
+
+def test_only_a_verified_account_spares_its_network(auth_service, google):
+    """#4017: whatever proves nothing still counts, and ten of those still
+    shut the address, for a right account too."""
+    limiter = auth_service.limiter
+    failures = limit_key(limiter, "window:admin_callback")
+    waiting = Client(enforce_csrf_checks=True)
+    query = start(waiting)
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    assert signed_in()[1].status_code == 403
+    assert limiter.client.zcard(failures) == 0
+    google[0].update(email_verified=False)
+    assert signed_in()[1].status_code == 403
+    assert limiter.client.zcard(failures) == 1
+    google[0].update(
+        email="admin@example.org", sub="synthetic-google-subject", email_verified=True
+    )
+    forged = {"code": "sensitive", "state": "invented"}
+    seen = [
+        Client().get("/admin/oauth/callback", forged).status_code
+        for _ in range(limiter.limits.admin_callbacks - 1)
+    ]
+    assert seen == [403] * (len(seen) - 1) + [429]
+    exchanges = len(google[1])
+    data = {"code": "synthetic", "state": query["state"][0]}
+    blocked = waiting.get("/admin/oauth/callback", data)
+    assert blocked.status_code == 429 and b"Wait ten minutes" in blocked.content
+    assert len(google[1]) == exchanges
+    assert not PortalSession.objects.exists()
+
+
+def test_accounts_without_access_keep_their_own_limits(auth_service, google):
+    """#4017: one account is held by its own limit, many by the limit on
+    starts; neither shuts the network's callbacks."""
+    limiter = auth_service.limiter
+    limiter.limits = replace(limiter.limits, admin_starts=10)
+    waiting = Client(enforce_csrf_checks=True)
+    query = start(waiting)
+    google[0].update(email="outsider@example.net", sub="outsider-subject")
+    seen = []
+    for _ in range(limiter.limits.admin_identity + 1):
+        limiter.client.delete(limit_key(limiter, "bucket:admin"))
+        response = signed_in()[1]
+        seen.append(response.status_code)
+    assert seen == [403] * 4 + [429] * 2
+    assert b"Wait fifteen minutes" in response.content
+    limiter.client.delete(limit_key(limiter, "bucket:admin"))
+    for n in range(3):
+        google[0].update(email=f"other{n}@example.net", sub=f"other{n}-subject")
+        assert signed_in()[1].status_code == 403
+    last = Client(enforce_csrf_checks=True)
+    last.get("/admin/login")
+    token = last.cookies["pk_admin_csrf"].value
+    stopped = last.post("/admin/login", {"csrfmiddlewaretoken": token})
+    assert stopped.status_code == 429 and b"Wait ten minutes" in stopped.content
+    # Every one of them reached the detector of the whole deployment.
+    assert limiter.client.zcard(f"{limiter.namespace}:aggregate:admin:attempts") == 9
+    # Neither a refused account nor one over its own limit counted here.
+    assert not limiter.client.exists(limit_key(limiter, "window:admin_callback"))
+    google[0].update(email="admin@example.org", sub="synthetic-google-subject")
+    data = {"code": "synthetic", "state": query["state"][0]}
+    assert waiting.get("/admin/oauth/callback", data).status_code == 302
 
 
 @pytest.mark.parametrize(

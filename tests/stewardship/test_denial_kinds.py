@@ -105,7 +105,9 @@ def test_admin_rate_limits_and_outages_read_as_temporary(status, text):
 
     response = denial(status=status, retry=5 if status != 403 else None)
     assert response.status_code == status and text in response.content
-    assert b'href="/admin/login"' in response.content
+    # A busy page's link is its own address (#4017).
+    way = b'href=""' if status == 429 else b'href="/admin/login"'
+    assert way in response.content
     # Retry-After accompanies only the retryable statuses, as before.
     assert (response.get("Retry-After") == "5") is (status != 403)
 
@@ -453,6 +455,8 @@ def test_each_sign_in_refusal_says_which_kind_it_is():
     assert b'<a href="/admin/login">Try signing in again</a>' in unfinished[0].content
 
 
+# The refusals that a reload can't help, or would count again (#4017).
+SPENT = ("no_access", "unfinished", "rate_limited")
 FIFTEEN = b"Too many sign-in attempts. Wait fifteen minutes, then try again."
 
 
@@ -533,6 +537,58 @@ def test_only_a_failure_counts_against_its_address(
     response = authentication.AuthLimitMiddleware(None)(request)
     assert response.status_code == 429 and text in response.content
     assert (limiter.counted, limiter.detected) == (counted, detected)
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("path", ["/admin/login", "/admin/oauth/callback"])
+def test_a_busy_page_offers_its_own_address_and_repeats_none_of_it(
+    rf, monkeypatch, path, method
+):
+    """#4017, SEC-R-002: an empty link, so no input reaches the page, and the
+    address stays what it was."""
+    from parishkit.stewardship.accounts import authentication
+
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=_SignInLimits(1, 0))
+    )
+    request = getattr(rf, method)(path + "?next=/admin/users&state=synthetic-state")
+    request.client_address = "192.0.2.1"
+    html = authentication.AuthLimitMiddleware(None)(request).content.decode()
+    assert '<a href="">Try signing in again</a>' in html
+    assert "synthetic-state" not in html and "/admin/users" not in html
+    assert "sign-in-refused-v1.js" not in html
+
+
+@pytest.mark.parametrize("kind", ["", "unavailable", "busy", *SPENT])
+def test_only_a_page_whose_address_is_spent_leaves_it(kind):
+    """#4017: a reload of these would send Google's callback again."""
+    extra = {"account": "a@example.org", "csrf_token": "x"}
+    page = login_denial(admin=True, kind=kind, **(extra if kind == "no_access" else {}))
+    assert (b"sign-in-refused-v1.js" in page.content) == (kind in SPENT)
+
+
+@pytest.mark.parametrize("verified", [False, True])
+def test_a_verified_account_counts_only_against_itself(rf, monkeypatch, verified):
+    """#4017: a network counts what proves nothing; the detector counts both."""
+    from parishkit.stewardship.accounts import authentication
+    from parishkit.stewardship.accounts.limiting import Counter
+
+    limiter, counted = _SignInLimits(0, 0), []
+    monkeypatch.setattr(
+        limiter, "counters", lambda batch, *, failure: counted.extend(batch) or 0
+    )
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+    monkeypatch.setattr(authentication, "record_login_rejection", lambda kind: None)
+    request = rf.get("/admin/oauth/callback")
+    request.client_address = "192.0.2.1"
+    own = Counter("admin_identity_1", "1" * 64, 5, 900) if verified else None
+    authentication.record_failure(request, counter=own)
+    assert [c.name for c in counted] == [
+        "admin_identity_1" if verified else "admin_callback"
+    ]
+    assert limiter.detected == ["admin"]
 
 
 def test_no_access_names_only_the_verified_address(rf):

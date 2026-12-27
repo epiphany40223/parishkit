@@ -14,6 +14,8 @@ test_components.py (the sign-in form), test_automation.py (the local link)
 and test_directories.py (the hand-off posting itself).
 """
 
+import re
+
 import pytest
 
 from . import sign_in_components as pages
@@ -356,3 +358,85 @@ def test_a_sign_out_that_met_an_update_ends_on_the_sign_in_page(
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme)
         assert axe_violations(page, axe_source) == []
+
+
+CALLBACK = "/admin/oauth/callback?state=synthetic&code=synthetic"
+
+
+def answering(page, origin, answers):
+    """Answer the sign-in's own addresses with ``answers``, one page's path
+    after another (the last one stays); return the requests as they come."""
+    asked = []
+
+    def answer(route):
+        """The next page, as the component server draws it."""
+        request = route.request
+        asked.append((request.method, request.url.removeprefix(origin)))
+        path = answers.pop(0) if len(answers) > 1 else answers[0]
+        route.fulfill(response=route.fetch(url=origin + path, method="GET"))
+
+    page.route("**/admin/oauth/callback?**", answer)
+    page.route(re.compile(r"/admin/login(\?.*)?$"), answer)
+    return asked
+
+
+@pytest.mark.parametrize("address", [CALLBACK, "/admin/login?next=/admin/users"])
+def test_a_busy_pages_link_loads_its_own_address_again(page, component_origin, address):
+    """#4017: a refused callback goes on with the sign-in it has, a refused
+    sign-in page keeps its way on, and Back leads to no second copy."""
+    busy = pages.DENIED["busy"][0]
+    asked = answering(page, component_origin, [busy, pages.PLAIN])
+    page.goto(component_origin + address)
+    link = page.get_by_role("link", name="Try signing in again")
+    visible(link)
+    before = page.evaluate("history.length")
+    link.click()
+    visible(page.get_by_role("heading", name=pages.SIGN_IN, level=1))
+    assert asked == [("GET", address)] * 2
+    assert page.evaluate("history.length") == before
+
+
+def test_a_busy_starts_link_opens_the_sign_in_page(page, component_origin):
+    """#4017: the button's POST is never sent again, only its address visited."""
+    busy = pages.DENIED["busy"][0]
+    asked = answering(page, component_origin, [pages.PLAIN, busy, pages.PLAIN])
+    page.goto(component_origin + "/admin/login?next=/admin/users")
+    page.get_by_role("button", name="Sign in with Google").click()
+    page.get_by_role("link", name="Try signing in again").click()
+    visible(page.get_by_role("button", name="Sign in with Google"))
+    assert asked[1:] == [("POST", "/admin/login"), ("GET", "/admin/login")]
+
+
+@pytest.mark.parametrize("kind", ["no_access", "unfinished", "rate_limited"])
+def test_a_refused_pages_reload_never_sends_the_callback_again(
+    page, component_origin, kind
+):
+    """#4017: Reload and Back open the sign-in page, not Google's spent
+    callback, which would count against everybody on the network."""
+    refused, heading = pages.DENIED[kind]
+    asked = answering(page, component_origin, [refused, pages.PLAIN])
+    page.goto(component_origin + pages.ENDED)
+    page.goto(component_origin + CALLBACK)
+    visible(page.get_by_role("heading", name=heading, level=1))
+    page.wait_for_url(component_origin + "/admin/login")
+    # Away, as to Google, and Back.
+    page.goto(component_origin + pages.LAPTOP)
+    page.go_back()
+    page.wait_for_url(component_origin + "/admin/login")
+    page.reload()
+    visible(page.get_by_role("button", name="Sign in with Google"))
+    assert asked[0] == ("GET", CALLBACK)
+    assert set(asked[1:]) == {("GET", "/admin/login")}
+
+
+def test_another_account_can_be_chosen_after_the_address_changed(
+    page, component_origin
+):
+    """#4017: the "No access" page's button still posts the sign-in."""
+    refused = pages.DENIED["no_access"][0]
+    asked = answering(page, component_origin, [refused, pages.PLAIN])
+    page.goto(component_origin + CALLBACK)
+    page.wait_for_url(component_origin + "/admin/login")
+    page.get_by_role("button", name="Sign in with a different account").click()
+    visible(page.get_by_role("button", name="Sign in with Google"))
+    assert asked == [("GET", CALLBACK), ("POST", "/admin/login")]
