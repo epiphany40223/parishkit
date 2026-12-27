@@ -134,10 +134,9 @@ UNFINISHED = (
     "updater), then run this again."
 )
 # Stewardship's update policy file (P-9), with its campaign hold (P-17).
-# *Proposed (#3574):* root's alone until the portal's settings write it
-# (#3216's slice 18), which adds the account that runs the portal; this
-# narrows P-9's Decided owners (root or the product's account) until then.
-POLICY = policy.place(release.PRODUCT.name, (0,), campaigns=True)
+# Its directory and it are root's or the account's the portal runs as, each
+# whichever the other is (``policy.Place``, #3214).
+POLICY = policy.place(release.PRODUCT.name, (0, paths.ACCOUNT_UID), campaigns=True)
 # The timer's two units (``docker.UNITS``).
 UNITS = docker.UNITS
 # What the check does not do yet, said with what it would install.

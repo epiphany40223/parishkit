@@ -57,11 +57,16 @@ MIGRATIONS = ("none", "partial", "finished")
 # turn last used (``engine.Update.timed_status``); and the nights put off
 # because the site was busy and since when ``busy`` has given no answer
 # (*Proposed, #3628*, ``engine.Update.busy_status``); and how often the
-# policy has the timer check (*Proposed, #3641*, ``engine.Update.checks_due``).
+# policy has the timer check (*Proposed, #3641*, ``engine.Update.checks_due``);
+# and the policy the last run that read one used (*Proposed, #3214*,
+# ``engine.Update.policy_used``).
 CARRIED = (
     *("last_update", "notified", "last_check", "last_successful_check"),
     *("first_written", "turn_used", "put_off", "busy_unanswered", "checks"),
+    "policy",
 )
+# The fields of ``policy``, and the only ones of it carried over.
+POLICY = ("source", "said", "settings", "read_at", "next")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The status file and its directory: the product's account's group may read
 # them (Proposed, HT-R-031); with no group given, anyone may. Nothing secret

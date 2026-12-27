@@ -896,8 +896,8 @@ def test_the_timer_runs_the_installed_updater_and_outlasts_its_clean_up():
     assert after in service
     assert not [line for line in service if "docker" in line and line != after]
     assert "parishkit-stewardship-update.timer" in update.UNITS
-    # Its policy file, with the campaign hold, root's until the portal
-    # writes it.
+    # Its policy file, with the campaign hold, root's or the portal's
+    # account's (#3214).
     where = update.parts(RUNNING).policy
     assert str(where.path) == "/etc/parishkit-stewardship/policy/update-policy.json"
-    assert (where.owners, where.campaigns) == ((0,), True)
+    assert (where.owners, where.campaigns) == ((0, 10001), True)

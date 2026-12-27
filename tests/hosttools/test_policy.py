@@ -151,6 +151,8 @@ def test_the_file_is_in_the_products_configuration_directory():
         (content(time_zone="\ud800"), "names no time zone"),
         (content(time_zone=None), "names no time zone"),
         (content(time_zone=""), "names no time zone"),
+        (content(time_zone="a/" * 1000 + "b"), "names no time zone"),
+        (content(time_zone="a/" * 50 + "b"), "names no time zone"),
         (content(filler="x" * policy.LIMIT), "it holds more than 4096 bytes"),
     ],
 )
@@ -177,6 +179,46 @@ def test_a_field_not_known_is_passed_over_and_said():
     assert found.said == (
         f"{PLACE.path} has fields not known here, passed over: added, campaign_hodl"
     )
+
+
+def test_many_fields_not_known_are_counted_not_all_named():
+    five = {f"a{number}": 1 for number in range(5)}
+    assert loaded(**five).said.endswith("passed over: a0, a1, a2, a3, a4")
+    found = loaded(**five, **{f"b{number}": 1 for number in range(300)})
+    assert found.said.endswith("passed over: a0, a1, a2, a3, a4 and 300 more")
+
+
+@pytest.mark.parametrize("copy", [None, content(deferral_days=9)])
+def test_a_time_zone_of_many_parts_is_a_damaged_file(copy):
+    # ``zoneinfo`` raises RecursionError for it, no ValueError.
+    found = read(host(content(time_zone="a/" * 300 + "b"), copy))
+    assert found.damaged and "names no time zone of this server" in found.said
+    assert found.source == (policy.COPY if copy else policy.DEFAULT)
+    assert (found.barred is None) is (copy is not None)
+
+
+@pytest.mark.parametrize("part", ["_window_problem", "_policy", "_known", "_unknown"])
+@pytest.mark.parametrize("error", [RecursionError, KeyError, MemoryError])
+def test_an_error_nobody_foresaw_is_a_damaged_file_too(monkeypatch, part, error):
+    real = getattr(policy, part)
+
+    def fail(given, *rest):
+        """The real part, but for what the file under test holds."""
+        if "02:22" in str(given):
+            raise error("anything")
+        return real(given, *rest)
+
+    monkeypatch.setattr(policy, part, fail)
+    data = content(start="02:22")
+    found = read(host(data, content(deferral_days=9)))
+    assert (found.source, found.policy.deferral_days) == (policy.COPY, 9)
+    assert f"cannot be used: its settings cannot be read ({error.__name__})" in (
+        found.said
+    )
+    # The copy is read by the same check.
+    found = read(host(data, data))
+    assert (found.source, found.damaged) == (policy.DEFAULT, True)
+    assert found.barred == found.said
 
 
 def test_a_field_not_known_in_the_window_is_named_with_it():
@@ -233,22 +275,139 @@ def test_a_file_only_root_may_own_names_root_alone():
     assert f"its directory {DIRECTORY} belongs to user 990, not root;" in found.said
 
 
-def test_roots_own_file_and_directory_are_accepted():
-    found = read(host(content(), uid=0, directory=(0o755, 0)))
-    assert found.source == policy.FILE
+@pytest.mark.parametrize("directory", [0, OWNER])
+@pytest.mark.parametrize("uid", [0, OWNER])
+def test_the_file_and_its_directory_may_each_have_either_owner(uid, directory):
+    # #3214: a file root wrote stays valid in the directory given to the
+    # portal, and the portal's in one a person made as root.
+    found = read(host(content(), uid=uid, directory=(0o755, directory)))
+    assert (found.source, found.said) == (policy.FILE, None)
 
 
-def test_a_link_another_name_or_no_plain_file_is_damaged():
-    machine = host()
-    machine.plant(DIRECTORY / "other", content(), uid=OWNER)
+@pytest.mark.parametrize("owner", [0, OWNER])
+@pytest.mark.parametrize(
+    ("given", "why"),
+    [
+        ({"uid": OWNER + 1}, "it belongs to user 991, not root or user 990"),
+        ({"uid": 1}, "it belongs to user 1, not root or user 990"),
+        ({"directory": (0o755, OWNER + 1)}, "belongs to user 991, not root or"),
+        ({"mode": 0o664}, "it is writable by others than its owner (mode 0664)"),
+        ({"mode": 0o646}, "it is writable by others than its owner (mode 0646)"),
+        ({"directory": 0o775}, "is writable by others than its owner (mode 0775)"),
+        ({"directory": 0o1757}, "is writable by others than its owner (mode 1757)"),
+    ],
+)
+def test_each_owner_is_held_to_the_same_checks(owner, given, why):
+    where = given.get("directory", 0o755)
+    where = where if isinstance(where, tuple) else (where, owner)
+    found = read(host(content(), **{"uid": owner, **given, "directory": where}))
+    assert found.damaged and why in found.said
+    assert found.source == policy.DEFAULT and found.barred
+
+
+@pytest.mark.parametrize("owner", [0, OWNER])
+def test_a_link_another_name_or_no_plain_file_is_damaged(owner):
+    given = {"uid": owner, "directory": (0o755, owner)}
+    machine = host(**given)
+    machine.plant(DIRECTORY / "other", content(), uid=owner)
     machine.plant_link(PLACE.path, DIRECTORY / "other")
     assert "it is a link, which is never followed" in read(machine).said
-    machine = host(content())
+    machine = host(content(), **given)
     machine.fs_link(PLACE.path, DIRECTORY / "other")
     assert "it has another name too" in read(machine).said
-    machine = host()
-    machine.plant_fifo(PLACE.path, uid=OWNER)
+    machine = host(**given)
+    machine.plant_fifo(PLACE.path, uid=owner)
     assert "it is not a regular file" in read(machine).said
+
+
+@pytest.mark.parametrize("owner", [0, OWNER])
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        (b" " * 10_000_000, "it holds more than 4096 bytes"),
+        (content()[:40], "it is not whole JSON"),
+        (b"", "it is empty"),
+    ],
+    ids=["huge", "cut short", "empty"],
+)
+def test_a_huge_or_cut_short_file_of_either_owner_is_damaged(owner, data, why):
+    machine = host(data, uid=owner, directory=(0o755, owner))
+    store, asked = machine.durable(), []
+    read_open = store.read_open
+    store.read_open = lambda fd, size: (asked.append(size), read_open(fd, size))[1]
+    found = policy.read(store, PLACE, FILES)
+    assert found.damaged and why in found.said
+    # Never more than one byte past the limit, however large the file is.
+    assert max(asked) <= policy.LIMIT + 1
+
+
+@pytest.mark.parametrize("owner", [0, OWNER])
+@pytest.mark.parametrize("swapped", ["file", "directory"])
+def test_a_name_swapped_once_checked_changes_nothing(owner, swapped):
+    # What was opened and checked is what is read, never its name again.
+    machine = host(content(deferral_days=9), uid=owner, directory=(0o755, owner))
+    store = machine.durable()
+    fstat, looks = store.fstat, []
+
+    def swap(fd):
+        """Put another file or directory at the name just checked."""
+        found = fstat(fd)
+        looks.append(fd)
+        if len(looks) == (1 if swapped == "directory" else 2):
+            old = PLACE.path if swapped == "file" else DIRECTORY
+            machine.fs_rename(old, old.parent / "aside")
+            machine.plant_dir(DIRECTORY, mode=0o777, uid=1000)
+            machine.plant(PLACE.path, content(check=False), mode=0o666, uid=1000)
+        return found
+
+    store.fstat = swap
+    found = policy.read(store, PLACE, FILES)
+    assert len(looks) == 2
+    assert (found.source, found.policy.deferral_days) == (policy.FILE, 9)
+    assert found.policy.check
+
+
+def test_a_file_a_save_replaces_once_opened_is_read_whole():
+    # The portal's save, a rename over the name, between the updater's open
+    # and its look: the file opened has no name left, and is no damage.
+    machine = host(content(deferral_days=9))
+    store = machine.durable()
+    open_read_at, counts = store.open_read_at, []
+
+    def replaced(at, name):
+        """Open the file, then save another at its name."""
+        fd = open_read_at(at, name)
+        machine.plant(DIRECTORY / ".new", content(deferral_days=3), uid=OWNER)
+        machine.fs_rename(DIRECTORY / ".new", PLACE.path)
+        counts.append(store.fstat(fd).st_nlink)
+        return fd
+
+    store.open_read_at = replaced
+    found = policy.read(store, PLACE, FILES)
+    assert counts == [0]
+    assert (found.source, found.said) == (policy.FILE, None)
+    assert found.policy.deferral_days == 9
+    # The next read has the one saved.
+    assert read(machine).policy.deferral_days == 3
+
+
+@pytest.mark.parametrize("owner", [0, OWNER])
+def test_a_file_that_grows_once_checked_is_read_to_the_limit_alone(owner):
+    machine = host(content(), uid=owner, directory=(0o755, owner))
+    store = machine.durable()
+    fstat, looks = store.fstat, []
+
+    def grow(fd):
+        """Let the file's owner add to it once it was looked at."""
+        found = fstat(fd)
+        looks.append(fd)
+        if len(looks) == 2:
+            machine._handle(fd)[0].content += b" " * 100_000
+        return found
+
+    store.fstat = grow
+    found = policy.read(store, PLACE, FILES)
+    assert found.damaged and "it holds more than 4096 bytes" in found.said
 
 
 def test_a_directory_that_is_none_or_cannot_be_trusted_is_damaged():
@@ -861,6 +1020,190 @@ def test_the_last_look_reads_the_policy_again_and_keeps_to_the_turn(
     again = policy.last_look(first, loaded(**changes), at(moment), synchronized=True)
     assert (again is None) == (why is None)
     assert again is None or again.startswith(why)
+
+
+# What the status file tells of it (HT-R-031, #3214).
+
+
+def told(found, where=PLACE):
+    """``policy.settings``, shown to be a policy file itself: read again it
+    is the same policy."""
+    fields = policy.settings(found, where)
+    assert policy.problem(fields, where.campaigns) is None
+    again = read(host(json.dumps(fields).encode()), where)
+    assert (again.policy, again.said) == (found.policy, None)
+    return fields
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({}, {}),
+        ({"weekday": NULL, "added": 1, "deferral_days": 0}, {"deferral_days": 0}),
+        # A day not used is told as the file has it.
+        ({"weekday": "friday"}, {"weekday": "friday"}),
+        ({"cadence": "weekly", "weekday": "sunday"}, None),
+        ({"check": False, "install": False, "campaign_hold": True}, None),
+        ({"cadence": "hourly", "window": {**WINDOW, "tz": 1}}, {"cadence": "hourly"}),
+    ],
+)
+def test_the_settings_told_are_the_files_every_field_named(changes, expected):
+    expected = changes if expected is None else expected
+    found = loaded(**changes)
+    assert told(found) == {**FIELDS, "weekday": None, **expected}
+
+
+def test_the_settings_told_are_the_copys_or_the_defaults_when_they_are_used():
+    copy = read(host(b"{", content(deferral_days=9)))
+    assert copy.source == policy.COPY
+    assert told(copy) == {**FIELDS, "weekday": None, "deferral_days": 9}
+    window = {**WINDOW, "time_zone": SYDNEY}
+    default = {**FIELDS, "weekday": None, "window": window}
+    for data in (None, b"{"):
+        assert told(read(host(data), host_zone=SYDNEY)) == default
+
+
+def test_a_product_with_no_campaigns_is_told_no_hold():
+    where = policy.Place(PLACE.path, PLACE.owners)
+    fields = told(read(host(content(campaign_hold=None)), where), where)
+    assert "campaign_hold" not in fields
+
+
+def test_with_no_time_zone_database_there_are_no_settings_and_no_turn():
+    none = policy.Loaded(None, None, policy.NO_ZONES, True)
+    assert policy.settings(none, PLACE) is None
+    assert policy.opening(none, at(JANUARY)) is None
+
+
+NIGHT = ("2026-01-15T07:00", "2026-01-15T10:00")
+SUNDAY = {"cadence": "weekly", "weekday": "sunday"}
+HOURLY = {"cadence": "hourly"}
+WHOLE_DAY = {"start": "02:00", "end": "02:00"}
+
+
+@pytest.mark.parametrize(
+    ("changes", "moment", "used", "span"),
+    [
+        # Before, in and at the end of the window.
+        ({}, "2026-01-15T06:59", (), NIGHT),
+        ({}, "2026-01-15T07:00", (), NIGHT),
+        ({}, "2026-01-15T09:59", (None, "2026-01-14"), NIGHT),
+        ({}, "2026-01-15T10:00", (), ("2026-01-16T07:00", "2026-01-16T10:00")),
+        # The turn used does not count, by either record, nor if both name
+        # one each (a clock put back).
+        (
+            {},
+            "2026-01-15T08:00",
+            ("2026-01-15", None),
+            ("2026-01-16T07:00", "2026-01-16T10:00"),
+        ),
+        (
+            {},
+            "2026-01-15T08:00",
+            ("2026-01-16", "2026-01-15"),
+            ("2026-01-17T07:00", "2026-01-17T10:00"),
+        ),
+        # Weekly: Sundays the 18th and 25th.
+        (SUNDAY, "2026-01-15T08:00", (), ("2026-01-18T07:00", "2026-01-18T10:00")),
+        (
+            SUNDAY,
+            "2026-01-18T08:00",
+            ("2026-01-18",),
+            ("2026-01-25T07:00", "2026-01-25T10:00"),
+        ),
+        # Hourly: the next hour, and after the last the next night.
+        (
+            HOURLY,
+            "2026-01-15T08:20",
+            ("2026-01-15T03:00-05:00",),
+            ("2026-01-15T09:00", "2026-01-15T10:00"),
+        ),
+        (
+            HOURLY,
+            "2026-01-15T09:20",
+            ("2026-01-15T04:00-05:00",),
+            ("2026-01-16T07:00", "2026-01-16T08:00"),
+        ),
+        # Over midnight, asked after it.
+        (
+            {"start": "23:00", "end": "01:00"},
+            "2026-01-15T05:30",
+            (),
+            ("2026-01-15T04:00", "2026-01-15T06:00"),
+        ),
+        (
+            {"start": "23:00", "end": "01:00"},
+            "2026-01-15T05:30",
+            ("2026-01-14",),
+            ("2026-01-16T04:00", "2026-01-16T06:00"),
+        ),
+        # The whole day: the turn after a used one opens as it closes.
+        (
+            WHOLE_DAY,
+            "2026-01-15T20:00",
+            ("2026-01-15",),
+            ("2026-01-16T07:00", "2026-01-17T07:00"),
+        ),
+        # Spring forward, March 8: 02:00 is not there, so it opens at 03:00
+        # EDT, an hour shorter; the night before, used, leads to it.
+        ({}, "2026-03-07T11:00", (), ("2026-03-08T07:00", "2026-03-08T09:00")),
+        (
+            {},
+            "2026-03-07T08:00",
+            ("2026-03-07",),
+            ("2026-03-08T07:00", "2026-03-08T09:00"),
+        ),
+        # A window wholly in the hour skipped is passed over.
+        (
+            {"end": "03:00"},
+            "2026-03-07T08:00",
+            (),
+            ("2026-03-09T06:00", "2026-03-09T07:00"),
+        ),
+        # Autumn back, November 1: an hour longer, or a day of 25 hours.
+        (
+            {"start": "01:00", "end": "03:00"},
+            "2026-10-31T12:00",
+            (),
+            ("2026-11-01T05:00", "2026-11-01T08:00"),
+        ),
+        (
+            {"start": "00:00", "end": "00:00"},
+            "2026-10-31T12:00",
+            ("2026-10-31",),
+            ("2026-11-01T04:00", "2026-11-02T05:00"),
+        ),
+        # The two readings of the hour repeated are two turns.
+        (
+            {**HOURLY, "start": "01:00", "end": "03:00"},
+            "2026-11-01T05:10",
+            ("2026-11-01T01:00-04:00",),
+            ("2026-11-01T06:00", "2026-11-01T07:00"),
+        ),
+        # None: held, installing off, or checking off.
+        ({"campaign_hold": True}, "2026-01-15T08:00", (), None),
+        ({"install": False}, "2026-01-15T08:00", (), None),
+        ({"check": False}, "2026-01-15T08:00", (), None),
+        # A deferral is of a release, which the turn does not know.
+        ({"deferral_days": 30}, "2026-01-15T08:00", (), NIGHT),
+    ],
+)
+def test_the_turn_in_which_an_update_may_next_start(changes, moment, used, span):
+    found = policy.opening(loaded(**changes), at(f"{moment}Z"), used)
+    if span is None:
+        assert found is None
+        return
+    assert (found.opens, found.closes) == tuple(map(utc, span))
+    # As ``decide`` has it: it lets this turn's first moment install.
+    first = max(found.opens, utc(moment)).isoformat()
+    assert decide(loaded(**changes), first, used=used).install
+
+
+def test_a_damaged_file_with_no_copy_opens_no_turn():
+    assert policy.opening(read(host(b"{")), at(JANUARY)) is None
+    # A file never there does, by the default; so does the copy.
+    assert policy.opening(read(host()), at(JANUARY)) is not None
+    assert policy.opening(read(host(b"{", content())), at(JANUARY)) is not None
 
 
 def test_the_last_look_asks_for_a_synchronized_clock_too():

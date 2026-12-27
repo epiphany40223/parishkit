@@ -142,7 +142,16 @@ def test_outside_the_window_the_timer_asks_nothing_and_says_when():
     # it from a file an older updater wrote (#3553).
     assert found["last_successful_check"] is None and "turn_used" not in found
     assert found["first_written"] == "2027-01-15T06:59:00Z"
-    assert found["policy"] == {"source": "file", "said": None}
+    # What the portal's settings page tells (#3214).
+    settings = {**json.loads(content()), "weekday": None}
+    span = {"opens": "2027-01-15T07:00:00Z", "closes": "2027-01-15T10:00:00Z"}
+    assert found["policy"] == {
+        "source": "file",
+        "said": None,
+        "settings": settings,
+        "read_at": "2027-01-15T06:59:00Z",
+        "next": span,
+    }
     # The copy is kept whatever the run decides.
     assert json.loads(world.host.read(FILES.policy))["cadence"] == "daily"
 
@@ -1946,8 +1955,12 @@ def test_a_run_that_can_use_no_policy_keeps_how_often(monkeypatch):
 def test_a_run_that_reads_no_policy_keeps_how_often(kind):
     world = machine(content(**SUNDAY))
     timed(world, f"{DAY}T12:00-05:00")
+    before = status(world)["policy"]
     by_name(world, f"{DAY}T13:00-05:00", kind)
-    assert "policy" not in status(world)
+    # The policy the last run used too, as that run told it (#3214).
+    assert status(world)["policy"] == before
+    assert before["settings"]["weekday"] == "sunday"
+    assert before["read_at"] == f"{DAY}T17:00:00Z"
     assert checks(world) == {"every": "sunday", "since": None}
 
 
@@ -2010,3 +2023,246 @@ def test_how_often_in_no_form_reads_as_not_known(given):
     last_said(world, given)
     timed(world, f"{DAY}T12:00-05:00")
     assert checks(world) == {"every": "day", "since": None}
+
+
+# What the status file tells of the policy, for the portal (#3214).
+
+TONIGHT = {"opens": "2027-01-15T07:00:00Z", "closes": "2027-01-15T10:00:00Z"}
+TOMORROW = {"opens": "2027-01-16T07:00:00Z", "closes": "2027-01-16T10:00:00Z"}
+
+
+def used_policy(world):
+    """The status file's ``policy``."""
+    return status(world)["policy"]
+
+
+def test_next_passes_over_the_turn_an_update_used():
+    world = machine()
+    timed(world, f"{DAY}T02:00-05:00")
+    assert status(world)["turn_used"] == DAY
+    assert used_policy(world)["next"] == TOMORROW
+    # And later the same night, when this run used none itself.
+    timed(world, f"{DAY}T02:15-05:00")
+    assert used_policy(world)["next"] == TOMORROW
+
+
+def test_next_passes_over_a_turn_only_state_json_names():
+    world = machine()
+    store = world.host.durable()
+    state = statefiles.read_state(store, FILES)
+    statefiles.write_state(store, FILES, {**state, "turn_used": DAY})
+    timed(world, f"{DAY}T02:15-05:00")
+    assert "turn_used" not in status(world)
+    assert used_policy(world)["next"] == TOMORROW
+
+
+def test_next_passes_over_a_turn_only_the_status_file_names():
+    # A change left failed: ``state.json`` has no turn of it.
+    world = machine()
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    timed(world, f"{DAY}T02:30-05:00")
+    state = statefiles.read_state(world.host.durable(), FILES)
+    assert "turn_used" not in state and status(world)["turn_used"] == DAY
+    assert used_policy(world)["next"] == TOMORROW
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_next_is_left_out_by_the_run_that_finds_its_turn_used(by_hand):
+    # A run killed in its change wrote no status file, so the last one still
+    # names its turn: with the default, a held firing cannot reckon it anew
+    # (it never asks the zone), nor can ``--record-running`` with any policy.
+    world = machine(b"" if by_hand else None)
+    timed(world, f"{DAY}T01:45-05:00")
+    before = used_policy(world)
+    assert before["next"] == TONIGHT
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    when = f"{DAY}T02:30-05:00"
+    if by_hand:
+        assert by_name(world, when, engine.RECORD) == 0
+    else:
+        assert timed(world, when) == 1
+    assert status(world)["turn_used"] == DAY
+    left = {name: before[name] for name in before if name != "next"}
+    assert used_policy(world) == left
+
+
+# A policy file that makes ``zoneinfo`` raise what is no ValueError.
+WEDGE = content(time_zone="a/" * 300 + "b")
+
+
+@pytest.mark.parametrize("copy", [None, content(deferral_days=9)])
+@pytest.mark.parametrize("how", ["--timer", "--now", "--resume"])
+def test_no_content_of_the_policy_file_stops_a_run(how, copy):
+    world = machine(WEDGE, copy)
+    when = f"{DAY}T02:30-05:00"
+    if how == "--resume":
+        cut_short(world, "change", DAY, failed=True, migrations="partial")
+        world.releases = FakeReleases()
+        assert by_name(world, when, engine.RESUME, Timing(PLACE, False, how)) == 0
+    else:
+        # The timer installs by the copy; with none it only checks.
+        put_off = how == "--timer" and copy is None
+        assert timed(world, when, timer=how == "--timer") == (75 if put_off else 0)
+    installed = how != "--timer" or copy is not None
+    assert ended(world)["outcome"] == ("done" if installed else "deferred")
+    found = used_policy(world)
+    assert found["source"] == (policy.COPY if copy else policy.DEFAULT)
+    assert f"{PLACE.path} cannot be used: " in found["said"]
+    assert found["settings"]["deferral_days"] == (9 if copy else 2)
+
+
+@pytest.mark.parametrize("copy", [None, content(deferral_days=9)])
+def test_no_content_of_the_policy_file_keeps_a_change_cut_short(copy):
+    world = machine(WEDGE, copy)
+    cut_short(world, turn="2027-01-14")
+    timed(world, f"{DAY}T12:00-05:00")
+    assert world.host.read(FILES.changing) is None
+    assert status(world)["held_for_person"] is False
+
+
+def test_next_stays_the_turn_of_an_update_put_off_as_busy():
+    world = machine()
+    world.product.returns["busy"] = ["a send"]
+    timed(world, f"{DAY}T02:15-05:00")
+    assert used_policy(world)["next"] == TONIGHT
+
+
+def test_a_hand_run_tells_the_policy_too_and_uses_no_turn():
+    world = machine()
+    timed(world, f"{DAY}T02:15-05:00", timer=False)
+    assert ended(world)["outcome"] == "done"
+    found = used_policy(world)
+    assert (found["read_at"], found["next"]) == ("2027-01-15T07:15:00Z", TONIGHT)
+
+
+@pytest.mark.parametrize(
+    "changes", [{"check": False}, {"install": False}, {"campaign_hold": True}]
+)
+def test_next_is_null_while_updates_are_off_or_held(changes):
+    world = machine(content(**changes))
+    timed(world, f"{DAY}T02:15-05:00")
+    found = used_policy(world)
+    ((name, value),) = changes.items()
+    assert (found["next"], found["settings"][name]) == (None, value)
+
+
+def test_the_policy_told_is_the_copys_while_the_file_cannot_be_used():
+    world = machine(b"{", content(deferral_days=9))
+    timed(world, f"{DAY}T01:00-05:00")
+    found = used_policy(world)
+    assert (found["source"], found["settings"]["deferral_days"]) == (policy.COPY, 9)
+    assert found["next"] == TONIGHT
+
+
+def test_the_default_is_told_in_the_servers_own_zone():
+    world = machine(None, zone="Asia/Tokyo")
+    timed(world, f"{DAY}T12:00+09:00")
+    found = used_policy(world)
+    assert found["source"] == policy.DEFAULT
+    assert found["settings"]["window"]["time_zone"] == "Asia/Tokyo"
+    assert found["next"]["opens"] == "2027-01-15T17:00:00Z"
+
+
+def test_a_run_refused_before_it_asked_the_zone_tells_no_wrong_window():
+    # The default without its zone is by UTC: never told as the server's.
+    world = machine(None, zone="Asia/Tokyo")
+    good = world.host.read(FILES.state)
+    world.host.plant(FILES.state, b"{")
+    timed(world, f"{DAY}T11:00+09:00")
+    assert set(used_policy(world)) == {"source", "said"}
+    # Told once the zone was asked, and kept by a later run refused so.
+    world.host.plant(FILES.state, good)
+    timed(world, f"{DAY}T12:00+09:00")
+    before = used_policy(world)
+    assert set(before) == set(statefiles.POLICY)
+    world.host.plant(FILES.state, b"{")
+    timed(world, f"{DAY}T13:00+09:00")
+    assert used_policy(world) == before
+
+
+def test_another_policys_settings_are_not_kept_for_a_default_with_no_zone():
+    world = machine()
+    timed(world, f"{DAY}T12:00-05:00")
+    for path in (PLACE.path, FILES.policy):
+        world.host.durable().remove(path)
+    world.host.plant(FILES.state, b"{")
+    timed(world, f"{DAY}T13:00-05:00")
+    found = used_policy(world)
+    assert set(found) == {"source", "said"} and found["source"] == policy.DEFAULT
+
+
+def test_a_run_refused_by_the_records_tells_the_files_settings():
+    world = machine(content(deferral_days=9))
+    world.host.plant(FILES.state, b"{")
+    assert timed(world, f"{DAY}T01:00-05:00") == 1
+    found = used_policy(world)
+    assert (found["settings"]["deferral_days"], found["next"]) == (9, TONIGHT)
+
+
+def test_what_the_last_look_read_is_what_is_told():
+    # A hold saved while the run prepared: in use at once, not a quarter
+    # hour later.
+    world = machine()
+
+    def hold(context):
+        world.host.wall.now += 600
+        world.host.plant(PLACE.path, content(campaign_hold=True), mode=0o644)
+
+    world.product.during["link_needs"] = hold
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    found = used_policy(world)
+    assert found["settings"]["campaign_hold"] is True
+    assert (found["read_at"], found["next"]) == ("2027-01-15T07:40:00Z", None)
+
+
+def test_with_no_time_zone_database_no_settings_are_told(monkeypatch):
+    world = machine()
+    timed(world, f"{DAY}T12:00-05:00")
+    monkeypatch.setattr(policy, "_zone", lambda name: None)
+    timed(world, f"{DAY}T13:00-05:00")
+    assert used_policy(world) == {
+        "source": None,
+        "said": policy.NO_ZONES,
+        "settings": None,
+        "read_at": f"{DAY}T18:00:00Z",
+        "next": None,
+    }
+
+
+@pytest.mark.parametrize("broken", ["opening", "settings"])
+def test_settings_that_cannot_be_reckoned_stop_nothing(monkeypatch, broken):
+    def fail(*given):
+        raise RuntimeError("not reckoned")
+
+    monkeypatch.setattr(policy, broken, fail)
+    world = machine()
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert ended(world)["outcome"] == "done"
+    # The rest of the file is written, the turn used among it.
+    found = status(world)
+    assert found["policy"] == {"source": "file", "said": None}
+    assert found["turn_used"] == DAY and found["running"] == TARGET.tag
+    (logged,) = said(world, "status")
+    assert logged.startswith("The status file does not tell the update settings: ")
+
+
+@pytest.mark.parametrize(
+    ("last", "kept"),
+    [
+        # An older updater's, and one that wrote none.
+        ({"source": "file", "said": None}, {"source": "file", "said": None}),
+        (None, None),
+        ("file", None),
+        # A field a newer updater of the same format added is not kept.
+        (
+            {"source": "file", "next": None, "later": 1},
+            {"source": "file", "next": None},
+        ),
+    ],
+)
+def test_a_run_that_reads_no_policy_keeps_only_the_fields_it_knows(last, kept):
+    world = machine()
+    fields = {} if last is None else {"policy": last}
+    statefiles.write_status(world.host.durable(), FILES, fields, None)
+    by_name(world, f"{DAY}T13:00-05:00", engine.RECORD)
+    assert status(world).get("policy") == kept

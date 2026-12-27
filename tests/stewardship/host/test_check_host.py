@@ -10,6 +10,7 @@ to what uses them; and the built zipapp, which carries the mode.
 
 import contextlib
 import io
+import json
 import re
 import sys
 import zipfile
@@ -165,12 +166,30 @@ def test_it_prints_stewardships_policy_where_the_updater_was_never_set_up():
     assert hold == "  Campaign hold: off"
 
 
-def test_its_policy_file_is_roots_alone_and_a_damaged_one_never_refuses():
+@pytest.mark.parametrize("uid", [0, paths.ACCOUNT_UID])
+def test_its_policy_file_is_roots_or_the_portals(uid):
+    # #3214: the directory given to the portal, the file still a person's.
+    host = server()
+    directory = update.POLICY.path.parent
+    host.plant_dir(directory.parent)
+    host.plant_dir(directory, mode=0o755, uid=paths.ACCOUNT_UID)
+    window = {"start": "01:00", "end": "04:00", "time_zone": "America/New_York"}
+    fields = {"format": 1, "check": True, "install": True, "cadence": "daily"}
+    fields |= {"window": window, "deferral_days": 5, "campaign_hold": True}
+    data = json.dumps(fields).encode()
+    host.plant(update.POLICY.path, data, mode=0o644, uid=uid)
+    heading, *lines = policy_lines(host)
+    assert heading == f" (from {update.POLICY.path}):"
+    assert "  Wait after a release is published: 5 days" in "\n".join(lines)
+    assert lines[-1] == "  Campaign hold: on"
+
+
+def test_a_policy_file_of_another_owner_is_damaged_and_never_refuses():
     host = server()
     host.plant(update.POLICY.path, b"{}\n", mode=0o644, uid=1000)
     _, warning, fix, plain, *_ = policy_lines(host)
     assert warning.startswith(f"warning: {update.POLICY.path} cannot be used: ")
-    assert "belongs to user 1000, not root" in warning
+    assert "belongs to user 1000, not root or user 10001" in warning
     assert fix.startswith("To fix this, ")
     assert plain.startswith("Until then, the updater's timer may only look")
     assert check_host(host)[0] == 0

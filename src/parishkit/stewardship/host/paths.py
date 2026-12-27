@@ -35,6 +35,9 @@ INSTALL_LOG = LOG_DIR / "stewardship-install.log"
 STATE_DIR = PurePosixPath("/var/lib/parishkit-stewardship")
 FILES = layout.StateFiles(STATE_DIR)
 STATUS_GID = 10001
+# The account web runs as (runtime_paths.APPLICATION_UID), which may own the
+# update policy's directory and file, as root may (P-9).
+ACCOUNT_UID = 10001
 # The upgrade's host half's own report of one run (HT-R-047), which it
 # makes: on disk, since a power cut is when it matters most, and never in
 # the working directory, which goes with the run.
