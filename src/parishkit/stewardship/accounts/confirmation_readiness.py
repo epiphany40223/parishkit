@@ -7,6 +7,11 @@ from datetime import datetime
 from uuid import UUID
 
 from parishkit.stewardship.campaigns.cleanup_catalog import any_testing_record_left
+from parishkit.stewardship.campaigns.configuration import (
+    MINISTRY_INACTIVE_ROLES,
+    MINISTRY_LEADER_ROLES,
+    REMINDER_WORKGROUP,
+)
 from parishkit.stewardship.campaigns.confirmation_models import ActivationImpactRevision
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessTokenGeneration,
@@ -45,6 +50,34 @@ class ConfirmationReadiness:
     impact_revision: int
     problems: tuple[str, ...]
     digest: str
+    # The applied configuration's own digest, which ``digest`` binds too: a
+    # refusal can then say that settings changed, not ParishSoft data (#4026).
+    settings: str
+
+
+# What Start's sample test showed, and which account sent it (#4026). The SQL
+# confirmation guard compares the same parts; test_sample_settings.py makes every
+# new section, campaign key and integration be decided for both.
+SAMPLE_SECTIONS = ("schedules", "content")
+SAMPLE_INTEGRATIONS = ("google_workspace", "email")
+# A campaign's settings that no email shows and that can change while going live.
+NOT_IN_SAMPLE = frozenset(
+    {MINISTRY_LEADER_ROLES, MINISTRY_INACTIVE_ROLES, REMINDER_WORKGROUP}
+)
+
+
+def sample_settings(document):
+    """The parts of a configuration that must still be Start's to confirm."""
+    sections, records = document["sections"], integration_records(document)
+    campaigns = [
+        (
+            row["id"],
+            {k: v for k, v in row["values"].items() if k not in NOT_IN_SAMPLE},
+        )
+        for row in sections.get("campaigns", [])
+    ]
+    mail = [records.get(kind, {}).get("values") for kind in SAMPLE_INTEGRATIONS]
+    return [campaigns, *(sections.get(name) for name in SAMPLE_SECTIONS), *mail]
 
 
 def impact_revision():
@@ -111,6 +144,13 @@ def collect_readiness(request, service, campaign_id, transition_id, generation_i
         document, campaign_id, ministries=ministries, funds=funds
     )
     problems = list(configuration.problems)
+    # Start proved its sample test on the version it recorded. A user or a
+    # leader added since changes nothing the sample showed (#4026).
+    if transition.configuration_id != applied.active_configuration_id and (
+        sample_settings(document)
+        != sample_settings(transition.configuration.canonical_document)
+    ):
+        problems.append("go_live_settings_changed")
     if not source.ready:
         problems.append(source.reason)
     if _configuration_pending(applied.active_configuration_id):
@@ -167,4 +207,5 @@ def collect_readiness(request, service, campaign_id, transition_id, generation_i
         revision,
         tuple(problems),
         digest,
+        applied.active_configuration.digest,
     )

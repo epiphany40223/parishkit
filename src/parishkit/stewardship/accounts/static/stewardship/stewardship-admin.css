@@ -61,6 +61,21 @@
 .notice-slim { align-items: center; padding-block: var(--s2); }
 .notice-slim > .icon { margin-top: 0; }
 .notice-slim .notice-title { display: inline; margin: 0 var(--s1) 0 0; }
+/* The going-live notice changes its words in place (go-live-banner.html), with
+   and without a link: it keeps one height, so the page never moves (#4019). */
+[data-go-live-banner] { min-block-size: calc(1.5rem + 2 * var(--s2) + 2px); }
+/* On a narrower page its longer texts take a second line, and on a phone two
+   to four, with or without the link below; only Go live's own steps change
+   it, so only they hold the room. */
+@media (max-width: 71.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: calc(3rem + 2 * var(--s2) + 2px); }
+}
+@media (max-width: 39.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: 7.25rem; }
+}
+@media (max-width: 23.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: 8.75rem; }
+}
 /* A slim notice's body is a paragraph; a longer notice's holds paragraphs,
    a list and the critical problems' forms. */
 .page-notices .notice-body { margin: 0; }

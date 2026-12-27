@@ -1,0 +1,647 @@
+"""A user, leader or text change applied while going live (#4026, migration 0285).
+
+Every change goes through the real path: the Users page, or a recorded request
+that the configuration installer applies. Adding people must not stop a go-live,
+neither while Testing data is deleted nor before Confirm Production. A change to
+what the sample test showed does stop it, in words, until go-live is stopped, a
+new sample is sent and go-live is started again.
+"""
+
+# ruff: noqa: F811 -- imported fixture dependencies are injected by pytest name.
+
+import json
+from uuid import uuid4
+
+import pytest
+from django.db import DatabaseError, connection, transaction
+
+from parishkit.stewardship.accounts import (
+    confirmation_commands,
+    go_live_commands,
+    go_live_confirm_views,
+)
+from parishkit.stewardship.accounts.confirmation_readiness import sample_settings
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.sessions import database_now, issue_admin
+from parishkit.stewardship.accounts.user_changes import plan_changes
+from parishkit.stewardship.campaigns import cleanup_tasks
+from parishkit.stewardship.campaigns.cleanup_tasks import TASK_TYPE, cleanup_handler
+from parishkit.stewardship.campaigns.confirmation_models import (
+    ActivationImpactRevision,
+    ProductionConfirmation,
+)
+from parishkit.stewardship.campaigns.models import (
+    ActivationCatchUpDemand,
+    Campaign,
+    CampaignTransition,
+)
+from parishkit.stewardship.campaigns.production_models import (
+    ProductionTransitionRequest,
+)
+from parishkit.stewardship.campaigns.runtime import campaign_transaction
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.jobs.dispatch import recover_hint
+from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.queues import WorkQueue
+from parishkit.stewardship.jobs.storage import TaskNotAdmitted
+from parishkit.stewardship.jobs.storage import _status as task_status
+
+from ..test_sample_settings import example, variants
+from .auth_builders import google  # noqa: F401
+from .campaign_builders import change
+from .cleanup_builders import run
+from .confirmation_builders import fresh
+from .dated_setup import dated_setup
+from .earlier_guards import FILES, definition_before
+from .leader_builders import grant_role
+from .response_builders import response_source
+from .role_grants import seed_user
+from .snapshots import db_snapshots  # noqa: F401
+from .source_builders import prepare as staged
+from .source_builders import promote
+from .task_logins import task_login, web_login
+from .taskrun_builders import act
+from .test_confirmation_sql_postgresql import confirmation_values
+from .test_go_live_cleanup_postgresql import send_sample
+from .test_go_live_confirm_postgresql import (  # noqa: F401
+    apply,
+    binding,
+    bootstrapped,
+    config_role,
+    confirmable,
+    ready_cleanup,
+    ready_links,
+    review,
+    setup_service,
+    shown,
+)
+from .test_go_live_prepare_postgresql import PREPARE, prepare_page  # noqa: F401
+from .test_go_live_sequencing_postgresql import start
+from .test_leader_emails_postgresql import add_users
+from .test_setup_views_postgresql import post
+from .test_taskrun_postgresql import expire
+from .user_builders import user_change
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+LEADER = ("leader@example.org", "Leader, Lee", "ministry_leader")
+FROZEN = (FILES / "migrations/0285_going_live_changes.sql").read_text(encoding="utf-8")
+GUARD = "stewardship_production_confirmation_guard_v1"
+EFFECT = "stewardship_production_confirmation_effect_v1"
+CLAIM = "stewardship_cleanup_claim_v1"
+RECOVERY = "stewardship_cleanup_recovery_v1"
+SAMPLE = "requires the campaign, emails and mail account"
+
+
+def earlier(name):
+    """``name``'s definition before 0285: the confirmation's from its last frozen
+    file, the deletion's (only ever in the baseline) with its comparison back."""
+    if name in {GUARD, EFFECT}:
+        return definition_before("0285", name)
+    now = definition_before("9999", name)
+    kept, row, request = {
+        CLAIM: (
+            "          AND s.mode='testing' AND NOT s.restore_review_required",
+            "s",
+            "r",
+        ),
+        RECOVERY: ("          AND NOT s.restore_review_required", "s", "request"),
+    }[name]
+    assert now.count(kept) == 1
+    return now.replace(
+        kept,
+        f"{kept} AND {row}.active_configuration_id={request}.configuration_id",
+    )
+
+
+def update(store, section, chosen, values):
+    """Apply ``values`` to the one record of ``section`` that ``chosen`` accepts."""
+    rows = store.active().document()["sections"][section]
+    [row] = [row for row in rows if chosen(row["values"])]
+    if "settings" in values:
+        values = {"settings": row["values"]["settings"] | values["settings"]}
+    patch = [
+        {"operation": "update", "section": section, "id": row["id"], "values": values}
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+
+
+def user(store, email, **values):
+    """Change or delete (``delete=True``) the user ``email``, as the Users page
+    plans it."""
+    records = store.active().document()["sections"]["login_rules"]
+    [row] = [row for row in records if row["values"].get("email") == email]
+    _, patch = plan_changes(records, [{"id": row["id"], **values}])
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+
+
+def reword(store, subject="Another invitation"):
+    """Give the invitation another subject, as Pages and emails saves it: a new
+    revision, which its schedule selects. Returns the subject before."""
+    sections = store.active().document()["sections"]
+    [old] = [row for row in sections["content"] if row["values"]["slot"] == "initial"]
+    [mail] = [
+        row for row in sections["schedules"] if row["values"]["kind"] == "initial"
+    ]
+    new = str(uuid4())
+    patch = [
+        {"operation": "remove", "section": "content", "id": old["id"]},
+        {
+            "operation": "add",
+            "section": "content",
+            "id": new,
+            "values": old["values"] | {"subject": subject},
+        },
+        {
+            "operation": "update",
+            "section": "schedules",
+            "id": mail["id"],
+            "values": {"template_version": new, "subject": subject},
+        },
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    return old["values"]["subject"]
+
+
+def reply_to(store, address):
+    """Change the Reply-to address, as Integrations saves it."""
+    update(
+        store,
+        "integrations",
+        lambda row: row["kind"] == "email",
+        {"settings": {"reply_to": address}},
+    )
+
+
+# Each kind of change that Start's sample test does not cover.
+SHOWN = {
+    "an email": reword,
+    "the campaign": lambda store: update(
+        store, "campaigns", lambda row: True, {"name": "Another name"}
+    ),
+    "the sender": lambda store: reply_to(store, "another@example.org"),
+    "the mail account": lambda store: update(
+        store,
+        "integrations",
+        lambda row: row["kind"] == "google_workspace",
+        {"settings": {"delegated_email": "another@example.org"}},
+    ),
+}
+
+
+def campaign_value(key, value):
+    """A change of one campaign value."""
+    return lambda store: update(store, "campaigns", lambda row: True, {key: value})
+
+
+def added_then(**values):
+    """A leader added, then changed or removed."""
+
+    def apply_both(store):
+        """Both changes, each applied by itself."""
+        add_users(store, LEADER)
+        user(store, LEADER[0], **values)
+
+    return apply_both
+
+
+# Each kind of change that stops nothing, beside a leader added.
+HARMLESS = {
+    "leader roles": campaign_value("ministry_leader_roles", ["Coordinator"]),
+    "inactive roles": campaign_value("ministry_inactive_roles", ["Retired"]),
+    "the No-reminders WorkGroup": campaign_value("reminder_workgroup", "No reminders"),
+    "the parish name": lambda store: update(
+        store, "parish", lambda row: True, {"name": "Another parish name"}
+    ),
+    "a user removed": added_then(delete=True),
+    "a role changed": added_then(role="staff"),
+}
+
+
+def active():
+    """The configuration version in use now."""
+    return SystemConfiguration.objects.get().active_configuration_id
+
+
+def begun(ready_cleanup):
+    """Start go-live as the web login; its deletion is queued, not yet run."""
+    login, service, campaign = ready_cleanup
+    with web_login():
+        _, _, token = go_live_commands.verify_preview(login, service, campaign.pk)
+        return go_live_commands.start_cleanup(
+            login, service, campaign.pk, preview_token=token, acknowledge=True
+        )
+
+
+def test_a_leader_added_on_the_users_page_does_not_stop_confirm(confirmable):
+    """Added after Start: Confirm still goes through, on the version in use now."""
+    browser, _, arguments, row = confirmable
+    user_change(
+        arguments[1].store,
+        browser,
+        "/admin/users/new/",
+        dict(zip(("email", "name", "role"), LEADER, strict=True)),
+    )
+    assert row.configuration_id != active()
+    page, confirm = shown(browser)
+    assert confirm.state == "ready", page.context.get("problems")
+    answer = apply(browser, binding(review(browser)))
+    assert answer.status_code == 303, answer.content
+    assert SystemConfiguration.objects.get().mode == "production"
+    assert ProductionConfirmation.objects.count() == 1
+    assert CampaignTransition.objects.get().configuration_id == active()
+
+
+@pytest.mark.parametrize("kind", HARMLESS)
+def test_a_change_the_sample_does_not_show_stops_nothing(confirmable, kind):
+    """The step stays ready, and Apply confirms on the version in use now."""
+    browser, _, arguments, row = confirmable
+    HARMLESS[kind](arguments[1].store)
+    assert row.configuration_id != active()
+    page, confirm = shown(browser)
+    assert confirm.state == "ready", page.context.get("problems")
+    answer = apply(browser, binding(review(browser)))
+    assert answer.status_code == 303, answer.content
+    assert CampaignTransition.objects.get().configuration_id == active()
+
+
+def test_another_administrator_confirms_after_the_starter_lost_the_role(
+    confirmable,
+):
+    """Nothing binds a go-live to who started it: the starter is refused, and
+    an Administrator added since confirms."""
+    browser, login, arguments, _ = confirmable
+    store = arguments[1].store
+    token = binding(review(browser))
+    add_users(store, ("other@example.org", "Other, Olive", "administrator"))
+    user(store, "admin@example.org", role="staff")
+    assert apply(browser, token).status_code == 403
+    assert not ProductionConfirmation.objects.exists()
+    other = seed_user(
+        google_subject="another-google-subject",
+        email="other@example.org",
+        hosted_domain="example.org",
+    )
+    issue_admin(login, other.pk, store=store, authenticated_at=database_now())
+    browser.cookies["pk_admin"] = login.session.session_key
+    assert shown(browser)[1].state == "ready"
+    assert apply(browser, binding(review(browser))).status_code == 303
+    assert ProductionConfirmation.objects.get().actor_id == other.pk
+
+
+def test_the_catch_up_records_the_version_in_use(request, monkeypatch):
+    """A campaign that starts at once: its catch-up goes by the version of now."""
+    dated_setup(monkeypatch, -1)
+    browser, _, arguments, row = request.getfixturevalue("confirmable")
+    add_users(arguments[1].store, LEADER)
+    assert apply(browser, binding(review(browser))).status_code == 303
+    demand = ActivationCatchUpDemand.objects.get()
+    assert demand.configuration_id == active() != row.configuration_id
+
+
+def test_a_user_added_during_the_refresh_does_not_stop_it(prepare_page):
+    """Go-live's own refresh, under way when a user is added, is promoted, and
+    the links it makes count: Confirm Production opens."""
+    harness, browser, admin, request = prepare_page
+    start(request, admin)
+    snapshot, claim = staged(response_source())
+    grant_role(harness.service.store, "other@example.org", "staff")
+    promote(snapshot, claim, harness.campaign, harness.rings)
+    _, confirm = shown(browser)
+    # This harness lacks other settings that going live needs.
+    assert confirm.state == "problems"
+    assert "go_live_settings_changed" not in confirm.preview.problems
+
+
+def test_a_leader_added_during_the_deletion_does_not_stop_it(ready_cleanup):
+    """The deletion of Testing data goes on and ends."""
+    status = begun(ready_cleanup)
+    add_users(ready_cleanup[1].store, LEADER)
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert run(status), TaskRun.objects.get(pk=status.task_id).state
+    row = ProductionTransitionRequest.objects.get(pk=status.request_id)
+    assert row.state == "cleanup_complete"
+    assert TaskRun.objects.get(pk=status.task_id).state == "succeeded"
+
+
+def test_a_leader_added_between_review_and_apply_is_named(confirmable):
+    """Apply says that users or settings changed, not ParishSoft; a new Review
+    and Apply then confirm."""
+    browser, _, arguments, _ = confirmable
+    token = binding(review(browser))
+    add_users(arguments[1].store, LEADER)
+    refused = apply(browser, token)
+    assert refused.status_code == 409, refused.content
+    text = refused.content.decode()
+    assert 'data-go-live-confirm-refused="settings"' in text, text
+    assert "ParishSoft" not in text
+    assert apply(browser, binding(review(browser))).status_code == 303
+
+
+def test_a_leader_added_while_apply_runs_is_named(confirmable, monkeypatch):
+    """The change lands after Apply's own preview: the final transaction refuses
+    it, and the dialog says that users or settings changed."""
+    browser, _, arguments, _ = confirmable
+    token = binding(review(browser))
+    confirm = confirmation_commands.confirm
+
+    def late(*args, **options):
+        """Confirm, once the installer (not the web login) has added a leader."""
+        monkeypatch.setattr(confirmation_commands, "confirm", confirm)
+        with connection.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+        add_users(arguments[1].store, LEADER)
+        with connection.cursor() as cursor:
+            cursor.execute("SET SESSION AUTHORIZATION pk_stewardship_web")
+        return confirm(*args, **options)
+
+    monkeypatch.setattr(confirmation_commands, "confirm", late)
+    refused = apply(browser, token)
+    assert refused.status_code == 409, refused.content
+    assert b'data-go-live-confirm-refused="settings"' in refused.content
+    assert not ProductionConfirmation.objects.exists()
+    assert apply(browser, binding(review(browser))).status_code == 303
+
+
+@pytest.mark.parametrize("kind", SHOWN)
+def test_a_change_of_what_the_sample_showed_is_refused(confirmable, kind):
+    """In words on the page, and by the guard itself for a caller that asks
+    nothing first, with every other input current."""
+    browser, login, arguments, row = confirmable
+    with web_login():
+        preview, _, token = fresh(arguments)
+        browser.cookies["pk_admin"] = login.session.session_key
+        values = confirmation_values(row, login, preview, token)
+    SHOWN[kind](arguments[1].store)
+    page, confirm = shown(browser)
+    assert confirm.state == "problems"
+    assert "go_live_settings_changed" in confirm.preview.problems
+    assert "send a new sample test" in page.content.decode()
+    assert b"data-go-live-stop" in page.content
+    refused = apply(browser, binding_of(preview, login, row, arguments))
+    assert b'data-go-live-confirm-refused="problems"' in refused.content
+    values |= dict(
+        expected_campaign_version=Campaign.objects.get(pk=row.campaign_id).version,
+        expected_runtime_version=SystemConfiguration.objects.get().version,
+        impact_revision=confirm.preview.readiness.impact_revision,
+    )
+    with web_login(), pytest.raises(DatabaseError, match=SAMPLE):
+        create(row, values)
+    assert not ProductionConfirmation.objects.exists()
+
+
+def binding_of(preview, login, row, arguments):
+    """The signed Review of ``preview``, as the dialog holds it."""
+    readiness = preview.readiness
+    return go_live_confirm_views.signing.Signer(
+        salt=go_live_confirm_views.SALT
+    ).sign_object(
+        {
+            "actor": str(login.portal_session.principal_id),
+            "request": str(row.pk),
+            "generation": str(arguments[-1]),
+            "digest": readiness.digest,
+            "settings": readiness.settings,
+            "target": readiness.target_state,
+            "counts": confirmation_commands.preview_counts(preview),
+            "key": str(uuid4()),
+        }
+    )
+
+
+def create(row, values):
+    """Insert a confirmation under its locks, asking nothing first."""
+    with campaign_transaction(row.campaign_id, correlation_id=uuid4()):
+        return ProductionConfirmation.objects.create(**values)
+
+
+def test_the_guard_binds_the_version_that_was_checked(confirmable):
+    """A confirmation made on the version before a leader was added is refused;
+    with the versions of now it is admitted and records the one in use."""
+    browser, login, arguments, row = confirmable
+    with web_login():
+        preview, _, token = fresh(arguments)
+        values = confirmation_values(row, login, preview, token)
+    add_users(arguments[1].store, LEADER)
+    now = dict(
+        expected_campaign_version=Campaign.objects.get(pk=row.campaign_id).version,
+        expected_runtime_version=SystemConfiguration.objects.get().version,
+        impact_revision=ActivationImpactRevision.objects.get().version,
+    )
+    with web_login():
+        old = (
+            values
+            | now
+            | {"expected_runtime_version": values["expected_runtime_version"]}
+        )
+        with pytest.raises(DatabaseError, match="confirmation inputs changed"):
+            create(row, old)
+        create(row, values | now)
+    assert CampaignTransition.objects.get().configuration_id == active()
+
+
+def test_the_way_out_of_a_changed_invitation_works(
+    ready_cleanup, confirmable, tmp_path
+):
+    """Stop go-live, send a new sample test, and going live can start again."""
+    browser, login, arguments, row = confirmable
+    _, service, campaign = ready_cleanup
+    reword(arguments[1].store)
+    control = shown(browser)[1].prepare.controls["stop"]
+    with web_login():
+        stopped = post(browser, PREPARE, {"action": "stop", "control": control})
+    assert stopped.status_code == 303, stopped.content
+    row.refresh_from_db()
+    assert row.state == "cancelled"
+    with web_login():
+        inputs, _, _ = go_live_commands.verify_preview(login, service, campaign.pk)
+    assert "family_test_mail_required" in inputs.problems
+    assert send_sample(login, service, campaign, tmp_path)().state == "accepted"
+    with web_login():
+        inputs, _, _ = go_live_commands.verify_preview(login, service, campaign.pk)
+    assert "family_test_mail_required" not in inputs.problems
+
+
+def test_putting_back_works_for_an_address_but_not_for_a_text(confirmable):
+    """As the page says: the Reply-to address put back ends the problem. A text
+    saved again with its old words is a new revision, so it doesn't."""
+    browser, _, arguments, _ = confirmable
+    store = arguments[1].store
+    [mail] = [
+        row["values"]["settings"]
+        for row in store.active().document()["sections"]["integrations"]
+        if row["values"]["kind"] == "email"
+    ]
+    reply_to(store, "another@example.org")
+    page, confirm = shown(browser)
+    assert "go_live_settings_changed" in confirm.preview.problems
+    assert "you can put them back instead" in page.content.decode()
+    reply_to(store, mail["reply_to"])
+    assert shown(browser)[1].state == "ready"
+    reword(store, reword(store))
+    assert "go_live_settings_changed" in shown(browser)[1].preview.problems
+
+
+@pytest.mark.parametrize("attempts, ended", [(1, "retry_wait"), (5, "failed")])
+def test_a_deletion_whose_worker_died_is_recovered(ready_cleanup, attempts, ended):
+    """After a leader was added, a lost worker's deletion is tried again, and
+    the fifth one fails as it always did."""
+    status = begun(ready_cleanup)
+    task = task_status(TaskRun.objects.get(pk=status.task_id))
+    for attempt in range(1, attempts + 1):
+        task = act(task, "claim", lease_seconds=1 if attempt == attempts else 60)
+        if attempt < attempts:
+            task = act(task, "retryable_failure")
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_sleep(1.05)")
+    add_users(ready_cleanup[1].store, LEADER)
+    expire(task)
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert recover_hint(
+            status.task_id,
+            queue=WorkQueue.GENERAL,
+            worker_id=uuid4(),
+            handlers={TASK_TYPE: cleanup_handler()},
+        )
+    assert TaskRun.objects.get(pk=status.task_id).state == ended
+    row = ProductionTransitionRequest.objects.get(pk=status.request_id)
+    assert (row.state == "cleanup_failed") is (ended == "failed")
+
+
+def test_the_guard_compares_the_same_parts_as_the_page():
+    """The guard's own question, asked about two documents that differ in one
+    part, answers as ``sample_settings`` does, for every part there is."""
+    begin = FROZEN.index("(SELECT count(DISTINCT shown.parts)")
+    question = FROZEN[begin : FROZEN.index("<>1 THEN", begin) + 3]
+    for name, value in (
+        ("public.stewardship_configuration_version", "compared"),
+        ("request.configuration_id", "1"),
+        ("runtime.active_configuration_id", "2"),
+    ):
+        assert question.count(name) == 1
+        question = question.replace(name, value)
+    tables = (
+        "WITH compared(id,canonical_document) AS"
+        " (VALUES (1,%s::jsonb),(2,%s::jsonb)) SELECT "
+    )
+    wrong = []
+    with connection.cursor() as cursor:
+        for name, document, compared in [("nothing", example(), False), *variants()]:
+            cursor.execute(
+                tables + question, [json.dumps(example()), json.dumps(document)]
+            )
+            refused = cursor.fetchone()[0]
+            page = sample_settings(document) != sample_settings(example())
+            if not refused is page is compared:
+                wrong.append((name, refused, page, compared))
+    assert wrong == []
+
+
+# ---------------------------------------------------------- an upgrade under way
+
+
+def install(*statements):
+    """Run each of ``statements`` in one committed transaction."""
+    with transaction.atomic(), connection.cursor() as cursor:
+        for statement in statements:
+            cursor.execute(statement)
+
+
+def test_a_confirmation_stopped_before_the_upgrade_goes_through_after_it(confirmable):
+    """The earlier database refuses the version in use; 0285 lets it confirm."""
+    browser, _, arguments, _ = confirmable
+    install(earlier(GUARD), earlier(EFFECT))
+    try:
+        add_users(arguments[1].store, LEADER)
+        refused = apply(browser, binding(review(browser)))
+        assert refused.status_code != 303
+        assert not ProductionConfirmation.objects.exists()
+    finally:
+        install(FROZEN)
+    assert apply(browser, binding(review(browser))).status_code == 303
+
+
+def test_a_deletion_stopped_before_the_upgrade_ends_after_it(
+    ready_cleanup, monkeypatch
+):
+    """The earlier release leaves the deletion where it is; the new one ends it."""
+    status = begun(ready_cleanup)
+    eligible = cleanup_tasks.eligible
+    install(earlier(CLAIM), earlier(RECOVERY))
+    try:
+        add_users(ready_cleanup[1].store, LEADER)
+        with monkeypatch.context() as before:
+            before.setattr(
+                cleanup_tasks,
+                "eligible",
+                lambda request: (
+                    eligible(request) and request.configuration_id == active()
+                ),
+            )
+            with (
+                task_login(ServiceRole.WORKER, exact=True, reconnect=True),
+                pytest.raises(TaskNotAdmitted),
+            ):
+                run(status)
+        row = ProductionTransitionRequest.objects.get(pk=status.request_id)
+        assert row.state == "cleanup_queued"
+    finally:
+        install(FROZEN)
+    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+        assert run(status)
+    row.refresh_from_db()
+    assert row.state == "cleanup_complete"
+
+
+# ------------------------------------------------------------- the frozen file
+
+RIGHTS = (
+    "SELECT p.proname, p.proowner, p.proacl::text, p.proconfig, p.prosecdef,"
+    " p.provolatile FROM pg_proc p WHERE p.proname=ANY(%s) ORDER BY 1"
+)
+
+
+@pytest.mark.parametrize("name", [CLAIM, RECOVERY, GUARD, EFFECT])
+def test_the_closing_check_refuses_each_earlier_or_weaker_function(name):
+    """It passes as installed, and refuses the earlier body, other rights and
+    another search_path."""
+    check = FROZEN[FROZEN.index("DO $check$") :]
+    record = FROZEN[FROZEN.index("SELECT set_config(") : FROZEN.index(", true);") + 8]
+    signature = f"public.{name}({'uuid' if name == CLAIM else ''})"
+    rights = "DEFINER" if name == CLAIM else "INVOKER"
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(record)
+        cursor.execute(check)
+        for changed, message in (
+            (earlier(name), "not installed as written"),
+            (
+                f"ALTER FUNCTION {signature} SECURITY {rights}",
+                "not installed as written",
+            ),
+            (
+                f"ALTER FUNCTION {signature} SET search_path TO public",
+                "not installed as written",
+            ),
+            (f"GRANT EXECUTE ON FUNCTION {signature} TO PUBLIC", "changed its owner"),
+        ):
+            with (
+                pytest.raises(DatabaseError, match=f"Migration 0285: .*{message}"),
+                transaction.atomic(),
+            ):
+                cursor.execute(changed)
+                cursor.execute(check)
+        transaction.set_rollback(True)
+
+
+def test_the_file_installs_over_the_earlier_functions_and_keeps_their_rights():
+    """Run whole on a database that has the state before it."""
+    names = [CLAIM, RECOVERY, GUARD, EFFECT]
+    with transaction.atomic(), connection.cursor() as cursor:
+        for name in names:
+            cursor.execute(earlier(name))
+        cursor.execute(RIGHTS, [names])
+        before = cursor.fetchall()
+        cursor.execute(FROZEN)
+        cursor.execute(RIGHTS, [names])
+        assert cursor.fetchall() == before and len(before) == 4
+        transaction.set_rollback(True)

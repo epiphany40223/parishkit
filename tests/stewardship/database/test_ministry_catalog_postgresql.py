@@ -184,6 +184,11 @@ def test_a_missing_ministry_keeps_its_name_once_the_removal_is_old():
         {"duid": 8, "name": "Greeters"},
         {"duid": 77, "name": "Ministry 77"},
     ]
+    # Go live names the same ones where they block it (#4019).
+    assert (
+        ministry_catalog.missing_ministries(configuration, campaign)
+        == (notice["missing"])
+    )
     # Never a name from another organization's data.
     parishsoft["organization_id"] = str(second.organization_id + 1)
     notice = catalog_notice(configuration, campaign, later, promoted=True)

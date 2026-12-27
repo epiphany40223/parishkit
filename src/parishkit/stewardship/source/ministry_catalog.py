@@ -279,6 +279,24 @@ def _missing(selected, present, removed_names, configuration):
     ]
 
 
+def missing_ministries(configuration, campaign):
+    """The current campaign's Ministries that ParishSoft no longer lists.
+
+    ``{"duid", "name"}`` rows in DUID order, read now against the current
+    snapshot, which the caller has found to be the configured parish's: Go
+    live names them where they block it (#4019).
+    """
+    present = SnapshotMinistry.objects.filter(
+        snapshot_id__in=SourceCurrent.objects.values("snapshot_id")
+    ).values_list("source_key", flat=True)
+    return _missing(
+        selected_ministries(configuration, campaign),
+        {int(key) for key in present},
+        {},
+        configuration,
+    )
+
+
 def selected_ministries(configuration, campaign):
     """The current campaign's selected Ministry DUIDs, until it is archived.
 

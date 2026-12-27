@@ -10,6 +10,10 @@ reason when the entry does, and is left out when the menu has no such entry.
 Nothing here runs a query: the menu (with its open counts and the
 outgoing-mail warning count) is the chrome's.
 
+Close to the campaign's start, Needs attention says that it isn't live yet
+(``not_live``, #4019), from the dashboard's dates and the chrome's going-live
+state.
+
 The Getting started card (``getting_started``) is not a menu entry: it
 links the help centre (#2614) by its URL name. Help sits in the sidebar's
 foot, outside the menu's groups, and every role may open it, so the link
@@ -25,6 +29,7 @@ from parishkit.stewardship.pipeline import Stage
 
 from .admin_context import count_words
 from .admin_navigation import CLOSED_STATES, PAGES
+from .campaign_wizard import SAMPLE_CHANGED
 
 # The spec's table, by state: menu entry names in order. Some names
 # are not plain menu entries: ``campaign_mail`` is Preview and test email
@@ -119,6 +124,8 @@ class Step(NamedTuple):
     shown before it with no colon ("To review" then 10, #2331, #3418), and
     ``note`` what the count means, after it, unless the name says so.
     ``other`` is a second count with its own link (``Other``), or None.
+    ``why`` is what happened that makes this the next thing to do (#4020),
+    on a card that never has a count.
     """
 
     label: str
@@ -128,12 +135,13 @@ class Step(NamedTuple):
     note: str | None = None
     other: Other | None = None
     stage: str | None = None
+    why: str | None = None
 
 
 def campaign_state(campaign, mode, *, go_live=False):
     """Which row of the spec's table the current campaign is in, or None.
 
-    ``go_live`` is the chrome's flag for Production preparation in progress.
+    ``go_live`` is the chrome's flag for a go-live in progress.
     A draft is being tested; a confirmed Production switch that has not
     started (scheduled), or one still preparing, is being activated; live
     mail paused in Production outranks both active and scheduled, because
@@ -159,7 +167,15 @@ def campaign_state(campaign, mode, *, go_live=False):
     return "active"
 
 
-def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=None):
+def next_steps(
+    state,
+    menu,
+    *,
+    test_email=None,
+    mail_unknown=None,
+    setup_next=None,
+    resend=False,
+):
     """Home's Next steps for ``state``, as ``Step`` rows.
 
     ``menu`` is the chrome's menu entries by name (dicts with ``url``,
@@ -169,14 +185,21 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
     invitation's current revision (or None), ``mail_unknown`` the
     chrome's count of emails that may not have arrived, and ``setup_next``
     the Campaign setup stepper's first step not done yet (or None), which
-    leads the Testing list as Continue campaign setup.
+    leads the Testing list as Continue campaign setup. ``resend`` says that
+    something changed since the sample test (#4020): the card that leads to
+    sending it again says so, once.
     """
     if state == "testing_paused":
         # Pause and resume mail first, then the whole Testing list (#531).
         return next_steps("resume", menu) + next_steps(
-            "testing", menu, test_email=test_email, setup_next=setup_next
+            "testing",
+            menu,
+            test_email=test_email,
+            setup_next=setup_next,
+            resend=resend,
         )
     steps = []
+    why = str(SAMPLE_CHANGED) if resend else None
     if setup_next is not None and state == "testing":
         # The Campaign setup stepper's way back in (#1404): Leave campaign
         # setup opens Home, which offers the first step not done yet.
@@ -186,11 +209,14 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
                     _("Continue campaign setup: %(step)s") % {"step": setup_next.label}
                 ),
                 setup_next.url,
+                why=why if setup_next.key == "mail_test" else None,
             )
         )
+        if setup_next.key == "mail_test":
+            why = None
     for name in STEPS.get(state, ()):
         if name == "campaign_mail":
-            step = _test_email(menu.get("content_catalog"), test_email)
+            step = _test_email(menu.get("content_catalog"), test_email, why)
         elif name == "mail_problems":
             step = _mail_problems(menu.get("deliveries"), mail_unknown)
         elif name == "ministry_entry":
@@ -214,19 +240,19 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
     return steps
 
 
-def _test_email(catalog, revision):
+def _test_email(catalog, revision, why=None):
     """Preview and test email for the initial invitation, while it can work.
 
     It hangs below Pages and emails, so it follows that entry: greyed with
     its reason while it is greyed, and offered only when the invitation has
-    a current revision to test.
+    a current revision to test. ``why`` says why it must be sent again.
     """
     if catalog is None or (catalog["url"] and revision is None):
         return None
     label = str(PAGES["campaign_mail"].label)
     if not catalog["url"]:
         return Step(label, None, catalog["reason"])
-    return Step(label, reverse("admin:campaign_mail", args=[revision]))
+    return Step(label, reverse("admin:campaign_mail", args=[revision]), why=why)
 
 
 def _section(entry, label, fragment):
@@ -294,6 +320,40 @@ def _mail_problems(deliveries, unknown):
     )
 
 
+class NotLive(NamedTuple):
+    """Home's line that the campaign isn't live although its start is near.
+
+    ``start`` is the start date and ``come`` whether it has come; ``step``
+    is the going-live notice (``go_live_banner.GoLiveStep``), or None while
+    going live was not started.
+    """
+
+    start: object
+    come: bool
+    step: object | None
+
+
+def not_live(context):
+    """Home's "isn't live yet" line for an Administrator, or None (#4019).
+
+    From three days before the start until the end date of a Testing draft
+    (``admin_dashboard.campaign_facts``). None before the start date while
+    the site gets ready to go live or stops by itself: nobody can do anything
+    then, and the page-wide notice says so. From the start date on, the
+    campaign is late, so the line stands then too, without a link.
+    """
+    chrome = context.get("admin_chrome") or {}
+    facts = (context.get("dashboard") or {}).get("campaign_facts") or {}
+    configuration = context.get("configuration")
+    near = facts.get("not_live")
+    if not (near and chrome.get("admin") and configuration.mode == "testing"):
+        return None
+    step = chrome.get("go_live_step")
+    if step and not step.waits and not near["come"]:
+        return None
+    return NotLive(near["start"], near["come"], step)
+
+
 def home(context):
     """Next steps for the Home template, from its rendering context.
 
@@ -327,12 +387,17 @@ def home(context):
         for section in chrome["sections"]
         for entry in section["items"]
     }
+    setup_next = dashboard.get("setup_next")
+    if setup_next and setup_next.key == "go_live" and not_live(context):
+        # Needs attention already asks for it, and the list has Go live.
+        setup_next = None
     return next_steps(
         state,
         menu,
         test_email=dashboard.get("test_email"),
         mail_unknown=chrome.get("delivery_unknown"),
-        setup_next=dashboard.get("setup_next"),
+        setup_next=setup_next,
+        resend=dashboard.get("sample_resend", False),
     )
 
 

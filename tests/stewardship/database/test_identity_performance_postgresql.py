@@ -183,7 +183,10 @@ def test_reference_family_population_does_not_expand_interactive_queries(
         # Ministry requests, which count the rehearsal's work too (#3151): 58.
         # Home's Review work counts (#1690) ride on that same statement
         # (review_work.with_counts) and add none.
-        "admin_shell": _measure(admin_page, query_limit=58),
+        # Continue campaign setup reads whether a sample email still counts
+        # (#4020), one small statement. It was skipped for a campaign without
+        # an invitation, such as this one; a real draft always read it: 59.
+        "admin_shell": _measure(admin_page, query_limit=59),
     }
     print("Identity baseline: " + json.dumps(result, sort_keys=True))
     # A Family page reads its own session and Family, never the population.
