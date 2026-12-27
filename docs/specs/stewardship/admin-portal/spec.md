@@ -2991,9 +2991,14 @@ the fifteen-minute backup-key proof):
 
 Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
-click starts a fresh review and nothing is saved in between
-([Pages and emails' editor](#pages-and-emails) says to copy the text first
-when other settings changed). Previews of
+click starts a fresh review and nothing is saved in between. An editor whose
+form keeps what was typed gives words instead of the link, which would load the page
+again without it: "Nothing was saved, and the page still has anything you entered.
+Go back to it and review the changes again." These are the text editors, New and Edit
+scheduled email, Users and
+[the other editors of typed values](#pages-and-emails)
+([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), which say that a
+reload discards what was typed only when the page must be reloaded. Previews of
 both lifetimes answer that way, except four fifteen-minute reviews that say
 in their own words, where they were opened, that something changed or the
 review expired and to review again: System health's Accept this change once
@@ -5841,8 +5846,8 @@ email go on when only the users changed since they were opened, and otherwise sa
 copy the typed text before a reload, as
 [Pages and emails' editor](#pages-and-emails) does
 ([#3998](https://github.com/epiphany40223/parishkit/issues/3998)): neither they nor
-their review reads the users. Without the box ticked the refusal is the ordinary
-stale page's. The visual editor and the campaign
+their review reads the users. Without the box ticked the words are those of the
+other typed values. The visual editor and the campaign
 banner choice stay on Pages and emails. Unticked, the fields are not sent.
 Changed text is always saved as a **new email that only this schedule sends**:
 the one reviewed change adds that email and points the schedule (its email and
@@ -6968,6 +6973,22 @@ change only over the configuration that it was recorded on: a leader whose
 change is installed between Apply and the installer's work fails it, and
 Preview changes on the page that is still open then goes on.
 
+The editors of typed values follow the same rule
+([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), because
+neither their form nor their review reads the users: Campaign settings (a draft's
+settings, a live campaign's end date with its live check, and its Ministries), the
+review of dates on Dates and mail schedules, Share options, Parish settings, the
+Reminder WorkGroup, and an integration's settings and its removal. Their direct
+save in Campaign setup does too. Their words are: "This page changed in another
+tab or session. Nothing was saved. Reloading the page discards anything you typed, so
+copy what you want to keep first. Then reload the page and make your change
+again." The line under a live campaign's end date has little room, and Save stays
+unavailable meanwhile, so it says: "This page changed in another tab or session.
+Copy what you typed, then reload the page." A **new key** of an integration is refused after
+any change, a user's too, in the same words: it is sealed, staged and checked in
+the database for exactly one version of the configuration.
+[Users](#new-and-edit-user) has a rule of its own.
+
 ### The content editor
 
 One editor serves every page and email (Pages and emails) and a report
@@ -7711,7 +7732,8 @@ that is recorded but not applied (not yet, failed or cancelled) says so
 with a link to its status, and the form keeps the values typed, at the
 version they came from, with only a new request key, so a retry is a
 request of its own and is refused as a stale page if the version moved
-(for a text, [unless only the users changed](#pages-and-emails));
+(for a text or typed values,
+[unless only the users changed](#pages-and-emails));
 when the page cannot be read again
 (the sign-in ended), Save and continue stays unavailable and the line says
 to reload the page. A refusal (a value at
@@ -11604,6 +11626,38 @@ the reader returns to Users, whose status line says what was applied. An unknown
 `<user>` (for example, one deleted meanwhile) is refused, even from an old
 link.
 
+**Two Administrators at once**
+([#4002](https://github.com/epiphany40223/parishkit/issues/4002)). New user, Edit
+user, [Delete](#delete-a-user) and the leader import's Apply go on when the
+configuration changed after the page was opened or the review was signed, so two
+people can add Ministry leaders at the same time. Each is refused only when what
+the person looked at changed:
+
+- **New user**: the address must have been nobody's in every version since the
+  page was opened. An address that is a user now is refused at the Email field
+  before the review, and in the dialog at Apply, which says that it was added
+  after the page was opened. One that was a user meanwhile and is deleted is refused in both
+  places: adding that person again is a new decision.
+- **Edit and Delete**: the user's Name, role and Family pledges must be the same
+  in every version since. A change that was changed back refuses too, so an older
+  page never gives back access that somebody took away in between.
+- **Import**: each address must have been nobody's in every version since the
+  review (the page doesn't say when its list was opened), and nothing but the
+  users may have changed, because the campaign's settings say who counts as a
+  leader.
+
+A version that is not known, or was never applied, refuses as a stale page. The
+change is then checked and recorded on the current configuration, so the rules
+for the last Administrator and for one user per address hold there, and an
+Administrator whose own right was taken away meanwhile is refused. The form keeps
+the version it was opened at when it is drawn again for a refused value. As for
+[a text](#pages-and-emails), the installer applies a change only over the
+configuration that it was recorded on: when two changes are recorded before either
+is installed, the second fails, and a new Review on the page that is still open
+goes on. The failed change says so to its maker, for every kind of change: "If the
+page where you made it is still open, go back to it and review the change again.
+Otherwise start the change again."
+
 #### Name from ParishSoft
 
 When the Administrator leaves the Email field on New user, the page asks the
@@ -11652,6 +11706,9 @@ open Admin sessions end on their next request, and that the address can be
 added again later as a new user. Confirming records one configuration change
 and follows it until it is applied, as
 [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) describe.
+Because the dialog names the Name and role, a user changed since the page was
+read is not deleted until the page is reloaded
+([two Administrators at once](#new-and-edit-user)).
 
 ### User timeline
 
@@ -12072,10 +12129,10 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
 The email step's review is posted with `follow_on=import` and the import's
 own request key, never with addresses. The server reads that request (the
 same Administrator's, and applied) and emails the Ministry leader users its
-applied change added: the applied result, not the review's plan. A change
-applies only onto the configuration it was reviewed against, so a leader
-another Administrator imported between the review and Apply makes the
-import's Apply refused, and no email step follows. A request that is not
+applied change added: the applied result, not the review's plan. When another
+Administrator added one of these leaders between the review and Apply, the
+import's Apply is refused ([two Administrators at once](#new-and-edit-user)), and
+no email step follows; any other user added meanwhile changes nothing here. A request that is not
 this Administrator's, not an import of ParishSoft leaders (Users' Apply
 records it with its `user_leaders_import_requested` audit event), not
 applied or added no Ministry leader user is refused, and nothing is sent.

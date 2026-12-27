@@ -393,6 +393,8 @@ def test_another_administrators_failed_change_does_not_say_you(failure, own, oth
 
     mine = region(page(state="failed", failure=failure))
     assert own in mine and others not in mine
+    # The form may still be open with what was typed (#4002), only for its maker.
+    assert ("go back to it and review" in mine) == (failure == "stale_base")
     theirs = region(page(state="failed", failure=failure, author=Actor("Pat")))
     assert others in theirs and own not in theirs
     assert "you" not in theirs.lower()

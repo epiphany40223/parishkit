@@ -31,7 +31,9 @@ Nothing here edits configuration directly. Every change is one
 recorded through ``admin_editing.confirm_intent``, which rechecks the
 session, the capability and the applied version under the work lock; the
 installer activates it, and SQL repeats the last-Administrator guard and
-raises the security event when someone is made an Administrator. Each
+raises the security event when someone is made an Administrator. Other
+people's changes since a page was opened, or a review signed, refuse a change
+only when they touch what it rests on (``user_meanwhile``, #4002). Each
 recorded change also gets a ``user_change_requested`` audit event naming the
 request, whose patch holds the address, Name and role; an import of
 ParishSoft leaders gets ``user_leaders_import_requested`` instead, and one
@@ -66,8 +68,9 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.field_rules import EMAIL, email_input
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
-    UserFacingMissing,
     only_reads,
+    stale_page,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -112,6 +115,7 @@ from .user_changes import (
     refuse_own_demotion,
     saved_users,
 )
+from .user_meanwhile import added, changed, meanwhile, missing, since
 from .user_reads import USER_SORTING, applied_users, policy_identities, user_list
 from .user_rows import (
     PLEDGES_ALWAYS,
@@ -329,16 +333,6 @@ def _recheck(request, service, actor):
     return current
 
 
-def _missing():
-    """An unknown user ID, such as one deleted meanwhile or an old link."""
-    return UserFacingMissing(
-        _("That user no longer exists."),
-        fix=_("Return to Users to see the current list."),
-        link=reverse("admin:users"),
-        link_label=_("Users"),
-    )
-
-
 def table_rows(rows, users, own_email=None):
     """Add each row's Edit and Timeline addresses and whether it may be deleted.
 
@@ -450,6 +444,7 @@ def users(request):
                 capability=Capability.MANAGE_USERS,
                 attach=_audit_change(actor),
                 policy_change=_high_impact,
+                meanwhile=meanwhile,
             )
             _recheck(request, service, actor)
             response["Cache-Control"] = "no-store"
@@ -711,8 +706,8 @@ def _entry(request, service, actor, user_id=None):
     (``_review``), whose Apply posts to Users; one refused for a field's
     value shows this page again with each error at its field (status 400),
     which the page script turns into marks on the form it already shows.
-    Any other refusal (``_refuse``, an invalid resulting configuration) is
-    a plain refusal for the dialog.
+    Any other refusal (``_refuse``, an invalid resulting configuration, a
+    user changed since the page was opened) is a plain refusal for the dialog.
     """
     filters(request.GET, allowed=set())
     if request.FILES:
@@ -741,8 +736,19 @@ def _entry(request, service, actor, user_id=None):
         if not new:
             user = users.get(str(user_id))
             if user is None:
-                raise _missing()
+                raise missing()
         digest = configuration.active_configuration.digest
+        if posted is not None:
+            # First, since a user changed meanwhile may refuse a field for that
+            # reason alone. The page keeps the version it was opened at, also
+            # when it is drawn again for a refused value: what it holds was
+            # typed then.
+            digest = posted.get("base_digest")
+            versions = since(digest, configuration)
+            if versions is None:
+                raise stale_typed()
+            if not new and versions.user(user_id) is not None:
+                raise changed()
         initial = (
             {"role": DEFAULT_ROLE}
             if new
@@ -768,8 +774,6 @@ def _entry(request, service, actor, user_id=None):
         admin_navigation.place(request, flow="change", step="edit")
         if posted is None:
             return _entry_page(request, context)
-        if posted.get("base_digest") != digest:
-            raise StaleRecordError("Reload Users before changing a user.")
         if not form.is_valid():
             return _entry_page(request, context, status=400)
         try:
@@ -780,9 +784,13 @@ def _entry(request, service, actor, user_id=None):
             )
         except UserRefused as refused:
             if refused.code == "missing":
-                raise _missing() from None
+                raise missing() from None
             _refuse(form, refused)
             return _entry_page(request, context, status=400)
+        # An address that is a user now was refused at its field just above;
+        # here is one that was a user since the page was opened (#4002).
+        if new and (state := versions.address(changes[0].email)) is not None:
+            raise added(state)
         try:
             return _review(request, service, actor, configuration, changes, patch)
         except ConfigError:
@@ -842,7 +850,7 @@ def user_delete(request):
 
     The change is planned and signed as a review would be, then recorded at
     once (``confirm_intent`` rechecks the session, the capability and the
-    applied version under the work lock). A refusal changes nothing and is
+    user itself under the work lock). A refusal changes nothing and is
     shown in the dialog. The answer is the change's status page, which the
     dialog follows until the change is applied.
     """
@@ -856,8 +864,12 @@ def user_delete(request):
         listing = reverse("admin:users")
         with read_transaction():
             configuration, records = _users(service)
-            if request.POST["base_digest"] != configuration.active_configuration.digest:
-                raise StaleRecordError("Reload Users before deleting a user.")
+            versions = since(request.POST["base_digest"], configuration)
+            if versions is None:
+                raise stale_page()
+            if versions.user(user_id) == "changed":
+                # The dialog named another Name or role than the user has now.
+                raise changed(deleting=True)
             try:
                 _changes, patch = plan_changes(
                     records,
@@ -866,7 +878,7 @@ def user_delete(request):
                 )
             except UserRefused as refused:
                 if refused.code == "missing":
-                    raise _missing() from None
+                    raise missing() from None
                 raise UserFacingError(
                     OWN_DELETE
                     if refused.code == "own_administrator"
@@ -887,6 +899,7 @@ def user_delete(request):
             capability=Capability.MANAGE_USERS,
             attach=_audit_change(actor),
             policy_change=_high_impact,
+            meanwhile=meanwhile,
         )
         admin_navigation.remember_origin(request, receipt.request_id, path=listing)
         _recheck(request, service, actor)

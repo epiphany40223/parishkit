@@ -29,6 +29,7 @@ from parishkit.stewardship.web.presentation import parse_us_phone, phone
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     stale_page,
+    stale_typed,
     with_default_code,
 )
 
@@ -39,6 +40,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    refuse_other_changes,
     sign_preview,
     summary_errors,
 )
@@ -358,8 +360,8 @@ def _shown(name, value):
 def review_change(service, actor, configuration, form):
     """The page's review of a valid ``form``, or None with its refusal on the form.
 
-    The page's Review, request-free. A form whose version is not the applied
-    one raises ``stale_page()``.
+    The page's Review, request-free. A form opened at another version than
+    the applied one is refused, unless only the users changed since.
     Only changed profile values are reviewed; no change, or a resulting
     document the configuration refuses, adds the page's refusal to the form
     and returns None. The review's ``changes`` are drawn for people
@@ -367,9 +369,8 @@ def review_change(service, actor, configuration, form):
     each changed field to its stored ``(before, after)``, None for an unset
     value, which the command line reports.
     """
-    if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
-        # Refused in the review dialog with the standard explanation.
-        raise stale_page()
+    # Refused in the review dialog, unless only the users changed (#4002).
+    refuse_other_changes(form.cleaned_data["base_digest"], configuration)
     record = _profile(configuration)
     posted = dict(form.cleaned_data)
     if posted["timezone"] != record["values"]["timezone"]:
@@ -486,7 +487,12 @@ def parish_settings(request):
                 response = _preview(request, service, actor)
             else:
                 response = confirm(
-                    request, service, actor, salt=SALT, current_scope=_scope
+                    request,
+                    service,
+                    actor,
+                    salt=SALT,
+                    current_scope=_scope,
+                    over_users=stale_typed,
                 )
         else:
             configuration = editable_configuration(service)

@@ -274,8 +274,9 @@ def test_a_refused_save_stays_on_the_page_with_its_reason(page, component_origin
         "errors": [{"code": "stale_version", "field_id": None, "message": ""}],
         "refusal": {
             "message": "This page changed in another tab or session.",
-            "fix": "Reload the page to see the latest version, then make your "
-            "change again.",
+            "fix": "Nothing was saved. Reloading the page discards anything you typed, "
+            "so copy what you want to keep first. Then reload the page and make "
+            "your change again.",
             "link": None,
         },
     }
@@ -297,8 +298,9 @@ def test_a_refused_save_stays_on_the_page_with_its_reason(page, component_origin
     save.click()
     has_text(
         page.locator("#campaign-step-status"),
-        "This page changed in another tab or session. Reload the page to see "
-        "the latest version, then make your change again.",
+        "This page changed in another tab or session. Nothing was saved. "
+        "Reloading the page discards anything you typed, so copy what you want to "
+        "keep first. Then reload the page and make your change again.",
     )
     assert page.url == component_origin + DIRECT
     assert field.input_value() == "Renamed option"

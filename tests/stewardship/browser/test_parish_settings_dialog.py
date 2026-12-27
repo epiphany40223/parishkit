@@ -212,7 +212,9 @@ def test_a_stale_page_is_refused_in_the_dialog(page, component_origin):
         "preview",
         409,
         "This page changed in another tab or session.",
-        "Reload the page to see the latest version, then make your change again.",
+        "Nothing was saved. Reloading the page discards anything you typed, so copy "
+        "what you want to keep first. Then reload the page and make your change "
+        "again.",
     )
     page.goto(component_origin + PARISH)
     page.get_by_label("Parish name").fill("Renamed Parish")
@@ -221,7 +223,7 @@ def test_a_stale_page_is_refused_in_the_dialog(page, component_origin):
     error = dialog.locator("[data-confirm-error]")
     visible(error)
     assert "changed in another tab" in error.inner_text()
-    assert "Reload the page" in error.inner_text()
+    assert "what you want to keep first. Then reload the page" in error.inner_text()
     assert dialog.get_by_role("button", name="Apply").count() == 0
     dialog.get_by_role("button", name="Cancel").click()
     hidden(dialog)
@@ -241,7 +243,8 @@ def test_a_refused_apply_shows_in_the_dialog_without_a_redraw(page, component_or
         "confirm",
         409,
         "This preview is out of date.",
-        "Review the changes again, then confirm.",
+        "Nothing was saved, and the page still has anything you entered. "
+        "Go back to it and review the changes again.",
     )
     page.goto(component_origin + PARISH)
     failures = watch(page)

@@ -272,5 +272,8 @@ def test_a_refused_apply_is_a_plain_refusal(auth_service, google):
     before = ConfigurationChangeRequest.objects.count()
     refused = post(browser, path, {"action": "confirm", "preview": proposal})
     assert refused.status_code == 409
-    assert "This preview is out of date." in refused.json()["refusal"]["message"]
+    assert (
+        "This page changed in another tab or session."
+        in refused.json()["refusal"]["message"]
+    )
     assert ConfigurationChangeRequest.objects.count() == before

@@ -244,7 +244,11 @@ def test_the_campaign_going_live_still_ends_a_preview(auth_service, google):
     command(Campaign.objects.get(pk=campaign.pk), uuid4(), Action.ACTIVATE)
     refused = confirm(browser, PAGE, review)
     assert refused.status_code == 409
-    assert refused.json()["refusal"]["message"] == "This preview is out of date."
+    refusal = refused.json()["refusal"]
+    assert refusal["message"] == "This preview is out of date."
+    # The text is still on the page, so no link loads it again (#4002).
+    assert refusal["link"] is None
+    assert "the page still has anything you entered" in refusal["fix"]
 
 
 def test_an_unknown_version_is_a_change_and_an_old_one_is_compared(
@@ -327,9 +331,9 @@ def test_a_leader_installed_while_apply_waits_for_the_lock(
     review = send(browser, PAGE, typed(store.active().digest))
     read, reads = admin_editing._base_over_users, []
 
-    def moving(intent, actor):
+    def moving(*given):
         """The version as Apply reads it, and then a leader is installed."""
-        base = read(intent, actor)
+        base = read(*given)
         if len(reads) < times:
             add_leader(store, f"leader{len(reads)}@example.org")
         reads.append(base)
@@ -427,12 +431,12 @@ def test_a_schedules_own_email_refused_says_to_copy_it(auth_service, google):
     assert_refused(confirm(browser, LIST, reviews[0]))
     refused = confirm(browser, LIST, reviews[1])
     assert refused.status_code == 409
-    assert refused.json()["refusal"]["message"] == "This preview is out of date."
-    assert_refused(send(browser, path, data))
-    refused = send(browser, path, plain)
-    assert refused.status_code == 409
     message = refused.json()["refusal"]["message"]
     assert message == "This page changed in another tab or session."
+    assert_refused(send(browser, path, data))
+    again = send(browser, path, plain)
+    assert again.status_code == 409
+    assert again.json()["refusal"] == refused.json()["refusal"]
 
 
 def test_pk_admin_posts_a_page_read_before_a_leader_was_added(

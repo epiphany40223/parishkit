@@ -56,6 +56,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
     stale_page,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -75,6 +76,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    refuse_other_changes,
     sign_preview,
     summary_errors,
 )
@@ -779,8 +781,7 @@ def _draft_review(service, actor, state, campaign, form, key=None):
     configuration, fingerprint = state[0], state[-1]
     if not form.is_valid():
         return None
-    if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
-        raise stale_page()
+    refuse_other_changes(form.cleaned_data["base_digest"], configuration)
     values = form.values()
     previous = _with_leader_roles(campaign.active_configuration.values)
     changed = {
@@ -900,8 +901,7 @@ def _live_review(service, actor, state, campaign, form, opened):
     if not form.is_valid():
         return None
     digest = form.cleaned_data["base_digest"]
-    if digest != configuration.active_configuration.digest:
-        raise stale_page()
+    refuse_other_changes(digest, configuration)
     previous = _with_leader_roles(campaign.active_configuration.values)
     values = _with_leader_roles(form.values())
     changed = {
@@ -1046,7 +1046,8 @@ def _confirm(request, service, actor, campaign_id):
     inside the dialog.
     """
     route = confirm_route(request.POST.get("preview", ""), campaign_id)
-    return confirm(request, service, actor, **route)
+    # No settings form, nor its review, reads the users (#4002).
+    return confirm(request, service, actor, over_users=stale_typed, **route)
 
 
 def confirm_route(token, campaign_id):
@@ -1200,6 +1201,7 @@ def campaign_settings(request, campaign_id):
                 salt=SALT,
                 current_scope=_scope,
                 campaign_id=campaign_id,
+                over_users=stale_typed,
             )
         # Recheck access after the observation ends, so a GET's read-only
         # snapshot cannot hide a revocation committed while it rendered.

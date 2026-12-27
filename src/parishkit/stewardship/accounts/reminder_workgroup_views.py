@@ -57,6 +57,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     stale_page,
+    stale_typed,
     with_default_code,
 )
 
@@ -67,6 +68,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    refuse_other_changes,
     sign_preview,
     summary_errors,
 )
@@ -184,10 +186,10 @@ def _preview(request, service, actor, configuration, campaign, form):
     Signs the reviewed name without changing configuration yet. A stale page
     and an unchanged name raise their refusals, which the dialog shows.
     """
-    if form.data.get("base_digest") != configuration.active_configuration.digest:
-        raise stale_page()
+    refuse_other_changes(form.data.get("base_digest"), configuration)
     # The version check comes first: a refused page is drawn at the current
-    # version (``_page``), which is then known to be the posted one.
+    # version (``_page``), which is then known to be the posted one, but for
+    # the users (#4002).
     if not form.is_valid():
         return _page(request, configuration, campaign, form, status=400)
     review = review_change(
@@ -271,6 +273,7 @@ def reminder_workgroup(request, campaign_id):
                         editable_configuration(service),
                         None,
                     ),
+                    over_users=stale_typed,
                 )
                 response["Cache-Control"] = "no-store"
                 return response

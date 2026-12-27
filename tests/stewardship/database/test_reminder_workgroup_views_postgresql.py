@@ -132,7 +132,10 @@ def test_refusals_keep_the_readers_version(auth_service, google):
     assert change(store, store.active(), uuid4(), patch).state == "applied"
     refused = post(browser, URL, {"action": "confirm", "preview": proposal})
     assert refused.status_code == 409
-    assert "This preview is out of date." in refused.json()["refusal"]["message"]
+    assert (
+        "This page changed in another tab or session."
+        in refused.json()["refusal"]["message"]
+    )
     assert not ConfigurationChangeRequest.objects.filter(
         patch__0__values__reminder_workgroup=NAME
     ).exists()

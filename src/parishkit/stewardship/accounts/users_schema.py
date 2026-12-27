@@ -47,8 +47,10 @@ USERS_ENABLED = True
 # Lowest first: each role includes every role before it.
 ROLE_LEVELS = ("ministry_leader", "staff", "administrator")
 NAME_LIMIT = 200
-# The fields of a user entry; ``pledges`` is optional (#3018).
+# The fields of a user entry, and the optional ones (#3018). A field added to
+# either must also count as a change of the user (``user_meanwhile.COMPARED``).
 USER_FIELDS = frozenset({"kind", "email", "name", "role"})
+OPTIONAL_USER_FIELDS = frozenset({"pledges"})
 # The one role that may carry the Family pledges designation (#3018): an
 # Administrator holds it by role and a Ministry leader never may.
 PLEDGES_ROLE = "staff"
@@ -132,7 +134,7 @@ def validate_user_records(records):
     for record in records:
         values = record["values"]
         if (
-            set(values) - {"pledges"} != USER_FIELDS
+            set(values) - OPTIONAL_USER_FIELDS != USER_FIELDS
             or values["kind"] != "user"
             or ("pledges" in values and values["pledges"] is not True)
             or ("pledges" in values and values["role"] != PLEDGES_ROLE)

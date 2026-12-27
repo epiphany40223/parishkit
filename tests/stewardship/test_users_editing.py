@@ -22,6 +22,7 @@ from parishkit.stewardship.accounts.request_patch import (
     credential_request_schema,
     default_schema,
 )
+from parishkit.stewardship.accounts.user_meanwhile import COMPARED
 
 from .policy_factory import address
 from .test_users_upgrade import user, version
@@ -51,6 +52,12 @@ def roles_of(result):
         record["values"]["email"]: (record["values"]["name"], record["values"]["role"])
         for record in result.candidate.document()["sections"]["login_rules"]
     }
+
+
+def test_every_field_of_a_user_counts_as_a_change():
+    """A field added to a user later must also refuse an older page (#4002)."""
+    fields = users.USER_FIELDS - {"kind"} | users.OPTIONAL_USER_FIELDS
+    assert set(COMPARED) == fields
 
 
 def test_a_users_configuration_has_its_own_request_formats():

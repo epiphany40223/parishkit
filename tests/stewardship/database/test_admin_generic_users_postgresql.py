@@ -27,9 +27,10 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
 
-from ..policy_factory import address, domain
+from ..policy_factory import address, domain, user
 from .admin_cli_helpers.generic import form, generic, out
 from .automation_builders import paired
+from .campaign_builders import change
 from .user_builders import (
     add_rules,
     convert,
@@ -150,6 +151,10 @@ def test_users_are_added_and_changed_through_post(
     # New user.
     code, entry, _ = run("get", "user_new", secret=secret)
     assert code == 0, entry
+    # A user somebody else adds after the page was read refuses nothing (#4002).
+    values = user("other@example.org", "ministry_leader")
+    patch = [{"operation": "add", "section": "login_rules", **values}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
     code, review, _ = run(
         "post",
         "--from",
@@ -175,6 +180,7 @@ def test_users_are_added_and_changed_through_post(
     assert code == 0 and landed["outcome"]["result"] == "saved", landed
     applied(store, known)
     assert users(store)["new@example.org"] == ("New, Nell", "ministry_leader")
+    assert "other@example.org" in users(store)
     assert events("user_change_requested") == 1
     # Not a high-impact change: no policy notice.
     assert policy_notices() == (0, 0)

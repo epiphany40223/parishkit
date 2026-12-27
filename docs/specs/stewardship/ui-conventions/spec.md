@@ -1326,9 +1326,10 @@ never scrolls to show it (Administrator, pk-local review of
   unset online giving address reads "Not set". Its form is an in-place
   region, redrawn after Apply at the applied version, with the status line
   under it. A field's refusal
-  (the Parish website's included) stays on the form; a stale page or an
-  out-of-date preview is refused in the dialog, and the form is not
-  redrawn, so it is refused again until the page is reloaded.
+  (the Parish website's included) stays on the form; a stale page
+  (#4002,
+  [unless only the users changed](../admin-portal/spec.md#pages-and-emails)) or an out-of-date preview is refused in the dialog, and the form is
+  not redrawn, so a stale page is refused again until it is reloaded.
 
 ### Pages that update themselves
 
@@ -2831,8 +2832,9 @@ directly, without the dialog (rule 5).
   settings); the dialog can then be closed. The page behind is not redrawn,
   and the form keeps the reader's values at the version they came from,
   never the current one, so a stale page can never quietly propose undoing a
-  change made elsewhere. A refusal the server draws itself (a fragment
-  marked `data-review-refusal`) is shown in the dialog as drawn. Either is
+  change made elsewhere. The words for a form of typed values say to copy them
+  before the reload, which discards them (#3998, #4002). A refusal the server
+  draws itself (a fragment marked `data-review-refusal`) is shown in the dialog as drawn. Either is
   one notice at its [refusal level](#accessibility-and-client-behavior).
   The buttons stay put at the dialog's height limit too (#1482): a review
   too long for the window stops short of the limit by room for a refusal (7rem, or a fifth

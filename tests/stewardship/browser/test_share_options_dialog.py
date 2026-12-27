@@ -186,7 +186,9 @@ def test_a_stale_page_is_refused_in_the_dialog(page, component_origin):
                     "errors": [{"code": "stale"}],
                     "refusal": {
                         "message": "This page changed in another tab or session.",
-                        "fix": "Reload the page to start from the current settings.",
+                        "fix": "Nothing was saved. Reloading the page discards "
+                        "anything you typed, so copy what you want to keep first. "
+                        "Then reload the page and make your change again.",
                     },
                 }
             ),
@@ -247,7 +249,9 @@ def test_a_refused_apply_shows_in_the_dialog(page, component_origin):
                     "errors": [{"code": "stale"}],
                     "refusal": {
                         "message": "This preview is out of date.",
-                        "fix": "Review the changes again, then confirm.",
+                        "fix": "Nothing was saved, and the page still has "
+                        "anything you entered. Go back to it and review the "
+                        "changes again.",
                     },
                 }
             ),
