@@ -99,7 +99,17 @@ _FAMILIES = """
 SELECT family_id, family_duid, invited_at, skipped_responded, link_at, form_at,
     progress_at, submitted_at, submissions, last_submitted_at
 FROM stewardship_family_response_v1(%(campaign)s, %(mode)s, %(epoch)s, %(as_of)s)
-ORDER BY family_duid, family_id
+{population}ORDER BY family_duid, family_id
+"""
+# Keeps the rows of the campaign Families one ParishSoft snapshot selects
+# (#3731): the set ``materialization.eligible_families`` counts a report
+# email's figures over, in the same statement as the rows. The caller keeps
+# the snapshot's memberships from compaction.
+_IN_SOURCE = """WHERE family_duid::text IN (
+    SELECT m.source_key FROM stewardship_snapshot_family m
+    JOIN stewardship_source_family p ON p.id=m.payload_id
+    WHERE m.snapshot_id=%(source)s
+      AND p.canonical::jsonb->'portal_eligible'='true'::jsonb)
 """
 # Every invitation and reminder send of the mode that had planned an email by
 # as_of (a *send* is one revision of one Family schedule in one mode and
@@ -450,8 +460,9 @@ def activity_series(families, zone, grain="hour"):
 
 
 def _families(cursor, values):
-    """Read the per-Family rows (see ``_FAMILIES``)."""
-    cursor.execute(_FAMILIES, values)
+    """Read the per-Family rows (see ``_FAMILIES`` and ``_IN_SOURCE``)."""
+    population = "" if values["source"] is None else _IN_SOURCE
+    cursor.execute(_FAMILIES.format(population=population), values)
     return tuple(FamilyResponse(*row) for row in cursor.fetchall())
 
 
@@ -473,7 +484,7 @@ def _sends(cursor, values):
     return tuple(markers)
 
 
-def _values(scope, as_of):
+def _values(scope, as_of, source_id=None):
     """The statements' parameters for ``scope`` at ``as_of``, both checked."""
     if not isinstance(scope, ResponseScope):
         raise TypeError("Response metrics need a ResponseScope.")
@@ -485,6 +496,7 @@ def _values(scope, as_of):
         "response_mode": scope.response_mode,
         "mail_mode": scope.mail_mode,
         "as_of": as_of,
+        "source": source_id,
     }
 
 
@@ -508,8 +520,15 @@ def summarize(families, zone, grain):
     }
 
 
-def response_metrics(scope, as_of, *, grain="hour"):
+def response_metrics(scope, as_of, *, grain="hour", source_id=None):
     """The response funnel of ``scope`` as it stood at ``as_of``.
+
+    It counts every Family record of the campaign, those that left
+    included, unless ``source_id`` names a ParishSoft snapshot: then only
+    the campaign Families that snapshot selects, as a report email's other
+    figures do (#2331, #3731). A snapshot never changes, so the same one
+    gives the same numbers later. The send markers count every email either
+    way.
 
     The caller owns the (read-only) transaction and has admitted the
     campaign report. Mail evidence is bounded by ``as_of`` alone, across
@@ -519,7 +538,7 @@ def response_metrics(scope, as_of, *, grain="hour"):
     at that moment; a report meant to be reproduced should use a cutoff in
     the past, as the digests do.
     """
-    values = _values(scope, as_of)
+    values = _values(scope, as_of, source_id)
     if grain not in GRAINS:
         raise ValueError("Activity is bucketed by hour or day.")
     campaign = Campaign.objects.select_related("active_configuration").get(

@@ -20,21 +20,36 @@ from types import SimpleNamespace
 
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 
 from parishkit.stewardship.accounts import admin_context
+from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Action
 from parishkit.stewardship.reports.models import CampaignDailyFactSet
 from parishkit.stewardship.reports.report_email_models import ReportEmailSnapshot
+from parishkit.stewardship.reports.report_email_preview import preview_report
+from parishkit.stewardship.reports.response_metrics import (
+    ResponseScope,
+    response_metrics,
+)
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from .campaign_builders import campaign_clock
-from .report_builders import DAILY_INSTANT, WEEKLY_INSTANT, add_digest, allocated
+from .report_builders import (
+    DAILY_INSTANT,
+    ORIGIN,
+    WEEKLY_INSTANT,
+    add_digest,
+    allocated,
+)
 from .response_builders import response_source
 from .source_builders import prepare, promote
 from .task_logins import task_login
 from .test_information_limitation_review_postgresql import decide, staff_actor
 from .test_ministry_reports_postgresql import actor as principal_for
+from .test_report_email_preview_postgresql import system_and_campaign
+from .test_response_metrics_postgresql import funnel_source, live_login, open_form
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -129,6 +144,90 @@ def test_the_email_counts_todays_campaign_families_and_compares_like_for_like(
     line = f"Families counted: In this campaign today, as of the end of {day}"
     assert snapshot.text.count(line) == 1
     assert "Families that have responded: 0 out of 0" in snapshot.text
+
+
+def without(*duids):
+    """The funnel tests' five Families, ``duids`` no longer in the campaign."""
+    data = funnel_source()
+    data.family_groups[8] = "Inactive"
+    for duid in duids:
+        data.families[duid]["famGroupID"] = 8
+    return data
+
+
+def refreshed(harness, *left):
+    """Promote ParishSoft data in which the ``left`` Families left."""
+    source, lease = prepare(without(*left))
+    promote(source, lease, harness.campaign, harness.rings)
+    return source
+
+
+def reached(text):
+    """The funnel's (form opened, progressed, submitted) counts in an email."""
+    lines = text.partition("Response funnel (Families):\n")[2].splitlines()[1:4]
+    return tuple(int(line.split(": ")[1].split(" ")[0]) for line in lines)
+
+
+def test_the_funnel_counts_todays_campaign_families_as_the_totals_do(
+    live_response_service, google
+):
+    """Families that left are in no stage, whether they left after answering
+    (DUID 11) or before (DUID 12), so Submitted is the Families that have
+    responded (#3731). A preview agrees with itself too, also while its
+    figures are an older generation's, and the funnel read without a source
+    still counts every Family, in as many statements."""
+    harness = live_response_service
+    refreshed(harness)
+    respond(harness, "Thank you")
+    respond(live_login(harness, 11), "Thank you")
+    for duid in (12, 13):
+        open_form(live_login(harness, duid))
+    source = refreshed(harness, 11, 12)
+    identifier = add_digest(harness.service.store, harness.campaign)
+    with campaign_clock(DAILY_INSTANT):
+        preparation = allocated(harness, identifier=identifier)
+        assert preparation.source_id == source.pk
+        snapshot = ReportEmailSnapshot.objects.get(preparation=preparation)
+        assert "Families that have responded: 1 out of 3" in snapshot.text
+        assert reached(snapshot.text) == (2, 1, 1)
+
+        def previewed():
+            """The report's preview now, as the web login draws it."""
+            with (
+                task_login(ServiceRole.WEB, exact=True, reconnect=True),
+                read_transaction(),
+            ):
+                system, campaign = system_and_campaign()
+                return preview_report(
+                    snapshot.values, system, campaign, public_origin=ORIGIN
+                )
+
+        preview = previewed()
+        assert not preview.updating
+        assert "Families that have responded: 1 out of 3" in preview.text
+        assert reached(preview.text) == (2, 1, 1)
+        # Another Family leaves; the figures drawn are still the older ones.
+        newest = refreshed(harness, 11, 12, 13)
+        preview = previewed()
+        assert preview.updating and preview.source_id == newest.pk
+        assert "Families that have responded: 1 out of 3" in preview.text
+        assert reached(preview.text) == (2, 1, 1)
+
+    scope = ResponseScope(harness.campaign.pk)
+    found = []
+    for chosen in (None, source.pk, newest.pk):
+        for role in (ServiceRole.WEB, ServiceRole.WORKER):
+            with (
+                task_login(role, exact=True, reconnect=True),
+                read_transaction(),
+                CaptureQueriesContext(connection) as queries,
+            ):
+                metrics = response_metrics(scope, preparation.as_of, source_id=chosen)
+            stages = [metrics.stage(key) for key in ("form_opened", "submitted")]
+            found.append((stages, len(queries)))
+    counts, statements = zip(*found, strict=True)
+    assert counts == ([4, 2], [4, 2], [2, 1], [2, 1], [1, 1], [1, 1])
+    assert len(set(statements)) == 1
 
 
 MIGRATIONS = (

@@ -11,6 +11,7 @@ block, a report as of when it is made, and each block's empty statement.
 import base64
 import json
 import re
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
@@ -22,11 +23,14 @@ import pytest
 from parishkit.stewardship.digest_delivery import DigestDeliveryMail
 from parishkit.stewardship.jobs.digest_content import identified_subject
 from parishkit.stewardship.jobs.report_dispatch import _images, delivery_mail
+from parishkit.stewardship.reports import report_email_tasks
+from parishkit.stewardship.reports.chart_rendering import ChartRenderError
 from parishkit.stewardship.reports.daily_digest import (
     DAILY_BLOCKS,
     render_daily_digest,
 )
 from parishkit.stewardship.reports.digest_comparison import withheld
+from parishkit.stewardship.reports.report_blocks import participation_charts
 from parishkit.stewardship.reports.report_blocks.campaign_totals import (
     families_counted,
 )
@@ -47,7 +51,10 @@ from parishkit.stewardship.reports.report_document import (
     report_subject,
     send_path,
 )
-from parishkit.stewardship.reports.report_email_capture import compile_report_email
+from parishkit.stewardship.reports.report_email_capture import (
+    compile_report_email,
+    without_chart,
+)
 from parishkit.stewardship.reports.report_email_fanout import recipient_render
 from parishkit.stewardship.reports.weekly_digest import (
     WEEKLY_BLOCKS,
@@ -520,3 +527,118 @@ def snapshot_render(mail):
         html=mail.html,
         text=mail.text,
     )
+
+
+def broken(*args, **options):
+    """A participation chart that cannot be drawn."""
+    raise RuntimeError("no fonts")
+
+
+def drawing(report, keys):
+    """``report`` compiled as the email of ``keys``, as the worker compiles it."""
+    return compile_report(
+        report, keys, public_origin=ORIGIN, copy_path=report.report_path
+    )
+
+
+def test_a_participation_chart_that_fails_is_replaced_by_its_line(
+    monkeypatch,
+    renderer,  # noqa: F811
+):
+    """The failure names the chart; left out, the email is sent with a line in
+    both parts, its other blocks and the comparison's images unchanged (#3731)."""
+    report = from_daily(with_comparison())
+    keys = ("campaign_totals", PARTICIPATION, COMPARISON)
+    whole = drawing(report, keys)
+    assert participation_charts.WITHHELD not in whole.html + whole.text
+    monkeypatch.setattr(participation_charts, "render_participation", broken)
+    with pytest.raises(ChartRenderError) as raised:
+        drawing(report, keys)
+    assert raised.value.chart == participation_charts.CHART_FAILURE
+    assert isinstance(raised.value.__cause__, RuntimeError)
+    left = without_chart(report, raised.value)
+    assert left.comparison == report.comparison
+    snapshot, mail = sent_mail(left, keys)
+    assert [name for name, _ in snapshot.images] == list(COMPARISON_CHART_IDS)
+    line = participation_charts.WITHHELD
+    assert mail.html.count(line) == 1
+    assert mail.text.count(f"Daily participation\n{line}") == 1
+    assert "Families that have responded:" in mail.text
+    # Without any other image it is a plain report email.
+    snapshot, mail = sent_mail(left, ("campaign_totals", PARTICIPATION))
+    assert snapshot.images == [] and isinstance(mail, WeeklyDeliveryMail)
+
+
+def test_only_the_drawing_of_the_chart_may_fail(monkeypatch):
+    """A failure of the chart's figures is not a chart that cannot be drawn."""
+    monkeypatch.setattr(participation_charts, "report_day_cards", broken)
+    with pytest.raises(RuntimeError, match="no fonts"):
+        drawing(from_daily(daily_document()), (PARTICIPATION,))
+
+
+def test_a_left_out_chart_is_captured_as_left_out():
+    """The snapshot says so, and only then."""
+    entries = [{"block": PARTICIPATION, "version": 1, "options": {}}]
+    report = from_daily(daily_document())
+    ((kept),) = capture_report(report, entries)
+    assert "withheld" not in kept["data"]
+    report = replace(report, participation_chart_withheld=True)
+    ((left),) = capture_report(report, entries)
+    assert left["data"] == kept["data"] | {"withheld": True}
+
+
+@pytest.mark.parametrize("fails", ["participation", "comparison", "both"])
+def test_the_last_attempt_leaves_out_only_the_charts_that_fail(
+    fails,
+    monkeypatch,
+    renderer,  # noqa: F811
+):
+    """Earlier attempts raise, so the task is retried; the last one leaves out
+    each chart that fails, and only it, and reports each once to log (#3731)."""
+    from parishkit.stewardship.reports import chart_rendering
+
+    def refused(*args, **options):
+        """The chart engine's renderer, refusing."""
+        raise ChartRenderError("Chart rendering failed.")
+
+    if fails != "comparison":
+        monkeypatch.setattr(participation_charts, "render_participation", broken)
+    if fails != "participation":
+        monkeypatch.setattr(chart_rendering, "render_chart", refused)
+    attempt = SimpleNamespace(attempt=report_email_tasks.FINAL_ATTEMPT - 1)
+    monkeypatch.setattr(report_email_tasks, "lock_task_claim", lambda claim: None)
+    monkeypatch.setattr(report_email_tasks, "_status", lambda run: attempt)
+    run = UUID(int=5)
+    execution = SimpleNamespace(claim=SimpleNamespace(run_id=run), effect=nullcontext)
+    logged = []
+    monkeypatch.setattr(
+        report_email_tasks,
+        "emit_failure",
+        lambda error, **facts: logged.append((type(error), facts)),
+    )
+    report = from_daily(with_comparison())
+
+    def compile_email(document):
+        """The email of both blocks with charts."""
+        return drawing(document, (PARTICIPATION, COMPARISON))
+
+    with pytest.raises(ChartRenderError):
+        report_email_tasks._compile(execution, report, compile_email)
+    # The process log names what went wrong inside the drawing.
+    cause = ChartRenderError if fails == "comparison" else RuntimeError
+    assert logged == [(cause, {"task_id": run, "name_class": True})]
+    attempt.attempt += 1
+    compiled, left_out = report_email_tasks._compile(execution, report, compile_email)
+    words = {
+        "participation": [participation_charts.CHART_FAILURE],
+        "comparison": ["digest_comparison_chart"],
+    }
+    words["both"] = words["participation"] + words["comparison"]
+    assert [error.chart for error, _attempt in left_out] == words[fails]
+    images = {
+        "participation": list(COMPARISON_CHART_IDS),
+        "comparison": [CHART_ID],
+        "both": [],
+    }
+    assert [image.content_id for image in compiled.images] == images[fails]
+    assert (participation_charts.WITHHELD in compiled.text) is (fails != "comparison")

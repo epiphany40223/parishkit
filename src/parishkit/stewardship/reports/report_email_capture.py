@@ -17,7 +17,8 @@ The report pipeline's ``inputs`` and ``capture`` phases (report-emails spec,
    Testing send has none: its figures are calculated when they are read
    and kept only in its snapshot (``testing_figures``).
 3. ``load_report_document`` reads everything the blocks draw, in one owned
-   effect: the facts, the funnel at the as-of moment, the comparison
+   effect: the facts, the funnel at the as-of moment (over the recorded
+   source's campaign Families, as the facts are, #3731), the comparison
    section and the open requests.
 4. ``compile_report_email`` draws the email outside any lock, and
    ``retain_snapshot`` commits the snapshot with its fact pin and the next
@@ -53,11 +54,12 @@ from parishkit.stewardship.web.content import (
     validate_admin_digest_content,
 )
 
-from .digest_comparison import section
+from .digest_comparison import section, withheld
 from .documents import participation_document
 from .facts import FactUnavailable, begin_fact_set, fact_inputs
 from .models import CampaignDailyFactSet
 from .recovery import recover_fact_set
+from .report_blocks import participation_charts
 from .report_blocks.compiler import capture_report, compile_report, has_content
 from .report_document import OpenRequest, ReportDocument, report_subject
 from .report_email_cohort import frozen_cohort
@@ -372,7 +374,7 @@ def load_report_document(claim, fact_set, comparison_set=None):
         # With or without facts: a recovery send names its range.
         covered_dates=report_days(values, row.covered_slots, inputs, start),
         participation=participation,
-        funnel=response_metrics(answers, row.as_of)
+        funnel=response_metrics(answers, row.as_of, source_id=row.source_id)
         if "response_funnel" in keys
         else None,
         information=open_requests(answers, row.source_id, row.as_of)
@@ -457,6 +459,18 @@ def compile_report_email(
         captured,
         has_content(captured),
     )
+
+
+def without_chart(document, error):
+    """``document`` without the chart that ``error`` says could not be drawn.
+
+    The Participation charts block then draws a line in the chart's place
+    (#3731), and the Compared with past campaigns section its figures and
+    link alone (#477). ``error`` is a ``ChartRenderError``.
+    """
+    if error.chart == participation_charts.CHART_FAILURE:
+        return replace(document, participation_chart_withheld=True)
+    return replace(document, comparison=withheld(document.comparison))
 
 
 def placeholder_values(scope):

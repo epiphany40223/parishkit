@@ -7,6 +7,11 @@ totals. It adds nothing to the text part, as the digest never did.
 Its "which charts" option (``charts``, #1956) chooses the graph's panels;
 a report without it draws every panel the campaign has, as the digest did,
 byte for byte.
+
+A chart that cannot be drawn never keeps a report email from being sent
+(#3731): ``draw`` raises ``ChartRenderError``, and the email compiled again
+with ``ReportDocument.participation_chart_withheld`` has ``WITHHELD`` in the
+chart's place, in both its parts, as has its saved copy.
 """
 
 from html import escape
@@ -16,6 +21,7 @@ from parishkit.email.base import InlineImage
 from parishkit.stewardship.web.dates import format_date
 from parishkit.stewardship.web.digest_content import CHART_ID, EMAIL_CHART_WIDTH
 
+from ..chart_rendering import ChartRenderError
 from ..charts import (
     CHARTS,
     CUMULATIVE_FAMILIES,
@@ -25,13 +31,21 @@ from ..charts import (
 )
 from ..daily_digest import report_day_cards
 from ..testing_figures import kept_days
-from .markup import style
+from .markup import plain, style
 from .registry import STATUS, Block, Section
 
 # The chart each of ``report_day_cards``' figures belongs to, in its order:
 # participation so far, the day's first submissions, then the pledges (only
 # with financial stewardship, so the cards may stop short of it).
 CARD_CHARTS = (CUMULATIVE_FAMILIES, FIRST_SUBMISSIONS, PLEDGES)
+HEADING = "Daily participation"
+# The line in place of a chart that could not be drawn (#3731).
+WITHHELD = "This chart could not be drawn, so it is left out of this report."
+# The closed failure word (audit.schemas.FAILURES) naming this chart. It named
+# the daily digest's Response activity chart until #1370 removed that chart;
+# the database already admits it, and its sentence in System logs
+# (audit.log_details) is true of both charts.
+CHART_FAILURE = "digest_activity_chart"
 
 
 def shown_charts(document, options):
@@ -70,30 +84,61 @@ def chart_alt(document, charts=CHARTS):
     )
 
 
+def chart_png(document, charts):
+    """The drawn chart's PNG bytes; ``ChartRenderError`` when drawing fails.
+
+    Only the drawing is covered, whatever goes wrong in it: the figures and
+    the alt text are made outside it, so a failure of those still stops the
+    report.
+    """
+    stream = BytesIO()
+    try:
+        render_participation(
+            document.participation, stream, format="png", email=True, charts=charts
+        )
+    except Exception as cause:
+        error = ChartRenderError("The participation chart could not be drawn.")
+        error.chart = CHART_FAILURE
+        raise error from cause
+    return stream.getvalue()
+
+
+def chart_withheld(document):
+    """Whether the chart could not be drawn (a retired digest never says so)."""
+    return getattr(document, "participation_chart_withheld", False)
+
+
 def draw(document, frame, options):
-    """The heading and the chart image; the PNG travels as an inline image."""
+    """The heading and the chart image; the PNG travels as an inline image.
+
+    A withheld chart's line takes its place, in the text part too, which
+    says nothing about a chart that is there.
+    """
+    if chart_withheld(document):
+        return Section(
+            f"<h2{style('heading')}>{HEADING}</h2>"
+            f"<p{style('caption')}>{plain(WITHHELD)}</p>",
+            f"{HEADING}\n{WITHHELD}",
+        )
     charts = shown_charts(document, options)
     # Match weekly display normalization; retained observations remain exact.
     # The strict HTML compiler boundary rejects NBSP parser rewrites.
     alt = " ".join(chart_alt(document, charts).split())
-    html = f"<h2{style('heading')}>Daily participation</h2>"
+    html = f"<h2{style('heading')}>{HEADING}</h2>"
     html += (
         f'<img src="cid:{CHART_ID}" alt="{escape(alt, quote=True)}" '
         f'width="{EMAIL_CHART_WIDTH}"'
         f"{style('image')}>"
     )
-    stream = BytesIO()
-    render_participation(
-        document.participation, stream, format="png", email=True, charts=charts
-    )
-    return Section(html, "", (InlineImage(stream.getvalue(), CHART_ID),))
+    return Section(html, "", (InlineImage(chart_png(document, charts), CHART_ID),))
 
 
 def capture(document, options):
     """The charted dates, the charts drawn and the alt text's figures.
 
     The image is kept beside them. A Testing send pins no fact generation,
-    so it keeps the charted days too (``testing_figures``, #3151).
+    so it keeps the charted days too (``testing_figures``, #3151). A
+    withheld chart's data says so, so the saved copy shows its line too.
     """
     chart = document.participation
     charts = shown_charts(document, options)
@@ -105,6 +150,8 @@ def capture(document, options):
     }
     if document.mode == "testing":
         data["days"] = kept_days(chart)
+    if chart_withheld(document):
+        data["withheld"] = True
     return data
 
 
@@ -138,12 +185,15 @@ def copy(data, frame):
     the frame's document is built.
     Only the charts the email drew are drawn: a snapshot records them under
     ``charts`` once the block can choose them (#1956); one without the key,
-    every snapshot before that, drew every chart.
+    every snapshot before that, drew every chart. A chart the email went
+    without is not drawn here either: the copy shows the email's line.
     """
     from parishkit.stewardship.storage import StorageInvariantError
 
     from ..chart_specs import participation_chart
 
+    if data.get("withheld"):
+        return {"withheld": WITHHELD}
     if frame.participation is None:
         raise StorageInvariantError("The saved copy's pinned facts are missing.")
     return {"chart": participation_chart(frame.participation, data.get("charts"))}

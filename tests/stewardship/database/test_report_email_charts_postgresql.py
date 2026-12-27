@@ -9,7 +9,8 @@ values' own refusals (an unknown chart), which only the retired
 ``report-email preview`` could send (#2780). A report without the block
 whose only charts are its Compared with past campaigns ones is sent too
 (#3729), from a campaign with financial stewardship. So is a report with a
-chart and a very long list (#3734).
+chart and a very long list (#3734). A participation chart that cannot be
+drawn is left out on the last attempt, with a line in its place (#3731).
 """
 
 from dataclasses import replace
@@ -17,20 +18,26 @@ from dataclasses import replace
 import pytest
 from django.urls import reverse
 
+from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.digest_delivery import DigestDeliveryMail
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.report_dispatch import _images
 from parishkit.stewardship.reports import report_email_tasks
+from parishkit.stewardship.reports.facts import FactUnavailable
+from parishkit.stewardship.reports.report_blocks import participation_charts
+from parishkit.stewardship.reports.report_email_fanout import CoverageUncertain
 from parishkit.stewardship.reports.report_email_models import (
     ReportEmailSnapshot,
     ReportEmailTest,
 )
 from parishkit.stewardship.web.digest_content import COMPARISON_CHART_IDS
+from parishkit.stewardship.weekly_delivery import WeeklyDeliveryMail
 
 from ..test_report_blocks import renderer  # noqa: F401
-from .auth_builders import signed_in
+from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock
 from .family_mail_builders import deliver
 from .report_builders import (
@@ -40,8 +47,10 @@ from .report_builders import (
     allocated,
     deliver_all,
     edit_report,
+    execute,
     fake_provider,
     messages,
+    produce,
 )
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .task_logins import task_login
@@ -52,6 +61,7 @@ from .test_campaign_comparison_postgresql import (  # noqa: F401
 from .test_comparison_exports_postgresql import imported
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
+from .test_report_email_copy_postgresql import copy_path
 from .test_report_email_editor_postgresql import (
     confirm,
     fields,
@@ -60,6 +70,7 @@ from .test_report_email_editor_postgresql import (
     reports,
     started,
 )
+from .test_report_email_preview_postgresql import render_row
 from .test_report_email_test_postgresql import post_test, run_test_task
 from .test_report_emails_page_postgresql import apply_requests
 
@@ -273,3 +284,121 @@ def test_a_report_with_a_chart_and_a_very_long_list_is_sent(
     assert isinstance(mail, DigestDeliveryMail) and mail.chart
     assert min(len(mail.html.encode()), len(mail.text.encode())) >= size
     assert [message.state for message in messages()] == ["delivered"]
+
+
+def withheld_entries():
+    """The log's entries of a participation chart left out."""
+    return list(
+        OperationalLog.objects.filter(
+            context__failure=participation_charts.CHART_FAILURE
+        )
+    )
+
+
+def broken(*args, **options):
+    """A chart that cannot be drawn."""
+    raise RuntimeError("no fonts")
+
+
+def test_a_chart_left_out_is_logged_only_with_its_snapshot(
+    family_mail,  # noqa: F811
+    google,
+    monkeypatch,
+):
+    """A last attempt whose snapshot is undone leaves no entry either (#3731)."""
+    retain = report_email_tasks.retain_snapshot
+    kept = []
+
+    def undone(*args):
+        """Keep the snapshot, then fail in the same effect."""
+        kept.append(retain(*args).pk)
+        raise FactUnavailable("changed")
+
+    monkeypatch.setattr(participation_charts, "render_participation", broken)
+    monkeypatch.setattr(report_email_tasks, "FINAL_ATTEMPT", 1)
+    monkeypatch.setattr(report_email_tasks, "retain_snapshot", undone)
+    with campaign_clock(DAILY_INSTANT):
+        add_digest(family_mail.service.store, family_mail.campaign)
+        (status,) = produce()
+        execute(status)
+    assert TaskRun.objects.get(pk=status.run_id).state == "failed"
+    assert len(kept) == 1 and not ReportEmailSnapshot.objects.exists()
+    assert withheld_entries() == []
+
+
+def test_a_report_whose_chart_cannot_be_drawn_is_sent_once_without_it(
+    dispatch_worker,  # noqa: F811
+    family_mail,  # noqa: F811
+    google,
+    monkeypatch,
+):
+    """The chart fails on every attempt: the last one keeps the email with a
+    line in its place and logs it once (#3731). That attempt is interrupted
+    before its messages exist; the next, when the chart could be drawn again,
+    sends the kept email, once. The saved copy, a preview and a test of the
+    report show the same line, and the last two log nothing."""
+    _, path = dispatch_worker
+    line = participation_charts.WITHHELD
+
+    monkeypatch.setattr(report_email_tasks, "FINAL_ATTEMPT", 2)
+    fanout = report_email_tasks.fanout_report
+
+    def attempt(status, state):
+        """Run the send's task once more, due now; it ends in ``state``."""
+        with unguarded():
+            TaskRun.objects.filter(pk=status.run_id).update(
+                not_before="2000-01-01T00:00:00Z"
+            )
+        execute(status)
+        assert TaskRun.objects.get(pk=status.run_id).state == state
+
+    with campaign_clock(DAILY_INSTANT):
+        identifier = add_digest(family_mail.service.store, family_mail.campaign)
+        with monkeypatch.context() as patch:
+            patch.setattr(participation_charts, "render_participation", broken)
+            (status,) = produce()
+            attempt(status, "retry_wait")
+            assert not ReportEmailSnapshot.objects.exists()
+            assert withheld_entries() == []
+
+            def uncertain(claim):
+                """An earlier message's outcome is not known yet."""
+                raise CoverageUncertain("waiting")
+
+            patch.setattr(report_email_tasks, "fanout_report", uncertain)
+            attempt(status, "retry_wait")
+        snapshot = ReportEmailSnapshot.objects.get()
+        assert not messages().exists()
+        assert snapshot.images == [] and "cid:" not in snapshot.html
+        assert snapshot.html.count(line) == snapshot.text.count(line) == 1
+        assert "Families that have responded:" in snapshot.text
+        assert report_email_tasks.fanout_report is fanout
+        attempt(status, "succeeded")
+        kept = ReportEmailSnapshot.objects.get()
+        assert (kept.pk, kept.html, kept.text) == (
+            snapshot.pk,
+            snapshot.html,
+            snapshot.text,
+        )
+        assert not produce()
+        with fake_provider(monkeypatch) as sent:
+            deliver_all(family_mail, path)
+        (mail,) = sent
+        assert isinstance(mail, WeeklyDeliveryMail) and line in mail.text
+        (entry,) = withheld_entries()
+        assert (entry.event, entry.level) == ("task_failed", "ERROR")
+        assert entry.context["attempt"] == 2
+        browser, _ = signed_in()
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page = browser.get(copy_path(snapshot.preparation)).content.decode()
+        assert f"<p>{line}</p>" in page
+        assert "daily-participation-spec" not in page
+        monkeypatch.setattr(participation_charts, "render_participation", broken)
+        answer = render_row(browser, identifier)
+        assert answer.status_code == 200, answer.content[:400]
+        assert line in answer.content.decode()
+        answer = post_test(browser, identifier)
+        assert answer.status_code == 200, answer.content[:400]
+        row = ReportEmailTest.objects.get()
+        assert row.images == [] and line in row.text and line in row.html
+    assert len(withheld_entries()) == 1
