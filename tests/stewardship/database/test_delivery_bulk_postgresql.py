@@ -56,7 +56,7 @@ from .test_policy_postgresql import user
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
-NOTE = "Gmail's Sent folder shows none of these went out."
+NOTE = "Google's email log shows none of these went out."
 
 
 def uncertain_test(family_test):  # noqa: F811

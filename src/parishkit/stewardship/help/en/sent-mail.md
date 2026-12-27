@@ -134,8 +134,8 @@ Tick the emails, then choose:
 - **Send again** for ones that show Failed.
 - **Try again now** for ones that show Failed (before it was sent). Fix the
   cause first.
-- **Record as not sent** for Not sure it arrived ones that the mail service's
-  own records show weren't sent.
+- **Record as not sent** for Not sure it arrived ones that Google's email log
+  shows weren't sent. Missing from the Sent folder isn't enough.
 
 The codes and links Families already have keep working. Only the current
 campaign's emails that one of these covers have a box. An email that was ever

@@ -2038,7 +2038,8 @@ Family's code or link changes.
    - Stop go-live, if one is in progress, and wait until Check says it
      stopped.
    - On Sent mail, in Testing, open the **Not sure it arrived** view. For
-     each email, check the mail service's own records and answer its "What
+     each email, look it up in the Google Workspace email log (a copy
+     missing from the Sent folder shows nothing) and answer its "What
      did you find?"; if it was not sent, answer "Send it again?" No (an old
      Testing email cannot be sent again after the upgrade anyway). Where
      the bulk bar offers it, **Record as not sent** settles several at

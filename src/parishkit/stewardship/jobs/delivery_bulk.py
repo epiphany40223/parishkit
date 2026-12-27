@@ -14,8 +14,8 @@ actions:
   left to its own page;
 - ``confirm_unsent`` (**Record as not sent**): record as not sent each Not
   sure it arrived email whose own page offers that resolution, on the
-  Administrator's word that the mail service's own records show it was
-  not sent.
+  Administrator's word that the mail service's own records (its email
+  log, never a copy missing from the Sent folder) show it was not sent.
 
 A row is selectable only by the rules each message's page uses
 (``delivery_reads.offered_actions``), limited to the current campaign

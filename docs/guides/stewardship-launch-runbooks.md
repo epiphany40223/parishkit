@@ -972,7 +972,11 @@ the top what happened and what to check, and asks one question
 
 1. Do the check the page names: look in the delegated mailbox's Sent
    folder, or the Google Workspace email log search, for that email to the
-   addresses it names, sent around the time it names.
+   addresses it names, sent around the time it names. A copy in the Sent
+   folder shows that it was sent. No copy there shows nothing, since the
+   mailbox keeps one only when
+   [comprehensive mail storage](stewardship-google-setup.md#turn-on-the-smtp-relay-service)
+   is on: only the email log shows that it was not sent.
 2. Answer **What did you find?**, writing in the note what you saw:
    - **It was sent** → **Mark as delivered**: the message is delivered and
      its occurrence completes.
@@ -1002,7 +1006,7 @@ the top what happened and what to check, and asks one question
    [paused resend](stewardship-paused-resend.md) and
    [recording as not sent](stewardship-unsent-resolution.md).
 
-When the provider's records show that many of them were not sent, answer
+When the Google Workspace email log shows that many of them were not sent, answer
 for all of them at once on Sent mail: choose **Not sure it arrived** under
 Delivery, tick them (or use **Select all N matching**) and choose **Record
 as not sent**, after one review and with one note
