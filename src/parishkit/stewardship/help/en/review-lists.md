@@ -90,8 +90,8 @@ Look at it again, then decide.
 ## Download the list {#download}
 
 Choose an export button below the table. The file holds the items your
-filters show. While they show none, the buttons are unavailable and say
-“Nothing to export yet.”
+filters show, in the order of the list. While they show none, the buttons are
+unavailable and say “Nothing to export yet.”
 [Additional information](help:additional-information#download) has one
 difference.
 

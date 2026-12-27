@@ -815,15 +815,15 @@ def _choices(parameters, *, export, private):
     """The request's closed choices: Stage, search, and paging or format.
 
     The view is its Stage (To review by default) and search, with the
-    table's sort, page and size; a download's is the same Stage and search
-    with its format and the browser's zone. The search names a Family, so
+    table's sort, page and size; a download's is the same Stage, search and
+    sort with its format and the browser's zone. The search names a Family, so
     it travels only in a POST body (``private``), never an address: a GET
     may carry only the Stage and table choices (a My review work card's
     ``?stage=``). Anything else, or a repeated value, is a ValueError.
     """
     allowed = {"stage"} | ({"search"} if private else set())
     allowed |= (
-        {"format", "timezone", "browser_timezone", "csrfmiddlewaretoken"}
+        {"sort", "format", "timezone", "browser_timezone", "csrfmiddlewaretoken"}
         if export
         else table_parameters()
     )
@@ -835,7 +835,7 @@ def _choices(parameters, *, export, private):
             values.get("format", DEFAULT_EXPORT_FORMAT),
             dates.download_zone(values.get("timezone"), values.get("browser_timezone")),
         )
-        return stage, chosen | {"search": search}
+        return stage, chosen | {"search": search, "sort": SORTING.parse(values)}
     # Refuse a bad sort, page or size now, as a 400, not while rendering.
     paginate([], values, sorting=SORTING)
     return stage, {"paging": values, "search": search}
@@ -1322,13 +1322,13 @@ def page(request, campaign_id):
 @page_download("pledges_to_enter")
 @require_POST
 def export(request, campaign_id):
-    """Download the list as CSV, XLSX or PDF, rendered on request."""
+    """Download the list as CSV, XLSX or PDF, in the table's sort."""
 
     def render(rows, stage, extra, principal):
         """The chosen file format, with times in the chosen timezone."""
         return export_body(
             campaign_id,
-            at_stage(rows, stage),
+            SORTING.sort_rows(at_stage(rows, stage), extra["sort"]),
             extra["format"],
             extra["zone"],
             testing=testing_files.is_testing(extra["scope"]),

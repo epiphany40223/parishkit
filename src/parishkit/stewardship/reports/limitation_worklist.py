@@ -206,6 +206,24 @@ def answer_rows(result, *, scope=None):
     return rows
 
 
+def in_table_order(result, sort, *, scope=None):
+    """``result`` with its rows in the table's order under ``sort`` (#4033).
+
+    The table mixes the answers that a file splits into two tables, so each
+    file table lists its own rows as they come on the page. ``family_table``
+    is the Families' whole table, both kinds of their answers.
+    """
+    rows = SORTING.sort_rows(answer_rows(result, scope=scope), sort)
+    both = ("family", "cannot_give")
+    families = [row for row in rows if row["kind"] in both]
+    return result | {
+        "members": [row for row in rows if row["kind"] not in both],
+        "families": [row for row in families if row["kind"] == "family"],
+        "contributions": [row for row in families if row["kind"] == "cannot_give"],
+        "family_table": families,
+    }
+
+
 def at_stage(rows, stage):
     """The rows the Stage choice lists, and each stage's count over all rows."""
     counts = {}
