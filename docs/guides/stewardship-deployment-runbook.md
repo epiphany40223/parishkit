@@ -3136,10 +3136,11 @@ Every line of the example is needed. What each one means:
 - **`format`** is always 1.
 - **`check`** and **`install`** are `true` or `false`. With `install` false,
   the updater still looks once a day, names in the update log the release it
-  found, and installs nothing. With `check` false it does not even look:
-  Home says that checks are turned off, no alert comes for missing checks,
-  and nobody learns of a new or a withdrawn release. To stop only the
-  installing, set `install` to false instead.
+  found, and installs nothing. Home names that release too, once it is old
+  enough. With `check` false it does not even look: Home says that checks are
+  turned off, no alert comes for missing checks, and nobody learns of a new or
+  a withdrawn release. To stop only the installing, set `install` to false
+  instead.
 - **`cadence`** is `hourly` (each hour of the window), `daily` or `weekly`.
   With `weekly`, add a line for the day below that one, in English and in
   small letters: `"weekday": "sunday",`. The updater then looks only on that

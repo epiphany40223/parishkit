@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from parishkit.stewardship import update_policy, update_status
-from parishkit.stewardship.update_status import InUse, Trouble, Updates
+from parishkit.stewardship.update_status import Available, InUse, Trouble, Updates
 
 NOW = datetime(2054, 10, 2, 12, tzinfo=UTC)
 CHECKED = datetime(2054, 10, 2, 3, tzinfo=UTC)
@@ -568,3 +568,65 @@ def test_the_settings_the_updater_goes_by(answer):
 def test_settings_in_no_form_are_not_known_and_change_nothing_else(answer, policy):
     """The alerts must go on whatever this one field holds."""
     assert answer({**REPORT, "policy": policy}) == answer(REPORT)
+
+
+WAITS = {
+    "release": "stewardship-v1.62.0",
+    "found": "2054-10-01T03:05:06Z",
+    "not_before": None,
+}
+YOUNG = WAITS | {"not_before": "2054-10-03T12:00:00Z"}
+
+
+def test_the_release_that_waits(answer):
+    """The one the updater found and has not installed (#3214, P-21)."""
+    found = answer({**REPORT, "available": WAITS | {"later": MARKUP}})
+    assert found == answer(REPORT)._replace(available=Available("1.62.0", BROKE))
+    ready = datetime(2054, 10, 3, 12, tzinfo=UTC)
+    young = Available("1.62.0", BROKE, ready)
+    assert answer({**REPORT, "available": YOUNG}).available == young
+    # Old enough now, but no run has verified it yet.
+    assert answer({**REPORT, "available": YOUNG}, now=ready).available is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        *(None, [], MARKUP, 5, True, {}),
+        *({name: WAITS[name] for name in WAITS if name != left} for left in WAITS),
+        *(
+            WAITS | {"release": name}
+            for name in (
+                *(None, 5, [], "", MARKUP, "1.62.0", "sync-v1.62.0"),
+                *("stewardship-v1.62", "stewardship-v1.62.0\n", "stewardship-v01.62.0"),
+                *("stewardship-v1.62.0-rc1", f"stewardship-v1.{'9' * 300}.0"),
+                "stewardship-v1.\u0666\u0662.0",
+            )
+        ),
+        # No time, or one still to come, as a clock since put back leaves it.
+        *(
+            WAITS | {"found": time}
+            for time in (None, 5, MARKUP, "2054-10-02", "2054-10-02T12:11:00Z")
+        ),
+        *(WAITS | {"not_before": time} for time in (5, "", MARKUP, "2054-10-03")),
+        # Further ahead than any setting puts it.
+        WAITS | {"not_before": "2054-11-01T12:11:00Z"},
+        # What runs, or older: an update killed before it wrote the file.
+        *(WAITS | {"release": f"stewardship-v1.{v}"} for v in ("61.0", "60.9", "9.0")),
+    ],
+    ids=lambda value: repr(value)[:60],
+)
+def test_one_in_no_form_or_that_runs_is_none_and_changes_nothing_else(answer, value):
+    """No alert depends on it, so the rest of the report stands."""
+    assert answer({**REPORT, "available": value}) == answer(REPORT)
+
+
+@pytest.mark.parametrize("mark", [FAILED, WENT_BACK], ids=["failed", "went back"])
+def test_one_marked_on_this_server_does_not_wait(answer, mark):
+    """HT-R-032: the mark's own line tells of it. A newer one waits."""
+    report = {**REPORT, "failed": mark}
+    assert answer({**report, "available": WAITS}) == answer(report)
+    newer = WAITS | {"release": "stewardship-v1.62.1"}
+    assert answer({**report, "available": newer}).available.version == "1.62.1"
+    unnamed = {**REPORT, "failed": {**mark, "release": MARKUP}}
+    assert answer({**unnamed, "available": newer}).available is None

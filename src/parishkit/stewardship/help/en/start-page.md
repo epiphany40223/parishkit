@@ -70,6 +70,11 @@ installed.
 If that line says that updates wait until off-site backup copies are set up,
 choose **Set up off-site backups** there. No update is installed before that.
 
+That line also names a new version that isn't installed yet. If it says the
+version is ready to install, your IT person can install it. If it says the
+version is not installed before a date, the update waits because the version is
+still new.
+
 **Getting started** shows which part of the campaign year you are in.
 **All three parts** shows what is done before, during and after the
 campaign. **Open the getting-started guide** opens the help centre.

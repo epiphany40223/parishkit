@@ -519,3 +519,28 @@ def test_turning_checks_off_ends_what_the_last_one_said(nights):
     host.plant(place.path, test_timer.content(check=False), mode=0o644)
     nights.pass_by()
     assert nights.troubles() == [] and FAILED not in nights.site.rows
+
+
+def test_the_portal_names_the_release_the_updater_keeps(nights, monkeypatch):
+    """#3214, P-21: found one night with installing off, still named the next
+    noon, until a person installs it; nobody is written to. An older updater's
+    file names none."""
+    choose(nights, install=False)
+    assert nights.pass_by() == []
+    path = nights.site.path
+    found = update_status.read(nights.site.now, path)
+    night = datetime(2027, 1, 15, 7, tzinfo=UTC)
+    assert found.available == (TARGET.version, night, None)
+    fields = json.loads(path.read_text())
+    path.write_text(json.dumps({k: v for k, v in fields.items() if k != "available"}))
+    assert update_status.read(nights.site.now, path) == found._replace(available=None)
+    # Killed once the new release ran, before the file was written.
+    path.write_text(json.dumps(fields))
+    monkeypatch.setattr(update_status, "VERSION", TARGET.version)
+    assert update_status.read(nights.site.now, path).available is None
+    monkeypatch.setattr(update_status, "VERSION", RUNNING.version)
+    when = (nights.site.now + timedelta(minutes=5)).isoformat()
+    assert test_timer.timed(nights.world, when, timer=False) == 0
+    path.write_bytes(nights.world.host.read(FILES.status))
+    now = nights.site.now + timedelta(minutes=5)
+    assert update_status.read(now, path).available is None

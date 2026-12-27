@@ -2204,6 +2204,23 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([P-8](../../host-tooling/spec.md#stewardship)). Whether they are set up is
    the applied configuration's word, the one the Backups tile goes by, not the
    updater's.
+   *Proposed (#3214):* the row then also names the version that waits, if the
+   updater found one
+   ([The release not installed](../../host-tooling/spec.md#logging-and-status)),
+   by one rule for every page (`update_notes.new_version`):
+
+   | What the row says of installing | "New version:" |
+   |---|---|
+   | On hold, or turned off | "1.60.0 is ready to install (found …)" |
+   | Waiting for off-site copies; or on hold or turned off, but without those copies, or beside a line that checks fail, that the server could not install updates or that it cannot tell whether the site is busy | "1.60.0 (found …)", since a person may not be able to install it either |
+   | Checks turned off | Nothing: it may have been withdrawn since |
+   | Nothing, so updates install by themselves | Nothing, but while the version is not old enough: "1.60.0 is not installed before …" |
+
+   It is not named while an update waits for a person, nor when it runs
+   already, failed here or was gone back from. A version that is not old enough
+   is not named while updates are held or off, nor beside a Needs attention
+   line about updates, but for a failed update's. It is somebody's choice, so
+   there is no Needs attention line and no email.
    Nothing else in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
@@ -15477,8 +15494,9 @@ This panel answers "what is running?" (ADM-40):
   off, the one of them that Home's updates line says, in a full sentence with
   the time the updater last went by it; or that updates wait until off-site
   backup copies are set up, with the link
-  ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). No problem
-  of this tile's either;
+  ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). Then the
+  version that waits, when Home names one, in a sentence. No problem of this
+  tile's either;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
 - the server's [free disk space](#free-disk-space);

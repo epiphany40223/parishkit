@@ -3214,7 +3214,8 @@ the engine collects them, and each product only declares its own.
     inside the window, and reports an available release on Home and in
     the log, installing nothing. *(Proposed, #3214)* The status file keeps
     it for Home (**The release not installed**,
-    [HT-R-031](#logging-and-status)).
+    [HT-R-031](#logging-and-status)), whose
+    [updates line](../stewardship/admin-portal/spec.md#home-page) names it.
   - **`parishkit-PRODUCT-update --now`,** run by hand on the host, is an
     explicit operator action and the one hand-run upgrade path
     ([HT-R-033](#host-state-and-locks)). It contacts GitHub even when

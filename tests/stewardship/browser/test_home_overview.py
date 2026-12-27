@@ -293,6 +293,10 @@ def test_the_updates_line_is_quiet_and_last(page, component_origin, axe_source, 
     expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
         "Warning The update to version 1.62.0 failed (September 10, 2026"
     )
+    # A newer one that is not old enough: the row's longest words (#3214).
+    expect(page.locator("[data-home-new-version]")).to_contain_text(
+        "New version: 1.63.0 is not installed before Sep 12, 2026 5:00 AM"
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
@@ -330,6 +334,11 @@ def test_updates_on_hold_are_quiet_and_unused_settings_are_not(
     expect(page.locator("[data-home-updates]")).to_contain_text(
         "Installing updates: on hold for the campaign (as of Sep 10, 2026 4:50 AM"
     )
+    # And which version waits meanwhile, as quietly (#3214, P-21).
+    waits = page.locator("[data-home-updates] [data-home-new-version]")
+    expect(waits).to_contain_text(
+        "New version: 1.62.0 is ready to install (found Sep 7, 2026 5:00 AM"
+    )
     assert page.locator("[data-home-update-trouble]").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
@@ -354,6 +363,8 @@ def test_updates_that_wait_for_off_site_copies_link_the_page(
     page.goto(component_origin + UPDATES_OFFSITE_PATH)
     line = page.locator("[data-home-updates]")
     expect(line).to_contain_text("waiting until off-site backup copies are set up.")
+    # Not "ready": the updater refuses it by hand too.
+    expect(line).to_contain_text("New version: 1.62.0 (found Sep 7, 2026 5:00 AM")
     for place in (line, page.locator("[data-home-update-trouble]")):
         link = place.get_by_role("link", name="Set up off-site backups")
         expect(link).to_have_attribute("href", "/admin/system/integrations/backup/")

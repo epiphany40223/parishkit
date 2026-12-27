@@ -70,7 +70,7 @@ from parishkit.stewardship.system_health import (
     source_form_tile,
     tile_parts,
 )
-from parishkit.stewardship.update_notes import Choice
+from parishkit.stewardship.update_notes import Choice, NewVersion
 from parishkit.stewardship.update_status import RolledBack
 
 NOW = datetime(2026, 10, 6, 15, 0, tzinfo=UTC)
@@ -173,6 +173,23 @@ def test_updates_somebody_stopped_are_a_fact_of_the_version_panel(kind, words):
     model = health(update_choice=Choice(kind, NOW))
     _, tiles = page({"health": model})
     assert words in tiles and "data-health-update-choice" in tiles
+    assert not model.problems
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("ready", "is ready for a person to install on the server (found <time"),
+        ("found", "The server found version 1.62.0 (<time"),
+        ("young", "Version 1.62.0 is not installed before <time"),
+    ],
+)
+def test_the_version_that_waits_is_a_fact_of_the_version_panel(kind, words):
+    """#3214: as Home names it, and no problem."""
+    assert "data-health-new-version" not in whole({"health": health()})
+    model = health(new_version=NewVersion(kind, "1.62.0", NOW))
+    _, tiles = page({"health": model})
+    assert words in tiles and f'data-health-new-version="{kind}"' in tiles
     assert not model.problems
 
 

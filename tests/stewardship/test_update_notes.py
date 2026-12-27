@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from parishkit.stewardship import update_notes, update_policy
-from parishkit.stewardship.update_notes import Choice
+from parishkit.stewardship.update_notes import Choice, NewVersion
 from parishkit.stewardship.update_policy import (
     DAMAGED,
     KNOWN,
@@ -16,7 +16,7 @@ from parishkit.stewardship.update_policy import (
     Found,
     Settings,
 )
-from parishkit.stewardship.update_status import InUse, Trouble, Updates
+from parishkit.stewardship.update_status import Available, InUse, Trouble, Updates
 
 READ = datetime(2054, 10, 2, 3, tzinfo=UTC)
 CHECKED = READ - timedelta(hours=5)
@@ -113,7 +113,8 @@ def test_home_says_one_trouble_and_the_alerts_see_none_of_it(kind):
     mark of a failed update, which can stay for weeks."""
     report = updates("last good copy", Trouble(kind, READ), **HOLD)
     facts = update_notes.home_facts(report, BROKEN, False)
-    assert facts == {"updates": report, "update_choice": Choice("held", READ)}
+    chosen = Choice("held", READ)
+    assert facts == {"updates": report, "update_choice": chosen, "new_version": None}
     for trouble in (None, Trouble("failed", READ)):
         report = updates("last good copy", trouble)
         found = update_notes.home_facts(report, BROKEN, True)["updates"]
@@ -145,3 +146,68 @@ def test_what_stops_everything_comes_before_settings_that_bar_updates(kind):
 def test_the_file_is_read_as_the_portal_reads_it(tmp_path):
     """No directory, as on a server without the mount, is no file."""
     assert update_policy.read(tmp_path / "none") == NOTHING_SAVED
+
+
+FOUND, READY = READ - timedelta(days=3), READ + timedelta(days=1)
+WAITS, YOUNG = Available("1.62.0", FOUND), Available("1.62.0", FOUND, READY)
+NAMED = NewVersion("ready", "1.62.0", FOUND)
+ONLY_FOUND = NAMED._replace(kind="found")
+LATER = NewVersion("young", "1.62.0", READY)
+CHECKS_OFF = {"allowed": None, "check": False}
+
+
+def named(available, copies=True, trouble=None, file=BEFORE, **changes):
+    """The ``new_version`` of Home, for a report of ``available``."""
+    kind = trouble and Trouble(trouble, READ)
+    report = updates(changes.pop("source", "file"), kind, **changes)
+    report = report._replace(available=available)
+    return update_notes.home_facts(report, file, copies)["new_version"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "waits", "young"),
+    [
+        (OFF, NAMED, None),
+        (HOLD, NAMED, None),
+        (OFF | HOLD, NAMED, None),
+        # Not known to be published still.
+        (CHECKS_OFF, None, None),
+        # The updater refuses a person's run too, whatever somebody chose.
+        *(({"copies": False} | chosen, ONLY_FOUND, None) for chosen in ({}, OFF, HOLD)),
+        # The server installs it by itself: nothing but until when it does not.
+        ({}, None, LATER),
+    ],
+)
+def test_a_version_is_named_while_nothing_installs_it(changes, waits, young):
+    """#3214, P-21: beside the choice, and never against it."""
+    assert named(None, **changes) is None
+    assert named(WAITS, **changes) == waits
+    assert named(YOUNG, **changes) == young
+
+
+@pytest.mark.parametrize(
+    ("trouble", "waits", "young"),
+    [
+        ("held", None, None),
+        ("failed", NAMED, LATER),
+        ("put_off", NAMED, None),
+        # Withdrawn since, the very one refused, or refused as not known busy.
+        *((kind, ONLY_FOUND, None) for kind in ("stale", "stopped", "unanswered")),
+    ],
+)
+def test_no_version_is_named_against_a_trouble(trouble, waits, young):
+    """An unfinished update must be settled first; and where updates should go
+    in by themselves, the trouble alone says why they do not."""
+    for changes in (OFF, HOLD):
+        assert named(WAITS, trouble=trouble, **changes) == waits
+    assert named(WAITS, trouble=trouble) is None
+    assert named(YOUNG, trouble=trouble) == young
+
+
+def test_settings_that_cannot_be_used_promise_no_time():
+    """Nothing is installed at any time, or by which settings is not known."""
+    for source in ("default", "last good copy"):
+        assert named(YOUNG, source=source, file=BROKEN) is None
+        assert named(WAITS, source=source, file=BROKEN) is None
+    held = named(WAITS, source="last good copy", file=BROKEN, **HOLD)
+    assert held == NAMED

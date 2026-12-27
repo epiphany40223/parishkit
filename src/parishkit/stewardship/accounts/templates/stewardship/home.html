@@ -65,6 +65,6 @@
     {# Review one at a time (#2123) beside the stream groups (R52 Part W): its pane, "or", then the groups by table. #}<div class="panel-body">{% review_wizard_cards dashboard.review as wizard_cards %}{% include "stewardship/review-work-split.html" with panels=review_panels nested=True %}</div>
   </section>{% endif %}{% endif %}
   {# Detail after the overview (#1673): Ministries ParishSoft changed recently. #}{% if dashboard.ministry_catalog %}{% include "stewardship/ministry-catalog-notice.html" with notice=dashboard.ministry_catalog %}{% endif %}
-  {# The installed version and updates (#3553), last: nobody works from it, and above Next steps it would push cards past the fold. #}{% if dashboard.updates %}{% include "stewardship/home-updates.html" with updates=dashboard.updates choice=dashboard.update_choice installed=dashboard.installed only %}{% endif %}
+  {# The installed version and updates (#3553), last: nobody works from it, and above Next steps it would push cards past the fold. #}{% if dashboard.updates %}{% include "stewardship/home-updates.html" with updates=dashboard.updates choice=dashboard.update_choice new=dashboard.new_version installed=dashboard.installed only %}{% endif %}
   </div>
 {% endblock %}

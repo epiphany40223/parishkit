@@ -18,7 +18,7 @@ from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, famil
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.jobs.delivery_metadata import mode_split
-from parishkit.stewardship.update_notes import Choice
+from parishkit.stewardship.update_notes import Choice, NewVersion
 from parishkit.stewardship.update_status import Trouble, Updates
 
 PATH = "/home-overview"
@@ -197,10 +197,18 @@ def components(context, admin):
     states = updates_states(now)
     leaderless = {"leaderless": 2}
     missing = leaderless | {"ministry_catalog": missing_ministries(now)}
+    new = NewVersion("ready", "1.62.0", now - timedelta(days=3))
     hold = {"update_choice": Choice("held", now - timedelta(minutes=10))}
+    hold["new_version"] = new
     changes = {LEADERLESS_PATH: leaderless, MISSING_PATH: missing}
     changes[UPDATES_HOLD_PATH] = hold
-    changes[UPDATES_OFFSITE_PATH] = {"update_choice": Choice("offsite", now)}
+    # The longest words, where the server installs updates by itself.
+    young = NewVersion("young", "1.63.0", now + timedelta(days=2))
+    changes[UPDATE_FAILED_PATH] = {"new_version": young}
+    changes[UPDATES_OFFSITE_PATH] = {
+        "update_choice": Choice("offsite", now),
+        "new_version": new._replace(kind="found"),
+    }
     # The last week's date is the longest an American style writes; a closed
     # campaign has no days left and no next mailing.
     last_week = {"days_left": 6, "extend_until": date(2026, 9, 16)}

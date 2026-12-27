@@ -9,7 +9,7 @@ Administrator-only.
 
 import json
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -152,6 +152,11 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
             "read_at": time,
             "next": None,
         },
+        "available": {
+            "release": "stewardship-v99.1.0",
+            "found": time,
+            "not_before": None,
+        },
     }
     path = tmp_path / "update-status.json"
     monkeypatch.setattr(update_status, "FILE", path)
@@ -164,9 +169,12 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
         for url in (PAGE, STATUS):
             body = browser.get(url).content.decode()
             assert "Updates were on hold for the campaign" in body
+            # Not "ready": there are no off-site copies either.
+            assert "The server found version 99.1.0 (" in body
             assert "All working" in body
         home = browser.get("/admin/").content.decode()
     assert 'data-home-update-choice="held"' in home
+    assert 'data-home-new-version="found"' in home
     assert 'data-home-update-trouble="settings_copy"' in home
     # The hold turned off: updates wait for off-site copies (#4014), by the
     # applied configuration, until they are set up.
@@ -177,6 +185,13 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
     path.write_text(json.dumps(report))
     waits = "Updates wait until off-site backup copies are set up."
 
+    def named(kind, page, home):
+        """Whether System health, and Home, name the version that waits so."""
+        return [
+            f'data-health-new-version="{kind}"' in page,
+            f'data-home-new-version="{kind}"' in home,
+        ]
+
     def said():
         """Whether the page, its fragment and Home each say so."""
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
@@ -184,9 +199,10 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
             home = browser.get("/admin/").content.decode()
         assert "data-home-update-trouble" not in home
         found = [waits in body for body in pages]
-        return [*found, 'data-home-update-choice="offsite"' in home]
+        found.append('data-home-update-choice="offsite"' in home)
+        return [*found, *named("found", pages[0], home)]
 
-    assert said() == [True] * 3
+    assert said() == [True] * 5
     folder = "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv"
     added = {
         "operation": "add",
@@ -199,7 +215,26 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
         },
     }
     change(auth_service.store, auth_service.store.active(), uuid4(), [added])
-    assert said() == [False] * 3
+    assert said() == [False] * 5
+
+    def both(kind, **policy):
+        """What both pages name once the updater reports this policy."""
+        path.write_text(json.dumps(report | {"policy": report["policy"] | policy}))
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            page = browser.get(PAGE).content.decode()
+            return named(kind, page, browser.get("/admin/").content.decode())
+
+    held = settings | {"campaign_hold": True}
+    assert both("ready", settings=held) == [True] * 2
+    # Not old enough, and installed by itself then; but not by settings that
+    # the updater cannot use, which only Home says.
+    later = f"{datetime.now(UTC) + timedelta(days=2):%Y-%m-%dT%H:%M:%SZ}"
+    report["available"]["not_before"] = later
+    assert both("young") == [True] * 2
+    update_policy.DIRECTORY.mkdir()
+    (update_policy.DIRECTORY / update_policy.NAME).write_text("{")
+    for source in ("default", "last good copy"):
+        assert both("young", source=source) == [False] * 2
 
 
 def test_problems_come_from_status_rows_incidents_and_retries(auth_service, google):

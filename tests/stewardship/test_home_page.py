@@ -17,7 +17,7 @@ from django.template.loader import render_to_string
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
-from parishkit.stewardship.update_notes import Choice
+from parishkit.stewardship.update_notes import Choice, NewVersion
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
 
@@ -495,10 +495,12 @@ INSTALLED = datetime(2054, 9, 20, 7, tzinfo=UTC)
 LOOKED_TEXT, INSTALLED_TEXT = "2054-10-01T07:00:00+00:00", "2054-09-20T07:00:00+00:00"
 
 
-def updates_home(*fields, choice=None, **named):
-    """Home with ``update_status.Updates`` of these fields and the ``choice``."""
+def updates_home(*fields, choice=None, new=None, **named):
+    """Home with ``update_status.Updates`` of these fields, the ``choice`` and the
+    ``new`` version."""
     found = update_status.Updates(*fields, **named)
-    return home({"updates": found, "update_choice": choice, "installed": "1.61.0"})
+    said = {"update_choice": choice, "new_version": new}
+    return home({"updates": found, "installed": "1.61.0"} | said)
 
 
 @pytest.mark.parametrize(
@@ -600,6 +602,24 @@ def test_a_server_that_waits_for_off_site_copies_says_first_what_to_do():
         "ask your IT person to look at the updater on the server."
     )
     assert html.count('href="/admin/system/integrations/backup/"') == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("ready", f"1.62.0 is ready to install (found {INSTALLED_TEXT} )"),
+        ("found", f"1.62.0 (found {INSTALLED_TEXT} )"),
+        ("young", f"1.62.0 is not installed before {INSTALLED_TEXT}"),
+    ],
+)
+def test_the_version_that_waits_is_a_quiet_fact(kind, words):
+    """#3214, P-21: named after what keeps it from going in, and no notice."""
+    new = NewVersion(kind, "1.62.0", INSTALLED)
+    choice = None if kind == "young" else Choice("reporting", LOOKED)
+    html = updates_home("known", None, LOOKED, choice=choice, new=new)
+    assert text(html, "data-home-updates").endswith(f" New version: {words}")
+    assert "home-alerts" not in html
+    assert "New version" not in updates_home("known", None, LOOKED, choice=choice)
 
 
 def test_checks_turned_off_are_said_once():

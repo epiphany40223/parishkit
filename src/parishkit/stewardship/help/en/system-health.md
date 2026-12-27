@@ -252,6 +252,7 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
   from, if any, and when updates are on hold for the campaign or turned off.
   Somebody chose that, so the tile stays Working. It also says when updates
   wait until [off-site backups](page:integration_settings/backup) are set up.
+  It names a new version that isn't installed yet, too.
 
 ## A Family could not submit {#submit-failed}
 
