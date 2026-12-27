@@ -243,7 +243,7 @@ def campaign_load_status(request):
     try:
         service = runtime()
         actor = principal(
-            request, service, read_only=True, capability=Capability.CONFIGURE
+            request, service, passive=True, capability=Capability.CONFIGURE
         )
         filters(request.GET, allowed=set())
         editable_configuration(service)

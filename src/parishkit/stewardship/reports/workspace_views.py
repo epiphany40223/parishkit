@@ -179,7 +179,7 @@ def dashboard(request, campaign_id):
         # marked automatic (#1620). The header can only add that mark: every
         # view is audited whatever the request sends.
         automatic = passive_read(request)
-        principal = _principal(request, service.store, read_only=automatic)
+        principal = _principal(request, service.store, passive=automatic)
         try:
             query = ReportQuery.parse(request.GET)
         except ValueError:
@@ -440,7 +440,7 @@ def dashboard_status(request, campaign_id):
     """
     try:
         service = runtime()
-        _principal(request, service.store, read_only=True)
+        _principal(request, service.store, passive=True)
         fields = request.GET
         view = fields.get("view", "")
         scope = fields.get("scope", "")

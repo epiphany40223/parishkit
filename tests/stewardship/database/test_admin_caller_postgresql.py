@@ -82,6 +82,41 @@ def test_web_caller_rotation_replaces_the_request_session_and_csrf_token(
     assert AuditEvent.objects.filter(event_type="admin_privileges_changed").count() == 1
 
 
+def test_an_automatic_read_is_held_to_the_authority_it_was_admitted_with(
+    auth_service, google, monkeypatch
+):
+    """A read admitted under new roles without a new session passes its own
+    recheck, and is refused when they change again before its answer (#3991).
+    A view that renews activity takes the request for a person's and rotates."""
+    browser, _ = signed_in()
+    row = PortalSession.objects.get()
+    staff = Principal(row.principal_id, frozenset({"staff"}))
+    current = [staff]
+    monkeypatch.setattr(sessions, "current_principal", lambda *args: current[0])
+
+    def admit(**options):
+        return sessions.authenticated_admin(
+            request, store=auth_service.store, **options
+        )
+
+    request = web_request(browser)
+    request.META["HTTP_X_PARISHKIT_READ"] = "passive"
+    old = request.session
+    # A read-only check alone still refuses: ordinary admission comes first.
+    assert admit(read_only=True) is None
+    assert admit() == staff and admit(read_only=True) == staff
+    assert request.session is old and request.portal_session.pk == row.pk
+    current[0] = Principal(row.principal_id, frozenset({"ministry_leader"}))
+    assert admit(read_only=True) is None
+    current[0] = staff
+    assert PortalSession.objects.get().version == row.version
+    assert admit(activity=True) == staff
+    assert request.session is not old
+    assert getattr(request, sessions.READ_AUTHORITY) is None
+    assert PortalSession.objects.get(pk=row.pk).revoked_at is not None
+    assert admit(read_only=True) == staff
+
+
 def test_automation_caller_is_never_rotated(auth_service, google, monkeypatch):
     """Changed authority refuses an automation caller and writes nothing."""
     browser, _ = signed_in()

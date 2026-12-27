@@ -478,7 +478,15 @@ kept the session alive; coming back to the tab sends a new one while an old one
 hangs. Past the deadline the page says "signed out" only once the server
 confirms it, or a read sent since then fails while no Stay signed in waits for
 its answer, never because an answer is missing
-([#3785](https://github.com/epiphany40223/parishkit/issues/3785)).
+([#3785](https://github.com/epiphany40223/parishkit/issues/3785)). When Stay
+signed in has no answer after 30 seconds, the dialog says "The server has not
+answered yet. Check your connection and try again." and the button can be
+pressed again. The first request is never ended, because its answer can bring a
+new session cookie, and whichever press is granted counts. A press that is
+refused, or a status read that finds the session ended, says "signed out" only
+when no press was granted since it was sent and none can still be answered:
+the granted one may have replaced the session that the other was sent with
+([#3991](https://github.com/epiphany40223/parishkit/issues/3991)).
 
 No Admin action checks how long ago the session signed in with Google
 ([#1547](https://github.com/epiphany40223/parishkit/issues/1547)), and
@@ -532,8 +540,21 @@ extends the four-hour absolute lifetime. The idle-warning UI uses the returned
 deadline and remains keyboard and screen-reader operable.
 
 Authorization changes take effect on the next request and invalidate sessions
-that no longer have any role. Removing or demoting the last Administrator
-user, or the bootstrap Administrator before another Admin exists, is
+that no longer have any role. A change of roles or Ministries also replaces the
+Admin session, at the next request a person makes. The few views that admit
+even such a request read-only (the live date list, for example) refuse it until
+another request has replaced the session. An automatic read (a GET marked
+`X-ParishKit-Read: passive`,
+[passive reads](../ui-conventions/spec.md#pages-that-update-themselves)) is
+held to the new roles and Ministries, or refused, but sends no new session
+cookie: the page may end it before its answer arrives, and a new cookie lost
+with it would sign the Admin out
+([#3991](https://github.com/epiphany40223/parishkit/issues/3991)). The mark is
+the client's own word, so it only ever leaves the session as it was. A read
+that renews activity replaces it whatever it is marked. A POST is never admitted
+on the old session: it replaces it or, where its view only reads, is refused.
+Both time limits stay as they are, and a session with no role left ends at once.
+Removing or demoting the last Administrator user, or the bootstrap Administrator before another Admin exists, is
 prohibited. An immediate Administrator grant creates the durable dashboard
 security event and preexisting-Administrator operational notifications defined
 by the Admin portal
@@ -551,8 +572,8 @@ implementations must not imply they prevent a misused live session from
 granting access.
 
 Cookies are `Secure` in production, `HttpOnly`, `SameSite=Lax`, narrowly
-scoped, and rotated at login/privilege transition. Family and administration
-sessions are separate namespaces; acquiring one never grants the other. Each
+scoped, and rotated at login/privilege transition (above). Family and
+administration sessions are separate namespaces; acquiring one never grants the other. Each
 namespace has its own session and CSRF cookies (`pk_family` and
 `pk_family_csrf` on `/`, `pk_admin` and `pk_admin_csrf` on `/admin/`), so a
 sign-in or CSRF rotation in one never invalidates the other's open pages (see

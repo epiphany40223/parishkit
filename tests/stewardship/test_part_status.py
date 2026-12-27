@@ -168,14 +168,14 @@ def _leaders_status(monkeypatch, actor, text="shown=1&retry=1"):
     return leader_import_views.user_leaders_status(request), seen
 
 
-def test_the_leaders_status_is_read_only_and_for_administrators(monkeypatch):
-    """Admitted read-only (no activity), Administrators only, and a bad query
-    is the typed 400."""
+def test_the_leaders_status_is_passive_and_for_administrators(monkeypatch):
+    """Admitted passively (no activity, but not read-only, which would refuse
+    changed roles, #3991), Administrators only; a bad query is the typed 400."""
     response, seen = _leaders_status(monkeypatch, ADMIN)
     assert response.status_code == 200
     assert response["Cache-Control"] == "no-store"
     assert "data-reread" in response.content.decode()
-    assert seen == [{"store": None, "activity": False, "read_only": True}]
+    assert seen == [{"store": None, "activity": False, "read_only": False}]
     response, _seen = _leaders_status(monkeypatch, STAFF)
     assert response.status_code == 403
     response, _seen = _leaders_status(monkeypatch, ADMIN, "shown=1&other=1")
@@ -219,14 +219,14 @@ def _contacts_status(
     return information_views.contacts_status(request, uuid4()), seen
 
 
-def test_the_contacts_status_is_read_only_and_for_staff(monkeypatch):
-    """Admitted read-only; ready once other data is in use; a Ministry leader
+def test_the_contacts_status_is_passive_and_for_staff(monkeypatch):
+    """Admitted passively, as above; ready once other data is in use; a Ministry leader
     is refused and a bad query is a 400."""
     response, seen = _contacts_status(monkeypatch, STAFF)
     assert response.status_code == 200
     assert response["Cache-Control"] == "no-store"
     assert "data-reread" in response.content.decode()
-    assert seen == [{"store": None, "activity": False, "read_only": True}]
+    assert seen == [{"store": None, "activity": False, "read_only": False}]
     response, _seen = _contacts_status(monkeypatch, STAFF, current=3)
     assert "data-live-pending" in response.content.decode()
     leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({4}))

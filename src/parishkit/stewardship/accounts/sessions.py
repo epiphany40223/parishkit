@@ -58,6 +58,19 @@ from .session_policy import (
 CLOSED_KEPT = timedelta(minutes=15)
 
 
+# The request attribute holding the authority an automatic read was admitted
+# with on a session issued under another one (``authenticated_admin``, #3991).
+READ_AUTHORITY = "stewardship_read_authority"
+
+
+def _save(session):
+    """Save a changed session; one deleted meanwhile has ended."""
+    try:
+        session.save()
+    except import_module(settings.SESSION_ENGINE).UpdateError:
+        raise SessionInterrupted("Session ended; please log in again.") from None
+
+
 class NamespacedSessionMiddleware:
     """Only cookie transport is shared; no endpoint imports the other namespace."""
 
@@ -96,6 +109,12 @@ class NamespacedSessionMiddleware:
         if session.is_empty():
             if name in request.COOKIES:
                 response.delete_cookie(path=path, key=name, samesite="Lax")
+        elif getattr(request, READ_AUTHORITY, None) is not None:
+            # An automatic read on a session that the next request a person
+            # makes replaces (#3991). Keep what the view stored, but send no
+            # cookie: a slow answer would put this key back over the new one.
+            if session.modified and response.status_code < 500:
+                _save(session)
         elif (
             session.modified or getattr(session, "stewardship_persisted", False)
         ) and response.status_code < 500:
@@ -110,13 +129,8 @@ class NamespacedSessionMiddleware:
                     "max_age": age,
                     "expires": http_date(timezone.now().timestamp() + age),
                 }
-            try:
-                if session.modified:
-                    session.save()
-            except import_module(settings.SESSION_ENGINE).UpdateError:
-                raise SessionInterrupted(
-                    "Session ended; please log in again."
-                ) from None
+            if session.modified:
+                _save(session)
             response.set_cookie(
                 name,
                 session.session_key,
@@ -267,9 +281,15 @@ class NamespacedCsrfMiddleware(CsrfViewMiddleware):
     def _set_csrf_cookie(self, request, response):
         """Write the secret with the global CSRF cookie attributes, per namespace."""
         _, name, path = cookie_namespace(request)
+        secret = request.META["CSRF_COOKIE"]
+        if automatic_read(request) and request.COOKIES.get(name) == secret:
+            # Django sends the cookie again to renew its age, which a read
+            # the page makes need not do: a slow answer would put this secret
+            # back over the one a person's request brought meanwhile (#3991).
+            return
         response.set_cookie(
             name,
-            request.META["CSRF_COOKIE"],
+            secret,
             max_age=settings.CSRF_COOKIE_AGE,
             domain=settings.CSRF_COOKIE_DOMAIN,
             path=path,
@@ -495,7 +515,8 @@ def issue_admin(request, user_id, *, store, authenticated_at):
 # The header a page's automatic re-read of its own address sends (ui-v1.js,
 # UX conventions "Pages that update themselves", #1586): the reader did not
 # act, so a view whose ordinary load renews the sign-in reads passively
-# instead. A client can only lower its own request's effect with it.
+# instead. A client can only lower its own request's effect with it: a read
+# it marks is allowed what the same read without the mark is, or less.
 PASSIVE_READ_HEADER = "X-ParishKit-Read"
 
 
@@ -509,10 +530,11 @@ def automatic_read(request):
 
     Only a GET or HEAD qualifies (#1985): a POST is always the reader's own
     action, so a header on it is ignored and it renews the sign-in as usual.
-    Passive changes nothing but that renewal (and, on an audited view, adds
-    the ``automatic`` mark): the session, role and capability checks run as
-    for any other request. A command's ``AdminCaller`` has no method and is
-    never one.
+    Passive changes nothing but that renewal, the ``automatic`` mark on an
+    audited view, and when a session whose roles or Ministries changed is
+    replaced (``authenticated_admin``, #3991): the session, role and
+    capability checks run as for any other request. A command's
+    ``AdminCaller`` has no method and is never one.
     """
     return getattr(request, "method", None) in {"GET", "HEAD"} and passive_read(request)
 
@@ -527,6 +549,16 @@ def authenticated_admin(
     session status endpoint uses it, and it reveals nothing but deadlines: a
     changed role is not a signed-out session (#755). The next ordinary page
     rotates the session as usual.
+
+    An automatic read (``automatic_read``) whose view renews nothing is held
+    to the new roles and Ministries like any request, but leaves the rotation
+    to the next request a person makes (#3991): the page may end the read
+    before its answer, and the new cookie, arrives. The request keeps the
+    authority it was admitted with (``READ_AUTHORITY``), so a read-only
+    recheck still refuses it when that changes again. A view's first
+    admission must therefore not be ``read_only``: that alone refuses every
+    session issued under other roles, marked or not. The mark can't keep an
+    old session going: a request that renews activity always rotates.
 
     ``caller`` is an ``AdminCaller`` (until the final ADM-11 PR, a Django
     request is still converted). A read-only automation session can never
@@ -597,9 +629,11 @@ def authenticated_admin(
             # The command line maps this to an ended session (exit 5); the
             # command ends its command session at exit.
             return None
-        if caller.session.get("authority_fingerprint") != _authority_fingerprint(
-            principal
-        ):
+        authority = _authority_fingerprint(principal)
+        issued = caller.session.get("authority_fingerprint")
+        if caller.channel == WEB and not activity:
+            issued = getattr(caller._request, READ_AUTHORITY, None) or issued
+        if issued != authority:
             # A read guard cannot write or rotate a cookie after headers start.
             # Its ordinary admission must first establish a current session.
             # Only the web rotates; automation re-admits on its next command.
@@ -608,7 +642,11 @@ def authenticated_admin(
                 return principal
             if read_only or caller.channel != WEB:
                 return None
-            row = _rotate_authority(caller, row, principal, now)
+            if automatic_read(caller._request) and not activity:
+                setattr(caller._request, READ_AUTHORITY, authority)
+            else:
+                row = _rotate_authority(caller, row, principal, now)
+                setattr(caller._request, READ_AUTHORITY, None)
         if activity:
             PortalSession.objects.filter(pk=row.pk).update(
                 last_activity_at=now,

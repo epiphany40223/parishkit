@@ -4345,7 +4345,7 @@
     try {
       return await exportLimit(async (signal) => {
         const response = await fetch(url, {credentials: "same-origin", cache: "no-store",
-          headers: {Accept: "text/html"}, signal});
+          headers: {Accept: "text/html", ...PASSIVE_READ}, signal});
         return parseExport(response, await response.text());
       });
     } catch {
@@ -4707,9 +4707,10 @@
   // tried again; live-status-v1.js says the same (#1647).
   const UPDATES_REFUSED = "Couldn't check for updates. Reload the page or sign in again.";
   const UPDATES_RETRYING = "Couldn't check for updates — retrying.";
-  // Sent with every automatic re-read (accounts/sessions.py passive_read),
+  // Sent with every automatic read (accounts/sessions.py automatic_read),
   // and only with one: it also marks an audited report view as automatic
-  // (#1620), so a read the reader asked for never carries it.
+  // (#1620), so a read the reader asked for never carries it. The server
+  // sends no new session cookie with its answer, which may be ended (#3991).
   const PASSIVE_READ = {"X-ParishKit-Read": "passive"};
   let rereadTimer = 0;
   let rereadFailures = 0;
@@ -7533,7 +7534,8 @@
       await pause(CONFIRM_POLL_MS);
       let next;
       try {
-        next = await read((signal) => readPage(statusUrl, {method: "GET", signal}));
+        next = await read((signal) => readPage(statusUrl,
+          {method: "GET", headers: PASSIVE_READ, signal}));
         unread = false;
       } catch {
         unread = true;
@@ -11232,7 +11234,7 @@
     try {
       const result = await presenceLimit(async (signal) => {
         const response = await fetch(presenceIndicator.dataset.presenceUrl, {
-          credentials: "same-origin", cache: "no-store", signal
+          credentials: "same-origin", cache: "no-store", headers: PASSIVE_READ, signal
         });
         if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
         if (!response.ok) throw new Error("Presence unavailable");
@@ -11260,7 +11262,7 @@
     try {
       const result = await backgroundLimit(async (signal) => {
         const response = await fetch(backgroundIndicator.dataset.backgroundUrl, {
-          credentials: "same-origin", cache: "no-store", signal
+          credentials: "same-origin", cache: "no-store", headers: PASSIVE_READ, signal
         });
         if (signedOut(response)) { stopHeaderPolls(); throw new Error("Signed out"); }
         if (!response.ok) throw new Error("Background work unavailable");

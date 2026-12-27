@@ -984,7 +984,9 @@
         const response = await fetch(source, {
           credentials: "same-origin",
           cache: "no-store",
-          headers: { Accept: "text/html" },
+          // An automatic read, as ui-v1.js's PASSIVE_READ: its answer brings
+          // no new session cookie, so ending it above loses none (#3991).
+          headers: { Accept: "text/html", "X-ParishKit-Read": "passive" },
           signal: hung.signal
         });
         // A reply that arrives after the page went away (pagehide), or after

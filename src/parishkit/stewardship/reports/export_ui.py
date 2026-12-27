@@ -342,9 +342,7 @@ def detail(request, request_id):
     """Passive status never renews login; query/render remain guarded until close."""
     try:
         service = runtime()
-        principal = _principal(
-            request, service.store, read_only=True, ministry_jobs=True
-        )
+        principal = _principal(request, service.store, passive=True, ministry_jobs=True)
         if request.GET:
             raise ValueError("Export status has no query fields.")
         # Only the lock identity is loaded before the barrier.

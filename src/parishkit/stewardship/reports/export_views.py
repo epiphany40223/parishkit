@@ -82,12 +82,20 @@ def _body(request, fields, *, optional=frozenset()):
     return {field: request.POST[field] for field in supplied}
 
 
-def _principal(request, store, *, read_only=False, ministry_jobs=False):
-    """Job entry admits leaders; request-specific services still enforce ownership."""
+def _principal(request, store, *, passive=False, read_only=False, ministry_jobs=False):
+    """Job entry admits leaders; request-specific services still enforce ownership.
+
+    ``passive`` is the first admission of a read that must not extend the
+    sign-in; ``read_only`` is only for the recheck after it, since it refuses a
+    session whose roles changed (``sessions.authenticated_admin``, #3991).
+    """
     from .ministries import can_report
 
     principal = authenticated_admin(
-        request, store=store, activity=not read_only, read_only=read_only
+        request,
+        store=store,
+        activity=not read_only and not passive,
+        read_only=read_only,
     )
     # A Ministry leader reaches only the export jobs; everyone else needs
     # the Staff report capability, and a current role without it gets the

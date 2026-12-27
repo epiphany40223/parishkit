@@ -417,7 +417,7 @@ def ministry_leaders_status(request):
     try:
         service = runtime()
         admin_principal(
-            request, service, read_only=True, capability=Capability.MANAGE_USERS
+            request, service, passive=True, capability=Capability.MANAGE_USERS
         )
         editable_configuration(service)
         parameters = request.GET.copy()

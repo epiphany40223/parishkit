@@ -5,6 +5,13 @@
 .session-dialog h2 { margin-block: 0 .5rem; font-size: var(--heading-2); }
 .session-dialog form { margin: 0; }
 .session-dialog-countdown { margin-block: .75rem; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--warning-ink); }
-.session-dialog-error { color: var(--error-ink); }
+/* What Stay signed in says shares one grid cell with invisible copies of its
+   sentences, so its room is there at every width before it speaks and the
+   button under it never moves (UI-R-011, #3991). */
+.session-dialog-error { display: grid; color: var(--error-ink); }
+.session-dialog-error > span, .session-dialog-error::before, .session-dialog-error::after { grid-area: 1 / 1; min-width: 0; }
+.session-dialog-error::before, .session-dialog-error::after { visibility: hidden; }
+.session-dialog-error::before { content: attr(data-unreachable-text); }
+.session-dialog-error::after { content: attr(data-no-answer-text); }
 .session-dialog-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .session-dialog-actions > button, .session-dialog-actions > .button { margin-block: .5rem 0; }

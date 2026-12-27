@@ -22,7 +22,10 @@
            data-idle-text="{% translate "You'll be signed out in {time} because of inactivity." %}"
            data-absolute-text="{% translate "Your sign-in reaches its time limit in {time}. Save your work, then sign in again to continue." %}"></p>
         <p class="session-dialog-countdown" aria-hidden="true" data-session-countdown></p>
-        <p class="session-dialog-error" role="alert" data-session-error hidden>{% translate "The server could not be reached. Check your connection and try again." %}</p>
+        {% comment %}The line keeps room for its longer sentence (session-v1.css), so it moves nothing when it fills or empties (UI-R-011).{% endcomment %}
+        <p class="session-dialog-error"
+           data-unreachable-text="{% translate "The server could not be reached. Check your connection and try again." %}"
+           data-no-answer-text="{% translate "The server has not answered yet. Check your connection and try again." %}"><span role="alert" data-session-error></span></p>
         <div class="session-dialog-actions">
           {% button type="button" data-session-stay %}{% translate "Stay signed in" %}{% endbutton %}
           {% url 'admin:login' as button_href %}{% button variant="secondary" href=button_href data-session-signin hidden %}{% translate "Sign in again" %}{% endbutton %}

@@ -221,12 +221,8 @@ def report_emails(request):
         service = runtime()
         # The page re-reads itself every 30 seconds; that quiet re-read is
         # admitted passively, so it never extends the sign-in (UX
-        # conventions, "Pages that update themselves"). An ordinary open
-        # admits as every page does, so a session whose authority changed is
-        # refreshed rather than refused.
-        actor = report_principal(
-            request, service.store, read_only=passive_read(request)
-        )
+        # conventions, "Pages that update themselves").
+        actor = report_principal(request, service.store, passive=passive_read(request))
         # Each report's Past sends navigator adds its own page and size.
         selected = filters(
             request.GET, allowed={"requested"} | sends_parameters(request.GET)
