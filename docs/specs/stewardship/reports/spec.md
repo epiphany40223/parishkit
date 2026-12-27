@@ -3703,7 +3703,8 @@ ignored, never refused; the retired `report census` and `export census`,
 which kept them, are gone (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 The filtered list downloads, from the pane below the table, as CSV, XLSX or
-PDF, every format with the page's values
+PDF, in the table's [order](../ui-conventions/spec.md#default-row-order),
+the changes the parish added among their Family's, every format with the page's values
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)), audited with
 a count like the other report downloads. The PDF is the shared table, its
 Submitted time in the parish's date format; CSV and XLSX give it in ISO 8601.
@@ -4916,8 +4917,9 @@ section is the page.
   Cannot contribute is not edited here: Staff change it through
   [Open form](#open-form), as before.
 - **Download.** The shared export buttons below the table download the applied
-  Stage and search as CSV, XLSX or PDF in the browser's time zone, rendered on
-  request as Roster changes to enter's are, with the page's columns and its
+  Stage and search as CSV, XLSX or PDF, in the table's
+  [order](../ui-conventions/spec.md#default-row-order) and the browser's
+  time zone, rendered on request as Roster changes to enter's are, with the page's columns and its
   combined cells split
   ([downloaded files](../ui-conventions/spec.md#downloaded-files)): Family,
   ParishSoft status, Family DUID, Annual pledge, Frequency, Share methods,
@@ -5113,7 +5115,9 @@ counts and the privacy line) or PDF (one table each under the table's
 heading, the Families table starting on a new page, in the shared page frame
 with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
-Stage filter too. Each table has the columns Member, Member DUID, Family,
+Stage filter too. Each table lists its rows in the
+[order](../ui-conventions/spec.md#default-row-order) of the page's one
+table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
 and Stage for Members, and Family, ParishSoft status, Family DUID,

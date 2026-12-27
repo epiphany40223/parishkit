@@ -167,7 +167,8 @@ def paging_values(parameters):
     """Remove and return the table's page/size/sort values from the form.
 
     ``parameters`` is a mutable QueryDict. The values only choose what the
-    screen shows, so they never reach the filters or a download.
+    screen shows, so they never reach the filters; a download takes the sort
+    alone (``Sorting.take``).
     """
     values = {}
     for name in table_parameters():
@@ -245,7 +246,7 @@ def _audit(
 
 
 def _choices(parameters, *, export):
-    """Parse the posted form: paging (page) or format and zone (download).
+    """Parse the posted form: paging (page) or format, zone and sort (download).
 
     The download's zone is the browser's, posted unasked, or an explicit
     ``timezone`` from an older tab (``dates.download_zone``, #1679).
@@ -260,7 +261,11 @@ def _choices(parameters, *, export):
         zone = dates.download_zone(chosen[0], browser[0])
         if fmt[0] not in FORMATS or (zone != "UTC" and zone not in timezone_names()):
             raise ValueError("Invalid census change export choice.")
-        extra = {"format": fmt[0], "zone": ZoneInfo(zone)}
+        extra = {
+            "format": fmt[0],
+            "zone": ZoneInfo(zone),
+            "sort": SORTING.take(parameters),
+        }
     else:
         extra["paging"] = paging_values(parameters)
     return extra
@@ -632,13 +637,14 @@ def export_body(campaign_id, result, fmt, zone, *, testing=False):
 @page_download("census_changes")
 @require_http_methods(["POST"])
 def export(request, campaign_id):
-    """Download the filtered list as CSV, XLSX or PDF, rendered on request."""
+    """Download the filtered list as CSV, XLSX or PDF, in the table's sort."""
 
     def render(result, query, extra):
         """The chosen file format, with times in the chosen timezone."""
+        rows = SORTING.sort_rows(result["rows"], extra["sort"])
         return export_body(
             campaign_id,
-            result,
+            result | {"rows": rows},
             extra["format"],
             extra["zone"],
             testing=testing_files.is_testing(extra["scope"]),
