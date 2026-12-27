@@ -175,10 +175,10 @@ def test_a_failed_update_recorded_as_running_is_over(run):
     assert found.rolled_back == (found.checked, "1.1.0")
 
 
-def test_a_portal_that_knows_nothing_of_the_settings_reads_the_rest(tmp_path, example):
-    """#3214: what the updater adds to ``policy`` changes nothing for a
-    portal that reads none of it, as one of an older release does; nor does
-    their absence, in an older updater's file."""
+def test_the_settings_in_the_file_change_no_other_answer(tmp_path, example):
+    """#3214: what the updater adds to ``policy`` is ``in_use`` and nothing
+    else, so their absence, in an older updater's file, changes no other
+    answer."""
     world, path = test_timer.machine(), tmp_path / "update-status.json"
     test_timer.timed(world, "2027-01-15T02:30-05:00")
     fields = json.loads(world.host.read(FILES.status))
@@ -188,8 +188,8 @@ def test_a_portal_that_knows_nothing_of_the_settings_reads_the_rest(tmp_path, ex
         used = {name: fields["policy"][name] for name in names}
         path.write_text(json.dumps({**fields, "policy": used}))
         found.append(update_status.read(now, path))
-    assert found[0].state == "known"
-    assert found[0] == found[1] == found[2]
+    assert found[0].state == "known" and found[0].in_use is not None
+    assert found[0]._replace(in_use=None) == found[1] == found[2]
 
 
 class Nights:

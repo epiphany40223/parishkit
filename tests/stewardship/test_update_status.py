@@ -10,8 +10,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from parishkit.stewardship import update_status
-from parishkit.stewardship.update_status import Trouble, Updates
+from parishkit.stewardship import update_policy, update_status
+from parishkit.stewardship.update_status import InUse, Trouble, Updates
 
 NOW = datetime(2054, 10, 2, 12, tzinfo=UTC)
 CHECKED = datetime(2054, 10, 2, 3, tzinfo=UTC)
@@ -510,3 +510,61 @@ def test_a_changed_policy_starts_the_count_again(answer, every, limit):
 def test_a_change_before_the_last_check_that_worked_counts_for_nothing(answer):
     found = answer(checked_every("day", stamp(FIRST)), SUCCEEDED + DAILY)
     assert (found.since, found.trouble) == (SUCCEEDED, None)
+
+
+SETTINGS = {
+    "format": 1,
+    "check": True,
+    "install": True,
+    "cadence": "weekly",
+    "weekday": "sunday",
+    "deferral_days": 2,
+    "window": {"start": "02:00", "end": "05:00", "time_zone": "America/New_York"},
+    "campaign_hold": False,
+}
+POLICY = {
+    "source": "file",
+    "said": MARKUP,
+    "settings": SETTINGS,
+    "read_at": "2054-10-02T03:00:00Z",
+    "next": {"opens": "2054-10-04T06:00:00Z", "closes": "2054-10-04T09:00:00Z"},
+}
+IN_USE = InUse(
+    "file",
+    update_policy.settings_of(SETTINGS),
+    CHECKED,
+    datetime(2054, 10, 4, 6, tzinfo=UTC),
+    datetime(2054, 10, 4, 9, tzinfo=UTC),
+)
+
+
+def test_the_settings_the_updater_goes_by(answer):
+    """What its last run used, and when an update may next start (#3214)."""
+    found = answer({**REPORT, "policy": POLICY})
+    assert found == answer(REPORT)._replace(in_use=IN_USE)
+    assert MARKUP not in repr(found)
+    none = IN_USE._replace(opens=None, closes=None)
+    assert answer({**REPORT, "policy": {**POLICY, "next": None}}).in_use == none
+    # A window that is past says nothing of the next one.
+    after = answer({**REPORT, "policy": POLICY}, now=IN_USE.closes)
+    assert after.in_use == none
+    copy = {**POLICY, "source": "last good copy", "later": 1}
+    assert answer({**REPORT, "policy": copy}).in_use.source == "last good copy"
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        *(None, [], "file", {}, {"source": "file", "said": None}),
+        *({**POLICY, "source": value} for value in (None, [], MARKUP)),
+        *({**POLICY, "settings": value} for value in (None, [], MARKUP, {})),
+        {**POLICY, "settings": {**SETTINGS, "format": 2}},
+        {**POLICY, "settings": {**SETTINGS, "cadence": MARKUP}},
+        *({**POLICY, "read_at": value} for value in (None, 1, "2055-01-01T00:00:00Z")),
+        *({**POLICY, "next": value} for value in ([], {}, {"opens": 1, "closes": 2})),
+        {**POLICY, "next": {name: "2054-10-04T06:00:00Z" for name in POLICY["next"]}},
+    ],
+)
+def test_settings_in_no_form_are_not_known_and_change_nothing_else(answer, policy):
+    """The alerts must go on whatever this one field holds."""
+    assert answer({**REPORT, "policy": policy}) == answer(REPORT)

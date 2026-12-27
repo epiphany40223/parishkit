@@ -244,7 +244,11 @@ def test_each_count_is_its_linked_pages(closed):
     # The rename, the move, the request and the join wait for review.
     assert checked_counts(browser, found) >= 4
     assert found["review"].words.startswith("To do")
-    ((renewals, (_label, count)),) = found["renewals"].links.items()
+    # To renew, then Leave to review.
+    (renewals, (_label, count)), (_url, (_, undecided)) = found[
+        "renewals"
+    ].links.items()
+    assert undecided == 0
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         _, body = read(browser, renewals)
     assert count == 1 and f">To renew ({count})</option>".encode() in body
@@ -291,8 +295,8 @@ def test_a_membership_that_ended_is_counted_with_no_date(closed):
     harness, browser = closed
     refresh(harness, "2099-12-31", lapsed=True)
     found = rows(view(browser))["renewals"]
-    ((_label, count),) = found.links.values()
-    assert count == 1 and found.words.startswith("Look")
+    (_label, count), (_, undecided) = found.links.values()
+    assert (count, undecided) == (1, 0) and found.words.startswith("Look")
     assert "1 has already ended. Do this first." in found.words
     assert "ends on" not in found.words
 

@@ -11330,7 +11330,7 @@ their counts:
 
 | Group | Row | Counted by | Above zero |
 | --- | --- | --- | --- |
-| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, with how many of them ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
 | Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh; Look at zero too | Look |
@@ -16578,7 +16578,12 @@ Only Admins access the combined log screen. It supports:
   long and on which attempt, or given up), or which problem ended and after
   how long (#633; see
   [what went wrong, and recovery](../background-processing/spec.md#what-went-wrong-and-recovery)).
-  An older entry without that context lists its fields only;
+  An older entry without that context lists its fields only. A saved change
+  of the server's update settings (`update_settings_changed`, *Proposed*,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214)) says in a
+  sentence each setting that changed, old and new ("Changed: Install updates
+  automatically: on → off."), or all of them when there was nothing usable
+  before or none changed;
 - cross-links from each entry, as small icon buttons in the Related column
   ([#1065](https://github.com/epiphany40223/parishkit/issues/1065);
   [row links](../ui-conventions/spec.md#row-actions-and-confirmation)), in
@@ -16826,7 +16831,8 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   (`admin_cmd_report_email_confirm`), hosted files (`hosted_file_*`, and the
   command line's `admin_cmd_files_*`), past campaigns' archives
   (`campaign_archive_*` but its download, `admin_cmd_history_*`), a Campaign
-  setup step kept as it was (`campaign_setup_step_reviewed`), stored key
+  setup step kept as it was (`campaign_setup_step_reviewed`), the server's
+  update settings (`update_settings_changed`), stored key
   replacements
   (`secret_replacement_requested`, `secret_request_*`,
   `credential_key_organization_mismatch`, `credential_consumer_acknowledged`) and initial setup, which is

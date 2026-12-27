@@ -9,6 +9,8 @@ or a type with nothing to add) gets no sentence; the page still lists its
 recorded fields.
 """
 
+from datetime import time
+
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
 
@@ -18,6 +20,8 @@ from parishkit.stewardship.jobs.operational_content import (
     TITLES,
     IncidentKind,
 )
+from parishkit.stewardship.update_policy import line_values
+from parishkit.stewardship.web.dates import format_time
 
 # What failed, for each ``failure`` word (audit.schemas.FAILURES, pinned by a
 # test). Each says what went wrong, and where an Administrator can act.
@@ -707,6 +711,61 @@ def _submit(context):
     if facts:
         text += " " + _("Details: %(facts)s.") % {"facts": "; ".join(facts)}
     return text
+
+
+def _update_facts(values):
+    """A recorded line of the server's update settings (#3214;
+    ``update_policy.line_values``) in the words of the settings' own labels,
+    in their order: the label and what is chosen."""
+    switch = {"on": _("on"), "off": _("off")}
+    often = {
+        "hourly": _("each hour of the window"),
+        "daily": _("once a day"),
+        "weekly": _("once a week, on %(day)s") % {"day": _(values["day"].capitalize())},
+    }
+    start, end = (
+        format_time(time.fromisoformat(value)) for value in values["window"].split("-")
+    )
+    opens = _("%(start)s and %(end)s, %(zone)s")
+    if start == end:
+        # The whole day (``update_policy.problem``).
+        opens = _("any time of day, %(zone)s")
+    days = int(values["wait"])
+    return {
+        _("Check for new releases"): switch[values["check"]],
+        _("Install updates automatically"): switch[values["install"]],
+        _("How often"): often[values["cadence"]],
+        _("Start between"): opens
+        % {"start": start, "end": end, "zone": values["zone"]},
+        _("Wait after a release is published"): ngettext(
+            "%(count)d day", "%(count)d days", days
+        )
+        % {"count": days},
+        _("Hold all updates during the campaign"): switch[values["hold"]],
+    }
+
+
+def update_settings(context):
+    """What a save of the server's update settings changed (#3214), old and new,
+    or all of them when it replaced nothing usable or changed none (it wrote an
+    old time zone's present name); None for any other record."""
+    if type(context) is not dict:
+        return None
+    after = line_values(context.get("update_settings"))
+    if after is None:
+        return None
+    now = _update_facts(after)
+    before = line_values(context.get("previous_update_settings"))
+    old = now if before is None else _update_facts(before)
+    facts = [
+        f"{label}: {old[label]} → {value}"
+        for label, value in now.items()
+        if value != old[label]
+    ]
+    if not facts:
+        facts = [f"{label}: {value}" for label, value in now.items()]
+        return _("Saved: %(facts)s.") % {"facts": "; ".join(facts)}
+    return _("Changed: %(facts)s.") % {"facts": "; ".join(facts)}
 
 
 def explain(schema, context):
