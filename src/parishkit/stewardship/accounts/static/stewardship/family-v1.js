@@ -2001,16 +2001,19 @@
     const count = () => { left.textContent = "Characters left: " + (limit - text.value.length); };
     count();
     text.addEventListener("input", () => {
-      // The server refuses control characters, which a paste can bring from a word
-      // processor and nobody sees, so the answer leaves them out, except that its
-      // line break (vertical tab) becomes a real one. The box stays as it is while
-      // the Family types.
-      keep(text.value.replaceAll("\u000b", "\n").replace(/[\u0000-\u0008\u000c\u000e-\u001f\u007f]/g, ""));
+      keep(withoutControls(text.value));
       count();
       mark(false);
     });
     // Spaces alone are no answer.
     check(() => mark(!answer()?.trim()));
+  }
+  function withoutControls(text) {
+    // A text as it is sent. The server refuses control characters, which a paste can
+    // bring from a word processor and nobody sees, so the answer leaves them out,
+    // except that its line break (vertical tab) becomes a real one. The box itself
+    // stays as it is while the Family types.
+    return text.replaceAll("\u000b", "\n").replace(/[\u0000-\u0008\u000c\u000e-\u001f\u007f]/g, "");
   }
   function limitationBox(parent, id, words, ticked, changed) {
     // One "Because of … limitations, … cannot …" checkbox, or a tick box of the
@@ -2410,7 +2413,7 @@
         const missing = "Provide details for this share method.";
         const error = errorLine(details, id + "-hint", [missing]);
         const validateText = () => {
-          extra.setCustomValidity(extra.value.trim() ? "" : missing);
+          extra.setCustomValidity(withoutControls(extra.value).trim() ? "" : missing);
           showError(error, extra.validationMessage);
           extra.setAttribute("aria-invalid", String(!extra.checkValidity()));
         };
@@ -2422,7 +2425,7 @@
           // A newly ticked (or hidden) box starts without an error.
           showError(error, ""); extra.setAttribute("aria-invalid", "false");
         };
-        extra.addEventListener("input", () => { answers.financial.shares[option.id] = extra.value; validateText(); });
+        extra.addEventListener("input", () => { answers.financial.shares[option.id] = withoutControls(extra.value); validateText(); });
         extra.addEventListener("blur", validateText);
         validators.push(validateText);
       }
@@ -3111,7 +3114,7 @@
         const extra = node("textarea", null, additional.element, {id: "additional-information", rows: "5",
           maxlength: String(form.additional_max_length), autocomplete: "off"});
         extra.value = answers.additional_information;
-        extra.addEventListener("input", () => { answers.additional_information = extra.value; });
+        extra.addEventListener("input", () => { answers.additional_information = withoutControls(extra.value); });
       }});
     }
     // The parish's own pages (#1063), each a title and its text. All report one

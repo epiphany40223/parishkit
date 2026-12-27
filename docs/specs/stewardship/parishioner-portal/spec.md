@@ -1652,6 +1652,11 @@ erase an older follow-up record but transactionally marks the current item
 withdrawn. Replacing text supersedes the prior item so Staff do not act on
 obsolete content while history remains auditable.
 
+Control characters, which a paste can bring unseen and the server refuses, are left
+out of the text that is sent, as in an
+[answer to the parish's own question](../family-page-designer/spec.md#own-questions)
+and in the details of a free-text share method.
+
 ## Review and submission
 
 Review presents every enabled section, clearly marks changed values and
