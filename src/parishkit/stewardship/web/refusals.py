@@ -287,6 +287,25 @@ def stale_page():
     )
 
 
+def stale_text():
+    """The refusal of a text written against an older version (#3998).
+
+    The typed text is still on the page, and a reload throws it away, so the
+    words say to copy it first.
+    """
+    return UserFacingStale(
+        _(
+            "This text or other settings changed in another tab or session "
+            "after you opened this page."
+        ),
+        fix=_(
+            "Nothing was saved. Copy your text first, because reloading the page "
+            "discards it. Then reload the page and make your change again."
+        ),
+        reason="stale_page",
+    )
+
+
 def unexpected_fields(*sources, allowed=None, multiple=()):
     """The standard refusal for a form posted with fields it does not have.
 

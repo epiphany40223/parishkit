@@ -50,11 +50,13 @@ from parishkit.stewardship.web.refusals import (
 
 from . import admin_navigation
 from .configuration_installation import coherent_configuration
+from .configuration_models import AppliedConfigurationVersion
 from .configuration_request_reads import receipt as configuration_receipt
 from .configuration_requests import record_request
 from .policy import Capability, allows
 from .request_models import ConfigurationChangeRequest
 from .role_refusal import role_denied, signed_out
+from .runtime_models import SystemConfiguration
 from .sessions import authenticated_admin, record_policy_change, sign_in_instant
 
 
@@ -107,6 +109,65 @@ def editable_configuration(service):
     if value.restore_review_required or not service.configured():
         raise ConfigError("Configuration is unavailable.")
     return value
+
+
+def _without_users(document):
+    """All of a configuration document but its users and the version's own identity."""
+    identity = {"version_id", "predecessor_digest"}
+    sections = document["sections"]
+    return {key: value for key, value in document.items() if key not in identity} | {
+        "sections": {name: sections[name] for name in sections if name != "login_rules"}
+    }
+
+
+def same_but_users(digest, configuration):
+    """Whether only users changed since the applied version ``digest`` (#3998).
+
+    ``configuration`` is the runtime row, whose active version is compared
+    with the one that a form was opened with. The rule names the one section
+    that may differ, the users, so any other difference counts as a change,
+    also in a section or a key added later; so does a version that is not known.
+    Only for an editor whose change, checks and review read no user: it then
+    goes on with the current version, so the change of the users stays.
+    """
+    active = configuration.active_configuration
+    if digest == active.digest:
+        return True
+    earlier = (
+        AppliedConfigurationVersion.objects.filter(digest=digest)
+        .values_list("canonical_document", flat=True)
+        .first()
+    )
+    return earlier is not None and _without_users(earlier) == _without_users(
+        active.canonical_document
+    )
+
+
+class _UsersMoved(Exception):
+    """Only users changed between reading the version and holding the work lock."""
+
+
+def _base_over_users(intent, actor):
+    """The version to record an intent on, when only users changed since its review.
+
+    A change already recorded keeps the version it was recorded on, so that a
+    repeat is still found to be the same change. The active version is read
+    first: once it has moved because this very change was applied, the
+    recorded change is there to be found.
+    """
+    runtime = SystemConfiguration.objects.select_related("active_configuration").get()
+    recorded = (
+        ConfigurationChangeRequest.objects.filter(
+            actor_id=actor.identity, request_key=UUID(intent["key"])
+        )
+        .values_list("base__digest", flat=True)
+        .first()
+    )
+    if recorded is not None:
+        return recorded
+    if same_but_users(intent["base"], runtime):
+        return runtime.active_configuration.digest
+    return intent["base"]
 
 
 def form_action(
@@ -229,6 +290,7 @@ def confirm(
     region=None,
     first_campaign=False,
     policy_change=None,
+    over_users=None,
 ):
     """Admit one exact intent from the page; redirect to its request status.
 
@@ -239,7 +301,7 @@ def confirm(
     ``policy_change`` marks a high-impact one (``confirm_intent``). An
     editor that names its ``region`` (Create the campaign's, which its
     review dialog follows) is answered with itself instead, naming the
-    request at that region.
+    request at that region. ``over_users`` is ``record_intent``'s.
     """
     receipt = confirm_intent(
         request,
@@ -255,6 +317,7 @@ def confirm(
         privileged=privileged,
         first_campaign=first_campaign,
         policy_change=policy_change,
+        over_users=over_users,
     )
     return confirmed(request, receipt, region)
 
@@ -379,6 +442,7 @@ def confirm_intent(
     first_campaign=False,
     direct=False,
     policy_change=None,
+    over_users=None,
 ):
     """Admit one exact intent; identical retries return the original receipt.
 
@@ -425,6 +489,7 @@ def confirm_intent(
         first_campaign=first_campaign,
         direct=direct,
         policy_change=policy_change,
+        over_users=over_users,
     )
 
 
@@ -454,6 +519,7 @@ def record_intent(
     direct=False,
     policy_change=None,
     prepare=None,
+    over_users=None,
 ):
     """``confirm_intent`` for an intent that is already loaded.
 
@@ -462,12 +528,23 @@ def record_intent(
     is made from, and gives the patch it made again. ``prepare`` is called last in
     the admission of a new request, inside its transaction: what it stores is there
     before the patch is recorded, and gone if the request is refused.
+
+    ``over_users`` is for an editor whose change and review read no user (#3998):
+    it makes the refusal of a preview whose configuration changed. A change of the
+    users alone (``same_but_users``) since the preview is then no reason to refuse:
+    the reviewed patch is recorded on the current version, checked again there as a
+    whole, and the users stay as they are now. That version is read before the work
+    lock, so when users alone move it meanwhile the change is recorded once more
+    from the start, on the version found then. Every other check is the same, and
+    the installer still applies the change only over the version it is recorded on.
     """
     # No editor may add a campaign, even with a preview signed before New
     # campaign and Copy campaign were retired (rule 10, #145). Create the
     # campaign adds the first one; each salt keeps its previews apart.
     refuse_campaign_creation(intent["patch"], first=first_campaign)
     key = UUID(intent["key"])
+    # ``admit`` reads both; the end of this function sets them for each try.
+    base, last = intent["base"], over_users is None
 
     def admit():
         """The owning work lock persists until intake's durable transaction commits."""
@@ -489,12 +566,17 @@ def record_intent(
                 # holds, such as Create the campaign once its campaign exists.
                 return True
             configuration, snapshot = current_scope(service)
+            moved = configuration.active_configuration.digest != base
             if (
-                configuration.active_configuration.digest != intent["base"]
+                moved
                 or (str(snapshot) if snapshot is not None else None)
                 != intent["snapshot"]
             ):
                 # Settings changed since the review; start a fresh one.
+                if moved and not last and same_but_users(base, configuration):
+                    raise _UsersMoved()
+                if over_users is not None and (moved or direct):
+                    raise over_users()
                 raise stale_page() if direct else expired_preview(link)
             # Under the work lock, so the clock is read after any wait for it.
             refuse_passed_sends(intent.get("due"), link)
@@ -519,16 +601,28 @@ def record_intent(
         ):
             record_policy_change(caller, actor.identity)
 
-    return record_request(
-        base_digest=intent["base"],
-        patch=intent["patch"],
-        actor_id=actor.identity,
-        request_key=key,
-        correlation_id=current_correlation(),
-        admit=admit,
-        request_schema=request_schema,
-        attach=attach_all,
-    )
+    def record():
+        """Record the intent on ``base``, in a transaction of its own."""
+        return record_request(
+            base_digest=base,
+            patch=intent["patch"],
+            actor_id=actor.identity,
+            request_key=key,
+            correlation_id=current_correlation(),
+            admit=admit,
+            request_schema=request_schema,
+            attach=attach_all,
+        )
+
+    if over_users is None:
+        return record()
+    base = _base_over_users(intent, actor)
+    try:
+        return record()
+    except _UsersMoved:
+        # Nothing was recorded: the refusal ended that transaction.
+        base, last = _base_over_users(intent, actor), True
+        return record()
 
 
 def error_response(error):

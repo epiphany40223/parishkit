@@ -189,6 +189,11 @@ def _state(service):
     A later lifecycle/source change invalidates the preview even when YAML has
     not changed. The caller owns the common work lock so the read is coherent
     with source promotion, lifecycle commands, and configuration installation.
+
+    An installed configuration advances the runtime row, its sequence and the
+    current campaign by one each. The fingerprint leaves those steps out: which
+    configuration is applied is the digest's to say, and ``record_intent``
+    compares that beside it (#3998). Every other step still changes it.
     """
     configuration = editable_configuration(service)
     campaigns = list(
@@ -201,9 +206,18 @@ def _state(service):
         .values_list("id", "version")
     )
     cleanup = CampaignCredentialState.objects.filter(go_live_gate=True).exists()
+    installed = configuration.configuration_sequence
     scope = {
-        "runtime": configuration.version,
-        "campaigns": [(str(row.pk), row.version) for row in campaigns],
+        "runtime": configuration.version - installed,
+        "campaigns": [
+            (
+                str(row.pk),
+                row.version - installed
+                if row.pk == configuration.current_campaign_id
+                else row.version,
+            )
+            for row in campaigns
+        ],
         "source": str(source.snapshot_id) if source else None,
         "gates": [(str(key), version) for key, version in gates],
         "cleanup": cleanup,
