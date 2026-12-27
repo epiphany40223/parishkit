@@ -92,6 +92,62 @@ _INVENTORY = (
     "FROM stewardship_delivery_control_inventory v WHERE v.campaign_id=%s"
 )
 
+# The next reminder due within two days, while a resume would send an overdue
+# invitation: the Families it reaches before the reminder's time get both
+# (#4034). It reads the recovery plan's rules for such an invitation from the
+# tables the web login may read (the plan itself, which it may not, stays
+# ``stewardship_delivery_family_recovery``): the Family can be emailed and has
+# not responded, its invitation is neither fulfilled nor held by a restore,
+# and its newest occurrence, if any, still waits and is not stuck. Nor is it
+# in the No-reminders WorkGroup, whose reminders the plan skips. A stopped
+# send counts as neither invitation nor reminder.
+_NOT_STOPPED = (
+    "NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id={d}.id AND x.revision_id={d}.current_revision_id "
+    "AND x.mode='production' AND x.production_cycle=c.production_cycle)"
+)
+_REMINDER_SOON = (
+    "SELECT rv.due_at FROM stewardship_campaign c "
+    "JOIN stewardship_campaign_configuration cc ON cc.id=c.active_configuration_id "
+    "JOIN stewardship_schedule_definition r ON r.campaign_id=c.id "
+    "AND r.kind='reminder' "
+    "JOIN stewardship_schedule_revision rv ON rv.id=r.current_revision_id "
+    "WHERE c.id=%s AND rv.due_at>public.stewardship_campaign_now_v1() "
+    "AND rv.due_at<=public.stewardship_campaign_now_v1()+interval '2 days' "
+    "AND rv.due_at<cc.ends_at AND " + _NOT_STOPPED.format(d="r") + " "
+    "AND EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_schedule_revision iv ON iv.id=i.current_revision_id "
+    "JOIN stewardship_family_campaign f ON f.campaign_id=c.id "
+    "WHERE i.campaign_id=c.id AND i.kind='initial' "
+    "AND iv.due_at<=public.stewardship_campaign_now_v1() "
+    "AND " + _NOT_STOPPED.format(d="i") + " "
+    "AND f.active AND f.email_eligible AND f.email_deliverable "
+    "AND f.effective_submission_id IS NULL "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_source_current sc "
+    "JOIN stewardship_source_snapshot s ON s.id=sc.snapshot_id "
+    "WHERE coalesce(cc.values->>'reminder_workgroup','')<>'' "
+    "AND jsonb_typeof(s.cursor->'load'->'reminder_workgroup'->'name')='string' "
+    "AND jsonb_typeof(s.cursor->'load'->'reminder_workgroup'->'family_duids')"
+    "='array' AND s.cursor->'load'->'reminder_workgroup'->'family_duids' "
+    "@> jsonb_build_array(f.family_duid)) "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_schedule_fulfillment d "
+    "WHERE d.definition_id=i.id AND d.mode='production' "
+    "AND d.target='family:'||f.id::text AND d.slot='once') "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_restore_delivery_hold h "
+    "WHERE h.definition_id=i.id AND h.mode='production' "
+    "AND h.target='family:'||f.id::text AND h.slot='once' "
+    "AND h.state IN ('unreviewed','assumed_delivered')) "
+    "AND coalesce((SELECT o.state IN ('pending','running') AND NOT EXISTS ("
+    "SELECT 1 FROM stewardship_outbox_message m WHERE m.id=o.outbox_id "
+    "AND " + STUCK_SQL.format(m="m") + ") "
+    "FROM stewardship_schedule_occurrence o "
+    "WHERE o.revision_id=i.current_revision_id AND o.mode='production' "
+    "AND o.target='family:'||f.id::text AND o.slot='once' "
+    "AND o.production_cycle=c.production_cycle "
+    "ORDER BY o.recovery_generation DESC LIMIT 1),true)) "
+    "ORDER BY rv.due_at LIMIT 1"
+)
+
 
 class SenderCheckRequired(StaleRecordError):
     """Resume or Release needs a sender check that has not passed (#1288).
@@ -183,9 +239,26 @@ def shown_preview(campaign_id, preview):
     """A signed ``preview`` with its counts as the page words them.
 
     For drawing only: the signed token keeps the inventory it was made from.
+    A resume that sends overdue Family email also gets ``reminder``, the time
+    of a reminder that soon follows a held invitation (``reminder_soon``).
     """
     _, failed = read_inventory(campaign_id)
-    return preview | {"inventory": shown_inventory(preview["inventory"], failed)}
+    shown = {"inventory": shown_inventory(preview["inventory"], failed)}
+    if preview["selection"].get("family", {}).get("selected"):
+        shown["reminder"] = reminder_soon(campaign_id)
+    return preview | shown
+
+
+def reminder_soon(campaign_id):
+    """When a reminder follows invitations a resume would send now, or None.
+
+    Only an overdue reminder is combined with an overdue invitation; one
+    still to come goes out at its own time, however soon that is (#4034).
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(_REMINDER_SOON, [campaign_id])
+        row = cursor.fetchone()
+    return row[0].isoformat() if row else None
 
 
 def _available(campaign, runtime):

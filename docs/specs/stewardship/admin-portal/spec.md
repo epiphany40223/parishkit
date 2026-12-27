@@ -9225,6 +9225,12 @@ plan, cancels redundant pending outbox rows, records semantic coverage, clears
 pause holds/control, and queues only selected messages in one transaction.
 Submission receipts remain distinct and are all released. Failure leaves every
 message held; stable fulfillment keys prevent duplicate delivery.
+Only an overdue reminder is combined with an overdue invitation; a reminder
+still to come keeps its time. So when the resume would send an invitation and a
+reminder is due within two days, the preview gives that reminder's time and says
+to move it on Campaign calendar first if that is too soon
+([#4034](https://github.com/epiphany40223/parishkit/issues/4034)). Schedules can
+be changed while mail is paused.
 
 If the campaign closes while paused, invitation/reminder work is terminally
 skipped and its pending outbox cancelled under the ordinary close policy. A
