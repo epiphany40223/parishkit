@@ -3949,7 +3949,10 @@ registry and the rendered pages.
    a different page for different roles and is read outside the Admin
    portal, so their button says "Return to the Admin portal"
    ([#3096](https://github.com/epiphany40223/parishkit/issues/3096),
-   [#3114](https://github.com/epiphany40223/parishkit/issues/3114)).
+   [#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The
+   thank-you page also has "Return to Campaign Family directory", which
+   everybody who may use Open form can open
+   ([#4046](https://github.com/epiphany40223/parishkit/issues/4046)).
 5. **Flows end where the reader started.** After an action, the reader lands
    on the page whose task started it: a settings change ends on the settings
    page, and a New or Edit page's change on the table it was opened from
@@ -5297,7 +5300,8 @@ without scrolling. **Exception:** Home after a close while mail is paused
   of **link cards**: each card is one link whose text reads the page's
   name, then its count in large tabular figures and what the count means
   ("12", "not yet entered"), in that DOM order; a name that already says
-  what the count means has the count alone. A card is two short
+  what the count means has the count alone. A card without a count may say
+  under its name why it is the next thing to do (#4020). A card is two short
   lines, so a row of them stays compact in wide fonts: the page's name
   above what the count means, with the count large at the card's end,
   spanning both lines. The card's start bar reinforces the count and is
@@ -6903,8 +6907,11 @@ sorts beside "Etienne"; a row with no name last), then that name's DUID (so ever
 row of one Family or Member stays together, even beside another with the
 same name), then the table's finer parts, ending with the row's own unique
 id (compared as a number when it is one). Rows with the same names therefore always come out in the same order,
-on every page and refresh of the same view (and in Ministry requests' Export these requests, which lists the
-table's rows). Downloads keep their own documented orders. Per stream:
+on every page and refresh of the same view. A worklist's download lists the
+table's rows, every page of them, in the table's order, a sort the reader chose included, so that Staff can work
+through the file beside the page ([#4033](https://github.com/epiphany40223/parishkit/issues/4033)); Additional information's
+queued file takes the same sort in SQL, whose name order does not drop accents,
+and which lists a row with no name first when the names go Z to A. Per stream:
 
 | Table | Default order |
 | --- | --- |

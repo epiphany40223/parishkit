@@ -19,7 +19,7 @@ sentence at the top never says that everything is done.
 
 import contextlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from django.db import connection, transaction
@@ -486,6 +486,8 @@ def read_renewals(campaign_id):
     ``ended`` of the ``count`` are no longer in ParishSoft, which stops
     sending a membership once its end date has passed or somebody ended it, so
     they have no date; ``ends`` is the earliest end date of the others.
+    ``undecided`` more are at Leave to review: some of their requests are in no
+    review count, such as an entered leave the Family took back since (#4029).
     Memberships to renew's own rows at its default Status, read under its
     own guard and admission, so it must run outside any transaction. It
     reads whole rosters, so the page reads it when it is opened or shown
@@ -493,7 +495,12 @@ def read_renewals(campaign_id):
     """
     from parishkit.stewardship.campaigns.read_guards import CampaignReadGuard
     from parishkit.stewardship.reports.read_admission import admit_report_read
-    from parishkit.stewardship.reports.renewals import RenewalQuery, choose, read_rows
+    from parishkit.stewardship.reports.renewals import (
+        LEAVE_TO_REVIEW,
+        RenewalQuery,
+        choose,
+        read_rows,
+    )
     from parishkit.stewardship.reports.response_dashboard import counted_now
 
     def read():
@@ -507,12 +514,13 @@ def read_renewals(campaign_id):
         if as_of is None:
             # No ParishSoft data: an empty list would say nothing is left.
             return None
-        shown, _counts = choose(rows, RenewalQuery())
+        shown, counts = choose(rows, RenewalQuery())
         ends = [row["end_date"] for row in shown if row["end_date"] is not None]
         return {
             "count": len(shown),
             "ended": sum(not row["in_parishsoft"] for row in shown),
             "ends": min(ends, default=None),
+            "undecided": counts[LEAVE_TO_REVIEW],
         }
 
     return _attempt("renewals", read)
@@ -633,6 +641,15 @@ def _answers(entries, chrome, panels, facts):
     listed = entries.get("memberships_to_renew")
     left_out = listed is not None and listed.reason in MODULE_MISSING
     counted = _page(entries, "memberships_to_renew", renewals and renewals["count"])
+    undecided = replace(
+        _page(
+            entries,
+            "memberships_to_renew",
+            renewals and renewals["undecided"],
+            query="?status=leave_to_review",
+        ),
+        label=_at_stage(counted.label, _("Leave to review")),
+    )
     # An Administrator's menu has every stream, greyed when the campaign
     # leaves it out; one that is missing was not read, so nothing is Done.
     readable = len(panels) == len(review_work.STREAMS)
@@ -640,7 +657,7 @@ def _answers(entries, chrome, panels, facts):
         _judged(
             "renewals",
             _("Memberships to renew"),
-            [] if left_out else [counted],
+            [] if left_out else [counted, undecided],
             LOOK,
             renewals,
         ),

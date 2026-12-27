@@ -84,6 +84,15 @@ POSTAL_HEADINGS = (
     EMAIL_HEADING,
 )
 UNADDRESSED_DETAIL = "Rows with no usable mailing address (address columns blank)"
+ADDRESS_DETAIL = "Addresses"
+# The one wording of the postal list's limit (#4043): the page's tip, the postal
+# file's details and both help topics say it. No ParishSoft read returns a
+# separate mailing address (review pipeline spec, "Family addresses").
+ADDRESS_NOTE = (
+    "ParishSoft gives this site only the Home address. Before you send letters, "
+    "look in ParishSoft for Families with a separate mailing address, and use "
+    "that one. A Family without a usable Home address isn't on the postal list."
+)
 PRIVACY = "Sensitive: Family codes. Authorized recipients only."
 # In Testing mode a code opens a Testing session, whose answers go-live deletes,
 # so a file of codes made then says so in its details.
@@ -379,7 +388,14 @@ def directory_document(
             else ()
         ),
         ("Families in this file", f"{len(rows):,}"),
-        *(((UNADDRESSED_DETAIL, f"{unaddressed:,}"),) if postal else ()),
+        *(
+            (
+                (UNADDRESSED_DETAIL, f"{unaddressed:,}"),
+                (ADDRESS_DETAIL, ADDRESS_NOTE),
+            )
+            if postal
+            else ()
+        ),
         ("Filters applied", _filters(parameters)),
         ("Privacy", PRIVACY),
         *((("Testing mode", TESTING_NOTE),) if testing else ()),

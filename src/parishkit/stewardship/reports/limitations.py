@@ -415,8 +415,9 @@ def export_tables(result, zone, *, time_text=iso_time):
         )
         for row in result["members"]
     ]
-    # Each Family's Cannot contribute financially answer follows the
-    # cannot-attend ones, with its Pledges stage (R39 finding 11).
+    # The Families' Cannot contribute financially answers are among them, each
+    # with its Pledges stage (R39 finding 11), where the page's table has them
+    # (``limitation_worklist.in_table_order``).
     families = [
         (
             *_family(row),
@@ -425,7 +426,9 @@ def export_tables(result, zone, *, time_text=iso_time):
             instant(row["submitted_at"]),
             row["placement"].stage.label,
         )
-        for row in result["families"] + result.get("contributions", [])
+        for row in result.get(
+            "family_table", result["families"] + result.get("contributions", [])
+        )
     ]
     return members, families
 
@@ -588,7 +591,8 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     if not result.get("no_ministries"):
         tables.insert(0, (MEMBER_CAPTION, MEMBER_HEADINGS, members))
     for caption, headings, rows in tables:
-        table = Table.weighted(headings, [PDF_WEIGHTS[name] for name in headings])
+        weights = [PDF_WEIGHTS[name] for name in headings]
+        table = Table.fitted(headings, rows, weights)
         draw = drawer(caption, table)
         pages += [(draw, page) for page in table_pages(table, rows, body)]
     output = io.BytesIO()

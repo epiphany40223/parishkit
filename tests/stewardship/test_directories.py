@@ -33,16 +33,23 @@ from parishkit.stewardship.reports.directories import (
     row_name,
     selection_parameters,
 )
+from parishkit.stewardship.reports.directory_documents import ADDRESS_NOTE
 
 from .directory_samples import RESPONSE_LIST_PRESETS, STAFF
 
 
-def topic_text():
-    """The family-directory topic as Staff read it, its spaces folded: the
-    page's help since its About panel went (#3196)."""
+def topic_text(slug="family-directory"):
+    """A topic as Staff read it, its spaces folded: by default family-directory,
+    the page's help since its About panel went (#3196)."""
     reader = Principal(uuid4(), frozenset({"staff"}))
-    html = rendering.topic_html("family-directory", reader)
+    html = rendering.topic_html(slug, reader)
     return " ".join(unescape(html).split())
+
+
+def test_a_search_of_spaces_is_no_filter():
+    """Spaces at the ends of a search don't count (#4045)."""
+    assert DirectoryQuery.parse({"search": " \t"}) == DirectoryQuery()
+    assert DirectoryQuery.parse({"search": " O'Brien "}).search == "O'Brien"
 
 
 def test_directory_filters_preserve_private_post_state():
@@ -248,6 +255,25 @@ def test_new_sort_headings_mark_the_order_and_feed_the_export(
     export = page.split('id="table-export"')[1].split("</form>")[0]
     assert f'<input type="hidden" name="sort" value="{sort}">' in export
     assert f'href="/families/?sort={sort}" data-page-address' in page
+
+
+def test_the_postal_address_limit_has_one_wording():
+    """The mailing columns' tip and both help topics say whose address it is, in
+    the words of the postal file (#4043)."""
+    html = render_to_string(
+        "stewardship/directory.html",
+        {
+            "query": DirectoryQuery(),
+            "table": _table([]),
+            "total": 0,
+            "address_note": ADDRESS_NOTE,
+        },
+    )
+    # Read once, as a browser does: a note escaped twice would still differ.
+    tip = unescape(html.split('id="directory-mailing-tip"')[1].split("</div>")[0])
+    assert f"a mail-merge file. {ADDRESS_NOTE}" in tip
+    for slug in ("family-directory", "families-and-codes"):
+        assert ADDRESS_NOTE in topic_text(slug), slug
 
 
 def test_active_only_responses():

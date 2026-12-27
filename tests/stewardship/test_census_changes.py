@@ -14,7 +14,7 @@ from parishkit.stewardship.reports import pdf_design
 from parishkit.stewardship.reports.census_change_views import SORTING
 from parishkit.stewardship.reports.census_changes import (
     HEADINGS,
-    PDF_WEIGHTS,
+    PDF_LINES,
     PRIVACY,
     CensusQuery,
     census_csv,
@@ -179,6 +179,36 @@ def test_family_answer_words_an_unknown_birth_date():
     assert family_answer({"field": "birth_date", "submitted_value": "2001-02-03"}) == (
         "2001-02-03"
     )
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        ({"birth_date": None}, "Ari Sample; Birth date: Unknown; Gender: Female"),
+        (
+            {"birth_date": "2001-02-03"},
+            "Ari Sample; Birth date: 2001-02-03; Gender: Female",
+        ),
+        # Not an answer of Unknown: none was given.
+        ({}, "Ari Sample; Gender: Female"),
+    ],
+)
+def test_a_new_members_unknown_birth_date_is_said(answer, words):
+    """#4033: in the row and its file; a detail left blank is still not."""
+    given = {"first_name": "Ari", "last_name": "Sample", "nickname": None}
+    shown = shape(
+        row(
+            entity_kind="proposed_member",
+            entity_key="p1",
+            field="new_member",
+            handling="manual",
+            current_available=False,
+            submitted_value=given | answer | {"gender": "Female", "email": ""},
+        )
+    )
+    assert shown["family_answer"] == words
+    (line,) = export_rows({"rows": [shown]}, UTC)
+    assert line[HEADINGS.index("Family's answer")] == words
 
 
 @pytest.mark.parametrize(
@@ -869,9 +899,9 @@ def test_xlsx_report_information_states_what_the_pdf_frame_states():
 
 
 def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
-    """One column set in every format (#966): CSV, XLSX and the PDF table.
+    """One column set in every format (#966): CSV, XLSX and the PDF cards.
 
-    The XLSX cells are the CSV's; the PDF table has the same headings and
+    The XLSX cells are the CSV's; the PDF cards have the same headings and
     values, only its Submitted time worded in the parish's date format.
     """
     zone = ZoneInfo("America/Chicago")
@@ -899,16 +929,15 @@ def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
     ]
     assert formula_like and all(cell.data_type == "s" for cell in formula_like)
     drawn = {}
-    original = pdf_design.table_pages
+    original = pdf_design.write_records
 
-    def capture(pdf_table, pdf_rows, frame):
-        """Keep the table and rows the PDF lays out, then lay them out."""
-        pdf_rows = list(pdf_rows)
-        drawn.update(table=pdf_table, rows=pdf_rows, frame=frame)
-        return original(pdf_table, pdf_rows, frame)
+    def capture(output, frame, records, **options):
+        """Keep the cards the PDF lays out, then lay them out."""
+        drawn.update(cards=list(records()), frame=frame)
+        return original(output, frame, records, **options)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(pdf_design, "table_pages", capture)
+        patch.setattr(pdf_design, "write_records", capture)
         body = census_pdf(
             result,
             zone,
@@ -917,40 +946,23 @@ def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
             as_of=SUBMITTED,
         )
     assert body.startswith(b"%PDF-")
-    assert drawn["table"].headings == HEADINGS == tuple(table[0])
-    # Every cell matches except the times, which the PDF words as dates.
-    submitted = HEADINGS.index("Submitted")
-    times = {submitted, HEADINGS.index("Recorded at")}
-
-    def without_submitted(values):
-        """The row's cells other than its Submitted and Recorded at times."""
-        return [cell for index, cell in enumerate(values) if index not in times]
-
-    assert [without_submitted(values) for values in drawn["rows"]] == [
-        without_submitted(values) for values in table[1:]
-    ]
-    assert drawn["rows"][0][submitted] == "Oct 5, 2054 9:30 AM"
+    assert tuple(table[0]) == HEADINGS
+    # One card for each row, titled by its Family, with every other cell as it
+    # is except the times, which the PDF words as dates.
+    assert len(drawn["cards"]) == len(table) - 1
+    for card, values in zip(drawn["cards"], table[1:], strict=True):
+        cells = dict(zip(HEADINGS, values, strict=True))
+        family, duid = cells.pop("Family"), cells.pop("Family DUID")
+        assert card.title == f"{family} (DUID {duid})"
+        shown = dict(card.fields)
+        assert shown.pop("Submitted") == "Oct 5, 2054 9:30 AM"
+        del cells["Submitted"], shown["Recorded at"], cells["Recorded at"]
+        assert shown == cells
     assert drawn["frame"].eyebrow == "Example Parish · Stewardship 2055"
     assert drawn["frame"].details == ("3 changes in this file.",)
-    # Every heading has a PDF column width, in percent, and the columns fill
-    # the page.
-    assert set(PDF_WEIGHTS) == set(HEADINGS)
-    assert sum(PDF_WEIGHTS.values()) == 100
-    assert sum(drawn["table"].widths) == pytest.approx(pdf_design.BODY_WIDTH)
-    # A compact time keeps its date on one line and its time on the next,
-    # the longest stage breaks only between words, and a whole DUID and
-    # "Automatic" each stay on one line.
-    for heading, text, lines in (
-        ("Submitted", "Sep 30, 2026 12:04 PM", ["Sep 30, 2026", "12:04 PM"]),
-        ("Recorded at", "Sep 30, 2026 12:04 PM", ["Sep 30, 2026", "12:04 PM"]),
-        ("Stage", "Updated in ParishSoft", ["Updated", "in", "ParishSoft"]),
-        ("Family DUID", "1234567", ["1234567"]),
-        ("Member DUID", "1234567", ["1234567"]),
-        ("How it reaches ParishSoft", "Automatic", ["Automatic"]),
-    ):
-        values = [text if name == heading else "" for name in HEADINGS]
-        cell = drawn["table"].cells(values)[HEADINGS.index(heading)]
-        assert [line.strip() for line in cell] == lines, heading
+    # The card's order names every column but those in its title.
+    ordered = [name for line in PDF_LINES for name in line]
+    assert sorted((*ordered, "Family", "Family DUID")) == sorted(HEADINGS)
 
 
 def test_shape_reads_the_latest_resolution():
@@ -978,16 +990,6 @@ def test_shape_reads_the_latest_resolution():
     # A resolution whose portal user is gone still says someone made it.
     gone = shape(row(resolution_action="ignored", resolution_at=when))
     assert gone["resolution_by"] == "Former portal user"
-
-
-def test_pdf_keeps_a_seven_digit_duid_on_one_line():
-    """The narrow DUID columns still hold a whole DUID on one line."""
-    from parishkit.stewardship.reports.pdf_design import Table
-
-    table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
-    for heading in ("Family DUID", "Member DUID"):
-        values = ["1234567" if name == heading else "" for name in HEADINGS]
-        assert table.cells(values)[HEADINGS.index(heading)] == ["1234567"], heading
 
 
 def test_a_bulk_review_covers_one_campaign():

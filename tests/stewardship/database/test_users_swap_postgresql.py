@@ -858,7 +858,16 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # runs again whole, after them.
 # 0284 (#3214) creates nothing: it replaces the action kind's part of the audit
 # check, which 0272's rerun brings back older, so it runs again whole, after it.
-# 0287 (#3214) replaces the same function again, so it runs again after 0284.
+# 0285 (#4026) creates nothing: it replaces the confirmation guard, which 0215's
+# rerun brings back older, so it runs again whole, last of all.
+# 0286 (#4045) creates two functions (``FAMILY_SEARCH``) and replaces the directory
+# selection, which 0246's rerun brings back older: it runs again whole, after its
+# functions are dropped.
+FAMILY_SEARCH = (
+    "public.stewardship_family_search_v1(text)",
+    "public.stewardship_search_fold_v1(text)",
+)
+# 0287 (#3214) replaces 0284's function again, so it runs again after it.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3194,7 +3203,8 @@ def swap_pending():
         for function in (*BOX_FUNCTIONS, *QUESTION_FUNCTIONS):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0282's (#3714): the guard that calls it went with ``CLOSURE_CREATED``.
-        for function in NEW_MEMBER_READS:
+        # 0286's (#4045) too: the directory selection goes back older.
+        for function in (*NEW_MEMBER_READS, *FAMILY_SEARCH):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
@@ -3596,6 +3606,22 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_audit", "0017_update_settings_audit")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0285 (#4026) last: 0215's rerun knows no change while going live.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0033_going_live_changes")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0286 (#4045): 0246's rerun knows the search as it was.
+            for function in FAMILY_SEARCH:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_reports", "0072_family_search_words")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

@@ -418,8 +418,10 @@ A sample test isn't one of the campaign's scheduled emails: sending it sends
 none of them and marks none as sent.
 
 Going live needs one sample test of an invitation or reminder that a schedule
-sends, sent after your last change to the campaign's emails or settings. The
-panel's badge says Needed to go live or Done for go-live, and each test in
+sends, sent after the last change to people or settings. Adding a user is such
+a change, so send it last of all.
+
+The panel's badge says Needed to go live or Done for go-live, and each test in
 **Sample tests sent** says whether it counts. A sample test sent from a
 scheduled email's page counts too.
 
@@ -432,9 +434,9 @@ While the campaign is a Testing draft, the test page of an email a schedule
 sends also offers to try it as real Families. **Choose Families to try**
 opens **Try this email as real Families**.
 
-1. Choose and send. In **Add a Family**, type a name, envelope number,
-   street or Family DUID, then select Add. Each Family is checked as you
-   add it and shows Ready; one that can't be tried says why and has no Add.
+1. Choose and send. In **Add a Family**, type a name, street, phone
+   number, envelope number or Family DUID, then select Add. Each Family is
+   checked and shows Ready; one that can't be tried says why and has no Add.
    Remove takes a Family off. Then select Send, which counts the test
    emails; up to ten at once.
 2. Open and try. The page lists each test email with its progress, then says

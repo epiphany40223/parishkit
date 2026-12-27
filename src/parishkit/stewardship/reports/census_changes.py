@@ -220,32 +220,17 @@ HEADINGS = (
     "Recorded at",
     "Note",
 )
-# Relative PDF column widths, in percent of the page's body width. Sixteen
-# columns share one landscape page, so a compact time ("Sep 30, 2026
-# 12:04 PM") keeps its date on one line and its time on the next, and a
-# status may take two lines ("Being" / "published"); a whole DUID and
-# "Automatic" stay on one line, and each ParishSoft status, blank on most
-# rows, takes its name's narrow width. The resolution's who and note get room
-# of their own, and the values Families typed and ParishSoft holds share the
-# rest, long ones wrapping within their column.
-PDF_WEIGHTS = {
-    "Family": 5,
-    STATUS_HEADING: 5,
-    "Family DUID": 7,
-    "Who": 5,
-    MEMBER_STATUS_HEADING: 5,
-    "Member DUID": 7,
-    "What changed": 5,
-    "ParishSoft now": 5,
-    "Family's answer": 6,
-    "Reviewer's value": 4,
-    "How it reaches ParishSoft": 8,
-    "Stage": 8,
-    "Submitted": 10,
-    "Recorded by": 5,
-    "Recorded at": 10,
-    "Note": 5,
-}
+# The PDF's card for one change (``pdf_design.CardLayout``, #4042), titled by its
+# Family: whose detail it is, then the change with its values together, then its
+# route and history. Sixteen columns can't keep a phone or an email whole.
+PDF_LINES = (
+    ("Who", "Member DUID"),
+    ("What changed", "ParishSoft now"),
+    ("Family's answer", "Reviewer's value"),
+    ("Stage", "How it reaches ParishSoft"),
+    ("Submitted", "Recorded by", "Recorded at", "Note"),
+    (STATUS_HEADING, MEMBER_STATUS_HEADING),
+)
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 # The report's name: the PDF's page title, the XLSX sheet and workbook title.
 TITLE = "Census changes"
@@ -1288,11 +1273,15 @@ def _named(row, value):
 
 def _answer(row, value):
     """An answer for ``row``'s field as text. A birth date given as Unknown is
-    stored as None, which would otherwise show blank like a removed value."""
+    stored as None (never one left unanswered, which the form refuses), which
+    would otherwise show blank like a removed value, or not at all among a New
+    Member's details."""
     if value is None and row["field"] == "birth_date":
         return "Unknown"
     if value is None and row["field"] == "new_member":
         return REMOVED_BY_FAMILY
+    if row["field"] == "new_member" and value.get("birth_date", "") is None:
+        value = value | {"birth_date": "Unknown"}
     return field_text(row["field"], value)
 
 
@@ -1636,17 +1625,17 @@ def census_xlsx(result, zone, *, parish, campaign, as_of, testing=False):
 
 
 def census_pdf(result, zone, *, parish, campaign, as_of, testing=False):
-    """The filtered rows as the shared framed zebra table (``pdf_design``).
+    """The filtered rows as one record card for each change (``pdf_design``).
 
-    The table is ``HEADINGS`` over ``export_rows``: the CSV's and XLSX's
+    A card holds ``HEADINGS`` over ``export_rows``: the CSV's and XLSX's
     columns and values, so the three files never disagree (#966); only the
     Submitted and Recorded at times read in the parish's compact date format.
     The page frame names the parish and campaign, the download time
-    ``as_of`` in ``zone`` and the row count; values are drawn in full, long
-    ones wrapping within their column. The caller lends the parish's date
-    format (``dates.using``) for the header's time.
+    ``as_of`` in ``zone`` and the row count; values are drawn in full. The
+    caller lends the parish's date format (``dates.using``) for the header's
+    time.
     """
-    from .pdf_design import PdfFrame, Table, draw_table, table_pages
+    from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
     count = len(result["rows"])
     frame = PdfFrame(
@@ -1657,11 +1646,15 @@ def census_pdf(result, zone, *, parish, campaign, as_of, testing=False):
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
-    table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
+    layout = CardLayout(title="Family", lines=PDF_LINES)
     rows = export_rows(
         result, zone, time_text=lambda moment: dates.display_text(moment, compact=True)
     )
-    pages = list(table_pages(table, rows, frame))
     output = io.BytesIO()
-    frame.write(output, pages, len(pages), draw_table(table, frame), requested_at=as_of)
+    write_records(
+        output,
+        frame,
+        lambda: row_records(HEADINGS, rows, layout),
+        requested_at=as_of,
+    )
     return output.getvalue()

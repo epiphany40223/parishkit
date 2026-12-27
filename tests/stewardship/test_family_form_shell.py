@@ -217,7 +217,7 @@ def test_the_ended_screens_words_when_the_campaign_has_closed(phone, assisted):
         assert html.count(words) == 1, words
     # How to sign in again goes; Staff's way back to the Admin portal stays.
     assert html.count("<p data-session-again>") == (1 if assisted else 2)
-    assert html.count("<p data-assisted-return>") == int(assisted)
+    assert html.count(BACK) == int(assisted)
 
 
 # An Open form session's words (#3096), and the Family's they stand in for.
@@ -243,6 +243,13 @@ BACK = (
     '<a class="button fam-block btn btn-primary" href="/admin/">'
     "Return to the Admin portal</a>"
 )
+# The thank-you page's two ways on (#4046), which family-v1.js draws.
+NEXT = (
+    '<p><a class="button fam-block btn btn-primary" '
+    'href="/admin/reports/families/">Return to Campaign Family directory</a></p>',
+    '<p><a class="button button-secondary fam-block btn" href="/admin/">'
+    "Return to the Admin portal</a></p>",
+)
 
 
 def test_a_familys_own_page_never_names_open_form_or_the_admin_portal():
@@ -264,7 +271,9 @@ def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
     assert html.count('class="notice notice-info" role="status" data-assisted>') == 1
     for words in ASSISTED:
         assert html.count(words) == 1, words
-    assert html.count(BACK) == 1 and html.count("/admin") == 1
+    assert html.count(BACK) == 1 and html.count("/admin") == 3
+    ways = html.split("<template data-assisted-next>")[1].split("</template>")[0]
+    assert tuple(re.findall(r"<p>.*?</p>", ways)) == NEXT
     for words in OWN:
         assert words not in html, words
     assert 'href="/"' not in html

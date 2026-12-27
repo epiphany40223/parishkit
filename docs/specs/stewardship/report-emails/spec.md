@@ -755,6 +755,9 @@ Administrator recheck does
 - an outside address has no portal authority to recheck. It is checked
   against the report's current revision instead: an address the
   Administrator has since removed from the report is no longer a recipient.
+  An address whose owner has since become a Ministry leader stays one
+  (Administrator decision, December 27, 2026, #4032): an Administrator put
+  it there knowingly.
 
 What follows a failed recheck (the `recipient_revoked` cancellation, a
 `permanent_failure` that can no longer be retried, completion, reopening

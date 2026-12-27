@@ -61,6 +61,24 @@
 .notice-slim { align-items: center; padding-block: var(--s2); }
 .notice-slim > .icon { margin-top: 0; }
 .notice-slim .notice-title { display: inline; margin: 0 var(--s1) 0 0; }
+/* The going-live notice changes its words in place (go-live-banner.html), with
+   and without a link: it keeps one height, so the page never moves (#4019). */
+[data-go-live-banner] { min-block-size: calc(1.5rem + 2 * var(--s2) + 2px); }
+/* On a narrower page its longest text (the sample test's, #4039) takes a
+   second line, then a third, and on a phone four or five with the link
+   below; only Go live's own steps change it, so only they hold the room. */
+@media (max-width: 89.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: calc(3rem + 2 * var(--s2) + 2px); }
+}
+@media (max-width: 47.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: calc(4rem + 2 * var(--s2) + 2px); }
+}
+@media (max-width: 39.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: 8.75rem; }
+}
+@media (max-width: 23.99rem) {
+  body:has(.go-live-page) [data-go-live-banner] { min-block-size: 10rem; }
+}
 /* A slim notice's body is a paragraph; a longer notice's holds paragraphs,
    a list and the critical problems' forms. */
 .page-notices .notice-body { margin: 0; }
@@ -162,7 +180,8 @@
 .find [data-find-family-results][hidden] { display: none; }
 .find [data-find-family-results] ul { list-style: none; margin: 0; padding: 0; }
 /* Its answer (find-family-results.html, find-family-v1.js): a summary line,
-   then each Family's name with its DUID and envelope beneath, and See all.
+   then each Family's name with its street, DUID and envelope beneath, and See
+   all. The street comes first (#4045), and long details wrap.
    Named by hooks and structure, since its classes are classic ones. */
 .find [data-find-family-results] > p { margin: 0 var(--s1) var(--s2); color: var(--text-muted); font-size: var(--text-xs); }
 .find [data-find-family-results] li > a { display: block; padding: var(--s2); border-radius: var(--radius); color: var(--text); text-decoration: none; }

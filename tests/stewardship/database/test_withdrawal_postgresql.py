@@ -26,6 +26,7 @@ from parishkit.stewardship.campaigns.credential_models import (
 from parishkit.stewardship.campaigns.models import (
     ActivationCatchUpDemand,
     CampaignTransition,
+    ScheduleRevision,
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
@@ -117,6 +118,14 @@ def test_cancel_go_live_dialog_is_exact_atomic_and_preserves_cleanup(
         assert page["Cache-Control"] == "no-store"
         assert b'value="review_cancel"' in page.content
         assert b"Scheduled to start" in page.content
+        # When the invitation goes out (#4019), from the applied schedule.
+        assert page.context["invitation_at"] == (
+            ScheduleRevision.objects.get(
+                kind="initial",
+                configuration=SystemConfiguration.objects.get().active_configuration_id,
+            ).due_at
+        )
+        assert b"The invitation to Families is planned for" in page.content
         # A scheduled campaign is the ordinary menu page: no step bar, and
         # no Refresh link (it updates itself).
         assert b"Step 4 of 4" not in page.content
@@ -482,6 +491,7 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
     links of the first go-live (#205), so every emailed link still works.
     """
     from parishkit.stewardship.accounts import go_live_commands
+    from parishkit.stewardship.accounts.campaign_mail import sample_standing
     from parishkit.stewardship.accounts.go_live_inputs import collect_inputs
     from parishkit.stewardship.campaigns.confirmation_models import (
         ProductionConfirmation,
@@ -518,11 +528,16 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
         assert prepare_due()
     first_sends = report_sends(production_cycle=0)
     assert first_sends
+    version = SystemConfiguration.objects.get().active_configuration
+    # The digests added above changed the settings after the sample (#4020).
+    assert sample_standing(version, campaign_id) == "changed"
     with web_login():
         _, token = commands.preview(
             *item.arguments, reason="Revise before opening", acknowledged=True
         )
         commands.withdraw(*item.arguments, token=token)
+        # Now the cancellation is why it counts no more, not a change.
+        assert sample_standing(version, campaign_id) == "never"
         state = collect_inputs(*item.arguments)
         assert "family_test_mail_required" in state.problems
         _, _, old_evidence = go_live_commands.verify_preview(*item.arguments)

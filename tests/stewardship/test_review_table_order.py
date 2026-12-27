@@ -10,11 +10,15 @@ orders rows it has already read whole, in memory, through its ``SORTING``
 feed each one several same-name rows in scrambled orders.
 """
 
+import itertools
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
+from django.http import QueryDict
 
+from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports import (
     census_change_views,
     information_worklist,
@@ -22,6 +26,7 @@ from parishkit.stewardship.reports import (
     ministry_worklist,
     pledge_review_views,
 )
+from parishkit.stewardship.reports.limitations import export_tables
 from parishkit.stewardship.source.household import FAMILY_PLACE, entity_order
 from parishkit.stewardship.web.tables import Sorting, name_order, paginate
 
@@ -143,6 +148,17 @@ def test_sorting_then_keeps_the_default_order_for_ties_in_either_direction():
     assert ids(sorting.sort_rows(rows, "-size")) == [2, 1, 3]
 
 
+def test_a_download_takes_one_known_sort_or_the_default():
+    """#4033: a page drawn before its form had a sort still downloads."""
+    sorting = pledge_review_views.SORTING
+    form = QueryDict("sort=-duid&search=x", mutable=True)
+    assert sorting.take(form) == "-duid" and list(form) == ["search"]
+    assert sorting.take(form) == "family"
+    for wrong in ("sort=id", "sort=duid&sort=family", "sort="):
+        with pytest.raises(ValueError):
+            sorting.take(QueryDict(wrong, mutable=True))
+
+
 def test_census_changes_order_by_family_member_what_and_id():
     """Family name, Family DUID, the Member's place, What changed, the id."""
     rows = [
@@ -220,6 +236,52 @@ def test_limitations_order_by_family_member_duid_and_id():
     assert_stable(sorting, rows, expected)
     assert_paged(sorting, rows, expected)
     assert_stable(sorting, rows, expected, sort="-submitted")
+
+
+@pytest.mark.parametrize("sort", limitation_worklist.SORTING.tokens)
+def test_limitations_files_two_tables_follow_the_one_on_the_page(sort):
+    """#4033: whatever the sort, each file table lists its rows as the page's
+    table does, a Family's cannot attend and cannot contribute answers mixed."""
+    result = {"members": [], "families": [], "contributions": []}
+    names = [(9, "Ádams, Kim"), (4, "Same, Ann"), (2, "Same, Ann"), (7, None)]
+    kinds = ("member", "proposed_member", "family", "cannot_give")
+    tables = ("members", "members", "families", "contributions")
+    lists = dict(zip(kinds, tables, strict=True))
+    # Its own time tells each row apart in the file.
+    for number, (kind, (duid, name)) in enumerate(itertools.product(kinds, names)):
+        row = {
+            "kind": kind,
+            "member_key": "",
+            "family_duid": duid,
+            "family_name": name,
+            "submitted_at": SAME_TIME + timedelta(minutes=number * 7 % 16),
+            "placement": SimpleNamespace(stage=Stage.TO_REVIEW),
+        }
+        if kind == "cannot_give":
+            row["pledge_item"] = f"p{duid}"
+        elif kind != "family":
+            proposed = kind == "proposed_member"
+            row |= {
+                "member_key": f"new-{duid}" if proposed else str(duid * 10),
+                "member_duid": None if proposed else duid * 10,
+                "member_name": "Same, Ann",
+                "proposed": proposed,
+                "place": entity_order(kind, str(duid * 10)),
+            }
+        result[lists[kind]].append(row)
+    page = limitation_worklist.SORTING.sort_rows(
+        limitation_worklist.answer_rows(result), sort
+    )
+    members, families = export_tables(
+        limitation_worklist.in_table_order(result, sort), UTC
+    )
+    for table, column, wanted in (
+        (members, 6, ("member", "proposed_member")),
+        (families, 4, ("family", "cannot_give")),
+    ):
+        assert [line[column] for line in table] == [
+            row["submitted_at"].isoformat() for row in page if row["kind"] in wanted
+        ]
 
 
 @pytest.mark.parametrize(

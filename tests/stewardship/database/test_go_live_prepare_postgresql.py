@@ -13,9 +13,14 @@ from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from parishkit.stewardship.accounts import go_live_prepare, go_live_prepare_views
+from parishkit.stewardship.accounts import (
+    go_live_banner,
+    go_live_prepare,
+    go_live_prepare_views,
+)
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns import cleanup_tasks
@@ -82,11 +87,23 @@ def prepare_page(response_service, google):
 
 
 def shown(browser, **headers):
-    """GET the Prepare step and return its response and its Prepare state."""
+    """GET the Prepare step and return its response and its Prepare state.
+
+    The page-wide going-live notice never contradicts the step (#4019): it
+    is drawn while go-live is in progress, in the step's own state, and in
+    the copy the step carries for it.
+    """
     with web_login():
         page = browser.get(PREPARE, **headers)
     assert page.status_code == 200, page.content
-    return page, page.context["stage"]
+    stage, notice = page.context["stage"], page.context["admin_chrome"]["go_live_step"]
+    if stage.started:
+        assert notice.state == stage.state
+        drawn = f'data-go-live-banner="{stage.state}"'.encode()
+        assert page.content.count(drawn) == 2
+    else:
+        assert notice is None or notice.state == "stopping"
+    return page, stage
 
 
 def boxes(stage):
@@ -431,12 +448,15 @@ def test_stop_during_a_cleanup_batch_stops_cleanup_and_keeps_links(
     assert stage.stop_kind == "cleanup"
     assert stop(browser)["Location"] == CHECK
     assert ProductionCleanupCancellation.objects.filter(request=request).exists()
+    notice = shown(browser)[0].context["admin_chrome"]["go_live_step"]
+    assert (notice.state, notice.url) == ("stopping", None)
     with (
         task_login(ServiceRole.WORKER, exact=True, reconnect=True),
         maintain_execution(execution),
     ):
         execution.handler.execute(execution)
     assert current(request).state == "cancelled"
+    assert shown(browser)[0].context["admin_chrome"]["go_live_step"] is None
     refreshed(harness)
     draft = Campaign.objects.get(pk=harness.campaign.pk)
     assert links(draft.active_token_generation_id)
@@ -533,8 +553,14 @@ def test_a_closed_campaign_leaves_only_stop(prepare_page, monkeypatch):
     harness, browser, admin, request = prepare_page
     start(request, admin)
     ends = request.campaign.active_configuration.ends_at
+    later = ends + timedelta(minutes=1)
+    monkeypatch.setattr(go_live_prepare, "database_now", lambda: later)
+    # The notice takes the page's own instant, which the sign-in reads too:
+    # only its rule sees the later time, so the session stays valid.
     monkeypatch.setattr(
-        go_live_prepare, "database_now", lambda: ends + timedelta(minutes=1)
+        go_live_banner,
+        "standing",
+        lambda row, now, applied=None: go_live_prepare.standing(row, later, applied),
     )
     page, stage = shown(browser)
     assert stage.state == "closed"
@@ -542,6 +568,32 @@ def test_a_closed_campaign_leaves_only_stop(prepare_page, monkeypatch):
     assert b"data-go-live-primary" not in page.content
     assert b"data-go-live-stop" in page.content
     assert b"Stop go-live, then review the campaign dates on Check." in page.content
+
+
+def test_staff_read_the_notice_on_an_ordinary_page(prepare_page, google):
+    """Staff's own page says that going live waits for an Administrator, with
+    no link (#4019), at a small fixed cost on every page while it lasts."""
+    harness, _, admin, request = prepare_page
+    ready(harness, request, admin)
+    grant_role(harness.service.store, "office@example.org", "staff")
+    google[0].update(email="office@example.org", sub="another-google-subject")
+    staff, login = signed_in()
+    assert login.status_code == 302
+    with web_login():
+        page = staff.get(reverse("admin:index"), follow=True)
+        campaign = Campaign.objects.get(pk=harness.campaign.pk)
+        with CaptureQueriesContext(connection) as queries:
+            step = go_live_banner.current(
+                campaign, database_now(), request.configuration_id, admin=False
+            )
+    assert page.status_code == 200, page.content
+    assert page.context["admin_chrome"]["go_live_step"] == step
+    assert (step.state, step.url) == ("ready", None)
+    notice = page.content.decode().split('data-go-live-banner="ready"')[1]
+    notice = notice.split("</aside>")[0]
+    assert "Going live waits for an Administrator." in notice
+    assert "<a " not in notice
+    assert len(queries) <= 12, [query["sql"] for query in queries]
 
 
 def test_a_control_sent_after_the_step_moved_on_does_nothing(prepare_page):

@@ -514,46 +514,13 @@ TABLE_SCALE = 0.8
 
 
 def fitted_table(headings, rows):
-    """The Every number table with each column as wide as its longest word.
+    """The Every number table, its columns sharing the page by their longest word.
 
-    A column needs its widest word (a heading word, or a whole amount such
-    as "$1,234,567.89") plus its padding, so no amount breaks between its
-    digits; the body width left over is shared in proportion to those needs,
-    so the table spans the page. Were the needs ever wider than the page,
-    every column shrinks in that proportion and the widest words break, as
-    every report table's do.
+    So no amount breaks between its digits (``pdf_design.Table.fitted``).
     """
-    from .pdf_design import (
-        BODY_SIZE,
-        BODY_WIDTH,
-        CELL_PAD,
-        LABEL_SIZE,
-        Table,
-        safe,
-        text_width,
-    )
+    from .pdf_design import Table
 
-    def widest(text, size, face):
-        """The widest word of ``text`` in points."""
-        return max(
-            (text_width(word, size, face) for word in safe(text).split()), default=0
-        )
-
-    needs = [
-        max(
-            [widest(heading, LABEL_SIZE * TABLE_SCALE, "bold")]
-            + [widest(row[index], BODY_SIZE * TABLE_SCALE, "regular") for row in rows]
-        )
-        + 2 * CELL_PAD
-        + 1
-        for index, heading in enumerate(headings)
-    ]
-    total = sum(needs)
-    widths = [BODY_WIDTH * need / total for need in needs]
-    if total < BODY_WIDTH:
-        spare = BODY_WIDTH - total
-        widths = [need + spare * need / total for need in needs]
-    return Table(tuple(headings), tuple(widths), TABLE_SCALE)
+    return Table.fitted(headings, rows, scale=TABLE_SCALE)
 
 
 def comparison_pdf(document, output):

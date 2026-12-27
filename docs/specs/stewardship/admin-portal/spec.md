@@ -1701,6 +1701,44 @@ so it is back after the release. A System health action that resolves a
 problem also acknowledges that problem's entries, as [health problems on Home
 and in the banner](#health-problems-on-home-and-in-the-banner) describes.
 
+From Start go-live until Production is confirmed, or a stop has finished,
+every Admin page shows the **Going live** notice
+([#4019](https://github.com/epiphany40223/parishkit/issues/4019)). It says
+where going live stands by Prepare's own rule (`go_live_prepare.standing`),
+because the site works by itself for minutes and then waits, for ever, for a
+person. For an Administrator:
+
+| Going live | Title | Line | Link |
+| --- | --- | --- | --- |
+| Works by itself | Getting ready to go live. | The site does this by itself, then waits for you to confirm Production. | none |
+| Is being stopped | Going live is being stopped. | The site does this by itself. | none |
+| Ready to confirm | Going live waits for you. | Nothing reaches Families until you confirm Production. | Confirm Production |
+| Needs a new attempt | Going live waits for you. | It needs a new ParishSoft refresh. | Open Prepare |
+| Testing cleanup failed | Going live waits for you. | Deleting the Testing data failed. | Open Prepare |
+| The campaign ended | Going live can't finish. | The campaign has ended: stop go-live, then review its dates. | Open Prepare |
+| A new sample test is needed | The sample test no longer shows what goes out. | Stop go-live, send a new sample test, then start go-live again. | Open Prepare |
+
+The last row ([#4039](https://github.com/epiphany40223/parishkit/issues/4039))
+goes before every other one but the stop and the campaign's end, also while
+the site still works by itself. Its words are Confirm Production's own
+("[Changes while going live](#go-live-page)"), without the detail that Prepare
+adds. Whether it applies is one answer for the notice, Prepare and Confirm
+Production (`confirmation_readiness.sample_outdated`). The notice is on every
+page, so nothing is read while the configuration is still Start's; for another
+one, each process reads the two versions, which never change, once and keeps
+the answer. For anyone but an Administrator nothing is compared. A comparison
+that fails is logged at WARNING and leaves the notice its other words; no page
+fails for it.
+
+It is an information notice while the site works by itself, and a warning
+while a person must act. Staff and Ministry leaders can't act on it: they
+read "Getting ready to go live.", "Going live is being stopped." or "Going
+live waits for an Administrator.", each with "The Family form can't be tried
+meanwhile." and no link. It is drawn with the page, as the other banners are;
+only Go live's own steps, which update themselves, also change its words in
+place, at the same height and without announcing it. A page drawn without
+it never gains it while open, so nothing is pushed down.
+
 These banners, and the background, presence and "Not sure it arrived"
 counts, are the shell's page-wide notices: they stand at the top of the
 page column, above the page's own content, on every Admin page
@@ -1975,8 +2013,8 @@ shared shell ([shells](../ui/spec.md#shells),
 The sidebar holds a **Find a Family** search box (#561), at its top, for
 Administrators and Staff only; Ministry leaders get none, since they cannot
 open the [Campaign Family directory](../reports/spec.md#campaign-family-directory). It uses the
-directory's search query (the Family name with its heads of household, DUID
-and address) and its permission checks, so results show only Families the role
+directory's search ([one rule](../reports/spec.md#finding-a-family)) and its
+permission checks, so results show only Families the role
 may already see, and a result opens that Family's
 [Timeline](../reports/spec.md#timeline) (the summary only for
 Staff). It searches by a CSRF-protected POST, never a GET, so the search text
@@ -1985,11 +2023,14 @@ does.
 Results appear in place under the box as the reader types: a search starts
 after a short pause in typing and needs at least 2 characters, and a newer
 search cancels an older one, so typing does not send a request per keystroke.
-The box lists the first 8 matches, each with its DUID and envelope number, and a
-"See all" button that opens the directory with the same search when more match.
+The box lists the first 8 matches, each with its street, DUID and envelope
+number, and a "See all" button that opens the directory with the same search when more match.
 A Family whose envelope number or DUID is exactly the search text comes first,
-however far down the directory lists it; the rest follow in the directory's
-order ([#712](https://github.com/epiphany40223/parishkit/issues/712)). Only the
+however far down the directory lists it
+([#712](https://github.com/epiphany40223/parishkit/issues/712)); then the
+Families whose shown name has the most of the typed words, each at the start of a
+word, and equal ones by name, so "Ann Hill" is not below every Joanne on some Hill
+Road ([#4045](https://github.com/epiphany40223/parishkit/issues/4045)). Only the
 box ranks this way: the directory and its exports keep their own order. The box
 reads only the directory's first page, then looks the exact Family up and reads
 it alone, so a Family without a campaign record keeps its place. A Family without a
@@ -2000,9 +2041,13 @@ script cancels because a newer one started still runs to its end on the
 server, so it is audited too: a few audit records per lookup is the accepted
 cost of keeping one audit path with the directory. Down arrow moves
 from the box to the results, Up and Down move between them, and Escape closes
-them and returns to the box. Because it is the directory's search, it also
-finds a Family by any active Member's name and by its envelope number
-([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
+them and returns to the box. The street tells two Families of one name apart
+([#4045](https://github.com/epiphany40223/parishkit/issues/4045)), and long
+details wrap, so the numbers always show. When nothing matches, the box says "No
+Family matches. Check the spelling, or try only the surname, the street, a whole
+phone number, the DUID or the envelope number. A Family that isn't found may not
+be in this campaign."; only the first sentence is read aloud, since it comes at each pause in
+typing. Its route
 (`find_family`) is a non-page action. Try this email as real Families
 uses the same route for its own Add a Family box, whose results add a
 Family to the page's list instead of opening its Timeline (see
@@ -2108,7 +2153,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    "N system problems" links [System health](#system-health) (the danger
    notice when any problem is an error, else the warning notice); "N
    background tasks failed in the past 24 hours" links Background work
-   filtered to failed tasks; "N campaign Ministries are no longer in
+   filtered to failed tasks; a Testing draft close to its start says that it
+   isn't live (below); "N campaign Ministries are no longer in
    ParishSoft" links, with "See which", the panel of
    [Ministry catalog changes](#catalog-change-notice) lower on Home, only
    while the campaign's Ministries can still change
@@ -2119,10 +2165,24 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [Held emails](#restore-release). An integration
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
-   problem (system problems, failed tasks, missing campaign Ministries, an
-   unfinished key switch) shows its state word and icon; the notices and
+   problem (system problems, failed tasks, a campaign not live near its
+   start, missing campaign Ministries, an unfinished key switch) shows its state word and icon; the notices and
    held-email lines are information notices, with no state word or icon
    (#2757).
+   **Not live near its start**
+   ([#4019](https://github.com/epiphany40223/parishkit/issues/4019)): from
+   three days before the campaign's start date until its end date, in the
+   campaign's time zone, a Testing draft has one line, since a campaign never
+   goes live by itself: "The campaign starts on October 3, 2026." ("was to
+   start on" once that date has come), then "It isn't live yet, and no email
+   goes to Families until it is." with a link to Go live, or, while going live
+   waits for the Administrator, "Going live waits for you: no email goes to
+   Families until you confirm Production." with a link to the step that waits.
+   While the site gets ready to go live, or stops, by itself there is no line
+   before the start date; from that date on the first words stand, without a
+   link, since the campaign is late and there is nothing to press. Next
+   steps then leaves out "Continue campaign setup: Go live", which would ask
+   for the same thing twice; its Go live card stays.
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
@@ -2477,7 +2537,10 @@ entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card
 shows no number. These steps send no email. Preview and test email opens the
 initial invitation's first email and follows Pages and emails'
-availability. With no current campaign there is no Next steps panel: the
+availability. When people or settings changed since a sample test that had
+counted, the card that leads to sending it again says so under its name:
+Continue campaign setup when that is the step it opens, otherwise Preview
+and test email (#4020). With no current campaign there is no Next steps panel: the
 campaign panel offers Create the campaign or says why there is none.
 
 Home adds no query for its overview: every Next steps count is the menu's;
@@ -7551,9 +7614,17 @@ completed once the Administrator pressed the step's Continue while its form
 held no change, keeping it as is
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)): that is
 stored ([`CampaignSetupReview`](../data/spec.md#campaign)), and a later change
-elsewhere never undoes it. Preview and test email counts as completed once a
-test of the invitation's current revision was accepted, and Load ParishSoft
-data once the campaign has its Families (a Family campaign record exists,
+elsewhere never undoes it. Preview and test email counts as completed while a
+sample test counts for go-live, by the one rule Go live's Check step uses
+(`campaign_mail.counting_samples`,
+[#4020](https://github.com/epiphany40223/parishkit/issues/4020)). It is the
+one step that a later change undoes: any applied change to people or
+settings after the sample, such as adding a user, needs a new one. The step
+then says "People or settings changed since the sample: send it again, last
+of all.", and so do Check's problem line and Home's Next steps. A Cancel
+go-live asks for a new sample too, but changes neither, so the ordinary words
+stand then. Load ParishSoft
+data counts once the campaign has its Families (a Family campaign record exists,
 the read the load offer already uses), so it needs no stored review and
 no schema change (#1404 PR 5). Defaults
 (the default text and share options that Create the campaign adds) never
@@ -7776,9 +7847,8 @@ live.
     for go-live by the Check step's own rule (the one its "Send a sample
     test" line applies), otherwise "no sample test since your last change"
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
-    so the line never contradicts the problems beside it. The step itself
-    is still marked done once a test of the invitation's current revision
-    was accepted.
+    so the line never contradicts the problems beside it, nor the step's
+    own mark, which follows the same rule (#4020).
 
 The stepper's summary names the next step that is not done yet ("Next:
 Pages and emails"), as text, and offers **Leave campaign setup**, which opens
@@ -7854,8 +7924,8 @@ status line with a request to reload the page and choose it again.
 Load ParishSoft data offers Continue only once the campaign has its Families
 (above); until then its slot keeps Continue's room, so the row does not grow
 when Continue comes. Preview and test
-email offers Continue to Go live only once its test is accepted,
-because the test is the step's purpose; Go live, the last step,
+email offers Continue to Go live only once a sample test counts for
+go-live, because the test is the step's purpose; Go live, the last step,
 has Back only (on its Check step's own action row). Back and Continue never save, discard or submit the page's
 form, so an Admin who leaves a page without confirming its review keeps the
 campaign as it was. Every step stays a link (Preview and test email only
@@ -8197,7 +8267,9 @@ configuration, so the check then needs a new test. The Go live page's
 Check step says so beside the check: "Send a sample test of an invitation
 or reminder, after your last change. Only the sample test counts; emails
 sent to real Families while testing don't. A sample test sent from a
-scheduled email's page counts too." Its links to each invitation's and
+scheduled email's page counts too." When a sample counted until something
+changed, the line says "People or settings changed since the sample: send it
+again, last of all." instead (#4020). Its links to each invitation's and
 reminder's test page read **Test “_subject_”**, separated by commas
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14,
 which also settles the Go live wording of
@@ -8380,7 +8452,7 @@ Families are found by name
 Family** runs the sidebar's [Find a Family](#admin-navigation) search (the
 same route, query, permission checks, audit, pause in typing, 2-character
 minimum and keyboard use) and lists its first 8 matches in place, each with
-its name, Family DUID and envelope number. A Family that can be tried has an
+its name, street, Family DUID and envelope number. A Family that can be tried has an
 **Add** button; one that can't says "Can't be tried:" and why in its place
 (D8), so it is never chosen: "ParishSoft has no email address for this
 Family, so it gets no campaign email", "not part of this campaign", "left
@@ -8700,6 +8772,18 @@ outcome.
      stays In progress until that one finishes or the hold reaches its cap.
    - **No attempt.** A go-live started before this step existed has no
      attempt of its own; the primary is Refresh and check again.
+   - **A new sample test is needed**
+     ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)). As
+     soon as what Start's sample test showed has changed ("Changes while going
+     live", below), Prepare says so in every state above, working, waiting or
+     failed, and doesn't leave it to Confirm Production: the heading "Something
+     needs attention before going live." and, in place of the line saying what
+     to do, that problem's whole text. The boxes and the detail line stay,
+     but missing links no longer ask for a refresh. No
+     primary, as on Confirm Production, and a load of the address isn't
+     redirected there. Once the settings are put back, the step is as before.
+     The heading, both lines and the action row keep the room of their
+     longest content in every state, so Stop go-live stays in its place.
    - **Go-live is no longer in progress** (stopped, here or by another
      Administrator): the step bar shows Prepare unavailable, the page says
      so and its primary opens Check; a page that was watching the step
@@ -8728,7 +8812,11 @@ outcome.
    once and the report emails due at once; combined and skipped counts are
    in a disclosure. It updates itself when its inputs change, with a line
    naming what changed since go-live started: "The campaign start time has
-   passed, so it will become active at once." A
+   passed, so it will become active at once." While the invitation's send is
+   still ahead, a line says when it goes out, in browser-local time: "The
+   invitation to Families is planned for Mon, Oct 5, 9:00 AM."
+   ([#4019](https://github.com/epiphany40223/parishkit/issues/4019)), so nobody
+   expects the emails the moment they confirm. A
    change between the dialog's Review and its Apply is a refusal (below).
    Back is not offered; the secondary is **Stop go-live**, the Prepare
    step's own, so its dialog and Apply are Prepare's.
@@ -8736,7 +8824,9 @@ outcome.
      Production dialog.
    - **Hold ended before confirming.** "ParishSoft refreshes resumed while
      this waited." Primary: **Refresh and check again**, which posts the
-     Prepare step's own control and opens Prepare.
+     Prepare step's own control and opens Prepare; unless a new sample
+     test is needed: then **Open Prepare**, as when Prepare is not done
+     ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
    - **Prepare not done.** The address opened before Prepare is done (or
      after it is no longer done) answers with the step bar and "Not
      available yet: the Family links are not checked yet.", with **Open
@@ -8745,7 +8835,12 @@ outcome.
      (another campaign is live, live mail is uncertain, an integration
      check is out of date): "Something needs attention before going live."
      with one line each and a link to the page that fixes it, as on Check.
-     No primary. One of them is the final Testing check
+     No primary. Campaign settings, Dates and mail schedules and Pages and
+     emails refuse every change while going live, so a problem fixed there
+     has no link and adds "Stop go-live first: settings are locked while going
+     live." (#4019). A Ministry gone from ParishSoft is named, here and on
+     Check: "A campaign Ministry is no longer in ParishSoft: Choir. Remove it
+     in Campaign settings." One of them is the final Testing check
      ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)):
      the step and Confirm Production's final transaction, under the work
      lock, ask again whether a Testing answer or any record made from one
@@ -8754,14 +8849,15 @@ outcome.
      is the line "Testing records were made after the Testing data was
      deleted. Stop go-live, then start it again, so they are deleted
      too." with no link: the step's own Stop go-live is the way on, and a
-     new Start inventories and deletes them.
+     new Start inventories and deletes them. Another is a change of what
+     Start's sample test showed ("Changes while going live", below).
    - **Campaign closed** while waiting: "The campaign has ended, so it cannot
      go live." No primary; the line adds "Stop go-live, then review the
      campaign dates on Check." Prepare shows the same state if the campaign
      closes before the links are ready.
    - **Confirm Production dialog** (a full review). Title "Go live now?" or
      "Schedule the campaign?"; the body repeats only the target, the
-     headline counts (Families with an eligible email address, Family
+     invitation's planned send while it is still ahead, the headline counts (Families with an eligible email address, Family
      emails due at once and Report emails due at once, as the step shows
      them) and the caution "Families can open the form and emails start
      being sent. This cannot be undone after the campaign starts.", then
@@ -8800,11 +8896,13 @@ outcome.
      and the detail says so. The preview compared with the preparation
      outcomes stays in a disclosure under the boxes.
    - **Scheduled.** "Scheduled to start Sat, Nov 7, 9:00 AM. Emails follow
-     the mail schedules from then." Secondary: **Cancel go-live**, while the
+     the mail schedules from then.", then the invitation's planned send, as
+     on Confirm Production. Secondary: **Cancel go-live**, while the
      start has not passed and live delivery is not paused; otherwise a line
      says why it is not offered.
    - A campaign confirmed before its start that has since started, and a
-     closed campaign, say so in one line, with no action.
+     closed campaign, say so in one line, with no action; the started one
+     adds the invitation's planned send while it is still ahead.
    - While a direct activation's initial mail preparation is unfinished,
      the page draws the Go live step bar (Step 4 of 4: Activation, 3 of 4
      steps completed), above its self-updating part, so a page being
@@ -8872,8 +8970,11 @@ preview, so the guard's limit never reaches the Administrator however long
 the dialog stays open. A real change is refused with a message that names
 it and shows the updated step, never "Check this value.":
 
+- "People or settings changed since this preview, so nothing was confirmed."
+  when another configuration was applied since the Review
+  ([#4026](https://github.com/epiphany40223/parishkit/issues/4026));
 - "ParishSoft data changed since this preview. Review the updated preview,
-  then confirm." when the inputs digest differs;
+  then confirm." when the inputs digest differs in anything else;
 - "Emails fell due since this preview, so the counts changed. Review the
   updated preview." when the inputs are the same but the counts shown
   differ, because a mail schedule's send came due in between;
@@ -8889,6 +8990,33 @@ it and shows the updated step, never "Check this value.":
   started." when Start's Apply runs that check again and it fails;
 - "Another Administrator stopped go-live." or "Another Administrator already
   confirmed Production." when the request moved on in another tab.
+
+**Changes while going live.** Start records the configuration in use
+([#4026](https://github.com/epiphany40223/parishkit/issues/4026)). A change
+applied afterwards stops neither the deletion of Testing data nor Confirm
+Production: readiness is checked again on the configuration in use at that
+moment, and the campaign's transition records that one. So users and Ministry
+leaders can be added, changed and removed, and the Ministry leader roles, the
+roles that count as active, the No-reminders WorkGroup and the Parish settings
+changed.
+
+The exception is what Start's sample test proved: the campaign's other values
+with its images, its mail schedules, its pages and emails, the Google Workspace
+account and key, and the From name, From address and Reply-to address. If any of
+these is not Start's, Confirm Production is a readiness problem without a link:
+"The campaign, its emails or the email account changed after go-live started, so
+the sample test no longer shows what goes out. Stop go-live, send a new sample
+test, then start go-live again. If only the email account or its addresses
+changed, you can put them back instead." No sample can be sent while going live.
+Prepare and the going-live notice say it as soon as it is so, not only Confirm
+Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
+Putting back works for values only: a text or an image that is saved again is a
+new revision, even with the old content. The SQL confirmation guard asks the
+same.
+
+Parish settings are not compared, although emails show some of them (name,
+phone, website, giving link, logo): a corrected phone number is no reason to
+start again.
 
 **Freshness during a go-live.** Each Start, and each **Refresh and check
 again** below, begins an **attempt**, numbered from 1 within the transition
@@ -9275,6 +9403,12 @@ plan, cancels redundant pending outbox rows, records semantic coverage, clears
 pause holds/control, and queues only selected messages in one transaction.
 Submission receipts remain distinct and are all released. Failure leaves every
 message held; stable fulfillment keys prevent duplicate delivery.
+Only an overdue reminder is combined with an overdue invitation; a reminder
+still to come keeps its time. So when the resume would send an invitation and a
+reminder is due within two days, the preview gives that reminder's time and says
+to move it on Campaign calendar first if that is too soon
+([#4034](https://github.com/epiphany40223/parishkit/issues/4034)). Schedules can
+be changed while mail is paused.
 
 If the campaign closes while paused, invitation/reminder work is terminally
 skipped and its pending outbox cancelled under the ordinary close policy. A
@@ -11374,7 +11508,7 @@ their counts:
 
 | Group | Row | Counted by | Above zero |
 | --- | --- | --- | --- |
-| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, with how many of them ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
 | Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh; Look at zero too | Look |

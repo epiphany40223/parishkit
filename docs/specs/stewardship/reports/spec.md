@@ -160,11 +160,20 @@ of M". ([A Ministry leader's downloads](#a-ministry-leaders-downloads)
 leave out the privacy line and the display time zone's name.) Text is set in proportional DejaVu Sans with a DejaVu Serif title,
 fonts matplotlib already bundles. Wrapping measures the fonts' glyph widths
 and never drops a character of a value it draws, and characters the fonts
-cannot draw become visible escapes. Inside the frame, the Family-code
-directory is a zebra-striped table whose heading row repeats on every page,
-with each phone number and each head's emails on its own line; each response
-list and the Census changes list is the same table; the postal mail merge is a
-grid of address cards. The [participation export](#participation-graph)'s
+cannot draw become visible escapes. A word, and a value read as one (an amount, a
+DUID, a telephone number with its extension, a date, a time, an email address),
+moves whole to the next line; it breaks only where it is wider than a whole
+line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff
+type from these files, and half an amount reads as another amount. Inside the
+frame, the Family-code directory is a zebra-striped table whose heading row
+repeats on every page, with each phone number and each head's emails on its own
+line; Limitations, Memberships to renew and Answers to your questions are the
+same table. A table's column is at least as wide as its longest word or value
+(`pdf_design.Table.fitted`); where the page can't hold them all, a column whose
+need is over a third of the page gets that third, and if that isn't enough the
+widest columns give way. A Family-code file that doesn't fit so (such as one with
+response dates and long email addresses) prints a record card for each Family
+instead. The postal mail merge is a grid of address cards. The [participation export](#participation-graph)'s
 PDF, titled with the population scope, holds the Response dashboard's
 sections in page order, each page naming its population (the
 [header block](#file-design) line below) and its section under the title: the
@@ -190,8 +199,8 @@ kind, never color alone), its words in bold and its detail. Later pages
 repeat the column headings, and a page that starts mid-day repeats that
 day's heading marked "(continued)".
 
-A field/value report (additional information, Ministry, financial, Family
-test names) prints one card per record. Which columns each format
+A field/value report (additional information, Ministry requests, Pledges,
+Census changes, financial, Family test names) prints one card per record. Which columns each format
 carries follows the
 [downloaded files rule](../ui-conventions/spec.md#downloaded-files): every
 format the same columns, with internal references left out; a card shows
@@ -204,7 +213,12 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   The note on escaped characters appears only when the file contains one.
 - Each record card is titled "Name (DUID N)" ("Name (New Member)" for a
   Member added on the form), with its disposition, state or status in a
-  chip on the right.
+  chip on the right. The name is the Member's on Ministry requests, in a Ministry
+  leader's file too, and the Family's on every other report that has one. A title
+  is never empty: a record whose name is blank is titled by its DUID, or by the
+  next name it has.
+- A card's fields keep the columns' order, except where a report's own section
+  gives another ([Pledges](#pledges), Census changes).
 - The report card leaves out the digest-resolution note and the display
   and date-filter time zones (the page frame names the display time zone).
 - Blank fields are left out.
@@ -1532,7 +1546,13 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   Administrators, and Staff with the
   [Family pledges designation](../spec.md#family-pledges-designation); the
   code is neither decrypted nor shown otherwise), as the directory shows it,
-  with **Open form** (described below), as the directory has. Unlike the
+  with **Open form** (described below), as the directory has. A Staff
+  member without the designation reads one line in their place, "Family
+  code and Open form": "Offered only to people designated to see individual
+  Family pledges. An Administrator gives this on Users, with the box “Can
+  see individual Family pledges”."
+  ([#4046](https://github.com/epiphany40223/parishkit/issues/4046)); it
+  says nothing about the Family. Unlike the
   directory, which explains Open form in its page help, the page says
   nothing more about it (the Administrator's choice on #590; the directory's
   banner moved to its About panel in #2143, and the panel's words to the
@@ -1993,8 +2013,8 @@ ends nothing and shows the ended screen, whose button goes to the Admin
 portal's Home, per
 [Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
 and the thank-you
-page has the same button
-([Form state and navigation](../parishioner-portal/spec.md#form-state-and-navigation)).
+page leads to the directory or to Home
+([Review and submission](../parishioner-portal/spec.md#review-and-submission)).
 
 The form in a session Open form started looks like the Family's own, so a
 notice at the top marks it: "Opened by parish staff with Open form.
@@ -2552,11 +2572,8 @@ surname followed by its heads of household, so same-surname Families can be
 told apart: "Smith, Anna and John" (three or more heads read "A, B and C"); a
 head whose surname differs from the Family's is shown in full ("Smith, Anna and
 John Jones"); without heads it is just the surname. The default order is
-surname, then that whole name, then DUID. Search supports full/partial
-case-insensitive match of that name (so a head's first name finds the Family),
-any active Member's first and last name or nickname and last name
-([#664](https://github.com/epiphany40223/parishkit/issues/664)), DUID,
-envelope number and address. A Member match changes nothing in the row: it
+surname, then that whole name, then DUID. Search follows
+[one rule](#finding-a-family). A Member match changes nothing in the row: it
 shows the same Family name, heads and columns as any other match, and never
 the matched Member. Searching by a Member's name can still confirm that some
 Family has an active Member by that name, even one the directory does not list
@@ -2585,10 +2602,12 @@ Include mailing columns and no other filter, nothing is wrong: "No campaign
 Family needs a postal invitation: each one has a Family head email that
 campaign mail can reach, or no usable mailing address. Turn off Include
 mailing columns to list every Family." With any other filter: "No Families
-match these filters. Select Clear filters to list every campaign Family."
-With none: "No campaign Families in the ParishSoft data yet. Families are
-listed here once a ParishSoft refresh loads them; an Administrator starts
-one from Refresh from ParishSoft." Include response columns adds columns
+match these filters. Select Clear filters to list every campaign Family.";
+with a search it also says, before its last sentence, "Check the spelling, or
+search for only the surname, the street or a whole phone number. A Family that isn't
+found may not be in this campaign." With none: "No campaign Families in the
+ParishSoft data yet. Families are listed here once a ParishSoft refresh loads
+them; an Administrator starts one from Refresh from ParishSoft." Include response columns adds columns
 and lists the same Families, so it does not count as a filter here, though
 the panel's summary counts it.
 
@@ -2677,8 +2696,8 @@ ParishSoft status, the page's badge in a column of its own, reads
 "No longer in this campaign" for a Family that has left the campaign (its
 name stays in Family) and "Not in ParishSoft" for one the data no longer
 has (Family is blank); it is blank for every other Family. The PDF is the
-[shared design](#file-design)'s table: the columns share the page width, and long cells and headings wrap, so a file
-with many columns still fits the landscape page; times use the parish's
+[shared design](#file-design)'s table, or its record cards when the columns
+don't fit the landscape page; times use the parish's
 compact date format and counts are grouped, as on the page. Family
 head emails reads like the Contact details: "Anna Example and Ben Example:
 family@example.org; Cara Example: (no email)", with invalid source text
@@ -2719,6 +2738,46 @@ the file holds every listed Family's code. Interactive report execution and expo
 report, campaign, actor, filter, and row-count granularity without copying
 codes into the audit payload. Exact-code-search audit records omit the raw filter and store
 only a keyed fingerprint when correlation is operationally necessary.
+
+### Finding a Family
+
+One rule finds a Family by what a caller says
+([#4045](https://github.com/epiphany40223/parishkit/issues/4045)): in the
+directory's Search, its exports, the menu's Find a Family and Add a Family on
+Try this email as real Families. It is part of the directory's SQL selection,
+so the four can't differ.
+
+- **Every typed word must be found**, in any order, anywhere in a word: in the
+  Family's name as shown, any active Member's first name, nickname and last name
+  ([#664](https://github.com/epiphany40223/parishkit/issues/664)), and the
+  primary address. A single letter must start a word ("J Smith"). An "and"
+  beside other words is left out.
+- **Spelling is compared without** capitals, accents, apostrophes, full stops and
+  extra spaces; ß is ss, ø is o. Other marks, such as a hyphen, are spaces.
+- **Street words** match their short forms (Street and St, North and N, Saint and
+  St), but only beside a word of the address: "Mary Lane" doesn't list each Mary
+  on some "Ln".
+- **DUID and envelope number**: a number typed alone matches a part of them;
+  beside other words it must be the whole number.
+- **Telephone**: a run of seven or more digits, written in any way, matches the
+  end of a number that Contact details shows (the Family's and its active
+  Members'), without its extension; a number stored without area code matches the
+  end of the one typed. A shorter number never matches a telephone. Another
+  number must not stand directly beside it: "4120 555-0123" reads as one number.
+- **Email**: a word with "@" matches a part of an address that Contact details
+  shows (the active Family heads') of a Family in this campaign, not of one that
+  left it.
+- What was typed as one run is enough by itself, so no search finds less than
+  the plain search before it did.
+
+Everybody who may open the directory sees these numbers and addresses there, and
+Find a Family needs the same capability, so a match tells nobody anything new. A
+similar spelling is never guessed at: it would put wrong Families first while
+somebody waits on the phone. Marks alone find nothing. The search text stays out
+of addresses, logs and the audit. The review lists, Sent mail and the Financial
+stewardship, Additional information and Ministry pages keep their own plain
+search of a name or DUID: they narrow a list, and the way to a caller's Family
+is Find a Family.
 
 ### Response filters
 
@@ -2967,6 +3026,16 @@ mailing columns is audited as postal outreach, and its export is a
 `postal_outreach` export request. An export captured before #951 keeps its
 own filters, including a reach other than "By postal mail only", for the rest
 of its [download window](../operations/spec.md#point-in-time-exports).
+
+**The address is always the Home address**
+([#4043](https://github.com/epiphany40223/parishkit/issues/4043)), since
+[no ParishSoft read returns another](../review-pipeline/spec.md#family-addresses):
+a Family that gets its post elsewhere is listed with its Home address, and one
+with only a separate mailing address counts as having none. One wording
+(`ADDRESS_NOTE`) tells staff to look for such Families in ParishSoft before
+letters go out. It is in the box's toggletip, in the Campaign Family directory
+and Families and codes help topics, and in the postal file's report details,
+the PDF's header included. A CSV has no report details.
 
 A row, with its contact details open, shows Family DUID, envelope number where
 present, Family/head names, head email addresses, Family and active Member
@@ -3662,7 +3731,8 @@ badge), with its Family DUID on the line under it, then:
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
   ParishSoft, or Ignore the row to keep it. A birth date the Family gave as
-  Unknown shows *Unknown*.
+  Unknown shows *Unknown*, also among a New Member's details, which leave out
+  whatever else the Family left blank.
 
 Family, Family DUID, Who, Member DUID, What changed and How it reaches
 ParishSoft sort the table; Stage is chosen with the Stage filter.
@@ -3702,10 +3772,15 @@ ignored, never refused; the retired `report census` and `export census`,
 which kept them, are gone (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 The filtered list downloads, from the pane below the table, as CSV, XLSX or
-PDF, every format with the page's values
+PDF, in the table's [order](../ui-conventions/spec.md#default-row-order),
+the changes the parish added among their Family's, every format with the page's values
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)), audited with
-a count like the other report downloads. The PDF is the shared table, its
-Submitted time in the parish's date format; CSV and XLSX give it in ISO 8601.
+a count like the other report downloads. The PDF has a
+[record card](#file-design) for each change, titled by its Family, its times in
+the parish's date format; CSV and XLSX give them in ISO 8601. A card gives, in this
+order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
+Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
+decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
 the PDF's page frame states: parish, campaign, download time and zone, the
 number of changes and the privacy line
@@ -3733,9 +3808,7 @@ Recorded at and Note, the latest review or mark
 [#1683](https://github.com/epiphany40223/parishkit/issues/1683) the Stage and
 Reviewer's value columns were Status (with the words *To do*, *Published*
 and so on) and Edited value; a spreadsheet that reads them by heading needs
-updating. The page's Actions column has no file column. Sixteen columns
-share the PDF's one landscape table, so its Submitted and Recorded at times
-keep the date on one line and the time on the next. The downloads move to
+updating. The page's Actions column has no file column. The downloads move to
 the shared export component with
 [#1687](https://github.com/epiphany40223/parishkit/issues/1687).
 
@@ -4875,9 +4948,13 @@ section is the page.
   for census only): once ParishSoft is corrected, the next refresh confirms
   the pledge. Entered by hand is never offered on a To review or Conflict
   row. A To review or To enter by hand row whose amount ParishSoft already
-  holds keeps its stage and says "ParishSoft already holds this value."
-  under it, or "Nothing to enter: ParishSoft holds no pledge." when both the
-  amount to enter and ParishSoft are $0.00 (such as a Family that cannot contribute); the words
+  holds keeps its stage and says "ParishSoft already holds this amount.
+  Check the frequency." under it, since only the amount is compared; the
+  second sentence only when the pledge to enter has a frequency
+  ([#4030](https://github.com/epiphany40223/parishkit/issues/4030)). It
+  says "Nothing to enter: ParishSoft holds no pledge." instead when both the
+  amount to enter and ParishSoft are $0.00 (such as a Family that cannot
+  contribute); the words
   stay through Accept or an Edit to the same amount, from the pledge's
   latest check, until the next refresh checks the decided pledge; it is
   Accepted, then Entered by hand, then Confirmed by the next refresh
@@ -4885,8 +4962,8 @@ section is the page.
   a To review one was Confirmed with no decision, saying "Already in
   ParishSoft."; a pledge's stage is derived from its checks, so such a
   pledge from before reads To review now, with these words). An
-  Ignored row ParishSoft now matches says "ParishSoft now matches the
-  Family's answer" under its stage. The bulk bar offers Accept, Ignore, Back
+  Ignored row whose amount ParishSoft holds says "ParishSoft now holds the
+  Family's amount." under its stage (#4030). The bulk bar offers Accept, Ignore, Back
   to review and Entered by hand, so the Administrator's flow ("a handful of
   manual edits ... and then bulk approve all the financial pledges") is a few
   Edits, then select all and Accept, then Stage To enter by hand, export, type
@@ -4915,8 +4992,9 @@ section is the page.
   Cannot contribute is not edited here: Staff change it through
   [Open form](#open-form), as before.
 - **Download.** The shared export buttons below the table download the applied
-  Stage and search as CSV, XLSX or PDF in the browser's time zone, rendered on
-  request as Roster changes to enter's are, with the page's columns and its
+  Stage and search as CSV, XLSX or PDF, in the table's
+  [order](../ui-conventions/spec.md#default-row-order) and the browser's
+  time zone, rendered on request as Roster changes to enter's are, with the page's columns and its
   combined cells split
   ([downloaded files](../ui-conventions/spec.md#downloaded-files)): Family,
   ParishSoft status, Family DUID, Annual pledge, Frequency, Share methods,
@@ -4931,7 +5009,17 @@ section is the page.
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's
   Stage reads "Entered by
-  hand, Not seen in ParishSoft".
+  hand, Not seen in ParishSoft". The PDF has a [record card](#file-design) for
+  each pledge, titled by its Family with its Stage in the chip. The card opens
+  with what Staff type, together: Annual pledge to enter and Frequency to enter,
+  then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
+  to enter says so in the amount's place, with its Stage ("None yet: To review",
+  "None yet: Conflict", "None: Ignored"), where the CSV and XLSX keep a blank
+  cell. The page's words about an amount ParishSoft already holds (above) follow
+  that amount in ParishSoft annual pledge, on the card alone. The Family's answer, the reviewer's and the decisions follow, each
+  starting a line, under the heading "The Family's answer and its review", so
+  the Family's amount is never read as the one to enter
+  ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)).
 - **Audit.** Each decision is one immutable history row (frozen migration
   0127, provisional number) with a `pledge_review_updated` event that names
   only versions; viewing and downloading the page are audited as a count only
@@ -5112,7 +5200,9 @@ counts and the privacy line) or PDF (one table each under the table's
 heading, the Families table starting on a new page, in the shared page frame
 with both counts), with times in the browser's zone
 ([time zones](../ui-conventions/spec.md#downloaded-files)), applying the
-Stage filter too. Each table has the columns Member, Member DUID, Family,
+Stage filter too. Each table lists its rows in the
+[order](../ui-conventions/spec.md#default-row-order) of the page's one
+table, so a Family's two answers stay together. Each table has the columns Member, Member DUID, Family,
 ParishSoft status, Family DUID, Cannot participate in Ministries, Submitted
 ([responses and submissions](../ui-conventions/spec.md#responses-and-submissions))
 and Stage for Members, and Family, ParishSoft status, Family DUID,
@@ -5234,7 +5324,7 @@ request (see
 [Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship)),
 so Ministry requests never lists it. This page, at
 `/admin/reports/memberships-to-renew/` in Reports and queries, lists one
-row for each Member and Ministry a Family kept, so Staff can set the new end
+row for each Member and Ministry that was kept, so Staff can set the new end
 date in ParishSoft. It needs no schema change: it reads tables the web
 login already reads for the Family form. It is offered to every parish
 whose campaign asks about Ministries; for a parish whose memberships have
@@ -5242,16 +5332,16 @@ no end date, nearly every row is No end date.
 
 **What a row is.** From each Family's latest response among the
 [answers that count now](#answers-that-count-now), the Ministries its form
-showed the Member, less the ones the response stops. What the form showed
-is read as the form drew it: from the ParishSoft snapshot the response was
+showed the Member, less the ones the Member leaves (**Leaves**, below). What
+the form showed is read as the form drew it: from the ParishSoft snapshot the response was
 checked against (its validation snapshot, which the response pins, so it is
 never compacted), under the configuration it was submitted with, so a Ministry
 added to the campaign or a role setting changed after the Family answered
 does not change its rows. It is the Member's current roster rows in that
 configuration's Ministries whose role counted there
 ([active Ministry roles](../data/spec.md#active-ministry-roles)). A Member
-the response does not answer for (deceased, moved out, added on the form)
-has no row, and nor has a membership that lapsed before the Family
+the response does not answer for (added on the form, or
+reported gone unless Staff turned that down) has no row, and nor has a membership that lapsed before the Family
 answered (the form no longer showed it). A Member with two roles in one
 Ministry is one row, its roles joined, and its end date the latest of
 theirs, or none while any has none, so renewing either role renews the
@@ -5278,21 +5368,55 @@ no membership after its end date). In order:
 - **No end date:** it had no end date at the reference, so there is nothing
   to renew.
 - **Renewed:** the current data holds a later end date, or none.
+- **Leave to review:** it would be To renew, but whether the Member leaves is
+  still to be decided.
 - **To renew:** the end date is not later yet. A membership ParishSoft no
   longer sends (it passed its end date, which drops it from ParishSoft's
   answer, or Staff ended it) stays To renew, and its End date cell says
   "Not in ParishSoft".
 
-Only To renew asks Staff to act; the first three say why a row can never
+Only To renew asks Staff to renew; the first three say why a row can never
 become Renewed, so To renew can reach zero. The Status filter lists them as
-To renew, Renewed, No end date, Role no longer counts and Member gone. A
-row is marked Renewed rather than dropped: the same rule then also answers
+To renew, Leave to review, Renewed, No end date, Role no longer counts and
+Member gone. A row is marked Renewed rather than dropped: the same rule then also answers
 "which have I done?", the Status filter's counts show progress, and a row
 cannot vanish for a reason Staff cannot see (a lapsed membership, a
 mis-typed date). The page opens on To renew, so done rows are out of the
 way. Any later date counts as renewed, with no campaign setting. In
 Testing mode, a rehearsal answer given before the end dates were moved
 shows those rows Renewed.
+
+**Leaves.** What holds after
+[review](../review-pipeline/spec.md#ministry-requests-at-a-submit) decides, not
+the answer alone ([#4029](https://github.com/epiphany40223/parishkit/issues/4029)):
+a leave turned down would otherwise be missing here, and the membership would
+lapse. The requests that the Family has not withdrawn or replaced are read, by
+the Ministry each is about now. Their stages, and "Family chose to continue",
+are the ones Ministry requests shows. Where the data can't
+tell, the row is Leave to review: never no row, and never To renew.
+
+| The leave of this Ministry | The membership |
+| --- | --- |
+| Ignored, or edited into another Ministry | Kept |
+| Still to review, whoever made it | Leave to review in place of To renew; any other Status stays |
+| Accepted or Entered by hand, also one the parish added or edited into this Ministry | No row |
+| The same, but in its latest answer the Family chose to continue | Leave to review |
+| Confirmed, and ParishSoft does not have the Member there on the first day of the commitment period, though perhaps until then | No row; Leave to review if a newer request about this Ministry is not accepted |
+| Confirmed, and ParishSoft has the Member there again | As a newer request says. With none: kept if the Family has since answered that the Member continues, else Leave to review |
+| In the answer, with no request about it: Staff took back an Edit that the Family's form had shown, or the database [refused the request](../background-processing/spec.md#a-response-kept-without-its-ministry-changes) | Leave to review |
+
+A Member the Family reports as moved or deceased has no Ministry part in that
+answer, so their memberships go by the report
+([#4035](https://github.com/epiphany40223/parishkit/issues/4035)): at To review
+or Conflict they are at Leave to review; Ignored, they are kept, less what the
+Member leaves by the table above, read from the last answer that had them;
+accepted, or entered since, they have no row. A report a refresh Confirmed, of a
+Member ParishSoft has in the Family again, is Leave to review.
+
+A request to join never changes a row. The downloads and the count on
+[Finish the campaign](../admin-portal/spec.md#finish-the-campaign) read the same
+rows. Finish the campaign counts To renew and Leave to review apart: an entered or
+confirmed leave that waits here is in none of its review counts.
 
 **Table.** Its columns follow the
 [column order](../admin-portal/spec.md#table-column-order): Family (the
@@ -5323,7 +5447,8 @@ the table's sort and page. Any other value is refused with the page's
 filter error (a 400). An empty table
 ([UI-R-031](../../ui-conventions/spec.md#tables)) says no Family has kept a
 membership yet, or, in the default view, that nothing is left to renew, or
-names the Status and Ministry nothing matches. While the site is in Testing
+names the Status and Ministry nothing matches. In the default view it also
+says how many wait at Leave to review. While the site is in Testing
 mode the page reads the current rehearsal's answers under the shared notice.
 
 **Downloads.** The export pane downloads the filtered rows, in the table's

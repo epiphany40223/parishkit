@@ -58,11 +58,12 @@ FACTS = {
         "people": 0,
         "notices": [],
     },
-    "renewals": {"count": 0, "ended": 0, "ends": None},
+    "renewals": {"count": 0, "ended": 0, "ends": None, "undecided": 0},
 }
 STARTING = FACTS["setup_file"]
 HELD = FACTS["held"] | {"held": 4}
-RENEW = {"count": 45, "ended": 0, "ends": date(2055, 1, 31)}
+NONE_TO_RENEW = {"count": 0, "ended": 0, "ends": None, "undecided": 0}
+RENEW = NONE_TO_RENEW | {"count": 45, "ends": date(2055, 1, 31)}
 # The rows that say Look with nothing counted: the page can't be sure.
 NEVER_SURE = {"mismatched", "archive", "backup", "setup_file"}
 KEYS = [
@@ -255,10 +256,11 @@ def test_the_sentence_starts_with_the_memberships_while_any_waits():
             "Do this first, before that date.",
         ),
         (
-            {"count": 1, "ended": 1, "ends": None},
+            {"count": 1, "ended": 1, "ends": None, "undecided": 0},
             "1 has already ended. Do this first.",
         ),
-        ({"count": 0, "ended": 0, "ends": None}, ""),
+        (NONE_TO_RENEW, ""),
+        (NONE_TO_RENEW | {"undecided": 2}, "Do this first."),
     ],
 )
 def test_the_memberships_say_how_many_have_ended(renewals, words):
@@ -286,6 +288,7 @@ def test_an_ended_membership_is_counted_apart_from_the_next_end(monkeypatch):
         row(renewals.TO_RENEW, date(2055, 2, 28)),
         row(renewals.TO_RENEW, date(2055, 1, 31)),
         row(renewals.RENEWED, date(2054, 1, 1)),
+        row(renewals.LEAVE_TO_REVIEW, date(2054, 1, 1)),
     ]
     monkeypatch.setattr(renewals, "read_rows", lambda *_: (listed, [], WHEN))
     monkeypatch.setattr(response_dashboard, "counted_now", lambda *_: None)
@@ -297,7 +300,17 @@ def test_an_ended_membership_is_counted_apart_from_the_next_end(monkeypatch):
         "count": 3,
         "ended": 1,
         "ends": date(2055, 1, 31),
+        "undecided": 1,
     }
+
+
+def test_a_leave_to_decide_keeps_the_memberships_at_look():
+    """An entered leave the Family took back is in no other count (#4029)."""
+    row = rows(renewals=NONE_TO_RENEW | {"undecided": 2})["renewals"]
+    assert row.state == "look"
+    [part] = [part for part in row.parts if part.count]
+    assert (part.label, part.count) == ("Memberships to renew: Leave to review", 2)
+    assert part.url.endswith("?status=leave_to_review")
 
 
 @pytest.mark.parametrize(

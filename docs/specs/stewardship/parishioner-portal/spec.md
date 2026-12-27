@@ -1843,12 +1843,14 @@ confirmation email line below it and, when the form had changed while open,
 the notice of what could not be kept below that, renders the
 campaign-versioned Thank You content below those, clears all client form
 state, and revokes the Family session. In a session
-[Open form](../reports/spec.md#open-form) started, the ended screen's
-full-width **Return to the Admin portal** button
-([above](#form-state-and-navigation)) follows the Thank You content, so
-Staff have a way back there too
-([#3114](https://github.com/epiphany40223/parishkit/issues/3114)); a
-Family's own thank-you page has none.
+[Open form](../reports/spec.md#open-form) started, two full-width buttons
+follow the Thank You content, so Staff have a way back there too
+([#3114](https://github.com/epiphany40223/parishkit/issues/3114)):
+**Return to Campaign Family directory**, the primary, where the next
+Family's form is opened and where **Cancel and sign out** leads too
+([#4046](https://github.com/epiphany40223/parishkit/issues/4046)), then
+**Return to the Admin portal**, to its Home. A Family's own thank-you page
+has neither, not even hidden.
 
 The confirmation email line
 ([#3092](https://github.com/epiphany40223/parishkit/issues/3092)) is drawn

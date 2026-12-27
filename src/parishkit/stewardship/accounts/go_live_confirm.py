@@ -13,7 +13,8 @@ is one of:
   campaign went live, live mail is uncertain, an integration check is out
   of date); no primary.
 - ``hold_ended``: the attempt's refresh hold ended before confirming;
-  the primary is Prepare's Refresh and check again.
+  the primary is Prepare's Refresh and check again. While a new sample
+  test is needed (#4039) it is ``moved`` instead.
 - ``closed``: the campaign ended while waiting; only Stop go-live is left.
 - ``moved``: Prepare is not done (the Family links are not checked yet, or
   are missing); the step leads to Prepare.
@@ -27,6 +28,7 @@ then, from a re-checked preview (``go_live_confirm_views``).
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.campaigns.domain import Percentage
@@ -36,6 +38,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from . import go_live_prepare
 from .admin_editing import principal
 from .confirmation_preview import ConfirmationPreview, collect_preview
+from .next_mail import planned_invitation
 
 
 @dataclass(frozen=True)
@@ -47,12 +50,15 @@ class Confirm:
     active link generation. ``preview`` is the impact preview (``ready``
     and ``problems``).
     ``confirmed_by_other`` is set when another Administrator confirmed.
+    ``invitation_at`` is when the invitation goes out, as of the preview
+    shown, while that is still ahead (#4019).
     """
 
     state: str
     prepare: go_live_prepare.Prepare
     preview: ConfirmationPreview | None = None
     confirmed_by_other: bool = False
+    invitation_at: datetime | None = None
 
     @property
     def request(self):
@@ -113,7 +119,8 @@ def read(request, service, campaign_id, *, preview=True):
         return Confirm(shown.state, shown)
     if shown.state == "closed":
         return Confirm("closed", shown)
-    if shown.state == "again" and shown.reason == "hold_ended":
+    # A refresh leads nowhere while a new sample test is needed: Prepare says so.
+    if shown.reason == "hold_ended" and not shown.outdated:
         return Confirm("hold_ended", shown)
     if shown.state != "ready":
         return Confirm("moved", shown)
@@ -131,9 +138,9 @@ def read(request, service, campaign_id, *, preview=True):
     if "campaign_closed" in problems:
         # Nothing to preview: the step says to stop, then review the dates.
         return Confirm("closed", shown)
-    if problems:
-        return Confirm("problems", shown, built)
-    return Confirm("ready", shown, built)
+    invitation = planned_invitation(campaign_id, built.readiness.observed_at)
+    state = "problems" if problems else "ready"
+    return Confirm(state, shown, built, invitation_at=invitation)
 
 
 def _by_other(request, service, shown):

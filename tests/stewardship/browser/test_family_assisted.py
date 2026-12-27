@@ -90,7 +90,7 @@ def refuse_presence(page):
 
 @pytest.mark.parametrize("assisted", [True, False])
 def test_only_an_open_form_session_is_marked_on_every_page(
-    page, component_origin, assisted
+    page, component_origin, axe_source, assisted
 ):
     """The notice stays put from the first step through Review and Thank you;
     a Family's own session has no notice and no Admin link on any of them."""
@@ -134,10 +134,28 @@ def test_only_an_open_form_session_is_marked_on_every_page(
     # It never moves from page to page (UI-R-011).
     assert all(place == places[0] for place in places)
     if assisted:
-        # Staff's way on from the thank-you page (#3114), below its words.
-        thanks = page.locator(".family-thanks")
-        link = back_button(page, page.locator("#family-flow"))
-        assert box(link)["y"] > box(thanks)["y"] + box(thanks)["height"]
+        # Staff's ways on from the thank-you page (#3114), below its words:
+        # the directory first, for the next Family (#4046), at any width.
+        for width in (1366, 390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            thanks, flow = (
+                page.locator(".family-thanks"),
+                page.locator("#family-flow"),
+            )
+            home = back_button(page, flow)
+            directory = page.get_by_role(
+                "link", name="Return to Campaign Family directory"
+            )
+            expect(directory).to_be_visible()
+            expect(directory).to_have_attribute("href", "/admin/reports/families/")
+            assert directory.get_attribute("target") is None
+            assert directory.evaluate(WORDS_INSIDE)
+            assert abs(box(directory)["width"] - box(flow)["width"]) <= 1
+            assert box(directory)["height"] >= 44
+            assert box(directory)["y"] > box(thanks)["y"] + box(thanks)["height"]
+            assert box(home)["y"] >= box(directory)["y"] + box(directory)["height"] + 8
+            assert fits(page)
+        assert axe_violations(page, axe_source) == []
 
 
 def test_the_testing_banner_stays_the_top_most_bar(page, component_origin):

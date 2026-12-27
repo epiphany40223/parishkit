@@ -29,7 +29,7 @@ LANDMARKS = [
     # In Testing, the pause holds Testing email (#531).
     "Testing email is paused.",
     "Family portal closed",
-    "Production preparation",
+    "Going live",
     "An integration key change is in progress",
     "Critical problems in the past 24 hours",
 ]

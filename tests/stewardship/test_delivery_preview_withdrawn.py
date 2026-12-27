@@ -21,7 +21,7 @@ TYPES = {kind: COUNTS for kind in commands.RESOLVABLE_ORDER}
 INVENTORY = COUNTS | {"stranded": 0, "types": TYPES}
 
 
-def draw(action, selection=None):
+def draw(action, selection=None, **preview):
     """The page with ``action``'s form and, given a selection, its preview."""
     values = {
         "campaign": SimpleNamespace(
@@ -46,7 +46,7 @@ def draw(action, selection=None):
             "reason": "Reviewed",
             "inventory": INVENTORY,
             "selection": selection,
-        }
+        } | preview
     return render_to_string("stewardship/delivery-control.html", values)
 
 
@@ -96,3 +96,17 @@ def test_a_previewed_resolution_keeps_its_choices(decision, chosen):
     assert re.findall(r'<option value="(\w+)" selected>', html) == chosen
     first = draw("resolve")
     assert " checked>" not in first and " selected>" not in first
+
+
+@pytest.mark.parametrize("reminder", ["2055-01-12T14:00:00+00:00", None])
+def test_a_resume_preview_gives_the_reminder_that_follows(reminder):
+    """The preview is drawn with the reminder's time, shown as the page's
+    other times are, or without the sentence (#4034)."""
+    counts = {"selected": 3, "coalesced": 0, "skipped": 0, "slots": 0}
+    selection = {"plan": "family", "family": counts, "digests": counts}
+    html = draw("resume", selection, reminder=reminder)
+    words = "A reminder goes out soon after these invitations, on <time"
+    assert (words in html) is bool(reminder)
+    if reminder:
+        assert f'data-local-instant datetime="{reminder}">{reminder}</time>' in html
+        assert "Campaign calendar</a> before you resume." in html

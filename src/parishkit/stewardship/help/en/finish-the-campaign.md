@@ -30,9 +30,9 @@ can't be sure: they stay at **Look** and say what to check.
 
 - **Memberships to renew**: renew them before the date in the row. Those that
   have already ended are no longer in ParishSoft: renew them now, but leave one
-  that somebody ended on purpose. Only Families that answered are listed, so
-  **Done** doesn't mean that every membership is renewed. See
-  [Memberships to renew](help:memberships-to-renew).
+  that somebody ended on purpose. The second link counts those that wait for
+  [a decision](help:memberships-to-renew#leave). Families that didn't answer
+  aren't listed, so **Done** doesn't mean that every membership is renewed.
 - **Accepted, still to enter or handle**: enter these in ParishSoft, or mark
   them handled. While updating is switched on, send the ones at Ready to
   update with [Update ParishSoft](page:update_parishsoft). Changes at Updating

@@ -112,3 +112,15 @@
    said again here. Its title and text keep the notice's closer gap. */
 .help-body > .notice { margin-top: var(--s4); }
 .help-body .notice-body > p:is(.notice-title, .notice-title + p) { margin: 0; }
+
+/* On paper (#4046: the phone topic lies beside the phone): the text alone,
+   in smaller type, with no entry split between two pages and no heading left
+   at a foot. */
+@media print {
+  .help-linked { display: none; }
+  .help-body { max-width: none; padding: 0; border: 0; box-shadow: none; font-size: 10pt; line-height: 1.3; }
+  .help-body h2 { margin: var(--s3) 0 var(--s1); font-size: 11.5pt; }
+  .help-body li { break-inside: avoid; }
+  .help-body li + li { margin-top: 1pt; }
+  .help-body :is(h2, h3) { break-after: avoid; }
+}

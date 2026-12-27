@@ -31,7 +31,13 @@ from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.web.error_pages import ERROR_PAGE_ATTRIBUTE
 from parishkit.stewardship.web.refusals import mark_not_input, unavailable_response
 
-from . import admin_navigation, campaign_wizard, family_maintenance, review_work
+from . import (
+    admin_navigation,
+    campaign_wizard,
+    family_maintenance,
+    go_live_banner,
+    review_work,
+)
 from .authentication import runtime
 from .limiting import LimiterUnavailable
 from .policy import Capability, Principal, allows
@@ -171,6 +177,12 @@ def portal_chrome(request):
             else None,
             "delivery_pause": delivery_pause,
             "go_live": go_live,
+            # What the going-live notice says (#4019), read only meanwhile.
+            "go_live_step": go_live_banner.current(
+                campaign, now, configuration.active_configuration_id, admin=admin
+            )
+            if go_live
+            else None,
             # A key change in progress holds every later settings change.
             "key_changes": _key_changes() if admin else [],
             # The Family portal maintenance switch (family_maintenance.py).
@@ -236,7 +248,7 @@ def portal_chrome(request):
 
 
 def _go_live(campaign):
-    """Whether Production preparation holds ``campaign`` (its go-live gate)."""
+    """Whether going live holds ``campaign`` (its go-live gate)."""
     return bool(
         campaign
         and CampaignCredentialState.objects.filter(
@@ -1200,6 +1212,7 @@ def _review_chrome(request, actor, configuration, session):
     now = database_now()
     campaign = _current_campaign(configuration)
     parish = getattr(configuration.active_configuration, "parish", None)
+    go_live = _go_live(campaign)
     review = reverse("admin:maintenance")
     label = _("Restore review")
     # Of any trail only its page stays, under the review: the review's help
@@ -1224,7 +1237,12 @@ def _review_chrome(request, actor, configuration, session):
         "debug_in_production": _debug_in_production(configuration),
         "paused": bool(campaign and campaign.delivery_paused),
         "delivery_pause": None,
-        "go_live": _go_live(campaign),
+        "go_live": go_live,
+        "go_live_step": go_live_banner.current(
+            campaign, now, configuration.active_configuration_id, admin=False
+        )
+        if go_live
+        else None,
         "key_changes": [],
         "family_closed": family_maintenance.current_state().closed,
         "critical_count": 0,

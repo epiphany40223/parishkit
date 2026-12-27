@@ -339,6 +339,7 @@ def test_glossary_terms_say_which_topics_use_them():
     assert everything["Stage"] == (
         "Additional information",
         "Census changes",
+        "During the campaign",
         "Limitations",
         "Ministry requests",
         "Pledges",
@@ -359,6 +360,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Parish settings",
         "Pause and resume mail",
         "Practising in Testing mode",
+        "Production activation",
         "Report emails",
         "Sent mail",
         "Set up Stewardship",
@@ -375,7 +377,10 @@ def test_glossary_terms_say_which_topics_use_them():
     # A leader's Ministry requests does not mention the commitment period.
     assert used(LEADER)["Commitment period"] == ()
     # Staff read the concept topic, not the Administrators' WorkGroup page.
-    assert used(STAFF)["WorkGroup"] == ("How campaign mail works",)
+    assert used(STAFF)["WorkGroup"] == (
+        "During the campaign",
+        "How campaign mail works",
+    )
     assert "Used in Before the campaign, Dates and mail schedules" in page(
         ADMINISTRATOR
     )

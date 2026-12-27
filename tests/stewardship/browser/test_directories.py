@@ -73,7 +73,8 @@ def test_directories_are_accessible_and_keep_filters_in_post(
     visible(page.get_by_role("link", name="head@example.org", exact=True))
     visible(page.get_by_text("1 Example Street", exact=False))
     search = page.get_by_label(
-        "Search by Family name, any Member's name, DUID, envelope number or address"
+        "Search by Family name, any Member's name, DUID, envelope number, "
+        "address, phone or a Family head's email"
     )
     search.fill("Private name")
     search.focus()
@@ -186,7 +187,8 @@ def test_complete_directory_export_controls_are_private_native_and_gated(
         # No count line above the buttons (R37).
         assert page.get_by_text("estimated matching", exact=False).count() == 0
         page.get_by_label(
-            "Search by Family name, any Member's name, DUID, envelope number or address"
+            "Search by Family name, any Member's name, DUID, envelope number, "
+            "address, phone or a Family head's email"
         ).fill("Unsaved private edit")
         page.route(
             "**" + reverse("admin:family_directory_export"),
@@ -428,7 +430,8 @@ def test_mailing_columns_lock_reach_to_postal_mail_only(page, component_origin):
     page.locator('[aria-controls="directory-reach-tip"]').click()
     assert "By postal mail only" in page.locator("#directory-reach-tip").inner_text()
     page.locator('[aria-controls="directory-mailing-tip"]').click()
-    assert "mail-merge" in page.locator("#directory-mailing-tip").inner_text()
+    mailing_tip = page.locator("#directory-mailing-tip").inner_text()
+    assert "mail-merge" in mailing_tip and "only the Home address" in mailing_tip
     # While locked, the reader's own reach is what the form sends; the server
     # applies "By postal mail only" itself.
     mailing.check()

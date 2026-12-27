@@ -53,6 +53,8 @@ PAGES = {
     "/go-live-prepare-failed": (GO, 1),
     "/go-live-prepare-again": (GO, 1),
     "/go-live-prepare-ready": (GO, 1),
+    "/go-live-prepare-sample": (GO, 1),
+    "/go-live-prepare-sample-failed": (GO, 1),
     "/go-live-prepare-closed": (GO, 1),
     "/go-live-prepare-stopped": (GO, 1),
     CONFIRM: (GO, 1),

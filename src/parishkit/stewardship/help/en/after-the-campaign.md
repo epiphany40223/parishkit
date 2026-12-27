@@ -19,7 +19,7 @@ date, the leaders' own first: don't wait for the reviews, or even the close.
 
 Once a membership's end date passes, ParishSoft stops sending it, and a leader
 no longer sees that Ministry's requests. Before then, give each leader a later
-end date in ParishSoft, unless they asked to leave. An Administrator finds the
+end date in ParishSoft, unless they are leaving. An Administrator finds the
 leaders on [Ministries](page:ministries).
 
 ## Before the last evening {#before roles=administrator}
@@ -63,7 +63,8 @@ before memberships end: the form doesn't show one that has ended.
 
 Renew those on [Memberships to renew](page:memberships_to_renew) before their
 end date. After the next full refresh they say **Renewed**. A leader renewed
-before their Family answered stays at **To renew**: leave that row.
+before their Family answered stays at **To renew**: leave that row. Decide those
+at **Leave to review** before their end date too.
 
 The list leaves out Families that didn't answer, Ministries the campaign
 didn't ask about and [roles that don't count](help:memberships-to-renew#which).

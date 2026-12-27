@@ -436,6 +436,18 @@ branch = "pr/update-settings-file"
 status = "reserved"
 
 [[reservation]]
+number = 285
+issue = 4026
+branch = "pr/going-live-changes"
+status = "reserved"
+
+[[reservation]]
+number = 286
+issue = 4045
+branch = "pr/family-search-words"
+status = "reserved"
+
+[[reservation]]
 number = 287
 issue = 3214
 branch = "pr/update-run-in-logs"

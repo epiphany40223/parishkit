@@ -1245,7 +1245,9 @@ style: the cumulative Families chart and the
 cumulative pledges chart first (PNG through the chart engine's server
 renderer, with alt text carrying the figures), then one line per headline
 figure with its last-year and average comparisons, then a link to the
-report. Its comparison day is the report's report day for a report as of
+report. A figure of this campaign that reads "—" has its reason as a line, in
+the report's words ([#4034](https://github.com/epiphany40223/parishkit/issues/4034)).
+Its comparison day is the report's report day for a report as of
 the end of the previous day, or the last complete campaign day before the
 capture instant for a report as of when it is made (a partial day is not
 compared with past campaigns' whole days), and its current figures come

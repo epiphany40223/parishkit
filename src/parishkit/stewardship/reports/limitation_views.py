@@ -76,6 +76,7 @@ from .limitation_worklist import (
     WorklistQuery,
     answer_rows,
     at_stage,
+    in_table_order,
     worklist_page,
 )
 from .limitations import (
@@ -99,8 +100,9 @@ def paging_values(parameters):
     """Remove and return the table's page/size/sort values from the form.
 
     ``parameters`` is a mutable QueryDict. The values only choose what the
-    screen shows, so they never reach the SQL filters or a download; each
-    must be a single value that ``paginate`` accepts.
+    screen shows, so they never reach the SQL filters; each must be a single
+    value that ``paginate`` accepts. A download takes the sort alone
+    (``Sorting.take``).
     """
     values = {}
     for name in table_parameters():
@@ -203,8 +205,8 @@ def _respond(request, campaign_id, *, export, render):
     """Shared admission, purge protection, audit and failure handling.
 
     ``render(result, query, extra)`` returns the bytes; for a download,
-    ``extra`` holds the format, display timezone and Stage chosen on the
-    page; for the page, its table choices, its worklist filters and the
+    ``extra`` holds the format, display timezone, Stage and sort chosen on
+    the page; for the page, its table choices, its worklist filters and the
     notice of the decision it posted, which is recorded first, in its own
     work transaction, so the page that answers shows its result.
 
@@ -265,7 +267,7 @@ def _respond(request, campaign_id, *, export, render):
                     raise ValueError("Invalid Limitations export choice.")
                 extra = export_choice(
                     fmt[0], dates.download_zone(chosen[0], browser[0])
-                ) | {"stage": stage[0]}
+                ) | {"stage": stage[0], "sort": SORTING.take(parameters)}
                 query = LimitationsQuery.parse(parameters)
             else:
                 decision = read_decision(parameters)
@@ -526,12 +528,16 @@ def export(request, campaign_id):
     def render(result, query, extra):
         """The chosen file format, with times in the chosen timezone.
 
-        The file lists the answers at the page's Stage (#1685), as its
-        table does.
+        The file lists the answers at the page's Stage (#1685) in the order
+        of its table (#4033).
         """
         return export_body(
             campaign_id,
-            file_at_stage(result, extra["stage"]),
+            in_table_order(
+                file_at_stage(result, extra["stage"]),
+                extra["sort"],
+                scope=extra["scope"],
+            ),
             extra["format"],
             extra["zone"],
             testing=testing_files.is_testing(extra["scope"]),

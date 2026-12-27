@@ -23,10 +23,10 @@ FROZEN_SQL = (
 
 class Migration(migrations.Migration):
     dependencies = [
-        # This app's previous migration, which installs 0284. Once 0286 (#4045) is
-        # on main, ("stewardship_reports", "0072_family_search_words") belongs
-        # here too, so that the files apply in prefix order.
+        # This app's previous migration, which installs 0284.
         ("stewardship_audit", "0017_update_settings_audit"),
+        # 0286 (#4045), so that the files apply in prefix order.
+        ("stewardship_reports", "0072_family_search_words"),
     ]
 
     operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]

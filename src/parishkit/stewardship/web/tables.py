@@ -187,6 +187,16 @@ class Sorting:
             raise ValueError("Unsupported table sort.")
         return token
 
+    def take(self, parameters):
+        """Remove and return the one ``sort`` of a download's form (a QueryDict).
+
+        The default without one, as from a page drawn before its form had it.
+        """
+        found = parameters.pop("sort", [self.default])
+        if len(found) != 1:
+            raise ValueError("Table choices must be single values.")
+        return self.parse({"sort": found[0]})
+
     def order(self, query, token):
         """Order a queryset by the token's column, then the unique tiebreak."""
         column, descending = self.tokens[token]

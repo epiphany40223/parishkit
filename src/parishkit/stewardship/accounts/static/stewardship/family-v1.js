@@ -3795,11 +3795,12 @@
             thanks.innerHTML = submittedThankYou;
             demoteHeadings(thanks);
           }
-          // In a session Open form started, Staff's way on is the Admin
-          // portal (#3114): the ended screen's button, which the server
-          // draws only for such a session, so a Family's page has none.
-          const adminReturn = document.querySelector("#session-expired [data-assisted-return]");
-          if (adminReturn) root.append(adminReturn.cloneNode(true));
+          // In a session Open form started, Staff's ways on: the directory,
+          // for the next Family, and the Admin portal (#3114, #4046). The
+          // server sends them only to such a session, so a Family's page
+          // has none.
+          const next = document.querySelector("template[data-assisted-next]");
+          if (next) root.append(next.content.cloneNode(true));
         } else if (finished) {
           expired();
           return;

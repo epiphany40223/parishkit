@@ -18,8 +18,9 @@ created, which ``step_keys`` recognizes from each applied request's patch
 the creation request), or once the Administrator pressed that step's
 **Continue to <next step>** while its form held no change (#1404): that
 stores a ``CampaignSetupReview`` row (``record_review``), the step "kept as
-is". Preview and test email is completed by an accepted test of the initial
-invitation's current revision. Go live completes only by going
+is". Preview and test email is completed by a sample test that counts for
+going live, by Check's own rule (``campaign_mail.counting_samples``, #4020),
+so a later change, of a user too, undoes it. Go live completes only by going
 live, and the stepper is no longer shown then.
 
 The stepper's summary names the next step that is not done yet and offers
@@ -155,7 +156,8 @@ class CampaignWizard(Wizard):
     proposing its suggested schedules (no schedule saved, and an Initial
     invitation email to send; #1404 PR 6), which its primary adds directly.
     ``summary`` is the Go live step's one line per earlier step
-    (``summary_lines``, #1404 PR 7), read only on that step.
+    (``summary_lines``, #1404 PR 7), read only on that step. ``resend`` says
+    that the sample test counted until something changed (#4020).
     """
 
     upcoming: Step | None = None
@@ -172,6 +174,7 @@ class CampaignWizard(Wizard):
     save_key: object = None
     suggest: bool = False
     summary: tuple = ()
+    resend: bool = False
 
     @property
     def direct_form(self):
@@ -296,16 +299,19 @@ def build(
     families=None,
     suggest=False,
     summary=(),
+    resend=False,
 ):
     """Derive the stepper for the page ``current`` (a step key) as a ``Wizard``.
 
     A pure function of what the database read found, so the order, the
     applicable steps and their states are unit-testable without one.
     ``financial`` decides whether Share options applies; ``done`` holds the
-    completed step keys; ``mail_test_url`` is Preview and test email for the
-    invitation's current revision, or None when there is none to test. Every
-    other step is always a link: Back and Continue never save or discard
-    anything on the page, and each page keeps its own prerequisites.
+    completed step keys; ``resend`` says that the sample test must be sent
+    again, which its step then says; ``mail_test_url`` is Preview and test
+    email for the invitation's current revision, or None when there is none
+    to test. Every other step is always a link: Back and Continue never save
+    or discard anything on the page, and each page keeps its own
+    prerequisites.
     ``sub``, ``no_schedules``, ``direct``, ``suggest``, ``summary`` and the
     ``load`` facts (``load``, ``load_task``, ``load_progress``,
     ``load_notice``, ``families``) are carried through
@@ -325,6 +331,8 @@ def build(
             status = _("Not available yet: %(reason)s") % {
                 "reason": _("the campaign has no invitation email to test.")
             }
+        elif page.key == "mail_test" and resend:
+            state, status = "todo", SAMPLE_CHANGED
         else:
             state, status = "todo", _("Not done yet")
         steps.append(
@@ -369,6 +377,7 @@ def build(
         save_key=uuid4() if direct or suggest else None,
         suggest=suggest,
         summary=tuple(summary),
+        resend=resend,
     )
 
 
@@ -434,13 +443,22 @@ def _step_summary(key, progress, content, schedules):
     return _("not done yet")
 
 
+# Why a sample test that counted counts no more (#4020), wherever it is said:
+# Home's Next steps, the setup step and Go live's Check. The Users page is
+# part of the settings version, so adding a leader is such a change; hence
+# "last of all".
+SAMPLE_CHANGED = _(
+    "People or settings changed since the sample: send it again, last of all."
+)
+
+
 def mail_test_words(done):
     """Preview and test email's summary words, named for the test Go live needs.
 
     "sample test sent" or "no sample test since your last change" (#3227
-    D14). Go live's Check draws them from its own readiness rule (a sample
-    test that counts, ``campaign_mail.counting_tests``), not the stepper's
-    "done", so the summary never contradicts the Check's problem list
+    D14). The stepper's "done" and Go live's Check follow one rule (a sample
+    test that counts, ``campaign_mail.counting_samples``); Check still draws
+    them from its own read, so the summary never contradicts the problem list
     beside it (go_live_views._check_context).
     """
     return _("sample test sent") if done else _("no sample test since your last change")
@@ -651,18 +669,20 @@ class Progress:
     applied change of their own since the creation (Campaign settings' own
     changes included, which never complete a step but name its summary
     line), ``kept`` those whose Continue kept them as is, and ``items`` the
-    Pages and emails items kept as is (their ``item`` keys).
+    Pages and emails items kept as is (their ``item`` keys). ``resend`` says
+    that a sample test was sent, but something changed since.
     """
 
     done: frozenset
     saved: frozenset = frozenset()
     kept: frozenset = frozenset()
     items: frozenset = frozenset()
+    resend: bool = False
 
 
-def completed(campaign, revision):
+def completed(campaign, version):
     """The step keys completed for ``campaign`` (``progress``'s ``done``)."""
-    return set(progress(campaign, revision).done)
+    return set(progress(campaign, version).done)
 
 
 def _settings_change(patch, campaign_id):
@@ -681,14 +701,15 @@ def _settings_change(patch, campaign_id):
     )
 
 
-def progress(campaign, revision):
+def progress(campaign, version):
     """How each step of ``campaign`` stands, read from what was applied.
 
-    ``revision`` is the invitation's current revision (or None). Applied
-    changes since the campaign's creation, and the steps kept as is
+    ``version`` is the applied configuration version. Applied changes
+    since the campaign's creation, and the steps kept as is
     (``CampaignSetupReview``, the whole step only), complete the page
-    steps; the campaign's Families complete Load ParishSoft data, and an
-    accepted test of ``revision`` completes Preview and test email. A
+    steps; the campaign's Families complete Load ParishSoft data, and a
+    sample test that counts for going live completes Preview and test email
+    (``campaign_mail.sample_standing``), until the next change. A
     stored review is never undone by a later change.
     It reads every patch applied since the creation: only the step pages,
     an applied step change's status and an Administrator's Home call it,
@@ -700,7 +721,7 @@ def progress(campaign, revision):
 
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 
-    from .campaign_mail_models import CampaignMailTest
+    from .campaign_mail import sample_standing
     from .runtime_models import ConfigurationActivation
 
     saved = set()
@@ -738,18 +759,15 @@ def progress(campaign, revision):
     )
     kept = {step for step, item in rows if not item}
     done = {"settings"} | saved | kept
-    if (
-        revision is not None
-        and CampaignMailTest.objects.filter(
-            campaign_id=campaign.pk, template__record_id=revision, state="accepted"
-        ).exists()
-    ):
+    sample = sample_standing(version, campaign.pk)
+    if sample == "counts":
         done.add("mail_test")
     return Progress(
         done=frozenset(done),
         saved=frozenset(saved),
         kept=frozenset(kept - {"load"}),
         items=frozenset(item for step, item in rows if item),
+        resend=sample == "changed",
     )
 
 
@@ -1097,7 +1115,7 @@ def for_request(match, campaign, configuration, *, parent=None):
                 )
             )
         )
-    read = progress(campaign, revision)
+    read = progress(campaign, configuration.active_configuration)
     done = set(read.done)
     load, load_task, load_progress, load_notice = _load_state(campaign, done)
     families = None
@@ -1121,6 +1139,7 @@ def for_request(match, campaign, configuration, *, parent=None):
         families=families,
         direct=name in DIRECT_SUBPAGES if sub else current in DIRECT_STEPS,
         suggest=suggest,
+        resend=read.resend,
     )
     if current == "go_live" and not sub:
         # Go live's Check step lists what each earlier step holds (#1404
@@ -1166,11 +1185,13 @@ def current_wizard(configuration, *, revision=_UNREAD):
         return None
     if revision is _UNREAD:
         revision = invitation_revision(configuration, campaign.pk)
+    read = progress(campaign, configuration.active_configuration)
     return build(
         _financial(campaign),
         None,
-        done=completed(campaign, revision),
+        done=set(read.done),
         mail_test_url=_test_url(revision),
+        resend=read.resend,
     )
 
 
@@ -1269,7 +1290,7 @@ def record_review(store, actor_id, step, item=""):
         wizard = build(
             _financial(campaign),
             step,
-            done=completed(campaign, revision),
+            done=completed(campaign, configuration.active_configuration),
             mail_test_url=_test_url(revision),
         )
         return wizard.current if item else wizard.upcoming
@@ -1441,7 +1462,7 @@ def continue_for(receipt, *, tab=None):
     upcoming = build(
         _financial(campaign),
         max(keys, key=order.index),
-        done=completed(campaign, revision),
+        done=completed(campaign, configuration.active_configuration),
         mail_test_url=_test_url(revision),
     ).upcoming
     if upcoming is None or not upcoming.url:
