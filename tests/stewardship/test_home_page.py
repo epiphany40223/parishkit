@@ -15,7 +15,7 @@ import pytest
 from django.template.loader import render_to_string
 
 from parishkit.stewardship import update_status
-from parishkit.stewardship.accounts import home_steps
+from parishkit.stewardship.accounts import go_live_banner, home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
@@ -254,6 +254,75 @@ def test_the_last_week_line_names_the_close_and_links_campaign_settings():
     assert panel.index("</dl>") < panel.index("data-home-extend")
     earlier = home({"campaign": ending(end), "campaign_facts": {"days_left": 7}})
     assert "data-home-extend" not in earlier
+
+
+def draft_home(moment, step=None, state="draft"):
+    """Home at ``moment`` for a campaign of September 1 to October 31."""
+    row = campaign(state)
+    context = {
+        "admin_chrome": {"admin": True, "go_live_step": step},
+        "configuration": SimpleNamespace(mode="testing"),
+        "suppress_admin_session_chrome": True,
+        "dashboard": {
+            "campaign": row,
+            "campaign_facts": campaign_facts(row, moment),
+        },
+    }
+    return render_to_string("stewardship/home.html", context)
+
+
+@pytest.mark.parametrize(
+    ("moment", "lead"),
+    [
+        # Midnight in New York is 4 AM in UTC.
+        (datetime(2054, 8, 29, 3, 59, tzinfo=UTC), None),
+        (datetime(2054, 8, 29, 4, tzinfo=UTC), "The campaign starts on"),
+        (datetime(2054, 9, 1, 3, 59, tzinfo=UTC), "The campaign starts on"),
+        (datetime(2054, 9, 1, 4, tzinfo=UTC), "The campaign was to start on"),
+        (datetime(2054, 11, 1, 3, 59, tzinfo=UTC), "The campaign was to start on"),
+        (datetime(2054, 11, 1, 4, tzinfo=UTC), None),
+    ],
+)
+def test_a_draft_close_to_its_start_says_it_isnt_live(moment, lead):
+    """From three days before the start until the end date, by the campaign's
+    own days (#4019), Needs attention says what will not happen by itself."""
+    html = draft_home(moment)
+    if lead is None:
+        assert "data-home-not-live" not in html
+        return
+    assert text(html, "data-home-not-live") == (
+        f"Warning {lead} September 1, 2054. It isn't live yet, and no email "
+        "goes to Families until it is. Go live"
+    )
+    assert 'aria-label="Needs attention"' in html
+    assert "data-home-not-live" not in draft_home(moment, state="scheduled")
+
+
+@pytest.mark.parametrize("state", go_live_banner.WORDS)
+def test_while_going_live_home_asks_only_when_it_waits(state):
+    """Waiting for Confirm Production reads differently from never started and
+    links the step that waits; while the site works by itself there is no
+    line before the start date, and one without a link from then on."""
+    step = go_live_banner.step(state, admin=True)
+    html = draft_home(datetime(2054, 8, 31, 12, tzinfo=UTC), step)
+    assert ("data-home-not-live" in html) is step.waits
+    if step.waits:
+        assert text(html, "data-home-not-live") == (
+            "Warning The campaign starts on September 1, 2054. Going live waits "
+            "for you: no email goes to Families until you confirm Production. "
+            f"{step.label}"
+        )
+        line = re.search(r"<li [^>]*data-home-not-live.*?</li>", html, re.S)[0]
+        assert f'<a href="{step.url}">' in line
+    # On the start date the campaign is late, whoever is at work (#4019).
+    late = draft_home(datetime(2054, 9, 1, 12, tzinfo=UTC), step)
+    if step.waits:
+        assert "Going live waits for you: " in text(late, "data-home-not-live")
+    else:
+        assert text(late, "data-home-not-live") == (
+            "Warning The campaign was to start on September 1, 2054. It isn't "
+            "live yet, and no email goes to Families until it is."
+        )
 
 
 @pytest.mark.parametrize(

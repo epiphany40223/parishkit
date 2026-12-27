@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -163,6 +164,51 @@ def test_ministry_stewardship_without_a_ministry_blocks_readiness():
     assert line["links"] == [(reverse("admin:campaign_settings"), "Campaign settings")]
     values.update(ministry_duids=[1])
     assert check(document, owner, ministries={1}).ready
+
+
+def test_a_vanished_ministry_is_named_and_says_how_to_remove_it(monkeypatch):
+    """Check and Confirm Production name the Ministry ParishSoft dropped
+    (#4019). While going live Campaign settings refuses every change, so the
+    line says to stop first and links no page that would refuse."""
+    settings = [(reverse("admin:campaign_settings"), "Campaign settings")]
+    gone = ["Choir"]
+    monkeypatch.setattr(
+        go_live_views,
+        "SystemConfiguration",
+        SimpleNamespace(
+            objects=SimpleNamespace(
+                select_related=lambda *names: SimpleNamespace(
+                    get=lambda: SimpleNamespace(current_campaign=None)
+                )
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        go_live_views, "missing_ministries", lambda *_: [{"name": n} for n in gone]
+    )
+
+    def line(*others, **kwargs):
+        """The Ministry problem's words and links, beside ``others``."""
+        preview = SimpleNamespace(problems=(*others, "ministry_mapping_unavailable"))
+        found = go_live_views._problems(preview, **kwargs)[-1]
+        return str(found["text"]), found["links"]
+
+    one = "A campaign Ministry is no longer in ParishSoft: Choir. Remove it in "
+    assert line() == (one + "Campaign settings.", settings)
+    assert line(going_live=True) == (
+        one + "Campaign settings. Stop go-live first: settings are locked while "
+        "going live.",
+        [],
+    )
+    gone.append("Ushers")
+    assert line()[0] == (
+        "Campaign Ministries are no longer in ParishSoft: Choir, Ushers. Remove "
+        "them in Campaign settings."
+    )
+    # Without this campaign's ParishSoft data, no Ministry is called gone.
+    text, links = line("full_refresh_required")
+    assert text.startswith("This campaign's Ministries can't be checked until")
+    assert links == [(reverse("admin:source_refresh"), "Refresh from ParishSoft")]
 
 
 def test_selected_family_email_that_lost_its_code_blocks_readiness():

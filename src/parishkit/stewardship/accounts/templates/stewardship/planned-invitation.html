@@ -1,0 +1,6 @@
+{% load i18n stewardship %}{% comment %}
+  When the invitation goes out (#4019), while that is still ahead: on
+  Confirm Production, in its dialog and on Production activation. ``at`` is
+  next_mail.planned_invitation's moment, or None, which draws nothing: the
+  counts of the emails due at once say it then.
+{% endcomment %}{% if at %}<p data-planned-invitation>{% translate "The invitation to Families is planned for" %} <time data-local-instant datetime="{{ at|instant }}">{{ at|instant }}</time>.</p>{% endif %}

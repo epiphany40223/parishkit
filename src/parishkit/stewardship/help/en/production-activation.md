@@ -11,6 +11,9 @@ phase: during
 This page follows the campaign once Production is confirmed. It updates by
 itself, so you can leave and come back.
 
+Now email the Ministry leaders how to sign in, on [Users](page:users). While
+the site was in Testing mode, that email went to the Testing recipient.
+
 ## A campaign that went live at once {#active}
 
 The boxes show **Go live**, **Prepare initial emails** and **Sending**.
@@ -24,10 +27,11 @@ it tries again and repeats no work already done. Otherwise the page points to
 ## A scheduled campaign {#scheduled}
 
 A campaign confirmed before its start date follows the mail schedules from its
-start.
+start. The page says when the invitation goes out.
 
-Until then, **Cancel go-live** is offered while live mail delivery is not
-paused. Give a reason, then choose Apply, or choose **Keep it scheduled**.
+Until the campaign starts, **Cancel go-live** is offered while live mail
+delivery is not paused. Give a reason, then choose Apply, or choose **Keep it
+scheduled**.
 
 Cancelling cancels the mail not yet sent and makes the campaign a Testing
 draft again, so its settings can change. Testing data deleted earlier is not

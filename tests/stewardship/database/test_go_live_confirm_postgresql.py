@@ -51,6 +51,7 @@ from parishkit.stewardship.campaigns.go_live_sequencing import (
     attempts,
     refresh_command_id,
 )
+from parishkit.stewardship.campaigns.models import ScheduleRevision
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
@@ -296,6 +297,14 @@ def test_review_then_apply_mints_the_token_at_apply(confirmable, monkeypatch):
     monkeypatch.setattr(confirmation_commands, "verify_preview", counted)
     page, confirm = shown(browser)
     assert confirm.state == "ready", confirm.preview.problems
+    # The invitation's send is said while it is still ahead (#4019).
+    due = ScheduleRevision.objects.get(
+        kind="initial",
+        configuration=SystemConfiguration.objects.get().active_configuration_id,
+    ).due_at
+    ahead = due > confirm.preview.readiness.observed_at
+    assert confirm.invitation_at == (due if ahead else None)
+    assert (b"data-planned-invitation" in page.content) is ahead
     assert page.content.count(b"data-go-live-primary") == 1
     assert b"Confirm Production</button>" in page.content
 

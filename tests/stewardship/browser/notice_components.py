@@ -16,6 +16,7 @@ from datetime import timedelta
 
 from django.template import engines
 
+from parishkit.stewardship.accounts import go_live_banner
 from parishkit.stewardship.accounts.actor_names import Actor
 
 PATH = "/notices"
@@ -50,6 +51,7 @@ def notices(now):
         "family_closed": True,
         "family_portal_url": "/family-portal",
         "go_live": True,
+        "go_live_step": go_live_banner.step("ready", admin=True),
         "key_changes": [{"label": "Google Workspace", "url": "/integrations"}],
         "critical_count": 3,
         "critical_events": [

@@ -144,6 +144,24 @@ def test_the_changed_sample_is_said_once_where_it_is_sent():
     ) in html
 
 
+def test_the_near_start_line_replaces_continue_setup_go_live():
+    """Needs attention asks to go live close to the start (#4019), so Next
+    steps doesn't ask for the same thing; its Go live card stays."""
+    setup = SimpleNamespace(key="go_live", label="Go live", url="/go-live/")
+    context = {
+        "admin_chrome": {"admin": True, "sections": [{"items": list(menu().values())}]},
+        "configuration": SimpleNamespace(mode="testing"),
+        "principal": SimpleNamespace(roles={"administrator"}),
+        "dashboard": {"campaign": campaign(), "setup_next": setup},
+    }
+    asked = labels(home_steps.home(context))
+    assert asked[0] == "Continue campaign setup: Go live" and asked[-1] == "Go live"
+    context["dashboard"]["campaign_facts"] = {
+        "not_live": {"start": None, "come": False}
+    }
+    assert labels(home_steps.home(context)) == asked[1:]
+
+
 def test_steps_follow_the_viewers_menu():
     """A step the role's menu leaves out is left out; a greyed one keeps its
     reason and has no link, and Preview and test email follows Pages and

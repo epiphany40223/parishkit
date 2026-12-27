@@ -10,6 +10,10 @@ reason when the entry does, and is left out when the menu has no such entry.
 Nothing here runs a query: the menu (with its open counts and the
 outgoing-mail warning count) is the chrome's.
 
+Close to the campaign's start, Needs attention says that it isn't live yet
+(``not_live``, #4019), from the dashboard's dates and the chrome's going-live
+state.
+
 The Getting started card (``getting_started``) is not a menu entry: it
 links the help centre (#2614) by its URL name. Help sits in the sidebar's
 foot, outside the menu's groups, and every role may open it, so the link
@@ -135,7 +139,7 @@ class Step(NamedTuple):
 def campaign_state(campaign, mode, *, go_live=False):
     """Which row of the spec's table the current campaign is in, or None.
 
-    ``go_live`` is the chrome's flag for Production preparation in progress.
+    ``go_live`` is the chrome's flag for a go-live in progress.
     A draft is being tested; a confirmed Production switch that has not
     started (scheduled), or one still preparing, is being activated; live
     mail paused in Production outranks both active and scheduled, because
@@ -314,6 +318,40 @@ def _mail_problems(deliveries, unknown):
     )
 
 
+class NotLive(NamedTuple):
+    """Home's line that the campaign isn't live although its start is near.
+
+    ``start`` is the start date and ``come`` whether it has come; ``step``
+    is the going-live notice (``go_live_banner.GoLiveStep``), or None while
+    going live was not started.
+    """
+
+    start: object
+    come: bool
+    step: object | None
+
+
+def not_live(context):
+    """Home's "isn't live yet" line for an Administrator, or None (#4019).
+
+    From three days before the start until the end date of a Testing draft
+    (``admin_dashboard.campaign_facts``). None before the start date while
+    the site gets ready to go live or stops by itself: nobody can do anything
+    then, and the page-wide notice says so. From the start date on, the
+    campaign is late, so the line stands then too, without a link.
+    """
+    chrome = context.get("admin_chrome") or {}
+    facts = (context.get("dashboard") or {}).get("campaign_facts") or {}
+    configuration = context.get("configuration")
+    near = facts.get("not_live")
+    if not (near and chrome.get("admin") and configuration.mode == "testing"):
+        return None
+    step = chrome.get("go_live_step")
+    if step and not step.waits and not near["come"]:
+        return None
+    return NotLive(near["start"], near["come"], step)
+
+
 def home(context):
     """Next steps for the Home template, from its rendering context.
 
@@ -347,12 +385,16 @@ def home(context):
         for section in chrome["sections"]
         for entry in section["items"]
     }
+    setup_next = dashboard.get("setup_next")
+    if setup_next and setup_next.key == "go_live" and not_live(context):
+        # Needs attention already asks for it, and the list has Go live.
+        setup_next = None
     return next_steps(
         state,
         menu,
         test_email=dashboard.get("test_email"),
         mail_unknown=chrome.get("delivery_unknown"),
-        setup_next=dashboard.get("setup_next"),
+        setup_next=setup_next,
         resend=dashboard.get("sample_resend", False),
     )
 

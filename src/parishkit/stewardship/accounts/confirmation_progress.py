@@ -36,6 +36,7 @@ from parishkit.stewardship.web.refusals import (
 from .admin_caller import as_caller
 from .admin_editing import editable_configuration, principal
 from .confirmation_digest_outcomes import digest_outcomes
+from .next_mail import planned_invitation
 from .withdrawal_commands import available
 
 SALT = "stewardship-production-progress-v1"
@@ -133,6 +134,11 @@ def progress(caller, service, campaign_id):
             "complete": ready,
             "control": control,
             "outcomes": outcomes,
+            # Confirming sent nothing by itself then, so the page says when the
+            # invitation goes out (#4019).
+            "invitation_at": None
+            if demand
+            else planned_invitation(campaign_id, _now()),
             "withdrawal_available": available(
                 receipt.request.campaign, editable_configuration(service), _now()
             ),

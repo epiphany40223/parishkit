@@ -1688,6 +1688,31 @@ so it is back after the release. A System health action that resolves a
 problem also acknowledges that problem's entries, as [health problems on Home
 and in the banner](#health-problems-on-home-and-in-the-banner) describes.
 
+From Start go-live until Production is confirmed, or a stop has finished,
+every Admin page shows the **Going live** notice
+([#4019](https://github.com/epiphany40223/parishkit/issues/4019)). It says
+where going live stands by Prepare's own rule (`go_live_prepare.standing`),
+because the site works by itself for minutes and then waits, for ever, for a
+person. For an Administrator:
+
+| Going live | Title | Line | Link |
+| --- | --- | --- | --- |
+| Works by itself | Getting ready to go live. | The site does this by itself, then waits for you to confirm Production. | none |
+| Is being stopped | Going live is being stopped. | The site does this by itself. | none |
+| Ready to confirm | Going live waits for you. | Nothing reaches Families until you confirm Production. | Confirm Production |
+| Needs a new attempt | Going live waits for you. | It needs a new ParishSoft refresh. | Open Prepare |
+| Testing cleanup failed | Going live waits for you. | Deleting the Testing data failed. | Open Prepare |
+| The campaign ended | Going live can't finish. | The campaign has ended: stop go-live, then review its dates. | Open Prepare |
+
+It is an information notice while the site works by itself, and a warning
+while a person must act. Staff and Ministry leaders can't act on it: they
+read "Getting ready to go live.", "Going live is being stopped." or "Going
+live waits for an Administrator.", each with "The Family form can't be tried
+meanwhile." and no link. It is drawn with the page, as the other banners are;
+only Go live's own steps, which update themselves, also change its words in
+place, at the same height and without announcing it. A page drawn without
+it never gains it while open, so nothing is pushed down.
+
 These banners, and the background, presence and "Not sure it arrived"
 counts, are the shell's page-wide notices: they stand at the top of the
 page column, above the page's own content, on every Admin page
@@ -2094,7 +2119,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    "N system problems" links [System health](#system-health) (the danger
    notice when any problem is an error, else the warning notice); "N
    background tasks failed in the past 24 hours" links Background work
-   filtered to failed tasks; "N campaign Ministries are no longer in
+   filtered to failed tasks; a Testing draft close to its start says that it
+   isn't live (below); "N campaign Ministries are no longer in
    ParishSoft" links, with "See which", the panel of
    [Ministry catalog changes](#catalog-change-notice) lower on Home, only
    while the campaign's Ministries can still change
@@ -2105,10 +2131,24 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [Held emails](#restore-release). An integration
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
-   problem (system problems, failed tasks, missing campaign Ministries, an
-   unfinished key switch) shows its state word and icon; the notices and
+   problem (system problems, failed tasks, a campaign not live near its
+   start, missing campaign Ministries, an unfinished key switch) shows its state word and icon; the notices and
    held-email lines are information notices, with no state word or icon
    (#2757).
+   **Not live near its start**
+   ([#4019](https://github.com/epiphany40223/parishkit/issues/4019)): from
+   three days before the campaign's start date until its end date, in the
+   campaign's time zone, a Testing draft has one line, since a campaign never
+   goes live by itself: "The campaign starts on October 3, 2026." ("was to
+   start on" once that date has come), then "It isn't live yet, and no email
+   goes to Families until it is." with a link to Go live, or, while going live
+   waits for the Administrator, "Going live waits for you: no email goes to
+   Families until you confirm Production." with a link to the step that waits.
+   While the site gets ready to go live, or stops, by itself there is no line
+   before the start date; from that date on the first words stand, without a
+   link, since the campaign is late and there is nothing to press. Next
+   steps then leaves out "Continue campaign setup: Go live", which would ask
+   for the same thing twice; its Go live card stays.
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
@@ -8677,7 +8717,11 @@ outcome.
    once and the report emails due at once; combined and skipped counts are
    in a disclosure. It updates itself when its inputs change, with a line
    naming what changed since go-live started: "The campaign start time has
-   passed, so it will become active at once." A
+   passed, so it will become active at once." While the invitation's send is
+   still ahead, a line says when it goes out, in browser-local time: "The
+   invitation to Families is planned for Mon, Oct 5, 9:00 AM."
+   ([#4019](https://github.com/epiphany40223/parishkit/issues/4019)), so nobody
+   expects the emails the moment they confirm. A
    change between the dialog's Review and its Apply is a refusal (below).
    Back is not offered; the secondary is **Stop go-live**, the Prepare
    step's own, so its dialog and Apply are Prepare's.
@@ -8694,7 +8738,12 @@ outcome.
      (another campaign is live, live mail is uncertain, an integration
      check is out of date): "Something needs attention before going live."
      with one line each and a link to the page that fixes it, as on Check.
-     No primary. One of them is the final Testing check
+     No primary. Campaign settings, Dates and mail schedules and Pages and
+     emails refuse every change while going live, so a problem fixed there
+     has no link and adds "Stop go-live first: settings are locked while going
+     live." (#4019). A Ministry gone from ParishSoft is named, here and on
+     Check: "A campaign Ministry is no longer in ParishSoft: Choir. Remove it
+     in Campaign settings." One of them is the final Testing check
      ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)):
      the step and Confirm Production's final transaction, under the work
      lock, ask again whether a Testing answer or any record made from one
@@ -8710,7 +8759,7 @@ outcome.
      closes before the links are ready.
    - **Confirm Production dialog** (a full review). Title "Go live now?" or
      "Schedule the campaign?"; the body repeats only the target, the
-     headline counts (Families with an eligible email address, Family
+     invitation's planned send while it is still ahead, the headline counts (Families with an eligible email address, Family
      emails due at once and Report emails due at once, as the step shows
      them) and the caution "Families can open the form and emails start
      being sent. This cannot be undone after the campaign starts.", then
@@ -8749,11 +8798,13 @@ outcome.
      and the detail says so. The preview compared with the preparation
      outcomes stays in a disclosure under the boxes.
    - **Scheduled.** "Scheduled to start Sat, Nov 7, 9:00 AM. Emails follow
-     the mail schedules from then." Secondary: **Cancel go-live**, while the
+     the mail schedules from then.", then the invitation's planned send, as
+     on Confirm Production. Secondary: **Cancel go-live**, while the
      start has not passed and live delivery is not paused; otherwise a line
      says why it is not offered.
    - A campaign confirmed before its start that has since started, and a
-     closed campaign, say so in one line, with no action.
+     closed campaign, say so in one line, with no action; the started one
+     adds the invitation's planned send while it is still ahead.
    - While a direct activation's initial mail preparation is unfinished,
      the page draws the Go live step bar (Step 4 of 4: Activation, 3 of 4
      steps completed), above its self-updating part, so a page being

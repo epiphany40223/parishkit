@@ -26,6 +26,7 @@ from parishkit.stewardship.campaigns.credential_models import (
 from parishkit.stewardship.campaigns.models import (
     ActivationCatchUpDemand,
     CampaignTransition,
+    ScheduleRevision,
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
@@ -117,6 +118,14 @@ def test_cancel_go_live_dialog_is_exact_atomic_and_preserves_cleanup(
         assert page["Cache-Control"] == "no-store"
         assert b'value="review_cancel"' in page.content
         assert b"Scheduled to start" in page.content
+        # When the invitation goes out (#4019), from the applied schedule.
+        assert page.context["invitation_at"] == (
+            ScheduleRevision.objects.get(
+                kind="initial",
+                configuration=SystemConfiguration.objects.get().active_configuration_id,
+            ).due_at
+        )
+        assert b"The invitation to Families is planned for" in page.content
         # A scheduled campaign is the ordinary menu page: no step bar, and
         # no Refresh link (it updates itself).
         assert b"Step 4 of 4" not in page.content

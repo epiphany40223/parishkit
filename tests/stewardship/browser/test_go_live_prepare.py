@@ -172,6 +172,44 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
     assert len(reads) > seen + 1
 
 
+@pytest.mark.parametrize("width", [320, 390, 640, 768, 1000, 1280])
+def test_the_going_live_notice_follows_the_step_in_place(page, component_origin, width):
+    """The page-wide notice says what the step says (#4019): it waits for the
+    Administrator, then the site works by itself, then it waits for Confirm
+    Production. It changes in place, at one height, and is never an alert."""
+    from playwright.sync_api import expect
+
+    shown = ["/go-live-prepare-failed"]
+    page.route(
+        component_origin + "/go-live-prepare-failed",
+        lambda route: route.fulfill(
+            response=route.fetch(url=component_origin + shown[0], method="GET")
+        ),
+    )
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + shown[0])
+    notice = page.get_by_role("complementary", name="Going live")
+    expect(notice).to_contain_text("Going live waits for you.")
+    expect(notice.get_by_role("link", name="Open Prepare")).to_have_attribute(
+        "href", PREPARE
+    )
+    page.evaluate(MARK)
+    height = notice.bounding_box()["height"]
+    for path, words, link in (
+        ("/go-live-prepare-refresh", "The site does this by itself", None),
+        ("/go-live-prepare-ready", "Nothing reaches Families", CONFIRM),
+    ):
+        shown[0] = path
+        expect(notice).to_contain_text(words, timeout=15000)
+        assert notice.bounding_box()["height"] == pytest.approx(height, abs=0.6)
+        links = notice.get_by_role("link")
+        assert [item.get_attribute("href") for item in links.all()] == (
+            [link] if link else []
+        )
+        assert page.locator(".page-notices [role=alert]").count() == 0
+        assert page.evaluate(MARKED) == "kept"
+
+
 @pytest.mark.parametrize(
     ("path", "heading", "detail"),
     [

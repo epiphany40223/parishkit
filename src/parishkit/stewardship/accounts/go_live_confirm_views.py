@@ -144,7 +144,8 @@ def _context(shown):
             SimpleNamespace(
                 problems=shown.preview.problems,
                 configuration=shown.preview.readiness.configuration,
-            )
+            ),
+            going_live=True,
         )
         context["preview"] = shown.preview
     return context

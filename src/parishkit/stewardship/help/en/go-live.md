@@ -80,7 +80,12 @@ ends before you confirm, choose Refresh and check again.
 ## Confirm Production {#confirm}
 
 This step shows what confirming would do now: whether the campaign starts at
-once or is scheduled, and the emails due at once.
+once or is scheduled, when the invitation goes out, and the emails due at once.
+
+Confirm at least a day before the start date. Until the campaign
+starts you can still cancel. If you confirm on the start date or later, the
+emails due go out at once, and going live can't be cancelled. The campaign
+never goes live by itself: every page says when it waits for you.
 
 Choose **Confirm Production** and type Production. Before anything reaches
 Families, it checks readiness and the site's public web address again, and

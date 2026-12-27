@@ -1,0 +1,17 @@
+{% load i18n static %}{% comment %}
+  The page-wide going-live notice (#4019; go_live_banner), one slim notice:
+  information while the site works by itself, a warning with one link to the
+  step that waits while a person must act. ``step`` is go_live_banner's
+  GoLiveStep, or None once the go-live it told of is over.
+
+  admin-banners.html draws it on every Admin page as a standing banner, a
+  landmark and never an alert. The Go live steps update themselves, so their
+  regions carry this same markup (template[data-live-mirror]), and
+  live-status-v1.js puts it in the notice's place when it changed: the
+  notice never contradicts the step under it, is not announced again and
+  keeps its height (stewardship-admin.css).
+{% endcomment %}<aside data-admin-chrome class="notice notice-{% if step.waits %}warning{% else %}info{% endif %} notice-slim page-notice" aria-label="{% translate 'Going live' %}" data-go-live-banner="{% if step %}{{ step.state }}{% else %}over{% endif %}">
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#{% if step.waits %}i-warning{% else %}i-info{% endif %}"/></svg>
+  <p class="notice-body">{% if step %}<strong class="notice-title">{{ step.title }}</strong> {{ step.line }}{% else %}<strong class="notice-title">{% translate "This go-live is no longer in progress." %}</strong>{% endif %}</p>
+  {% if step.url %}<a class="notice-action" href="{{ step.url }}">{{ step.label }}</a>{% endif %}
+</aside>

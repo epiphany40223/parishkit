@@ -15,6 +15,7 @@ from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext
 from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.campaigns.cleanup_preview import (
@@ -29,6 +30,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.admission import _scope
 from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.source.ministry_catalog import missing_ministries
 from parishkit.stewardship.source.readiness import source_readiness
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
@@ -71,8 +73,10 @@ PROBLEMS = {
         "Select an available template for every mail schedule."
     ),
     "ministry_selection_required": MINISTRIES_MISSING,
+    # Named when they can be (``_missing_ministries``, #4019).
     "ministry_mapping_unavailable": _(
-        "Review Ministries missing from the current source."
+        "This campaign's Ministries can't be checked until its ParishSoft data is "
+        "loaded."
     ),
     "financial_mapping_incomplete": _(
         "Complete the commitment and comparison periods, fund mappings and "
@@ -181,6 +185,10 @@ FIXES = {
 }
 # The tab of Pages and emails that lists what a problem is about.
 _FIX_TABS = {"family_email_unsendable": "emails", "page_reference_unavailable": "form"}
+# The fixing pages that refuse a change while going live (campaign_views._state).
+_LOCKED = {"campaign_settings", "schedule_settings", "content_catalog"}
+# ParishSoft data that is no word on this campaign's Ministries.
+_NO_SOURCE = {"tenant_unavailable", "source_scope_changed", "full_refresh_required"}
 
 
 # Every Check step action, by its form's ``action``, with its other fields.
@@ -387,7 +395,28 @@ def _warnings():
     }
 
 
-def _problems(preview):
+def _missing_ministries():
+    """Words naming the campaign's Ministries that are gone from ParishSoft, or
+    None when none is (their ParishSoft data was read again meanwhile)."""
+    configuration = SystemConfiguration.objects.select_related(
+        "active_configuration", "current_campaign"
+    ).get()
+    names = [
+        row["name"]
+        for row in missing_ministries(configuration, configuration.current_campaign)
+    ]
+    if not names:
+        return None
+    return ngettext(
+        "A campaign Ministry is no longer in ParishSoft: %(names)s. Remove it in "
+        "Campaign settings.",
+        "Campaign Ministries are no longer in ParishSoft: %(names)s. Remove them "
+        "in Campaign settings.",
+        len(names),
+    ) % {"names": ", ".join(names)}
+
+
+def _problems(preview, *, going_live=False):
     """Each readiness problem as ``{"text", "links"}``, in order.
 
     ``links`` are ``(url, label)`` pairs for the pages that fix it: none for
@@ -395,6 +424,11 @@ def _problems(preview):
     selected Family email, named by its subject rather than a number
     (#1585), each opening its Preview and test email page. A sample that
     counted until something changed says so (#4020).
+
+    While ``going_live`` (Confirm Production), the campaign's own pages
+    refuse every change, so a problem fixed there says to stop go-live
+    first and links no page that would refuse (#4019); Stop go-live stands
+    below it.
     """
     lines = []
     for code in preview.problems:
@@ -411,6 +445,17 @@ def _problems(preview):
             ]
         else:
             name = FIXES.get(code)
+            if code == "ministry_mapping_unavailable":
+                if _NO_SOURCE.isdisjoint(preview.problems):
+                    text = _missing_ministries() or text
+                else:
+                    name = "source_refresh"
+            if going_live and name in _LOCKED:
+                text = _(
+                    "%(problem)s Stop go-live first: settings are locked while going "
+                    "live."
+                ) % {"problem": text}
+                name = None
             tab = _FIX_TABS.get(code)
             links = (
                 [

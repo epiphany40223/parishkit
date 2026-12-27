@@ -230,9 +230,31 @@ def _again_reason(attempt, refresh, links, instant):
     return None
 
 
-def _started(actor, row):
-    """The Prepare step of an open go-live request ``row`` (see ``read``)."""
-    instant = database_now()
+@dataclass(frozen=True)
+class Standing:
+    """Where an open go-live request stands, for any viewer (``standing``).
+
+    ``state`` and ``reason`` are ``Prepare``'s; ``boxes`` the stage boxes,
+    ``cleanup`` the first one's state, ``attempts`` how many attempts were
+    begun and ``refresh_task`` the current attempt's own refresh.
+    """
+
+    state: str
+    reason: str | None
+    boxes: tuple
+    cleanup: str
+    attempts: int
+    refresh_task: TaskRun | None
+
+
+def standing(row, instant):
+    """Where the open go-live request ``row`` stands at ``instant``.
+
+    The one rule for whether the site works by itself or waits for a
+    person: the Prepare step and the page-wide going-live notice
+    (``go_live_banner``, #4019) both draw it. It takes no lock and names no
+    viewer.
+    """
     found = attempts(row)
     attempt = found[-1] if found else None
     cleanup = {
@@ -248,30 +270,55 @@ def _started(actor, row):
     if cleanup == "done" and refresh == "done":
         links = "done" if covers_population(row.campaign) else "failed"
     reason = _again_reason(attempt, refresh, links, instant)
-    states = {"cleanup": cleanup, "refresh": refresh, "links": links}
+    if instant >= row.campaign.active_configuration.ends_at:
+        state, reason = "closed", None
+    elif cleanup == "failed":
+        state, reason = "failed", "cleanup"
+    elif reason is not None:
+        state = "again"
+    elif links == "done":
+        state = "ready"
+    else:
+        state, reason = "running", "refresh" if cleanup == "done" else "cleanup"
+    return Standing(
+        state,
+        reason,
+        _boxes({"cleanup": cleanup, "refresh": refresh, "links": links}),
+        cleanup,
+        len(found),
+        refresh_task,
+    )
+
+
+def _started(actor, row):
+    """The Prepare step of an open go-live request ``row`` (see ``read``)."""
+    found = standing(row, database_now())
+    reason = found.reason
     common = {
         "request": row,
-        "boxes": _boxes(states),
-        "stop_kind": "cleanup" if cleanup != "done" else None,
+        "boxes": found.boxes,
+        "stop_kind": "cleanup" if found.cleanup != "done" else None,
         "controls": {"stop": sign(actor, row, "stop")},
     }
-    if instant >= row.campaign.active_configuration.ends_at:
-        return Prepare("closed", **common)
-    if cleanup == "failed":
+    if found.state == "failed":
         task = _latest(row.task_id)
         common["controls"]["retry"] = sign(
             actor, row, "retry_task", task=task.pk, version=task.version
         )
-        return Prepare("failed", reason="cleanup", failed_at=task.updated_at, **common)
-    if reason is not None:
-        common["controls"]["again"] = sign(actor, row, "again", number=len(found) + 1)
+        return Prepare("failed", reason=reason, failed_at=task.updated_at, **common)
+    if found.state == "again":
+        common["controls"]["again"] = sign(
+            actor, row, "again", number=found.attempts + 1
+        )
         return Prepare(
             "again",
             reason=reason,
-            failed_at=refresh_task.updated_at if reason == "refresh_failed" else None,
+            failed_at=found.refresh_task.updated_at
+            if reason == "refresh_failed"
+            else None,
             **common,
         )
-    if links == "done":
+    if found.state == "ready":
         return Prepare(
             "ready",
             confirm_url=reverse("admin:go_live_confirm"),
@@ -280,12 +327,6 @@ def _started(actor, row):
             ),
             **common,
         )
-    if cleanup != "done":
-        return Prepare(
-            "running",
-            reason="cleanup",
-            done=row.processed_count,
-            total=row.inventory_total,
-            **common,
-        )
-    return Prepare("running", reason="refresh", **common)
+    if reason == "cleanup":
+        common |= {"done": row.processed_count, "total": row.inventory_total}
+    return Prepare(found.state, reason=reason, **common)
