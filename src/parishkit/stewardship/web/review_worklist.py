@@ -215,12 +215,13 @@ STAGE_LOOK = {Stage.ENTERED_INCORRECTLY: "error"}
 NOT_SEEN = "not_seen"
 # The line an Ignored item gains when a refresh finds ParishSoft holding the
 # Family's answer (refresh rule 1, #1689): the reviewer's note, never a
-# change of stage.
+# change of stage. A pledge has its own words here and below (#4030).
 NOW_MATCHES = "ParishSoft now matches the Family's answer."
 # The line an item before its step gains when ParishSoft already holds its
 # value (refresh rule 1, strict phase order, #1890): the item keeps its
 # stage, so the reviewer can Accept quickly and Staff know there is nothing
-# to type. Every ParishSoft-backed stream uses it.
+# to type. A pledge, whose amount alone is compared, has its own words
+# (``pledge_review_views.held_words``, #4030).
 ALREADY_HELD = "ParishSoft already holds this value."
 EVERY_STAGE = "all"
 # Why an item that withholds its undo cannot be changed on its row.

@@ -50,6 +50,11 @@ The box in the table's heading ticks every row on the page that can be
 decided. The window that opens says how many items it records, and one note
 can cover them all.
 
+Before you mark rows you typed from a
+[downloaded list](help:review-lists#download), compare the number ticked, all
+pages together, with the rows in the file: someone may have accepted more
+since. Or let one person at a time enter a list.
+
 Ticks cover the page you are on. To tick rows, show 100 per page or fewer. A
 button waits until every ticked row offers it. If someone else changed one
 first, nothing is recorded.

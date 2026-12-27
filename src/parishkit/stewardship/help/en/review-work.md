@@ -56,8 +56,9 @@ On a later visit to its form, a Family sees the values you accepted, edited
 or added. For a change you ignored, it sees ParishSoft's value where the form
 can show it, and otherwise its own answer.
 
-Edit a Family's answer only to make a correction the Family asked for, or to
-make it consistent. For example, write “St.” for “Street”.
+Edit a Family's answer only to make a correction the Family asked for, to
+make it consistent, or to take out a duplicate pledge. For example, write “St.”
+for “Street”.
 
 ## Families no longer in the campaign {#left}
 
@@ -85,7 +86,8 @@ stages it needs. [Census changes](page:census_changes) uses the most.
 - **To handle**: accepted; someone will follow it up, as on
   [Additional information](page:information_queue).
 - **Handled**: followed up.
-- **Confirmed**: a refresh shows it in ParishSoft.
+- **Confirmed**: a refresh shows it in ParishSoft. For a pledge, it checks only
+  the amount.
 - **Ignored**: declined; nothing will be done.
 - **History**: replaced or withdrawn; nothing to do.
 

@@ -370,7 +370,7 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
     confirmed = row(page, 9)
     assert confirmed.locator(".stage-chip").inner_text().strip() == "Confirmed"
     visible(undo(page, 9))
-    assert "ParishSoft now matches the Family's answer." in row(page, 6).inner_text()
+    assert "ParishSoft now holds the Family's amount." in row(page, 6).inner_text()
     # #1747: a Conflict is decided again against ParishSoft now. #1890: a
     # pledge ParishSoft already holds keeps its stage and says so: To review
     # offers the decisions (never Entered by hand), To enter by hand its
@@ -389,7 +389,10 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
     ):
         already = row(page, index)
         assert already.locator(".stage-chip").inner_text().strip() == stage_word
-        assert "ParishSoft already holds this value." in already.inner_text()
+        assert (
+            "ParishSoft already holds this amount. Check the frequency."
+            in already.inner_text()
+        )
         assert offered(already) == actions
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
