@@ -334,6 +334,9 @@ SHAPING_STEPS = frozenset(
         # A refused form's page that could not be drawn, answered with the
         # plain refusal instead (#3456, web.error_pages.refused_form_page).
         "refused_form_page",
+        # Why a change is not applied yet, on Change status (#4055,
+        # accounts.change_waits.mail_wait), left out as unread.
+        "change_wait",
     }
 )
 # The closed ``reason`` words, by the event that may carry them. A consumer

@@ -54,7 +54,7 @@ before. In short:
   takes, and warns when many Families wait.
 - The invitation's text is wrong: [pause mail](page:delivery_control), settle
   any email marked Not sure it arrived, correct the text, wait until the change
-  is applied, then resume. If you chose **Stop this send** on
+  is applied (if it waits, it says why), then resume. If you chose **Stop this send** on
   [Mail queue](page:mail_queue) instead, end with **Send to the rest** there.
   Until then the other Families get nothing.
 - Many emails of a send failed before they were sent: once the cause is fixed,

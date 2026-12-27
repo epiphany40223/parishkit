@@ -45,7 +45,15 @@
   "this change" rather than "your change", and a Made by line under the
   Request line names who made it. The line is drawn with the page, never
   added by a poll, so nothing moves.
-{% endcomment %}<section class="panel" role="status" aria-live="polite" data-live-status="configuration"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-state="{{ receipt.state }}"{% if receipt.state != 'applied' and receipt.state != 'failed' and receipt.state != 'cancelled' %} data-live-pending data-live-running{% endif %}>
+  Change status alone passes mail_wait (accounts.change_waits.mail_wait) and
+  may_settle: while an email holds the change, or the one before it, the
+  panel says so
+  in place of how long a change usually takes (change-wait.html, #4055). An
+  invisible copy of the longest reason keeps that paragraph's room, so a poll
+  that brings or takes away the reason moves nothing below it. During a send
+  the reason can come and go: data-live-once has its words read out only the
+  first time.
+{% endcomment %}<section class="panel" role="status" aria-live="polite" data-live-once data-live-status="configuration"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-state="{{ receipt.state }}"{% if receipt.state != 'applied' and receipt.state != 'failed' and receipt.state != 'cancelled' %} data-live-pending data-live-running{% endif %}>
 {% if receipt.state == 'applied' %}
   <h2 class="live-done">{% if author %}{% translate "Applied: the change is saved" %}{% else %}{% translate "Applied: your change is saved" %}{% endif %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
 {% if ministries %}  <p data-change-ministries>{{ ministries }}</p>
@@ -57,8 +65,8 @@
   {% elif receipt.failure_code == 'actor_unauthorized' %}<p>{% if author %}{% translate "The account that made this change is no longer allowed to make it, so it was not applied. Nothing was changed." %}{% else %}{% translate "Your account is no longer allowed to make this change, so it was not applied. Nothing was changed." %}{% endif %}</p>
   {% else %}<p>{% translate "Review the current configuration before starting a new change." %}</p>{% endif %}
 {% else %}
-  {% if author %}{% translate "Applying this change…" as running %}{% else %}{% translate "Applying your change…" as running %}{% endif %}{% include 'stewardship/live-running.html' with message=running %}
-  <p>{% translate "This usually takes a few seconds. The change is not saved until this page says Applied." %}</p>
+  {% if mail_wait %}{% translate "Waiting to apply…" as running %}{% elif author %}{% translate "Applying this change…" as running %}{% else %}{% translate "Applying your change…" as running %}{% endif %}{% include 'stewardship/live-running.html' with message=running %}
+  <div class="change-wait">{% if mail_wait %}{% include 'stewardship/change-wait.html' with wait=mail_wait %}{% else %}<p>{% translate "This usually takes a few seconds. The change is not saved until this page says Applied." %}</p>{% endif %}{% include 'stewardship/change-wait.html' with ghost=True %}</div>
   <template data-live-refused><h2>{% translate "Status unavailable" %}</h2><p>{% translate "This page can no longer check the change, because your sign-in ended or your account no longer has access to its status. If the change removed your own access, it was probably applied; another Administrator can confirm it." %}</p><p>{% translate "Request:" %} {{ receipt.request_id }}</p></template>
 {% endif %}
   <p>{% translate "Request:" %} {{ receipt.request_id }}</p>

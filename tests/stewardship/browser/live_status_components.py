@@ -16,6 +16,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.campaign_wizard import task_stages
+from parishkit.stewardship.accounts.change_waits import MailWait
 from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
 from parishkit.stewardship.accounts.integration_forms import IntegrationForm
 from parishkit.stewardship.campaigns.domain import Percentage
@@ -71,6 +72,12 @@ CHANGE_CANCELLED = "/live-change-cancelled"
 CHANGE_STUCK_APPLIED = "/live-change-stuck-applied"
 # The same change opened while still staged, before it offers Cancel.
 CHANGE_STUCK_LATER = "/live-change-stuck-later"
+# A change that an email holds (#4055): emails still being sent, one Not sure
+# it arrived, several of those, and a change behind a held one.
+CHANGE_SENDING = "/live-change-sending"
+CHANGE_UNSURE = "/live-change-unsure"
+CHANGE_UNSURE_SEVERAL = "/live-change-unsure-several"
+CHANGE_EARLIER = "/live-change-earlier"
 CANCEL_REASON = "The parish decided to keep the date."
 # A ready file whose download window ends EXPORT_WINDOW_LEFT after the page's
 # server time (#1398), so a fake clock can pass its end.
@@ -229,11 +236,12 @@ def components(context, admin):
             },
         )
 
-    def change(state, request=None, *, cancel=None, reason=None):
+    def change(state, request=None, *, cancel=None, reason=None, wait=None):
         """Change status for a Parish settings change ``request`` in ``state``.
 
         ``cancel`` and ``reason`` are ``live_end_date.cancel_offer``'s answer
-        for a live end-date change (#2808).
+        for a live end-date change (#2808); ``wait`` is the ``MailWait`` that
+        holds the change (#4055).
         """
         request = request or UUID(int=722)
         return render_to_string(
@@ -242,6 +250,8 @@ def components(context, admin):
             | {
                 "receipt": {"state": state, "request_id": request},
                 "cancel": cancel,
+                "mail_wait": wait,
+                "may_settle": True,
                 "cancel_reason": reason,
                 "cancel_limit": 1024,
                 "cancel_limit_text": "1,024",
@@ -424,6 +434,14 @@ def components(context, admin):
         ),
         CHANGE: change("staged"),
         "/live-change-applied": change("applied"),
+        CHANGE_SENDING: change("staged", wait=MailWait(pausable=True)),
+        CHANGE_EARLIER: change(
+            "staged", wait=MailWait(url="/live-change-first", earlier=True)
+        ),
+        CHANGE_UNSURE: change("staged", wait=MailWait(1, "/live-change-email")),
+        CHANGE_UNSURE_SEVERAL: change(
+            "staged", wait=MailWait(12, "/live-change-email")
+        ),
         CHANGE_STUCK: change("validating", CANCELLING, cancel="offer"),
         CHANGE_CANCELLED: change(
             "validating", CANCELLING, cancel="recorded", reason=CANCEL_REASON

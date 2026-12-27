@@ -52,6 +52,10 @@
 // data-live-announce sentence instead, which is copied into the page's
 // [data-live-announcer] element only when that sentence changes.
 //
+// A region that is itself aria-live and may return to words it already said
+// (Change status while a send holds the change, #4055) is marked
+// data-live-once: a swap that brings such words back is not read out again.
+//
 // A status read answered 410 Gone settles the region: the answer's
 // [data-live-gone] element (an ended export's "no longer available"
 // notice, #1398) replaces the region's contents and watching stops; a 410
@@ -337,6 +341,7 @@
     // Checks failed in a row, and whether the region says when it is not
     // current rather than under itself (see the header).
     let failures = 0;
+    const said = new Set([region.textContent]); // for data-live-once
     let ended = 0; // checks ended at their limit since one last worked
     const saysCurrent = region.hasAttribute("data-live-not-current");
 
@@ -892,6 +897,14 @@
       [...fresh.attributes].forEach((attribute) => {
         region.setAttribute(attribute.name, attribute.value);
       });
+      if (region.hasAttribute("data-live-once")) {
+        // Quiet for this swap only: polite again well before the next poll.
+        if (said.has(region.textContent)) {
+          region.setAttribute("aria-live", "off");
+          window.setTimeout(() => region.setAttribute("aria-live", "polite"), 1000);
+        }
+        said.add(region.textContent);
+      }
       localize(region);
       elapsed();
       refocus(key);

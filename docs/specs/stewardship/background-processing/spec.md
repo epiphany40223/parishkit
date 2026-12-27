@@ -727,7 +727,11 @@ The change is rejected while an old-revision outbox row is `submitting` or
 resolution; while an old-revision occurrence is `delivery_unknown`, is
 `running` with no message yet, or is `pending` while its task is running or
 abandoned. The Admin must wait for provider submission to finish or resolve
-the unknown result. Otherwise the transaction creates the replacement
+the unknown result. A change confirmed meanwhile, such as a corrected text of
+the email being sent, stays with the configuration installer, which tries it
+again until nothing blocks it; Change status
+[says why it waits](../ui-conventions/spec.md#review-apply-and-change-status).
+Otherwise the transaction creates the replacement
 revision or removal marker, changes every old-revision `pending` or `retry_wait`
 outbox row to `cancelled`, marks every old-revision `pending` or `running`
 occurrence `skipped` with reason `schedule_replaced` or `schedule_removed`,
