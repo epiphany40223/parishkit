@@ -60,6 +60,8 @@ SCRIPT = ROOT / "tools" / "stewardship-ops" / "pk-restore"
 UUID = "00000000-0000-4000-8000-000000000000"
 IMAGE = "ghcr.io/example/stewardship@sha256:" + "b" * 64
 SET = "20261010T020000Z"
+# How flock is asked for the run's own lock, on the runtime root (#3983).
+ROOT_LOCK = "-E 75 -n 8"
 # Step 8's recreate of valkey, so it reads the restored ACL file (#2631).
 RECREATE_VALKEY = " up --detach --wait --force-recreate --no-deps valkey"
 HELP = (
@@ -389,11 +391,13 @@ def host(tmp_path):
     # The off-site copy lock (#235): util-linux flock is not on every test
     # host, so the stand-in records each call (its options and descriptor)
     # and exits with FAKE_FLOCK_FAIL when set (75 is `flock -E 75 -w`'s
-    # expired wait). The lock needs GNU stat and ln.
+    # expired wait), or FAKE_ROOT_LOCK for the run's own lock on the runtime
+    # root (#3983). The lock needs GNU stat and ln.
     stub(
         bin_dir,
         "flock",
         '#!/usr/bin/env bash\necho "$*" >>"$FAKE_STATE/flock"\n'
+        f'[ "$*" != "{ROOT_LOCK}" ] || exit "${{FAKE_ROOT_LOCK:-0}}"\n'
         '[ -z "${FAKE_FLOCK_FAIL:-}" ] || exit "$FAKE_FLOCK_FAIL"\n',
     )
     install_gnu_tools(bin_dir)
@@ -675,8 +679,8 @@ def test_a_run_restores_and_stops_for_the_review(host):
         "manifest_digest",
         "pull --quiet " + IMAGE,
         " validate-deployment --config /run/operator.yaml",
-        " restore-check --manifest /set/manifest.json",
         'rm -rf -- "$1"/pk-restore-* sh /var/lib/postgresql',
+        " restore-check --manifest /set/manifest.json",
         "pg_database_size",
         " collect-static --destination ",
         " stop web worker scheduler caddy",
@@ -1255,8 +1259,7 @@ def test_from_four_puts_a_config_left_between_its_two_moves_back(host, beside):
     assert json.loads((root / "config/services/web.yaml").read_text())["set"]
     assert (root / f"config{EARLIER}").is_dir()
     # The lock was asked for before the move, then again in step 1.
-    asked = (host["tmp"] / "state" / "flock").read_text().splitlines()
-    assert asked == ["-E 75 -w 60 9"] * 2
+    assert flock_calls(host) == ["-E 75 -w 60 9"] * 2
 
 
 def test_a_refusal_after_config_is_back_says_so_and_can_be_repeated(host):
@@ -1373,7 +1376,11 @@ def test_a_config_that_came_back_during_the_wait_is_left_alone(host):
     the state is looked at again under the lock."""
     moved = between_the_moves(host)
     config = host["root"] / "config"
-    stub(host["tmp"] / "bin", "flock", f'#!/usr/bin/env bash\nmkdir "{config}"\n')
+    stub(
+        host["tmp"] / "bin",
+        "flock",
+        f'#!/usr/bin/env bash\n[ "$*" = "{ROOT_LOCK}" ] || mkdir "{config}"\n',
+    )
     result, calls = restore(host, "--from", "4")
     assert result.returncode == 1
     assert "changed meanwhile" in output(result)
@@ -1625,6 +1632,7 @@ def test_a_staging_directory_that_cannot_be_removed_is_not_reported_removed(host
 
 
 STAGING = ".restore-staging."
+DUMP = ".restore-dump."
 
 
 def leave_staging(host, name=f"{STAGING}aB3xY9"):
@@ -1688,16 +1696,17 @@ def test_a_resume_after_the_load_removes_a_staging_folder_too(host):
         ("no dot", "its name is not one that this script makes"),
     ],
 )
-def test_what_may_not_be_a_staging_folder_is_left_alone_and_named(host, state, why):
+@pytest.mark.parametrize("kind", [STAGING, DUMP])
+def test_what_may_not_be_a_killed_runs_is_left_alone_and_named(host, kind, state, why):
     """The site's own user can put anything in the runtime root, and root
     deletes what passes; so anything else stays, and the run goes on (#3799)."""
     names = {
-        "a longer name": f"{STAGING}aB3xY9z",
-        "a shorter name": f"{STAGING}aB3xY",
-        "another sign": f"{STAGING}aB3-Y9",
-        "no dot": ".restore-staging-aB3xY9",
+        "a longer name": f"{kind}aB3xY9z",
+        "a shorter name": f"{kind}aB3xY",
+        "another sign": f"{kind}aB3-Y9",
+        "no dot": f"{kind[:-1]}-aB3xY9",
     }
-    left = host["root"] / names.get(state, f"{STAGING}aB3xY9")
+    left = host["root"] / names.get(state, f"{kind}aB3xY9")
     outside = host["tmp"] / "outside"
     outside.mkdir()
     (outside / "kept").write_text("kept\n")
@@ -1714,7 +1723,7 @@ def test_what_may_not_be_a_staging_folder_is_left_alone_and_named(host, state, w
     # Beside it, one that is a killed run's still goes.
     gone = None
     if state in names:
-        gone = leave_staging(host, f"{STAGING}ZZZZZZ")
+        gone = leave_staging(host, f"{kind}ZZZZZZ")
     result, _ = restore(host)
     text = output(result)
     assert result.returncode == 0, text
@@ -1764,7 +1773,7 @@ def test_a_staging_folder_goes_before_the_room_is_measured(host):
     assert result.returncode == 1
     text = output(result)
     assert text.index(f"removed {left}") < text.index("KiB free")
-    assert "nothing changed but the staging folder removed above." in text
+    assert "nothing changed but the leftover folder removed above." in text
     assert not left.exists()
 
 
@@ -1808,7 +1817,11 @@ def test_the_staging_folders_are_listed_again_under_the_lock(host, happens):
         change = f'rm -rf "{left}"'
     else:
         change = f'mkdir "{left}"'
-    stub(host["tmp"] / "bin", "flock", f"#!/usr/bin/env bash\n{change}\n")
+    stub(
+        host["tmp"] / "bin",
+        "flock",
+        f'#!/usr/bin/env bash\n[ "$*" = "{ROOT_LOCK}" ] || {change}\n',
+    )
     result, _ = restore(host)
     text = output(result)
     assert result.returncode == 0, text
@@ -2203,19 +2216,23 @@ def sh_c_scripts(text):
 
 
 # updater_hold's script: the words of each call follow it later (#3555).
-WITHOUT_LOCKS = ("'", 'exec 4<&- 5<&- 6<&-; exec "$@"', " sh)\n")
+# The restore's own two locks are closed the same way (#3983).
+WITHOUT_LOCKS = [
+    ("'", f'exec {closed}; exec "$@"', " sh)\n")
+    for closed in ("4<&- 5<&- 6<&-", "8<&- 9<&-")
+]
 
 
 def test_every_sh_c_script_is_fixed_text():
     """No `sh -c` script is built from a value: each is single-quoted, or
     (stop_conversion's) expands only the process-tree block's own two
     functions, and its values follow as positional parameters (PS-R-001,
-    proposed, #2670). The one that closes the updater's locks is held to
-    its exact text, since its values do not follow there."""
+    proposed, #2670). The two that close locks are held to their
+    exact text, since their values do not follow there."""
     scripts = sh_c_scripts(SCRIPT.read_text())
-    locks = [s for s in scripts if (*s[:2], s[2][:5]) == WITHOUT_LOCKS]
-    assert len(locks) == 1
-    scripts.remove(locks[0])
+    locks = [s for s in scripts if (*s[:2], s[2][:5]) in WITHOUT_LOCKS]
+    assert [(*s[:2], s[2][:5]) for s in locks] == WITHOUT_LOCKS
+    scripts = [s for s in scripts if s not in locks]
     assert len(scripts) == 7
     for quote, script, after in scripts:
         assert after.startswith(' sh "$'), (script, after)
@@ -3624,9 +3641,11 @@ def test_a_new_host_creates_the_login_through_the_restore_grants(new_host, drill
 
 
 def flock_calls(host):
-    """The flock stand-in's recorded calls, one per line."""
+    """The flock stand-in's recorded calls, one per line, but the run's own
+    lock on the runtime root (#3983), which every run takes first."""
     path = host["tmp"] / "state" / "flock"
-    return path.read_text().splitlines() if path.exists() else []
+    calls = path.read_text().splitlines() if path.exists() else []
+    return [call for call in calls if call != ROOT_LOCK]
 
 
 def assert_lock_waits(calls, limit):
@@ -3688,6 +3707,364 @@ def test_one_off_containers_do_not_inherit_the_copy_lock(host):
     assert result.returncode == 0, output(result)
     assert flock_calls(host) and any(" run --name " in call for call in calls)
     assert not (host["tmp"] / "state" / "held-fds").exists()
+
+
+# ---------------------------------------------------------------------------
+# The dump copy that the checks read (#3983).
+
+
+def before_608(host):
+    """Make the set one from before #608; return the extra options it needs."""
+    manifest = json.loads(host["manifest"].read_text())
+    del manifest["image"], manifest["migrations"]
+    host["manifest"].write_text(json.dumps(manifest))
+    host["env"]["FAKE_RECORDED"] = sha256(host["manifest"])
+    return ("--image", IMAGE)
+
+
+def dump_run(request, kind):
+    """The host and the options of one kind of run."""
+    if kind in ("same host", "old set"):
+        host = request.getfixturevalue("host")
+        return host, before_608(host) if kind == "old set" else ()
+    host = request.getfixturevalue("new_host")
+    options = ["--manifest-digest", sha256(host["manifest"])]
+    return host, ("--drill" if kind == "drill" else "--replacement", *options)
+
+
+COPYING = pytest.mark.parametrize("kind", ["old set", "replacement"])
+
+
+def dump_copies(host):
+    """What is in the runtime root under the dump copy's name."""
+    return list(host["root"].glob(".restore-dump*"))
+
+
+@pytest.mark.parametrize("kind", ["same host", "old set", "replacement", "drill"])
+def test_the_checks_dump_copy_is_private_and_goes(request, kind):
+    """Only the file goes to the containers' user and into the containers; a
+    same-host run of a set that lists its migrations makes no copy."""
+    host, options = dump_run(request, kind)
+    bin_dir = host["tmp"] / "bin"
+    stub(
+        bin_dir,
+        "docker",
+        FAKE_DOCKER.replace(
+            'echo "$*" >>"$FAKE_LOG"\n',
+            'echo "$*" >>"$FAKE_LOG"\n'
+            f'for place in "{host["root"]}"/.restore-dump.*{{,/*}}; do\n'
+            '    [ ! -e "$place" ] || stat -c "%a %F" "$place" >>"$FAKE_STATE/modes"\n'
+            "done\n",
+            1,
+        ),
+    )
+    stub(
+        bin_dir,
+        "chown",
+        '#!/usr/bin/env bash\necho "$PWD: $*" >>"$FAKE_STATE/chown"\n'
+        f'exec {shutil.which("chown")} "$@"\n',
+    )
+    result, calls = restore(host, *options)
+    assert result.returncode == 0, output(result)
+    assert dump_copies(host) == []
+    assert list((host["tmp"] / "work").iterdir()) == []
+    readers = [
+        call
+        for call in calls
+        if " restore-check " in call or " --entrypoint pg_restore " in call
+    ]
+    given = (host["tmp"] / "state" / "chown").read_text().splitlines()
+    given = [line for line in given if ".restore-dump" in line]
+    if kind == "same host":
+        assert len(readers) == 1 and "database.pgdump" not in readers[0]
+        assert given == [] and not (host["tmp"] / "state" / "modes").exists()
+        return
+    assert len(readers) == (1 if kind == "old set" else 2)
+    folder = re.escape(str(host["root"])) + r"/\.restore-dump\.[A-Za-z0-9]{6}"
+    for call in readers:
+        mount = (
+            rf"source={folder}/database\.pgdump,target=/set/database\.pgdump,readonly"
+        )
+        assert re.search(mount, call), call
+        assert not re.search(rf"source={folder},", call), call
+    # Inside the folder, by relative name, and never the folder itself.
+    assert len(given) == 1
+    assert re.fullmatch(rf"{folder}: -h \d+:\d+ database\.pgdump", given[0])
+    modes = set((host["tmp"] / "state" / "modes").read_text().splitlines())
+    assert modes == {"700 directory", "600 regular file"}
+
+
+def start_and_hang(host, *options, seconds):
+    """Start a run, with the real flock from here on, and return its process
+    once its restore-check, which reads the dump copy, hangs for ``seconds``."""
+    real = shutil.which("flock")
+    if real is None:
+        not_installed("flock")
+    stub(host["tmp"] / "bin", "flock", f'#!/usr/bin/env bash\nexec {real} "$@"\n')
+    typed = host["tmp"] / "typed"
+    typed.write_text(UUID + "\n")
+    with typed.open() as typed_in:
+        process = subprocess.Popen(
+            ["bash", str(SCRIPT), "run", *arguments(host, *options)],
+            stdin=typed_in,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={
+                **host["env"],
+                "FAKE_HANG": " restore-check --manifest",
+                "FAKE_HANG_SECONDS": str(seconds),
+            },
+        )
+    deadline = time.monotonic() + 30
+    while not (host["tmp"] / "state" / "hang.pid").exists():
+        if process.poll() is not None or time.monotonic() > deadline:
+            # Only the test's own child; kill() does nothing once it ended.
+            process.kill()
+            process.wait(timeout=10)
+            pytest.fail("the run never reached its restore-check")
+        time.sleep(0.05)
+    return process
+
+
+@COPYING
+def test_a_run_killed_with_its_dump_copy_is_cleaned_up_by_the_next(request, kind):
+    """SIGKILL between the copy and its removal: `plan` names what is left,
+    and the next run names and removes it, once the call that the killed run
+    was waiting for has ended; until then it says so and leaves the copy."""
+    host, options = dump_run(request, kind)
+    process = start_and_hang(host, *options, seconds=8)
+    process.kill()
+    assert process.wait(timeout=10) == -signal.SIGKILL
+    (left,) = dump_copies(host)
+    assert (left / "database.pgdump").read_bytes() == host["dump"].read_bytes()
+    result, _ = restore(host, *options, mode="plan")
+    assert f"found {left}: a killed run leaves an unencrypted copy" in output(result)
+    result, calls = restore(host, *options)
+    assert result.returncode == 1 and calls == [], output(result)
+    assert "or what a killed one started is still ending" in output(result)
+    assert f"found {left}: " in output(result) and left.exists()
+    deadline = time.monotonic() + 40
+    while subprocess.run(["flock", "-n", str(host["root"]), "true"]).returncode:
+        assert time.monotonic() < deadline, "the killed run's lock was never let go"
+        time.sleep(0.1)
+    result, _ = restore(host, *options)
+    text = output(result)
+    assert result.returncode == 0, text
+    removed = text.index(f"removed {left}, a killed run's unencrypted copy")
+    assert text.index(f"found {left}: ") < removed < text.index("restore-check: {")
+    assert dump_copies(host) == []
+
+
+@COPYING
+def test_a_second_run_at_once_says_so_and_changes_nothing(request, kind):
+    """It leaves the copy that the first one reads, which then goes on."""
+    host, options = dump_run(request, kind)
+    process = start_and_hang(host, *options, seconds=8)
+    try:
+        (copy,) = dump_copies(host)
+        result, calls = restore(host, *options)
+        assert process.poll() is None, "the first run ended too soon to tell"
+        text = output(result)
+        assert result.returncode == 1 and calls == [], text
+        assert f"another pk-restore works on {host['root']}, or waits" in text
+        assert f"Find it with: sudo fuser -v {host['root']}\n" in text
+        assert "up to 11 minutes in the checks, about an hour in step 6" in text
+        assert "Refused before anything stopped; nothing changed." in text
+        assert "TIMEOUT" not in text and (copy / "database.pgdump").exists()
+        assert process.wait(timeout=40) == 0
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+    assert dump_copies(host) == []
+
+
+def test_a_lock_that_fails_otherwise_is_not_called_another_run(host):
+    """Only flock's 75 means that it is held."""
+    result, calls = restore(host, FAKE_ROOT_LOCK="1")
+    assert result.returncode == 1 and calls == []
+    assert "exited with status 1" in output(result)
+    assert "another pk-restore" not in output(result)
+
+
+@COPYING
+@pytest.mark.parametrize("end", ["a refusal", "a signal"])
+def test_every_end_that_can_be_caught_removes_the_dump_copy(request, kind, end):
+    """At once, as before; a signal waits for the call that it came in."""
+    host, options = dump_run(request, kind)
+    if end == "a refusal":
+        result, calls = restore(host, *options, FAKE_CHECK="1")
+        assert result.returncode == 1
+        assert "restore-check refused (exit 1)" in output(result)
+        assert any(".restore-dump." in call for call in calls)
+    else:
+        process = start_and_hang(host, *options, seconds=2)
+        assert dump_copies(host)
+        process.terminate()
+        assert process.wait(timeout=30) == 128 + signal.SIGTERM
+    assert dump_copies(host) == []
+
+
+@COPYING
+def test_a_dump_copy_that_cannot_be_removed_is_said_to_stay(request, kind):
+    """The log says to remove it by hand; the next run would too."""
+    host, options = dump_run(request, kind)
+    stub(
+        host["tmp"] / "bin",
+        "rm",
+        '#!/usr/bin/env bash\ncase "$*" in *.restore-dump.*) exit 1;; esac\n'
+        'exec /bin/rm "$@"\n',
+    )
+    result, calls = restore(host, *options)
+    assert result.returncode == 1 and not stopped(calls)
+    (left,) = dump_copies(host)
+    assert f"Could not remove {left}; remove it by hand" in output(result)
+
+
+@COPYING
+def test_the_dump_copy_needs_room_in_the_runtime_root(request, kind):
+    """Refused before it is made, but after what killed runs left has gone,
+    which could be what fills the root."""
+    host, options = dump_run(request, kind)
+    left = [leave_staging(host, f"{DUMP}aB3xY9")]
+    if kind == "old set":
+        left.append(leave_staging(host))
+    result, calls = restore(host, *options, FAKE_FREE="1000")
+    text = output(result)
+    assert result.returncode == 1 and not stopped(calls)
+    assert "/ has 1000 KiB free; the copy of the dump" in text
+    for folder in left:
+        assert text.index(f"removed {folder}, ") < text.index("KiB free")
+    assert dump_copies(host) == []
+    assert not any(" restore-check " in call for call in calls)
+
+
+def test_a_resume_needs_room_for_the_dump_copy_alone(host):
+    """With the services down, no margin that the rest does not need."""
+    options = (*before_608(host), "--from", "7")
+    loaded = {"FAKE_COMMENT": loaded_marker(host), "FAKE_LATER_ROWS": "0"}
+    result, _ = restore(host, *options, FAKE_FREE="0", **loaded)
+    assert result.returncode == 1
+    assert "the copy of the dump that the checks read needs 1 KiB" in output(result)
+    result, calls = restore(host, *options, FAKE_FREE="1", **loaded)
+    assert result.returncode == 0, output(result)
+    assert any(".restore-dump." in call for call in calls)
+
+
+@COPYING
+def test_the_dump_is_never_written_through_a_swapped_folder(request, kind):
+    """The site's own user can put a link in the new folder's place: here to
+    /tmp, which is root's and which anyone can write in."""
+    host, options = dump_run(request, kind)
+    if Path("/tmp").stat().st_uid == os.getuid():
+        pytest.fail("/tmp must be another user's for this test")
+    planted = Path("/tmp/database.pgdump")
+    assert not planted.exists()
+    stub(
+        host["tmp"] / "bin",
+        "mktemp",
+        f'#!/usr/bin/env bash\nmade=$({shutil.which("mktemp")} "$@") || exit\n'
+        'case $made in *.restore-dump.*) rmdir "$made"; ln -s /tmp "$made" ;; esac\n'
+        'echo "$made"\n',
+    )
+    result, calls = restore(host, *options)
+    try:
+        assert not planted.exists()
+    finally:
+        planted.unlink(missing_ok=True)
+    assert result.returncode == 1 and not stopped(calls)
+    assert "cannot copy the dump into" in output(result)
+    assert dump_copies(host) == [] and Path("/tmp").is_dir()
+
+
+def test_a_new_hosts_question_comes_after_the_dump_copy_is_gone(new_host):
+    """A person may take any time to answer, and the copy must not wait."""
+    options = ("--replacement", "--manifest-digest", sha256(new_host["manifest"]))
+    process = subprocess.Popen(
+        ["bash", str(SCRIPT), "run", *arguments(new_host, *options)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=new_host["env"],
+    )
+    try:
+        deadline = time.monotonic() + 30
+        logs = new_host["root"] / "logs"
+        while not any(
+            "Type the deployment UUID" in log.read_text()
+            for log in logs.glob("restore-*.log")
+        ):
+            assert process.poll() is None, "the run ended before its question"
+            assert time.monotonic() < deadline, "the question never came"
+            time.sleep(0.05)
+        assert ".restore-dump." in (new_host["tmp"] / "docker.log").read_text()
+        assert dump_copies(new_host) == []
+        process.terminate()
+        assert process.wait(timeout=20) == 128 + signal.SIGTERM
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+        process.stdin.close()
+
+
+def test_the_plan_names_the_dump_copys_room(request):
+    """Only where the checks make one; and that one run works at a time."""
+    host = request.getfixturevalue("host")
+    said = f"for a copy of the dump in {host['root']}"
+    for copies in (False, True):
+        options = before_608(host) if copies else ()
+        result, _ = restore(host, *options, mode="plan")
+        assert (said in result.stdout) is copies
+        assert "no other\n  pk-restore works on" in result.stdout
+    result, _ = new(request.getfixturevalue("new_host"), "--image", IMAGE, mode="plan")
+    assert said in result.stdout
+
+
+def test_a_missing_log_dir_or_parent_makes_nothing_on_a_new_host(new_host):
+    """A mistyped path is refused before the runtime root is made."""
+    result, _ = new(new_host, "--log-dir", str(new_host["tmp"] / "none"))
+    assert result.returncode == 1 and "(--log-dir)" in output(result)
+    assert not new_host["root"].exists()
+    mistyped = new_host["tmp"] / "mistyped" / "root"
+    result, _ = new(new_host, "--runtime-root", str(mistyped))
+    assert result.returncode == 1 and f"cannot create {mistyped}" in output(result)
+    assert not mistyped.parent.exists()
+
+
+@pytest.mark.parametrize("fake", [{}, {"FAKE_CHECK": "1"}], ids=["runs", "refused"])
+def test_a_new_hosts_root_is_made_for_the_lock_with_the_log_elsewhere(new_host, fake):
+    """With --log-dir outside the root, nothing else had made it by then."""
+    logs = new_host["tmp"] / "logs"
+    logs.mkdir()
+    result, _ = new(new_host, "--log-dir", str(logs), **fake)
+    text = output(result)
+    assert result.returncode == len(fake), text
+    assert new_host["root"].stat().st_mode & 0o777 == 0o700
+    said = f"nothing changed but the empty directories made first: {new_host['root']}."
+    assert (said in text) is bool(fake)
+
+
+def test_no_docker_client_has_the_runs_locks(host):
+    """Nor one of the shared blocks' calls: a client that a killed run left
+    behind would keep the next one out."""
+    docker = FAKE_DOCKER.replace(
+        'echo "$*" >>"$FAKE_LOG"\n',
+        'echo "$*" >>"$FAKE_LOG"\n'
+        "for fd in /dev/fd/*; do\n"
+        f'    if [ "$fd" -ef "{host["root"]}" ] ||'
+        f' [ "$fd" -ef "{host["root"]}/backups" ]; then\n'
+        '        echo "$fd $*" >>"$FAKE_STATE/held"\n'
+        "    fi\n"
+        "done\n",
+        1,
+    )
+    stub(host["tmp"] / "bin", "docker", docker)
+    result, calls = restore(
+        host, *before_608(host), FAKE_HELP=HELP_HBA, **rules("OLD", "NEW")
+    )
+    assert result.returncode == 0, output(result)
+    for shared in ("rm id-", " hba-check --config ", "pg_reload_conf()"):
+        assert any(shared in call for call in calls)
+    assert not (host["tmp"] / "state" / "held").exists()
 
 
 UPLOADER_LINES = {

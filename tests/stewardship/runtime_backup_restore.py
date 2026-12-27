@@ -241,19 +241,20 @@ def check_files(archive, configuration):
 
 def restore_check(image, backup_set, dump):
     """Restore step 2's check: the set's migrations are exactly this image's,
-    read from the manifest and from the dump alike."""
+    read from the manifest and from the dump alike. Each is mounted alone, as
+    pk-restore does (#3983)."""
     checked = docker(
         "run",
         *OFFLINE,
         *as_me(),
-        *bind(backup_set, "/set"),
-        *bind(dump.parent, "/out"),
+        *bind(backup_set / "manifest.json", "/set/manifest.json"),
+        *bind(dump, "/set/database.pgdump"),
         image,
         "restore-check",
         "--manifest",
         "/set/manifest.json",
         "--dump",
-        f"/out/{dump.name}",
+        "/set/database.pgdump",
     )
     report = json.loads(checked.stdout)
     assert report["result"] == "match", report

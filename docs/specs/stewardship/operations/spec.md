@@ -3352,6 +3352,23 @@ folder with the exact name it makes, of the user that runs it (step 4 gives
 away the contents, never the folder) and on the root's filesystem. It leaves
 anything else alone, says why, and goes on. Step 1's stop is limited to the
 longest stop grace the deployment renders, and six minutes more.
+The checks of a new host, and of a set whose manifest lists no migrations
+(from before #608), read a copy of the decrypted dump
+([#3983](https://github.com/epiphany40223/parishkit/issues/3983)). It lies in
+the runtime root, in a `.restore-dump.*` folder of its own that stays the
+script's, mode `0700`. Only the file is given to the containers' user, and only
+the file is mounted, read-only, into the two offline containers that read it.
+The run refuses first when the root lacks room for it, and every end that the
+script can catch removes it. The next run names and removes what a killed one
+left, under the same conditions as the staging folder. Every run holds a lock
+on the runtime root itself from before its checks to its end. It takes that
+lock before any other and never waits for it, so a second run refuses at once
+and changes nothing, and it cannot deadlock with an update or an off-site copy.
+After a run is killed, a call that reads the copy keeps the lock until it ends,
+at its time limit at the latest (11 minutes), and so does step 6's copy,
+conversion or load (about an hour). The refusal says so, and how to see what
+holds the lock; the script ends nothing itself. The lock is on the root because a new host has no
+backups directory yet.
 With `--replacement` it also prepares a new host and creates the roles,
 refusing unless the host holds no deployment and the set's own runtime row
 names the deployment. With `--drill`, used only on a disposable host that
