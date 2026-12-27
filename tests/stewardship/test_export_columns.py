@@ -269,14 +269,16 @@ def pdf_capture(monkeypatch, draw):
     return seen
 
 
-def card_columns(cards, headings):
+def card_columns(cards, headings, layout=pdf_design.PLAIN_CARD):
     """The columns a card PDF shows, in heading order, and any other label.
 
     A card's title holds its name, DUID and status fields; a nested
     workflow revision's heading holds its Changed at and Changed by. The
-    report-information and Ministry-details cards are not records.
+    report-information and Ministry-details cards are not records. ``layout``
+    is the report's own (``pdf_design.CardLayout``).
     """
-    shown = {field for field in pdf_design._identity(dict.fromkeys(headings)) if field}
+    title = pdf_design._identity(dict.fromkeys(headings), layout)
+    shown = {field for field in title if field}
     for card in cards:
         if card.style == "info":
             continue
@@ -297,7 +299,8 @@ def shared_case(monkeypatch, document, renderer=render_information):
     if "table" in seen:
         pdf = seen["table"]
     else:
-        pdf, extra = card_columns(seen["cards"], headings)
+        layout = pdf_design.CardLayout(title=getattr(document, "card_title", ""))
+        pdf, extra = card_columns(seen["cards"], headings, layout)
         assert not extra, extra
     labels = [*labels, *(label for label, _ in document.metadata)]
     return headings, headers, sheets, pdf, labels
@@ -427,7 +430,9 @@ def case_census_changes(monkeypatch):
         monkeypatch,
         lambda: census_pdf(result, zone, parish="P", campaign="C", as_of=SUBMITTED),
     )
-    return headers[0], headers, sheets, seen["table"], labels
+    pdf, extra = card_columns(seen["cards"], headers[0])
+    assert not extra, extra
+    return headers[0], headers, sheets, pdf, labels
 
 
 def case_pledges_to_enter(monkeypatch):
@@ -442,7 +447,10 @@ def case_pledges_to_enter(monkeypatch):
             rows, zone, parish="P", campaign="C", as_of=SUBMITTED
         ),
     )
-    return headers[0], headers, sheets, seen["table"], labels
+    layout = pdf_design.CardLayout(title="Family", tag="Stage")
+    pdf, extra = card_columns(seen["cards"], headers[0], layout)
+    assert not extra, extra
+    return headers[0], headers, sheets, pdf, labels
 
 
 def case_ministry_followup(monkeypatch):

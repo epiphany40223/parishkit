@@ -160,11 +160,20 @@ of M". ([A Ministry leader's downloads](#a-ministry-leaders-downloads)
 leave out the privacy line and the display time zone's name.) Text is set in proportional DejaVu Sans with a DejaVu Serif title,
 fonts matplotlib already bundles. Wrapping measures the fonts' glyph widths
 and never drops a character of a value it draws, and characters the fonts
-cannot draw become visible escapes. Inside the frame, the Family-code
-directory is a zebra-striped table whose heading row repeats on every page,
-with each phone number and each head's emails on its own line; each response
-list and the Census changes list is the same table; the postal mail merge is a
-grid of address cards. The [participation export](#participation-graph)'s
+cannot draw become visible escapes. A word, and a value read as one (an amount, a
+DUID, a telephone number with its extension, a date, a time, an email address),
+moves whole to the next line; it breaks only where it is wider than a whole
+line ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)): staff
+type from these files, and half an amount reads as another amount. Inside the
+frame, the Family-code directory is a zebra-striped table whose heading row
+repeats on every page, with each phone number and each head's emails on its own
+line; Limitations, Memberships to renew and Answers to your questions are the
+same table. A table's column is at least as wide as its longest word or value
+(`pdf_design.Table.fitted`); where the page can't hold them all, a column whose
+need is over a third of the page gets that third, and if that isn't enough the
+widest columns give way. A Family-code file that doesn't fit so (such as one with
+response dates and long email addresses) prints a record card for each Family
+instead. The postal mail merge is a grid of address cards. The [participation export](#participation-graph)'s
 PDF, titled with the population scope, holds the Response dashboard's
 sections in page order, each page naming its population (the
 [header block](#file-design) line below) and its section under the title: the
@@ -190,8 +199,8 @@ kind, never color alone), its words in bold and its detail. Later pages
 repeat the column headings, and a page that starts mid-day repeats that
 day's heading marked "(continued)".
 
-A field/value report (additional information, Ministry, financial, Family
-test names) prints one card per record. Which columns each format
+A field/value report (additional information, Ministry requests, Pledges,
+Census changes, financial, Family test names) prints one card per record. Which columns each format
 carries follows the
 [downloaded files rule](../ui-conventions/spec.md#downloaded-files): every
 format the same columns, with internal references left out; a card shows
@@ -204,7 +213,12 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   The note on escaped characters appears only when the file contains one.
 - Each record card is titled "Name (DUID N)" ("Name (New Member)" for a
   Member added on the form), with its disposition, state or status in a
-  chip on the right.
+  chip on the right. The name is the Member's on Ministry requests, in a Ministry
+  leader's file too, and the Family's on every other report that has one. A title
+  is never empty: a record whose name is blank is titled by its DUID, or by the
+  next name it has.
+- A card's fields keep the columns' order, except where a report's own section
+  gives another ([Pledges](#pledges), Census changes).
 - The report card leaves out the digest-resolution note and the display
   and date-filter time zones (the page frame names the display time zone).
 - Blank fields are left out.
@@ -2677,8 +2691,8 @@ ParishSoft status, the page's badge in a column of its own, reads
 "No longer in this campaign" for a Family that has left the campaign (its
 name stays in Family) and "Not in ParishSoft" for one the data no longer
 has (Family is blank); it is blank for every other Family. The PDF is the
-[shared design](#file-design)'s table: the columns share the page width, and long cells and headings wrap, so a file
-with many columns still fits the landscape page; times use the parish's
+[shared design](#file-design)'s table, or its record cards when the columns
+don't fit the landscape page; times use the parish's
 compact date format and counts are grouped, as on the page. Family
 head emails reads like the Contact details: "Anna Example and Ben Example:
 family@example.org; Cara Example: (no email)", with invalid source text
@@ -3706,8 +3720,12 @@ The filtered list downloads, from the pane below the table, as CSV, XLSX or
 PDF, in the table's [order](../ui-conventions/spec.md#default-row-order),
 the changes the parish added among their Family's, every format with the page's values
 ([downloaded files](../ui-conventions/spec.md#downloaded-files)), audited with
-a count like the other report downloads. The PDF is the shared table, its
-Submitted time in the parish's date format; CSV and XLSX give it in ISO 8601.
+a count like the other report downloads. The PDF has a
+[record card](#file-design) for each change, titled by its Family, its times in
+the parish's date format; CSV and XLSX give them in ISO 8601. A card gives, in this
+order: Who and Member DUID, What changed and ParishSoft now, Family's answer and
+Reviewer's value, Stage and How it reaches ParishSoft, Submitted and the latest
+decision, then the ParishSoft statuses.
 After its table sheet the XLSX has a "Report information" sheet stating what
 the PDF's page frame states: parish, campaign, download time and zone, the
 number of changes and the privacy line
@@ -3735,9 +3753,7 @@ Recorded at and Note, the latest review or mark
 [#1683](https://github.com/epiphany40223/parishkit/issues/1683) the Stage and
 Reviewer's value columns were Status (with the words *To do*, *Published*
 and so on) and Edited value; a spreadsheet that reads them by heading needs
-updating. The page's Actions column has no file column. Sixteen columns
-share the PDF's one landscape table, so its Submitted and Recorded at times
-keep the date on one line and the time on the next. The downloads move to
+updating. The page's Actions column has no file column. The downloads move to
 the shared export component with
 [#1687](https://github.com/epiphany40223/parishkit/issues/1687).
 
@@ -4934,7 +4950,16 @@ section is the page.
   check's amount, or for a pledge Confirmed at the Family's submit the
   amount ParishSoft held then (#1753), blank before any; a flagged row's
   Stage reads "Entered by
-  hand, Not seen in ParishSoft".
+  hand, Not seen in ParishSoft". The PDF has a [record card](#file-design) for
+  each pledge, titled by its Family with its Stage in the chip. The card opens
+  with what Staff type, together: Annual pledge to enter and Frequency to enter,
+  then Share methods to enter and ParishSoft annual pledge. A pledge with nothing
+  to enter says so in the amount's place, with its Stage ("None yet: To review",
+  "None yet: Conflict", "None: Ignored"), where the CSV and XLSX keep a blank
+  cell. The Family's answer, the reviewer's and the decisions follow, each
+  starting a line, under the heading "The Family's answer and its review", so
+  the Family's amount is never read as the one to enter
+  ([#4042](https://github.com/epiphany40223/parishkit/issues/4042)).
 - **Audit.** Each decision is one immutable history row (frozen migration
   0127, provisional number) with a `pledge_review_updated` event that names
   only versions; viewing and downloading the page are audited as a count only

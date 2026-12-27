@@ -3,8 +3,9 @@
 CSV is exactly one header row plus one row per Family, so it opens cleanly
 in a spreadsheet or a word processor's mail merge. XLSX has the same sheet
 plus the shared "Report information" sheet. PDF puts the report details in
-each page's header and footer: a table for the Family-code directory, and
-one address block per Family for the postal mail merge.
+each page's header and footer: a table for the Family-code directory (record
+cards when its columns don't fit the page), and one address block per Family
+for the postal mail merge.
 """
 
 import csv
@@ -23,6 +24,7 @@ from .information_rendering import information_xlsx
 # Relative column widths of the Family-code table. Family holds the surname
 # and the heads of household; long cells wrap within their column. Phone
 # numbers is wide enough that "Name (kind): +1 (555) 555-0123" fits a line.
+# A column whose longest value needs more gets it (``Table.fitted``).
 # ParishSoft status (#1216) took its room from Family and Family head emails,
 # which both wrap, so every table's total weight, and with it every other
 # column's width, is what it was before that column.
@@ -66,8 +68,10 @@ def directory_table(document):
     """The Family-code table's columns, sized for the landscape page."""
     from .pdf_design import Table
 
-    return Table.weighted(
-        document.headings, [COLUMN_WEIGHTS[name] for name in document.headings]
+    return Table.fitted(
+        document.headings,
+        list(table_rows(document)),
+        [COLUMN_WEIGHTS[name] for name in document.headings],
     )
 
 
@@ -148,7 +152,12 @@ def directory_frame(document):
 
 
 def directory_pdf(document, output):
-    """A zebra table (Family codes) or address cards (postal), framed."""
+    """A zebra table (Family codes) or address cards (postal), framed.
+
+    A Family-code file whose columns can't all hold their longest value (such
+    as one with response dates and long emails, #4042) prints one record card
+    for each Family instead.
+    """
     from . import pdf_design
 
     frame = directory_frame(document)
@@ -162,6 +171,13 @@ def directory_pdf(document, output):
 
     else:
         table = directory_table(document)
+        if not table.whole:
+            return pdf_design.write_records(
+                output,
+                frame,
+                lambda: pdf_design.row_records(document.headings, table_rows(document)),
+                requested_at=document.requested_at,
+            )
         pages = list(pdf_design.table_pages(table, table_rows(document), frame))
         draw = pdf_design.draw_table(table, frame)
     return frame.write(

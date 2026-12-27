@@ -591,7 +591,8 @@ def limitations_pdf(result, zone, *, parish, campaign, as_of, testing=False):
     if not result.get("no_ministries"):
         tables.insert(0, (MEMBER_CAPTION, MEMBER_HEADINGS, members))
     for caption, headings, rows in tables:
-        table = Table.weighted(headings, [PDF_WEIGHTS[name] for name in headings])
+        weights = [PDF_WEIGHTS[name] for name in headings]
+        table = Table.fitted(headings, rows, weights)
         draw = drawer(caption, table)
         pages += [(draw, page) for page in table_pages(table, rows, body)]
     output = io.BytesIO()

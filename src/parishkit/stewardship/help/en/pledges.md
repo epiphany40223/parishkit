@@ -49,7 +49,8 @@ decision takes a note if you like.
 
 1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Type each pledge into ParishSoft. You can download the list first, with an
-   export button below the table. If a list is too long for a PDF, the site
+   export button below the table. The PDF has a card for each pledge, with the
+   pledge to enter at its top. If a list is too long for a PDF, the site
    says so: choose XLSX or CSV, or narrow the filters.
 3. Choose **Entered by hand** on its row.
 

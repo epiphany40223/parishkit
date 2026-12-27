@@ -208,31 +208,24 @@ HEADINGS = (
     "Last decision at",
     "Note",
 )
-# Relative PDF column widths, in percent of the page's body width: money and
-# DUIDs stay on one line; names, share methods and notes wrap.
-PDF_WEIGHTS = {
-    "Family": 8,
-    "ParishSoft status": 4,
-    "Family DUID": 6,
-    "Annual pledge": 6,
-    "Frequency": 5,
-    "Share methods": 7,
-    "Reviewer's annual pledge": 6,
-    "Reviewer's frequency": 5,
-    "Reviewer's share methods": 7,
-    "Annual pledge to enter": 6,
-    "Frequency to enter": 5,
-    "Share methods to enter": 7,
-    "ParishSoft annual pledge": 6,
-    "Stage": 5,
-    "Decision": 5,
-    "Entered by": 5,
-    "Entered at": 6,
-    "Submitted": 6,
-    "Last decision": 5,
-    "Last decision at": 6,
-    "Note": 4,
-}
+# The PDF's card for one pledge (``pdf_design.CardLayout``, #4042): what Staff
+# type into ParishSoft comes first and together, the Family and its DUID being
+# the card's title; then the Family's own answer, the reviewer's and the
+# history. Twenty-one columns can't keep an amount whole in a table.
+PDF_LINES = (
+    ("Annual pledge to enter", "Frequency to enter"),
+    ("Share methods to enter", "ParishSoft annual pledge"),
+    ("Annual pledge", "Frequency"),
+    ("Share methods", "Submitted"),
+    ("Reviewer's annual pledge", "Reviewer's frequency"),
+    ("Reviewer's share methods",),
+    ("Decision", "Last decision", "Last decision at", "Note"),
+    ("Entered by", "Entered at"),
+    ("ParishSoft status",),
+)
+# The heading above the Family's answer on every card, so that its amount is
+# never read as the one to enter.
+PDF_ANSWER = "The Family's answer and its review"
 PRIVACY = "Sensitive parish report. Share only with authorized recipients."
 FORMER = "Former portal user"
 # The stages at which a file names the pledge to enter: accepted, and
@@ -651,14 +644,34 @@ def pledges_xlsx(rows, zone, *, testing=False):
     )
 
 
-def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
-    """The list as the shared framed zebra table (``pdf_design``).
+def card_cells(rows, lines):
+    """The PDF cards' cells: ``export_rows``' ``lines`` of ``rows``, but a pledge
+    with nothing to enter says so, and why, where the amount to enter stands.
 
-    The table is ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
-    columns and values (#966); only the times read in the parish's compact
-    date format, which the caller lends (``dates.using``).
+    A card leaves a blank field out, so the Family's own amount would come first
+    and could be typed in its place (#4042). CSV and XLSX keep the blank cell.
     """
-    from .pdf_design import PdfFrame, Table, draw_table, table_pages
+    amount = HEADINGS.index("Annual pledge to enter")
+    cells = []
+    for row, line in zip(rows, lines, strict=True):
+        line = list(line)
+        if row["stage"] not in ENTERING:
+            stage = row["placement"].stage
+            none = "None" if stage is Stage.IGNORED else "None yet"
+            line[amount] = f"{none}: {stage.label}"
+        cells.append(line)
+    return cells
+
+
+def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
+    """The list as one record card for each pledge (``pdf_design``).
+
+    A card holds ``HEADINGS`` over ``export_rows``, the CSV's and XLSX's
+    columns and values (#966), with two differences: the times read in the
+    parish's compact date format, which the caller lends (``dates.using``),
+    and a pledge with nothing to enter says so (``card_cells``).
+    """
+    from .pdf_design import CardLayout, PdfFrame, row_records, write_records
 
     count = len(rows)
     frame = PdfFrame(
@@ -669,13 +682,27 @@ def pledges_pdf(rows, zone, *, parish, campaign, as_of, testing=False):
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
-    table = Table.weighted(HEADINGS, [PDF_WEIGHTS[name] for name in HEADINGS])
-    lines = export_rows(
-        rows, zone, time_text=lambda moment: dates.display_text(moment, compact=True)
+    layout = CardLayout(
+        title="Family",
+        tag="Stage",
+        lines=PDF_LINES,
+        below=("Annual pledge", PDF_ANSWER),
     )
-    pages = list(table_pages(table, lines, frame))
+    lines = card_cells(
+        rows,
+        export_rows(
+            rows,
+            zone,
+            time_text=lambda moment: dates.display_text(moment, compact=True),
+        ),
+    )
     output = io.BytesIO()
-    frame.write(output, pages, len(pages), draw_table(table, frame), requested_at=as_of)
+    write_records(
+        output,
+        frame,
+        lambda: row_records(HEADINGS, lines, layout),
+        requested_at=as_of,
+    )
     return output.getvalue()
 
 
