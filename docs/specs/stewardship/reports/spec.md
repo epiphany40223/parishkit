@@ -2968,6 +2968,16 @@ mailing columns is audited as postal outreach, and its export is a
 own filters, including a reach other than "By postal mail only", for the rest
 of its [download window](../operations/spec.md#point-in-time-exports).
 
+**The address is always the Home address**
+([#4043](https://github.com/epiphany40223/parishkit/issues/4043)), since
+[no ParishSoft read returns another](../review-pipeline/spec.md#family-addresses):
+a Family that gets its post elsewhere is listed with its Home address, and one
+with only a separate mailing address counts as having none. One wording
+(`ADDRESS_NOTE`) tells staff to look for such Families in ParishSoft before
+letters go out. It is in the box's toggletip, in the Campaign Family directory
+and Families and codes help topics, and in the postal file's report details,
+the PDF's header included. A CSV has no report details.
+
 A row, with its contact details open, shows Family DUID, envelope number where
 present, Family/head names, head email addresses, Family and active Member
 phone numbers, the known primary address, why campaign mail cannot reach the

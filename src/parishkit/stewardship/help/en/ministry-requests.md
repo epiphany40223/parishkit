@@ -133,6 +133,11 @@ A Family can change its mind, so one Member can have two requests about the same
 Ministry. Each waits until you decide it or the Family withdraws it. Ignore the
 one you don't need.
 
+After you enter a New Member, the Family's form lists the person as a Member,
+without requests not yet in ParishSoft. The Family may ask again. **Accept** the
+row with a Member DUID. Unless the New Member row is already Entered by hand or
+Confirmed, **Ignore** it (if it was accepted, choose its filled **Accept** first).
+
 ## The list and By Ministry {#list roles=administrator,staff}
 
 The list can count more than a report page;

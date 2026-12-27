@@ -8,6 +8,8 @@ import pytest
 from openpyxl import load_workbook
 
 from parishkit.stewardship.reports.directory_documents import (
+    ADDRESS_DETAIL,
+    ADDRESS_NOTE,
     CODE_HEADINGS,
     EMAIL_HEADING,
     HEAD_EMAILS_DETAIL,
@@ -316,6 +318,15 @@ def test_postal_pdf_blocks_name_a_missing_mailing_address():
     # Said in words (and set as a warning), never by color alone.
     assert blocks[1][0] == ("No usable mailing address", "warning")
     assert "ParishSoft DUID 2" in " ".join(text for text, _ in blocks[1])
+
+
+def test_only_the_postal_file_says_whose_address_it_holds():
+    """In its report details and in the PDF's header (#4043)."""
+    postal, codes = document([item()], postal=True), document([item()])
+    assert dict(postal.metadata)[ADDRESS_DETAIL] == ADDRESS_NOTE
+    assert ADDRESS_NOTE in directory_frame(postal).details
+    assert ADDRESS_DETAIL not in dict(codes.metadata)
+    assert ADDRESS_NOTE not in directory_frame(codes).details
 
 
 def test_xlsx_and_pdf_carry_the_same_columns_and_details():
