@@ -52,6 +52,10 @@ says that email or alerts are stopped, ask at once.
 You can change other settings meanwhile. Reload the page to check, and save the
 key again once it says that the change was undone.
 
+If a message says that the page changed in another tab or session, reload it and
+paste the key again. For a new key even a user added meanwhile counts; for other
+settings that doesn't matter.
+
 ## Google Workspace mail {#workspace}
 
 **Delegated mailbox** is a licensed Workspace user, not the service account.

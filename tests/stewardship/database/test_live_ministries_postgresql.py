@@ -412,7 +412,7 @@ def test_a_live_ministry_review_is_refused_in_the_dialog(response_service, googl
         browser, url, {"action": "confirm", "preview": unescape(token.group(1))}
     )
     assert refused.status_code == 409
-    assert refused.json()["refusal"]["message"] == "This preview is out of date."
+    assert refused.json()["refusal"] == stale.json()["refusal"]
     assert ConfigurationChangeRequest.objects.count() == requests + 1
     assert selected(harness) == [4]
 

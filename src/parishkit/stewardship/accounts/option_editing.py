@@ -54,6 +54,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
     stale_page,
+    stale_typed,
     with_default_code,
 )
 
@@ -63,6 +64,7 @@ from .admin_editing import (
     direct_key,
     error_response,
     principal,
+    refuse_other_changes,
     sign_preview,
     summary_errors,
 )
@@ -334,11 +336,11 @@ def _preview(request, editor, service, actor, state, campaign, formset, salt, ke
     Review shown in the dialog takes a fresh one.
     """
     configuration = state[0]
-    if request.POST.get("base_digest") != configuration.active_configuration.digest:
-        raise stale_page()
+    refuse_other_changes(request.POST.get("base_digest"), configuration)
     # The version check must stay first: a refused page is drawn at the
     # current version (``_page``), which is then known to be the posted one,
-    # so the rows sent are never paired with a newer version.
+    # but for the users (#4002), so the rows sent are never paired with
+    # options that somebody else changed.
     if not formset.is_valid():
         return _page(request, editor, configuration, campaign, formset, status=400)
     return review_options(
@@ -436,7 +438,12 @@ def option_settings(request, campaign_id, editor):
             action = share_action(request.POST)
             if action == "confirm":
                 response = confirm(
-                    request, service, actor, salt=salt, current_scope=_scope
+                    request,
+                    service,
+                    actor,
+                    salt=salt,
+                    current_scope=_scope,
+                    over_users=stale_typed,
                 )
                 response["Cache-Control"] = "no-store"
                 return response
@@ -496,6 +503,7 @@ def option_settings(request, campaign_id, editor):
                 salt=salt,
                 current_scope=_scope,
                 campaign_id=campaign_id,
+                over_users=stale_typed,
             )
         # Recheck access after the observation ends, so a GET's read-only
         # snapshot cannot hide a revocation committed while it rendered.

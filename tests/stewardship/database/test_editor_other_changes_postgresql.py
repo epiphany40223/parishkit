@@ -427,12 +427,12 @@ def test_a_schedules_own_email_refused_says_to_copy_it(auth_service, google):
     assert_refused(confirm(browser, LIST, reviews[0]))
     refused = confirm(browser, LIST, reviews[1])
     assert refused.status_code == 409
-    assert refused.json()["refusal"]["message"] == "This preview is out of date."
-    assert_refused(send(browser, path, data))
-    refused = send(browser, path, plain)
-    assert refused.status_code == 409
     message = refused.json()["refusal"]["message"]
     assert message == "This page changed in another tab or session."
+    assert_refused(send(browser, path, data))
+    again = send(browser, path, plain)
+    assert again.status_code == 409
+    assert again.json()["refusal"] == refused.json()["refusal"]
 
 
 def test_pk_admin_posts_a_page_read_before_a_leader_was_added(

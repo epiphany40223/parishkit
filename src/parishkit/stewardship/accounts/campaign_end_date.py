@@ -21,8 +21,9 @@ from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.web.admin_forms import AdminForm
 from parishkit.stewardship.web.presentation import parish_date
-from parishkit.stewardship.web.refusals import Refusal, UserFacingStale, stale_page
+from parishkit.stewardship.web.refusals import Refusal, UserFacingStale
 
+from .admin_editing import refuse_other_changes
 from .schedule_changes import build_preview, preview_salt
 from .schedule_forms import OUTSIDE_CAMPAIGN
 
@@ -111,8 +112,7 @@ def end_review(service, actor, state, campaign, form, live_at, *, extra=None):
     digest = configuration.active_configuration.digest
     if not form.is_valid():
         return {}
-    if form.cleaned_data["base_digest"] != digest:
-        raise stale_page()
+    refuse_other_changes(form.cleaned_data["base_digest"], configuration)
     end_date = form.cleaned_data["end_date"].isoformat()
     previous = campaign.active_configuration.values
     saved = campaign_schedules(configuration, campaign.pk)
@@ -217,6 +217,12 @@ def form_messages(window, schedules):
     ]
 
 
+# The live check's words for a page out of date, short because its line has little
+# room; Save stays unavailable meanwhile, so these are the only ones shown.
+END_STALE = _(
+    "This page changed in another tab or session. Copy what you typed, then "
+    "reload the page."
+)
 # The live check's answer once the end date can no longer change at all.
 END_LOCKED = _(
     "The end date can't change now: the campaign closed or background work "
@@ -238,7 +244,8 @@ def end_check(service, actor, state, campaign, form, live_at):
     try:
         region = end_review(service, actor, state, campaign, form, live_at)
     except UserFacingStale as error:
-        region = {"refusal": error.refusal}
+        stale = error.reason == "stale_page"
+        region = {"refusal": Refusal(END_STALE) if stale else error.refusal}
     if "review" in region:
         return {}
     refusal, link = region.get("refusal"), region.get("link")
@@ -259,12 +266,11 @@ def longest_answer():
     settings below it: stranded mail with its link, a page out of date, a
     check that cannot answer, or an end date that can no longer change.
     """
-    stale = stale_page().refusal
     return max(
         (
             f"{STRANDED} {STRANDED_LINK}",
             f"{STRANDED} {STRANDED_FIX}",
-            f"{stale.message} {stale.fix}",
+            str(END_STALE),
             str(CHECK_FAILED),
             str(SIGNED_OUT),
             str(END_LOCKED),

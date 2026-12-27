@@ -70,6 +70,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingError,
     only_reads,
     stale_page,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -745,7 +746,7 @@ def _entry(request, service, actor, user_id=None):
             digest = posted.get("base_digest")
             versions = since(digest, configuration)
             if versions is None:
-                raise stale_page()
+                raise stale_typed()
             if not new and versions.user(user_id) is not None:
                 raise changed()
         initial = (

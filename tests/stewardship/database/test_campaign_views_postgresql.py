@@ -711,9 +711,9 @@ def test_a_refused_apply_keeps_the_reviewed_version(auth_service, google):
     )
     refused = post(browser, url(row), {"action": "confirm", "preview": proposal})
     assert refused.status_code == 409
-    assert refused.json()["refusal"]["message"] == "This preview is out of date."
     again = post(browser, url(row), values)
     assert again.status_code == 409
+    assert refused.json()["refusal"] == again.json()["refusal"]
     assert digest(browser.get(url(row))) == store.active().digest
 
 
@@ -814,7 +814,9 @@ def test_a_live_campaign_changes_its_leader_roles_on_the_page(auth_service, goog
     assert row.active_configuration.values["ministry_leader_roles"] == ["Chairperson"]
     stale = post(browser, url(row), {"action": "confirm", "preview": token(later)})
     assert stale.status_code == 409
-    assert stale.json()["refusal"]["message"] == "This preview is out of date."
+    assert stale.json()["refusal"]["message"] == (
+        "This page changed in another tab or session."
+    )
 
 
 def test_a_draft_changes_its_leader_roles_with_its_other_settings(auth_service, google):

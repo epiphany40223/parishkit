@@ -212,7 +212,9 @@ def test_a_stale_page_is_refused_in_the_dialog(page, component_origin):
         "preview",
         409,
         "This page changed in another tab or session.",
-        "Reload the page to see the latest version, then make your change again.",
+        "Nothing was saved. Reloading the page discards anything you typed, so copy "
+        "what you want to keep first. Then reload the page and make your change "
+        "again.",
     )
     page.goto(component_origin + PARISH)
     page.get_by_label("Parish name").fill("Renamed Parish")

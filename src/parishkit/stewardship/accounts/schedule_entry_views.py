@@ -98,6 +98,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingStale,
     stale_page,
     stale_text,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -1998,7 +1999,7 @@ def _entry(request, campaign_id, schedule_id=None):
         # Neither this form nor its review reads the users, so a change of them
         # alone goes on, with the current version (#3998). First, since a form
         # out of date in another way may refuse a field for that reason alone.
-        stale = stale_text if email.is_bound else stale_page
+        stale = stale_text if email.is_bound else stale_typed
         if not same_but_users(posted.get("base_digest"), state[0]):
             raise stale()
         valid = (

@@ -306,6 +306,19 @@ def stale_text():
     )
 
 
+def stale_typed():
+    """``stale_page`` for a form of typed values, which a reload discards (#4002)."""
+    return UserFacingStale(
+        _("This page changed in another tab or session."),
+        fix=_(
+            "Nothing was saved. Reloading the page discards anything you typed, "
+            "so copy what you want to keep first. Then reload the page and make "
+            "your change again."
+        ),
+        reason="stale_page",
+    )
+
+
 def unexpected_fields(*sources, allowed=None, multiple=()):
     """The standard refusal for a form posted with fields it does not have.
 

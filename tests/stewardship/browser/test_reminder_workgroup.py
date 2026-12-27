@@ -198,7 +198,9 @@ def test_a_stale_page_is_refused_in_the_dialog(page, component_origin):
                     "errors": [{"code": "stale"}],
                     "refusal": {
                         "message": "This page changed in another tab or session.",
-                        "fix": "Reload the page to start from the current settings.",
+                        "fix": "Nothing was saved. Reloading the page discards "
+                        "anything you typed, so copy what you want to keep first. "
+                        "Then reload the page and make your change again.",
                     },
                 }
             ),

@@ -34,8 +34,8 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
-    expired_preview,
     stale_text,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -47,7 +47,13 @@ from . import (
     schedule_suggestions,
     suggested_reports,
 )
-from .admin_editing import confirm, error_response, load_intent, principal
+from .admin_editing import (
+    confirm,
+    error_response,
+    load_intent,
+    principal,
+    refuse_other_changes,
+)
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_tabs import catalog_url
@@ -397,6 +403,8 @@ def _preview(
     refused for the values posted is this page again with its errors; one
     that changes nothing is a plain refusal the dialog shows.
     """
+    # Neither the dates nor their review read the users (#4002).
+    refuse_other_changes(request.POST.get("base_digest"), state[0])
     context = build_preview(
         service,
         actor,
@@ -404,7 +412,7 @@ def _preview(
         campaign,
         window,
         schedules,
-        base_digest=request.POST.get("base_digest"),
+        base_digest=state[0].active_configuration.digest,
         salt=salt,
         # Each side's send times are grouped by the browser's days (#1129).
         zone=request.POST.get("zone"),
@@ -432,16 +440,16 @@ def _preview(
 def _out_of_date(request, actor, salt):
     """The refusal of a review whose configuration changed by more than users.
 
-    A review that holds a schedule's own edited email says to copy the text,
-    which is still on the page behind the dialog (#3998); any other leads back
-    to this page.
+    What was typed is still on the page behind the dialog, so the words say to
+    copy it before a reload: the text of a schedule's own edited email (#3998),
+    or any other value (#4002).
     """
     intent = load_intent(
         request.POST.get("preview", ""), actor, salt=salt, link=request.path
     )
     if any(row["section"] == "content" for row in intent["patch"]):
         return stale_text()
-    return expired_preview(request.path)
+    return stale_typed()
 
 
 @require_http_methods(["GET", "HEAD", "POST"])

@@ -44,6 +44,7 @@ from parishkit.stewardship.web.refusals import (
     load_preview,
     send_time_passed,
     stale_page,
+    stale_typed,
     unavailable_response,
     unexpected_fields,
 )
@@ -141,6 +142,17 @@ def same_but_users(digest, configuration):
     return earlier is not None and _without_users(earlier) == _without_users(
         active.canonical_document
     )
+
+
+def refuse_other_changes(digest, configuration):
+    """Refuse a form of typed values opened at another version than the current one.
+
+    For an editor whose form and review read no user (#4002): it goes on when only
+    the users changed (``same_but_users``), and its confirmation takes
+    ``over_users=stale_typed``.
+    """
+    if not same_but_users(digest, configuration):
+        raise stale_typed()
 
 
 def _over_users(refusal):

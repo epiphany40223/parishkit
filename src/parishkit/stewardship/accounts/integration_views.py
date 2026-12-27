@@ -28,6 +28,7 @@ from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
     annotate,
+    stale_typed,
     unexpected_fields,
     with_default_code,
 )
@@ -39,6 +40,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    refuse_other_changes,
     sign_preview,
 )
 from .authentication import runtime
@@ -1016,13 +1018,15 @@ def key_intent(configuration, actor, target, form, credential):
     """The verified signed intent of a validated key save (request-free).
 
     ``form`` and ``credential`` are the bound, valid settings and new-key
-    forms. A version other than the applied one raises ``StaleRecordError``;
+    forms. A version other than the applied one is refused, even when only
+    the users changed (unlike ``review_settings``): the new key is sealed,
+    staged and checked in the database for that one version;
     an intent older than an hour, altered or signed for another
     Administrator or integration is refused (``BadSignature`` or
     ``PermissionError``).
     """
     if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
-        raise StaleRecordError("Reload integration settings.")
+        raise stale_typed()
     intent = signing.loads(
         credential.cleaned_data["intent"],
         salt=CREDENTIAL_SALT,
@@ -1031,7 +1035,7 @@ def key_intent(configuration, actor, target, form, credential):
     if intent["actor"] != str(actor.identity) or intent["target"] != target:
         raise PermissionError("Credential intent does not belong to this session.")
     if intent["base"] != configuration.active_configuration.digest:
-        raise StaleRecordError("Integration settings changed.")
+        raise stale_typed()
     return intent
 
 
@@ -1082,16 +1086,16 @@ def review_settings(service, actor, configuration, target, form):
 
     Request-free. A form that does not validate, or whose settings are the
     applied ones ("No settings have changed."), carries its refusal and
-    returns None; a form whose version is not the applied one raises
-    ``StaleRecordError``; a resulting document the configuration refuses
-    raises ``ConfigError`` (from ``build_candidate``). Otherwise it returns
-    the stored settings ``before`` and ``after``, the ``patch`` and the
-    signed ``preview`` the page's Apply takes.
+    returns None; a form opened at another version than the applied one is
+    refused, unless only the users changed since (#4002); a resulting document
+    the configuration refuses raises ``ConfigError`` (from
+    ``build_candidate``). Otherwise it returns the stored settings ``before``
+    and ``after``, the ``patch`` and the signed ``preview`` the page's Apply
+    takes.
     """
     if not form.is_valid():
         return None
-    if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
-        raise StaleRecordError("Reload integration settings.")
+    refuse_other_changes(form.cleaned_data["base_digest"], configuration)
     record = _optional(configuration, target) or _unset(target)
     before = record["values"]["settings"]
     # An unchanged refresh schedule keeps its stored keys exactly (#632), so
@@ -1149,7 +1153,7 @@ def _preview(request, service, actor, target):
 
     A refused value (or the missing key of an optional integration that its
     key sets up, #563) is the settings page again with status 400, so it
-    stays on the form. A stale page raises ``StaleRecordError``, and no
+    stays on the form. A stale page raises ``stale_typed``, and no
     change at all raises its refusal, both shown in the dialog. Otherwise
     the answer is ``integration-review.html``: a compact review of the
     changed settings, the full review of a refresh schedule change, or the
@@ -1401,6 +1405,9 @@ def integration_settings(request, target=None):
                             None,
                         ),
                         privileged=True,
+                        # Neither the settings nor their review read the
+                        # users (#4002).
+                        over_users=stale_typed,
                         # Slack is notification settings: an automation
                         # session's change or removal tells every
                         # Administrator (admin-automation spec,

@@ -5841,8 +5841,8 @@ email go on when only the users changed since they were opened, and otherwise sa
 copy the typed text before a reload, as
 [Pages and emails' editor](#pages-and-emails) does
 ([#3998](https://github.com/epiphany40223/parishkit/issues/3998)): neither they nor
-their review reads the users. Without the box ticked the refusal is the ordinary
-stale page's. The visual editor and the campaign
+their review reads the users. Without the box ticked the words are those of the
+other typed values. The visual editor and the campaign
 banner choice stay on Pages and emails. Unticked, the fields are not sent.
 Changed text is always saved as a **new email that only this schedule sends**:
 the one reviewed change adds that email and points the schedule (its email and
@@ -6968,6 +6968,22 @@ change only over the configuration that it was recorded on: a leader whose
 change is installed between Apply and the installer's work fails it, and
 Preview changes on the page that is still open then goes on.
 
+The editors of typed values follow the same rule
+([#4002](https://github.com/epiphany40223/parishkit/issues/4002)), because
+neither their form nor their review reads the users: Campaign settings (a draft's
+settings, a live campaign's end date with its live check, and its Ministries), the
+review of dates on Dates and mail schedules, Share options, Parish settings, the
+Reminder WorkGroup, and an integration's settings and its removal. Their direct
+save in Campaign setup does too. Their words are: "This page changed in another
+tab or session. Nothing was saved. Reloading the page discards anything you typed, so
+copy what you want to keep first. Then reload the page and make your change
+again." The line under a live campaign's end date has little room, and Save stays
+unavailable meanwhile, so it says: "This page changed in another tab or session.
+Copy what you typed, then reload the page." A **new key** of an integration is refused after
+any change, a user's too, in the same words: it is sealed, staged and checked in
+the database for exactly one version of the configuration.
+[Users](#new-and-edit-user) has a rule of its own.
+
 ### The content editor
 
 One editor serves every page and email (Pages and emails) and a report
@@ -7711,7 +7727,8 @@ that is recorded but not applied (not yet, failed or cancelled) says so
 with a link to its status, and the form keeps the values typed, at the
 version they came from, with only a new request key, so a retry is a
 request of its own and is refused as a stale page if the version moved
-(for a text, [unless only the users changed](#pages-and-emails));
+(for a text or typed values,
+[unless only the users changed](#pages-and-emails));
 when the page cannot be read again
 (the sign-in ended), Save and continue stays unavailable and the line says
 to reload the page. A refusal (a value at

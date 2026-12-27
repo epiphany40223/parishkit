@@ -296,10 +296,10 @@ def test_refusals_are_for_the_dialog_or_the_field(auth_service, google):
     assert stale.status_code == 409
     refusal = stale.json()["refusal"]
     assert refusal["message"] == "This page changed in another tab or session."
-    assert "Reload the page" in refusal["fix"]
+    assert "Then reload the page" in refusal["fix"]
     expired = post(browser, {"action": "confirm", "preview": proposal})
     assert expired.status_code == 409
-    assert expired.json()["refusal"]["message"] == "This preview is out of date."
+    assert expired.json()["refusal"] == refusal
     assert digest(browser.get(URL)) == store.active().digest
     assert ConfigurationChangeRequest.objects.count() == requests
 

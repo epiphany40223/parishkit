@@ -80,6 +80,10 @@ saved until you apply and the review says Applied.
 
 In the campaign wizard, **Save and continue** saves and opens the next step.
 
+If a message says that the page changed in another tab or session, somebody
+changed a setting after you opened it. Copy what you want to keep before you
+reload the page. A user added or changed meanwhile doesn't matter.
+
 On a draft that has mail schedules, change the dates and time zone on their
 own: Save then reviews them with the schedules. Days are in the campaign's time
 zone, send times in your computer's.
