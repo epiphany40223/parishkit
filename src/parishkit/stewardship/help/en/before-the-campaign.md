@@ -143,5 +143,5 @@ change. A change that says Not applied changed nothing:
 
 Its first step lists each thing to fix, most with a link to the page that
 fixes it. It needs a sample test of an invitation or reminder, sent after
-your last change. See
+the last change to people or settings. See
 [Check](help:go-live#check).

@@ -25,6 +25,7 @@ from parishkit.stewardship.pipeline import Stage
 
 from .admin_context import count_words
 from .admin_navigation import CLOSED_STATES, PAGES
+from .campaign_wizard import SAMPLE_CHANGED
 
 # The spec's table, by state: menu entry names in order. Some names
 # are not plain menu entries: ``campaign_mail`` is Preview and test email
@@ -117,7 +118,8 @@ class Step(NamedTuple):
     ``reason`` is the menu's reason while the step is greyed out; ``count``
     an open count shown after the name, ``stage`` the stages it adds up,
     shown before it with no colon ("To review" then 10, #2331, #3418), and
-    ``note`` what the count means, after it, unless the name says so.
+    ``note`` what the count means, after it, unless the name says so; without
+    a count, what happened that makes this the next thing to do (#4020).
     ``other`` is a second count with its own link (``Other``), or None.
     """
 
@@ -159,7 +161,15 @@ def campaign_state(campaign, mode, *, go_live=False):
     return "active"
 
 
-def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=None):
+def next_steps(
+    state,
+    menu,
+    *,
+    test_email=None,
+    mail_unknown=None,
+    setup_next=None,
+    resend=False,
+):
     """Home's Next steps for ``state``, as ``Step`` rows.
 
     ``menu`` is the chrome's menu entries by name (dicts with ``url``,
@@ -169,14 +179,21 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
     invitation's current revision (or None), ``mail_unknown`` the
     chrome's count of emails that may not have arrived, and ``setup_next``
     the Campaign setup stepper's first step not done yet (or None), which
-    leads the Testing list as Continue campaign setup.
+    leads the Testing list as Continue campaign setup. ``resend`` says that
+    something changed since the sample test (#4020): the card that leads to
+    sending it again says so, once.
     """
     if state == "testing_paused":
         # Pause and resume mail first, then the whole Testing list (#531).
         return next_steps("resume", menu) + next_steps(
-            "testing", menu, test_email=test_email, setup_next=setup_next
+            "testing",
+            menu,
+            test_email=test_email,
+            setup_next=setup_next,
+            resend=resend,
         )
     steps = []
+    note = str(SAMPLE_CHANGED) if resend else None
     if setup_next is not None and state == "testing":
         # The Campaign setup stepper's way back in (#1404): Leave campaign
         # setup opens Home, which offers the first step not done yet.
@@ -186,11 +203,14 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
                     _("Continue campaign setup: %(step)s") % {"step": setup_next.label}
                 ),
                 setup_next.url,
+                note=note if setup_next.key == "mail_test" else None,
             )
         )
+        if setup_next.key == "mail_test":
+            note = None
     for name in STEPS.get(state, ()):
         if name == "campaign_mail":
-            step = _test_email(menu.get("content_catalog"), test_email)
+            step = _test_email(menu.get("content_catalog"), test_email, note)
         elif name == "mail_problems":
             step = _mail_problems(menu.get("deliveries"), mail_unknown)
         elif name == "ministry_entry":
@@ -214,19 +234,19 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
     return steps
 
 
-def _test_email(catalog, revision):
+def _test_email(catalog, revision, note=None):
     """Preview and test email for the initial invitation, while it can work.
 
     It hangs below Pages and emails, so it follows that entry: greyed with
     its reason while it is greyed, and offered only when the invitation has
-    a current revision to test.
+    a current revision to test. ``note`` says why it must be sent again.
     """
     if catalog is None or (catalog["url"] and revision is None):
         return None
     label = str(PAGES["campaign_mail"].label)
     if not catalog["url"]:
         return Step(label, None, catalog["reason"])
-    return Step(label, reverse("admin:campaign_mail", args=[revision]))
+    return Step(label, reverse("admin:campaign_mail", args=[revision]), note=note)
 
 
 def _section(entry, label, fragment):
@@ -333,6 +353,7 @@ def home(context):
         test_email=dashboard.get("test_email"),
         mail_unknown=chrome.get("delivery_unknown"),
         setup_next=dashboard.get("setup_next"),
+        resend=dashboard.get("sample_resend", False),
     )
 
 

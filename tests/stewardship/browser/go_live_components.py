@@ -388,9 +388,8 @@ def check_pages(context, admin, ready):
             None,
             idle | {"admin_chrome": admin | {"campaign_wizard": stepper}},
         ),
-        # The stepper counts the invitation's test as done, but Check finds
-        # no sample test that counts: the summary line follows Check (#3227
-        # D14), so the two never disagree on one page.
+        # Check finds no sample test that counts: the summary line follows
+        # Check's own read (#3227 D14), whatever the stepper read before it.
         (
             "/go-live-back-untested",
             "not_ready",

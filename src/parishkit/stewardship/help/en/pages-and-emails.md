@@ -418,8 +418,10 @@ A sample test isn't one of the campaign's scheduled emails: sending it sends
 none of them and marks none as sent.
 
 Going live needs one sample test of an invitation or reminder that a schedule
-sends, sent after your last change to the campaign's emails or settings. The
-panel's badge says Needed to go live or Done for go-live, and each test in
+sends, sent after the last change to people or settings. Adding a user is such
+a change, so send it last of all.
+
+The panel's badge says Needed to go live or Done for go-live, and each test in
 **Sample tests sent** says whether it counts. A sample test sent from a
 scheduled email's page counts too.
 

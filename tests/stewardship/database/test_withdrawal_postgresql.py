@@ -482,6 +482,7 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
     links of the first go-live (#205), so every emailed link still works.
     """
     from parishkit.stewardship.accounts import go_live_commands
+    from parishkit.stewardship.accounts.campaign_mail import sample_standing
     from parishkit.stewardship.accounts.go_live_inputs import collect_inputs
     from parishkit.stewardship.campaigns.confirmation_models import (
         ProductionConfirmation,
@@ -518,11 +519,16 @@ def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
         assert prepare_due()
     first_sends = report_sends(production_cycle=0)
     assert first_sends
+    version = SystemConfiguration.objects.get().active_configuration
+    # The digests added above changed the settings after the sample (#4020).
+    assert sample_standing(version, campaign_id) == "changed"
     with web_login():
         _, token = commands.preview(
             *item.arguments, reason="Revise before opening", acknowledged=True
         )
         commands.withdraw(*item.arguments, token=token)
+        # Now the cancellation is why it counts no more, not a change.
+        assert sample_standing(version, campaign_id) == "never"
         state = collect_inputs(*item.arguments)
         assert "family_test_mail_required" in state.problems
         _, _, old_evidence = go_live_commands.verify_preview(*item.arguments)

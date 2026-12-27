@@ -2415,7 +2415,10 @@ entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card
 shows no number. These steps send no email. Preview and test email opens the
 initial invitation's first email and follows Pages and emails'
-availability. With no current campaign there is no Next steps panel: the
+availability. When people or settings changed since a sample test that had
+counted, the card that leads to sending it again says so under its name:
+Continue campaign setup when that is the step it opens, otherwise Preview
+and test email (#4020). With no current campaign there is no Next steps panel: the
 campaign panel offers Create the campaign or says why there is none.
 
 Home adds no query for its overview: every Next steps count is the menu's;
@@ -7488,9 +7491,17 @@ completed once the Administrator pressed the step's Continue while its form
 held no change, keeping it as is
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)): that is
 stored ([`CampaignSetupReview`](../data/spec.md#campaign)), and a later change
-elsewhere never undoes it. Preview and test email counts as completed once a
-test of the invitation's current revision was accepted, and Load ParishSoft
-data once the campaign has its Families (a Family campaign record exists,
+elsewhere never undoes it. Preview and test email counts as completed while a
+sample test counts for go-live, by the one rule Go live's Check step uses
+(`campaign_mail.counting_samples`,
+[#4020](https://github.com/epiphany40223/parishkit/issues/4020)). It is the
+one step that a later change undoes: any applied change to people or
+settings after the sample, such as adding a user, needs a new one. The step
+then says "People or settings changed since the sample: send it again, last
+of all.", and so do Check's problem line and Home's Next steps. A Cancel
+go-live asks for a new sample too, but changes neither, so the ordinary words
+stand then. Load ParishSoft
+data counts once the campaign has its Families (a Family campaign record exists,
 the read the load offer already uses), so it needs no stored review and
 no schema change (#1404 PR 5). Defaults
 (the default text and share options that Create the campaign adds) never
@@ -7713,9 +7724,8 @@ live.
     for go-live by the Check step's own rule (the one its "Send a sample
     test" line applies), otherwise "no sample test since your last change"
     ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14),
-    so the line never contradicts the problems beside it. The step itself
-    is still marked done once a test of the invitation's current revision
-    was accepted.
+    so the line never contradicts the problems beside it, nor the step's
+    own mark, which follows the same rule (#4020).
 
 The stepper's summary names the next step that is not done yet ("Next:
 Pages and emails"), as text, and offers **Leave campaign setup**, which opens
@@ -7791,8 +7801,8 @@ status line with a request to reload the page and choose it again.
 Load ParishSoft data offers Continue only once the campaign has its Families
 (above); until then its slot keeps Continue's room, so the row does not grow
 when Continue comes. Preview and test
-email offers Continue to Go live only once its test is accepted,
-because the test is the step's purpose; Go live, the last step,
+email offers Continue to Go live only once a sample test counts for
+go-live, because the test is the step's purpose; Go live, the last step,
 has Back only (on its Check step's own action row). Back and Continue never save, discard or submit the page's
 form, so an Admin who leaves a page without confirming its review keeps the
 campaign as it was. Every step stays a link (Preview and test email only
@@ -8134,7 +8144,9 @@ configuration, so the check then needs a new test. The Go live page's
 Check step says so beside the check: "Send a sample test of an invitation
 or reminder, after your last change. Only the sample test counts; emails
 sent to real Families while testing don't. A sample test sent from a
-scheduled email's page counts too." Its links to each invitation's and
+scheduled email's page counts too." When a sample counted until something
+changed, the line says "People or settings changed since the sample: send it
+again, last of all." instead (#4020). Its links to each invitation's and
 reminder's test page read **Test “_subject_”**, separated by commas
 ([#3227](https://github.com/epiphany40223/parishkit/issues/3227) D14,
 which also settles the Go live wording of

@@ -75,6 +75,25 @@ from .test_setup_staging_postgresql import setup_service  # noqa: F401
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
+def send_sample(request, service, campaign, tmp_path):
+    """Send and deliver a sample test of the invitation; return its result."""
+    template = ContentVersion.objects.filter(slot="initial").latest("created_at")
+    with web_login():
+        preview = campaign_mail.prepare(
+            request, service, campaign.pk, template.record_id
+        )
+        campaign_mail.request_sample(
+            request,
+            service,
+            campaign.pk,
+            template.record_id,
+            preview_token=signing.dumps(preview.binding(), salt=campaign_mail.SALT),
+        )
+    return lambda: deliver(
+        (service, None, None, tmp_path / "google_workspace" / "credential")
+    )
+
+
 def lasting_patches(monkeypatch, settings, *, mail=True, go_live=True):
     """The patches and settings ``ready_cleanup`` leaves for its tests.
 
@@ -136,23 +155,9 @@ def build_ready_cleanup(setup_service, monkeypatch, tmp_path, settings):
                 == "applied"
             )
     campaign = Campaign.objects.get()
-    template = ContentVersion.objects.get(slot="initial")
-    with web_login():
-        preview = campaign_mail.prepare(
-            request, setup_service, campaign.pk, template.record_id
-        )
-        campaign_mail.request_sample(
-            request,
-            setup_service,
-            campaign.pk,
-            template.record_id,
-            preview_token=signing.dumps(preview.binding(), salt=campaign_mail.SALT),
-        )
+    delivered = send_sample(request, setup_service, campaign, tmp_path)
     lasting_patches(monkeypatch, settings, go_live=False)
-    result = deliver(
-        (setup_service, None, None, tmp_path / "google_workspace" / "credential")
-    )
-    assert result.state == "accepted"
+    assert delivered().state == "accepted"
     # Populate disposable rehearsal detail through its ordinary storage owner;
     # cleanup tests must delete real artifacts, not only traverse an empty gate.
     rehearse(campaign, actor_id=request.portal_session.principal_id)
@@ -597,6 +602,66 @@ def test_apply_is_refused_when_the_web_address_or_readiness_fails_after_review(
         assert "family_test_mail_required" in page.context["preview"].problems
     assert not ProductionTransitionRequest.objects.exists()
     assert not CampaignCredentialState.objects.get(campaign=campaign).go_live_gate
+
+
+def test_adding_a_user_asks_for_the_sample_again_everywhere(
+    ready_cleanup, settings, real_limiter, tmp_path
+):
+    """Home, the setup step and Check judge the sample by one rule (#4020).
+
+    An accepted sample completes the step and nothing asks for it. A user
+    added afterwards makes all three say that something changed since, with
+    the way to send it; a new sample settles all three again.
+    """
+    from django.test import Client
+
+    from parishkit.stewardship.accounts.authentication import AuthRuntime
+    from parishkit.stewardship.accounts.campaign_mail import sample_standing
+
+    from .test_leader_emails_postgresql import add_users
+
+    request, service, campaign = ready_cleanup
+    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
+        service.store, real_limiter, setup_is_complete
+    )
+    browser = Client(enforce_csrf_checks=True)
+    browser.cookies["pk_admin"] = request.session.session_key
+    words = "People or settings changed since the sample: send it again, last of all."
+    template = ContentVersion.objects.get(slot="initial")
+    sample = reverse("admin:campaign_mail", args=[template.record_id])
+
+    def told():
+        """Whether Home, the step and Check ask for the sample again, and
+        whether the step is done; each that asks links where it is sent."""
+        with web_login():
+            home = browser.get(reverse("admin:index"))
+            step_page = browser.get(sample)
+            check = browser.get(reverse("admin:go_live"))
+        pages = [home, step_page, check]
+        assert [page.status_code for page in pages] == [200] * 3
+        asks = [words in page.content.decode() for page in pages]
+        if any(asks):
+            assert f'href="{sample}"' in home.content.decode()
+            assert f'href="{sample}"' in check.content.decode()
+        missing = "family_test_mail_required" in check.context["preview"].problems
+        assert missing is asks[2]
+        stepper = step_page.context["admin_chrome"]["campaign_wizard"]
+        (step,) = [step for step in stepper.steps if step.key == "mail_test"]
+        return asks, step.state
+
+    assert told() == ([False] * 3, "done")
+    # Were no schedule to send that email, its sample would not count, but
+    # nothing changed since it was sent.
+    version = template.configuration
+    document = copy.deepcopy(version.canonical_document)
+    document["sections"]["schedules"] = []
+    unscheduled = SimpleNamespace(pk=version.pk, canonical_document=document)
+    assert sample_standing(version, campaign.pk) == "counts"
+    assert sample_standing(unscheduled, campaign.pk) == "never"
+    add_users(service.store, ("office@example.org", "Office", "staff"))
+    assert told() == ([True] * 3, "todo")
+    assert send_sample(request, service, campaign, tmp_path)().state == "accepted"
+    assert told() == ([False] * 3, "done")
 
 
 def test_admin_retry_resumes_failed_cleanup_without_recreating_inventory(

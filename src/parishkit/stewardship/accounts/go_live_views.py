@@ -46,7 +46,7 @@ from .admin_caller import AdminCaller
 from .admin_editing import editable_configuration, principal
 from .authentication import runtime
 from .campaign_forms import MINISTRIES_MISSING
-from .campaign_wizard import mail_test_words
+from .campaign_wizard import SAMPLE_CHANGED, mail_test_words
 from .content_forms import EMAIL_LABELS, sample_render
 from .content_tabs import catalog_url
 from .email_order import creation_order
@@ -393,11 +393,15 @@ def _problems(preview):
     ``links`` are ``(url, label)`` pairs for the pages that fix it: none for
     a problem that only needs waiting, and for a missing test email one per
     selected Family email, named by its subject rather than a number
-    (#1585), each opening its Preview and test email page.
+    (#1585), each opening its Preview and test email page. A sample that
+    counted until something changed says so (#4020).
     """
     lines = []
     for code in preview.problems:
+        text = PROBLEMS[code]
         if code == "family_test_mail_required":
+            if preview.mail_test_changed:
+                text = SAMPLE_CHANGED
             links = [
                 (
                     reverse("admin:campaign_mail", args=[template]),
@@ -418,7 +422,7 @@ def _problems(preview):
                 if name
                 else []
             )
-        lines.append({"text": PROBLEMS[code], "links": links})
+        lines.append({"text": text, "links": links})
     return lines
 
 

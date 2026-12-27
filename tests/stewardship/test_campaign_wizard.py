@@ -92,6 +92,19 @@ def test_states_and_counts():
     assert stepper.completed == 2
 
 
+def test_the_test_step_says_that_something_changed_since_the_sample():
+    """A sample that counted until people or settings changed (#4020): the
+    step is to do again and says why; without one, it is just not done yet."""
+    words = "People or settings changed since the sample: send it again, last of all."
+    for resend, status in ((True, words), (False, "Not done yet")):
+        stepper = wizard.build(
+            True, "go_live", done=set(), mail_test_url=TEST_URL, resend=resend
+        )
+        step = next(step for step in stepper.steps if step.key == "mail_test")
+        assert (step.state, str(step.status)) == ("todo", status)
+        assert step.url == TEST_URL and stepper.resend is resend
+
+
 def test_the_test_step_waits_for_an_invitation():
     """With no invitation revision the test step is listed but not linked."""
     stepper = wizard.build(True, "images", done=set(), mail_test_url=None)
@@ -631,7 +644,8 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
         pk=CAMPAIGN, active_configuration=SimpleNamespace(values={"modules": []})
     )
     match = SimpleNamespace(url_name=name, namespace="admin", kwargs={})
-    stepper = wizard.for_request(match, row, SimpleNamespace())
+    configuration = SimpleNamespace(active_configuration=None)
+    stepper = wizard.for_request(match, row, configuration)
     if step is None:
         assert stepper is None
         return
@@ -649,9 +663,7 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
     assert stepper.direct_form == forms.get(name)
     assert (stepper.save_key is not None) is stepper.direct
     # Only the starting file's page follows the page that it was opened from (#527).
-    moved = wizard.for_request(
-        match, row, SimpleNamespace(), parent="schedule_settings"
-    )
+    moved = wizard.for_request(match, row, configuration, parent="schedule_settings")
     follows = name == "campaign_setup_upload"
     assert moved.current.key == ("schedules" if follows else step)
 

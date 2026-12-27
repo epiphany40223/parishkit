@@ -15,11 +15,13 @@ can leave and come back.
 ## Check {#check}
 
 Check lists anything to fix, most with a link to the page that fixes it.
-Checking changes nothing. Going live needs a
-[sample test](help:pages-and-emails#test) of an invitation or reminder, sent
-after your last change; emails sent to real Families while testing don't
-count. If the campaign's dates have passed,
+Checking changes nothing. If the campaign's dates have passed,
 choose **Review campaign dates**.
+
+Going live needs a [sample test](help:pages-and-emails#test) of an invitation
+or reminder, sent after your last change. Adding or changing a user is a
+change too, so send the sample last of all, once the Ministry leaders are
+added. Emails sent to real Families while testing don't count.
 
 Check also lists saved pages and emails to open, check and save again. Of
 these, only scheduled emails that can't be sent stop you from going live; put
