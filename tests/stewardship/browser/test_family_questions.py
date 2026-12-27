@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from parishkit.stewardship.responses.census import clean_text
 from parishkit.stewardship.responses.questions import (
     MISSING,
     TEXT_LIMIT,
@@ -507,6 +508,26 @@ def test_control_characters_are_left_out_of_an_answer(page, component_origin):
     submit(page)
     assert sent[0]["questions"] == {"3": "Choir\npractice,\n\tplease"}
     assert validate_question_answers(sent[0]["questions"], [row])[1] == {}
+    assert not errors
+
+
+@one_engine
+def test_control_characters_are_left_out_of_the_note(page, component_origin):
+    """Additional information follows the same rule (#3986)."""
+    sent = []
+    errors = opened(page, component_origin, asking(), recorder(sent))
+    note = page.locator("#additional-information")
+    pasted = "We moved.\x0bPlease\x01 call\tsoon.\x7f"
+    note.evaluate(
+        "(e, text) => { e.value = text; e.dispatchEvent(new Event('input')); }", pasted
+    )
+    assert note.evaluate("e => e.value") == pasted
+    pledge(page)
+    assert review(page)
+    submit(page)
+    plain = "We moved.\nPlease call\tsoon."
+    assert sent[0]["additional_information"] == plain
+    assert clean_text(plain, 100) == plain and clean_text(pasted, 100) is None
     assert not errors
 
 
