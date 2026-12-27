@@ -63,7 +63,7 @@ class RuntimeHealth:
 
     def status_ok(self):
         """What /status answers an outside monitor (``outside_status``)."""
-        return self._status.ok(self.client)
+        return self._status.ok(self.client, self.disk_space)
 
     def disk_space(self):
         """The server's disk for System health and Home (``DiskSpace``, #3768).

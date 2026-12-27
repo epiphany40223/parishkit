@@ -22,7 +22,7 @@ nothing.
 from datetime import timedelta
 
 from parishkit.stewardship.campaigns.work_locks import require_work_order
-from parishkit.stewardship.disk_space import GB, NEARLY_FULL, disk_state
+from parishkit.stewardship.disk_space import CLEAR_BY, NEARLY_FULL, disk_state
 
 from .backup_models import BackupRun
 from .operational_content import IncidentKind, IncidentLevel
@@ -33,9 +33,8 @@ from .ownership import database_now
 
 # How long a low disk must last before it alerts.
 PATIENCE = timedelta(hours=1)
-# How far above the limit the free space ends an alert at once, and how long
-# above it at all ends one that never gets that far.
-CLEAR_BY = 2 * GB
+# How long above the limit at all ends an alert whose disk never gets
+# ``CLEAR_BY`` above it.
 STEADY = timedelta(days=1)
 # An open alert repeats once a day, whatever the parish's own policy: its
 # minutes are for faults that somebody must act on now.

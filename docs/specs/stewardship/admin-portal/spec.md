@@ -14618,7 +14618,9 @@ in registry order, so the page and Home cannot disagree.
     the server operator.
   - An [alert](../operations/spec.md#free-disk-space) tells of it too, since
     nobody may open the page for days. Its incident is not read here: the
-    page judges its own reading.
+    page judges its own reading, and
+    [`/status`](../operations/spec.md#status-for-an-outside-monitor) the same
+    one when nearly full.
   - The newest backup's size, part of the lower limit, is one more column of
     `HEALTH_SQL`, so Home's query count stays the same.
   - The page itself writes no log entry and opens no incident; only a reading

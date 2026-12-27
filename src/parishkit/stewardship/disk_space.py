@@ -7,7 +7,7 @@ settings put the database or the backups elsewhere, and it cannot see a
 separate disk mounted at either's own folder (operations spec, "Free disk
 space"). Reading asks the filesystem for its size and opens no file. The
 general worker mounts the same folders, and reads them for the alert
-(``jobs.disk_health``).
+(``jobs.disk_health``). ``/status`` judges web's reading (``outside_status``).
 """
 
 import logging
@@ -39,6 +39,9 @@ UPDATE_BACKUPS = 2
 FULL_PERCENT = 5
 FULL_LEAST = 2 * GB
 FULL_MOST = 5 * GB
+# How far above a limit the free space ends, at once, what the limit began:
+# the alert, and ``/status``'s "not ok".
+CLEAR_BY = 2 * GB
 
 # How long one page waits for a new reading, how long a reading serves every
 # page, and how old the last one may be once a new one has passed that wait.
@@ -100,13 +103,16 @@ def read_disk(paths):
     """The ``(total, free)`` bytes of the disk in ``STORES`` with the least free.
 
     Both stores are on one disk unless a setting moved one. Raises when either
-    cannot be read or reports no size, since a guess could hide a full disk.
+    cannot be read or reports no size, or a free space that cannot be, since
+    a guess could hide a full disk or invent one.
     """
     found = []
     for name in STORES:
         usage = shutil.disk_usage(paths[name])
         if usage.total <= 0:
             raise ValueError("The filesystem reports no size.")
+        if not 0 <= usage.free <= usage.total:
+            raise ValueError("The filesystem reports an impossible free space.")
         found.append((usage.total, usage.free))
     return min(found, key=lambda disk: disk[1])
 

@@ -33,16 +33,22 @@ away. Any will do, such as UptimeRobot. Enter:
 Also have it watch the site's certificate. The address says only “ok” or “not
 ok”, never why, since anyone can open it.
 
-When it reports a failure, open [System health](page:system_health): Version
-and services, and Mail, name what isn't running. If Mail says Halted, don't
-restart anything: fix the cause, then [clear the
-halt](help:system-health#mail). If the page doesn't open, call the server
-operator. A failure during an update of the server ends by itself within
-minutes.
+When it reports a failure, open [System health](page:system_health). If the page
+doesn't open, call the server operator. Otherwise:
+
+- Version and services, and Mail, name what isn't running.
+- Version and services says when [the disk is nearly
+  full](help:system-health#disk). Ask the server operator to free some space at
+  once.
+- If Mail says Halted, don't restart anything: fix the cause, then [clear the
+  halt](help:system-health#mail).
+
+A failure during an update of the server ends by itself within minutes.
 
 A halted mail sender counts only in Production, while a campaign is scheduled
 or open. The address says nothing of a paused campaign, mail that Google
-limits, a refused email that halts nothing, a task that hangs or a full disk.
+limits, a refused email that halts nothing, a task that hangs or a disk that is
+filling up but not yet nearly full.
 
 On the day of a send, also watch the send's progress: “ok” means that the
 services run, not that emails arrive.
