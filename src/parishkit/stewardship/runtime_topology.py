@@ -28,7 +28,11 @@ from .offline_boundaries import offline_targets
 from .runtime_hba import HBA_FILE, HBA_MOUNT, LOCAL_SEEDER, held_logins, render_hba
 from .runtime_network import OFFLINE_PROFILES
 from .runtime_paths import APPLICATION_GID, APPLICATION_UID, RuntimeLayout
-from .service_boundaries import ALLOWED_SECRETS, rotating_directories
+from .service_boundaries import (
+    ALLOWED_SECRETS,
+    ROTATING_TARGETS,
+    rotating_directories,
+)
 from .source.loading import DROP_OVERRIDE_VARIABLE
 from .update_status import DIRECTORY as UPDATE_STATUS_DIRECTORY
 
@@ -68,7 +72,7 @@ MAILPIT_MAX_MESSAGES = 50_000
 # Docker's default json-file driver keeps a container's log forever, so one
 # noisy service could fill the host's disk during a month-long campaign.
 # Every service, the one-shot profiles included, keeps at most five 10 MB
-# files (50 MB); about eighteen long-running services then use under 1 GB.
+# files (50 MB); the eleven long-running services then use under 1 GB.
 # Docker applies it when a container is created, so the next retarget-image
 # and `up` recreate each container with the cap. Durable evidence lives in
 # the database, not in these logs.
@@ -363,8 +367,9 @@ def render_runtime(configuration, *, image, checkout=None, provider_mode="config
     # consumer processes each, #336 and the mail consumers), one slot more per
     # overlap than counted here. Compose never runs two generations of a
     # background service at once, so in steady state these logins hold at
-    # most 13 installer + 6 worker + 6 mail + 1 scheduler = 26 connections,
-    # well inside the 36 this check reserves for them.
+    # most 4 installer + 6 worker + 6 mail + 1 scheduler = 17 connections,
+    # well inside the 36 this check reserves for them. That still counts the
+    # nine installers that are not started (#3901), so one can be started.
     budget.validate_topology(background_processes=1 + len(targets) + 5)
     image = _image(image, configuration.profile)
     # Deliberately `is not DEVELOPMENT`: LOCAL and test are refused here too.
@@ -494,15 +499,17 @@ def render_runtime(configuration, *, image, checkout=None, provider_mode="config
                 **PYTHON_HEALTHCHECK,
                 "retries": 3,
             }
-            if role in {
-                ServiceRole.WEB,
-                ServiceRole.WORKER,
-                ServiceRole.MAIL_DISPATCH,
-            } or (
-                role is ServiceRole.CREDENTIAL_INSTALLER
-                and target in {"parishsoft", "google_workspace", "slack"}
+            if (
+                role in {ServiceRole.WEB, ServiceRole.WORKER, ServiceRole.MAIL_DISPATCH}
+                or target in ROTATING_TARGETS
             ):
                 _join_egress(service)
+            if target and target not in ROTATING_TARGETS:
+                # No page or command sends these installers a credential, so
+                # they would only wait, at about 90 MB each (#3901). The
+                # profile keeps `up` from starting them; the rest of their
+                # definition, login, address and access rule included, stays.
+                service["profiles"] = [name]
             if role is ServiceRole.WEB:
                 service["healthcheck"] = {
                     "test": PROBE + ["web"],

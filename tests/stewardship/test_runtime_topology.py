@@ -34,6 +34,7 @@ from parishkit.stewardship.runtime_topology import (
     POSTGRES_LOCKS_PER_TRANSACTION,
     render_runtime,
 )
+from parishkit.stewardship.service_boundaries import ROTATING_TARGETS
 from parishkit.stewardship.web import design_tokens as tokens
 
 IMAGE = "ghcr.io/example/parishkit/stewardship@sha256:" + "a" * 64
@@ -185,6 +186,7 @@ def test_rendered_foundation_enforces_individual_mounts_and_profiles(
             "database-provision",
             "backup-worker",
             "backup-uploader",
+            *IDLE_INSTALLERS,
         }:
             assert service["profiles"] == [name]
             assert service["restart"] == "no"
@@ -781,12 +783,23 @@ ONLINE_SERVICES = {
     "worker",
     "mail-dispatch",
     "scheduler",
-    *(
-        "credential-installer-" + target.replace("_", "-")
-        for target in SECRET_NAMES - {"handoff_private"}
-    ),
+    "credential-installer-google-workspace",
+    "credential-installer-parishsoft",
+    "credential-installer-slack",
     "postgres",
     "valkey",
+}
+# Defined with their login, address and mounts, but started by nothing (#3901).
+IDLE_INSTALLERS = {
+    "credential-installer-backup-data",
+    "credential-installer-backup-target",
+    "credential-installer-django-signing",
+    "credential-installer-family-code-mac",
+    "credential-installer-general-encryption",
+    "credential-installer-google-oauth",
+    "credential-installer-metrics",
+    "credential-installer-token-private",
+    "credential-installer-token-public",
 }
 PROFILED_SERVICES = {
     "bootstrap",
@@ -795,7 +808,32 @@ PROFILED_SERVICES = {
     "database-provision",
     "backup-worker",
     "backup-uploader",
+    *IDLE_INSTALLERS,
 }
+
+
+def test_only_the_installers_that_can_get_work_are_started(tmp_path):
+    """The other nine keep all but their start (#3901): what a site already
+    has for them stays valid, and one still runs when it is named."""
+    compose, documents = render_runtime(
+        configuration_at(tmp_path, production=True), image=IMAGE
+    )
+    installers = {
+        name: service
+        for name, service in compose["services"].items()
+        if name.startswith("credential-installer-")
+    }
+    started = {name for name, one in installers.items() if "profiles" not in one}
+    assert started == {
+        "credential-installer-" + target.replace("_", "-")
+        for target in ROTATING_TARGETS
+    }
+    assert installers.keys() - started == IDLE_INSTALLERS
+    (hba,) = (text for path, text in documents.items() if path.name == "pg_hba.conf")
+    for name, service in installers.items():
+        assert service["command"][0] == "runtime"
+        assert service["healthcheck"]["test"][-1] == "installer"
+        assert service["networks"]["backend"]["ipv4_address"] + "/32" in hba, name
 
 
 @pytest.mark.parametrize("production", [False, True])

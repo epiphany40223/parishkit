@@ -44,13 +44,15 @@ from .runtime_health import (
     RuntimeHealth,
     family_speed,
 )
+from .service_boundaries import ROTATING_TARGETS
 from .service_status import NOT_RUNNING_SECONDS
 
 # A process whose record is older than this is shown as not running.
 NOT_RUNNING = timedelta(seconds=NOT_RUNNING_SECONDS)
 # The services every deployment runs; one that never reported is a problem.
 # The installers are shown when they report, but a deployment can run
-# without a credential installer for a target, so their absence is not.
+# without a credential installer for a target, so their absence is not. The
+# nine that are never started (#3901) are not shown at all (``_processes``).
 CORE_SERVICES = ("web", "worker", "scheduler", "mail-dispatch")
 # Those that work unseen: /status asks after them (``failing_services``). A web
 # that answers it is running.
@@ -2479,8 +2481,15 @@ def _processes(rows, now):
 
     Two corrections to ``group_processes``, for the page, Home and /status
     alike (#3764): a background process that keeps restarting is not running,
-    and a second process that its service no longer starts is left out.
+    and a second process that its service no longer starts is left out. The
+    page and Home also leave out a credential installer that this release does
+    not start (#3901): its last record stays for a day after the upgrade.
     """
+    rows = [
+        row
+        for row in rows
+        if row["service"] != "credential-installer" or row["target"] in ROTATING_TARGETS
+    ]
     lines = group_processes(rows, now)
     mains = {line.service: line for line in lines if line.process == "main"}
     processes = tuple(

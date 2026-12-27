@@ -328,10 +328,15 @@ service_states() {
 }
 
 all_healthy() {
-    # all_healthy [SERVICE]: every container (or the named one) is running
-    # and healthy, or running with no health check.
-    service_states | awk -v s="${1-}" '
-        s != "" && $1 != s { next }
+    # all_healthy [SERVICE]: every container of the named service, or else of
+    # those the Compose file starts, is running and healthy, or running with
+    # no health check. The stopped one of a service that is no longer started
+    # (it has a profile now, #3901) does not count, nor does a one-off's.
+    local names=${1-}
+    [ -n "$names" ] || names=$("${dc[@]}" config --services) || return 1
+    [ -n "$names" ] || return 1
+    service_states | awk -v names=" ${names//$'\n'/ } " '
+        !index(names, " " $1 " ") { next }
         !($2 == "running" && ($3 == "healthy" || $3 == "none")) { bad = 1 }
         END { exit bad }'
 }
@@ -357,7 +362,7 @@ start_services() {
     step "Checking"
     wait_until 120 "the web health check" healthy
     wait_until 60 "https://localhost:8443/ to answer" answers
-    echo "    all $(service_states | wc -l | tr -d ' ') services running and healthy"
+    echo "    all $("${dc[@]}" config --services | wc -l | tr -d ' ') services running and healthy"
 }
 
 stop_services() {

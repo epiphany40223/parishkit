@@ -147,8 +147,9 @@ Generate and retain one deployment UUID and select the initial Admin Google emai
    Only exact empty/matching database/YAML/key state can be materialized.
    Purpose-bound key inventories are installed before private journal retirement,
    so online key admission does not require a later rotation to become usable.
-7. Start `web`, `worker`, `scheduler`, `mail-dispatch`, `config-installer` and target
-   credential installers. The worker and mail-dispatch mount the still-empty
+7. Start `web`, `worker`, `scheduler`, `mail-dispatch`, `config-installer` and the
+   ParishSoft, Google Workspace and Slack credential installers
+   ([the others are not started](stewardship-credential-installers.md#which-installers-run)). The worker and mail-dispatch mount the still-empty
    ParishSoft, Workspace and optional Slack credential directories and start
    without those files; isolated setup checks use their sealed handoffs. After readiness and authorized ingress prerequisites,
    start `caddy` for production.
@@ -246,7 +247,7 @@ structured status/correlation evidence instead of enabling raw credential loggin
 Every rendered service, `postgres`, `valkey` and `caddy` included, logs through
 Docker's `json-file` driver capped at five files of 10 MB each (`max-size: 10m`,
 `max-file: "5"`), so one noisy container keeps at most 50 MB and the whole
-deployment about 1 GB (about 20 services at 50 MB each).
+deployment about 550 MB (11 services at 50 MB each).
 `docker compose ... logs SERVICE` therefore reaches back only as far as those
 50 MB; durable evidence is in the database. Docker applies the cap when it
 creates a container, so a deployment rendered before the cap gets it on the
@@ -269,7 +270,7 @@ Mail-dispatch reserves its own execution/renewal
 connections and receives only its individual SQL/Valkey
 credentials plus the mail key inventory. The three provider credential installers
 have outbound access for their bounded validation and setup delivery checks;
-other target installers remain on the internal backend network.
+the other target installers, which are not started, have no route out.
 System health's
 [speed of the Family form](../specs/stewardship/admin-portal/spec.md#speed-of-the-family-form)
 comes from Valkey counters that the web processes add to as they answer. It

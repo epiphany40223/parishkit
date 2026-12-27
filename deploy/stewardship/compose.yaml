@@ -26,6 +26,10 @@ x-pending: &pending
   healthcheck:
     disable: true
 
+# The deployment's own file (runtime_topology.py) starts three of the twelve
+# credential installers: google-workspace, parishsoft and slack. The other
+# nine have a profile there too, since nothing sends them work (#3901).
+
 services:
   web:
     <<: *application

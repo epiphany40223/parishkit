@@ -4,7 +4,8 @@
 It is the runtime guide's order (First database and application startup),
 always with ``compose.json``: the database and Valkey; on a first install the
 five commands of ``STEPS``, each in a one-off container; then the site's web
-pages, its other services, Caddy last, and the backup's cron file.
+pages, its other services, Caddy last, and the backup's cron file. Which
+services there are is read from that file (``others``).
 
 **Where the site is** is asked, never remembered: of the bootstrap's own
 record and of the database (``LEFT``). Three of the commands refuse for good
@@ -33,27 +34,8 @@ from . import before, docker, install_cron, install_host, paths
 from .install_questions import ADMINISTRATOR, RUNBOOK
 from .install_setup import MARKER_LIMIT, opened
 
-# The services that run all the time: the site's own but ``web``, which starts
-# alone first, since they all load the same program and slow each other down.
-OTHERS = (
-    "worker",
-    "scheduler",
-    "mail-dispatch",
-    "config-installer",
-    "credential-installer-backup-data",
-    "credential-installer-backup-target",
-    "credential-installer-django-signing",
-    "credential-installer-family-code-mac",
-    "credential-installer-general-encryption",
-    "credential-installer-google-oauth",
-    "credential-installer-google-workspace",
-    "credential-installer-metrics",
-    "credential-installer-parishsoft",
-    "credential-installer-slack",
-    "credential-installer-token-private",
-    "credential-installer-token-public",
-)
-
+# A service's name in Compose's list, which a warning of Compose's is not.
+SERVICE = re.compile("[a-z0-9][a-z0-9_-]*")
 _COMPOSE = (str(paths.DOCKER), "compose", "-f", "<root>" + paths.COMPOSE)
 _COMPOSE += ("-p", "<project>")
 _UP = (*_COMPOSE, "up", "--detach", "--wait", "--wait-timeout", str(docker.HEALTHY))
@@ -85,6 +67,7 @@ RESTORE = (
 )
 CALLS = {
     **{name: docker.CALLS[name] for name in ("find", "find running", "remove")},
+    "services": docker.CALLS["services"],
     "stores": (*_UP, "postgres", "valkey"),
     "database-roles": (*_RUN, "database-provision", "database-roles", *_PROVISION),
     "prepare": (*_BOOTSTRAP, "--phase", "prepare", *_IDENTITY),
@@ -111,7 +94,7 @@ CALLS = {
     ),
     "web": (*_UP, "web"),
     "web again": (*_UP, "--force-recreate", "web"),
-    "others": (*_UP, *OTHERS),
+    "others": (*_UP, "<others>"),
     "caddy": (*_UP, "caddy"),
 }
 PATTERNS = tuple(map(docker.pattern, CALLS.values()))
@@ -167,6 +150,7 @@ def first_start(context, answers):
     # First: one that outlived its run could still change what is read next.
     docker.result(context.run, "remove", "removing an earlier one-off container")
     state = recorded(context, fields)
+    fields["others"] = others(context, fields)
     if "release" in context.state:
         context.note("This also starts any part of the site that somebody had stopped.")
     context.note(
@@ -184,6 +168,34 @@ def first_start(context, answers):
     call(context, "others", "starting the site's other services", START, fields)
     call(context, "caddy", "opening the site to the Internet", START, fields)
     install_cron.backups(context)
+
+
+def online(context, files, table):
+    """The services that the Compose file of ``files`` starts, by name: all
+    without a profile. The installer starts these and its health check looks
+    at them (``install_end.services``), so that the two cannot disagree."""
+    what = "listing Stewardship's services"
+    said = docker.answer(context.run, "services", what, table=table, **files)
+    if not (listed := list(filter(SERVICE.fullmatch, said.splitlines()))):
+        raise HookFailed(f"{what} gave none")
+    return listed
+
+
+def others(context, fields):
+    """The services that start after ``web``, which starts alone, since they
+    all load the same program and slow each other down: every one the site's
+    own Compose file starts but ``docker.ALONE``. A list of our own could
+    differ from the file's, and would start a service that the file keeps
+    under a profile (#3901). Asked before anything starts. A one-shot command
+    is in it only if somebody switched its profile on."""
+    files = {"compose": fields["root"] + paths.COMPOSE, "project": fields["project"]}
+    listed = online(context, files, CALLS)
+    found = [name for name in listed if name not in docker.ALONE]
+    if not found or not set(docker.ALONE) <= set(listed):
+        raise wrong(f"The site's {paths.COMPOSE[1:]} does not start a whole site")
+    if ran := install_host.named([one for one in found if one in docker.ONE_SHOTS]):
+        raise wrong(f"The site's {paths.COMPOSE[1:]} would also run {ran}")
+    return "\0".join(found)
 
 
 def call(context, name, what, limit, fields, more=""):

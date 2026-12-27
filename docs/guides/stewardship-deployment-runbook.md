@@ -234,8 +234,10 @@ using that one in these commands.
 `WEB_CONFIG` is `web.yaml`, `PROVISION_CONFIG` is `database-provision.yaml`,
 `BOOTSTRAP_CONFIG` is `bootstrap.yaml`, and a smoke check's `SERVICE_CONFIG`
 is the configuration of the service it runs in. `docker compose ... config` shows the exact
-paths and the credential installer services (named
-`credential-installer-TARGET`). Provisioning also creates the empty
+paths and the three credential installer services that run (named
+`credential-installer-TARGET`; with `--profile '*'` also the
+[nine that do not](stewardship-credential-installers.md#which-installers-run)).
+Provisioning also creates the empty
 credential directories; the Google OAuth client goes in
 `RUNTIME_ROOT/credentials/google_oauth/credential` and the backup public key
 in `RUNTIME_ROOT/credentials/backup_data/credential` (both `10001:10001`,
@@ -667,8 +669,8 @@ under the older release can't draw the form of a release with
      decides anything.
 
    Then stop the background services: `worker`, `scheduler`,
-   `mail-dispatch`, `config-installer` and every credential installer, with
-   `stop` on the current Compose file and project name. `web` keeps serving
+   `mail-dispatch`, `config-installer` and every credential installer that
+   runs, with `stop` on the current Compose file and project name. `web` keeps serving
    while they drain, which can take up to their stop grace period (360
    seconds by default) when the worker is finishing a task. While they are
    stopped, background work waits:
@@ -829,7 +831,18 @@ under the older release can't draw the form of a release with
    the application and runs its health probes at the same time, so starting
    them together makes `web` take several times longer to turn healthy. Then
    `caddy`, then, once the site answers again, the remaining online services
-   with `up --detach --wait`. A service whose database is not ready yet
+   with `up --detach --wait`: those `config --services` lists. Then remove what
+   the old release still ran and the new one keeps under a profile, such as
+   [nine credential installers](stewardship-credential-installers.md#which-installers-run);
+   the command leaves running containers alone. Never leave out the names:
+   it would remove every stopped service.
+
+   ```sh
+   jq -r '.services | to_entries[] | select(.value.profiles) | .key' COMPOSE_FILE
+   docker compose ... rm --force NAMES
+   ```
+
+   A service whose database is not ready yet
    waits for it for about 60 seconds before refusing, and holds the online
    startup lease while it waits, so stop every online service before
    offline work even when one is still starting (see
@@ -1405,8 +1418,9 @@ was found wrong there, so it is no reason to roll back. Wait until
 - *The database sources from each service named.* The answer must say
   `database sources match the rendered rules`; what another answer means is
   under [Database connection sources](#database-connection-sources-2111). The
-  second command is for a one-shot service, such as `migration`, which does
-  not keep running; any other has to run first.
+  second command is for a service with a profile, which does not keep
+  running, such as `migration` or `credential-installer-metrics`; any other
+  has to run first.
 
   ```sh
   docker compose -f COMPOSE_FILE -p PROJECT exec -T SERVICE \

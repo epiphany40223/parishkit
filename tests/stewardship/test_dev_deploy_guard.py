@@ -98,6 +98,11 @@ if [ -n "$FAKE_LONG_SERVICES" ]; then
     long=$(head -c 99999 /dev/zero | tr '\0' x)
     services="$services ${long}1 ${long}2 ${long}3"
 fi
+# FAKE_IDLE: the old release also runs an installer that the new one, once
+# retargeted, defines only under a profile (#3901).
+if [ -n "$FAKE_IDLE" ] && ! grep -q " retarget-image " "$FAKE_LOG"; then
+    services="$services credential-installer-metrics"
+fi
 if [ -n "$FAKE_STOP_FAIL" ] && [[ "$*" == *" stop "* ]]; then
     echo "stop refused by the stand-in" >&2
     exit 1
@@ -357,6 +362,26 @@ def test_a_long_service_list_still_starts_web_and_caddy(tmp_path):
     assert start_web < first(calls, "up --detach --wait --wait-timeout 600 caddy")
     assert "Web was down for" in output
     assert "Web is still not healthy" not in output
+
+
+def test_a_service_the_new_release_keeps_under_a_profile_is_not_started(tmp_path):
+    """An idle credential installer (#3901): stopped with the others, never
+    named to `up`, which would start it, and its container is removed."""
+    idle = "credential-installer-metrics"
+    compose = {"services": {"web": {}, idle: {"profiles": [idle]}}}
+    calls, output = run_remote(tmp_path, "t", compose=json.dumps(compose), idle=True)
+    assert idle in calls[first(calls, " stop worker scheduler")]
+    assert not any(idle in call for call in calls if " up " in call)
+    removal = first(calls, " rm --force ")
+    assert calls[removal].endswith(" rm --force " + idle)
+    assert first(calls, "--wait-timeout 600 worker scheduler") < removal
+    assert "all 4 online services are running and healthy" in output
+
+
+def test_nothing_is_removed_without_a_service_that_has_a_profile(tmp_path):
+    """Without a name, Compose would remove every stopped service."""
+    calls, _ = run_remote(tmp_path, "t", compose='{"services": {"web": {}}}')
+    assert not any(" rm --force" in call for call in calls)
 
 
 def test_the_check_answer_is_shown_when_both_commands_run(tmp_path):

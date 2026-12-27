@@ -342,14 +342,18 @@ esac
 dc=(docker compose -f "$compose" -p "$project")
 # Profiled services are the one-shot offline commands; everything else is
 # an online service this deploy must leave running.
-services_list=$("${dc[@]}" config --services)
-mapfile -t wanted < <(printf '%s\n' "$services_list" | grep -vxE 'postgres|valkey')
-if [ "${#wanted[@]}" -eq 0 ] || [ -z "${wanted[0]}" ]; then
-    # Nothing has been stopped yet; an empty list would stop everything and
-    # start nothing.
-    echo "$(basename "$compose") lists no online services; refusing to deploy." >&2
-    exit 1
-fi
+list_wanted() {
+    local services_list
+    services_list=$("${dc[@]}" config --services)
+    mapfile -t wanted < <(printf '%s\n' "$services_list" | grep -vxE 'postgres|valkey')
+    if [ "${#wanted[@]}" -eq 0 ] || [ -z "${wanted[0]}" ]; then
+        # An empty list would stop everything and start nothing.
+        echo "$(basename "$compose") lists no online services; refusing to deploy." >&2
+        exit 1
+    fi
+}
+# Nothing has been stopped yet.
+list_wanted
 # caddy stays up to serve its maintenance page while web is down (#162). An
 # older caddy still holds the startup-interlock lease, which would make every
 # offline step refuse, so that one (the first deploy of this change) stops.
@@ -435,6 +439,9 @@ echo "    replacing ${previous:-an image this Compose file does not name}"
     --mount "type=bind,source=$root,target=$root" \
     --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
     "$image" retarget-image --config /run/operator.yaml --image "$image"
+# Again, from the new file: naming a service that has a profile there (the
+# idle credential installers, #3901) would start it.
+list_wanted
 
 step "Migration and grants"
 # The query runs now, with every online service stopped, so nothing can
@@ -528,6 +535,11 @@ mapfile -t rest < <(printf '%s\n' "${wanted[@]}" | grep -vxE 'web|caddy' || true
 if [ "${#rest[@]}" -gt 0 ]; then
     "${dc[@]}" up --detach --wait --wait-timeout "$wait_limit" "${rest[@]}" 2>&1 | quiet || true
 fi
+# The stopped containers of services that no longer run, as the upgrade's host
+# half removes them (#3901): never without a name, which would take them all.
+mapfile -t profiled < <(jq -r '.services // {} | to_entries[] | select(.value.profiles != null) | .key' "$compose")
+[ "${#profiled[@]}" -eq 0 ] || "${dc[@]}" rm --force "${profiled[@]}" 2>&1 | quiet ||
+    echo "    could not remove the stopped containers of services that no longer run"
 
 # Just-started services can report an incomplete dependency observation for a
 # few seconds; retry before calling the deploy failed.

@@ -6,6 +6,23 @@ This Phase 1B implementation extends the historical
 It is not a production launch or an Admin credential-editor completion claim.
 The [Phase 1B checkpoint](stewardship-phase-1b.md) tracks remaining scope and reviews.
 
+## Which installers run
+
+Only the installers for ParishSoft, Google Workspace and Slack are started: the
+setup wizard and the Integrations pages send credentials to no other. The
+other nine are defined in the Compose file under a profile of their own name,
+and nothing starts them
+([operations specification](../specs/stewardship/operations/spec.md#runtime-storage)).
+What this guide says about running and restarting an installer is about those
+three. For the others:
+
+| Credential | How it is replaced |
+| --- | --- |
+| Google sign-in client, backup public key | by its file, as the deployment and backup runbooks say |
+| Django signing, general encryption, Family code and link keys | not yet: see [Replacing a stored key](../specs/stewardship/architecture/spec.md#replacing-a-stored-key) |
+| Metrics token | no page or command does it |
+| Backup target | not used: the off-site uploader uses the Workspace key |
+
 ## Queue and file ownership
 
 The PostgreSQL request/staging tables are the target-specific queue. Broker task
@@ -101,7 +118,8 @@ operational acknowledgement are now covered by the
 
 ## Interrupted-installer recovery
 
-OPS-04 must continually poll every configured target queue, including staged
+OPS-04 must continually poll the queue of every target whose installer
+[runs](#which-installers-run), including staged
 expiry and cancelled-request cleanup, and alert on a stopped installer or stalled
 queue. There is intentionally no alternate web/scheduler ciphertext-cleanup role.
 An expired or cancelled request, including one still at `staged`, remains reserved

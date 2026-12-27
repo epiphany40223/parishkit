@@ -1013,13 +1013,18 @@ case "$*" in
     *" up --detach --wait --wait-timeout 180 postgres valkey")
         [ -z "$FAKE_DEPS_FAIL" ] || { echo "postgres refused" >&2; exit 1; } ;;
     *" ps --all --quiet") [ -z "$FAKE_LEFTOVER" ] || echo deadbeef ;;
+    *" config --services") printf '%s\n' web worker caddy ;;
     *" ps --all --format json"|*" ps --format json")
         for s in web worker caddy; do
             code=0
             [ -z "$FAKE_KILLED" ] || [ "$s" != worker ] || code=137
             fields="\"State\":\"running\",\"Health\":\"healthy\""
             echo "{\"Service\":\"$s\",$fields,\"ExitCode\":$code}"
-        done ;;
+        done
+        # FAKE_STOPPED: a service that has a stopped container as well.
+        [ -z "${FAKE_STOPPED-}" ] ||
+            echo "{\"Service\":\"$FAKE_STOPPED\",\"State\":\"exited\"," \
+                '"Health":""}' ;;
     *" run --rm -T "*) echo '{"ok": true}' ;;
     *" fake-parishsoft-edit show"*) echo "SHOWN" ;;
     *" fake-parishsoft-edit "*)
@@ -1428,6 +1433,19 @@ def test_a_failed_dependency_start_is_reported_with_its_limit(tmp_path):
     assert "FAILED: starting postgres and valkey (exit 1 after" in output
     assert "limit 210s" in output
     assert "Starting web" not in output
+
+
+def test_start_does_not_wait_for_a_service_that_is_no_longer_started(tmp_path):
+    """An idle installer's old container, which stays stopped (#3901); a
+    stopped container of a service that should run still fails the start."""
+    stopped = {"FAKE_STOPPED": "credential-installer-metrics", "FAKE_DATE_JUMP": "1"}
+    _, output, _ = run_vm(tmp_path / "idle", "start", prepare=installed, env=stopped)
+    assert "all 3 services running and healthy" in output
+    stopped["FAKE_STOPPED"] = "worker"
+    _, output, _ = run_vm(
+        tmp_path / "worker", "start", status=1, prepare=installed, env=stopped
+    )
+    assert "TIMEOUT: gave up waiting for every service to turn healthy" in output
 
 
 @pytest.mark.parametrize(

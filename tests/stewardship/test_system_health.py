@@ -17,6 +17,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.deployment import SECRET_NAMES
 from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.runtime_health import (
     FAMILY_LAG_MINUTES,
@@ -25,6 +26,7 @@ from parishkit.stewardship.runtime_health import (
     FAMILY_WINDOW_MINUTES,
     StepSpeed,
 )
+from parishkit.stewardship.service_boundaries import ROTATING_TARGETS
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
@@ -176,6 +178,23 @@ def test_a_service_that_keeps_restarting_is_not_running_here_either():
     assert [(line.service, line.process) for line in processes] == [
         ("mail-dispatch", "main")
     ]
+
+
+def test_an_installer_that_is_no_longer_started_is_not_shown():
+    """Its last record stays for a day after the upgrade that stopped it
+    (#3901), on the old version; that is no problem. One that should run is."""
+
+    def installer(target, age):
+        """A credential installer's record of the release before."""
+        old = row("credential-installer", age=age, application_version="1.0.0")
+        return old | {"target": target}
+
+    for target in SECRET_NAMES - {"handoff_private"}:
+        for age in (5, 4000):
+            lines, _ = _processes([row(), installer(target, age)], NOW)
+            shown = [one for one in lines if one.service == "credential-installer"]
+            assert bool(shown) is (target in ROTATING_TARGETS), target
+            assert all(line.running is (age == 5) for line in shown)
 
 
 def test_processes_follow_the_deployments_order():

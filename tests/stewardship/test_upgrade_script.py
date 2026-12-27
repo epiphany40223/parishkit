@@ -902,8 +902,13 @@ case "$*" in
         printf '%s\n' "$@" | grep -vxF -f - "$stopped" >"$stopped.new" || true
         mv "$stopped.new" "$stopped" ;;
     *" ps --services --status running")
-        printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true ;;
+        # FAKE_ONEOFF_OF: a service whose one-off runs, which this lists too.
+        printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true
+        [ -z "${FAKE_ONEOFF_OF-}" ] || echo "$FAKE_ONEOFF_OF" ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
+    # Step 6 removes what the release defines only under a profile (#3901).
+    *" rm --force "*)
+        [ -z "${FAKE_RM_FAIL-}" ] || { echo "$FAKE_RM_FAIL" >&2; exit 1; } ;;
     # FAKE_RUNNING_ENV: mail-dispatch, worker and scheduler (or only
     # FAKE_RUNNING_ROLES) have a container, whose environment carries these
     # lines (a runtime fallback). A stopped one is named only with --all.
@@ -4285,6 +4290,49 @@ def test_a_source_check_that_hangs_is_logged_and_named(
     assert "Failed after web started healthy" in output
     # The rest of the list was still checked.
     assert len([call for call in calls if "database-sources --config" in call]) == 3
+
+
+@pytest.mark.parametrize("failure", [None, "Error response from daemon: busy"])
+def test_containers_of_services_that_no_longer_run_are_removed(tmp_path, failure):
+    """The idle installers of the release before (#3901): stopped by the run,
+    then removed by name, so that nothing keeps the old image. What fails
+    there is said, and never fails an upgrade whose site is up."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", hba_rules=1, **({"rm_fail": failure} if failure else {})
+    )
+    (removal,) = [i for i, call in enumerate(calls) if " rm --force " in call]
+    # Only the service with a profile: web's or a stopped worker's stays.
+    assert calls[removal].endswith(" rm --force migration")
+    assert first(calls, "up --detach --wait worker scheduler") < removal
+    assert removal < first(calls, "database-sources --config")
+    assert ("could not remove the stopped containers" in output) is bool(failure)
+    assert failure is None or f"    | {failure}" in output
+    assert f"Upgraded to {TARGET} in" in output
+
+
+def test_a_service_with_a_profile_that_runs_is_asked_where_it_runs(tmp_path):
+    """One started by hand holds the address that a one-off would take."""
+    running = "postgres valkey web worker scheduler mail-dispatch caddy migration"
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", hba_rules=1, services_after=running
+    )
+    asked = [call for call in calls if "migration" in call and "database-sou" in call]
+    assert len(asked) == 1 and " exec -T migration pk-stewardship " in asked[0]
+    assert f"Upgraded to {TARGET} in" in output
+
+
+def test_a_one_off_that_runs_is_not_taken_for_its_service(tmp_path):
+    """`exec` cannot reach it, and would fail as a difference does."""
+    calls, output, _ = run_host(tmp_path, "upgrade", hba_rules=1, oneoff_of="migration")
+    first(calls, " --rm -T migration database-sources")
+    assert not any(" exec -T migration" in call for call in calls)
+    assert f"Upgraded to {TARGET} in" in output
+
+
+def test_nothing_is_removed_when_no_service_has_a_profile(tmp_path):
+    """Without a name, Compose would remove every stopped service."""
+    calls, _, _ = run_host(tmp_path, "upgrade")
+    assert not any(" rm --force" in call for call in calls)
 
 
 def test_a_rollback_to_a_release_with_rules_reloads_and_checks_them(tmp_path):

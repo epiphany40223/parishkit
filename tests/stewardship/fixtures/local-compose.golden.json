@@ -864,8 +864,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-backup-data"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -975,8 +978,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-backup-target"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -1086,8 +1092,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-django-signing"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -1197,8 +1206,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-family-code-mac"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -1308,8 +1320,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-general-encryption"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -1419,8 +1434,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-google-oauth"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -1642,8 +1660,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-metrics"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -1977,8 +1998,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-token-private"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],
@@ -2088,8 +2112,11 @@
     }
    },
    "oom_score_adj": 500,
+   "profiles": [
+    "credential-installer-token-public"
+   ],
    "read_only": true,
-   "restart": "unless-stopped",
+   "restart": "no",
    "security_opt": [
     "no-new-privileges:true"
    ],

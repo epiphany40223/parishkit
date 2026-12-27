@@ -4796,10 +4796,16 @@ Install hooks:
   other down on a small server. Caddy starts last, so nobody meets a site that
   cannot answer, and none of Let's Encrypt's few tries is spent on one. Each
   `up` waits up to 900 s for health, pulls nothing and starts no service that
-  it does not name. The five commands run as `setup`'s one-offs do, in a
-  container of a fixed name. The hook's own limit, 22,500 s, covers all its
-  calls together, with the questions and the removals. Then comes the cron
-  file.
+  it does not name. The other services are those that
+  `docker compose config --services` lists, asked before anything starts:
+  every one without a profile. `health` reads the same list, so an installer
+  and an image that do not start the same services still agree
+  ([#3901](https://github.com/epiphany40223/parishkit/issues/3901)). A list
+  without one of the four above or without any other service is refused, and
+  so is a one-shot command in it, which only a profile keeps from running. The
+  five commands run as `setup`'s one-offs do, in a container of a fixed name.
+  The hook's own limit, 22,500 s, covers all its calls together, with the
+  questions and the removals. Then comes the cron file.
   - **Where the site is** is asked before the commands, never remembered: of
     the bootstrap's own record (`config/deployment/bootstrap.json`), and of
     the running database, in a session that can change nothing: whether
@@ -5439,7 +5445,7 @@ from the timer or by hand with `update --now`
     the next one fetches, before anything stops.
   - **Its limit is 17 hours:** the sum of the script's own limits, each
     taken as often as a run can meet it and each with its call's 30 or 10
-    seconds between TERM and KILL (about 59,100 seconds), rounded up to
+    seconds between TERM and KILL (about 59,700 seconds), rounded up to
     whole hours, so that only a script that hangs reaches it. With it go
     the 3,600 seconds of grace (HT-R-047). `change`'s own limit adds the
     start of the scheduler and its checks.
