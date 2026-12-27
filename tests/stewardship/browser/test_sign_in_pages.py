@@ -20,7 +20,7 @@ from . import sign_in_components as pages
 from .menu_components import FAMILY_LOGO_PATH
 from .test_admin_notices import open_page
 from .test_components import axe_violations
-from .waits import eventually, styled, visible
+from .waits import eventually, recorded, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -37,6 +37,7 @@ STATES = (
         pages.PLAIN: (pages.SIGN_IN, []),
         pages.ENDED: (pages.SIGN_IN, [INFO]),
         pages.CANCELLED: (pages.SIGN_IN, [INFO]),
+        pages.UNFINISHED: (pages.SIGN_IN, [WARNING]),
         pages.FINISHING: (pages.SIGN_IN, [INFO, WARNING]),
         pages.LAPTOP: (pages.SIGN_IN, []),
         pages.LAPTOP_GOOGLE: (pages.SIGN_IN, []),
@@ -50,7 +51,7 @@ STATES = (
     | {
         path: (
             heading,
-            [WARNING if kind in {"unavailable", "rate_limited"} else DANGER],
+            [WARNING if kind in {"unavailable", "busy", "rate_limited"} else DANGER],
         )
         for kind, (path, heading) in pages.DENIED.items()
     }
@@ -312,3 +313,46 @@ def test_a_long_unbroken_parish_name_wraps_inside_the_card(
     }
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("admin", [False, True], ids=["Family", "Admin"])
+def test_a_sign_out_that_met_an_update_ends_on_the_sign_in_page(
+    page, component_origin, axe_source, width, admin
+):
+    """The update page (runtime_ingress.py) loads itself again by GET, at the
+    address the button posted to; the sign-in page then offers to finish (#4011)."""
+    from playwright.sync_api import expect
+
+    from parishkit.stewardship.runtime_ingress import MAINTENANCE_PAGE
+
+    address = "/admin/logout" if admin else "/family/logout"
+    signed_out = pages.UNFINISHED if admin else pages.FAMILY_UNFINISHED
+    asked = []
+
+    def answer(route):
+        """Web is stopped for the POST and back for the page's own visit."""
+        asked.append(route.request.method)
+        if route.request.method == "POST":
+            body = MAINTENANCE_PAGE.replace('content="60"', 'content="0"')
+            route.fulfill(status=503, content_type="text/html", body=body)
+        else:
+            script = f"<script>location.replace('{signed_out}')</script>"
+            route.fulfill(content_type="text/html", body=script)
+
+    page.set_viewport_size({"width": width, "height": 800})
+    page.route("**" + address, answer)
+    page.goto(component_origin + signed_out)
+    button = page.get_by_role("button", name="Sign out")
+    button.click()
+    recorded(page, asked, 2)
+    assert asked == ["POST", "GET"]
+    page.wait_for_url("**" + signed_out)
+    expect(page.locator(".notice-warning[role=status]")).to_contain_text(
+        "Signing out didn't finish, so you may still be signed in."
+    )
+    expect(button).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        assert axe_violations(page, axe_source) == []

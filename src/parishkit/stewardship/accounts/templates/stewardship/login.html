@@ -4,6 +4,10 @@
 {% block heading %}{% translate "Administration sign-in" %}{% endblock %}
 {% block content %}<div class="sign-in-page">
   {% if ended %}<div class="notice notice-info" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "You were signed out, for example after an hour without activity or after signing out in another tab. Sign in to continue." %}</p></div></div>{% endif %}
+  {% if signout_unfinished %}<div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Signing out didn't finish, so you may still be signed in." %}</p></div></div>
+  <form method="post" action="{% url 'admin:logout' %}">
+    {% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}
+  </form>{% endif %}
   {% if setup_cancelled %}<div class="notice notice-info" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "Setup was cancelled." %}</p></div></div>
   {% if setup_finishing %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Cancellation is recorded. Background cleanup must restore the original configuration and remove temporary setup data before a new attempt can finish." %}</p></div></div>{% endif %}{% endif %}
   {% comment %}

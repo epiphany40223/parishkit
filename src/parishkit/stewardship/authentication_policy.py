@@ -10,7 +10,9 @@ from parishkit.config import ConfigError
 class AuthenticationLimits:
     """Windows stay fixed; deployments may tune explicitly named count thresholds."""
 
-    admin_starts: int = 20
+    # A room of Ministry leaders behind one address fits (#4011): a start proves
+    # nothing, and who may enter is decided at the callback, with its own limits.
+    admin_starts: int = 100
     admin_callbacks: int = 10
     admin_identity: int = 5
     admin_per_minute: int = 60

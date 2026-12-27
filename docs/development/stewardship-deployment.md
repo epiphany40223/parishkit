@@ -130,6 +130,12 @@ Production parsing warns when a threshold is weaker than its default, naming
 only the affected fields. Runtime assembly must pass these validated limits to
 the shared limiter; syntactic parsing alone does not enable authentication.
 
+An installed site may change `admin_starts` in its YAML, or take it out to get the
+default; its next update applies it. Any other threshold is a provisioning input,
+and `retarget-image` refuses a change of it. A release before this one still
+compares `admin_starts` too: before a rollback, take the line out; before a
+restore to such a release, put back the number that the set's record holds.
+
 ### Paths
 
 `paths.root` defaults through the shared runtime helper to `/opt/parishkit`;

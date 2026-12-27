@@ -158,7 +158,9 @@ where Staff open the next Family's form
 ([#3114](https://github.com/epiphany40223/parishkit/issues/3114)). The server
 reads which it was from the session's own record of its opener
 (`assisted_by_id`) before it ends the session, never from anything the
-browser sends, so a Family's sign-out always returns to `/`.
+browser sends, so a Family's sign-out always returns to `/`. A sign-out that met an
+update of the site leads to `/` too, where a notice says that it
+[didn't finish](../admin-portal/spec.md#login-and-denial-behavior).
 
 Sign-out ends only the session the form was drawn for
 ([#3207](https://github.com/epiphany40223/parishkit/issues/3207)). A browser
@@ -762,8 +764,18 @@ it was. Stored answers are never rewritten, and notes and
 additional information keep their spaces. Emails
 use syntax validation and case-insensitive normalized comparison. Phone input
 accepts international formats and stores a normalized value plus display form.
+A number is read as it looks: direction marks and other characters that nobody
+sees, which a phone's contacts put round a copied number, are dropped, and
+spaces and dashes that only look plain become plain, in the browser and again on
+the server ([#4010](https://github.com/epiphany40223/parishkit/issues/4010)).
 Dates use unambiguous controls, cannot be impossible/future where prohibited,
-and respect Member birth/death ordering. Money accepts nonnegative USD to two
+and respect Member birth/death ordering. A birth date or date of death before
+1900 is refused in the browser and on the server, since a computer's date field
+takes a year typed as 85 for the year 85: "Type all four digits of the year (1900
+or later)." The form never guesses the century. A birth date that is ParishSoft's
+stands while the Family leaves it alone, whatever it is; one from an earlier
+answer is asked for again, at its field
+([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). Money accepts nonnegative USD to two
 decimal places and a documented maximum suitable for reporting.
 
 Required-but-unknown fields offer an explicit Unknown/prefer-not-to-answer
@@ -1292,7 +1304,10 @@ that order ([#3259](https://github.com/epiphany40223/parishkit/issues/3259)).
 Members added on the form before this change keep their earlier ids, so a
 Member added after the upgrade can be listed ahead of them; no answer moves.
 The Family may remove a
-proposed Member before Submit. At least first/last names are required; unknown
+proposed Member before Submit; the form then shows the page before the removed
+one, with focus on its heading. Where the browser's history still names a
+removed page, its Back leaves the form on the page shown
+([#4010](https://github.com/epiphany40223/parishkit/issues/4010)). At least first/last names are required; unknown
 rules match existing Members. A proposed Member has no parish record to compare
 with, so its fields are never marked Updated or "Not available in parish
 records", neither on its page nor on Review; existing Members keep both

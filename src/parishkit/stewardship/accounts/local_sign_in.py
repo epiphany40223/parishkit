@@ -124,7 +124,13 @@ def sign_in(request):
     # Deferred too: the command imports this module before Django is set up.
     from parishkit.stewardship.web.refusals import mark_not_input
 
-    from .authentication import denial, establish_identity, record_failure, runtime
+    from .authentication import (
+        denial,
+        establish_identity,
+        record_busy,
+        record_failure,
+        runtime,
+    )
     from .sessions import database_now
 
     if running_profile() is not DeploymentProfile.LOCAL:
@@ -139,7 +145,7 @@ def sign_in(request):
         limiter = runtime().limiter
         delay = limiter.bucket("admin", request.client_address)
         if delay:
-            record_failure(request)
+            record_busy("admin", request.client_address)
             return denial(status=429, retry=delay)
         token = request.POST.get("token", "")
         stored = None

@@ -149,7 +149,7 @@ def test_the_provisioning_record_never_holds_the_batch_size(tmp_path):
     configuration = configuration_at(tmp_path, production=True)
     chosen = replace(configuration, bulk_send_batch=10)
     assert deployment_document(chosen, switches=False) == deployment_document(
-        configuration
+        configuration, switches=False
     )
     assert deployment_document(chosen)["deployment"]["bulk_send_batch"] == 10
 

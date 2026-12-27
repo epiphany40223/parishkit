@@ -4,6 +4,8 @@
   instructions the parish configured and one fixed line for a Family that
   can't find its code (#3089). Contact details live on the
   access-denied page, where a Family who is stuck actually needs them.
+  A sign-out that an update kept from finishing leads here, with a notice and
+  the button to finish it (web/sign_out.py, #4011).
   The script prefills the code from a #code= fragment when staff open a
   Family's form from the Admin directory; the page works without it.
 {% endcomment %}
@@ -11,6 +13,10 @@
 {% block head %}<script src="{% static 'stewardship/family-login-v1.js' %}" defer></script>{% endblock %}
 {% block content %}
   <h1>{{ login_title|default:_("Family sign-in") }}</h1>
+  {% if signout_unfinished %}<div class="notice notice-warning" role="status"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Signing out didn't finish, so you may still be signed in." %}</p></div></div>
+  <form method="post" action="{% url 'family:logout' %}">
+    {% csrf_token %}{% button type="submit" variant="secondary" class="fam-block" %}{% translate "Sign out" %}{% endbutton %}
+  </form>{% endif %}
   {% if login_help %}<div class="content-block">{{ login_help|safe }}</div>{% endif %}
   <form method="post" action="/">
     {% csrf_token %}

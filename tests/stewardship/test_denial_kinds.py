@@ -1,5 +1,7 @@
 """Sign-in denials name a fixed category, never the reason within it."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from parishkit.stewardship.web.security import login_denial
@@ -12,7 +14,8 @@ TEXTS = {
     b"perhaps by other people. We didn't check your code.",
     "unavailable": b"Sign-in is temporarily unavailable. Please try again later.",
     "unfinished": b"Signing in with Google didn't complete.",
-    "rate_limited": b"Too many sign-in attempts. Try again later.",
+    "busy": b"Sign-in is busy right now. Wait a few seconds, then try again.",
+    "rate_limited": b"Too many sign-in attempts. Wait ten minutes, then try again.",
 }
 
 
@@ -65,6 +68,7 @@ def test_admin_default_text_and_retry_route_are_unchanged():
         ("no_access", ("danger", "alert", "error")),
         ("unfinished", ("danger", "alert", "error")),
         ("unavailable", ("warning", "status", "warning")),
+        ("busy", ("warning", "status", "warning")),
         ("rate_limited", ("warning", "status", "warning")),
     ],
 )
@@ -90,7 +94,7 @@ def test_unknown_kind_fails_closed():
 @pytest.mark.parametrize(
     "status,text",
     [
-        (429, b"Too many sign-in attempts. Try again later."),
+        (429, TEXTS["busy"]),
         (503, b"Sign-in is temporarily unavailable. Please try again later."),
         (403, b"Sign-in is unavailable. Please try again."),
     ],
@@ -149,8 +153,6 @@ def _button_address(html):
 
 def _open_link(rf, monkeypatch, delay, path):
     """The real middleware's refusal of ``path``, and its limiter."""
-    from types import SimpleNamespace
-
     from parishkit.stewardship.accounts import authentication
 
     limiter = _LinkBudget(delay)
@@ -422,9 +424,9 @@ def test_no_denial_page_carries_the_google_account_guidance():
     The no-access page has its own wording with the verified address.
     """
     marker = b"Sign in with the email address the parish gave access to"
-    for kind in set(TEXTS) - {"rate_limited", "unfinished"}:
+    for kind in set(TEXTS) - {"busy", "rate_limited", "unfinished"}:
         assert marker not in login_denial(status=403, kind=kind).content
-    for kind in ("unfinished", "rate_limited", "unavailable", ""):
+    for kind in ("unfinished", "busy", "rate_limited", "unavailable", ""):
         assert marker not in login_denial(admin=True, kind=kind).content
 
 
@@ -449,11 +451,88 @@ def test_each_sign_in_refusal_says_which_kind_it_is():
     assert len({r.content for r in unfinished}) == 1
     assert b"<h1>Sign-in didn't finish</h1>" in unfinished[0].content
     assert b'<a href="/admin/login">Try signing in again</a>' in unfinished[0].content
-    limited = denial(status=429, retry=5, sign_in=True)
-    assert limited.status_code == 429 and limited["Retry-After"] == "5"
-    assert TEXTS["rate_limited"] in limited.content
-    # The minute count is never shown.
-    assert b"minute" not in limited.content
+
+
+FIFTEEN = b"Too many sign-in attempts. Wait fifteen minutes, then try again."
+
+
+@pytest.mark.parametrize(
+    "retry,limit,text",
+    [
+        (1, False, TEXTS["busy"]),
+        (5, False, TEXTS["busy"]),
+        (6, False, TEXTS["rate_limited"]),
+        (3600, False, TEXTS["rate_limited"]),
+        (30, True, FIFTEEN),
+    ],
+)
+def test_an_admin_rate_limit_says_how_long_to_wait(retry, limit, text):
+    """#4011: seconds for the bucket, else the whole window of the limit in
+    force, a network's or a verified account's, not what is left of it."""
+    from parishkit.stewardship.accounts.authentication import denial
+
+    limited = denial(status=429, retry=retry, sign_in=True, account_limit=limit)
+    assert limited.status_code == 429 and limited["Retry-After"] == str(retry)
+    said = [t for t in (*TEXTS.values(), FIFTEEN) if t in limited.content]
+    assert said == [text]
+
+
+class _SignInLimits:
+    """A limiter whose bucket and failure window answer as told."""
+
+    def __init__(self, busy, blocked):
+        self.busy, self.blocked = busy, blocked
+        self.counted, self.detected = 0, []
+        self.limits = SimpleNamespace(admin_callbacks=10)
+
+    def fingerprint(self, kind, value):
+        """Any key of the right shape."""
+        return "0" * 64
+
+    def bucket(self, kind, source):
+        """The per-minute limit's wait."""
+        assert kind == "admin"
+        return self.busy
+
+    def counters(self, counters, *, failure=False):
+        """The address's failures: asked for, or one more."""
+        self.counted += failure
+        return self.blocked
+
+    def failed(self, kind, source, *, identity=""):
+        """The deployment-wide detector."""
+        self.detected.append(kind)
+
+    def elevated(self, kind):
+        """No burst elsewhere."""
+        return False
+
+
+@pytest.mark.parametrize(
+    "path,busy,blocked,counted,detected,text",
+    [
+        ("/admin/oauth/callback", 1, 0, 0, ["admin"], TEXTS["busy"]),
+        ("/admin/oauth/callback", 60, 0, 0, ["admin"], TEXTS["rate_limited"]),
+        ("/admin/oauth/callback", 0, 30, 1, ["admin"], TEXTS["rate_limited"]),
+        ("/admin/login", 1, 0, 0, [], TEXTS["busy"]),
+    ],
+)
+def test_only_a_failure_counts_against_its_address(
+    rf, monkeypatch, path, busy, blocked, counted, detected, text
+):
+    """#4011: what the per-minute limit alone refuses is no failed sign-in."""
+    from parishkit.stewardship.accounts import authentication
+
+    limiter = _SignInLimits(busy, blocked)
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+    monkeypatch.setattr(authentication, "record_login_rejection", lambda kind: None)
+    request = rf.get(path)
+    request.client_address = "192.0.2.1"
+    response = authentication.AuthLimitMiddleware(None)(request)
+    assert response.status_code == 429 and text in response.content
+    assert (limiter.counted, limiter.detected) == (counted, detected)
 
 
 def test_no_access_names_only_the_verified_address(rf):

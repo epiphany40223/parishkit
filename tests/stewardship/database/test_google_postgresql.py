@@ -520,8 +520,11 @@ def test_identity_limited_attempt_stays_an_anonymous_sample(
     google[0].update(email="outsider@example.net", sub="outsider-subject")
     response = signed_in()[1]
     assert response.status_code == 429
-    # The rate-limit page names no one and shows no minute count (#2116).
-    assert b"Too many sign-in attempts. Try again later." in response.content
+    # The page names no one, and says the account's own window (#4011).
+    assert (
+        b"Too many sign-in attempts. Wait fifteen minutes, then try again."
+        in response.content
+    )
     assert b"outsider" not in response.content
     assert not refusals()
     assert AuditEvent.objects.get(event_type="admin_login_denied").actor_id is None
@@ -557,7 +560,16 @@ def test_csrf_logout_clears_only_admin_and_ordered_cleanup_works(auth_service, g
     row = PortalSession.objects.get()
     client.cookies["pk_family"] = "independent-family-cookie"
     assert client.post("/admin/logout").status_code == 403
-    assert client.get("/admin/logout").status_code == 405
+    for visit in (client.get, client.head):
+        away = visit("/admin/logout?next=https://elsewhere.example/")
+        assert away.status_code == 302
+        assert away["Location"] == "/admin/login?signout=unfinished"
+        assert away["Cache-Control"] == "no-store" and not away.cookies
+    page = client.get("/admin/login?signout=unfinished").content.decode()
+    assert "Signing out didn" in page and 'action="/admin/logout"' in page
+    assert client.get("/admin/").status_code == 200
+    row.refresh_from_db()
+    assert row.revoked_at is None
     response = client.post(
         "/admin/logout", {"csrfmiddlewaretoken": client.cookies["pk_admin_csrf"].value}
     )
@@ -596,6 +608,36 @@ def test_missing_state_and_preverification_limit_are_accounted_once(
     assert not google[1]
     key = auth_service.limiter.namespace + ":aggregate:admin:attempts"
     assert auth_service.limiter.client.zcard(key) == 12
+
+
+def test_a_full_room_is_not_locked_out_of_signing_in(auth_service, google):
+    """#4011: callbacks that only the per-minute limit refused are no failures
+    of their network, so the next one it admits signs in; real ones still are."""
+    limiter = auth_service.limiter
+    waiting = Client(enforce_csrf_checks=True)
+    query = start(waiting)
+    data = {"code": "synthetic", "state": query["state"][0]}
+    bucket = f"{limiter.namespace}:bucket:admin:" + limiter.fingerprint(
+        "ip", "127.0.0.1"
+    )
+    later = int(limiter.client.time()[0]) + 3600
+    for _ in range(limiter.limits.admin_callbacks + 2):
+        # Empty, however long the test takes: a later time has refilled nothing.
+        limiter.client.hset(bucket, mapping={"tokens": 0, "at": later})
+        refused = waiting.get("/admin/oauth/callback", data)
+        assert refused.status_code == 429 and refused["Retry-After"] == "1"
+        assert b"Sign-in is busy right now. Wait a few seconds" in refused.content
+    assert not google[1]
+    seen = limiter.client.zcard(limiter.namespace + ":aggregate:admin:attempts")
+    assert seen == limiter.limits.admin_callbacks + 2
+    assert not AuditEvent.objects.filter(event_type="admin_login_denied").exists()
+    limiter.client.delete(bucket)
+    assert waiting.get("/admin/oauth/callback", data).status_code == 302
+    assert PortalSession.objects.count() == 1
+    for _ in range(limiter.limits.admin_callbacks):
+        blocked = Client().get("/admin/oauth/callback", {"code": "sensitive"})
+    assert blocked.status_code == 429 and b"Wait ten minutes" in blocked.content
+    assert len(google[1]) == 1
 
 
 @pytest.mark.parametrize(

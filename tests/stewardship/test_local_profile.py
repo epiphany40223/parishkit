@@ -93,6 +93,8 @@ GOLDEN_ROOT = Path("/opt/parishkit")
 # updates, then the Valkey image to its own with glibc's and passwd's (likewise).
 # #3553 mounts the updater's status directory read-only into web and worker, the
 # one source Docker may make (the Compose digests and fixtures only).
+# #4011 raises the default of the Admin sign-in starts' limit from 20 to 100 in
+# the service documents (the document digests only).
 # The "configured" Compose document and the Caddyfile are also committed in
 # full under fixtures/ so a difference can be read, not just detected.
 GOLDEN_DIGESTS = {
@@ -100,19 +102,19 @@ GOLDEN_DIGESTS = {
         "09e2e2690fa43d4da2b73dd8f5cea5e9251d0f53abb4972095e4e5f44f746fc3"
     ),
     ("initial", "documents"): (
-        "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
+        "442e7c429caf94ef0ceb675711da7bffa93ea217cdb294aa163d396abed2074b"
     ),
     ("configured", "compose"): (
         "09e2e2690fa43d4da2b73dd8f5cea5e9251d0f53abb4972095e4e5f44f746fc3"
     ),
     ("configured", "documents"): (
-        "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
+        "442e7c429caf94ef0ceb675711da7bffa93ea217cdb294aa163d396abed2074b"
     ),
     ("configured-slack", "compose"): (
         "a46121105afa8215a0f9301894606f25de2ce4da4b8ae7e2734debedb6dd0005"
     ),
     ("configured-slack", "documents"): (
-        "557cbdeb3f3a68ea38ad1c4fdae3fd1ec5191179bbfd9dbb2f2f35f5d91ee431"
+        "77aca6eed6f6ee1a468c8182cd0a1fc1a51b825baccf27b3dba169c0fe0e305b"
     ),
 }
 
