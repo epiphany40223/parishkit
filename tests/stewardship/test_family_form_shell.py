@@ -165,6 +165,17 @@ def test_the_status_screens_words_and_actions():
     )
     assert re.search(r'id="family-start">Try again', html)
     assert 'class="btn btn-primary fam-block" id="family-start"' in html
+    # The line for a load on its way (#4005) follows it, empty until
+    # family-v1.js says so, and before Cancel and sign out.
+    loading = re.search(
+        r'<p id="family-loading" role="status" data-text="([^"]*)"></p>', html
+    )
+    assert loading[1] == "Opening your form…"
+    assert (
+        html.index('id="family-start"')
+        < loading.start()
+        < html.index('id="family-cancel"')
+    )
 
 
 CLOSING_WORDS = "You can submit until {time}. Nothing is saved until you submit."

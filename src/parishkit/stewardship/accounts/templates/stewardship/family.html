@@ -96,6 +96,10 @@
     <p id="family-entry" hidden>
       <button type="button" class="btn btn-primary fam-block" id="family-start">{% translate "Try again" %}</button>
     </p>
+    {% comment %}Said while the form loads (#4005): family-v1.js fills it with
+    the shared spinner and these words once a load takes a moment. Its room is
+    kept, so nothing moves.{% endcomment %}
+    <p id="family-loading" role="status" data-text="{% translate "Opening your form…" %}"></p>
   </div>
   <form method="post" action="{% url 'family:logout' %}" id="family-cancel">{% csrf_token %}<button type="submit" class="btn">{% translate "Cancel and sign out" %}</button></form>
   {% comment %}The shared working spinner (components/spinner.html, #1847), which

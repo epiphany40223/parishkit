@@ -58,7 +58,7 @@ def lines(caplog):
 
 def test_the_server_answers_before_the_page_the_server_and_the_proxy_give_up():
     """The longest waits together leave Submit's own work plenty of time."""
-    page = int(re.search(r"SUBMIT_MS = (\d+);", SCRIPT.read_text())[1]) / 1000
+    page = int(re.search(r"ANSWER_MS = (\d+);", SCRIPT.read_text())[1]) / 1000
     longest = (
         family_waits.LOCK_SECONDS
         + family_waits.LEAST_LOCK_SECONDS

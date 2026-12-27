@@ -246,6 +246,22 @@ has the heading of the
 "Sorry, the site is temporarily unavailable", with the same button and link.
 Keyboard focus moves to the heading.
 
+While the form loads the page says so
+([UI-R-023](../../ui-conventions/spec.md#buttons-and-status),
+[#4005](https://github.com/epiphany40223/parishkit/issues/4005)): the working
+spinner and "Opening your form…", in a polite status whose room is kept, so
+nothing moves. They come after half a second, so a quick load flashes nothing.
+A load without a whole answer after 60 seconds, the limit of a
+[Submit](#review-and-submission), has failed as above, and an answer that comes
+later changes nothing. A phone that slept past the limit gives the load ten
+seconds more, once, since its answer may be waiting. While **Try again** loads, the screen stays as it is, with
+the words under the button, which is `aria-busy` and keeps the focus; the new
+load has the same limit. **Cancel and sign out** works throughout: it ends the
+load, so no form appears while the Family is signed out, and Try again is then
+unavailable with "Signing out…" as its reason. The current form that a refused
+[Submit](#review-and-submission) loads comes under that Submit's own words and
+limit.
+
 One server response supplies a normalized baseline/effective form payload,
 the enabled step definitions, and the server-issued baseline reference defined
 by [submission concurrency](../data/spec.md#submission-concurrency).
