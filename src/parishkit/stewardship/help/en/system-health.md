@@ -353,7 +353,11 @@ you use it:
 Another alert tells you when there is enough space again: 2 GB more than the
 limit, or a day above it. This page may show no problem before then.
 
-An outside monitor isn't told. Neither the page nor the alert can warn you of:
+An [outside monitor](help:questions-for-it-staff#outside-monitor) is told only
+when the disk is nearly full. It hears “not ok” until there is 2 GB more than
+the limit, or until ten minutes after the disk was last nearly full.
+
+Neither the page nor the alert can warn you of:
 
 - a separate disk that holds only the database or the backups. If the settings
   put the database or the backups on another path, the tile says so.

@@ -16,14 +16,21 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 from psycopg import sql
+from redis import Redis
 
 from parishkit.stewardship.accounts.credential_database import (
     admit_installer_database,
 )
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.jobs.service_status_models import ServiceStatus
-from parishkit.stewardship.outside_status import failing_parts
+from parishkit.stewardship.outside_status import (
+    DISK_HOLD_SECONDS,
+    DISK_KEY,
+    failing_parts,
+)
 from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
+from parishkit.stewardship.runtime_valkey import web_acl
 from parishkit.stewardship.service_status import (
     NOT_RUNNING_SECONDS,
     ServiceStatusReporter,
@@ -40,6 +47,7 @@ from parishkit.stewardship.source.models import (
 )
 from parishkit.stewardship.version import VERSION
 
+from .auth_builders import valkey_client
 from .role_grants import grant_runtime, web_login
 from .task_logins import task_login
 from .test_source_attempts_postgresql import setup
@@ -204,6 +212,42 @@ def test_status_reads_the_records_as_the_web_login():
     ServiceStatus.objects.filter(service="scheduler").delete()
     insert_row("scheduler", age=timedelta(seconds=NOT_RUNNING_SECONDS + 20))
     assert stopped() == {"scheduler": {}}
+
+
+def test_status_keeps_a_nearly_full_disk_in_valkey_by_webs_own_rights():
+    """#3768, with a real Valkey and the ACL user that web signs in as: the
+    state that all web processes share is kept, and ends by itself."""
+    password = "synthetic-disk-state-password-of-43-letters"
+    _, user, *rules = web_acl(password.encode()).decode().splitlines()[1].split()
+    user = f"{user}-{uuid4().hex}"
+    admin = valkey_client()
+    admin.execute_command("ACL", "SETUSER", user, *rules)
+    options = admin.connection_pool.connection_kwargs
+    web = Redis(
+        host=options["host"], port=options["port"], username=user, password=password
+    )
+
+    def disk(tenths):
+        """Whether 80 GB with so many tenths of a GB free are nearly full."""
+        space = DiskSpace(80 * GB, tenths * GB // 10)
+        return "disk" in failing_parts(web, lambda: space)
+
+    try:
+        admin.delete(DISK_KEY)
+        assert not disk(41) and not admin.exists(DISK_KEY)
+        assert disk(39)
+        assert DISK_HOLD_SECONDS - 60 < admin.ttl(DISK_KEY) <= DISK_HOLD_SECONDS
+        assert disk(41)
+        assert not disk(60) and not admin.exists(DISK_KEY)
+        assert not disk(41)
+    finally:
+        admin.delete(DISK_KEY)
+        admin.execute_command("ACL", "DELUSER", user)
+        web.close()
+        admin.close()
+        with connection.cursor() as cursor:
+            cursor.execute("RESET statement_timeout")
+            cursor.execute("RESET lock_timeout")
 
 
 def test_a_credential_installer_is_admitted_and_reports_by_target():

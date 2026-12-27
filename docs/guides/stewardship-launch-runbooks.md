@@ -1039,30 +1039,40 @@ Then open the address in a browser: it says `ok`. Keep the check of the
 
 "Not ok" means that the database, Valkey, the scheduler, the worker or the
 mail sender does not answer or keeps restarting, that the scheduler fails at
-all it does, or, in Production with a campaign scheduled or open, that the
-mail sender is halted. With a check every minute you hear of a stopped service
-in six to seven minutes; with one every five minutes, in up to about 13. The
-answer never says which part it is, because anyone can read it.
+all it does, that the server's disk is nearly full, or, in Production with a
+campaign scheduled or open, that the mail sender is halted. With a check every
+minute you hear of a stopped service in six to seven minutes; with one every
+five minutes, in up to about 13. The answer never says which part it is,
+because anyone can read it.
 
 It says nothing of mail that Google limits, a refused email that halts nothing,
 mail that waits after an outage, mail that a person paused, a halt in Testing,
-a single task that hangs, a failed ParishSoft refresh or a disk that is
-filling up
-([#3768](https://github.com/epiphany40223/parishkit/issues/3768)). Those are
-on System health, in the alerts, or for the server's own monitoring. System
-health and Home warn when the disk is low, and Administrators get an alert, at
-once when it is nearly full and otherwise after an hour. A disk so full that
-the site stops sends none. Keep the server's own monitoring of the disk, above
-all if the database, the backups or Docker's images have
+a single task that hangs or a failed ParishSoft refresh. Those are on System
+health or in the alerts.
+
+**The disk.** "Not ok" comes only when it is nearly full (less than 5% free,
+but at least 2 GB and at most 5 GB), since the site may then soon stop. It
+ends as soon as the disk has 2 GB more than the limit, or ten minutes after it
+was last below it. The earlier warning, a disk that is low, stays with System
+health, Home and the alert, which Administrators get at once when the disk is
+nearly full and otherwise after an hour. A disk so full that the site stops
+sends no alert, and the monitor may be the first to tell. Keep the server's own
+monitoring of the disk, above all if the database, the backups or Docker's
+images have
 [a disk of their own](../specs/stewardship/operations/spec.md#free-disk-space),
-which neither System health nor the alert measures. On the day of a send, also
-watch the campaign's send progress: `ok` means that the services run, not that
-emails arrive.
+which System health, the alert and this address don't measure. If the settings
+put the database on another path, this address judges no disk at all. A small
+disk that holds only the reports or the uploaded files is judged like any
+other, so keep more than 4 GB free on it.
+
+On the day of a send, also watch the campaign's send progress: `ok` means that
+the services run, not that emails arrive.
 
 **During an update.** The site stops its background work, and then its pages,
 while it updates. An ordinary update is usually over before the monitor has
 counted enough failures; a longer one is reported and, some minutes later,
-that all is well. That needs nothing. Before an update by hand, pause the
+that all is well. That needs nothing. If the new images leave the disk nearly
+full for a while, "not ok" can last up to ten minutes longer. Before an update by hand, pause the
 monitor or set a maintenance window in it, and turn it on again afterwards.
 
 **When the alert comes.**
@@ -1071,7 +1081,9 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
 2. If the page says "We're updating the site", an update may be running. Wait
    for it; if it still says so after an hour, treat it as a failure.
 3. If the site opens, sign in and open **System health**. **Version and
-   services** and **Mail** name what is not running. If Mail says **Halted**,
+   services** and **Mail** name what is not running, and the first says when
+   the disk is nearly full: then free some space on the server at once, before
+   you restart anything. If Mail says **Halted**,
    do not restart anything: follow
    [mail-provider outage](#mail-provider-outage), where step 5 has an
    Administrator clear the halt. A restart of `mail-dispatch` lifts it
@@ -1084,6 +1096,7 @@ monitor or set a maintenance window in it, and turn it on again afterwards.
      shows when each part failed. A line is written once, when the failure
      starts, so the last lines count. `outside_status_check_hung` means that
      the check itself did not end: most likely the database or its disk hangs.
+     `outside_status_disk_nearly_full` means that the disk needs space.
    - If `ps` shows a container as Restarting, or up for only seconds each time
      you look, read why first, with
      `docker compose -f COMPOSE_FILE -p PROJECT logs --since 1h SERVICE`.

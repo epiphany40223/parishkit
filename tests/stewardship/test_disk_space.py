@@ -187,7 +187,7 @@ def test_the_store_with_the_least_free_space_counts_and_is_kept(tmp_path, monkey
     assert health._disk.probe.ttl == 10
 
 
-@pytest.mark.parametrize("fault", ["refused", "no size"])
+@pytest.mark.parametrize("fault", ["refused", "no size", "too much", "negative"])
 def test_a_reading_that_fails_is_unknown_and_keeps_the_databases_place(
     tmp_path, monkeypatch, fault
 ):
@@ -199,7 +199,9 @@ def test_a_reading_that_fails_is_unknown_and_keeps_the_databases_place(
             return 80 * GB, 40 * GB
         if fault == "refused":
             raise PermissionError("private")
-        return 0, 0
+        # A free space above the size, or below nothing, can't be.
+        impossible = {"too much": (80, 81), "negative": (80, -1)}
+        return impossible.get(fault, (0, 0))
 
     usages(monkeypatch, answer)
     assert runtime(paths).disk_space() == DiskSpace(database_elsewhere=True)

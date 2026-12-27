@@ -8,7 +8,9 @@ answers. Reading the records as web's own login is in
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from threading import Event as Signal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -17,10 +19,13 @@ import pytest
 from django.db import OperationalError
 from django.test import Client
 
-from parishkit.stewardship import health_probe, outside_status
+from parishkit.stewardship import disk_space, health_probe, outside_status
+from parishkit.stewardship.deployment import load_deployment
+from parishkit.stewardship.disk_space import GB, DiskSpace
 from parishkit.stewardship.observability import SafeJsonFormatter
 from parishkit.stewardship.outside_status import OutsideStatus, failing_parts
 from parishkit.stewardship.runtime_health import RuntimeHealth
+from parishkit.stewardship.runtime_valkey import web_acl
 from parishkit.stewardship.service_status import NOT_RUNNING_SECONDS
 from parishkit.stewardship.system_health import (
     BACKGROUND_SERVICES,
@@ -28,6 +33,7 @@ from parishkit.stewardship.system_health import (
     failing_services,
 )
 
+ROOT = Path(__file__).parents[2]
 NOW = datetime(2026, 10, 6, 15, 0, tzinfo=UTC)
 
 
@@ -64,9 +70,11 @@ def services(**ages):
 
 
 def runtime(client=None):
-    """A web runtime with a Valkey that answers."""
+    """A web runtime with a Valkey that answers, and a disk that can't be read."""
     client = client or Mock(ping=Mock(return_value=True))
-    return RuntimeHealth(SimpleNamespace(), object(), client, b"t" * 43)
+    paths = load_deployment(environ={"PARISHKIT_ROOT": "/nonexistent"}).paths
+    configuration = SimpleNamespace(paths=paths)
+    return RuntimeHealth(configuration, object(), client, b"t" * 43)
 
 
 @pytest.fixture
@@ -282,6 +290,177 @@ def test_the_log_has_one_line_for_each_change_and_none_for_each_ask(stopped, cap
     )
 
 
+# --- The disk (#3768) ---------------------------------------------------------
+
+
+class Valkey:
+    """The commands a check uses, on a clock that a test moves."""
+
+    def __init__(self):
+        self.now, self.keys, self.asked = 0, {}, []
+
+    def ping(self):
+        return True
+
+    def set(self, key, value, *, ex):
+        self.asked.append("set")
+        self.keys[key] = self.now + ex
+
+    def delete(self, key):
+        self.asked.append("delete")
+        self.keys.pop(key, None)
+
+    def exists(self, key):
+        self.asked.append("exists")
+        return int(self.keys.get(key, 0) > self.now)
+
+
+def judged(client, free, **elsewhere):
+    """Whether a check calls the 80 GB disk (limit 4 GB) nearly full."""
+    disk = DiskSpace() if free is None else DiskSpace(80 * GB, int(free * GB))
+    disk = replace(disk, **elsewhere)
+    failing = failing_parts(client, lambda: disk)
+    assert set(failing) <= {"disk"} and not failing.get("disk")
+    return "disk" in failing
+
+
+def test_only_a_nearly_full_disk_is_not_ok(stopped):
+    """System health's own limit; its early warning, below 12 GB, is ok."""
+    for free, full in ((41, False), (11.9, False), (4, False), (3.9, True), (0, True)):
+        assert judged(Valkey(), free) is full, free
+        state = DiskSpace(80 * GB, int(free * GB)).state()
+        assert (state == disk_space.NEARLY_FULL) is full
+
+
+def test_a_disk_with_room_costs_one_command(stopped):
+    """The usual check only sees to it that no old state is left."""
+    client = Valkey()
+    assert not judged(client, 41) and not judged(client, 6)
+    assert client.asked == ["delete"] * 2
+
+
+def test_space_that_moves_about_the_limit_is_one_failure(stopped):
+    """Ten minutes from the last reading below it, or 2 GB more at once."""
+    client = Valkey()
+    for minute, free, full in (
+        (0, 4.1, False),
+        (1, 3.9, True),
+        (2, 4.1, True),
+        (9, 3.9, True),
+        (10, 4.5, True),
+        (18, 5.9, True),
+        (19, 5.9, False),
+        (20, 3.9, True),
+        (21, 6, False),
+    ):
+        client.now = minute * 60
+        assert judged(client, free) is full, minute
+
+
+def test_a_disk_that_had_room_again_is_not_ok_only_below_the_limit(stopped):
+    """Seconds after it: neither space nearer the limit nor a failed reading
+    brings the old failure back."""
+    client = Valkey()
+    readings = (3.9, 6.1, 5.9, 40, None, 40)
+    assert [judged(client, free) for free in readings] == [True] + [False] * 5
+    assert judged(client, 3.9) and judged(client, 5.9)
+
+
+def test_every_web_process_gives_the_same_answer(stopped):
+    """One saw the low reading, the other asks when the space is back above it."""
+    client = Valkey()
+    first, second = OutsideStatus(), OutsideStatus()
+    below, above = (DiskSpace(80 * GB, free * GB // 10) for free in (39, 41))
+    assert second.ok(client, lambda: above) is True
+    assert first.ok(client, lambda: below) is False
+    second.probe.ttl = 0
+    assert second.ok(client, lambda: above) is False
+
+
+def test_a_disk_that_was_not_read_begins_and_ends_nothing(stopped):
+    """Late, refused or impossible: never "not ok" by itself."""
+    client = Valkey()
+    assert not judged(client, None)
+    assert judged(client, 3.9) and judged(client, None)
+    client.now = 600
+    assert not judged(client, None)
+
+
+def test_a_disk_without_the_database_is_not_judged(stopped):
+    """The site may go on when only the uploads or the reports are full."""
+    assert not judged(Valkey(), 1, database_elsewhere=True)
+    assert judged(Valkey(), 1, backups_elsewhere=True)
+
+
+def test_without_valkey_the_reading_decides(stopped):
+    """No second wait for a Valkey that did not answer, and no error of its own."""
+    client = Mock(ping=Mock(side_effect=OSError("private")))
+    for free, parts in (
+        (39, {"valkey", "disk"}),
+        (41, {"valkey"}),
+        (400, {"valkey"}),
+    ):
+        disk = DiskSpace(80 * GB, free * GB // 10)
+        assert set(failing_parts(client, lambda disk=disk: disk)) == parts
+    client.set.assert_not_called()
+    client.exists.assert_not_called()
+    client.delete.assert_not_called()
+    # It answers the ping, and then no more.
+    client = Mock(ping=Mock(return_value=True))
+    for command in (client.set, client.exists, client.delete):
+        command.side_effect = OSError("private")
+    assert judged(client, 3.9)
+    assert not judged(client, 4.1) and not judged(client, 40)
+
+
+def test_the_address_judges_the_reading_of_system_health(stopped, monkeypatch, caplog):
+    """The same reading, kept as long; the log names the part, with no figure."""
+    caplog.set_level(logging.INFO, logger="parishkit.stewardship")
+    asked = []
+
+    def usage(path):
+        asked.append(path)
+        return SimpleNamespace(total=80 * GB, free=GB)
+
+    monkeypatch.setattr(disk_space.shutil, "disk_usage", usage)
+    site = runtime(Valkey())
+    assert site.disk_space().free == GB
+    assert site.status_ok() is False and len(asked) == 2
+    [record] = caplog.records
+    assert record.levelname == "ERROR"
+    extra = json.loads(SafeJsonFormatter().format(record))["extra"]
+    assert extra["failure_kind"] == "outside_status_disk_nearly_full"
+    assert not {"total", "free"} & set(extra) and str(GB) not in str(extra)
+
+
+def test_a_disk_that_cannot_be_read_is_ok(stopped):
+    """The folders of this runtime do not exist."""
+    site = runtime(Valkey())
+    assert site.status_ok() is True
+    assert site.disk_space().free is None
+
+
+def test_web_may_keep_the_disks_state_with_the_rights_it_has():
+    """No change of the server's ACL, which an update leaves as it is."""
+    acl = web_acl(b"x" * 43).decode().split()
+    assert {"+set", "+exists", "+del", "~stewardship:ops:v1:*"} <= set(acl)
+    assert outside_status.DISK_KEY.startswith("stewardship:ops:v1:")
+
+
+def test_the_spec_and_the_guide_say_how_long_not_ok_lasts():
+    """Their figures are the code's."""
+    minutes = outside_status.DISK_HOLD_SECONDS // 60
+    room = f"{disk_space.CLEAR_BY // GB} GB"
+    for name in (
+        "docs/specs/stewardship/operations/spec.md",
+        "docs/guides/stewardship-launch-runbooks.md",
+        "src/parishkit/stewardship/help/en/system-health.md",
+    ):
+        text = " ".join((ROOT / name).read_text().split())
+        assert f"{room} more than the limit" in text, name
+        assert "ten minutes after" in text and minutes == 10, name
+
+
 # --- One asker at a time ------------------------------------------------------
 
 
@@ -325,7 +504,7 @@ def timed(monkeypatch):
             if clock.now >= self.ends:
                 self.run()
 
-    def found(client):
+    def found(client, disk):
         """The parts a check finds failing."""
         return {} if clock.value else {"database": {}}
 
@@ -419,7 +598,7 @@ def test_the_first_askers_of_a_new_web_process_wait_for_its_first_check(monkeypa
     status, entered, release = OutsideStatus(), Signal(), Signal()
     calls = []
 
-    def parts(client):
+    def parts(client, disk):
         calls.append(True)
         entered.set()
         release.wait(2)
@@ -442,7 +621,7 @@ def test_a_first_check_that_hangs_holds_nobody_past_its_time(timed):
 
 
 def test_a_connection_that_does_not_close_changes_no_answer(monkeypatch, caplog):
-    monkeypatch.setattr(outside_status, "failing_parts", lambda _: {})
+    monkeypatch.setattr(outside_status, "failing_parts", lambda *_: {})
     broken = Mock(close_all=Mock(side_effect=OSError("private")))
     monkeypatch.setattr("django.db.connections", broken)
     assert OutsideStatus()._observe(None) is True
@@ -455,7 +634,7 @@ def test_a_connection_that_does_not_close_changes_no_answer(monkeypatch, caplog)
 def ask(settings, *, ok, method="get", **headers):
     """One request, as Django answers it, CSRF check included."""
     site = runtime()
-    site._status.ok = lambda client: ok
+    site._status.ok = lambda client, disk: ok
     settings.STEWARDSHIP_HEALTH_RUNTIME = site
     return getattr(Client(enforce_csrf_checks=True), method)("/status", **headers)
 

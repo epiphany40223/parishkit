@@ -150,6 +150,7 @@ class FailureKind(StrEnum):
     STATUS_SCHEDULER = "outside_status_scheduler_stopped"
     STATUS_MAIL_SENDER = "outside_status_mail_sender_stopped"
     STATUS_MAIL_HALTED = "outside_status_mail_sender_halted"
+    STATUS_DISK = "outside_status_disk_nearly_full"
     STATUS_HUNG = "outside_status_check_hung"
     STATUS_OK_AGAIN = "outside_status_ok_again"
     # Web could not read the server's free disk space, or can again (#3768,

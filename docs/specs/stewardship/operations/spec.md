@@ -4100,8 +4100,9 @@ agree within about that time. A page waits at most a second for a new one, and
 after that second no page waits for a disk that hangs. While a new reading is
 slow, the last one still serves until it is a minute old, so a slow disk does
 not take a warning away. A figure that could not be read is said to be so, and
-is neither a warning nor an error of the page. Near a limit the warning can
-come and go; the alert below does not.
+is neither a warning nor an error of the page. A size of nothing, or a free
+space below nothing or above the size, counts as not read. Near a limit the
+warning can come and go; the alert below and `/status` do not.
 
 Each web process logs one `request_completed` WARNING with the `failure_kind`
 `disk_space_unread` when its pages can no longer say the figures, and one INFO,
@@ -4140,7 +4141,8 @@ setup or during a restore review, a disk that becomes low may wait until that
 ends, since nothing else need wake intake. So the server operator still watches
 the disk with the server's own monitoring.
 
-**A later part of #3768:** `/status` does not judge the disk yet.
+**An outside monitor** hears of a nearly full disk, never of a low one: see
+[the disk](#status-for-an-outside-monitor) in the next section.
 
 ### Status for an outside monitor
 
@@ -4149,7 +4151,8 @@ makes it and the database holds it
 ([#3764](https://github.com/epiphany40223/parishkit/issues/3764)). So an
 ordinary outside monitoring service asks one public address, `/status`. It
 answers 200 and `ok` while the site can do its work, and 503 and `not ok`
-while it cannot. No vendor is needed or assumed. The
+while it cannot, or may soon stop because the disk is nearly full. No vendor
+is needed or assumed. The
 [launch runbooks](../../../guides/stewardship-launch-runbooks.md#outside-monitor)
 say what to enter in one, and what to do when it reports a failure.
 
@@ -4158,10 +4161,12 @@ Valkey answers, that the worker, the scheduler and mail dispatch, each
 with every process it runs, are not "not running" or "not reported" by
 System health's own rules and limit
 ([service status records](../admin-portal/spec.md#service-status-records)),
-and that no running mail sender is halted while Families' emails are due.
+that no running mail sender is halted while Families' emails are due, and that
+the disk is not nearly full.
 System health and this answer share one function for the services
-(`system_health._processes`). It reads only, through the web login's existing
-rights, and needs no session.
+(`system_health._processes`), and one reading of the disk. It uses the web
+login's existing rights and needs no session. It only reads, but for one
+Valkey key for a nearly full disk (below).
 
 | State | Answer | How fast |
 | --- | --- | --- |
@@ -4186,7 +4191,8 @@ rights, and needs no session.
 | Testing mode | as in Production, but for a halt | |
 | Restore review | ok once the background services are started; the answer says nothing of the review | |
 | The Family portal is closed for maintenance | ok: an Administrator chose it | |
-| The disk is full | not judged, see below | |
+| The disk is nearly full: less than 5% free, but at least 2 GB and at most 5 GB | not ok, until it has 2 GB more than the limit, or for ten minutes after it was last below it | within about 30 seconds |
+| The disk is low, or could not be read | ok | |
 
 - **A halted mail sender** ends its halt only when a person acts, and the
   alert emails of the site usually fail for the same cause (not when the
@@ -4228,12 +4234,29 @@ rights, and needs no session.
   that it did start ends or falls silent, so this hides no fault.
 - **The clock** is the database's for every time. If it jumps forward by more
   than three minutes, the services read as stopped until they next report.
-- **The disk is left out**, and is part of
-  [#3768](https://github.com/epiphany40223/parishkit/issues/3768).
-  Web can measure the disk that holds the database in a standard installation,
-  and System health [shows it](#free-disk-space). A later part of #3768 makes
-  this answer "not ok" when that disk is nearly full. Until then, a full disk
-  shows here only once it stops the database or the services' reports.
+- **The disk**
+  ([#3768](https://github.com/epiphany40223/parishkit/issues/3768)) is judged
+  by System health's own reading and its limit for
+  [nearly full](#free-disk-space), when the site may soon stop. The warning
+  before that, a low disk, is for the page and the alert: it must wake nobody.
+  - **About the limit,** "not ok" lasts for ten minutes after the last
+    reading below it, and ends at once with 2 GB more than the limit, as the
+    alert does. So space that moves about the limit is one failure, not many.
+    Each web process asks at its own times, so the key
+    `stewardship:ops:v1:disk-nearly-full`, which ends by itself, holds this
+    for all of them; else a monitor could hear now "ok", now "not ok". A check
+    that finds the 2 GB deletes the key, so the old failure can't come back.
+    Each check costs one Valkey command for this.
+  - **A reading that is late, fails or is impossible** is no evidence: it
+    begins no "not ok", and one that began before still ends after its ten
+    minutes. A slow disk's last reading serves for a minute, as on the page,
+    and a disk that hangs shows once it stops the database or a service's
+    reports.
+  - **With the database's path set elsewhere** the disk is not judged, since
+    the site may go on when only the uploaded files or the reports are on a
+    full one. System health and the alert still tell of it. If only one of the
+    two folders is on a disk of its own, the disk with less free space counts,
+    as on the page. What web can't see (above) isn't seen here either.
 
 **What the answer holds.** Two words, and never which part, a version, a time
 or a name. It has `Cache-Control: no-store` and sets no cookie of its own. The
