@@ -631,9 +631,10 @@ def test_a_file_that_was_left_out_is_named_and_unlinked():
 
 
 def test_a_picture_that_is_a_document_is_said():
-    """The text stays; the person is told what the editor would say."""
+    """No save by hand takes it, so the default does; the person is told why."""
     checked = changed(("texts", 0, "html"), '<p>Map <img src="{{ file.guide }}"></p>')
-    assert "is a document, not an image" in said(checked.check)["Family welcome"]
+    assert "is a document, not an image" in said(checked.left)["Family welcome"]
+    assert checked.setup["texts"][0]["default"]
 
 
 def macros():
@@ -921,8 +922,8 @@ def test_what_a_report_loses_is_named():
     assert report["intro_html"] == "<p>Hi</p>"
     assert report["recipients"] == ["administrators"]
     label = "Report email: Council report"
-    assert "onclick attribute" in said(checked.check)[label]
-    assert "It goes to the Administrators." in said(checked.check)[label]
+    # Nothing to check in it while report emails don't come along.
+    assert label not in said(checked.check)
     assert "Recipients that aren't groups are left out." in said(checked.left)[label]
     assert "council@" not in repr(checked)
 

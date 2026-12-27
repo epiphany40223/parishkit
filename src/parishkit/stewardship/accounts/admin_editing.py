@@ -256,6 +256,12 @@ def confirm(
         first_campaign=first_campaign,
         policy_change=policy_change,
     )
+    return confirmed(request, receipt, region)
+
+
+def confirmed(request, receipt, region=None):
+    """The answer to a recorded change: its status, on the page itself with
+    ``region`` (``confirm``)."""
     admin_navigation.remember_origin(request, receipt.request_id)
     if region:
         query = urlencode({"request": receipt.request_id})
@@ -405,11 +411,58 @@ def confirm_intent(
     retry, which records no request, records nothing either. Returns the
     request's ``RequestStatus``.
     """
+    return record_intent(
+        caller,
+        service,
+        actor,
+        load_intent(token, actor, salt=salt, link=link),
+        link=link,
+        current_scope=current_scope,
+        request_schema=request_schema,
+        capability=capability,
+        attach=attach,
+        privileged=privileged,
+        first_campaign=first_campaign,
+        direct=direct,
+        policy_change=policy_change,
+    )
+
+
+def load_intent(token, actor, *, salt, link):
+    """The signed preview's intent, for the Administrator who reviewed it."""
     if len(token) > 256_000:
         raise ValueError("Invalid configuration preview.")
     intent = load_preview(token, salt=salt, link=link)
     if intent["actor"] != str(actor.identity):
         raise PermissionError("Preview belongs to another Administrator.")
+    return intent
+
+
+def record_intent(
+    caller,
+    service,
+    actor,
+    intent,
+    *,
+    link,
+    current_scope,
+    request_schema=None,
+    capability=Capability.CONFIGURE,
+    attach=None,
+    privileged=False,
+    first_campaign=False,
+    direct=False,
+    policy_change=None,
+    prepare=None,
+):
+    """``confirm_intent`` for an intent that is already loaded.
+
+    Apart from it for the one change whose patch is too large to sign: Create the
+    campaign from last year's starting file (``campaign_setup_create``) signs what it
+    is made from, and gives the patch it made again. ``prepare`` is called last in
+    the admission of a new request, inside its transaction: what it stores is there
+    before the patch is recorded, and gone if the request is refused.
+    """
     # No editor may add a campaign, even with a preview signed before New
     # campaign and Copy campaign were retired (rule 10, #145). Create the
     # campaign adds the first one; each salt keeps its previews apart.
@@ -445,6 +498,8 @@ def confirm_intent(
                 raise stale_page() if direct else expired_preview(link)
             # Under the work lock, so the clock is read after any wait for it.
             refuse_passed_sends(intent.get("due"), link)
+            if prepare is not None:
+                prepare()
             return True
 
     def attach_all(created):

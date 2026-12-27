@@ -75,8 +75,8 @@
 .campaign-form fieldset:not(.choice-pair) > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
 .campaign-form fieldset.choice-group > legend { margin-bottom: var(--s1); }
 .campaign-form fieldset > legend + :not(.toggletip), .campaign-form fieldset > legend + .toggletip + * { clear: both; }
-.campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) { margin: var(--s6) 0 0; padding: var(--s5) 0 0; border-top: 1px solid var(--border); }
-.campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) > legend { font-size: var(--text-base); font-weight: 600; }
+.campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families, .setup-look) { margin: var(--s6) 0 0; padding: var(--s5) 0 0; border-top: 1px solid var(--border); }
+.campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families, .setup-look) > legend { font-size: var(--text-base); font-weight: 600; }
 .campaign-form fieldset[data-campaign-module] > p { color: var(--text-muted); font-size: var(--text-md); }
 .campaign-form fieldset[data-campaign-module] > legend + .toggletip { margin-top: .1rem; }
 /* The Families section: Basic's presets each with their help line, then the
@@ -105,10 +105,9 @@
 .campaign-start { margin-bottom: var(--s4); }
 [data-error-summary] + .campaign-start { margin-top: var(--s4); }
 .campaign-start fieldset { margin: 0; }
-.campaign-start .campaign-start-file { margin-inline-start: calc(1rem + var(--s2)); }
+.campaign-start fieldset + .campaign-start-file { margin-inline-start: calc(1rem + var(--s2)); }
 .campaign-start .panel-footer { justify-content: flex-start; }
 .campaign-start .panel-footer .help { flex: 1 1 16rem; min-height: 1lh; margin: 0; }
-.campaign-start .campaign-start-kept { flex-basis: 100%; margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
 
 /* What is in the file: a name, then what is said about it. */
 .campaign-setup-page :is(h2, dd, li) { overflow-wrap: anywhere; }
@@ -121,3 +120,14 @@
 .campaign-setup-page h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); font-weight: 600; }
 .campaign-setup-page .setup-fixed { display: block; font-weight: 600; }
 .campaign-setup-page .setup-count { color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.campaign-setup-page .panel-footer { flex-wrap: wrap; justify-content: flex-start; }
+.campaign-setup-page .panel-footer > .help { flex-basis: 100%; margin: 0; }
+/* Last year's No-reminders WorkGroup, asked under the Families. */
+.campaign-form .setup-workgroup { margin-top: var(--s4); }
+/* Which look the site gets: each part's two choices side by side. */
+.setup-look > .palette-field { margin-top: var(--s4); }
+.setup-look .palette-field > legend { font-size: var(--text-md); font-weight: 600; }
+.setup-look .palette-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); max-width: 44rem; }
+.setup-look .palette-option > .theme-pair[data-single] { grid-template-columns: minmax(0, 1fr); }
+.setup-look .theme-panel:has(> .setup-look-logo) { align-items: center; justify-content: center; height: 8rem; }
+.setup-look-logo { max-width: 100%; max-height: 6rem; object-fit: contain; }

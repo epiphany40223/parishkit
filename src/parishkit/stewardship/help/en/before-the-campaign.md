@@ -53,6 +53,9 @@ dates and what it asks: the census, Ministries, a pledge and additional
 information. Then load the campaign's Families on
 [Refresh from ParishSoft](page:source_refresh), which takes a few minutes.
 
+If you have last year's starting file, you can
+[start from it](help:campaign-settings#from-file).
+
 [Campaign settings](page:campaign_settings) holds these choices afterwards.
 Once the campaign goes live, or is scheduled to, only its end date,
 Ministries, Ministry leader roles and roles that count as active can change

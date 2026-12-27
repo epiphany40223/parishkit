@@ -7,10 +7,11 @@ what an Administrator set up on the old site: the pages, texts, emails,
 pictures, colours and campaign settings. The portal calls it **next year's
 starting file**.
 
-Status: the old site writes the file, and a new site can
-[check it, keep it and show what is in it](#a-new-sites-upload). **No browser is
-offered that yet**, because creating the campaign from the file is the next part
-of the same issue.
+Status: the old site writes the file. A new site can
+[check it, keep it and show what is in it](#a-new-sites-upload), and
+[create its campaign from it](#creating-the-campaign-from-the-file). The file's mail
+schedules and report emails are not suggested yet, and the kept file is not deleted
+once the campaign exists: both are the next part of the same issue.
 
 The file is for the parish's own next site, but a parish may give it to
 another one. Its settings hold nobody's name or address. What the parish typed
@@ -303,13 +304,17 @@ On a site without a campaign,
 [Create the campaign](../admin-portal/spec.md#create-the-campaign) first asks how
 to start. **Start from last year's file** takes the file, and **Check this file**
 opens **Starting file from last year** (`/admin/campaign/first/file/`), the page
-that says what is in it. The file is sent to `/admin/campaign/first/file/uploads/`,
+that says what is in it. While that way is chosen and no file is kept, the campaign can't
+be created: a site has one campaign, so a fresh one would be for good. The page holds the
+button with the reason, and the server refuses the form, since the two choices belong to
+the campaign's form and are sent with it, also without a script. The file is sent to `/admin/campaign/first/file/uploads/`,
 and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
 
-- **Not offered yet.** `campaign_setup_upload.OFFERED` is the one switch. While it
-  is off, the choice isn't drawn, and each address answers a browser as Create the
-  campaign does when it is unavailable. `pk-admin`, which works in Testing mode
-  only, reaches both.
+- **The next step.** The page of a kept file has one primary button, **Use this
+  file**, which opens Create the campaign. While ParishSoft's data isn't loaded, or
+  campaign work holds the creation, it is unavailable with the reason
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). Beside it are
+  **Choose another file**, the last panel of the same page, and Start fresh.
 - **Who and when.** Administrators, while Create the campaign admits the first
   campaign. The page of a kept file, and Start fresh on it, also work while
   ParishSoft's data isn't loaded or campaign work holds the creation.
@@ -321,12 +326,12 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   leaves it.
 - **Which file is meant.** The version starts again at 1 when a file is kept after
   one was forgotten. So whatever acts on the kept file that a person saw compares its
-  version and its SHA-256 together, never the version alone: Start fresh does, and
-  creating the campaign from the file must do the same.
+  version and its SHA-256 together, never the version alone: Start fresh does, and so
+  does each step of creating the campaign from the file.
 - **Once a campaign exists** the kept file can't be seen or removed any more, also not
   if the campaign was made by hand. It stays in the database and in each backup.
-  Deleting it belongs to the part that creates the campaign from the file. The
-  database lets a row be deleted at any time, but only the web login has the right.
+  Deleting it is not built yet. The page says to write down what is under Please check
+  before the campaign is created. The database lets a row be deleted at any time, but only the web login has the right.
 - **Limits.** The upload is the third route with a larger body: the proxy admits
   29 MiB there, and the view 28 MiB for the file. The view refuses the token, the
   role, the site's state and the `Content-Length` before it reads the body.
@@ -349,13 +354,14 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   fixed words. A kept file that a later release no longer accepts is said on its page
   in words of its own, since it isn't damaged.
 - **The page** shows, in this order: whether the file can be used, **Please check**
-  (each text that holds something from last year or a picture without a
-  description, and the No-reminders WorkGroup), **Not taken over**, **Compared with
+  (each text or name that holds something from last year, a picture without a
+  description, and the No-reminders WorkGroup; nothing of the report emails, which
+  don't come along yet), **Not taken over**, **Compared with
   ParishSoft**, **What comes along**, the campaign settings as they were last year,
   and colors, dates and logos beside this site's. Nothing under Please check holds
   anybody up.
 - **Everything is named.** Each setting that comes along is in one of the two lists,
-  and Families in this campaign, which can't change once the campaign is created, is
+  the logos are in the table of the look, as they come only if chosen, and Families in this campaign, which can't change once the campaign is created, is
   marked so. A long list shows 20 things, and "And N more" opens the others. Without
   ParishSoft data the page never says that there is nothing to check: it says that
   the file isn't compared yet, and gives last year's numbers of Ministries and funds.
@@ -368,7 +374,84 @@ and Start fresh on that page posts to `/admin/campaign/first/file/removal/`.
   `campaign_setup_file_discarded`. Here the fingerprint is that of the whole file.
   No name or word of the file is recorded, logged or put in an address.
 
+## Creating the campaign from the file
+
+While a file is kept, [Create the campaign](../admin-portal/spec.md#create-the-campaign)
+draws its form filled in from it, and a panel that says so in place of the two choices.
+One creation, with its review and Apply, does the rest
+(`campaign_setup_create`). Without a kept file nothing differs from a fresh start.
+
+**What the form opens with.** Each value is the person's to change, and the server's
+checks are those of any new campaign.
+
+| Setting | First value |
+| --- | --- |
+| Start and end date | Last year's, 364 days later, so a Sunday stays a Sunday. None if the start would be past, and then no year label or periods either: such a file is older than a year |
+| Stewardship year label, name | If the label is a plain year, the next one, also where the name holds it. Otherwise the label is empty, the name is last year's, and the panel says so |
+| Time zone | Last year's, instead of the browser's |
+| Commitment and comparison period | The year that follows last year's, day for day, so none is left out |
+| Ministries, funds, Family groups | Ticked where number and name are the same in ParishSoft now. The panel names the others, and says how many Ministries and funds last year's campaign didn't choose |
+| Families, modules, Ministry leader roles, roles that count as active, Additional information | As last year |
+
+**What it asks as well.** Neither is taken over in silence:
+
+- **Colors, dates and logos.** Colors and date format are asked if they differ and this
+  release has last year's; logos whenever the file has them, without comparing the
+  pictures. Both sites' are drawn side by side and this site's own is chosen, since the
+  look is the whole site's. Last year's logo is drawn from the kept file (`/admin/campaign/first/file/logo.png`),
+  encoded again and never stored by a browser.
+- **The No-reminders WorkGroup**, under the Families and not ticked, because last year's
+  Families may still be in it.
+
+A link that leaves the form asks first once something in it was changed, since the file
+fills it in anew.
+
+**What comes along unasked** is what the check page lists: the texts, the share options
+with new IDs, the order of the pages, the parish's own pages and questions, the boxes
+that are off and the campaign images. It is fitted to the modules chosen: a page whose
+module is off goes with its questions, and the review names them. A page that the file
+doesn't have gets the default text, and one marked `removed` gets none. A text that
+Pages and emails would refuse to save, for example with the Family code in a picture's
+description or a document as a picture, is not taken over: the default text takes its
+place, and Not taken over says why. Share options go with Financial stewardship. An
+undescribed picture comes along: it is under Please check, and Pages and emails asks for the
+description when the text is edited.
+
+**Order of emails.** Emails written in one change are ordered by their record IDs, so
+the ID of an invitation or reminder starts with its number in the file.
+
+**The review** is Create the campaign's confirmation. It also says how many pages and
+emails come from the file, which parts of the look the whole site gets, and what the
+choices leave out. One change may hold 100 operations: a file with more texts than
+that is refused in words. The change is too large to sign, so the preview signs what it
+is made from (the file's version and SHA-256, the campaign's values, the chosen look and
+the new campaign's ID) and the SHA-256 of the result. Apply reads the kept bytes again
+and makes the change again. If another file is kept, or the result differs, for example
+because a hosted file took a name meanwhile, the page is out of date
+([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)) and nothing is created.
+Pressing Apply twice gives the first press's request.
+
+**Hosted files.** One that this site has under the same placeholder name with the same
+bytes is used as it is. One with the same name and other bytes stays, and the file's gets
+a free name, which its texts then use. If the library has no room for them all, the form
+says so.
+
+**All or nothing.** The parish's look, the campaign, its texts and pictures are one
+configuration request. The logos and campaign images are staged as an upload of them is,
+and scrubbed if the request is refused. The hosted files are rows of the request's own
+transaction, and their bytes are removed if it is rolled back. So a refusal at any point
+leaves no campaign, request, hosted file or picture, and the kept file can be used again.
+That holds until the request is recorded. If installing it fails afterwards, for example
+because another Administrator's change came first, the hosted files stay in Hosted files
+and the staged pictures go when they expire. The next try uses the same hosted files.
+
 ## Rejected alternatives
+
+- **Applying the look with the campaign.** It is the whole site's, and a new site has
+  just chosen its own in setup.
+- **Signing the whole change.** Texts and own pages go past what a form field may hold.
+- **Several requests, one for each kind of thing.** A site would be left with half of
+  last year if one was refused.
 
 - **Storing what the check found.** An update or a refresh from ParishSoft would
   make it wrong, and the bytes would have to stay anyway for the pictures.

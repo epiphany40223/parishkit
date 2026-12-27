@@ -43,6 +43,9 @@ recipient, Slack alerts if you want them, the parish logo, who may sign in,
 the ParishSoft connection and, if you want them, off-site backups. You
 create the campaign after setup finishes.
 
+A parish with last year's starting file doesn't use it here, but
+[when it creates the campaign](help:campaign-settings#from-file).
+
 What you save is temporary until setup finishes, and the system stays in
 Testing mode, so no Family gets anything. Only the sign-in that started
 setup can continue it: another sign-in can't resume it, and signing out

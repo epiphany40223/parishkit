@@ -930,6 +930,26 @@ ParishSoft ([ParishSoft refresh](#parishsoft-refresh)). Copying a campaign
 has no page: an installation runs one campaign
 ([One campaign per installation](../specs/stewardship/spec.md#one-campaign-per-installation)).
 
+To start from last year's
+[starting file](../specs/stewardship/campaign-setup-file/spec.md#a-new-sites-upload),
+upload it first, read what is in it, then get the form again. It is filled in from the
+file, and posts which file that was:
+
+```sh
+pk-admin get campaign_create > create.json
+pk-admin post --from create.json --form campaign-setup-form \
+    file=@starting-file.json > kept.json
+pk-admin get campaign_setup_upload > in-the-file.json
+pk-admin get campaign_create > create.json
+pk-admin post --from create.json --form settings-form \
+    look_palette=last_year look_logos=last_year > review.json
+pk-admin post --from review.json --form campaign-create-review-apply
+```
+
+`look_palette`, `look_date_format` and `look_logos` are there for each part that differs
+and start with `here`, this site's own. `setup_workgroup=on` takes last year's
+No-reminders WorkGroup.
+
 ## Share option settings
 
 Parish settings, Ministries and Parish logos are read and changed as pages
@@ -1382,7 +1402,7 @@ pk-admin get parishsoft_fixes --text --out data-to-fix.txt
 pk-admin get finish_campaign --text       # what is left after the close
 pk-admin post finish_campaign --form campaign-setup-file \
     --out starting-file.json              # next year's starting file
-pk-admin post campaign_create --form campaign-setup-form start=file \
+pk-admin post campaign_create --form campaign-setup-form \
     file=@starting-file.json              # on the new site: check and keep it
 pk-admin get campaign_setup_upload --text # what is in the kept file
 ```

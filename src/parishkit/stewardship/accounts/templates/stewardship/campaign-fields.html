@@ -36,6 +36,8 @@ tick that clears it moves nothing (#3066). The modules are a fieldset
 (module_errors), drawn there in the group's own words rather than at the
 top of the form, with every module box marked (#3065); the roles are drawn
 by components/choice-group.html.
+A start from last year's file (#527) asks about its No-reminders WorkGroup under the
+Families, whom it is about.
 {% endcomment %}
 {{ form.top_errors }}{{ form.base_digest }}{{ form.base_digest.errors }}
 {% for field in form.general_fields %}{% if field.name == "start_date" %}<div class="field-pair">{% endif %}{% if end_saved and field.name == "end_date" %}<div class="field-live" data-missing-hint="{% translate 'Choose the new end date first.' %}">{% if field.field.tip %}<div class="label-row">{{ field.tip_label }}{% include "stewardship/components/toggletip.html" with tip_id=field.tip_id tip_label_id=field.tip_label_id tip_text=field.field.tip %}</div>{% else %}{{ field.label_tag }}{% endif %}
@@ -47,6 +49,7 @@ by components/choice-group.html.
 {% include "stewardship/components/repeat-rule-error.html" with line_id="campaign-modules" errors=form.module_errors size=form.MODULES_MISSING %}</fieldset>
 <div>{{ form.additional_information.as_field_group }}</div>
 {% if families %}{% include "stewardship/campaign-families-section.html" %}{% elif families_rule %}{% include "stewardship/campaign-families-locked.html" %}{% endif %}
+{% if form.workgroup %}<div class="setup-workgroup">{{ form.setup_workgroup.as_field_group }}</div>{% endif %}
 <fieldset id="ministry-selections" data-campaign-module="id_ministry"{% if live_ministries %} aria-describedby="ministry-selections-tip"{% endif %}><legend id="ministry-selections-legend">{% translate "Ministry selections" %}</legend>{% if live_ministries %}{% translate "This campaign is live: Families see an added Ministry at their next visit; those who already submitted are not asked again and get no email. Removing a Ministry deletes none of their answers." as live_tip %}{% include "stewardship/components/toggletip.html" with tip_id="ministry-selections-tip" tip_label_id="ministry-selections-legend" tip_text=live_tip %}{% endif %}
 {{ form.ministry_duids.as_field_group }}{% if not form.ministry_duids.field.disabled %}{{ form.ministries_offered }}{% endif %}
 {% if form.ministry_leader_roles %}{% include "stewardship/components/choice-group.html" with field=form.ministry_leader_roles missing=form.ROLES_MISSING help=form.leader_roles_note only %}{% endif %}

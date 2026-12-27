@@ -931,9 +931,10 @@ NON_PAGES = frozenset(
         # page script makes.
         "campaign_create_families",
         # The upload of last year's starting file and Start fresh (#527): POSTs
-        # that lead back to its page.
+        # that lead back to its page, and its logo, an image.
         "campaign_setup_check",
         "campaign_setup_discard",
+        "campaign_setup_logo",
         # New and Edit scheduled email's test of an unsaved edit (#446), a
         # POST the page script makes.
         "schedule_email_test",

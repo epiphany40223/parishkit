@@ -99,13 +99,14 @@ def draw_images(html, images):
     return redraw_images(html, draw)
 
 
-def content_problems(html, text, kinds=None):
+def content_problems(html, text, kinds=None, *, undescribed=True):
     """Plain-language problems with the hosted files content names.
 
     Used when content is saved: every placeholder must name an existing
     file, an inline image must name an image, and needs alt text that holds
     no Family code or link. ``kinds`` are the files' kinds by slug where they
-    are known already; else the library is read.
+    are known already; else the library is read. ``undescribed`` False leaves out an
+    image without alt text, the one problem that last year's starting file may bring.
     """
     slugs = file_references(html) | file_references(text)
     images, missing_alt = image_references(html)
@@ -133,7 +134,7 @@ def content_problems(html, text, kinds=None):
         for slug in sorted(images & kinds.keys())
         if kinds[slug] not in IMAGE_KINDS
     ]
-    if missing_alt:
+    if missing_alt and undescribed:
         problems.append(
             _(
                 "An image has no description. Describe it (its alt text), or say "

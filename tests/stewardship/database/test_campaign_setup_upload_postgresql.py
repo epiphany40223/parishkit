@@ -59,13 +59,7 @@ UNAVAILABLE = "The campaign can't be created right now."
 
 
 @pytest.fixture
-def offered(monkeypatch):
-    """The choice as it will be for a browser once the file can be used."""
-    monkeypatch.setattr(files, "OFFERED", True)
-
-
-@pytest.fixture
-def browser(auth_service, google, offered):
+def browser(auth_service, google):
     """An Administrator of a new site whose ParishSoft data is loaded."""
     publish(source())
     return signed_in()[0]
@@ -129,7 +123,9 @@ def test_a_file_is_checked_kept_shown_and_forgotten(browser):
     ):
         assert words in shown, words
     assert "We began in 1950" not in shown
-    assert f"{NAME} is checked and kept." in " ".join(text(browser.get(CREATE)).split())
+    begun = " ".join(text(browser.get(CREATE)).split())
+    assert f"{NAME}</strong> is kept, and the form below is filled in" in begun
+    assert "campaign-setup-form" not in begun
 
     # Another file takes its place, and the page seen before is out of date.
     changed = json.loads(FILE)
@@ -246,8 +242,8 @@ def unread(client, *, csrf=True, length="1000"):
     return client.generic("POST", UPLOAD, **extra), body.reads
 
 
-def test_what_can_be_refused_is_refused_before_the_body_is_read(browser, monkeypatch):
-    """The token, the length, the switch and the site's state."""
+def test_what_can_be_refused_is_refused_before_the_body_is_read(browser):
+    """The token, the length and the site's state."""
     answer, reads = unread(browser, csrf=False)
     assert (answer.status_code, reads) == (403, 0)
     answer, reads = unread(browser, length="")
@@ -256,9 +252,6 @@ def test_what_can_be_refused_is_refused_before_the_body_is_read(browser, monkeyp
     assert (answer.status_code, reads) == (400, 0)
     assert str(REFUSALS["too_large"]) in text(answer)
     assert trail()[-1][1]["review_reason"] == "too_large"
-    monkeypatch.setattr(files, "OFFERED", False)
-    answer, reads = unread(browser)
-    assert (answer.status_code, reads) == (409, 0)
     assert not CampaignSetupUpload.objects.exists()
 
 
@@ -469,17 +462,7 @@ def test_the_webs_own_login_does_all_of_it(browser):
     assert not CampaignSetupUpload.objects.exists()
 
 
-def test_a_browser_is_kept_out_while_it_is_not_offered(auth_service, google):
-    """Nothing is drawn, and each address answers as an unavailable campaign does."""
-    publish(source())
-    browser, _ = signed_in()
-    assert "campaign-setup-form" not in text(browser.get(CREATE))
-    for answer in (browser.get(FOUND), upload(browser), start_fresh(browser, 1)):
-        assert answer.status_code == 409 and UNAVAILABLE in text(answer)
-    assert not CampaignSetupUpload.objects.exists() and not trail()
-
-
-def test_staff_and_strangers_are_refused(auth_service, google, offered):
+def test_staff_and_strangers_are_refused(auth_service, google):
     """Administrators alone, as for Create the campaign."""
     publish(source())
     store = auth_service.store
@@ -536,7 +519,7 @@ def test_a_kept_file_that_can_no_longer_be_read(browser, monkeypatch):
 
 
 def test_pk_admin_reaches_it_in_testing(auth_service, google, monkeypatch, tmp_path):
-    """Not offered to a browser, the choice is there for ``get`` and ``post``."""
+    """The choice is there for ``get`` and ``post``."""
     publish(source())
     run = generic(auth_service, monkeypatch, tmp_path)
     _, secret, _ = paired(auth_service)
@@ -550,7 +533,6 @@ def test_pk_admin_reaches_it_in_testing(auth_service, google, monkeypatch, tmp_p
         run.save(page, "create"),
         "--form",
         "campaign-setup-form",
-        "start=file",
         "file=@-",
         secret=secret,
         extra=frame,

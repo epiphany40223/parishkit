@@ -1041,6 +1041,10 @@ def _valid_text(values, campaign):
     )
 
 
+class _Unusable(ValueError):
+    """A text that a save by hand would refuse; its arguments are why, in sentences."""
+
+
 def _why_refused(entry):
     """Why today's rules refuse a text: the placeholders it can't use, or that."""
     known = offered_placeholders(entry["kind"], entry["slot"])
@@ -1091,6 +1095,12 @@ def _texts(texts, campaign, asked, kinds, name, notes):
                 made = _without_parts(made.html, made.text, {*away})
             entry = entry | {"html": made.html, "text": made.text}
             _valid_text({key: entry[key] for key in _CONTENT}, campaign)
+            # What stops a save by hand stops it here, but for a picture without a
+            # description, which is a note.
+            if wrong := content_problems(
+                made.html, made.text, kinds, undescribed=False
+            ):
+                raise _Unusable(*wrong)
             if away:
                 words = ", ".join(_part_name(part, asked) for part in away[:5])
                 left.add(
@@ -1104,10 +1114,11 @@ def _texts(texts, campaign, asked, kinds, name, notes):
             for slug in gone:
                 lost.setdefault(slug, []).append(name(entry))
             kept.append(entry)
-        except ValueError:
+        except ValueError as error:
+            told = isinstance(error, _Unusable)
             left.add(
                 name(entry),
-                _why_refused(entry),
+                *(error.args if told else (_why_refused(entry),)),
                 _("This release's own text takes its place.")
                 if built_in
                 else _("The page is left out with it."),
@@ -1124,6 +1135,59 @@ def _closing_has_words(texts):
     if closing is None or closing["removed"]:
         return False
     return closing["default"] or has_text(without_parts(closing["html"])[0])
+
+
+def refit(setup, modules, additional):
+    """``(campaign, texts, lines)``: a checked setup for the modules that the new
+    campaign has, which a person chooses anew.
+
+    A text goes with its page, and so do the questions on it; "cannot attend Mass"
+    goes back to Welcome. A text loses the place of what its page no longer holds. If
+    that was all it had, the page has no text, as if it had been taken away. The
+    lines name all of these. With last year's modules only a file that contradicts
+    itself changes here.
+    """
+    campaign = setup["campaign"] | {
+        "modules": sorted(modules),
+        "additional_information": additional,
+    }
+    left, titles = _Notes(), own_pages(campaign)
+    asked = {f"question_{row['id']}": row for row in questions(campaign)}
+    offered, names = setup_file.page_slots(campaign), _email_names(setup["texts"])
+
+    def name(entry):
+        """A text's name, as the portal gives it."""
+        return setup_file.text_label(entry, titles, names.get(entry["key"]))
+
+    if "financial" not in modules and campaign["share_options"]:
+        left.add(
+            LABELS["share_options"], _("Financial stewardship isn't in this campaign.")
+        )
+    texts = []
+    for entry in setup["texts"]:
+        if entry["kind"] == "email" or entry["slot"] in offered:
+            texts.append(entry)
+        elif "html" in entry:
+            left.add(name(entry), _("Its page isn't in this campaign."))
+    _on_pages(campaign, left, _closing_has_words(texts))
+    held, fitted = page_parts(campaign), []
+    for entry in texts:
+        if entry["kind"] == "page" and "html" in entry:
+            placed = PART_PLACEHOLDER.findall(f"{entry['html']} {entry['text']}")
+            away = {*placed} - {*held.get(entry["slot"], ())}
+            if away:
+                made = _without_parts(entry["html"], entry["text"], away)
+                words = ", ".join(_part_name(part, asked) for part in sorted(away)[:5])
+                left.add(
+                    name(entry),
+                    _("It placed what isn't on this page: %(what)s.") % {"what": words},
+                )
+                entry = entry | {"html": made.html, "text": made.text}
+                if not made.html.strip():
+                    entry = {part: entry[part] for part in ("key", "kind", "slot")}
+                    entry |= {"removed": True}
+        fitted.append(entry)
+    return campaign, fitted, tuple(left)
 
 
 def _missing_files(lost, rows, given, looks, left):
@@ -1266,6 +1330,23 @@ def _report(row, label, left, check):
 # -------------------------------------------------------------- the whole file
 
 
+def logo(data, size):
+    """One logo of a kept file as an upload of it would be stored, or None.
+
+    For a page that shows it: it reads that picture alone.
+    """
+    try:
+        parsed, blobs = _parse(data)
+        given = _fit(parsed, FILE, "", set())
+        key = given["parish"]["logos"].get(size)
+        row = next((row for row in given["pictures"] if row["key"] == key), None)
+        if row is None or row["key"] != f"logo.{size}":
+            return None
+        return _encoded(row, _whole(row, blobs))[1].data
+    except (SetupFileRefused, ValueError, RecursionError, MemoryError):
+        return None
+
+
 def read(data, *, hosted=None, origin=""):
     """The ``Checked`` setup of an uploaded file, or ``SetupFileRefused``.
 
@@ -1334,7 +1415,8 @@ def _read(data, hosted, origin):
         "campaign": campaign,
         "texts": texts,
         "schedules": _schedules(given["schedules"], texts, campaign, left),
-        "reports": _reports(given["reports"], left, check),
+        # What there is to check in them waits until report emails come along.
+        "reports": _reports(given["reports"], left, _Notes()),
     }
     _others(given, unknown, left)
     pictures = tuple(found.values())
@@ -1342,7 +1424,7 @@ def _read(data, hosted, origin):
         setup,
         pictures,
         _taken(setup, pictures, name),
-        _to_check(setup, pictures, names, origin, check),
+        _to_check(setup | {"reports": []}, pictures, names, origin, check),
         tuple(left),
         hashlib.sha256(data).hexdigest(),
     )
@@ -1499,7 +1581,8 @@ def _taken(setup, pictures, name):
 
     asked, off = questions(campaign), boxes_off(campaign)
     files = [one for one in pictures if one.key.startswith("file.")]
-    looks = [one for one in pictures if one not in files]
+    # The logos come along only if the person chooses them, so the look names them.
+    looks = [one for one in pictures if one.key.startswith("artwork.")]
     lines = (
         (_("Texts of pages"), named("page", "written")),
         (_("Emails"), named("email", "written")),
@@ -1518,14 +1601,13 @@ def _taken(setup, pictures, name):
             [page_boxes.NAMES[one] for one in SWITCHES if one in off],
         ),
         (LABELS["share_options"], [row["label"] for row in campaign["share_options"]]),
-        (_("Logos and campaign images"), [_picture_label(one.key) for one in looks]),
+        (_("Campaign images"), [_picture_label(one.key) for one in looks]),
         (_("Pictures and documents in texts"), [one.name for one in files]),
         (LABELS[MINISTRY_LEADER_ROLES], campaign.get(MINISTRY_LEADER_ROLES, [])),
         (
             LABELS[MINISTRY_INACTIVE_ROLES],
             [role_words([role]) for role in campaign.get(MINISTRY_INACTIVE_ROLES, [])],
         ),
-        (_("Report emails"), [row["name"] for row in setup["reports"]]),
     )
     return named_lines(lines)
 
