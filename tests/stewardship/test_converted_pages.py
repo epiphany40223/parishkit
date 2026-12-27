@@ -127,6 +127,8 @@ CONVERTED_GROUPS = {
         "restore-review.html",
         # Slice 2, System health (#3074).
         "system-health.html",
+        # Updates, new on this base (#3214).
+        "updates.html",
         # Slice 3, System logs and its error page (#3074).
         "logs.html",
         "logs-error.html",
@@ -308,6 +310,8 @@ CONVERTED_PARTS_GROUPS = {
         "components/key-computer.html",
         # Slice 2: System health's notices and what draws them (#3074).
         "system-health-status.html",
+        # Updates' status, which the open page polls (#3214).
+        "updates-status.html",
         "system-health-tile.html",
         "system-health-tile-problems.html",
         "system-health-tile-problem.html",

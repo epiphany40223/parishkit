@@ -1,0 +1,11 @@
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block title %}{% translate "Updates" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-updates.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Updates" %}{% endblock %}
+{% block content %}{% comment %}
+Updates (update_settings_views, #3214), on admin-page.html in the family look.
+The status and the settings update themselves (UI-R-012).
+{% endcomment %}<div class="updates-page">
+{% include "stewardship/updates-status.html" %}
+<p class="visually-hidden" role="status" data-live-announcer="updates"></p>
+</div>{% endblock %}

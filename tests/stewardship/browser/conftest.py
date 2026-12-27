@@ -241,6 +241,7 @@ from .stepper_components import components as stepper_components
 from .system_health_components import components as system_health_components
 from .tabs_components import components as tabs_components
 from .timeline_components import components as timeline_components
+from .updates_components import components as updates_components
 from .upload_defaults_components import components as upload_defaults_components
 from .upload_defaults_components import posts as upload_defaults_posts
 from .user_components import POSTS as USER_POSTS
@@ -2444,6 +2445,7 @@ def component_responses():
     responses.update(send_history_components(context, admin))
     responses.update(background_components(context, admin))
     responses.update(system_health_components(context, admin))
+    responses.update(updates_components(context, admin))
     responses.update(restore_review_components(context, admin))
     responses.update(held_emails_components(context, admin))
     responses.update(hosted_file_components(context, admin))

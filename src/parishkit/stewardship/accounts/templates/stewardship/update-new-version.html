@@ -1,0 +1,5 @@
+{% load i18n stewardship %}{% comment %}
+  The version that waits (#3214), in the words of Home's updates line and the
+  Updates page. ``new_version`` is an update_notes.NewVersion. "Ready" is only one
+  that a person can install now; "found" may be refused to a person too.
+{% endcomment %}{% if new_version.kind == "ready" %}{% blocktranslate with version=new_version.version when=new_version.at|instant trimmed %}{{ version }} is ready to install (found <time datetime="{{ when }}" data-local-instant data-compact>{{ when }}</time>){% endblocktranslate %}{% elif new_version.kind == "young" %}{% blocktranslate with version=new_version.version when=new_version.at|instant trimmed %}{{ version }} is not installed before <time datetime="{{ when }}" data-local-instant data-compact>{{ when }}</time>{% endblocktranslate %}{% else %}{% blocktranslate with version=new_version.version when=new_version.at|instant trimmed %}{{ version }} (found <time datetime="{{ when }}" data-local-instant data-compact>{{ when }}</time>){% endblocktranslate %}{% endif %}

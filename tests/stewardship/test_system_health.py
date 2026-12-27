@@ -173,6 +173,9 @@ def test_updates_somebody_stopped_are_a_fact_of_the_version_panel(kind, words):
     model = health(update_choice=Choice(kind, NOW))
     _, tiles = page({"health": model})
     assert words in tiles and "data-health-update-choice" in tiles
+    said = tiles[tiles.index("data-health-update-choice") :].partition("</p>")[0]
+    link = '<a href="/admin/system/updates/">See Updates</a>'
+    assert (link in said) == (kind != "offsite")
     assert not model.problems
 
 

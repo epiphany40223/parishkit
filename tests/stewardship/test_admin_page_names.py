@@ -93,6 +93,7 @@ TEMPLATES = {
     "automation_access": "automation-access.html",
     "automation_approval": "automation-approval.html",
     "system_health": "system-health.html",
+    "updates": "updates.html",
     "source_form": "source-form.html",
     "parishsoft_fixes": "data-to-fix.html",
     "integrations": "integrations.html",

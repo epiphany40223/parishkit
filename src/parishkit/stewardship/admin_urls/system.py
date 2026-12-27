@@ -13,13 +13,19 @@ are already in this scheme there.
 
 from django.urls import path
 
-from ..accounts import integration_views
+from ..accounts import integration_views, update_settings_views
 from ..audit import log_views
 from ..jobs import delivery_views
 from ..jobs import views as job_views
 from ..reports import export_views
 
 patterns = [
+    path("system/updates/", update_settings_views.updates, name="updates"),
+    path(
+        "system/updates/status/",
+        update_settings_views.updates_status,
+        name="updates_status",
+    ),
     path(
         "system/integrations/",
         integration_views.integration_settings,

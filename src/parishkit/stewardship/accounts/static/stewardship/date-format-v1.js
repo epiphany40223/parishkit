@@ -121,14 +121,16 @@
   // the words are written with the time in this browser's clock; otherwise
   // the element stays empty (#1129). The list's wall times are 24-hour
   // HH:MM, so this time is too, rather than the style's clock, and the two
-  // read alike side by side.
+  // read alike side by side; data-clock takes the style's clock, beside a wall
+  // time drawn in it (Updates, #3214).
   function otherZoneTimes(scope) {
     (scope || document).querySelectorAll("time[data-other-zone-time]").forEach((node) => {
       const date = new Date(node.dateTime);
       const other = browserZone && browserZone !== node.dataset.zone;
       node.textContent = other && Number.isFinite(date.getTime())
         ? ` ${String(node.dataset.text || "").replace("{time}",
-          `${two(date.getHours())}:${two(date.getMinutes())}`)}`
+          node.hasAttribute("data-clock") ? clock(date)
+            : `${two(date.getHours())}:${two(date.getMinutes())}`)}`
         : "";
     });
   }

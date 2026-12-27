@@ -495,6 +495,9 @@ INSTALLED = datetime(2054, 9, 20, 7, tzinfo=UTC)
 LOOKED_TEXT, INSTALLED_TEXT = "2054-10-01T07:00:00+00:00", "2054-09-20T07:00:00+00:00"
 
 
+SEE_UPDATES = '<a href="/admin/system/updates/">See Updates</a>'
+
+
 def updates_home(*fields, choice=None, new=None, **named):
     """Home with ``update_status.Updates`` of these fields, the ``choice`` and the
     ``new`` version."""
@@ -522,7 +525,7 @@ def updates_home(*fields, choice=None, new=None, **named):
         # Checks turned off (*Proposed, #3641*): that time is no check's.
         (
             ("known", None, LOOKED, INSTALLED, True, None, (), LOOKED, None),
-            f"Checks for updates: turned off (as of {LOOKED_TEXT} ) "
+            f"Checks for updates: turned off (as of {LOOKED_TEXT} ) See Updates "
             f"Last update: {INSTALLED_TEXT}",
         ),
         (("missing",), "Updates: automatic updates are not set up"),
@@ -573,8 +576,10 @@ def test_updates_on_hold_or_not_installed_are_a_quiet_fact(kind, words):
     html = updates_home("known", None, LOOKED, choice=Choice(kind, INSTALLED))
     assert text(html, "data-home-updates") == (
         f"Installed version: 1.61.0 Last check for updates: {LOOKED_TEXT} Last "
-        f"update: none yet Installing updates: {words} (as of {INSTALLED_TEXT} )"
+        f"update: none yet Installing updates: {words} (as of {INSTALLED_TEXT} ) "
+        "See Updates"
     )
+    assert html.count(SEE_UPDATES) == 1
     assert "home-alerts" not in html
 
 
@@ -586,6 +591,7 @@ def test_updates_that_wait_for_off_site_copies_link_their_page():
         "Set up off-site backups"
     )
     row = html[html.index("data-home-update-choice") :]
+    assert SEE_UPDATES not in html
     assert 'href="/admin/system/integrations/backup/"' in row
     assert "home-alerts" not in html
 
@@ -657,7 +663,7 @@ def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
             f"Warning When the server last looked ( {LOOKED_TEXT} ), its update "
             "settings were missing or could not be used, so it goes by the last "
             "ones that worked. Ask your IT person to put the update settings right "
-            "on the server.",
+            "on the server. See Updates",
         ),
         (
             ("settings_barred", LOOKED),
@@ -665,7 +671,7 @@ def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
             f"Warning When the server last looked ( {LOOKED_TEXT} ), it could not "
             "use its update settings, so it installs no updates, not even security "
             "fixes. Ask your IT person to put the update settings right on the "
-            "server.",
+            "server. See Updates",
         ),
         (
             ("held",),
@@ -744,6 +750,8 @@ def test_update_trouble_is_one_needs_attention_line(trouble, level, words):
     found = update_status.Trouble(*trouble)
     html = updates_home("known", None, LOOKED, INSTALLED, True, found)
     assert text(html, "data-home-update-trouble") == words
+    # Only for the settings: the page sends any other trouble back to Home.
+    assert (SEE_UPDATES in html) == trouble[0].startswith("settings_")
     assert f'<li class="notice notice-{level}" data-home-update-trouble' in html
     assert html.count('class="home-alerts"') == 1
     assert html.count("data-home-updates") == 1

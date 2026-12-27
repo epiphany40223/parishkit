@@ -1,0 +1,25 @@
+/*
+ * The Updates page (#3214) on the converted Admin base, in the family look.
+ * Linked from its head block only; tokens only (test_converted_pages.py).
+ * Specification: docs/specs/stewardship/admin-portal/spec.md, "Updates".
+ */
+
+:is(.updates-page, #updates-status) > * + * { margin-top: var(--s4); }
+/* The state's sentence keeps the room of the longest one, so a new report from
+   the server moves nothing (UI-R-011). */
+.updates-note { max-width: 44rem; min-height: 2lh; margin: 0 0 var(--s3); }
+/* One fact or setting to a line, its label beside it. */
+.updates-list { margin: 0; }
+.updates-list > div { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: var(--s1) var(--s4); padding: var(--s2) 0; }
+.updates-list > div + div { border-top: 1px solid var(--border); }
+.updates-list dt { color: var(--text-muted); }
+.updates-list dd { margin: 0; font-weight: 500; }
+/* The version that waits comes and goes; beside the menu its words wrap. */
+@media (max-width: 80rem) { .updates-new dd { min-height: 2lh; } }
+@media (max-width: 40rem) {
+  .updates-note { min-height: 5lh; }
+  .updates-list > div { grid-template-columns: minmax(0, 1fr); }
+  /* The longest titles wrap, and so may a time. */
+  #updates-state { min-height: 3lh; }
+  #updates-now .updates-list dd { min-height: 2lh; }
+}

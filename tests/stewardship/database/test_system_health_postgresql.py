@@ -186,11 +186,22 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
     waits = "Updates wait until off-site backup copies are set up."
 
     def named(kind, page, home):
-        """Whether System health, and Home, name the version that waits so."""
+        """Whether System health, and Home, name the version that waits so. (The
+        page Updates takes it from the same function; ``shown`` compares it.)"""
         return [
             f'data-health-new-version="{kind}"' in page,
             f'data-home-new-version="{kind}"' in home,
         ]
+
+    def shown():
+        """The words that Home and Updates name the version with, or ""."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            home = browser.get("/admin/").content.decode()
+            page = browser.get("/admin/system/updates/").content.decode()
+        rows = (("data-home-new-version", home), ('class="updates-new"', page))
+        found = [body.partition(mark)[2].partition("</div>")[0] for mark, body in rows]
+        found = [row.partition("<dd>")[2].partition("</dd>")[0] for row in found]
+        return found[0], found[1].replace("none to show", "")
 
     def said():
         """Whether the page, its fragment and Home each say so."""
@@ -203,6 +214,8 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
         return [*found, *named("found", pages[0], home)]
 
     assert said() == [True] * 5
+    first, second = shown()
+    assert first == second and first.startswith("99.1.0 (found ")
     folder = "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv"
     added = {
         "operation": "add",
@@ -226,15 +239,20 @@ def test_home_and_the_page_say_that_updates_are_on_hold(
 
     held = settings | {"campaign_hold": True}
     assert both("ready", settings=held) == [True] * 2
+    first, second = shown()
+    assert first == second and first.startswith("99.1.0 is ready to install")
     # Not old enough, and installed by itself then; but not by settings that
     # the updater cannot use, which only Home says.
     later = f"{datetime.now(UTC) + timedelta(days=2):%Y-%m-%dT%H:%M:%SZ}"
     report["available"]["not_before"] = later
     assert both("young") == [True] * 2
+    first, second = shown()
+    assert first == second and first.startswith("99.1.0 is not installed before")
     update_policy.DIRECTORY.mkdir()
     (update_policy.DIRECTORY / update_policy.NAME).write_text("{")
     for source in ("default", "last good copy"):
         assert both("young", source=source) == [False] * 2
+        assert shown() == ("", "")
 
 
 def test_problems_come_from_status_rows_incidents_and_retries(auth_service, google):

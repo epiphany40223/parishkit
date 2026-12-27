@@ -65,7 +65,7 @@ If a person put the site back from a newer version, that line says which.
 It also says when updates are on hold for the campaign, or when installing them
 is turned off. Somebody chose that. The hold doesn't end with the campaign: it
 stays until someone turns it off, and until then not even security fixes are
-installed.
+installed. [Updates](page:updates) shows the settings.
 
 If that line says that updates wait until off-site backup copies are set up,
 choose **Set up off-site backups** there. No update is installed before that.
@@ -104,7 +104,8 @@ campaign. **Open the getting-started guide** opens the help centre.
   first, choose **Set up off-site backups** there.
 - When a line says that the update settings could not be used, ask your IT
   person soon. Until they are put right, a change to them doesn't count, or no
-  update is installed at all. The line says which.
+  update is installed at all. The line says which, and
+  [Updates](page:updates) shows the settings.
 
 > **Ask IT:** For a system problem, a failed task, or a security event nobody
 > planned, ask your IT person. They can look at

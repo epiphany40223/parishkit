@@ -49,7 +49,8 @@ something looks wrong, start with
 
 > **Ask IT:** Your IT person watches [System health](help:system-health),
 > follows tasks on [Background work](help:background-work) and looks up what
-> happened in [System logs](help:system-logs). They keep the outside services
-> working on [Integrations](help:integrations), fix
+> happened in [System logs](help:system-logs). They see on
+> [Updates](help:updates) whether the site updates itself, keep the outside
+> services working on [Integrations](help:integrations), fix
 > [Families the form cannot open](help:families-the-form-cannot-open), and
 > approve command-line work on [Automation access](help:automation-access).

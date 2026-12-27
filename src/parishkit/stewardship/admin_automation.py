@@ -367,6 +367,8 @@ NOT_PERSONAL = frozenset(
         "automation_access",
         "system",
         "system_health_status",
+        "updates",
+        "updates_status",
         "maintenance",
         # The help centre and its topics (#2614): the same text for every
         # reader of a role.

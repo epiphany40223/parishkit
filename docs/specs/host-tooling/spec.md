@@ -3077,8 +3077,9 @@ the engine collects them, and each product only declares its own.
     published later than the clock says it is now is never old enough,
     even with a deferral of 0, since then the clock is slow.
 - **P-9, where the policy lives.** *Decided (2026-12-15, #3230):* each
-  portal's settings (Stewardship: an Administrator-only System settings
-  section; Sync: its Settings) write a small, non-secret policy file
+  portal's settings (Stewardship: an Administrator-only page, Updates, in
+  the System menu group, *Proposed, #3214*; Sync: its Settings) write a
+  small, non-secret policy file
   through a directory mounted into the container; the updater reads it
   as untrusted and bounded, and uses its last good copy, or the
   default, when it cannot. Root reads it as Sync's

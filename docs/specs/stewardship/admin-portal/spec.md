@@ -1803,6 +1803,7 @@ these groups, each listing the entries the viewer's role may open:
 | Users and access | Signed-in sessions | `/admin/users/sessions/` | Administrator | Never |
 | Users and access | Automation access | `/admin/users/automation/` | Administrator | Never |
 | System | System health | `/admin/system/health/` | Administrator | Never |
+| System | Updates | `/admin/system/updates/` | Administrator | Never |
 | System | Integrations | `/admin/system/integrations/` | Administrator | Never |
 | System | Background work | `/admin/system/background/` | Administrator | Never |
 | System | System logs | `/admin/system/logs/` | Administrator | Never |
@@ -2192,7 +2193,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    while the settings that the updater goes by keep it from installing, the
    row says so, with the time it last read them: "Installing updates: on hold
    for the campaign (as of …)", or "turned off (as of …)". The hold may be off
-   again since then, so no words tell anybody to turn it off. One such fact
+   again since then, so no words tell anybody to turn it off; a link, "See
+   Updates", opens the page with the [settings](#updates). One such fact
    alone is said, the one that stops the most: checks off, then installing
    off, then the hold. The row never says that updates are on, and an updater
    that does not report its settings adds nothing.
@@ -2251,7 +2253,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    is installed, also before an update put off or without an answer, whose
    marks then stay as well. It is not said
    of a server whose settings nobody ever wrote, nor of good ones saved since
-   the updater last looked, and it sends no alert. *Proposed (#4014):* where
+   the updater last looked, and it sends no alert. It links
+   [Updates](#updates). *Proposed (#4014):* where
    updates wait until off-site copies are set up, the line of a server that
    could not install updates says that it installs none until then, with the
    link, and only after that to ask the IT person. While the row says that
@@ -2718,6 +2721,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `automation_approval` | Approve an automation session | Automation access | Administrator | (same) | `/admin/users/automation/approval/` | (same) | Opened from the command line's link. |
 | `system_health` | System health | Menu: System health | Administrator | (new) | (none) | `/admin/system/health/` | New page ([System health](#system-health), #530, ADM-13). |
 | `source_form` | Families the form cannot open | System health | Administrator | (new, #774) | (none) | `/admin/system/source-form/` | New page ([System health page](#system-health-page)); no menu entry. Also linked from Data to fix in ParishSoft (#1011). |
+| `updates` | Updates | Menu: Updates | Administrator | (new, [#3214](https://github.com/epiphany40223/parishkit/issues/3214)) | (none) | `/admin/system/updates/` | New page ([Updates](#updates)). |
 | `integrations` | Integrations | Menu: Integrations | Administrator | (same) | `/admin/system/integrations/` | (same) |  |
 | `integration_settings` | _integration name_ | Integrations | Administrator | _integration name_ (e.g. ParishSoft, Google Workspace mail, Slack notifications, Off-site backups, Backup encryption key); Integration; ParishSoft settings; Off-site backup settings (link text) | `/admin/system/integrations/<target>/` | (same) | Object-named (exception); hand-written Integrations link removed. A link that names the page uses its heading ("ParishSoft", "Off-site backups (Google Drive)"); an action link ("Set up off-site backups") stays an action (#520). |
 | `credential_status` | (retired) | (retired) | Administrator | Key replacement status; Key change details (link text) | `/admin/system/key-changes/<request>/` | (retired; 404) | #1568: the integration's settings page's status line is the key change's status; no redirect. |
@@ -15492,7 +15496,8 @@ This panel answers "what is running?" (ADM-40):
 - *Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)):*
   updates on hold for the campaign, installing turned off or checks turned
   off, the one of them that Home's updates line says, in a full sentence with
-  the time the updater last went by it; or that updates wait until off-site
+  the time the updater last went by it and a link to [Updates](#updates); or
+  that updates wait until off-site
   backup copies are set up, with the link
   ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)). Then the
   version that waits, when Home names one, in a sentence. No problem of this
@@ -16504,6 +16509,57 @@ above already follows them.
    notices?** No.
 8. **Is System health the first System entry, so that `/admin/system/`
    opens it?** Yes.
+
+## Updates
+
+*Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)).*
+The **Updates** page (`/admin/system/updates/`, Administrators only) says
+whether and when the site updates itself, for a parish whose server has the
+updater of the [host-tooling spec](../../host-tooling/spec.md#timer-and-policy).
+It is a page of its own, since System health is re-read every 10 seconds and
+holds no settings.
+
+- **Two files, compared.** The page reads the update settings (P-9) and the
+  updater's status file (HT-R-031), and changes neither. The settings count as
+  used by the server only when the ones its last run used are the same, not
+  because it ran after they were saved: it goes by earlier ones when it cannot
+  take the file.
+- **The state line** says the first of these that holds. No title states what
+  the settings do unless the server is known to go by them.
+  1. Automatic updates are not set up.
+  2. An update waits for a person, so nothing more is installed.
+  3. The server last read its settings more than an hour ago. This comes before
+     any comparison, since a run of long ago says nothing of now.
+  4. The settings file cannot be read here, though the server read it.
+  5. The settings' directory is not one that the updater trusts.
+  6. The server cannot use the settings and has no earlier ones: it installs
+     nothing until they are put right.
+  7. The server goes by earlier settings, not the saved ones.
+  8. Updates have another problem, which Home names.
+  9. The settings are of a newer version's form.
+  10. The server has not read the last save yet.
+  11. The server has not said which settings it uses.
+  12. Updates would be installed, but wait until off-site backup copies are set
+      up ([#4014](https://github.com/epiphany40223/parishkit/issues/4014)), with
+      Home's link.
+  13. What the settings do: updates are installed, not installed by the server
+      itself, held, or not looked for; and, if so, that nobody saved them, or
+      that the saved ones are damaged or gone.
+- **The facts** are the installed version, the version that waits, in the words
+  and by the rule of [Home's updates line](#home-page) ("none to show" where
+  Home names none), the last check, the last update,
+  when an update may next start, when the settings were saved and when the
+  server last read them. The next start is a moment that the updater
+  gives; the portal works out no change of clocks itself. It is shown only
+  while the server goes by the settings on the page and nothing stops updates.
+- **The settings** are shown in words, their hours in the time zone they
+  were saved in, with the reader's own time beside them where that differs
+  ([exception](../ui/spec.md#exceptions) to UI-R-018). With no settings saved,
+  they are the ones that the server says it goes by; none are listed while it
+  installs nothing for want of settings it can use.
+- All of it re-reads itself from `/admin/system/updates/status/` every
+  30 seconds ([UI-R-012](../../ui-conventions/spec.md)), passively, and the
+  settings, which may come or go, are last, so nothing moves (UI-R-011).
 
 ## Logs
 

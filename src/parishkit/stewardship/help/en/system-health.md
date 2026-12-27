@@ -250,9 +250,11 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
   disk space show here too: see below.
 - Version and services also says which version a person put the site back
   from, if any, and when updates are on hold for the campaign or turned off.
-  Somebody chose that, so the tile stays Working. It also says when updates
-  wait until [off-site backups](page:integration_settings/backup) are set up.
-  It names a new version that isn't installed yet, too.
+  Somebody chose that, so the tile stays Working;
+  [Updates](page:updates) shows the settings.
+- It says, too, when updates wait until
+  [off-site backups](page:integration_settings/backup) are set up, and names a
+  new version that isn't installed yet.
 
 ## A Family could not submit {#submit-failed}
 
@@ -419,6 +421,8 @@ if you use it:
   worked for three days or more, or its report can't be used. The site keeps
   working, but newer versions, security fixes among them, may not be
   installed. Ask your IT person to look at the updater on the server.
+
+[Updates](page:updates) shows when the server looks for updates.
 
 If the server is set to check once a week, that second alert waits ten days.
 If checks for updates are turned off, it doesn't come for missing checks.
