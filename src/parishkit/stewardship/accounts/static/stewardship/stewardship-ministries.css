@@ -11,7 +11,7 @@
  * export row and the part status notice are the shared partials', drawn by
  * stewardship-parts.css, as are the two cell parts these tables share with
  * the Users page: a value cut short with an ellipsis (.cell-ellipsis,
- * shown whole in its title on hover, UI-R-030) and a list of Ministry or
+ * shown whole in the shared tip, UI-R-030) and a list of Ministry or
  * leader names (.name-list). This sheet only spaces each panel's parts.
  * Behaviour stays in ui-v1.js, through data attributes. Linked from this
  * page's head block only; tokens only (test_converted_pages.py).

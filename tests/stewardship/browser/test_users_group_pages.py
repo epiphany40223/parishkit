@@ -29,7 +29,7 @@ from .test_admin_notices import open_page
 from .test_components import axe_violations
 from .test_leader_import_then_email import import_ann
 from .test_users_page import CUT
-from .waits import styled, visible
+from .waits import has_attribute, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -224,11 +224,12 @@ def test_the_session_tables_fit_beside_the_sidebar(
         assert page.evaluate(FIT, region) == {"scrolls": False, "hidden": []}, region
     if path.startswith(automation.ACCESS):
         # The long address really is in the table, cut short but whole in
-        # its title and to screen readers.
+        # its tip (test_cut_values.py) and to screen readers.
         cell = page.locator("#live-table tbody .cell-ellipsis").filter(
             has_text=automation.OTHER_EMAIL
         )
-        assert cell.get_attribute("title") == automation.OTHER_EMAIL
+        assert cell.text_content() == automation.OTHER_EMAIL
+        has_attribute(cell, "tabindex", "0")
         assert cell.evaluate(CUT)
 
 

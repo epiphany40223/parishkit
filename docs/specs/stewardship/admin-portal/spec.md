@@ -11491,7 +11491,9 @@ use word for word), so an Administrator can pass it on (the page's About panel d
 Each row is one line. An email or Name is shown whole while the table has
 room for it, and is otherwise cut short with an ellipsis; the full value
 stays the cell's text for screen readers and
-copying, the cell's `title` attribute shows it whole as a hover tooltip, and
+copying, the shared tip shows it whole on hover, keyboard focus and tap
+([#3786](https://github.com/epiphany40223/parishkit/issues/3786); a tap on a
+linked one opens its page instead), and
 the Edit page shows it whole. This is a recorded exception to
 [table fit and row height](../ui-conventions/spec.md#table-fit-and-row-height),
 whose long text wraps instead, because the Administrator asked for one-line
@@ -13508,7 +13510,8 @@ room and already shows one change per row (Administrator, 2026-10-23,
 changed row of a content tab offers exactly the
 [individual actions](../review-pipeline/spec.md#individual-actions) the
 row's stream page offers that reader for that item at its stage, with the
-same icons, selected states, words and dialogs:
+same [labelled buttons](../ui/spec.md#labelled-decisions), selected states,
+words and dialogs ([#3792](https://github.com/epiphany40223/parishkit/issues/3792)):
 
 | Tab and rows | Stream page | Its actions |
 | --- | --- | --- |
@@ -13520,14 +13523,14 @@ same icons, selected states, words and dialogs:
 
 - **One implementation.** The tab reads its items through the stream page's
   own reader and row decoration (`reports/hub_actions.py`), narrowed to the
-  Family and to every stage but History, and draws each row's icons, its own
+  Family and to every stage but History, and draws each row's buttons, its own
   Edit and Entered by hand dialogs and the stream's decision dialog through
   the review worklist's own includes, so wording, warnings, the note and its
   required or optional rule, and Record and Cancel are the stream page's.
   An item drawn on a line of its own (a New Member's addition) carries its
-  icons after its stage on that line; the pledge, one item whose fields are
+  buttons after its stage on that line; the pledge, one item whose fields are
   its table's rows, carries them in the Actions cell spanning those rows.
-  The stage chip then comes from the same row as its icons. The review
+  The stage chip then comes from the same row as its buttons. The review
   wizard's pages are to draw the same per-stream sections, split out of
   these tabs ([wizard shared component](../review-pipeline/spec.md#wizard-shared-component),
   proposed by [#2123](https://github.com/epiphany40223/parishkit/issues/2123)).
@@ -13539,7 +13542,7 @@ same icons, selected states, words and dialogs:
   ([concurrency](../review-pipeline/spec.md#concurrency), #3756).
 - **Redraw.** The tab's content is a region of its own: once the decision is
   applied, the dialog redraws it from the tab's own address, in place, with
-  focus back on the same action's icon in the redrawn row
+  focus back on the same action's button in the redrawn row
   ([in-place controls](../ui-conventions/spec.md#in-place-controls),
   [row actions and confirmation](../ui-conventions/spec.md#row-actions-and-confirmation)).
   The tab's content is also a review region: a decision someone else makes
@@ -13547,8 +13550,8 @@ same icons, selected states, words and dialogs:
   ([concurrency](../review-pipeline/spec.md#concurrency), live while open, #2174).
 - **Who.** Only Administrators and Staff open the hub. A row shows only the
   actions its stream page shows that reader (hidden, not disabled); a
-  reader the stream page would refuse sees the rows without icons. While
-  other campaign work holds the campaign no icon is drawn, as on the stream
+  reader the stream page would refuse sees the rows without buttons. While
+  other campaign work holds the campaign no button is drawn, as on the stream
   pages. The server checks stay the stream's.
 - **Layout.** A tab with an action adds a last **Actions** column, drawn
   with the page, so nothing moves on click

@@ -386,28 +386,7 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 1.5rem; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 .review-table .cell-more-bubble { max-width: min(30rem, calc(100vw - 2rem)); max-height: 50vh; overflow: auto; white-space: pre-line; overflow-wrap: break-word; }
 
-/* Labelled decisions (Stewardship UI spec, "Exceptions": UI-R-032): two to
-   a line, which keeps the Actions column narrow; three or four take two
-   lines, so a one-line row (a review wizard section's) is taller than with
-   icons. A toggle keeps its word and size at every state and only its
-   colours change, so nothing moves when a decision is made (UI-R-011):
-   the decision in force is filled (an accepted one or a mark in the
-   accent, Ignored in the muted ink), and the one that is the row's undo
-   takes a ring outside it on hover. */
 .review-table .review-actions { width: 1%; white-space: nowrap; }
-.decision-buttons { display: inline-grid; grid-template-columns: repeat(2, auto); gap: var(--s1); }
-/* A New Member's addition line (its container, stewardship-parts.css) is
-   only as wide as the page's text column, so with larger text on a phone
-   two decisions to a line, about 12.3em of the line's text, ran past the
-   screen's edge (#3435). Under 13em, in the line's own em so the step
-   follows the text size as well as the width, the decisions take one to a
-   line, in reading order, in one column as wide as the widest. Each keeps
-   its word and the room it holds (UI-R-011, #3262); the usual text size
-   never reaches the step from 320 px up. */
-@container census-addition (max-width: 13em) {
-  .decision-buttons { grid-template-columns: auto; }
-}
-.btn.decision-button { justify-content: flex-start; gap: var(--s1); padding-inline: .375rem; }
 /* A decision that Tab, Shift+Tab or a script (the in-place redraw's focus)
    scrolls to the top stops low enough that its row's first line, with the
    selection box that says which row it acts on, comes into view with it
@@ -419,25 +398,6 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
    decisions and the cell's padding below the row's top; the card layout
    below needs more. */
 .review-table .decision-buttons > * { scroll-margin-top: calc(var(--s2) + var(--control-h-sm) + var(--s1)); }
-.decision-button .action-icon { flex: none; width: 1rem; height: 1rem; }
-/* A census New Member's row gains Fix DUID or Add DUID once marked, under
-   another decision. That decision's word holds the room for the wider of
-   them from the start, as a hidden line of no height, so the column never
-   widens when the button appears (UI-R-011, #3262). */
-.decision-word[data-room]::after { content: attr(data-room); display: block; height: 0; overflow: hidden; visibility: hidden; }
-.btn.decision-button.is-selected { border-color: var(--accent); background: var(--accent); color: var(--accent-on); cursor: default; }
-.btn.decision-button.is-selected.status-unknown { border-color: var(--text-muted); background: var(--text-muted); color: var(--surface); }
-.btn.decision-button.is-selected:not([aria-disabled=true]) { cursor: pointer; }
-.btn.decision-button.is-selected:not([aria-disabled=true]):hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
-.btn.decision-button.is-selected.status-unknown:not([aria-disabled=true]):hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text-muted); }
-/* While the table region's request is out (aria-busy, a redraw or the
-   live check), stewardship-parts.css keeps a form's request-disabled
-   buttons in their usual look; a row's decisions are never in that form,
-   so one drawn unavailable keeps its greyed look and one drawn pressed its
-   fill: nothing changes colour on a refresh. */
-.btn.btn.decision-button:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
-.btn.btn.decision-button.is-selected:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); cursor: default; }
-.btn.btn.decision-button.is-selected.status-unknown:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--text-muted); background: var(--text-muted); color: var(--surface); }
 /* Between the card layout and a 62rem box (a window of about 1,280 px
    beside the menu) the words alone carry the decisions, so the widest table
    keeps its table layout there; the icons are decoration. */

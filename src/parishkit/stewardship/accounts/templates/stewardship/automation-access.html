@@ -32,7 +32,7 @@
   "Table fit and row height"), Approved and Expires share one cell, one
   over the other, under a heading with both sort controls (as the review
   work tables stack their dates), and a long Administrator address or
-  session label is cut short, whole in its title, as on Users. The
+  session label is cut short, whole in the shared tip, as on Users. The
   shared partials (sort headings, row actions, the confirmation dialog)
   keep their markup, drawn by stewardship-parts.css.
 {% endcomment %}<div class="users-page">
@@ -51,8 +51,8 @@
   <table class="data-table automation-table"><caption id="automation-live-caption">{% translate "Sessions that can act as an Administrator now" %}</caption>
   <thead><tr>{% translate "Administrator" as heading %}{% sort_heading live_table "administrator" heading %}{% translate "Label" as heading %}{% sort_heading live_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading live_table "scope" heading %}{% translate "Approved" as heading %}{% translate "Expires" as second %}{% sort_heading_pair live_table "created" heading "expires" second %}{% translate "Last used" as heading %}{% sort_heading live_table "used" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "Actions" %}</th></tr></thead>
   <tbody>{% for row in live_table.rows %}<tr>
-    <th scope="row">{% firstof row.principal_email _("unknown") as who %}<span class="cell-with-badge"><span class="cell-ellipsis" title="{{ who }}">{{ who }}</span>{% if row.own %} <span class="nowrap">({% translate "you" %})</span>{% endif %}</span></th>
-    <td><span class="cell-ellipsis" title="{{ row.label }}">{{ row.label }}</span></td>
+    <th scope="row">{% firstof row.principal_email _("unknown") as who %}<span class="cell-with-badge"><span class="cell-ellipsis" data-clip-tip data-room="{{ who }}">{{ who }}</span>{% if row.own %} <span class="nowrap">({% translate "you" %})</span>{% endif %}</span></th>
+    <td><span class="cell-ellipsis" data-clip-tip data-room="{{ row.label }}">{{ row.label }}</span></td>
     <td>{{ row.scope_label }}</td>
     <td><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Approved" %}: </span><time datetime="{{ row.created_at|instant }}" data-local-instant data-compact>{{ row.created_at|instant }}</time></span><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Expires" %}: </span><time datetime="{{ row.expires_at|instant }}" data-local-instant data-compact>{{ row.expires_at|instant }}</time></span></td>
     <td class="nowrap">{% if row.last_used_at %}<time datetime="{{ row.last_used_at|instant }}" data-local-instant data-compact>{{ row.last_used_at|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
@@ -77,7 +77,7 @@
   <table class="data-table automation-table"><caption id="automation-ended-caption">{% translate "Your automation sessions that ended in the last 30 days" %}</caption>
   <thead><tr>{% translate "Label" as heading %}{% sort_heading ended_table "label" heading %}{% translate "Scope" as heading %}{% sort_heading ended_table "scope" heading %}{% translate "Approved" as heading %}{% translate "Expires" as second %}{% sort_heading_pair ended_table "created" heading "expires" second %}{% translate "Last used" as heading %}{% sort_heading ended_table "used" heading %}{% translate "Ended" as heading %}{% sort_heading ended_table "ended" heading %}<th scope="col">{% translate "Host" %}</th><th scope="col">{% translate "How it ended" %}</th></tr></thead>
   <tbody>{% for row in ended_table.rows %}<tr>
-    <th scope="row"><span class="cell-ellipsis" title="{{ row.label }}">{{ row.label }}</span></th>
+    <th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ row.label }}">{{ row.label }}</span></th>
     <td>{{ row.scope_label }}</td>
     <td><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Approved" %}: </span><time datetime="{{ row.created_at|instant }}" data-local-instant data-compact>{{ row.created_at|instant }}</time></span><span class="stack-line nowrap"><span class="visually-hidden">{% translate "Expires" %}: </span><time datetime="{{ row.expires_at|instant }}" data-local-instant data-compact>{{ row.expires_at|instant }}</time></span></td>
     <td class="nowrap">{% if row.last_used_at %}<time datetime="{{ row.last_used_at|instant }}" data-local-instant data-compact>{{ row.last_used_at|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>

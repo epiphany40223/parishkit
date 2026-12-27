@@ -28,9 +28,9 @@
     </tr></thead>
     <tbody>
     {% for row in leaders.rows %}<tr>
-      <th scope="row">{% if row.user %}<a href="{{ row.url }}" class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</a>{% else %}<span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span>{% endif %}</th>
+      <th scope="row">{% if row.user %}<a href="{{ row.url }}" class="cell-ellipsis" data-clip-tip data-room="{{ row.name }}">{{ row.name }}</a>{% else %}<span class="cell-ellipsis" data-clip-tip data-room="{{ row.name }}">{{ row.name }}</span>{% endif %}</th>
       <td class="numeric">{{ row.member_duid|default_if_none:"" }}</td>
-      <td>{% if row.no_email %}{% translate "No usable email in ParishSoft" %}{% else %}<span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span>{% endif %}</td>
+      <td>{% if row.no_email %}{% translate "No usable email in ParishSoft" %}{% else %}<span class="cell-ellipsis" data-clip-tip data-room="{{ row.email }}">{{ row.email }}</span>{% endif %}</td>
       <td class="nowrap">{% if row.user or row.no_email %}{{ row.role_label }}{% else %}<a href="{{ row.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ row.role_label }}</a>{% endif %}</td>
       <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% elif row.user %}{% translate "Never" %}{% endif %}</td>
       <td>{% if row.ministry_names %}<span class="name-list">{% for name in row.ministry_names %}<span class="nowrap">{{ name }}{% if not forloop.last %},{% endif %}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span>{% else %}{% translate "None in ParishSoft" %}{% endif %}</td>

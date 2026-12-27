@@ -29,18 +29,20 @@
 //   actions). Its accessible name or description already carries the
 //   reason, so the tip, holding the attribute's words, is aria-hidden and
 //   never heard twice. It opens BELOW the icon, or above with no room.
-// - [data-clip-tip]: a name or value a table cell cuts short (#1136, #2124).
-//   Its whole text is already the element's text, so the tip repeats it on
-//   screen only, aria-hidden, BELOW the name, or above with no room. A name
-//   that fits shows no tip. A clipped name that is not a link joins the tab
+// - [data-clip-tip]: a name or value cut short, in a table on the page or
+//   in a review dialog (#1136, #2124, #3786; UI-R-030). Its whole text is
+//   already the element's text, so the tip repeats it on screen only,
+//   aria-hidden, BELOW the name, or above with no room. A name that fits
+//   shows no tip. A clipped name that is not a link joins the tab
 //   order (mark(), below); one inside a link is reached through the link.
 //
-// The two aria-hidden kinds share one tip element, made on first use; a
-// menu tip is its control's own element. Every listener is on the document,
-// so a control a page draws after load (a row redrawn in place by a
-// decision, Report emails' periodic re-read, an in-place filter, sort or
-// page change) behaves as one present at load, with no rebinding
-// (UI-R-010).
+// The two aria-hidden kinds share one tip element, made on first use and
+// kept in the open dialog while its control is in one, since a modal dialog
+// covers the rest of the page; a menu tip is its control's own element.
+// Every listener is on the document, so a control a page draws after load
+// (a row redrawn in place by a decision, Report emails' periodic re-read,
+// an in-place filter, sort or page change) behaves as one present at load,
+// with no rebinding (UI-R-010).
 //
 // Pointer: the tip shows after the pointer rests on the control for
 // SHOW_DELAY, so passing over it pops nothing. It stays while the pointer
@@ -50,8 +52,9 @@
 // unavailable control's tip at once, even while the control keeps focus; a
 // cut-short name's tip hides HIDE_GRACE after the pointer leaves it.
 // Keyboard: focus shows it at once. Escape hides it without moving focus or
-// the pointer (WCAG 1.4.13). With the Help panel open that Escape is the
-// tip's alone, and the next one closes the panel (#3202).
+// the pointer (WCAG 1.4.13). In a modal dialog, or with the Help panel open,
+// that Escape is the tip's alone, and the next one closes the dialog or the
+// panel (#3202, #3786).
 // Touch: a tap shows it at once, in tapped mode: a tapped tip ignores the
 // pointer, so the next tap anywhere, even on a control under the tip, both
 // hides it and acts on whatever was tapped. Only a tap or Escape hides a
@@ -191,8 +194,9 @@
       shared = document.createElement("span");
       shared.className = "admin-tip";
       shared.setAttribute("aria-hidden", "true");
-      document.body.append(shared);
     }
+    const home = control.closest("dialog:modal") || document.body;
+    if (shared.parentNode !== home) home.append(shared);
     shared.textContent = isClip(control)
       ? control.textContent.trim() : control.getAttribute("data-unavailable-tip");
     return shared;
@@ -219,24 +223,34 @@
   // Clipped names that are not links join the tab order; a name that fits
   // again leaves it, except the focused one, which focusout releases. A
   // clamped review value (data-clip-tip="hover") never does: its Show all
-  // is the keyboard's way to it, so it adds no tab stop (#2124).
-  const mark = (root) => {
-    root.querySelectorAll(`${CLIPS}:not(a):not([data-clip-tip=hover])`).forEach((name) => {
+  // is the keyboard's way to it, so it adds no tab stop (#2124). Each is
+  // measured again whenever its own width or height changes (#3786): a tab
+  // chosen, a column squeezed, the window resized.
+  const measure = (name) => {
+    if (clipped(name)) name.setAttribute("tabindex", "0");
+    else if (name !== document.activeElement) name.removeAttribute("tabindex");
+  };
+  const sizes = new ResizeObserver((entries) => entries.forEach(({target}) => measure(target)));
+  // It starts over each time, so that no value redrawn away is kept.
+  const mark = () => {
+    sizes.disconnect();
+    document.querySelectorAll(`${CLIPS}:not(a):not([data-clip-tip=hover])`).forEach((name) => {
       if (name.closest("a")) return;
-      if (clipped(name)) name.setAttribute("tabindex", "0");
-      else if (name !== document.activeElement) name.removeAttribute("tabindex");
+      measure(name);
+      sizes.observe(name);
     });
   };
-  mark(document);
+  mark();
   // An in-place swap hides the tip of a control it replaced or holds; a tip
   // shown elsewhere on the page (an unavailable tab beside a panel that
   // just loaded) stays, placed again, since the swap may have moved its
-  // control.
-  document.addEventListener("parishkit:swap", (event) => {
+  // control. A review dialog filled with an answer (ui-v1.js, openReview) is
+  // taken the same way.
+  ["parishkit:swap", "parishkit:review-shown"].forEach((name) => document.addEventListener(name, (event) => {
     if (shown && (!shown.isConnected || event.target.contains(shown))) hide();
     else follow();
-    mark(event.target);
-  });
+    mark();
+  }));
 
   document.addEventListener("mouseover", (event) => {
     forgetHidden();
@@ -304,14 +318,14 @@
     if (control !== shown) show(control, lastPointer === "touch");
   });
   // Whether hiding the tip is all that an Escape pressed on ``target`` does:
-  // while a tip shows with the Help panel open, whose script (help.js, heard
-  // last) leaves alone an Escape another handler used. With no panel open, or
-  // in a modal dialog the panel does not stand in, the key does the rest of
-  // its work too, such as closing that dialog.
+  // while a tip shows in a modal dialog, which a refused key does not close
+  // (#3786), or with the Help panel open, whose script (help.js, heard last)
+  // leaves alone an Escape another handler used. With neither, or with the
+  // tip behind the dialog, the key does the rest of its work too.
   const takesEscape = (target) => {
-    const panel = document.querySelector(".help-panel:not([hidden])");
-    const dialog = target.closest?.("dialog:modal");
-    return Boolean(panel && shownTip?.getClientRects().length) && (!dialog || dialog.contains(panel));
+    if (!shownTip?.getClientRects().length) return false;
+    const dialog = target.closest?.("dialog:modal") || shownTip.closest("dialog:modal");
+    return dialog ? dialog.contains(shownTip) : Boolean(document.querySelector(".help-panel:not([hidden])"));
   };
   // A key press means the keyboard is in use (see lastPointer). This runs
   // before the click that Enter or Space sends.
@@ -326,5 +340,5 @@
     touched = event.pointerType === "touch";
   }, {passive: true});
   window.addEventListener("scroll", follow, {capture: true, passive: true});
-  window.addEventListener("resize", () => { follow(); mark(document); });
+  window.addEventListener("resize", () => { follow(); mark(); });
 })();

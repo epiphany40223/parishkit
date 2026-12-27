@@ -3,9 +3,9 @@
 The component is served on ``review_worklist_components``' fixture pages;
 each POST is answered with the fixture page after the decision, as a
 stream's view will answer with its page redrawn. A mark outside every
-region shows the page never reloaded. The host is a converted page, so the
-toggles are labelled decisions (#2767, #2768); the Family hub's icon
-buttons have their own tests (test_hub_actions.py). In
+region shows the page never reloaded. The toggles are
+labelled decisions (#2767, #2768); the Family hub, which draws the same
+ones, has its own tests (test_hub_actions.py). In
 Chromium and WebKit (WebKit's click does not focus, so focus is checked
 only after the script moves it).
 """

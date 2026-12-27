@@ -1,9 +1,9 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
-{% comment %}Limitations (#1685): the limitations stream's review worklist. A converted page (A3b of #2420, #2768): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's decision toggles labelled (labelled=True). The heading is the base's, with its Help control, which opens the limitations topic (#3196, batch 2: no About panel).{% endcomment %}
+{% comment %}Limitations (#1685): the limitations stream's review worklist. A converted page (A3b of #2420, #2768): the family look on admin-page.html, the worklist's layout in stewardship-review.css, and the shared worklist's labelled decision toggles. The heading is the base's, with its Help control, which opens the limitations topic (#3196, batch 2: no About panel).{% endcomment %}
 {% block title %}{% translate "Limitations" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}">{% endblock %}
 {% block heading %}{% translate "Limitations" %}{% endblock %}
 {% block content %}
 {% if not mutable %}<p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so answers cannot be decided until it finishes or is cancelled. You can still read and download the list." %}</span></p>{% endif %}
-{% include "stewardship/components/review-worklist.html" with labelled=True %}
+{% include "stewardship/components/review-worklist.html" %}
 {% endblock %}

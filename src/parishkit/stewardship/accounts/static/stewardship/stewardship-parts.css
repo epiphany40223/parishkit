@@ -312,19 +312,54 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .btn.btn:is(.btn-quiet, .btn-icon):is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: transparent; border-color: transparent; }
 .btn.is-busy::after { content: ""; flex: none; width: .85em; height: .85em; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .btn.is-busy::after { animation: none; } }
-/* A row's decision icon: the family's icon button, with the pressed one (the
-   decision made) filled in the accent so it reads as chosen. */
 .btn-icon .action-icon { width: 1.1rem; height: 1.1rem; }
-.btn-icon.is-selected, .btn-icon[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Labelled decisions, alike on the review worklists, the Family hub (#3792)
+   and Review one at a time (Stewardship UI spec, "Exceptions": UI-R-032):
+   two to a line, which keeps the Actions column narrow; three or four take
+   two lines, so a one-line row (a hub tab's) is taller than with icons. A toggle keeps its word and size at every state and only its
+   colours change, so nothing moves when a decision is made (UI-R-011):
+   the decision in force is filled (an accepted one or a mark in the
+   accent, Ignored in the muted ink), and the one that is the row's undo
+   takes a ring outside it on hover. */
+.decision-buttons { display: inline-grid; grid-template-columns: repeat(2, auto); gap: var(--s1); }
+/* A New Member's addition line (its container, below) is
+   only as wide as the page's text column, so with larger text on a phone
+   two decisions to a line, about 12.3em of the line's text, ran past the
+   screen's edge (#3435). Under 13em, in the line's own em so the step
+   follows the text size as well as the width, the decisions take one to a
+   line, in reading order, in one column as wide as the widest. Each keeps
+   its word and the room it holds (UI-R-011, #3262); the usual text size
+   never reaches the step from 320 px up. */
+@container census-addition (max-width: 13em) {
+  .decision-buttons { grid-template-columns: auto; }
+}
+.btn.decision-button { justify-content: flex-start; gap: var(--s1); padding-inline: .375rem; }
+.decision-button .action-icon { flex: none; width: 1rem; height: 1rem; }
+/* A census New Member's row gains Fix DUID or Add DUID once marked, under
+   another decision. That decision's word holds the room for the wider of
+   them from the start, as a hidden line of no height, so the column never
+   widens when the button appears (UI-R-011, #3262). */
+.decision-word[data-room]::after { content: attr(data-room); display: block; height: 0; overflow: hidden; visibility: hidden; }
+.btn.decision-button.is-selected { border-color: var(--accent); background: var(--accent); color: var(--accent-on); cursor: default; }
+.btn.decision-button.is-selected.status-unknown { border-color: var(--text-muted); background: var(--text-muted); color: var(--surface); }
+.btn.decision-button.is-selected:not([aria-disabled=true]) { cursor: pointer; }
+.btn.decision-button.is-selected:not([aria-disabled=true]):hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.btn.decision-button.is-selected.status-unknown:not([aria-disabled=true]):hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text-muted); }
+/* While the table region's request is out (aria-busy, a redraw or the
+   live check), the rules above keep a form's request-disabled
+   buttons in their usual look; a row's decisions are never in that form,
+   so one drawn unavailable keeps its greyed look and one drawn pressed its
+   fill: nothing changes colour on a refresh. */
+.btn.btn.decision-button:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+.btn.btn.decision-button.is-selected:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); cursor: default; }
+.btn.btn.decision-button.is-selected.status-unknown:is([aria-busy="true"] *):not(.is-busy)[aria-disabled="true"] { border-color: var(--text-muted); background: var(--text-muted); color: var(--surface); }
 .table-actions { white-space: nowrap; }
 .table-actions .btn-icon + .btn-icon { margin-inline-start: var(--s1); }
 /* A New Member's "Adding this Member:" line (review-census-section.html),
    which the Family hub's Member tab and the review wizard's New Member page
    draw alike, is an inline-size container, so the decisions in it wrap by
    the width the line has, in its own text size, not the window's (WCAG
-   1.4.4, 1.4.10; #3435): the wizard's labelled decisions take one to a
-   line under a step in stewardship-review.css. The hub's icon buttons are
-   about 7em wide, which a 320 px line holds at twice the text. */
+   1.4.4, 1.4.10; #3435): one to a line under a step above. */
 .census-addition { container: census-addition / inline-size; }
 
 /* ---- Tables (the family's .table-wrap and .table) ------------------------ */
@@ -1262,18 +1297,19 @@ details.schedule-day { margin: var(--s1) 0; }
 
 /* ---- More shared partials, first drawn by the Users page (#3073) --------- */
 
-/* A value cut short on one line, whole in its title (the Users page's
-   tables and its leader reviews, Ministries, Automation access, #952): its
-   row stays one line, and the whole value is still the cell's text for
-   screen readers and copying. It takes the room its table has (#3146): one
-   clamped line that may break anywhere asks for its whole width but can be
-   squeezed, so it is cut only when the table runs out of room. The hidden
-   copy of the title, which has no height, keeps a squeezed value from going
+/* A value cut short on one line, whole in the shared tip (data-clip-tip,
+   admin-menu-v1.js; UI-R-030, #3786): the Users page's tables and its
+   leader reviews, Ministries, Automation access (#952). Its row stays one
+   line, and the whole value is still the cell's text for screen readers
+   and copying. It takes the room its table has (#3146): one clamped line
+   that may break anywhere asks for its whole width but can be squeezed, so
+   it is cut only when the table runs out of room. The hidden copy of the
+   value (data-room), which has no height, keeps a squeezed value from going
    under its own width or 10rem, whichever is less, so a short one is never
    cut to make room for another column; 18rem in a narrow window, where the
    table scrolls in its box anyway. */
 .cell-ellipsis { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; word-break: break-all; white-space: normal; }
-.cell-ellipsis::before { display: flow-root; height: 0; max-width: 18rem; overflow: hidden; visibility: hidden; content: attr(title); white-space: nowrap; }
+.cell-ellipsis::before { display: flow-root; height: 0; max-width: 18rem; overflow: hidden; visibility: hidden; content: attr(data-room); white-space: nowrap; }
 @media (min-width: 60rem) { .cell-ellipsis::before { max-width: 10rem; } }
 /* A list of names shown whole (Ministries led, #2342): each name one
    nowrap unit, so it wraps only between names; the minimum width keeps a

@@ -3,11 +3,12 @@
 The fixtures (``timeline_components``) serve the hub's Family tab with its
 home address change decorated as Census changes decorates it (``HUB_ACTIONS``)
 and the same tab once that change is accepted (``HUB_ACCEPTED``). These tests
-check that a row's icon opens Census changes' own dialog with its words,
+check that a row's button opens Census changes' own dialog with its words,
 that Record posts the decision to Census changes, that the tab then redraws
 itself in place from its own address (no reload, no jump, nothing above the
-row moved) with focus back on the decision's icon, now selected, and that
-the tab stays accessible and fits a phone. ``HUB_PLEDGE`` serves the
+row moved) with focus back on the decision's button, now selected, and that
+the tab stays accessible and fits a phone. Its decisions are the review
+lists' labelled buttons (#3792). ``HUB_PLEDGE`` serves the
 Financial tab with an edited pledge, whose Reviewer's value is a column of
 the pledge's table, as an edited census field's is (R46 Part J).
 """
@@ -287,6 +288,48 @@ def test_the_acting_tab_is_accessible_and_fits_a_phone(
     assert_clean(page, errors)
 
 
+# Each decision's word, whether the word and its button are whole, and how the
+# buttons sit: in rows of two inside their cell, the cell inside its table.
+LABELS = """(cell) => {
+  const box = (node) => node.getBoundingClientRect();
+  const buttons = [...cell.querySelectorAll('[data-row-action]')];
+  const inside = (inner, outer) => box(inner).left >= box(outer).left - 0.5
+    && box(inner).right <= box(outer).right + 0.5;
+  return {
+    words: buttons.map((button) => button.querySelector('.decision-word').textContent),
+    whole: buttons.every((button) => button.scrollWidth <= button.clientWidth + 1
+      && button.querySelector('.action-icon').getClientRects().length === 1
+      && box(button).height < 40 && inside(button, cell)),
+    lines: new Set(buttons.map((button) => Math.round(box(button).top))).size,
+    apart: buttons.every((one, at) => buttons.slice(at + 1).every((two) =>
+      box(one).right <= box(two).left || box(one).bottom <= box(two).top)),
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", [HUB_ACTIONS, HUB_PLEDGE_FRESH])
+def test_the_decisions_are_labelled_as_on_the_review_lists(
+    page, component_origin, path, width
+):
+    """The review lists' own buttons, words and order (#3792), two to a line
+    and whole at 1366 px, where the table fits its box, and at 320 px, where
+    it scrolls in it and the page does not (UI-R-030)."""
+    errors = watch(page)
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(component_origin + path)
+    cell = page.locator("td.table-actions:has([data-row-action])").first
+    found = cell.evaluate(LABELS)
+    assert found["words"] == ["Accept", "Edit", "Ignore", "Entered"]
+    assert found["whole"] and found["apart"] and found["lines"] == 2, found
+    assert page.locator("td.table-actions .btn-icon").count() == 0
+    box = page.locator(".table-scroll:has(td.table-actions)").first
+    if width == 1366:
+        assert box.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert_clean(page, errors)
+
+
 def test_an_edited_pledge_shows_its_reviewers_value_in_a_column(
     page, component_origin, axe_source
 ):
@@ -323,7 +366,7 @@ def test_an_edited_pledge_shows_its_reviewers_value_in_a_column(
     assert_clean(page, errors)
 
 
-def test_accept_on_the_pledge_returns_focus_to_its_icon(page, component_origin):
+def test_accept_on_the_pledge_returns_focus_to_its_button(page, component_origin):
     """Accept on the pledge posts to Pledges, and the redrawn tab (here the
     pledge decided and edited) puts focus back on Accept, now selected, in
     the pledge table's first row, which its spanning Actions cell belongs

@@ -8289,6 +8289,8 @@
     }
     // A two-step review's second step opens in the dialog already open.
     if (!dialog.open) dialog.showModal();
+    // Its cut values can be measured now (admin-menu-v1.js, #3786).
+    dialog.dispatchEvent(new CustomEvent("parishkit:review-shown", {bubbles: true}));
     if (refusal) refuseConfirm(confirming, refusal);
     // The title first, so the reader hears what is reviewed (a step's
     // heading starts with its place).

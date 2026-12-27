@@ -85,8 +85,9 @@ LAYOUT = """() => {
     heading: header.querySelector('h1').textContent.trim(),
     oneLine: new Set(tabs.map((tab) => tab.offsetTop)).size === 1,
     marked: getComputedStyle(chosen).borderBottomColor === accent,
-    untitled: [...document.querySelectorAll('.ministries-page .cell-ellipsis')]
-      .filter((el) => el.title !== el.textContent.trim())
+    untipped: [...document.querySelectorAll('.ministries-page .cell-ellipsis')]
+      .filter((el) => el.dataset.room !== el.textContent.trim()
+        || el.dataset.clipTip === undefined || el.title)
       .map((el) => el.textContent.trim().slice(0, 30)),
   };
 }"""
@@ -98,7 +99,7 @@ EXPECTED = {
     "heading": "Ministries",
     "oneLine": True,
     "marked": True,
-    "untitled": [],
+    "untipped": [],
 }
 
 

@@ -51,7 +51,7 @@ BY_HAND_STAGES = (Stage.TO_ENTER_BY_HAND, Stage.ENTERED_BY_HAND)
 TEMPLATES = Path(__file__).parents[2] / (
     "src/parishkit/stewardship/accounts/templates/stewardship"
 )
-BUTTON = re.compile(r"<button\b[^>]*>")
+BUTTON = re.compile(r"<button\b[^>]*>.*?</button>", re.S)
 
 
 def drawn_rows(
@@ -61,15 +61,13 @@ def drawn_rows(
     *,
     by_hand=False,
     offers=None,
-    labelled=False,
     change=None,
 ):
-    """The rendered worklist's buttons, one list of tags per row.
+    """The rendered worklist's buttons, one list per row, each its tag and
+    content.
 
     ``offers``, when given, is each placement's own actions (a census
-    addition's, #2041), in the same order as ``placements``; ``labelled``
-    draws them as a converted page does (#2767), each tag then followed by
-    its button's content, and each row's whole cell after its buttons;
+    addition's, #2041), in the same order as ``placements``;
     ``change`` is called with the built worklist before it is drawn, as a
     stream's own pass over its rows is.
     """
@@ -102,13 +100,11 @@ def drawn_rows(
         change(worklist)
     html = render_to_string(
         "stewardship/components/review-worklist.html",
-        {"worklist": worklist, "table": table, "csrf_token": "x", "labelled": labelled},
+        {"worklist": worklist, "table": table, "csrf_token": "x"},
     )
     rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", html, flags=re.S)
-    pattern = re.compile(r"<button\b[^>]*>.*?</button>", re.S) if labelled else BUTTON
     return [
-        [tag for tag in pattern.findall(row) if "data-row-action" in tag]
-        + ([row] if labelled else [])
+        [tag for tag in BUTTON.findall(row) if "data-row-action" in tag]
         for row in rows
         if "data-row-action" in row
     ]
@@ -211,7 +207,7 @@ def test_no_template_draws_the_undo_arrow():
         assert not re.search(r'action-icon\.html" with icon="clear"', source), path
 
 
-# A labelled toggle's word (#2767), by its row action.
+# A toggle's word (#2767), by its row action.
 WORDS = {
     "accept": "Accept",
     "edit": "Edit",
@@ -222,18 +218,17 @@ WORDS = {
 
 
 def test_a_labelled_row_keeps_its_words_whatever_its_decision():
-    """On a converted page each toggle is a small labelled button (Stewardship
-    UI spec, "Labelled decisions"): its icon, then its word, the same word at
-    every stage, held in its accessible name; the pressed one is drawn
-    selected; and a row still draws the same buttons at every stage. A page
-    that does not ask for labels draws the icon buttons."""
+    """Each toggle is a small labelled button, never an icon alone
+    (Stewardship UI spec, "Labelled decisions", #3792): its icon, then its
+    word, the same word at every stage, held in its accessible name; the
+    pressed one is drawn selected; and a row still draws the same buttons at
+    every stage."""
     for stream in Stream:
         for roles in READERS:
             placements = [p for p in DECIDED if p.stage not in BY_HAND_STAGES]
-            rows = drawn_rows(stream, roles, placements, labelled=True)
+            rows = drawn_rows(stream, roles, placements)
             words = set()
-            for *buttons, cell in rows:
-                assert '<span class="decision-buttons">' in cell
+            for buttons in rows:
                 drawn = []
                 for button in buttons:
                     action = re.search(r'data-row-action="([^"]+)"', button)[1]
@@ -252,9 +247,6 @@ def test_a_labelled_row_keeps_its_words_whatever_its_decision():
                     drawn.append(word[1])
                 words.add(tuple(drawn))
             assert len(words) <= 1, (stream, roles, words)
-            plain = drawn_rows(stream, roles, placements[:1])
-            assert all("icon-button" in tag for row in plain for tag in row)
-            assert not any("decision-word" in tag for row in plain for tag in row)
 
 
 def test_a_labelled_name_follows_a_later_rewrite():
@@ -277,7 +269,6 @@ def test_a_labelled_name_follows_a_later_rewrite():
         frozenset({"staff"}),
         [placement],
         by_hand=True,
-        labelled=True,
         change=withhold,
     )
     mark = next(tag for tag in row if 'data-row-action="entered_by_hand"' in tag)

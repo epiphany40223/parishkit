@@ -591,7 +591,10 @@ def test_the_leaders_tab_names_a_leader_without_a_usable_email():
     region = html[html.index('id="ministry-tabs-panel-leaders"') :]
     at = region.index("White, Grace")
     row = region[region.rindex("<tr>", 0, at) : region.index("</tr>", at)]
-    assert '<th scope="row"><span class="cell-ellipsis" title="White, Grace">' in row
+    assert (
+        '<th scope="row"><span class="cell-ellipsis" data-clip-tip '
+        'data-room="White, Grace">' in row
+    )
     assert '<td class="numeric">905</td>' in row
     assert "<td>No usable email in ParishSoft</td>" in row
     assert '<td class="nowrap">Not a user</td>' in row

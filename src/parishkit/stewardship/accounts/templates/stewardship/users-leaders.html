@@ -60,9 +60,9 @@ is no Role column: the line under the heading says which role an import gives
     <tbody>
     {% for row in leaders.rows %}<tr>
       <td class="select-col"><input type="checkbox" name="email" value="{{ row.email }}" data-select-row aria-label="{% blocktranslate with name=row.name email=row.email %}Select {{ name }} ({{ email }}){% endblocktranslate %}"></td>
-      <th scope="row"><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></th>
+      <th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ row.name }}">{{ row.name }}</span></th>
       <td class="numeric">{{ row.member_duid|default_if_none:"" }}</td>
-      <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
+      <td><span class="cell-ellipsis" data-clip-tip data-room="{{ row.email }}">{{ row.email }}</span></td>
       <td><span class="name-list">{% for name in row.ministry_names %}<span class="nowrap">{{ name }}{% if not forloop.last %},{% endif %}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span></td>
     </tr>{% empty %}<tr><td colspan="5">{% if leaders_unheld %}{% blocktranslate trimmed with roles=leaders_unheld %}Nobody in ParishSoft leads one of this campaign's Ministries. A leader is a Member whose role in the Ministry is {{ roles }}.{% endblocktranslate %} {% translate "Give each leader one of these roles in ParishSoft, with a start date of today or earlier. Then choose" %} {% menu_link "source_refresh" _("Refresh from ParishSoft") control_id="leaders-unheld-refresh-link" %} {% translate "and check" %} {% menu_link "ministries" _("Leaders by Ministry") "?tab=by-ministry" control_id="leaders-unheld-ministries-link" %}.{% else %}{% translate "No ParishSoft Ministry leader is waiting for a user, so there is nothing to import. Every leader of this campaign's Ministries already has one, or has no usable email." %}{% endif %}</td></tr>{% endfor %}
     </tbody>

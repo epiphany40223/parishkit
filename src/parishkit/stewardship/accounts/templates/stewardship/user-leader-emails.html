@@ -45,8 +45,8 @@ or a Send whose answer was lost), and the status line says both times
   <thead><tr><th scope="col">{% translate "Name" %}</th><th scope="col">{% translate "Email" %}</th><th scope="col">{% translate "Ministries and open requests" %}</th></tr></thead>
   <tbody>
   {% for item in emailed %}<tr>
-    <th scope="row"><span class="cell-ellipsis" title="{{ item.name }}">{{ item.name }}</span></th>
-    <td><span class="cell-ellipsis" title="{{ item.email }}">{{ item.email }}</span></td>
+    <th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ item.name }}">{{ item.name }}</span></th>
+    <td><span class="cell-ellipsis" data-clip-tip data-room="{{ item.email }}">{{ item.email }}</span></td>
     <td><ul>{% for line in item.facts.lines %}<li>{{ line.name }}: {{ line.counts }}</li>{% endfor %}</ul></td>
   </tr>{% endfor %}
   </tbody>
@@ -61,7 +61,7 @@ or a Send whose answer was lost), and the status line says both times
   <caption id="leader-emails-skipped-caption" class="visually-hidden">{% translate "Skipped" %}</caption>
   <thead><tr><th scope="col">{% translate "Email" %}</th><th scope="col">{% translate "Why" %}</th></tr></thead>
   <tbody>
-  {% for item in skipped %}<tr><th scope="row"><span class="cell-ellipsis" title="{{ item.email }}">{{ item.email }}</span></th><td>{{ item.reason_label }}</td></tr>{% endfor %}
+  {% for item in skipped %}<tr><th scope="row"><span class="cell-ellipsis" data-clip-tip data-room="{{ item.email }}">{{ item.email }}</span></th><td>{{ item.reason_label }}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>{% endif %}
