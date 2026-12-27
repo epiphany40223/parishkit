@@ -127,8 +127,8 @@ def test_the_changed_sample_is_said_once_where_it_is_sent():
             setup_next=SimpleNamespace(key=key, label="Preview", url=url),
             resend=resend,
         )
-        assert {step.note for step in steps} <= {None, words}
-        return [(step.label, step.url) for step in steps if step.note]
+        assert {step.why for step in steps} <= {None, words}
+        return [(step.label, step.url) for step in steps if step.why]
 
     first = [("Continue campaign setup: Preview", url)]
     assert noted("mail_test") == noted("mail_test", "testing_paused") == first
@@ -136,12 +136,24 @@ def test_the_changed_sample_is_said_once_where_it_is_sent():
     assert noted("mail_test", resend=False) == []
     html = render_to_string(
         "stewardship/components/link-cards.html",
-        {"cards": [home_steps.Step("Preview", url, note=words)]},
+        {"cards": [home_steps.Step("Preview", url, why=words)]},
     )
     assert (
         f'<a href="{url}"><span class="link-card-label">Preview</span> '
         f'<span class="link-card-note">{words}</span></a>'
     ) in html
+
+
+def test_a_card_without_its_count_does_not_say_what_the_count_means():
+    """A count that can't be read leaves the card its name alone: never "To
+    review changes" with the number missing (#1690)."""
+    html = render_to_string(
+        "stewardship/components/link-cards.html",
+        {"cards": [home_steps.Step("To review", "/admin/", note="changes")]},
+    )
+    assert (
+        '<a href="/admin/"><span class="link-card-label">To review</span></a>' in html
+    )
 
 
 def test_the_near_start_line_replaces_continue_setup_go_live():
@@ -268,6 +280,7 @@ def test_active_and_paused_steps_carry_the_open_counts():
         "/ministry_report/?stage=to_enter_by_hand",
         None,
         6,
+        None,
         None,
         None,
         None,

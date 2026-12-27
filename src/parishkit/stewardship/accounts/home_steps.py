@@ -122,9 +122,10 @@ class Step(NamedTuple):
     ``reason`` is the menu's reason while the step is greyed out; ``count``
     an open count shown after the name, ``stage`` the stages it adds up,
     shown before it with no colon ("To review" then 10, #2331, #3418), and
-    ``note`` what the count means, after it, unless the name says so; without
-    a count, what happened that makes this the next thing to do (#4020).
+    ``note`` what the count means, after it, unless the name says so.
     ``other`` is a second count with its own link (``Other``), or None.
+    ``why`` is what happened that makes this the next thing to do (#4020),
+    on a card that never has a count.
     """
 
     label: str
@@ -134,6 +135,7 @@ class Step(NamedTuple):
     note: str | None = None
     other: Other | None = None
     stage: str | None = None
+    why: str | None = None
 
 
 def campaign_state(campaign, mode, *, go_live=False):
@@ -197,7 +199,7 @@ def next_steps(
             resend=resend,
         )
     steps = []
-    note = str(SAMPLE_CHANGED) if resend else None
+    why = str(SAMPLE_CHANGED) if resend else None
     if setup_next is not None and state == "testing":
         # The Campaign setup stepper's way back in (#1404): Leave campaign
         # setup opens Home, which offers the first step not done yet.
@@ -207,14 +209,14 @@ def next_steps(
                     _("Continue campaign setup: %(step)s") % {"step": setup_next.label}
                 ),
                 setup_next.url,
-                note=note if setup_next.key == "mail_test" else None,
+                why=why if setup_next.key == "mail_test" else None,
             )
         )
         if setup_next.key == "mail_test":
-            note = None
+            why = None
     for name in STEPS.get(state, ()):
         if name == "campaign_mail":
-            step = _test_email(menu.get("content_catalog"), test_email, note)
+            step = _test_email(menu.get("content_catalog"), test_email, why)
         elif name == "mail_problems":
             step = _mail_problems(menu.get("deliveries"), mail_unknown)
         elif name == "ministry_entry":
@@ -238,19 +240,19 @@ def next_steps(
     return steps
 
 
-def _test_email(catalog, revision, note=None):
+def _test_email(catalog, revision, why=None):
     """Preview and test email for the initial invitation, while it can work.
 
     It hangs below Pages and emails, so it follows that entry: greyed with
     its reason while it is greyed, and offered only when the invitation has
-    a current revision to test. ``note`` says why it must be sent again.
+    a current revision to test. ``why`` says why it must be sent again.
     """
     if catalog is None or (catalog["url"] and revision is None):
         return None
     label = str(PAGES["campaign_mail"].label)
     if not catalog["url"]:
         return Step(label, None, catalog["reason"])
-    return Step(label, reverse("admin:campaign_mail", args=[revision]), note=note)
+    return Step(label, reverse("admin:campaign_mail", args=[revision]), why=why)
 
 
 def _section(entry, label, fragment):
