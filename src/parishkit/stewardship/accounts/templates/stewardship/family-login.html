@@ -8,6 +8,11 @@
   the button to finish it (web/sign_out.py, #4011).
   The script prefills the code from a #code= fragment when staff open a
   Family's form from the Admin directory; the page works without it.
+  The code's pattern is canonical_code (accounts/cryptography.py): 8 ASCII
+  letters, with plain spaces and hyphens anywhere. A browser then keeps a
+  mistyped code in its field, and the slip isn't a wrong code sent (#4048).
+  The hyphen is escaped because browsers read a pattern with the v flag, and
+  ignore one they can't read. They add the title to their own message.
 {% endcomment %}
 {% block title %}{{ login_title|default:_("Family sign-in") }}{% endblock %}
 {% block head %}<script src="{% static 'stewardship/family-login-v1.js' %}" defer></script>{% endblock %}
@@ -22,8 +27,8 @@
     {% csrf_token %}
     <div class="field">
       <label class="label" for="family-code">{% translate "Family code" %}</label>
-      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="family-code-help" required>
-      <p class="help" id="family-code-help">{% translate "8 letters, from your email" %}</p>
+      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" pattern="[ \-]*([A-Za-z][ \-]*){8}" title="{% translate "8 letters, no numbers" %}" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="family-code-help" required>
+      <p class="help" id="family-code-help">{% translate "8 letters, no numbers, from your email" %}</p>
     </div>
     {% button type="submit" class="fam-block" %}{% translate "Continue" %}{% endbutton %}
   </form>

@@ -348,9 +348,10 @@
     // A page link in parish text (online giving, a hosted file) opens in a
     // new tab: iOS Safari has no beforeunload warning, so following it in
     // this tab would silently discard the Family's unsubmitted answers
-    // (#300). Email and phone links (any letter case) open another app, and
-    // a link back to this form ({{ family_url }}) must not open a second
-    // copy of it, so those stay as they are.
+    // (#300), and on the Thank You page Back would lead to sign-in (#4048).
+    // Email and phone links (any letter case) open another app, and a link
+    // back to this form ({{ family_url }}) must not open a second copy of
+    // it, so those stay as they are.
     const pages = "a[href]:not([href^='mailto:' i]):not([href^='tel:' i]):not([href^='#'])";
     element.querySelectorAll(pages).forEach((link) => {
       const target = new URL(link.href, window.location.href);
@@ -1783,10 +1784,17 @@
     } else {
       input.type = definition.kind === "date" ? "date" : "text";
       input.maxLength = definition.max_length;
+      // An iPhone must not "correct" a name or an address (#4048). The
+      // language is an ordinary word, which correction helps.
+      if (input.type === "text" && !language) input.setAttribute("autocorrect", "off");
     }
     if (definition.kind === "date") input.max = form.today;
     input.required = definition.required;
-    if (definition.name === "email") input.inputMode = "email";
+    if (definition.name === "email") {
+      input.inputMode = "email";
+      input.setAttribute("autocapitalize", "none");
+      input.setAttribute("spellcheck", "false");
+    }
     if (definition.kind === "phone") input.inputMode = "tel";
     // Directly under the field. Its status shares this line (the language's
     // shares the drop-down's), so the line keeps room for every message and
@@ -3789,11 +3797,10 @@
           try { drawReceipt(result.confirmation); } catch {}
           try { drawLeftOut(result.notes); } catch {}
           if (submittedThankYou) {
-            // The parish's words, under the page's h1 like every parish
-            // block, so its headings never outrank it (#2648).
-            const thanks = node("div", null, root, {class: "content-block"});
-            thanks.innerHTML = submittedThankYou;
-            demoteHeadings(thanks);
+            // Drawn as on the form's own pages: a link opens a new tab, so
+            // following it doesn't lose this page (#4048). Guarded as the
+            // lines above are.
+            try { parishText(submittedThankYou, root); } catch {}
           }
           // In a session Open form started, Staff's ways on: the directory,
           // for the next Family, and the Admin portal (#3114, #4046). The
