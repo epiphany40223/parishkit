@@ -146,6 +146,10 @@ PAGES = {
     # once a campaign exists it refuses, so a change's status page names it
     # but never links it.
     "campaign_create": Page(None, _("Create the campaign"), "index", linkable=False),
+    # Last year's starting file for it (#527), refused as Create the campaign is.
+    "campaign_setup_upload": Page(
+        None, _("Starting file from last year"), "campaign_create", linkable=False
+    ),
     "content_catalog": Page("campaign", _("Pages and emails")),
     "content_edit": Page("campaign", _("Edit page or email"), "content_catalog"),
     "content_revision": Page("campaign", _("Content revision"), "content_catalog"),
@@ -926,6 +930,10 @@ NON_PAGES = frozenset(
         # Create the campaign's Families count preview (#1393), a POST the
         # page script makes.
         "campaign_create_families",
+        # The upload of last year's starting file and Start fresh (#527): POSTs
+        # that lead back to its page.
+        "campaign_setup_check",
+        "campaign_setup_discard",
         # New and Edit scheduled email's test of an unsaved edit (#446), a
         # POST the page script makes.
         "schedule_email_test",

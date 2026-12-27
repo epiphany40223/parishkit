@@ -1017,6 +1017,18 @@ DESCRIPTIONS = {
         "An Administrator downloaded next year's starting file from Finish the "
         "campaign."
     ),
+    "campaign_setup_file_checked": _(
+        "An Administrator uploaded last year's starting file on Create the "
+        "campaign. It was checked and kept."
+    ),
+    "campaign_setup_file_refused": _(
+        "An Administrator uploaded a file on Create the campaign that can't be "
+        "used as last year's starting file. Nothing of it was kept."
+    ),
+    "campaign_setup_file_discarded": _(
+        "An Administrator chose to start fresh, so the site forgot last year's "
+        "starting file."
+    ),
     "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
     "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),
     "question_answers_viewed": _("Someone opened Answers to your questions."),

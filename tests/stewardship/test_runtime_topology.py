@@ -19,8 +19,11 @@ from parishkit.stewardship.disk_space import STORES, elsewhere
 from parishkit.stewardship.runtime_ingress import (
     ARCHIVE_REVIEW_LIMIT,
     HOSTED_FILE_UPLOAD_LIMIT,
+    LONGEST_READ_SECONDS,
     MAINTENANCE_PAGE,
     ORDINARY_BODY_LIMIT,
+    SETUP_FILE_READ_RATE,
+    SETUP_FILE_UPLOAD_LIMIT,
     TOO_LARGE_PAGE,
     render_caddy,
 )
@@ -838,11 +841,14 @@ def caddy_bytes(size):
     return int(number) * {"MiB": 1024 * 1024, "MB": 1000 * 1000}[unit]
 
 
-def test_ingress_admits_large_bodies_only_for_the_two_upload_routes(tmp_path):
+def test_ingress_admits_large_bodies_only_for_the_three_upload_routes(tmp_path):
     """Hosted files (#346): 12 MiB on their upload route, buffered when served.
     Past campaigns (#1018): 22 MiB on the archive Review. Each is one MiB
-    above its view's own bound, so the view refuses and explains (#2435).
+    above its view's own bound, so the view refuses and explains (#2435). Last
+    year's starting file (#527): 29 MiB, above its view's by less, as asked.
     Every other route keeps 6 MB."""
+    from parishkit.stewardship.accounts.campaign_setup_file import FILE_LIMIT
+    from parishkit.stewardship.accounts.campaign_setup_upload_views import MAX_REQUEST
     from parishkit.stewardship.accounts.hosted_file_views import MAX_UPLOAD_REQUEST
     from parishkit.stewardship.reports.past_campaign_views import MAX_REVIEW_REQUEST
 
@@ -859,10 +865,33 @@ def test_ingress_admits_large_bodies_only_for_the_two_upload_routes(tmp_path):
         (ARCHIVE_REVIEW_LIMIT, MAX_REVIEW_REQUEST),
     ):
         assert caddy_bytes(limit) == bound + 1024 * 1024
+    assert "@setup_file_upload path /admin/campaign/first/file/uploads/\n" in output
+    assert "request_body @setup_file_upload {\n            max_size 29MiB" in output
+    # This route alone may take longer than 30 seconds: about three minutes for the
+    # largest body, well within the time that an answer has. The server's own limit
+    # caps every route, so it admits that, and the others get their 30 seconds here.
+    slow = (
+        "timeouts @setup_file_upload {\n            read_timeout "
+        f"30s {SETUP_FILE_READ_RATE}\n        }}\n"
+        "        @ordinary_time not path /admin/campaign/first/file/uploads/\n"
+        "        timeouts @ordinary_time {\n            read_timeout 30s 1000000000\n"
+    )
+    assert output.count(slow) == 1 and output.count("timeouts @") == 2
+    assert output.count(f"read_body {LONGEST_READ_SECONDS}s") == 1
+    assert output.count("read_body") == 1
+    longest = 30 + caddy_bytes(SETUP_FILE_UPLOAD_LIMIT) / SETUP_FILE_READ_RATE
+    assert longest < LONGEST_READ_SECONDS < longest + 5
+    assert (
+        configuration_at(tmp_path, production=True).runtime_budget.proxy_timeout_seconds
+        - 120
+        > LONGEST_READ_SECONDS
+    )
+    assert FILE_LIMIT == 28 * 1024 * 1024
+    assert FILE_LIMIT < MAX_REQUEST < caddy_bytes(SETUP_FILE_UPLOAD_LIMIT)
     assert caddy_bytes(ORDINARY_BODY_LIMIT) == 6_000_000
     assert (
         "@ordinary_body not path /admin/parish/files/uploads/ "
-        "/admin/parish/past-campaigns/review/\n"
+        "/admin/parish/past-campaigns/review/ /admin/campaign/first/file/uploads/\n"
     ) in output
     assert "request_body @ordinary_body {\n            max_size 6MB" in output
     assert "@hosted_file path /files/*" in output

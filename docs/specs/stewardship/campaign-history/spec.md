@@ -663,8 +663,7 @@ follows the hosted-file upload's protections and adds two:
   bounds this route's spool in the web container's `/tmp` tmpfs to one
   21 MiB file, where Django's upload settings spool files over 5 MB, as for
   hosted files;
-- the proxy's 30-second body-read timeout is shared by every route and stays
-  unchanged, so a 20 MiB file needs about 6 Mbit/s of upload speed, which
+- the proxy's 30-second body-read timeout stays unchanged for this route, so a 20 MiB file needs about 6 Mbit/s of upload speed, which
   the `past-campaigns` help topic says.
 
 The whole request fits well inside the web server's 370-second request

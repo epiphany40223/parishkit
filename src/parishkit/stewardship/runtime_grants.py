@@ -958,6 +958,12 @@ CLOSURE_TABLES = {
         ("stewardship_source_unattributed", "stewardship_snapshot_unattributed"),
         ("stewardship_source", "0011_unattributed_giving"),
     ),
+    # Last year's starting file, uploaded on a new site (0281, #527), which web
+    # alone writes and reads.
+    "stewardship_campaign_setup_file": (
+        "stewardship_accounts",
+        "0051_campaign_setup_file",
+    ),
 }
 
 
@@ -1732,6 +1738,14 @@ def runtime_grants(role, *, target=None):
         # A Campaign setup step kept as is (#1404): insert-only, so a
         # reviewed step can never be withdrawn or rewritten.
         tables["stewardship_campaign_setup_review"] = {"SELECT", "INSERT"}
+        # Last year's starting file (#527): one row, replaced by the next upload
+        # and deleted by Start fresh.
+        tables["stewardship_campaign_setup_file"] = {
+            "SELECT",
+            "INSERT",
+            "UPDATE",
+            "DELETE",
+        }
         tables["stewardship_setup_credential_install"] = {"SELECT"}
         from .responses.grants import add_response_web_grants
 

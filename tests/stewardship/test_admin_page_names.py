@@ -32,7 +32,14 @@ SPEC = ROOT / "docs/specs/stewardship/admin-portal/spec.md"
 # The menu groups whose page names are settled so far.
 GROUPS = {"campaign", "mail", "review", "reports", "parish", "users", "system"}
 # Pages outside every menu group whose names are settled too.
-UNGROUPED = {"index", "configuration_request", "campaign_create", "help", "help_topic"}
+UNGROUPED = {
+    "index",
+    "configuration_request",
+    "campaign_create",
+    "campaign_setup_upload",
+    "help",
+    "help_topic",
+}
 
 # Each page's template. Object-named pages (an email or page being edited)
 # take their heading from the object and are left out; so are pages whose
@@ -40,6 +47,7 @@ UNGROUPED = {"index", "configuration_request", "campaign_create", "help", "help_
 TEMPLATES = {
     "campaign_settings": "campaign-settings.html",
     "campaign_create": "campaign-create.html",
+    "campaign_setup_upload": "campaign-setup-check.html",
     "content_catalog": "content-catalog.html",
     "content_history": "content-history.html",
     "content_history_revision": "content-history.html",

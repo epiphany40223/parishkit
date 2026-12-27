@@ -8,6 +8,9 @@ Create the campaign (campaign_create_views.campaign_create), step 1 of the
 campaign wizard before the campaign exists (#1404 PR 3). A converted page
 (#2776, A5c part 1 of #2420): the family look on admin-page.html, the form
 a panel whose footer is the action row, laid out by stewardship-campaign.css.
+The two choices of last year's starting file come first (upload,
+campaign-setup-choice.html, #527), once they are offered
+(campaign_setup_upload.OFFERED).
 The heading's Help control opens the campaign-settings topic at its Create
 the campaign section (#3196: no About panel).
 The base draws the stepper above it (campaign_wizard.creation), every later step unavailable
@@ -37,7 +40,8 @@ it (a change that failed because another one created the campaign first
 says a campaign exists) and links Campaign settings (#563).
 {% endcomment %}<div id="campaign-create-region" data-in-place-region>{% if receipt %}{% if created %}<p role="status">{% if receipt.state == 'applied' %}{% translate "The campaign has been created." %}{% else %}{% translate "A campaign already exists." %}{% endif %} <a href="{% url 'admin:campaign_settings' %}">{% translate "Change it on Campaign settings" %}</a></p>{% elif receipt.state == 'failed' %}<p><a href="{% url 'admin:campaign_create' %}">{% translate "Create the campaign" %}</a></p>{% endif %}
 {% include 'stewardship/configuration-request-status.html' %}
-{% else %}<form id="settings-form" method="post" action="{{ page_url }}" class="panel campaign-form form-fields" data-review-open="campaign-create-review" data-campaign-form data-new-campaign data-require-complete data-missing-hint="{% translate 'Fill in the required fields to create the campaign.' %}">
+{% else %}{% if upload %}{% include 'stewardship/campaign-setup-choice.html' %}{% endif %}
+<form id="settings-form" method="post" action="{{ page_url }}" class="panel campaign-form form-fields" data-review-open="campaign-create-review" data-campaign-form data-new-campaign data-require-complete data-missing-hint="{% translate 'Fill in the required fields to create the campaign.' %}">
 {% csrf_token %}<input type="hidden" name="action" value="preview">
 <div class="panel-body">{% include 'stewardship/campaign-fields.html' %}</div>
 <div class="panel-footer campaign-create-actions"><div class="campaign-step-actions">{% button type="submit" autocomplete="off" aria-describedby="settings-complete-hint" data-campaign-create data-nav-slot="next" %}{% translate "Create the campaign and continue" %}{% endbutton %}</div><p class="help" id="settings-complete-hint" data-complete-hint="reserve"></p></div>

@@ -474,6 +474,14 @@ class Action(StrEnum):
     # ``file_fingerprint`` the digest of the setup in it
     # (campaign_setup_file.Setup.fingerprint); never a text or a name.
     CAMPAIGN_SETUP_FILE_DOWNLOADED = "campaign_setup_file_downloaded"
+    # That file on the next year's site (#527), uploaded on Create the campaign:
+    # checked and kept, refused, or discarded. ``file_size`` and
+    # ``file_fingerprint`` are the uploaded file's, ``matching_count`` the things to
+    # check in it and ``count`` those not taken over, ``review_reason`` a refusal's
+    # code (campaign_setup_reader.REFUSALS); never a text or a name.
+    CAMPAIGN_SETUP_FILE_CHECKED = "campaign_setup_file_checked"
+    CAMPAIGN_SETUP_FILE_REFUSED = "campaign_setup_file_refused"
+    CAMPAIGN_SETUP_FILE_DISCARDED = "campaign_setup_file_discarded"
     # history preview, confirm and remove and export family-timeline,
     # retired by #2780 for their pages' forms; earlier events still name
     # them.

@@ -451,6 +451,7 @@ sections:
     "What is left out": [DAT-07]
     "Digest": [DAT-07]
     "Rules for a reader": [DAT-07]
+    "A new site's upload": [ADM-03, ARC-07, DAT-07]
     "Rejected alternatives": [DOM-01]
   hosted-files/spec.md:
     "Scope and decisions": [DAT-07, ADM-04]

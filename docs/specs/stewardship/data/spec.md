@@ -455,6 +455,15 @@ a draft and no go-live has started, and requires the
 `campaign_setup_step_reviewed` audit event in the same transaction. Rows are
 retained with their campaign: the guard refuses every DELETE.
 
+`CampaignSetupUpload` (`stewardship_campaign_setup_file`, frozen migration 0281,
+[#527](https://github.com/epiphany40223/parishkit/issues/527)) keeps
+[last year's starting file](../campaign-setup-file/spec.md#a-new-sites-upload) on a
+new site: at most one row (`id` is 1) with the file's bytes, name and SHA-256, a
+version, the uploader and the time. Its guard admits an INSERT or UPDATE only from a
+current Administrator, in Testing mode, outside a restore review and while no
+campaign exists. It checks the size (28 MiB) and the digest, and sets the version and
+time itself. A row may be deleted at any time. Only the web role has rights.
+
 Deleting a Campaign through ordinary CRUD is impossible. Closing retains all
 relationships, and there is no campaign purge: an installation is taken down
 after its archive workbook is downloaded

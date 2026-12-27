@@ -408,7 +408,7 @@ def test_an_unknown_setting_is_listed_and_never_taken():
     assert checked.setup == read(FILE).setup
     value["campaign"] |= {f"key{number}": 1 for number in range(50)}
     line = next(one for one in read(packed(value)).left if "know" in one.label)
-    assert len(line.words) == 21 and line.words[-1] == "and 38 more"
+    assert len(line.words) == 58 and len(set(line.words)) == 58
 
 
 @pytest.mark.parametrize(
@@ -623,7 +623,7 @@ def test_a_file_that_was_left_out_is_named_and_unlinked():
     assert said(checked.left)["Guide to giving.pdf"] == (
         "It was too large for the file. These texts lose it: Family welcome. To "
         "keep it, upload it to Hosted files with the placeholder name “guide”, "
-        "then check this file again."
+        "then open this page again."
     )
     kept = read(packed(value), hosted={"guide": "pdf"})
     assert text(kept, "page.welcome") == made()["texts"][0]
@@ -1058,7 +1058,7 @@ def test_questions_and_boxes_are_taken_with_their_places():
     assert text(checked, "page.own_2")["html"] == OWN
     assert text(checked, "page.welcome")["html"] == welcome
     taken = said(checked.taken)
-    assert taken["Boxes that are off"] == "Cannot contribute"
+    assert taken["Boxes that are off"] == "Cannot contribute financially"
     assert "How do you come to Mass?" in taken["Your own questions"]
     assert not {CARS, VISIT, BACK, "Our building"} & set(said(checked.left))
 

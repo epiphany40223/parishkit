@@ -1,0 +1,6 @@
+{% load i18n stewardship %}{% comment %}
+Things about last year's starting file and what is said of each: ``lines`` is a
+campaign_setup_upload.Listed of Named. A long list shows its first ones, and the
+others are one step away, so nothing is left out.
+{% endcomment %}<ul class="setup-lines">{% for line in lines.first %}{% include 'stewardship/campaign-setup-line.html' %}{% endfor %}</ul>
+{% if lines.rest %}<details class="disclosure"><summary>{% blocktranslate trimmed with more=lines.rest|length|number %}And {{ more }} more{% endblocktranslate %}</summary><ul class="setup-lines">{% for line in lines.rest %}{% include 'stewardship/campaign-setup-line.html' %}{% endfor %}</ul></details>{% endif %}

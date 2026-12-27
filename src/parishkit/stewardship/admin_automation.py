@@ -304,6 +304,11 @@ NOT_PERSONAL = frozenset(
         "campaign_work_status",
         "campaign_create",
         "campaign_create_families",
+        # Last year's starting file (#527): a campaign's settings and the names of
+        # its texts, and nobody's answers.
+        "campaign_setup_upload",
+        "campaign_setup_check",
+        "campaign_setup_discard",
         "campaign_step_continue",
         "content_catalog",
         "content_delete",

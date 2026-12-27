@@ -1,0 +1,5 @@
+{% load i18n stewardship %}{% comment %}
+The names of one kind in last year's starting file (campaign_setup_upload.Named), its
+number on the line that opens them. Every name may be the file's own words, escaped.
+{% endcomment %}<details class="disclosure"><summary>{{ named.label }} <span class="setup-count">({{ named.names|length|number }})</span></summary>
+<ul>{% for name in named.names %}<li>{{ name }}</li>{% endfor %}</ul></details>

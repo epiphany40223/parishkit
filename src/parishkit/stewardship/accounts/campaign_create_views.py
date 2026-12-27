@@ -84,6 +84,8 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_forms import CampaignSettingsForm, suggest_periods
+from .campaign_setup_upload import offered
+from .campaign_setup_upload_views import panel
 from .campaign_views import MULTIPLE_FIELDS, _catalog, _state
 from .content_forms import default_content
 from .limiting import LimiterUnavailable
@@ -192,6 +194,8 @@ def _page(request, configuration, form, *, status=200, receipt=None):
             "errors": summary_errors(form) if status == 400 else [],
             # Review and the dialog's Apply post here.
             "page_url": request.path,
+            # Start fresh, or from last year's starting file (#527).
+            "upload": panel() if form is not None and offered(request) else None,
         },
         status=status,
     )

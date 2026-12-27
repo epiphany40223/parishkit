@@ -208,6 +208,8 @@ CONVERTED_GROUPS = {
     "campaign": (
         "campaign-settings.html",
         "campaign-create.html",
+        # Last year's starting file for it, built on the converted base (#527).
+        "campaign-setup-check.html",
         # Part 2, Dates and mail schedules (#2772).
         "schedule-settings.html",
         "schedule-entry.html",
@@ -383,6 +385,10 @@ CONVERTED_PARTS_GROUPS = {
     # 5's Go live step bar and the review answers its pages' dialogs alone
     # draw (#2775).
     "campaign": {
+        # The two choices that Create the campaign starts with, and the names of one
+        # kind in last year's starting file (#527).
+        "campaign-setup-choice.html",
+        "campaign-setup-names.html",
         # The email editors' fields, and the invitation's advice on
         # families_responded that they draw (#3261).
         "content-fields.html",

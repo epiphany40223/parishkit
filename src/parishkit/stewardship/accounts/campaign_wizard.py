@@ -557,18 +557,26 @@ def creation():
     )
 
 
+# The pages of step 1 before the campaign exists. A refused upload is drawn at the
+# upload's own address.
+CREATION_PAGES = frozenset(
+    {"campaign_create", "campaign_setup_upload", "campaign_setup_check"}
+)
+
+
 def for_creation(match, mode, *, admin):
     """The stepper for Create the campaign while no campaign exists, or None.
 
     Only an Administrator's Create the campaign page in Testing mode draws
-    it, as the page itself is admitted only then; every other page without
-    a current campaign draws no stepper.
+    it, and the pages of last year's starting file for it (#527), as they are
+    admitted only then; every other page without a current campaign draws no
+    stepper.
     """
     if not (
         admin
         and mode == "testing"
         and getattr(match, "namespace", None) == "admin"
-        and getattr(match, "url_name", None) == "campaign_create"
+        and getattr(match, "url_name", None) in CREATION_PAGES
     ):
         return None
     return creation()

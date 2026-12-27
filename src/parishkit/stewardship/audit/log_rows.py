@@ -251,6 +251,10 @@ ACTIVITY_TYPES = {
         "hosted_file_deleted",
         "admin_cmd_files_delete",
         "admin_cmd_files_rename",
+        # Last year's starting file on a new site (#527).
+        "campaign_setup_file_checked",
+        "campaign_setup_file_refused",
+        "campaign_setup_file_discarded",
         # Past campaigns (#1018): a parish record, as hosted files are.
         "campaign_archive_previewed",
         "campaign_archive_imported",

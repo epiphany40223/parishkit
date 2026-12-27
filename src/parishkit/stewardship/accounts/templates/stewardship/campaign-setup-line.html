@@ -1,0 +1,4 @@
+{% load i18n stewardship %}{% comment %}
+One thing of campaign-setup-lines.html: ``line``, a campaign_setup_upload.Named. Its
+words may be the file's own, escaped.
+{% endcomment %}<li><strong>{{ line.label }}</strong>{% for words in line.names.first %} <span>{{ words }}</span>{% endfor %}{% if line.names.rest %}<details class="disclosure"><summary>{% blocktranslate trimmed with more=line.names.rest|length|number %}And {{ more }} more{% endblocktranslate %}</summary>{% for words in line.names.rest %}<span>{{ words }}</span>{% endfor %}</details>{% endif %}</li>

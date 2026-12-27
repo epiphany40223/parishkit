@@ -97,3 +97,27 @@
 .campaign-create-actions { display: block; }
 .campaign-create-actions .campaign-step-actions { display: flex; justify-content: flex-end; margin: 0; padding: 0; border: 0; }
 .campaign-create-actions .help { margin: var(--s1) 0 0 auto; text-align: end; }
+
+/* ---- Last year's starting file (#527) -------------------------------------- */
+
+/* The two choices, then the file field, which waits for the second one, under its
+   words. The button and its reserved hint share the footer with the kept file. */
+.campaign-start { margin-bottom: var(--s4); }
+[data-error-summary] + .campaign-start { margin-top: var(--s4); }
+.campaign-start fieldset { margin: 0; }
+.campaign-start .campaign-start-file { margin-inline-start: calc(1rem + var(--s2)); }
+.campaign-start .panel-footer { justify-content: flex-start; }
+.campaign-start .panel-footer .help { flex: 1 1 16rem; min-height: 1lh; margin: 0; }
+.campaign-start .campaign-start-kept { flex-basis: 100%; margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
+
+/* What is in the file: a name, then what is said about it. */
+.campaign-setup-page :is(h2, dd, li) { overflow-wrap: anywhere; }
+.campaign-setup-page .setup-facts, .campaign-setup-page .panel-body > * + p { margin-top: var(--s4); }
+.campaign-setup-page .setup-lines { display: grid; gap: var(--s2); margin: var(--s3) 0 0; padding: 0; list-style: none; font-size: var(--text-md); }
+.campaign-setup-page .setup-lines strong { display: block; font-weight: 600; }
+.campaign-setup-page .setup-lines span { display: block; color: var(--text-muted); }
+.campaign-setup-page .setup-taken { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: var(--s2) var(--s5); align-items: start; }
+.campaign-setup-page .disclosure > ul { margin: var(--s1) 0 var(--s2); padding-inline-start: 1.5rem; font-size: var(--text-sm); }
+.campaign-setup-page h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); font-weight: 600; }
+.campaign-setup-page .setup-fixed { display: block; font-weight: 600; }
+.campaign-setup-page .setup-count { color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
