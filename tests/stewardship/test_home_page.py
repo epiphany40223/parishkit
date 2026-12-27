@@ -17,6 +17,7 @@ from django.template.loader import render_to_string
 from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import home_steps
 from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, family_tiles
+from parishkit.stewardship.update_notes import Choice
 
 NOW = datetime(2054, 10, 1, 12, tzinfo=UTC)
 
@@ -494,10 +495,10 @@ INSTALLED = datetime(2054, 9, 20, 7, tzinfo=UTC)
 LOOKED_TEXT, INSTALLED_TEXT = "2054-10-01T07:00:00+00:00", "2054-09-20T07:00:00+00:00"
 
 
-def updates_home(*fields, **named):
-    """Home with ``update_status.Updates`` of these fields."""
+def updates_home(*fields, choice=None, **named):
+    """Home with ``update_status.Updates`` of these fields and the ``choice``."""
     found = update_status.Updates(*fields, **named)
-    return home({"updates": found, "installed": "1.61.0"})
+    return home({"updates": found, "update_choice": choice, "installed": "1.61.0"})
 
 
 @pytest.mark.parametrize(
@@ -559,8 +560,67 @@ def test_a_rollback_is_a_quiet_fact_of_the_updates_line(version, name):
 
 
 @pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("held", "on hold for the campaign"),
+        ("reporting", "turned off"),
+    ],
+)
+def test_updates_on_hold_or_not_installed_are_a_quiet_fact(kind, words):
+    """#3214: somebody chose it, so nothing needs attention."""
+    html = updates_home("known", None, LOOKED, choice=Choice(kind, INSTALLED))
+    assert text(html, "data-home-updates") == (
+        f"Installed version: 1.61.0 Last check for updates: {LOOKED_TEXT} Last "
+        f"update: none yet Installing updates: {words} (as of {INSTALLED_TEXT} )"
+    )
+    assert "home-alerts" not in html
+
+
+def test_checks_turned_off_are_said_once():
+    """Their own words say it, and no second fact about installing."""
+    choice = Choice("off", LOOKED)
+    html = updates_home("known", None, LOOKED, allowed=None, choice=choice)
+    assert "Checks for updates: turned off" in text(html, "data-home-updates")
+    assert "Installing updates" not in html
+
+
+PROMISES = ("tries again", "newer one", "newer version")
+
+
+@pytest.mark.parametrize("kind", ["failed", "stopped", "put_off", "unanswered"])
+def test_no_trouble_promises_an_update_that_somebody_stopped(kind):
+    """The updates line says that none is installed (#3214)."""
+    trouble = update_status.Trouble(kind, LOOKED, "1.62.0")
+    report = ("known", None, LOOKED, INSTALLED, True, trouble)
+    said = text(updates_home(*report), "data-home-update-trouble")
+    assert any(promise in said for promise in PROMISES)
+    for chosen in ("off", "reporting", "held"):
+        html = updates_home(*report, choice=Choice(chosen, LOOKED))
+        said = text(html, "data-home-update-trouble")
+        assert "ask your IT person" in said or "Ask your IT person" in said
+        assert not any(promise in said for promise in PROMISES)
+
+
+@pytest.mark.parametrize(
     ("trouble", "level", "words"),
     [
+        # Settings the updater cannot use (#3214).
+        (
+            ("settings_copy", LOOKED),
+            "warning",
+            f"Warning When the server last looked ( {LOOKED_TEXT} ), its update "
+            "settings were missing or could not be used, so it goes by the last "
+            "ones that worked. Ask your IT person to put the update settings right "
+            "on the server.",
+        ),
+        (
+            ("settings_barred", LOOKED),
+            "warning",
+            f"Warning When the server last looked ( {LOOKED_TEXT} ), it could not "
+            "use its update settings, so it installs no updates, not even security "
+            "fixes. Ask your IT person to put the update settings right on the "
+            "server.",
+        ),
         (
             ("held",),
             "danger",

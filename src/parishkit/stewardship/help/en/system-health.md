@@ -249,7 +249,8 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
   failed, a Slack alert that failed, a slow Family form and the server's free
   disk space show here too: see below.
 - Version and services also says which version a person put the site back
-  from, if any.
+  from, if any, and when updates are on hold for the campaign or turned off.
+  Somebody chose that, so the tile stays Working.
 
 ## A Family could not submit {#submit-failed}
 

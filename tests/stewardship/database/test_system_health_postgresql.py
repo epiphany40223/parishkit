@@ -15,7 +15,7 @@ from uuid import uuid4
 import pytest
 from django.db import connection, transaction
 
-from parishkit.stewardship import system_health, update_status
+from parishkit.stewardship import system_health, update_policy, update_status
 from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
@@ -128,6 +128,46 @@ def test_the_page_names_a_version_a_person_went_back_from(
             body = browser.get(url).content.decode()
             assert "A person returned this site from version 99.1.0" in body
             assert "All working" in body
+
+
+def test_home_and_the_page_say_that_updates_are_on_hold(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """#3214: from the updater's file, with every tile Working; and Home alone
+    warns that the settings' file is not what the updater goes by."""
+    running_services()
+    time = "2026-10-01T03:00:00Z"
+    window = {"start": "02:00", "end": "05:00", "time_zone": "America/New_York"}
+    settings = {"format": 1, "check": True, "install": True, "cadence": "daily"}
+    settings |= {"weekday": None, "deferral_days": 2, "window": window}
+    report = {
+        "format": 1,
+        "held_for_person": False,
+        "last_check": {"time": time, "result": "deferred"},
+        "checks": {"every": "day", "since": None},
+        "last_successful_check": None,
+        "policy": {
+            "source": "last good copy",
+            "settings": settings | {"campaign_hold": True},
+            "read_at": time,
+            "next": None,
+        },
+    }
+    path = tmp_path / "update-status.json"
+    monkeypatch.setattr(update_status, "FILE", path)
+    monkeypatch.setattr(update_policy, "DIRECTORY", tmp_path / "policy")
+    # Else the old check would be the one trouble that Home says.
+    monkeypatch.setattr(update_status, "STALE", timedelta(days=365_000))
+    path.write_text(json.dumps(report))
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for url in (PAGE, STATUS):
+            body = browser.get(url).content.decode()
+            assert "Updates were on hold for the campaign" in body
+            assert "All working" in body
+        home = browser.get("/admin/").content.decode()
+    assert 'data-home-update-choice="held"' in home
+    assert 'data-home-update-trouble="settings_copy"' in home
 
 
 def test_problems_come_from_status_rows_incidents_and_retries(auth_service, google):

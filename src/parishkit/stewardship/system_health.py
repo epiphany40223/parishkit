@@ -34,7 +34,7 @@ from datetime import datetime, timedelta
 from functools import cache
 from time import time
 
-from . import update_status
+from . import update_notes, update_status
 from .disk_space import LOW, NEARLY_FULL, DiskSpace
 from .runtime_health import (
     FAMILY_LAG_MINUTES,
@@ -1133,10 +1133,11 @@ class SystemHealth:
     ``preparation_failed`` whether preparing go-live's mail has failed, which
     holds all scheduled mail until it is retried (#3724). ``rolled_back`` is
     the release a person went back from (``update_status.RolledBack``,
-    #3835), or None. ``speed`` is how long the Family form took lately
-    (``family_speed``, #3802), or None when that is not known. ``disk`` is
-    the server's ``DiskSpace`` (#3768), without figures when it could not be
-    read.
+    #3835), or None, and ``update_choice`` the ``update_notes.Choice`` that
+    keeps the server from installing updates (#3214), or None. ``speed`` is
+    how long the Family form took lately (``family_speed``, #3802), or None
+    when that is not known. ``disk`` is the server's ``DiskSpace`` (#3768),
+    without figures when it could not be read.
     """
 
     checked_at: datetime
@@ -1172,6 +1173,7 @@ class SystemHealth:
     links_missing: bool = False
     preparation_failed: bool = False
     rolled_back: object = None
+    update_choice: object = None
     speed: tuple | None = None
     disk: DiskSpace = DiskSpace()
 
@@ -2777,6 +2779,7 @@ def read_health(store):
             # Family ParishSoft does not list (#2921), for the same panel.
             "unlisted_giving": snapshot_unlisted_giving(),
         }
+    updates = update_status.read(now)
     model = SystemHealth(
         checked_at=now,
         mode=configuration.mode,
@@ -2810,7 +2813,8 @@ def read_health(store):
         debug_switch=debug_switch,
         drop_acceptance=drop_acceptance,
         links_missing=links_missing,
-        rolled_back=update_status.read(now).rolled_back,
+        rolled_back=updates.rolled_back,
+        update_choice=update_notes.choice(updates),
         speed=inputs["speed"],
         disk=inputs["disk"],
     )

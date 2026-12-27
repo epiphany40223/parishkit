@@ -3200,7 +3200,9 @@ the engine collects them, and each product only declares its own.
     ([HT-R-036](#checks-and-refusals)).
 - **P-17, campaign hold.** *Decided (2026-12-15, #3216):* when the
   Administrator turns the hold on, it holds every release, security
-  fixes included, for as long as it is on, and Home says so.
+  fixes included, for as long as it is on, and Home says so
+  (*Proposed, #3214:* in its
+  [updates line](../stewardship/admin-portal/spec.md#home-page)).
 - **P-21, checking, installing and the hand-run update.** *Decided
   (2026-12-15, #3216):* two separate settings.
   - **Check for new releases** (on or off). Off, the updater makes no

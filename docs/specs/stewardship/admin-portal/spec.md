@@ -2188,6 +2188,14 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    also says which and when that was recorded ("Rolled back: from version
    1.62.0 (recorded …)"), until that release or a newer one runs
    ([#3835](https://github.com/epiphany40223/parishkit/issues/3835)).
+   *Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)):*
+   while the settings that the updater goes by keep it from installing, the
+   row says so, with the time it last read them: "Installing updates: on hold
+   for the campaign (as of …)", or "turned off (as of …)". The hold may be off
+   again since then, so no words tell anybody to turn it off. One such fact
+   alone is said, the one that stops the most: checks off, then installing
+   off, then the hold. The row never says that updates are on, and an updater
+   that does not report its settings adds nothing.
    Nothing in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
@@ -2211,6 +2219,16 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [alert](../background-processing/spec.md#the-servers-updates) comes
    ([#3628](https://github.com/epiphany40223/parishkit/issues/3628)); and an update that failed, until that release or
    a newer one runs. A report that cannot be used is a warning as well.
+   *Proposed (#3214):* so are update settings that the updater cannot use
+   ([P-9](../../host-tooling/spec.md#timer-and-policy)): it goes by its last
+   good copy, or without one installs nothing. That comes before a failed
+   update, whose mark can stay for weeks, and after all else; but when nothing
+   is installed, also before an update put off or without an answer, whose
+   marks then stay as well. It is not said
+   of a server whose settings nobody ever wrote, nor of good ones saved since
+   the updater last looked, and it sends no alert. While somebody chose that
+   nothing is installed, no sentence says that the server tries again or takes
+   a newer version.
    Each says what happened, when if that is known, and what to do. It is
    [alerted](../background-processing/spec.md#the-servers-updates) too, at
    once or once it lasts, since nobody may open Home for days. All of it is
@@ -15440,9 +15458,13 @@ This panel answers "what is running?" (ADM-40):
 - the version a person went back from, if any, for as long as Home's
   updates line names it ([Home](#home-page),
   [#3835](https://github.com/epiphany40223/parishkit/issues/3835)): here in
-  a full sentence, with when that was recorded and that the server installs
-  only a newer version by itself. It is no problem, so the tile stays
+  a full sentence, with when that was recorded and that the server does not
+  install it again by itself. It is no problem, so the tile stays
   Working;
+- *Proposed ([#3214](https://github.com/epiphany40223/parishkit/issues/3214)):*
+  updates on hold for the campaign, installing turned off or checks turned
+  off, the one of them that Home's updates line says, in a full sentence with
+  the time the updater last went by it. No problem either;
 - whether the database's schema matches what the running version expects;
 - the deployment mode (Testing or Production);
 - the server's [free disk space](#free-disk-space);

@@ -70,6 +70,7 @@ from parishkit.stewardship.system_health import (
     source_form_tile,
     tile_parts,
 )
+from parishkit.stewardship.update_notes import Choice
 from parishkit.stewardship.update_status import RolledBack
 
 NOW = datetime(2026, 10, 6, 15, 0, tzinfo=UTC)
@@ -142,11 +143,8 @@ def test_web_processes_are_counted_and_old_web_rows_ignored():
 @pytest.mark.parametrize(
     ("version", "left", "again"),
     [
-        ("1.5.0", "version 1.5.0", "1.5.0 again by itself, only a newer version."),
-        (
-            *(None, "a newer version"),
-            "that newer version again by itself, only one newer than it.",
-        ),
+        ("1.5.0", "version 1.5.0", "1.5.0 again by itself.<"),
+        (None, "a newer version", "that newer version again by itself.<"),
     ],
 )
 def test_a_rollback_is_a_fact_of_the_version_panel_and_no_problem(version, left, again):
@@ -157,6 +155,23 @@ def test_a_rollback_is_a_fact_of_the_version_panel_and_no_problem(version, left,
     said = f"A person returned this site from {left} to an earlier one (recorded"
     assert said in tiles
     assert f"). The server will not install {again}" in tiles
+    assert not model.problems
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("held", "Updates were on hold for the campaign when the server last looked ("),
+        ("reporting", "Installing updates automatically is turned off (as of"),
+        ("off", "Checking for updates is turned off (as of"),
+    ],
+)
+def test_updates_somebody_stopped_are_a_fact_of_the_version_panel(kind, words):
+    """#3214: said in a sentence, and no problem."""
+    assert "data-health-update-choice" not in whole({"health": health()})
+    model = health(update_choice=Choice(kind, NOW))
+    _, tiles = page({"health": model})
+    assert words in tiles and "data-health-update-choice" in tiles
     assert not model.problems
 
 
