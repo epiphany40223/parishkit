@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="164" viewBox="0 0 640 164" font-family="system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif" font-size="15" fill="currentColor">
+<!-- A form part's sample (accounts/form_parts.py), always shown on a light sheet. -->
+<rect x=".5" y=".5" width="639" height="163" rx="8" fill-opacity=".03" stroke="currentColor" stroke-opacity=".15"/>
+<rect x="16.5" y="16.5" width="400" height="38" rx="6" fill="none" stroke="currentColor" stroke-opacity=".3"/>
+<circle cx="37" cy="35.5" r="8" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="56" y="41">Your first choice</text>
+<rect x="16.5" y="62.5" width="400" height="38" rx="6" fill="none" stroke="currentColor" stroke-opacity=".3"/>
+<circle cx="37" cy="81.5" r="8" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="56" y="87">Your second choice</text>
+<rect x="16.5" y="108.5" width="400" height="38" rx="6" fill="none" stroke="currentColor" stroke-opacity=".3"/>
+<circle cx="37" cy="127.5" r="8" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="56" y="133">And so on</text>
+</svg>

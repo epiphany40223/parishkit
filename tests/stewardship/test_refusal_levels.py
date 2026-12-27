@@ -37,6 +37,7 @@ from parishkit.stewardship.reports import (
     limitation_views,
     ministry_followup_views,
     pledge_review_views,
+    question_views,
     renewal_views,
 )
 from parishkit.stewardship.runtime_budget import RuntimeBudget
@@ -143,6 +144,11 @@ def renewals(status):
     return renewal_views._error(status)
 
 
+def question_answers(status):
+    """Answers to your questions' refusal (#1063)."""
+    return question_views._error(status)
+
+
 def pledges(status):
     """Pledges' refusal (a classic page)."""
     return pledge_review_views._error(status=status)
@@ -241,6 +247,7 @@ PAGES = {
     "census-changes-error.html": (census, [{}]),
     "limitations-report-error.html": (limitations, [{}]),
     "memberships-to-renew-error.html": (renewals, [{}]),
+    "question-answers-error.html": (question_answers, [{}]),
     "pledges-error.html": (pledges, [{}]),
     "information-error.html": (information, [{}, {"bound": True}]),
     "ministry-followup-error.html": (followup, [{}, {"link": True}]),

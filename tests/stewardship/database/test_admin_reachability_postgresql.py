@@ -73,6 +73,9 @@ ELSEWHERE = {
     # test_go_live_prepare_postgresql.py and test_go_live_confirm_postgresql.py.
     "go_live_prepare",
     "go_live_confirm",
+    # The menu has it only while the campaign asks questions of the parish's
+    # own (#1063), which no crawl here does: test_questions_report_postgresql.py.
+    "question_answers",
 }
 # Pages these fixtures cannot open, so a crumb linking one is trusted to the
 # registry's linkable flag instead of a 200, each with where it is rendered.

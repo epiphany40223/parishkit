@@ -77,6 +77,18 @@ gate, which nothing holds
 ([One campaign per installation](../spec.md#one-campaign-per-installation)),
 until [#145](https://github.com/epiphany40223/parishkit/issues/145) is done.
 
+A PDF drawn on request has no row limit of its own; it has a deadline
+([#3977](https://github.com/epiphany40223/parishkit/issues/3977)), 15 seconds before its
+read guard's and counted from the guard's start, so reading counts too
+(`web/pdf_deadline.py`). Drawing checks it before each page. It also ends at once when,
+after ten pages and five seconds of drawing, the pages left plainly can't be drawn in the
+time left. The download is then refused: "This list is too long for a PDF. Choose XLSX or
+CSV, or narrow the filters.", with the way back to the report, and its audit entry's
+outcome is `denied`. A web process draws one PDF at a time: a PDF that lost its time
+waiting for another gets the usual "please retry" page (503) instead. A PDF drawn by the
+background worker has no such deadline. Ministry requests' PDF keeps its own
+[row limit](#ministry-change-summary) as well.
+
 Downloads of stored export files also use the deployment-wide bounded
 admission and dedicated pool defined by
 [campaign read guards](../data/spec.md#campaign-read-guards), which also
@@ -505,7 +517,9 @@ In Testing mode every page's export works, for the people and with the
 columns of the Production one, and holds the answers the page shows: the
 current rehearsal's and no others
 ([#3151](https://github.com/epiphany40223/parishkit/issues/3151)). These are
-the four review lists' downloads, Ministry requests' with a Ministry leader's
+the four review lists' downloads, those of
+[Answers to your questions](#answers-to-your-questions) and
+[Memberships to renew](#memberships-to-renew), Ministry requests' with a Ministry leader's
 Step 1 (which keep the
 [published contact details only](#ministry-change-summary) rule), and the
 queued exports of Financial stewardship, Additional information, the
@@ -5117,6 +5131,79 @@ text itself is never recorded, because it can name a Family. These answers
 are never written to ParishSoft. The follow-up queue on Ministry requests
 also notes when
 a leave comes from a Member who cannot participate in any Ministries.
+
+## Answers to your questions
+
+**Access:** Admin and Staff only (`CAMPAIGN_REPORT`, and `REPORT_EXPORT` for a download,
+as [Limitations](#limitations)). An answer may hold something private, so Ministry leaders
+never see one ([privacy of the
+answers](../family-page-designer/spec.md#privacy-of-the-answers)).
+
+A campaign may ask [questions of the parish's
+own](../family-page-designer/spec.md#own-questions)
+([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). This page, at
+`/admin/reports/question-answers/` in Reports and queries, lists the answers. It is only
+to read and to download: there are no stages, and nothing marks an answer as handled
+(Administrator, December 25, 2026).
+
+**What a row is.** One for each Family that submitted and each question the campaign has
+now, from the Family's latest response among the
+[answers that count now](#answers-that-count-now). So a second Submit replaces the first,
+a reworded question shows its present words, and the answers to a deleted one are no
+longer listed. The page and the Family's
+[Additional tab](../admin-portal/spec.md#hub-additional-tab) use the same words:
+
+- a tick box: **Ticked**, or **Not ticked**, which also stands for a response from before
+  the question;
+- Choose one: the choice's present words; **A choice since removed** for a choice that is
+  gone, which only a Testing answer can hold, and which counts as no answer; or
+  **No answer**;
+- a short answer: the Family's words, with their line breaks, or **No answer**.
+
+The words that aren't a Family's own are drawn muted. One statement reads the answers of
+all Families, and one more their names, whatever their number; the page then filters,
+sorts and [pages](../ui-conventions/spec.md#admin-tables) the rows as the other reports do.
+
+**Table.** Family (the row header, named and linked as on the
+[Campaign Family directory](#campaign-family-directory)), Family DUID, Question, Answer and
+Submitted (the response's time). It opens by Family, then in the questions' order. Every
+column sorts: Question by the parish's order, Answer with the empty ones last, Submitted
+newest first. The fixed
+[population line](../ui-conventions/spec.md#population-of-report-figures) stands above the
+filters.
+
+**Filters.** Question and Answer, both menus with counts. Beside each question is how many
+Families answered (or ticked) it; a long question is cut there, and whole in the table.
+Every question offers With an answer and Without an answer; a question offers Ticked and
+Not ticked, or each of its choices and No answer (with A choice since removed while a
+Family has one), or With an answer and No answer. The Answer menu changes as soon as
+another question is chosen, starting at Every answer, and Apply filters lists the rows:
+its select has `data-options-of` with the Question menu's id, and one `template`
+(`data-options-for`, `data-when`) holds the choices for each question (`ui-v1.js`). Each
+in-place answer replaces the templates, so the counts are always those of the rows listed.
+
+An address and a form hold only IDs, such as `question=2&answer=2-4`, never the words of a
+question or an answer. A filter in another form is the page's 400. One that the campaign
+no longer has falls back to Every question or Every answer on the page; a download refuses
+it with 409 and asks for a reload, since the file would hold other rows than the page.
+
+**Without questions.** The [menu entry](../admin-portal/spec.md#menu-groups) is left out.
+The page, opened by its address, says that the form has no questions of the parish's own,
+and has no filters and no download.
+
+**Downloads.** CSV, XLSX and PDF of every row the filters list, in the table's sort, with
+its columns, rendered on request (`/admin/reports/question-answers/exports/`) as for
+Limitations. A spreadsheet reads an answer as
+text, never as a formula. The XLSX's Report information sheet and the PDF name the filters
+in words.
+
+A list can be too long for a PDF ([Shared report behavior](#shared-report-behavior)).
+
+**Audit.** Viewing (`question_answers_viewed`) and downloading
+(`question_answers_exported`) are audited with the row count, the answers' mode and the
+ParishSoft snapshot read (as for [Memberships to renew](#memberships-to-renew)). Which
+question was chosen isn't recorded, and no log, notice or audit entry holds a question or
+an answer.
 
 ## Memberships to renew
 

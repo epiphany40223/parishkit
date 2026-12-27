@@ -992,6 +992,7 @@ def test_marked_forms_and_page_downloads_reach_the_page_document():
         "ministry_followup_export",
         "limitations_export",
         "memberships_to_renew_export",
+        "question_answers_export",
         "census_changes_export",
         "pledges_to_enter_export",
     ):

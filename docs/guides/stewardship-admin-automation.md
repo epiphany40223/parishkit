@@ -811,9 +811,16 @@ own tab only.
 - **"Cannot" boxes.** They are fields of `page-order-form`, on the same tab. Give
   `box` once for each box to keep on (`cannot_attend`, `cannot_serve`,
   `cannot_give`), or `box=` for none, and `attend_page` for the page of "cannot
-  attend Mass". The form has two Saves, so add `--submit save=boxes`. It answers with
+  attend Mass". The form has three Saves, so add `--submit save=boxes`. It answers with
   its review, as above. Once the campaign is scheduled or live, the form doesn't have
   these fields.
+- **The parish's own questions.** They are fields of the same form; add
+  `--submit save=questions`. Question 3's are `q3-words`, `q3-page` and
+  `q3-mandatory` (`on`, or `q3-mandatory=` for optional), and its choices' `q3-c1`,
+  `q3-c2` and on. The last question of the form is an empty one: fill it in to add a
+  question, with its `kind` too (`choice`, `tick` or `text`), such as `q4-kind=text`.
+  Give the empty choices words to add them. `question_drop=3` deletes question 3, and
+  `q3-drop=2` its choice 2. The order can't be changed with `pk-admin`.
 - **Content history** lists the campaign's retained pages and emails as
   links to their fictional samples.
 

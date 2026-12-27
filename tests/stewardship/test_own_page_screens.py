@@ -182,7 +182,7 @@ def test_nothing_offers_an_empty_closing_page(monkeypatch, html, there, seen):
     assert ("closing" in [row["key"] for row in listed["rows"]]) is there
     assert "closing" not in [page["key"] for page in listed["hidden"]]
     assert "closing" not in [page["slot"] for page in listed["others"]]
-    assert ("Closing" in taken_titles(OWN_VALUES, listed["order"].split())) is there
+    assert ("Closing" in taken_titles(OWN_VALUES, order)) is there
     if there:
         assert editor_content(configuration, campaign, "page", "closing")[1]
     else:

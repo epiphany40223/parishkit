@@ -6,7 +6,7 @@
   change to that behavior updates this page in the same pull request. Planned
   work is not described until it ships. The page follows this deployment's
   configuration (public_pages.campaign_facts): a paragraph about a form
-  step or one of its "cannot" boxes, a ParishSoft read or write-back, or Ministry leaders shows only when the current campaign or
+  step, one of its "cannot" boxes or the parish's own questions, a ParishSoft read or write-back, or Ministry leaders shows only when the current campaign or
   the publication setting turns that on; with no current campaign
   (facts.general) every paragraph shows, with a note saying so. The first
   "ParishSoft" on the page is linked; it is in "Information from the
@@ -48,6 +48,7 @@
     {% if facts.financial %}<li>{% translate "make a yearly pledge, with how often and how it plans to give." %}</li>{% endif %}
     {% if facts.cannot_give %}<li>{% translate "say that the household cannot contribute financially because of financial limitations (Parish staff review this answer)." %}</li>{% endif %}
     {% if facts.additional %}<li>{% translate "write a note to the parish." %}</li>{% endif %}
+    {% if facts.questions %}<li>{% translate "answer questions of the parish's own. Parish staff and Administrators see the answers, and Ministry leaders don't. The parish keeps the answers in its yearly file of the campaign." %}</li>{% endif %}
   </ul>
   {% if facts.financial %}<p>{% translate "A pledge records an intention only. The site never takes a payment and never asks for bank or card details." %}</p>{% endif %}
   <p>{% translate "The site keeps every response a Family submits. It also notes when a Family first opened its form and how far it got, so the parish knows whom to remind." %}</p>

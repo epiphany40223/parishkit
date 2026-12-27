@@ -72,6 +72,7 @@ def test_access_is_checked_before_the_current_campaign(auth_service, google, rol
         "response_dashboard",
         "limitations_report",
         "memberships_to_renew",
+        "question_answers",
     ):
         response = browser.get(reverse(f"admin:{name}"))
         assert response.status_code == 403, (role, name)

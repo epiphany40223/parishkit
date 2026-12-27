@@ -26,7 +26,7 @@ from parishkit.stewardship.campaigns.configuration import (
     leader_role_key,
     ministry_role_key,
 )
-from parishkit.stewardship.campaigns.family_pages import holds_attend
+from parishkit.stewardship.campaigns.family_pages import holds_attend, questions
 from parishkit.stewardship.campaigns.intervals import financial_period_end
 from parishkit.stewardship.campaigns.leader_roles import canonical_roles
 from parishkit.stewardship.web.admin_forms import AdminForm
@@ -83,7 +83,8 @@ MODULES_MISSING = _(
     "Choose at least one of Census, Ministry and Financial stewardship."
 )
 # The settings that ask for a page of the Family form which may hold "cannot attend
-# Mass", by the page's text, and the refusal to switch one off while it does (#1063).
+# Mass" or a question of the parish's own, by the page's text, and the refusals to
+# switch one off while it does (#1063).
 PAGE_FIELDS = {
     "census": "census",
     "financial": "financial_enabled",
@@ -92,6 +93,10 @@ PAGE_FIELDS = {
 HOLDS_BOX = _(
     "“Cannot attend Mass” is on this page of the Family form. First choose another "
     "page for it, or switch it off, under Pages and emails, Family form."
+)
+HOLDS_QUESTION = _(
+    "A question of your own is on this page of the Family form. First move it to "
+    "another page, or delete it, under Pages and emails, Family form."
 )
 # The refusal of Ministry stewardship with no leader role ticked, also the
 # roles group's data-missing-hint and reserved-line size (#3066).
@@ -420,6 +425,12 @@ class CampaignForm(AdminForm):
         for slot, name in PAGE_FIELDS.items():
             if holds_attend(self.previous, slot) and not data[name]:
                 self.add_error(name, forms.ValidationError(HOLDS_BOX, code="holds_box"))
+                return data
+            asked = any(one["page"] == slot for one in questions(self.previous or {}))
+            if asked and not data[name]:
+                self.add_error(
+                    name, forms.ValidationError(HOLDS_QUESTION, code="holds_question")
+                )
                 return data
         if not data["ministry"] and data["ministry_duids"]:
             self.add_error(

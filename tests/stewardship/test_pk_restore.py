@@ -1081,9 +1081,13 @@ def test_a_file_that_does_not_match_the_manifest_is_refused(host):
     assert not stopped(calls)
 
 
-def test_an_archive_with_other_members_is_refused(host):
-    """A member a backup never writes refuses before anything moves."""
-    write_tar(host["files"], {**SET_FILES, "etc/passwd": b"x\n"})
+@pytest.mark.parametrize("member", [{"etc/passwd": b"x\n"}, {"./": None}])
+def test_an_archive_with_other_members_is_refused(host, member):
+    """A member a backup never writes refuses before anything moves.
+
+    The archive's own top folder would set the staging folder's owner and
+    mode (#3799)."""
+    write_tar(host["files"], {**SET_FILES, **member})
     manifest = json.loads(host["manifest"].read_text())
     manifest["files"]["plaintext_sha256"] = sha256(host["files"])
     host["manifest"].write_text(json.dumps(manifest))
@@ -1618,6 +1622,266 @@ def test_a_staging_directory_that_cannot_be_removed_is_not_reported_removed(host
     assert "Removed the unfinished staging directory" not in output(result)
     for left in host["root"].glob(".restore-staging.*"):
         shutil.rmtree(left, ignore_errors=True)
+
+
+STAGING = ".restore-staging."
+
+
+def leave_staging(host, name=f"{STAGING}aB3xY9"):
+    """Leave what a run killed in step 4 leaves (#3799); return its path."""
+    folder = host["root"] / name
+    (folder / "credentials").mkdir(parents=True)
+    (folder / "credentials" / "key").write_text("set key\n")
+    return folder
+
+
+def fake_owner_and_device(host, answer):
+    """Make ``stat -c '%u %d'``, asked of a leftover alone, print ``answer``."""
+    stub(
+        host["tmp"] / "bin",
+        "stat",
+        "#!/usr/bin/env bash\n"
+        f'[ "$2" != "%u %d" ] || {{ echo "{answer}"; exit 0; }}\n'
+        f'exec {shutil.which("stat")} "$@"\n',
+    )
+
+
+@pytest.mark.parametrize("extra", [(), ("--from", "4")])
+def test_a_killed_runs_staging_folder_is_removed_and_named(host, extra):
+    """It is an unencrypted copy of the set with its credentials, so the next
+    run removes it, under the copy lock and before anything stops (#3799)."""
+    left = [leave_staging(host), leave_staging(host, f"{STAGING}000000")]
+    result, _ = restore(host, *extra)
+    text = output(result)
+    assert result.returncode == 0, text
+    for folder in left:
+        assert not folder.exists()
+        assert f"found {folder}: a killed run leaves an unencrypted copy" in text
+        removed = text.index(f"removed {folder}, a killed run's")
+        assert text.index("holding the off-site copy lock on") < removed
+        assert removed < text.index("1. Stopping every online service")
+    # Taken for the removal, and again in step 1.
+    assert flock_calls(host) == ["-E 75 -w 60 9"] * 2
+
+
+def test_a_resume_after_the_load_removes_a_staging_folder_too(host):
+    """--from 7 makes no staging folder of its own, but removes a leftover."""
+    left = leave_staging(host)
+    result, _ = restore(
+        host, "--from", "7", FAKE_COMMENT=loaded_marker(host), FAKE_LATER_ROWS="0"
+    )
+    assert result.returncode == 0, output(result)
+    assert f"removed {left}, a killed run's" in output(result)
+    assert not left.exists()
+
+
+@pytest.mark.parametrize(
+    ("state", "why"),
+    [
+        ("a link", "it is not a folder"),
+        ("a file", "it is not a folder"),
+        ("another owner", "it does not belong to the user"),
+        ("another filesystem", "it is on another filesystem"),
+        ("a longer name", "its name is not one that this script makes"),
+        ("a shorter name", "its name is not one that this script makes"),
+        ("another sign", "its name is not one that this script makes"),
+        ("no dot", "its name is not one that this script makes"),
+    ],
+)
+def test_what_may_not_be_a_staging_folder_is_left_alone_and_named(host, state, why):
+    """The site's own user can put anything in the runtime root, and root
+    deletes what passes; so anything else stays, and the run goes on (#3799)."""
+    names = {
+        "a longer name": f"{STAGING}aB3xY9z",
+        "a shorter name": f"{STAGING}aB3xY",
+        "another sign": f"{STAGING}aB3-Y9",
+        "no dot": ".restore-staging-aB3xY9",
+    }
+    left = host["root"] / names.get(state, f"{STAGING}aB3xY9")
+    outside = host["tmp"] / "outside"
+    outside.mkdir()
+    (outside / "kept").write_text("kept\n")
+    if state == "a link":
+        left.symlink_to(outside)
+    elif state == "a file":
+        left.write_text("kept\n")
+    else:
+        leave_staging(host, left.name)
+    if state == "another owner":
+        fake_owner_and_device(host, f"{os.getuid() + 1} {left.stat().st_dev}")
+    elif state == "another filesystem":
+        fake_owner_and_device(host, f"{os.getuid()} {left.stat().st_dev + 1}")
+    # Beside it, one that is a killed run's still goes.
+    gone = None
+    if state in names:
+        gone = leave_staging(host, f"{STAGING}ZZZZZZ")
+    result, _ = restore(host)
+    text = output(result)
+    assert result.returncode == 0, text
+    assert f"found {left}: " in text
+    assert f"left {left} alone: {why}" in text
+    assert f"removed {left}" not in text
+    if state == "a link":
+        assert left.is_symlink()
+    elif state == "a file":
+        assert left.read_text() == "kept\n"
+    else:
+        assert (left / "credentials" / "key").exists()
+    assert (outside / "kept").read_text() == "kept\n"
+    assert gone is None or not gone.exists()
+
+
+def test_a_staging_folder_stays_while_another_run_holds_the_lock(host):
+    """It may be the one that run is filling right now (#3799)."""
+    left = leave_staging(host)
+    result, calls = restore(host, FAKE_FLOCK_FAIL="75")
+    assert result.returncode == 1
+    assert "holds the copy lock" in output(result)
+    assert f"found {left}: " in output(result)
+    assert "removed " not in output(result)
+    assert (left / "credentials" / "key").exists()
+    assert not stopped(calls)
+
+
+def test_a_run_that_ends_early_names_a_staging_folder(host):
+    """`plan`, and a run that a check refuses, change nothing but say that it
+    is there (#3799)."""
+    left = leave_staging(host)
+    result, _ = restore(host, mode="plan")
+    assert result.returncode == 0, output(result)
+    assert f"found {left}: " in output(result)
+    result, calls = restore(host, FAKE_MARKER="parishkit-stewardship:other")
+    assert result.returncode == 1
+    assert f"found {left}: " in output(result)
+    assert (left / "credentials" / "key").exists()
+    assert not stopped(calls) and flock_calls(host) == []
+
+
+def test_a_staging_folder_goes_before_the_room_is_measured(host):
+    """Else the copy a killed run left could keep every later run out."""
+    left = leave_staging(host)
+    result, _ = restore(host, FAKE_FREE="1000")
+    assert result.returncode == 1
+    text = output(result)
+    assert text.index(f"removed {left}") < text.index("KiB free")
+    assert "nothing changed but the staging folder removed above." in text
+    assert not left.exists()
+
+
+def test_a_replacement_removes_a_staging_folder_too(new_host):
+    """There is nothing to lock before step 3 makes the backups directory, so
+    it is named at once and goes there (#3799)."""
+    left = leave_staging(new_host)
+    result, _ = new(new_host)
+    text = output(result)
+    assert result.returncode == 0, text
+    assert text.index(f"found {left}: ") < text.index("3. Preparing this host")
+    assert text.index("3. Preparing this host") < text.index(f"removed {left}, ")
+    assert not left.exists()
+
+
+def test_a_staging_folder_that_cannot_be_removed_is_said_to_stay(host):
+    """The restore goes on, and never says that it was removed. The removal
+    stays on the root's own filesystem, should one be mounted inside (#3799)."""
+    left = leave_staging(host)
+    stub(
+        host["tmp"] / "bin",
+        "rm",
+        "#!/usr/bin/env bash\n"
+        f'[ "$*" != "-rf --one-file-system -- {left}" ] || exit 1\n'
+        'exec /bin/rm "$@"\n',
+    )
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    assert f"could not remove {left}; remove it by hand" in output(result)
+    assert f"removed {left}" not in output(result)
+    assert (left / "credentials" / "key").exists()
+
+
+@pytest.mark.parametrize("happens", ["it goes", "it comes"])
+def test_the_staging_folders_are_listed_again_under_the_lock(host, happens):
+    """While this run waited, the run that held the lock may have removed its
+    own, or have been killed and left one (#3799)."""
+    left = host["root"] / f"{STAGING}aB3xY9"
+    if happens == "it goes":
+        leave_staging(host)
+        change = f'rm -rf "{left}"'
+    else:
+        change = f'mkdir "{left}"'
+    stub(host["tmp"] / "bin", "flock", f"#!/usr/bin/env bash\n{change}\n")
+    result, _ = restore(host)
+    text = output(result)
+    assert result.returncode == 0, text
+    assert (f"found {left}: " in text) is (happens == "it goes")
+    assert (f"removed {left}, " in text) is (happens == "it comes")
+    assert not left.exists()
+
+
+def test_the_staging_folder_itself_is_never_given_away(host):
+    """Only its contents go to the owner: a later run knows its own by the
+    folder's owner (#3799)."""
+    stub(
+        host["tmp"] / "bin",
+        "chown",
+        '#!/usr/bin/env bash\necho "$*" >>"$FAKE_STATE/chown"\n'
+        f'exec {shutil.which("chown")} "$@"\n',
+    )
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    calls = (host["tmp"] / "state" / "chown").read_text().split()
+    given = [Path(word) for word in calls if STAGING in word]
+    assert {path.name for path in given} == {
+        "config",
+        "credentials",
+        "media",
+        ".stewardship-provisioned.json",
+    }
+
+
+@pytest.mark.parametrize(
+    ("graces", "limit"),
+    [
+        ({"web": "30s", "worker": "420s", "postgres": "900s"}, 780),
+        ({"web": None}, 370),
+        ({"web": "360s", "worker": "7m0s"}, 2160),
+    ],
+    ids=["the longest", "Docker's own", "not in seconds"],
+)
+def test_the_stop_limit_follows_the_deployments_grace(host, graces, limit):
+    """A limit equal to the services' own grace ended the restore in step 1
+    over one slow service (#3799); the message says the limit that did."""
+    services = {
+        name: {"stop_grace_period": grace} if grace else {}
+        for name, grace in graces.items()
+    }
+    compose = host["root"] / "config" / "services" / "compose.json"
+    compose.write_text(json.dumps({"services": services}))
+    # The stop runs to its limit: the clock then reads that much later.
+    stub(
+        host["tmp"] / "bin",
+        "timeout",
+        "#!/usr/bin/env bash\n"
+        'if [[ "$*" == *" stop web "* ]]; then\n'
+        '    echo "$2" >"$FAKE_STATE/late"; exit 124; fi\n'
+        'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"\n',
+    )
+    stub(
+        host["tmp"] / "bin",
+        "date",
+        "#!/usr/bin/env bash\n"
+        f'now=$({shutil.which("date")} "$@")\n'
+        'if [ "$*" = "-u +%s" ] && [ -e "$FAKE_STATE/late" ]; then\n'
+        '    now=$((now + $(cat "$FAKE_STATE/late"))); fi\n'
+        'echo "$now"\n',
+    )
+    result, _ = restore(host)
+    # An expired limit exits 124, as timeout(1) does.
+    assert result.returncode == 124
+    text = output(result)
+    assert (host["tmp"] / "state" / "late").read_text() == f"{limit}\n"
+    assert "TIMEOUT: stopping the online services killed after" in text
+    assert f"(limit {limit}s)" in text
+    assert "Stopped in step 1" in text
 
 
 def is_gnu(program):
@@ -3391,7 +3655,7 @@ def test_a_copy_still_running_refuses_before_anything_stops(host):
     text = output(result)
     assert "TIMEOUT: waiting for the off-site copy lock on" in text
     assert "(limit 60s)" in text
-    assert "an off-site copy is still running and holds the copy lock" in text
+    assert "or an off-site copy holds the copy lock" in text
     assert "Stopping a running uploader" in text
     assert not stopped(calls)
 

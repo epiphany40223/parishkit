@@ -162,6 +162,9 @@ CONVERTED_GROUPS = {
         # Memberships to renew, new on the new look (#3361).
         "memberships-to-renew.html",
         "memberships-to-renew-error.html",
+        # Answers to your questions, new on the new look (#1063).
+        "question-answers.html",
+        "question-answers-error.html",
     ),
     # A9: the initial setup wizard; slice 1, Finishing setup, the one page
     # with no step bar (#3075).
@@ -415,6 +418,11 @@ CONVERTED_PARTS_GROUPS = {
         # Pages and emails' three tabs, one text's line and one state (#1063).
         "page-order-list.html",
         "page-order-boxes.html",
+        "page-order-review.html",
+        "page-questions.html",
+        "page-question-row.html",
+        "page-question-samples.html",
+        "page-questions-refused.html",
         "content-outside.html",
         "content-emails.html",
         "text-state.html",
@@ -459,6 +467,7 @@ VIEW_DRAWN_PARTS = {
     "go-live-start-review.html": "go-live-check.html",
     "go-live-confirm-review.html": "go-live-confirm.html",
     "production-cancel-review.html": "production-progress.html",
+    "page-order-review.html": "page-order-list.html",
 }
 # Converted parts a view draws alone, as the fresh copy of a region its page
 # reads in place (a live status line, the refresh schedule's live check),
@@ -471,6 +480,8 @@ FRAGMENTS = {
     "data-to-fix-status.html": "data-to-fix.html",
     # Rename's form, refused (#1063).
     "own-page-refused.html": "content-catalog.html",
+    # The tab's Save, refused for a question's words.
+    "page-questions-refused.html": "content-catalog.html",
 }
 # The parts Python names, so no template does: an action's answer, and a
 # System health tile's panel (system_health.Tile.panel, by the tile's key),
@@ -692,9 +703,10 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
             "reorder.js",
         ):
             text = text.replace("{% static 'parishkit/" + shared + "' %}", "")
-    if name == "share-settings.html":
-        # What Families will see draws a part of a Family page at the Family
-        # pages' size (UI-V-004, #2995).
+    if name in {"share-settings.html", "content-catalog.html"}:
+        # What Families will see, and the review of the parish's own questions
+        # (#1063), draw a part of a Family page at the Family pages' size
+        # (UI-V-004, #2995).
         text = text.replace("{% static 'parishkit/comfortable.css' %}", "")
     if name == "admin-shell.html":
         # The sidebar loads the shared menu groups' script (UI-R-008, #2685).

@@ -900,7 +900,8 @@ there, since the restored database holds no recent backup row.
 
 A restore or drill must not start while an uploader run is in progress.
 The [scripted restores](#scripted-same-host-restore) take the copy lock in
-their step 1 and wait at most 60 seconds for it (an expiry is logged with
+their step 1 (a new host's in step 3; earlier, in the checks, when a killed
+run left its staging folder) and wait at most 60 seconds for it (an expiry is logged with
 the limit and the time waited, and the run refuses before anything stops);
 by hand, confirm that no `backup-uploader` container is running. When one
 is running and must be stopped: comment out the uploader's cron line, if
@@ -2197,7 +2198,9 @@ for where its commands differ.
    each. A send that was part way through needs care: see
    [a backup taken in the middle of a send](#restore-limitations-in-v1).
    Then they release the site, which opens it again as restored; emails
-   nobody decided on stay held and are not sent. Only after the release, start
+   nobody decided on stay held and are not sent. In Testing, or when no email
+   needs a hold, there is nothing to decide in the review, only the site to
+   release. Critical problems show only after the release. Only then, start
    `scheduler`, `worker`, `mail-dispatch`, `config-installer` and the
    credential installers.
    **A restore also undoes every configuration change made after the
@@ -2224,11 +2227,15 @@ for where its commands differ.
     (`run/persistent/postgresql` by default) by step 6 or by an interrupted
     [scripted restore](#scripted-same-host-restore), which deletes them on
     its next run too. A scripted restore that was killed in step 4 also
-    leaves a hidden `.restore-staging.*` folder in the runtime root (`sudo ls
-    -A` shows it), which no later run deletes yet
-    ([#3799](https://github.com/epiphany40223/parishkit/issues/3799)):
-    delete it as well. They hold
-    every Family's data and every credential in plain form; the sealed set
+    leaves a hidden `.restore-staging.*` folder in the runtime root. Its next
+    run deletes that too, or says why it left one alone. When no restore is
+    running, this must print nothing; delete what it prints as well:
+
+    ```sh
+    sudo find RUNTIME_ROOT/ -maxdepth 1 -name '.restore-staging*'
+    ```
+
+    They all hold every Family's data and every credential in plain form; the sealed set
     off the host is the copy to keep. Keep the moved-aside trees only until
     the restored deployment is accepted, then delete them the same way.
 
@@ -2350,8 +2357,8 @@ else from there. Before anything stops, it refuses unless:
 
 It also collects the image's static files into `cache/static.next` then,
 while the site still serves, and deletes plaintext dump copies an earlier
-run left in the PostgreSQL store. It moves every replaced tree, and
-`cache/static`, aside as `NAME.pre-restore-STAMP`, never deleting one. It
+run left in the PostgreSQL store and the staging folder a killed run left in
+the runtime root. It moves every replaced tree, and `cache/static`, aside as `NAME.pre-restore-STAMP`, never deleting one. It
 copies the dump into the PostgreSQL store as the database container's own
 user, on disk beside the data directory rather than in the container's
 memory-backed `/tmp`, converts it, deletes the dump copy, checks the room
@@ -2372,7 +2379,10 @@ After a failure it names the step to resume at with `--from STEP` (4, 6 or
 7; the checks and step 1 always run, and step 7, which `restore-begin` makes
 safe to repeat, also covers a failure in step 8). If the run was killed
 outright, or the server restarted, it named no step: run it again without
-`--from`. It starts over, or refuses and names the step to use. After a
+`--from`. It starts over, or refuses and names the step to use. If it died in
+step 4, an unencrypted copy of the set is still in the runtime root: the next
+run names it and removes it. If you don't run it again, delete that copy as
+step 10 of [Restore for real](#restore-for-real) says. After a
 restart PostgreSQL may be stopped too: the run then refuses once and prints
 the command that starts it, after one that moves `credentials` back if step
 4 had moved it aside. Run what it prints, then the same `pk-restore` command
@@ -2903,7 +2913,7 @@ they differ, use what it shows.
    and every credential too:
 
    ```sh
-   find "$ROOT" -maxdepth 3 \( -name 'database-gone-*' -o -name 'not-used-*' -o -name '*.pre-restore-*' -o -name '.restore-staging.*' \) -prune
+   find "$ROOT"/ -maxdepth 3 \( -name 'database-gone-*' -o -name 'not-used-*' -o -name '*.pre-restore-*' -o -name '.restore-staging*' \) -prune
    ```
 
 **To go back,** at any time before the review is released. It undoes step 4, so

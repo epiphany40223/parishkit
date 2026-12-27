@@ -85,6 +85,7 @@ from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.credential_keys import key_set_lock
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.family_identity import code_context
+from parishkit.stewardship.campaigns.family_pages import questions
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.responses.census_review import campaign_today
@@ -435,6 +436,7 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
             and allows(principal, Capability.ADDITIONAL_FOLLOWUP),
             family_duid=family.family_duid,
             scope=scope,
+            questions=questions(values),
         )
         reads["hub_other"] = other_tab(
             campaign.pk, family.family_duid, other, principal, scope

@@ -3345,6 +3345,16 @@ the newest moved-aside `config` back first when that is this deployment's, and
 otherwise moves nothing and says what to do by hand. The extracted files are
 flushed to disk before the first tree is moved. When PostgreSQL does not run,
 the refusal prints the commands that start it.
+A run killed outright in step 4 leaves its staging folder in the runtime
+root, an unencrypted copy of the set
+([#3799](https://github.com/epiphany40223/parishkit/issues/3799)). `plan` and
+every run name what they find there. A run removes it once it holds the
+off-site copy lock, which every run holds while it has such a folder. The
+runtime root belongs to the site's own user, so the run removes only a real
+folder with the exact name it makes, of the user that runs it (step 4 gives
+away the contents, never the folder) and on the root's filesystem. It leaves
+anything else alone, says why, and goes on. Step 1's stop is limited to the
+longest stop grace the deployment renders, and six minutes more.
 With `--replacement` it also prepares a new host and creates the roles,
 refusing unless the host holds no deployment and the set's own runtime row
 names the deployment. With `--drill`, used only on a disposable host that

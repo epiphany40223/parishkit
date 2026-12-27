@@ -41,6 +41,8 @@ there.
   Family's name opens its [Timeline](help:timeline).
 - [Financial stewardship](page:financial_report): what was pledged. Its table
   needs the pledges designation; otherwise you see the totals and charts.
+- [Answers to your questions](page:question_answers): what Families answered
+  to the parish's own questions, if the form asks any.
 - [Campaign comparison](page:campaign_comparison): this campaign beside past
   ones.
 - [Report emails](page:report_emails): the report emails and a copy of each

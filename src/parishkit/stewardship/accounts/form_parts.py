@@ -13,7 +13,11 @@ from html import escape
 from django.templatetags.static import static
 from django.utils.translation import gettext_lazy as _
 
-from parishkit.stewardship.campaigns.family_pages import attend_page, holds_attend
+from parishkit.stewardship.campaigns.family_pages import (
+    attend_page,
+    holds_attend,
+    questions,
+)
 from parishkit.stewardship.web.content import cut_at_parts
 
 # Every picture is as wide as a Family page's text.
@@ -30,6 +34,8 @@ class FormPart:
     file: str
     height: int
     width: int = WIDTH
+    # A question's own words, which its picture, one for each kind, doesn't have.
+    words: str = ""
 
     @property
     def picture(self):
@@ -56,20 +62,37 @@ _MASS = FormPart("mass", _("cannot attend Mass"), "mass", 72)
 _MASS_OFF = FormPart("mass", _("cannot attend Mass, which is switched off"), "mass", 72)
 
 
+# The height of a question's picture, by its kind.
+_ASKED = {"tick": 72, "choice": 164, "text": 132}
+
+
+def _question(question):
+    """One of the parish's own questions as a form part."""
+    words = question["words"]
+    return FormPart(
+        f"question_{question['id']}",
+        _("“%(question)s”") % {"question": words},
+        f"question-{question['kind']}",
+        _ASKED[question["kind"]],
+        words=words,
+    )
+
+
 def page_parts(slot, campaign=None, html=""):
     """The form parts of one page's text, in the order they stand after it; most have
     none. ``campaign`` are the campaign's values, which say what page holds "cannot
-    attend Mass".
+    attend Mass" and each of the parish's own questions.
 
     While that box is off, the form draws nothing for it. Only the editor of a text
     (``html``) that still has its place shows it, so the place isn't lost unseen.
     """
-    found, campaign = _SYSTEM.get(slot, ()), campaign or {}
+    found, campaign = list(_SYSTEM.get(slot, ())), campaign or {}
     if holds_attend(campaign, slot):
-        return (*found, _MASS)
-    if slot == attend_page(campaign) and "mass" in cut_at_parts(html)[1::2]:
-        return (*found, _MASS_OFF)
-    return found
+        found.append(_MASS)
+    elif slot == attend_page(campaign) and "mass" in cut_at_parts(html)[1::2]:
+        found.append(_MASS_OFF)
+    found += [_question(one) for one in questions(campaign) if one["page"] == slot]
+    return tuple(found)
 
 
 def sample_with_parts(slot, html, finished, campaign=None):
@@ -90,8 +113,9 @@ def sample_with_parts(slot, html, finished, campaign=None):
 
 
 def _image(part):
-    """A part's picture in a sample."""
-    return (
+    """A part's picture in a sample, under the words of a question."""
+    words = f"<p><strong>{escape(part.words)}</strong></p>" if part.words else ""
+    return words + (
         f'<p><img src="{escape(part.picture)}" alt="{escape(str(part.spoken))}" '
         f'width="{part.width}" height="{part.height}"></p>'
     )

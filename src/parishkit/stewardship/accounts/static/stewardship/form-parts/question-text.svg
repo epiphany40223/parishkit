@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="132" viewBox="0 0 640 132" font-family="system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif" font-size="15" fill="currentColor">
+<!-- A form part's sample (accounts/form_parts.py), always shown on a light sheet. -->
+<rect x=".5" y=".5" width="639" height="131" rx="8" fill-opacity=".03" stroke="currentColor" stroke-opacity=".15"/>
+<rect x="16.5" y="16.5" width="607" height="76" rx="6" fill="none" stroke="currentColor" stroke-opacity=".3"/>
+<text x="30" y="42" fill-opacity=".65">A short answer in the Family’s own words</text>
+<text x="16" y="116" font-size="13" fill-opacity=".65">Characters left: 500</text>
+</svg>

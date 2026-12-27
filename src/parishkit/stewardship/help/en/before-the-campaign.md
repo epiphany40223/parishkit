@@ -78,6 +78,9 @@ Every page and email starts with default text. Change what you like on
 [Pages and emails](page:content_catalog). You can add pictures on
 [Campaign images](page:artwork_settings).
 
+You can also [ask questions of your own](help:pages-and-emails#questions). Do it
+before you go live: after that they can't change.
+
 ## Plan the dates and mail {#dates}
 
 On [Dates and mail schedules](page:schedule_settings), choose

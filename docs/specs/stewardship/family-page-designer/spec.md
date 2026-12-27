@@ -4,9 +4,10 @@
 wait for the running campaign to end (Administrator, December 25, 2026). Slices 1
 and 2 are built: [the order](#the-page-list), [own pages](#own-pages), and the
 system's [form parts](#form-parts-in-the-text) in the text. So is slice 3, the
-[switches](#switches-for-the-three-boxes). Of slice 4, the server and the Family
-form know the [questions](#own-questions) and their answers, and the archive file
-holds them; nothing can set one yet. [Today](#today) describes
+[switches](#switches-for-the-three-boxes). Of slice 4, the
+[questions](#own-questions) are built: an Administrator sets them, Families answer
+them, Staff can [read the answers](#reports-and-downloads), and the archive file
+holds the answers. [Today](#today) describes
 what a parish had before; everything after it is the design, on the Administrator's
 [decisions](#decisions)
 ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). The names of
@@ -228,8 +229,10 @@ page, or deleting a question, takes its token out of the old text in the same sa
   token shows its block, as switched off; samples draw nothing.
 
 **In the editor,** the insert tools get **Form part**, one button for each of this
-page's parts, which says the part's name when there are two. A part is a locked block with a sample
-of what the Family will see, drawn from its token as an
+page's parts, which says the part's name when there are two. A question's is its words,
+cut to the button's one line; its name and title have all of them. The buttons wrap, and
+on a phone with more than three of them the tools scroll away with the text. A part is a
+locked block with a sample of what the Family will see, drawn from its token as an
 [image](../admin-portal/spec.md#the-content-editor) is.
 
 - A part without a token is drawn at the end of the sheet, outside the text.
@@ -255,7 +258,8 @@ a part. A form that is open passes over a part its script doesn't know.
 ### Own questions
 
 A question is made in a list of its own on Pages and emails, with its page, and
-is placed as a [form part](#form-parts-in-the-text).
+is placed as a [form part](#form-parts-in-the-text). The list is a panel of the
+**Family form** tab, [under the boxes](../admin-portal/spec.md#default-content).
 
 | Kind | The Family sees | Stored |
 | --- | --- | --- |
@@ -283,9 +287,14 @@ is placed as a [form part](#form-parts-in-the-text).
   a real one.
 - A repeat visit starts with the last answers.
 - **At most ten questions,** of 300 characters each, and 100 for a choice. From the
-  fifth on, the list and the question's editor warn: "You have 5 questions; 10 is
-  the most. Each one makes the form longer for every Family. Ask only what the
-  parish will use."
+  fifth on, the list, in which a question is edited, warns, and so does the review of
+  a new one: "You have 5 questions; 10 is the most. Each one makes the form longer
+  for every Family. Ask only what the parish will use."
+- **Two choices of one question** can't have the same words, whatever their capitals.
+  Two questions can, but the review warns that their answers couldn't be told apart.
+- **What is saved can change until go-live:** words, page, mandatory, order and
+  choices. The kind can't, since the answers are read by it: delete the question and
+  add a new one.
 
 ### Mandatory questions
 
@@ -452,10 +461,12 @@ question or choice keeps its ID; a different kind makes a new question.
 
 ### Reports and downloads
 
-One new page, **Answers to your questions**, lists the latest answers: Family,
-Family DUID, question, answer, submitted. It filters by question and answer,
-with counts, and downloads as CSV, XLSX and PDF like
-[Limitations](../reports/spec.md#limitations). The Family's page shows them on
+One new page,
+[**Answers to your questions**](../reports/spec.md#answers-to-your-questions),
+lists the latest answers: Family, Family DUID, question, answer, submitted. It
+filters by question and answer, with counts, and downloads as CSV, XLSX and PDF
+like [Limitations](../reports/spec.md#limitations). Its menu entry is left out
+while the campaign has no questions. The Family's page shows the answers on
 its [Additional tab](../admin-portal/spec.md#hub-additional-tab). In Testing it
 lists the rehearsal's answers, under each question's present words.
 
@@ -482,7 +493,7 @@ A parish may ask something sensitive, so every answer is treated as if it were.
 - They are in no email, log or audit entry. A download is audited without them.
 - The privacy page says that the parish asks questions of its own, who sees the
   answers, and that the parish keeps them in its yearly file.
-- The question editor says: "Ask only what you need. Don't ask for ID, bank or
+- The list of questions says: "Ask only what you need. Don't ask for ID, bank or
   card numbers, or medical details."
 
 ## Delivery slices

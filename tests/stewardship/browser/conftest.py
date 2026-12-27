@@ -193,6 +193,7 @@ from .pledges_components import components as pledges_components
 from .public_pages_components import components as public_pages_components
 from .publication_components import POSTS as PUBLICATION_POSTS
 from .publication_components import components as publication_components
+from .question_answers_components import components as question_answers_components
 from .refresh_schedule_components import components as refresh_schedule_components
 from .refusal_components import components as refusal_components
 from .reminder_workgroup_components import POSTS as WORKGROUP_POSTS
@@ -2415,6 +2416,7 @@ def component_responses():
     responses.update(followup_components(context, admin))
     responses.update(source_form_components(context, admin))
     responses.update(memberships_to_renew_components(context, admin))
+    responses.update(question_answers_components(context, admin))
     responses.update(data_to_fix_components(context, admin))
     responses.update(finish_campaign_components(context, admin))
     responses.update(go_live_families_components(context, admin))
@@ -2603,6 +2605,7 @@ def component_responses():
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
         ("page-order-v1.js", "application/javascript"),
+        ("question-editor-v1.js", "application/javascript"),
         ("share-preview-v1.js", "application/javascript"),
         ("chart-v1.js", "application/javascript"),
         ("chart-v1.css", "text/css"),

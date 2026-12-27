@@ -29,10 +29,11 @@ within a few seconds.
 
 ## Change what is on the form {#form}
 
-The form's pages, their order and its three “cannot” boxes are on
+The form's pages, their order, its three “cannot” boxes and your own questions are on
 [Pages and emails](page:content_catalog), on its Family form tab. See
-[Change the order of the pages](help:pages-and-emails#order) and
-[Choose the “cannot” boxes](help:pages-and-emails#boxes).
+[Change the order of the pages](help:pages-and-emails#order),
+[Choose the “cannot” boxes](help:pages-and-emails#boxes) and
+[Ask questions of your own](help:pages-and-emails#questions).
 
 ## See who is on the form {#presence}
 

@@ -29,6 +29,7 @@ from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.timeline_views import page_context
 from parishkit.stewardship.web.dates import using
 
+from .family_pages_cases import choice, tick, written
 from .hub_samples import (
     ADDED,
     ANSWERS,
@@ -311,6 +312,30 @@ def test_the_last_panel_lists_items_then_unchanged():
     assert "has not submitted a response yet" in panel(page, "other")
     assert "<a " not in panel(page, "other")
     assert topic_says("and the Family's current Additional information")
+
+
+def test_the_last_panel_lists_the_answers_to_the_parishs_questions():
+    """Each question with its answer in the report's words, in the parish's order
+    (#1063); no stage, no action, and no table for a campaign that asks nothing."""
+    asked = [written(3), choice(2, 1, 4), tick(1), written(5, words="Else?")]
+    answers = {"3": "Tea\n<b>please</b>", "2": 3, "1": True}
+    hub = other_tab(
+        other(questions=answers), (), ministry=False, information=False, questions=asked
+    )
+    assert hub.questions == (
+        ("What should we ask?", "Tea\n<b>please</b>", False),
+        ("How do you come to Mass?", "A choice since removed", True),
+        ("I want a visit", "Ticked", False),
+        ("Else?", "No answer", True),
+    )
+    drawn = panel(render("other", sections=("other",), hub_other=hub), "other")
+    table = drawn.split('id="hub-other-questions-caption">')[1]
+    assert table.startswith("Answers to your questions</caption>")
+    assert "Tea<br>&lt;b&gt;please&lt;/b&gt;" in table
+    assert '<span class="cell-blank">No answer</span>' in table
+    hub = other_tab(other(), (), ministry=False, information=False)
+    drawn = panel(render("other", sections=("other",), hub_other=hub), "other")
+    assert "hub-other-questions" not in drawn
 
 
 def test_without_additional_information_the_last_tab_never_mentions_it():

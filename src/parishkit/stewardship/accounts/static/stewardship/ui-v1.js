@@ -1771,6 +1771,30 @@
       titleFilterSelect(event.target);
     }
   }, true));
+  // A menu whose choices depend on another menu's (Answers to your questions'
+  // Answer, #1063): data-options-of holds the other's id, and a template
+  // (data-options-for this menu) holds the choices for each of its values
+  // (data-when). Another value there starts this menu at its first choice. It
+  // listens while the event is captured, since syncFilters' doesn't bubble.
+  // After an in-place answer (syncControls), whose templates carry the fresh
+  // counts and choices, it is filled again and keeps the reader's choice.
+  const fillOptions = (menu, keep) => {
+    const other = document.getElementById(menu.dataset.optionsOf);
+    const choices = [...document.querySelectorAll("template[data-options-for]")].find((node) => (
+      node.dataset.optionsFor === menu.id && node.dataset.when === other?.value
+    ));
+    if (!choices) return;
+    const chosen = menu.value;
+    menu.replaceChildren(choices.content.cloneNode(true));
+    if (keep && [...menu.options].some((option) => option.value === chosen)) menu.value = chosen;
+    if (menu.closest("#table-filters")) titleFilterSelect(menu);
+  };
+  document.addEventListener("change", ({ target }) => {
+    if (!(target instanceof HTMLSelectElement) || !target.id) return;
+    document.querySelectorAll("select[data-options-of]").forEach((menu) => {
+      if (menu.dataset.optionsOf === target.id) fillOptions(menu, false);
+    });
+  }, true);
   // After a control that sets the filters from outside the filter form
   // (data-in-place-filters), the filter form must show what the fresh page
   // applied, or the next Apply, sort or page would quietly undo it. Its
@@ -1890,6 +1914,7 @@
       enhanceSwapped(fresh);
       refocusKept(fresh, kept);
     });
+    document.querySelectorAll("select[data-options-of]").forEach((menu) => fillOptions(menu, true));
   };
   // A synced node replaced while focus is in it (an export row's buttons,
   // redrawn by every answer, #3427) would drop focus to the page's body,

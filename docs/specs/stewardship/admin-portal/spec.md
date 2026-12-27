@@ -1768,6 +1768,7 @@ these groups, each listing the entries the viewer's role may open:
 | Reports and queries | Response dashboard | `/admin/reports/responses/` | Administrator, Staff | No current campaign |
 | Reports and queries | Campaign comparison | `/admin/reports/comparison/` | Administrator, Staff | No current campaign |
 | Reports and queries | Financial stewardship | `/admin/reports/financial/` | Administrator, Staff | The campaign has no financial module |
+| Reports and queries | Answers to your questions | `/admin/reports/question-answers/` | Administrator, Staff | No current campaign. Left out while the campaign has no questions of the parish's own |
 | Reports and queries | Campaign Family directory | `/admin/reports/families/` | Administrator, Staff | No current campaign, or ParishSoft data has not been downloaded yet |
 | Reports and queries | Memberships to renew | `/admin/reports/memberships-to-renew/` | Administrator, Staff | The campaign has no Ministry module |
 | Parish data | Parish settings | `/admin/parish/settings/` | Administrator | Never |
@@ -2028,7 +2029,10 @@ larger.
 #### Stable menu shape
 
 For a given role, the menu has the same groups and entries in the same order
-in every mode and campaign state. Only the role hides an entry. An entry the
+in every mode and campaign state. Only the role hides an entry, except Answers to your
+questions, left out while the campaign has no questions of the parish's own
+([#1063](https://github.com/epiphany40223/parishkit/issues/1063)): most parishes never
+ask one, and a greyed entry would tell them each day about something they don't use. An entry the
 role may open but that is unavailable right now is greyed out: an `<a>`
 without `href`, with `role="link"`, `aria-disabled="true"` and
 `tabindex="0"`, so keyboard users reach it in tab order and activating it
@@ -2611,6 +2615,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `ministry_followup` | (retired) | (retired) | Administrator, Staff, Ministry leader | Ministry follow-up; Follow-up | `/admin/reports/ministries/follow-up/` | (retired; 404) | Retired with no redirect ([#1133](https://github.com/epiphany40223/parishkit/issues/1133)): the queue is now Ministry requests, at `/admin/reports/ministries/`. |
 | `ministry_followup_item` | Follow-up request | Ministry requests | Administrator, Staff, Ministry leader | Ministry follow-up (one request) | `/admin/reports/ministries/follow-up/<request>/` | (same) | Return to the queue keeps its filters and page. Status, notes and outcome only; no Assign to (#552). Shows the Member's contact details (#1157). A resolved join or leave's Entered in ParishSoft tick posts to `follow-up/<request>/roster/` (#528). |
 | `ministry_roster` | (retired) | (retired) | Administrator, Staff | Roster changes to enter (#528, #1660) | `/admin/reports/ministries/follow-up/roster/` | (retired; 404) | Folded into Ministry requests with no redirect (R39 finding 2): its rows are Ministry requests' Stages To enter by hand and Entered by hand ([roster entry](#roster-entry-on-ministry-requests)). |
+| `question_answers` | Answers to your questions | Menu: Answers to your questions | Administrator, Staff | (new, [#1063](https://github.com/epiphany40223/parishkit/issues/1063)) | `/admin/reports/question-answers/` | (same) | What Families answered to the parish's own questions ([Answers to your questions](../reports/spec.md#answers-to-your-questions)); its CSV/XLSX/PDF download (`question-answers/exports/`) is a non-page action. |
 | `family_directory` | Campaign Family directory | Menu: Campaign Family directory | Administrator, Staff | (same) | `/admin/reports/families/` | (same) |  |
 | `memberships_to_renew` | Memberships to renew | Menu: Memberships to renew | Administrator, Staff | (new, [#3361](https://github.com/epiphany40223/parishkit/issues/3361)) | `/admin/reports/memberships-to-renew/` | (same) | The Ministry memberships Families kept ([Memberships to renew](../reports/spec.md#memberships-to-renew)); its CSV/XLSX/PDF download (`memberships-to-renew/exports/`) is a non-page action. |
 | `timeline` | Timeline | Campaign Family directory | Administrator, Staff | (new, #477; renamed from Family timeline, #1570) | `/admin/reports/families/<family>/` | (same) | One Family's [Timeline](../reports/spec.md#timeline); opened from every Family name the shared `family_link` helper draws (directory rows, Find a Family, NAV-19, and every other Admin table that names a Family; see the [Timeline](../reports/spec.md#timeline) for the list); `<family>` is the opaque campaign record id. Staff see the full timeline too (#1774) and export it (#1799). It is the Family's [information hub](#family-information-hub): a header strip above tabs (`?tab=`), on this one address. |
@@ -6808,25 +6813,48 @@ state.
   closing the window leave as they do on every page. Once Save's review was closed
   [without an answer](../ui-conventions/spec.md#review-dialog), no question is asked:
   the order may have been saved, and the page says so.
-- Rename and Delete wait while a move or a change of the boxes isn't saved, with the
-  reason: their Apply draws the list anew. Their reviews show the pages now and after,
-  too.
+- Rename and Delete wait while a move or a change of the boxes or the questions isn't
+  saved, with the reason: their Apply draws the list anew. Their reviews show the pages
+  now and after, too.
 - **["Cannot" boxes](../family-page-designer/spec.md#switches-for-the-three-boxes)** are
   a panel of their own under the list, so that somebody who only orders pages meets
   nothing new above Save. A row has the switch (a checkbox), the page, which only
   "Cannot attend Mass" can change, and what switching it off means. That menu is
   unavailable while its box is off, and nothing moves.
-- **The two panels are one form.** Each has a Save, and either reviews every change of
-  the tab in the one dialog, so no Save loses the other panel's change. The review
-  compares the pages only for a new order, and says a change of the boxes in
+- **[The parish's own questions](../family-page-designer/spec.md#own-questions)** are a
+  third panel, under the boxes. Each row says a question in words: its place, its
+  text, its kind, page and choices, and whether it is mandatory.
+  - **Edit opens its fields in the row,** and **Add a question** a new row with them,
+    so that a parish sets all its questions and reviews them once. A dialog or a page
+    for each question would need a review for each.
+  - The rows, and the choices of a question, move by the shared control too.
+  - **A deleted question or choice leaves the list at once,** with nothing kept to
+    restore it (Administrator, December 26, 2026). The review names each saved one, and
+    the save deletes it. The next row takes its place under the pointer, so the second
+    click of a double click does nothing.
+  - A new question's kind is chosen among the three, each with a line that says what
+    it is for. For a tick box, Mandatory is unavailable, with the reason in the
+    line that otherwise says what it means for Staff. A saved question's kind is only
+    named.
+  - The panel's header counts the questions, or warns, in room kept for both, and says
+    why the eleventh can't be added.
+  - Words or choices that can't be used are refused at their fields, with a summary at
+    the top of the panel, and the questions to correct are open.
+- **The three panels are one form.** Each has a Save, and any of them reviews every
+  change of the tab in the one dialog, so no Save loses another panel's change. The
+  review compares the pages only for a new order, and says a change of the boxes in
   sentences: what it means for Families, that a move takes the box out of the text of
   the page it leaves, that a text which mentions a box needs an edit, what becomes of
-  Testing answers, and that the public Privacy policy changes too.
-- **The page that "Cannot attend Mass" is on** says Required, with what to do, in
-  place of Delete. The server refuses its deletion too.
-- **Once the campaign is scheduled or live** the boxes are greyed with the reason, and
-  their panel has no Save. What each box means stays. The pages still move, and the
-  reason at the page that holds "Cannot attend Mass" says so.
+  Testing answers, and that the public Privacy policy changes too. A change of the
+  questions is said in sentences as well, with each new or changed one drawn as a
+  Family sees it.
+- **The page that "Cannot attend Mass" or a question is on** says Required, with what
+  to do, in place of Delete. The server refuses its deletion too, and Campaign settings
+  refuses to switch off what asks for the page.
+- **Once the campaign is scheduled or live** the boxes are greyed with the reason, the
+  questions only show, and neither panel has a Save. What each box means stays. The
+  pages still move, and the reason at a page that holds "Cannot attend Mass" or a
+  question says so.
 - The pages can change until the campaign has ended, also while it is live. Then the
   list has no controls and a notice says why. A list opened before is refused at
   its review, and at Apply.
@@ -12809,6 +12837,8 @@ shown unavailable and a line below the buttons says "The PDF is limited to 1,000
 requests: choose CSV or XLSX, or narrow the filters."; the buttons are
 redrawn with each applied view, in place. A PDF asked for anyway (a stale page) is refused with that
 reason and a link back to the queue, before any contact detail is read.
+A PDF that takes too long to draw is refused
+[as every report's is](../reports/spec.md#shared-report-behavior).
 Each download is audited as `ministry_followup_exported` with its count, the
 sorted Ministry DUIDs in the file (`ministry_duids`, which the log's Ministry
 filter finds) and whether its contacts were operational or
@@ -13889,6 +13919,13 @@ list for the Family:
   the stage its row on the Additional information page has. A superseded or withdrawn item is kept only
   for history and is not shown. A Family with no current item lists
   Additional information as "None given" under Show unchanged.
+- In a campaign with [questions of the parish's
+  own](../family-page-designer/spec.md#own-questions), the Family's answer to each, in
+  the parish's order and in the words of
+  [Answers to your questions](../reports/spec.md#answers-to-your-questions)
+  ([#1063](https://github.com/epiphany40223/parishkit/issues/1063)). They are a table of
+  their own (**Question**, **Answer**) under the others, with no stage and no action,
+  since nobody reviews them, and Review one at a time doesn't show them.
 
 The changed rows are one table (**Field**, **Baseline**, **Family's
 answer**, **Stage**), with the unchanged ones in a closed **Show unchanged**
@@ -13899,7 +13936,8 @@ campaign without Additional information never mentions it on this tab. A
 Family with no response yet says so.
 
 **Reads.** Only this tab reads them: one statement for the current
-response's answers, the earlier ones that still count and the Family's current
+response's answers, those to the parish's questions among them, the earlier ones that
+still count and the Family's current
 Additional information item, then the [row actions' reads](#hub-row-actions). Member names come from the census read the page already
 makes, or from the Limitations row whose actions the answer has. The page's
 one audited view covers them; nothing new is audited.

@@ -2761,7 +2761,8 @@ A small download rendered on request in memory from the same rows as its
 page ([Limitations](../reports/spec.md#limitations) after
 [#557](https://github.com/epiphany40223/parishkit/issues/557)) is not a stored
 export file: it is read under the interactive campaign read guard, with its
-60-second deadline, on the web connection, as the page itself is.
+60-second deadline, on the web connection, as the page itself is. A PDF drawn this way
+stops [earlier](../reports/spec.md#shared-report-behavior), with a reason.
 
 The connection budget and timeout relationships are deployment invariants
 defined by [operations](../operations/spec.md#download-capacity-and-timeouts).

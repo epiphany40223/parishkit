@@ -18,6 +18,7 @@ from typing import NamedTuple
 
 from parishkit.stewardship.web.dates import format_date
 from parishkit.stewardship.web.design_tokens import CHART_COLORS
+from parishkit.stewardship.web.pdf_deadline import drawing_turn
 
 from . import pdf_design, testing_files
 from .participation import ParticipationDocument
@@ -272,7 +273,7 @@ def participation_limits(day_count):
 @contextmanager
 def rendering_style():
     """Serialize global plotting state for both charts and paginated text PDFs."""
-    with _RENDER_LOCK:
+    with drawing_turn(_RENDER_LOCK):
         import matplotlib as mpl
 
         # Ignore host matplotlibrc (including external TeX and custom fonts).

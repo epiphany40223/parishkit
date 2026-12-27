@@ -53,7 +53,11 @@
 
 /* ---- The Placeholder list ------------------------------------------------- */
 
-.editor-insert { position: relative; }
+/* A page may have a dozen form parts, each with a button: they wrap, and a long
+   question is cut. The button's name and title have the whole of it. */
+.editor-insert { position: relative; flex-wrap: wrap; }
+.editor-tools [data-part] { max-width: min(16rem, 100%); }
+.editor-part-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-menu { position: absolute; z-index: 6; top: calc(100% + var(--s1)); inset-inline-start: 0; width: 26rem; max-height: min(24rem, 60vh); padding: var(--s2); overflow-y: auto; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); }
 .editor-menu-heading { margin: var(--s3) var(--s2) var(--s1); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 .editor-menu > :first-child > .editor-menu-heading { margin-top: var(--s1); }
@@ -237,6 +241,8 @@
 @media (max-width: 40rem) {
   /* Under the shell's top bar, which stays in view there. */
   .editor-tools { top: 3.25rem; }
+  /* With more than three form parts they would cover the text, so they scroll away. */
+  .editor-tools:has([data-part] ~ [data-part] ~ [data-part] ~ [data-part]) { position: relative; top: 0; }
   /* Each tool wraps by itself, so a phone has as few rows as can be. */
   .editor-group { display: contents; }
   .editor-history > :first-child { margin-inline-start: auto; }

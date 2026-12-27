@@ -44,6 +44,7 @@ from parishkit.stewardship.reports import (
     limitations,
     pdf_design,
     pledge_review_views,
+    questions,
     renewals,
 )
 from parishkit.stewardship.reports.census_changes import (
@@ -69,6 +70,7 @@ from parishkit.stewardship.reports.spreadsheets import participation_xlsx
 from parishkit.stewardship.web.exports import PAGE_DOWNLOADS
 
 from .census_factory import SUBMITTED
+from .family_pages_cases import tick
 from .participation_samples import document as participation
 from .pledge_samples import pledge_row
 from .test_census_changes import rows as census_rows
@@ -488,6 +490,25 @@ def case_memberships_to_renew(monkeypatch):
         monkeypatch, lambda: renewals.renewals_pdf(rows, zone, **context)
     )
     return renewals.HEADINGS, headers, sheets, seen["table"], labels
+
+
+def case_question_answers(monkeypatch):
+    """Answers to your questions (#1063): one table, the page's columns."""
+    zone = ZoneInfo("America/Chicago")
+    family = {
+        "family_duid": 7,
+        "family_name": "Smith, Ann",
+        "submitted_at": SUBMITTED,
+        "answers": {"1": True},
+    }
+    rows = questions.answer_rows([tick(1)], [family])
+    context = dict(parish="P", campaign="C", as_of=SUBMITTED, filters="F")
+    headers = csv_headers(questions.answers_csv(rows, zone))
+    sheets, labels = xlsx_headers(questions.answers_xlsx(rows, zone, **context))
+    seen = pdf_capture(
+        monkeypatch, lambda: questions.answers_pdf(rows, zone, **context)
+    )
+    return questions.HEADINGS, headers, sheets, seen["table"], labels
 
 
 def case_system_logs(monkeypatch):

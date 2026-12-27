@@ -183,6 +183,8 @@ PERSONAL = frozenset(
         "pledges_to_enter_export",
         "limitations_report",
         "limitations_export",
+        "question_answers",
+        "question_answers_export",
         "memberships_to_renew",
         "memberships_to_renew_export",
         "census_changes",

@@ -93,6 +93,7 @@ from parishkit.stewardship.reports.testing_files import (
 )
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
+from ..family_pages_cases import asked, tick
 from ..policy_factory import address
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import change
@@ -105,6 +106,7 @@ from .task_logins import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import config_role  # noqa: F401
 from .test_export_views_postgresql import post, restricted_download_pool
+from .test_family_questions_postgresql import install
 from .test_go_live_cleanup_postgresql import ready_cleanup  # noqa: F401
 from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
@@ -138,14 +140,23 @@ ON_REQUEST = {
         "stewardship-memberships-to-renew",
         b"End date in ParishSoft",
     ),
+    "question_answers_export": (
+        "stewardship-answers-to-your-questions",
+        b"I want a visit,Ticked,",
+    ),
 }
 # The downloads whose form has no Stage.
-NO_STAGE = {"pledges_to_enter_export", "memberships_to_renew_export"}
+NO_STAGE = {
+    "pledges_to_enter_export",
+    "memberships_to_renew_export",
+    "question_answers_export",
+}
 
 
 def whole_answer(harness):
     """The corpus Family's answer in the rehearsal with something for every
-    list: a changed first name, a pledge, words, limits and a Ministry leave."""
+    list: a changed first name, a pledge, words, limits, a question's answer and a
+    Ministry leave."""
     client, response = login(harness.code)
     harness = replace(harness, client=client, request=response.wsgi_request)
     with web_login():
@@ -160,6 +171,7 @@ def whole_answer(harness):
         }
         answers["additional_information"] = WRITTEN
         answers["cannot_attend"] = True
+        answers["questions"] = {"1": True}
         answers["ministries"]["members"]["3"] = {"join": [], "leave": [4]}
         return respond(harness, form, answers)
 
@@ -170,6 +182,7 @@ def found(rehearsals):  # noqa: F811
     leave, a census change), the earlier rehearsal's, and a forged live one
     of another Family beside them."""
     value = rehearsals
+    install(value.harness, asked(tick(1)))
     value.sent = whole_answer(value.harness)
     other = (
         FamilyCampaign.objects.filter(campaign=value.harness.campaign)
@@ -323,10 +336,12 @@ def test_the_review_lists_download_the_rehearsals_answers(found, google):
         "pledges_to_enter_exported",
         "talents_report_exported",
         "memberships_to_renew_exported",
+        "question_answers_exported",
     ):
         assert contexts(action), action
     assert contexts("census_changes_exported")[0]["report_mode"] == "testing"
     assert contexts("memberships_to_renew_exported")[0]["report_mode"] == "testing"
+    assert contexts("question_answers_exported")[0]["report_mode"] == "testing"
     # The refused one read nothing and is no download.
     assert [
         (row["outcome"], row.get("report_mode"))

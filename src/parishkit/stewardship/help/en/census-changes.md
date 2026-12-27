@@ -25,6 +25,9 @@ still need a decision. So it can
 [count more than a report](help:questions#counts). Opening this page and each
 download are [recorded](help:questions#recorded).
 
+If a list is too long for a PDF, the site says so: choose XLSX or CSV, or narrow
+the filters.
+
 ## Decide a change {#decide}
 
 1. Leave **Stage** on **To review and Conflict**.

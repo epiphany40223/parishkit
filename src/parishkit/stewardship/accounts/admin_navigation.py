@@ -32,6 +32,7 @@ from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.admin_urls.slashless import TARGETS as SLASHLESS_TARGETS
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
+from parishkit.stewardship.campaigns.family_pages import questions
 from parishkit.stewardship.web.error_pages import ERROR_PAGE_ATTRIBUTE
 from parishkit.stewardship.web.refusals import UserFacingUnavailable
 
@@ -242,6 +243,8 @@ PAGES = {
     "reports": Page("reports", _("Response dashboard"), entry="response_dashboard"),
     "campaign_comparison": Page("reports", _("Campaign comparison")),
     "financial_report": Page("reports", _("Financial stewardship")),
+    # What Families answered to the parish's own questions (#1063).
+    "question_answers": Page("reports", _("Answers to your questions")),
     # Review work: each stream's review worklist (review pipeline spec).
     # The review wizard (#2123): its start page, a menu entry, and its run
     # pages under it.
@@ -473,6 +476,16 @@ def _module(module, missing):
     return reason
 
 
+def _asks_nothing(state):
+    """Answers to your questions: whether the campaign has none to list (#1063).
+
+    Only for a campaign there is: without one the entry is greyed as its neighbours.
+    """
+    return bool(state.campaign) and not questions(
+        state.campaign.active_configuration.values or {}
+    )
+
+
 def _downloaded(base=_never):
     """A reason check for a page that lists ParishSoft data (#1242).
 
@@ -560,6 +573,8 @@ class Entry:
     ``any_of`` names other entries instead of a capability: the entry is in
     the menu while the viewer's menu has any of them, and available while
     any of them is (the review wizard, which reviews the five streams).
+    ``absent`` says that the entry is left out of everybody's menu now, since it is
+    about something most campaigns don't have (Answers to your questions, #1063).
     """
 
     name: str
@@ -567,6 +582,7 @@ class Entry:
     reason: Callable = _never
     scoped: bool = False
     any_of: tuple = ()
+    absent: Callable = lambda state: False
 
 
 # The Review work streams' pages, which the review wizard reviews (#2123).
@@ -628,6 +644,13 @@ MENU = (
     # Every Staff member opens it for the totals and charts; only the Family
     # pledges designation adds the Family table and export (#3018).
     Entry("financial_report", Capability.CAMPAIGN_REPORT, FINANCIAL),
+    # Only while the parish asks questions of its own on the form (#1063).
+    Entry(
+        "question_answers",
+        Capability.CAMPAIGN_REPORT,
+        _campaign,
+        absent=_asks_nothing,
+    ),
     # Every Staff member; codes, Open form and the downloads need the
     # Family pledges designation on the page itself (#3018).
     Entry("family_directory", Capability.FAMILY_DIRECTORY, _downloaded(_campaign)),
@@ -776,7 +799,8 @@ def menu(state, may_open, labels=None):
     """The menu entries the viewer's role may open, available or greyed out.
 
     ``may_open(entry)`` is the caller's capability decision for the entry,
-    the same one its page makes. Only it hides an entry; the mode and the
+    the same one its page makes. Only it hides an entry, but for one that is
+    about something the campaign doesn't have (``Entry.absent``); the mode and the
     campaign's state only grey one out, so a role's menu keeps one shape.
     ``labels`` (``viewer_labels``) renames an entry for this viewer; the
     trail, "Return to" and the greyed-entry page read the name from the
@@ -796,7 +820,7 @@ def menu(state, may_open, labels=None):
                 continue
             reasons = [other.reason(state) for other in offered]
             reason = None if None in reasons else reasons[0]
-        elif not may_open(entry):
+        elif not may_open(entry) or entry.absent(state):
             continue
         else:
             reason = entry.reason(state)
@@ -883,6 +907,7 @@ NON_PAGES = frozenset(
         "logs_export",
         "limitations_export",
         "memberships_to_renew_export",
+        "question_answers_export",
         "census_changes_export",
         # Update ParishSoft's confirmation and Run again (#1688): POSTs that
         # answer the review dialog with a fragment.

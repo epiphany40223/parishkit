@@ -18,6 +18,8 @@ from parishkit.stewardship.accounts import admin_context
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.content_tabs import tab_query
 
+from .family_pages_cases import asked, tick
+
 
 @pytest.fixture(autouse=True)
 def _downloaded(monkeypatch):
@@ -596,12 +598,13 @@ def _principal(role):
 
 def _campaign(state="draft", modules=("financial", "ministry"), **facts):
     """A current-campaign stand-in carrying only what the menu reads."""
+    values = {"modules": list(modules)} | facts.get("values", {})
     return SimpleNamespace(
         pk=uuid4(),
         state=state,
         ever_active=facts.get("ever_active", state != "draft"),
         structural_locked=facts.get("locked", state != "draft"),
-        active_configuration=SimpleNamespace(values={"modules": list(modules)}),
+        active_configuration=SimpleNamespace(values=values),
     )
 
 
@@ -615,6 +618,8 @@ CAMPAIGNS = {
     "census only": _campaign(modules=("census",)),
     "financial only": _campaign(modules=("financial",)),
     "ministry only": _campaign(modules=("ministry",)),
+    "with questions": _campaign(values={"family_questions": asked(tick(1))}),
+    "with none left": _campaign(values={"family_questions": asked(last=1)}),
     **{
         state: _campaign(state)
         for state in ("scheduled", "active", "closed", "archived", "purging")
@@ -633,6 +638,7 @@ REPORTS = [
     "response_dashboard",
     "campaign_comparison",
     "financial_report",
+    "question_answers",
     "family_directory",
     "memberships_to_renew",
 ]
@@ -669,6 +675,7 @@ SPEC_ORDER = [
     "response_dashboard",
     "campaign_comparison",
     "financial_report",
+    "question_answers",
     "family_directory",
     "memberships_to_renew",
     # Parish data
@@ -722,11 +729,17 @@ def _menu(role, campaign, mode, parishsoft_data=True):
 
 @pytest.mark.parametrize("role", ROLES)
 def test_each_role_has_one_menu_shape_in_every_mode_and_campaign_state(role):
-    """Only the role hides an entry: the mode and the campaign only grey one out."""
+    """Only the role hides an entry: the mode and the campaign only grey one out. But
+    Answers to your questions is there only for a campaign that asks some (#1063)."""
     for mode in ("testing", "production"):
         for name, campaign in CAMPAIGNS.items():
             items = _menu(role, campaign, mode)
-            assert [item.name for item in items] == SHAPES[role], (mode, name)
+            shape = [
+                entry
+                for entry in SHAPES[role]
+                if entry != "question_answers" or name in ("none", "with questions")
+            ]
+            assert [item.name for item in items] == shape, (mode, name)
             # Each entry sits in its page's group, in the menu's group order.
             order = [section.key for section in navigation.SECTIONS]
             assert [order.index(item.section) for item in items] == sorted(
@@ -757,6 +770,7 @@ def test_every_campaign_entry_is_greyed_out_without_a_current_campaign():
         "response_dashboard",
         "campaign_comparison",
         "financial_report",
+        "question_answers",
         "pledges_to_enter",
         "limitations_report",
         "census_changes",
