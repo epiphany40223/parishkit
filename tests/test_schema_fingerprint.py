@@ -108,12 +108,18 @@ def test_each_difference_is_named_in_the_order_to_read_them():
     assert fingerprint.compare(expected, expected | {"release": "2"}) == []
 
 
-@pytest.mark.parametrize("key", ["product", "engine"])
-def test_another_products_or_engines_file_is_refused(key):
+@pytest.mark.parametrize("key", ["format_version", "product", "engine"])
+def test_another_formats_products_or_engines_file_is_refused(key):
     """Their digests mean different things, even where they are the same."""
     live = document({"relations": {"t": A}})
-    with pytest.raises(fingerprint.FingerprintInvalid, match=f"another {key}"):
+    said = f"another {key.replace('_', ' ')}"
+    with pytest.raises(fingerprint.FingerprintInvalid, match=said):
         fingerprint.compare(live | {key: "other"}, live)
+
+
+def test_the_format_written_is_one_that_is_read():
+    """An earlier one may be known too; a later one never is."""
+    assert max(fingerprint.KNOWN_VERSIONS) == fingerprint.FORMAT_VERSION
 
 
 def test_a_name_cannot_break_out_of_its_line():

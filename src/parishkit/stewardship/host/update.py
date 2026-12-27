@@ -34,6 +34,11 @@ and the holder mode are all its, as every product's are. What it does:
   since asking would start it. Then it prints the update policy the
   timer would use (``POLICY``, #3639), which never changes its status.
 
+- ``--check-schema`` (HT-R-042, #3591) compares the database's schema with
+  the fingerprint of the release that runs, and names each difference. It
+  changes nothing but what ``--check`` does, under a check of its own
+  (``docker.reading``).
+
 ``--check``, as one ``flow.Run`` whose messages the update log takes as
 JSON events, as an update run's (HT-R-030):
 
@@ -61,7 +66,9 @@ HT-R-032), and it says so.
 newer is published; 1 when it would not (a newer release cannot be
 verified, or none newer can be installed over the running one) or
 anything else stops it. ``--check-host``'s: 0 when no check refuses
-(a warning does not), 1 when one does or an error stops it. An update
+(a warning does not), 1 when one does or an error stops it.
+``--check-schema``'s: 0 when the two match, ``DIFFERS`` (3) when they
+differ, 1 when they were not compared, whatever the reason. An update
 run's are the engine's (``engine.STATUS``). Each is 128 plus the signal
 when a signal ends it, and a usage mistake's the shared entry point's
 (``updater.USAGE_STATUS``, 64).
@@ -77,8 +84,10 @@ from parishkit.hosttools import (
     output,
     platforms,
     policy,
+    records,
     releases,
     resolve,
+    statefiles,
     updater,
 )
 
@@ -106,6 +115,23 @@ CHECK_HOST_HELP = (
     "to do about each thing it lacks, and print the update policy; it "
     "changes nothing, and cannot check the hosts Docker Hub sends image "
     "downloads from, which change"
+)
+# ``--check-schema``'s, and its status when the two differ: the image's own
+# command's (``schema_read.DIFFERENT``), which no other end of the tool gives.
+CHECK_SCHEMA_HELP = (
+    "compare the database's schema with what the release that runs says it "
+    "should be, and name each difference; it changes nothing but the "
+    "updater's own copy of cosign and its log"
+)
+DIFFERS = 3
+# What to do about a difference, and after an update that did not finish.
+REPORT_IT = (
+    f"Report the lines above at {release.REPORT}. That page is public: look "
+    "first, and leave out any name that a person at your parish made."
+)
+UNFINISHED = (
+    "Finish that update first (the deployment runbook, On a server with the "
+    "updater), then run this again."
 )
 # Stewardship's update policy file (P-9), with its campaign hold (P-17).
 # *Proposed (#3574):* root's alone until the portal's settings write it
@@ -152,13 +178,14 @@ def module(source):
         programs=docker.PROGRAMS,
         holds=docker.holds,
         units=UNITS,
+        schema_only_reported=True,
     )
 
 
 def parts(version):
     """Stewardship's parts of the shared entry point, for the updater of
     release ``version``: its hooks and its releases, for one run; its
-    check of every call; its two modes, each under a check of its own that
+    check of every call; its three modes, each under a check of its own that
     lets it make no update's call; and its cosign, for the self-test an
     installed updater asks of it (HT-R-049). The identity's sha256 is read
     from the zipapp that runs when a run needs it (``engine.Update``'s
@@ -167,6 +194,10 @@ def parts(version):
     def run_check(host, supervisor):
         """``--check``, over the real machine the entry point built."""
         return Updater(host, supervisor, version).perform()
+
+    def run_check_schema(host, supervisor):
+        """``--check-schema``, over the same."""
+        return CheckSchema(host, supervisor, version).perform()
 
     def run_check_host(host, supervisor):
         """``--check-host``, over the same; it makes no held call, so it
@@ -186,6 +217,9 @@ def parts(version):
             "--check": updater.Mode(run_check, CHECK_HELP, programs.check),
             "--check-host": updater.Mode(
                 run_check_host, CHECK_HOST_HELP, programs.check_host
+            ),
+            "--check-schema": updater.Mode(
+                run_check_schema, CHECK_SCHEMA_HELP, docker.reading
             ),
         },
         pinned=release.PINNED,
@@ -294,3 +328,88 @@ class Updater(flow.Run):
         if not (did := self.downloads.did):
             return ""
         return f"Before this, the updater {'; and '.join(did)}."
+
+
+class CheckSchema(Updater):
+    """One run of ``--check-schema`` (HT-R-042): the release that runs, as
+    stage 3 of an update names it, then its comparison
+    (``published.Releases.compared``). Its calls are not held, since they
+    only read: a run killed outright leaves a one-off that PostgreSQL's own
+    limit ends."""
+
+    REFUSALS = (published.Refused, *Updater.REFUSALS)
+
+    def __init__(self, host, supervisor, version):
+        """The same as ``--check``, with the releases an update asks, whose
+        working directory and cosign it then uses."""
+        super().__init__(host, supervisor, version)
+        self.releases = published.Releases()
+        self.downloads = self.releases.downloads
+        self.state = None
+
+    def go(self):
+        """Compare; return the exit status."""
+        self.step = "taking the locks"
+        self.held = self.locks.for_installer()
+        self.rotate()
+        self.state = self.recorded()
+        # Asking a stopped Docker anything would start it.
+        if why := platforms.stopped(self.plain_run, needs.DOCKER):
+            raise Refusal(f"Not compared: {why}.")
+        self.releases.begin(self)
+        context = hooks.Context(
+            *(self.host.token(), None, None, self.state, None, self.plain_run, None),
+            *(self.say, self.store, self.host.now),
+        )
+        running = self.running_release(context)
+        self.say(
+            f"Comparing the database's schema with the one {running.tag}, which "
+            "runs, says it should have. This changes nothing."
+        )
+        ending = REPORT_IT
+        if records.present(self.store, paths.FILES.changing):
+            self.say(
+                "An update of this server did not finish, so a difference may be "
+                "that update's."
+            )
+            ending = UNFINISHED
+        live = change.Change(self.releases).schema_read(context, running)
+        found = self.releases.compared(running, live)
+        if isinstance(found, str):
+            raise Refusal(f"Not compared: {found.rstrip('.')}.")
+        count, differences = found
+        if not differences:
+            self.say(f"The database matches {running.tag}: all {count} objects.")
+            return 0
+        published.name_differences(self.say, differences)
+        self.say(
+            f"The database differs from {running.tag}: "
+            f"{published.counted(differences)}, named above. This changed nothing. "
+            f"Do not change the database yourself. {ending}"
+        )
+        return DIFFERS
+
+    def running_release(self, context):
+        """The release that runs: the one ``state.json`` names, whose
+        verified record must name the image ``web`` runs (HT-R-033)."""
+        try:
+            image = before.Before().running_release(context)
+            found = self.releases.identify(image)
+        except (hooks.HookFailed, published.Refused, resolve.Refused) as error:
+            raise Refusal(f"Not compared: {str(error).rstrip('.')}.") from None
+        if found.version:
+            return found
+        raise Refusal(
+            f"Not compared: web runs {found.tag}, not the one of "
+            f"{self.state['release']}, which state.json names."
+        )
+
+    def recorded(self):
+        """``state.json``, which names the site and its release."""
+        try:
+            return statefiles.read_state(self.store, paths.FILES)
+        except FileNotFoundError:
+            why = "is missing: this server is not set up for the updater"
+        except (OSError, ValueError) as error:
+            why = f"cannot be used: {output.error_words(error)}"
+        raise Refusal(f"Not compared: {paths.FILES.state} {why}.")

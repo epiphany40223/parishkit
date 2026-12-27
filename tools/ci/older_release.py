@@ -46,6 +46,7 @@ _SPEC.loader.exec_module(release_tags)
 RUN_OF = (
     "src/parishkit/__init__.py",
     "src/parishkit/hosttools",
+    "src/parishkit/schema_fingerprint.py",
     "src/parishkit/stewardship/__init__.py",
     "src/parishkit/stewardship/host",
     "tests/stewardship/test_prune_images_script.py",

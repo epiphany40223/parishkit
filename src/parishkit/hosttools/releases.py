@@ -65,6 +65,11 @@ RECORD = "release.json"
 BUNDLE = "release.json.sigstore.json"
 RECORD_LIMIT = 64 * 1024
 BUNDLE_LIMIT = 256 * 1024
+# A release's schema fingerprint and its bundle (HT-R-045): 1.4 MB for
+# Stewardship 1.56.0, and below the working directory's 16 MiB a file.
+FINGERPRINT = "schema-fingerprint.json"
+FINGERPRINT_BUNDLE = "schema-fingerprint.json.sigstore.json"
+FINGERPRINT_LIMIT = 8 * 1024 * 1024
 # A page of 100 releases: each lists about six assets of about 2 KB
 # each (with their uploader) and its notes, a few KB, so about 1 to 3 MB
 # a page; 8 MiB leaves about three times that, below the working

@@ -20,7 +20,7 @@ file a rendered query is written to (``WRITE``).
 
 import re
 
-from parishkit.hosttools import platforms, selfupdate, supervise, timer
+from parishkit.hosttools import platforms, releases, selfupdate, supervise, timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
@@ -65,6 +65,8 @@ ONE_OFF_WAIT = 3600.0
 LIMITS = {
     "render": 120.0,
     "query": 120.0,
+    # The image's own limit is 120 s: it ends first, and says so.
+    "schema": 135.0,
     "stop": 2100.0,
     **dict.fromkeys(("start", "start new", "start all"), 2100.0 + HEALTHY),
     "prune": 1200.0,
@@ -96,6 +98,10 @@ UNITS = timer.units(release.PRODUCT.name, STOP_TIMEOUT, DOCKER_UNITS)
 
 READ = 'exec "${@:2}" <"$1"'
 WRITE = 'exec "${@:2}" >"$1"'
+# The same for a file in /run that a container fills: ``ulimit`` (in KiB)
+# lets the client write no more than a fingerprint may be. The client may
+# take the signal and go on, writing nothing, until its limit.
+CAPPED = f"ulimit -f {releases.FINGERPRINT_LIMIT >> 10} && {WRITE}"
 # The project's running one-off containers (HT-R-047, "When to read it"),
 # in two lists, since Docker joins filters of two kinds with "and":
 # Compose's (``docker compose run``) by their labels, and every one the
@@ -349,6 +355,16 @@ CALLS = {
         *(*_COMPOSE[:4], "-f", str(paths.NOTICE_SERVICE), *_COMPOSE[4:]),
         *("run", "--rm", "--no-deps", "-T", "mail-dispatch", *_TELL),
     ),
+    # The live schema's fingerprint (HT-R-042, HT-R-043; #3591), in a
+    # one-off of the migration service, whose login PostgreSQL takes from
+    # there whether the site runs or not; ``SCHEMA_SERVICE`` gives it the
+    # image. It has the hooks' own name, so a killed client's is removed.
+    "schema": (
+        *(str(paths.BASH), "-c", CAPPED, "bash", str(paths.SCHEMA_LIVE)),
+        *(*_COMPOSE[:4], "-f", str(paths.SCHEMA_SERVICE), *_COMPOSE[4:]),
+        *("run", "--name", ONE_OFF, "--rm", "--no-deps", "-T", "migration"),
+        *("schema-fingerprint", "--config", "<root>" + paths.MIGRATION_SETTINGS),
+    ),
     # The same inside mail-dispatch's own container while it runs: it has
     # the address that the one-off would take.
     "tell inside": (
@@ -395,6 +411,9 @@ def pattern(arguments):
 
 
 PATTERNS = tuple(pattern(arguments) for arguments in CALLS.values())
+# The calls ``--check-schema`` makes, of all these (``reading``).
+READS = ("find", "image of", "projects", "remove", "schema")
+READ_PATTERNS = tuple(pattern(CALLS[name]) for name in READS)
 
 
 def holds(argv, store=None, patterns=PATTERNS):
@@ -429,6 +448,17 @@ def check(call):
     if call.silent != ours or given != own:
         raise programs.Unsafe(f"{call.what}: not as the updater makes this call")
     if not held:
+        programs.check(call)
+
+
+def reading(call):
+    """``--check-schema``'s check of every call: ``programs.check``, whether
+    Docker runs, and ``READS``, each whole with nothing else given, so that
+    mode can change nothing of the site."""
+    given = call.env or call.locks or call.silent or call.program_fd is not None
+    if not given and call.argv == CALLS["awake"]:
+        return
+    if given or not holds(call.argv, patterns=READ_PATTERNS):
         programs.check(call)
 
 

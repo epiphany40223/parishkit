@@ -32,8 +32,11 @@ from parishkit.stewardship.host import paths, tools
 PACKAGE = SOURCE / "parishkit" / "stewardship" / "host"
 NAME = "parishkit.stewardship.host"
 HOST_TESTS = ROOT / "tests" / "stewardship" / "host"
+# The one module of the application's own it may import too: the format of a
+# schema fingerprint and its comparison, so that there is one of each (#3591).
+FINGERPRINT = "parishkit.schema_fingerprint"
 # What Stewardship's host package may import beside the standard library.
-OWN = (NAME, SHARED_NAME)
+OWN = (NAME, SHARED_NAME, FINGERPRINT)
 # The test of one whole update with the real updater (#3830). It needs the
 # other operator tests' stand-ins, so it can't be a host test; the root
 # conftest's ``container_only`` gate keeps it off a developer's machine.
@@ -43,6 +46,12 @@ WHOLE_UPDATE = "tests/stewardship/test_whole_update.py"
 @pytest.mark.parametrize("path", sorted(PACKAGE.rglob("*.py")), ids=lambda p: p.name)
 def test_the_package_imports_only_the_standard_library_itself_and_the_shared(path):
     assert foreign(imports(path), OWN) == set()
+
+
+def test_the_applications_one_module_imports_only_the_standard_library():
+    assert tools.FINGERPRINT == (FINGERPRINT,)
+    names = imports(SOURCE / f"{FINGERPRINT.replace('.', '/')}.py")
+    assert foreign(names, own=()) == set()
 
 
 PARENTS = sorted(

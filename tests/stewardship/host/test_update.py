@@ -48,6 +48,7 @@ from parishkit.hosttools.output import EVENT_KEYS
 from parishkit.hosttools.supervise import Supervisor
 from parishkit.stewardship.host import docker, paths, programs, release, update
 
+from .fakedocker import SCHEMA
 from .stewardshiphost import StewardshipHost
 
 RUNNING = "1.50.0"
@@ -113,6 +114,31 @@ def record(release_of, min_from="1.0.0", prerequisites=(), **fields):
     return json.dumps(content, indent=2).encode() + b"\n"
 
 
+def fingerprint(version, objects=SCHEMA, **fields):
+    """Release ``version``'s ``schema-fingerprint.json``, as its image's own
+    command prints it, ``fields`` more or in place."""
+    header = {"format": "parishkit-schema-fingerprint", "format_version": 1}
+    header |= {"product": "stewardship", "release": version}
+    header |= {"engine": "postgresql", "engine_version": "18.7"}
+    return json.dumps(header | {"objects": objects} | fields).encode()
+
+
+def publish_fingerprint(host, version, data=None, signed_by=None):
+    """Publish release ``version``'s schema fingerprint (``data``, by default
+    ``fingerprint``'s) with a bundle attesting it for ``signed_by``."""
+    data = fingerprint(version) if data is None else data
+    tag, who = (
+        f"stewardship-v{version}",
+        signed_by or release.SIGNED_BY.identity(version),
+    )
+    made = {
+        releases.FINGERPRINT: data,
+        releases.FINGERPRINT_BUNDLE: fakecosign.bundle(data, who),
+    }
+    for name, body in made.items():
+        host.curl.defaults[releases.asset_url(tag, name)] = scripted(body=body)
+
+
 def publish(host, version, data=None, signed_by=None, bundle=None, image_signed=True):
     """Publish release ``version`` on the fake: its record (``data``, by
     default ``record(version)``) and a bundle attesting it for
@@ -124,6 +150,7 @@ def publish(host, version, data=None, signed_by=None, bundle=None, image_signed=
     made = fakecosign.bundle(data, who) if bundle is None else bundle
     host.curl.defaults[releases.asset_url(tag, releases.RECORD)] = scripted(body=data)
     host.curl.defaults[releases.asset_url(tag, releases.BUNDLE)] = scripted(body=made)
+    publish_fingerprint(host, version)
     if image_signed:
         own = release.SIGNED_BY.identity(version)
         kinds = (fakecosign.SIGNATURE, *fakecosign.TYPES)
@@ -838,6 +865,8 @@ def test_help_names_the_check_and_the_release_and_changes_nothing():
     assert "  --check           say what an update would install" in out
     assert "       parishkit-stewardship-update --check-host\n" in out
     assert "  --check-host      check that this server has what" in out
+    assert "       parishkit-stewardship-update --check-schema\n" in out
+    assert "  --check-schema    compare the database's schema" in out
     # #3577's two runs, with the rest of the update run's own.
     assert "       parishkit-stewardship-update --resume [--to TAG]\n" in out
     assert "       parishkit-stewardship-update --record-running\n" in out

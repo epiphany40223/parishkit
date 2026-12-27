@@ -21,6 +21,10 @@ FORMAT = "parishkit-schema-fingerprint"
 # files made differently are never compared as if they were alike. A test
 # holds what each number stands for (tests/stewardship/test_schema_read.py).
 FORMAT_VERSION = 1
+# The versions this code reads. Keep the one before when raising
+# FORMAT_VERSION: an updater also compares the release before with that
+# release's own file (#3591). ``compare`` never compares two versions.
+KNOWN_VERSIONS = (FORMAT_VERSION,)
 DIGEST = re.compile(r"[0-9a-f]{64}")
 HEADER = {"format", "format_version", "product", "release", "engine", "engine_version"}
 # The order a person reads a report in: what explains the most comes first.
@@ -94,8 +98,8 @@ def _unique(pairs):
 def parse(text):
     """Read a fingerprint file, refusing anything ``render`` could not have made.
 
-    Another ``format_version`` is refused too: its objects may mean something
-    else, so no comparison by this code could be trusted.
+    A ``format_version`` not known here is refused too: its objects may mean
+    something else, so no comparison by this code could be trusted.
     """
     try:
         document = json.loads(text, object_pairs_hook=_unique)
@@ -108,7 +112,7 @@ def parse(text):
     version = document.get("format_version")
     if type(version) is not int:
         raise FingerprintInvalid("The fingerprint has no format version.")
-    if version != FORMAT_VERSION:
+    if version not in KNOWN_VERSIONS:
         raise FingerprintInvalid("The fingerprint has another format version.")
     objects = document.get("objects")
     if set(document) != HEADER | {"objects"} or not all(
@@ -136,13 +140,14 @@ def _kind_key(kind):
 def compare(expected, live):
     """Every ``Difference`` between two documents, in the order to read them.
 
-    Both come from ``parse`` or ``build``, so both have this code's format.
-    Two products or engines cannot be compared and are refused. The release
-    and the engine's own version are for a person's eyes.
+    Both come from ``parse`` or ``build``, so both have a known format. Two
+    format versions, products or engines cannot be compared and are refused.
+    The release and the engine's own version are for a person's eyes.
     """
-    for key in ("product", "engine"):
+    for key in ("format_version", "product", "engine"):
         if expected[key] != live[key]:
-            raise FingerprintInvalid(f"The fingerprint is of another {key}.")
+            said = key.replace("_", " ")
+            raise FingerprintInvalid(f"The fingerprint is of another {said}.")
     differences = []
     left, right = expected["objects"], live["objects"]
     for kind in sorted(left.keys() | right.keys(), key=_kind_key):
