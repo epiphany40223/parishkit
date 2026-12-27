@@ -856,6 +856,11 @@ def standing_requests(submission):
     As of ``submission``, in its campaign and answers (live, or one rehearsal's),
     oldest first: ``{(entity, key): [(request, placement)]}``. A newer request
     for the same Ministry doesn't hide an older one (#3325).
+
+    A New Member's Confirmed request reads as Entered by hand here (#3714). The
+    form leaves a Confirmed one out because it shows the Member's own Ministries
+    from ParishSoft, and it has none of a New Member: with their mark undone they
+    would be on it again without the choice, and the Family would ask twice.
     """
     require_work_order()
     if submission is None:
@@ -892,7 +897,8 @@ def standing_requests(submission):
             roster_entered=str(row.pk) in entered,
             reviewed=row.reviewed_ministry_duid is not None,
             added=row.parish_added,
-            confirmed=bool(check and check.outcome == "confirmed"),
+            confirmed=row.entity_kind == "member"
+            and bool(check and check.outcome == "confirmed"),
         )
         found.setdefault((row.entity_kind, row.entity_key), []).append((row, stage))
     return found

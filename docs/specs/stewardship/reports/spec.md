@@ -3805,7 +3805,8 @@ Entered by hand again with that DUID; a DUID the
 [rules](../review-pipeline/spec.md#refresh-checks) refuse (the same DUID as
 now among them) is refused at the field, with "Correct the Member DUID, then
 record it again." The notice says "… had its ParishSoft Member DUID
-corrected." (or "added."). What the refresh does with it is the
+corrected." (or "added."). What the refresh does with it, for the row and for the
+person's Ministry requests, is the
 review pipeline's
 [refresh checks](../review-pipeline/spec.md#refresh-checks); so is an
 Updated in ParishSoft row a later refresh puts back in Conflict, To review

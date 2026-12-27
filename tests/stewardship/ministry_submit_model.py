@@ -337,7 +337,12 @@ def refresh(world, listed):
 
 def outside(world):
     """The campaign offers or drops a Ministry; a refresh changes ParishSoft's data,
-    and confirms an entered request it now shows."""
+    and confirms an entered request it now shows.
+
+    Not a New Member's: a refresh confirms theirs too (#3714), but the form has no
+    Ministries of theirs from ParishSoft, so ``reviewed.standing_requests`` gives
+    the rule such a request as still entered, and nothing changes here.
+    """
     for m in MINISTRIES:
         yield ("campaign", m), world._replace(offered=toggle(world.offered, m))
     if world.new_member:

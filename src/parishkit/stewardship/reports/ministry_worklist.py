@@ -413,7 +413,8 @@ def past(row, members):
 # roster read the refresh check guard uses (NULL when the Member or Ministry
 # gives no evidence), for the rows ParishSoft may already hold (#1890): as
 # of the Ministry roster date, the later of the refresh date and the
-# campaign's commitment period start (#2293, frozen migration 0189).
+# campaign's commitment period start (#2293, frozen migration 0189). Members
+# only: a New Member's row does not say it (#3714).
 HELD = """
 SELECT r.id, stewardship_response_ministry_held_v1(sc.snapshot_id, s.family_id,
     r.entity_key, coalesce(r.reviewed_ministry_duid, r.ministry_duid),

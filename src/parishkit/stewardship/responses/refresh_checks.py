@@ -46,6 +46,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from django.db import connection
 from django.db.models import F, Max, Q
 
 from parishkit.parishsoft import ministry_membership_is_current
@@ -700,6 +701,52 @@ def _roster_reading(campaign_id, snapshot_id):
     )
 
 
+# Whether the evidence snapshot shows each New Member's request, by the function
+# that the check's guard asks (frozen migration 0282).
+NEW_MEMBERS_HELD = (
+    "SELECT given.id, public.stewardship_new_member_ministry_held_v1(%s, given.id)"
+    " FROM unnest(%s::uuid[]) given(id)"
+)
+
+
+def _new_members_held(rows, evidence):
+    """Whether snapshot ``evidence`` shows each of ``rows``, New Members' requests.
+
+    By request id: in the Ministry or not, or None for no evidence (#3714). A
+    check that the guard refuses fails the whole refresh, and finding the person
+    takes several facts (the DUID typed at the mark, a link, another New
+    Member's DUID). So Python has no reading of its own here: this asks the
+    guard's function about the same snapshot, in the same work order. One query,
+    none without such a request.
+    """
+    wanted = [row.pk for row in rows]
+    if not wanted:
+        return {}
+    with connection.cursor() as cursor:
+        cursor.execute(NEW_MEMBERS_HELD, [evidence, wanted])
+        return dict(cursor.fetchall())
+
+
+def _member_held(row, ministry_duid, corpus, memberships):
+    """Whether a Member's request ``row`` shows in the roster, or None.
+
+    None is no evidence: the Member is not an active, living Member of the
+    Family, or the data no longer lists the Ministry.
+    """
+    member = corpus["member"].get(row.entity_key)
+    ministry = corpus["ministry"].get(str(ministry_duid))
+    if (
+        member is None
+        or member["family_key"] != str(row.family_duid)
+        or not member["active"]
+        or member["deceased"]
+        or ministry is None
+        or not ministry["catalog_present"]
+    ):
+        return None
+    return (row.entity_key, str(ministry_duid)) in memberships
+
+
 def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
     """Yield the Ministry checks this promotion owes, unsaved.
 
@@ -718,23 +765,22 @@ def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
     longer lists, gives no evidence and no check. The roster is read as of
     the Ministry roster date of ``evidence`` (a snapshot id, ``snapshot``'s
     own unless given: ``roster_date``, #2293), by the roles that count in the
-    campaign now (#3369).
+    campaign now (#3369). A New Member's request is judged by the same rules once
+    the person is known (``_new_members_held``, #3714).
     """
+    evidence = snapshot.pk if evidence is None else evidence
     rows = list(
         MinistryRequest.objects.filter(
             answers_open("submission__"),
             submission__campaign_id=campaign_id,
-            entity_kind="member",
+            entity_kind__in=("member", "proposed_member"),
             state__in=("resolved", "closed_no_response"),
             resolution_source__isnull=True,
         ).annotate(family_duid=F("submission__family__family_duid"))
     )
     if not rows:
         return
-    memberships = roster_held(
-        corpus,
-        *_roster_reading(campaign_id, snapshot.pk if evidence is None else evidence),
-    )
+    memberships = roster_held(corpus, *_roster_reading(campaign_id, evidence))
     ticks = {}
     for request_id, entered, created_at in (
         MinistryRosterEntry.objects.filter(request_id__in=[row.pk for row in rows])
@@ -748,29 +794,30 @@ def _ministry_checks(snapshot, corpus, campaign_id, full, start, evidence):
         versions={str(row.pk): row.version for row in rows},
     )
     threshold = None if start is None else start.not_seen_after
+    unchecked = CheckState(not_seen_after=threshold)
+    # A Confirmed request is not checked again.
+    rows = [
+        row for row in rows if states.get(str(row.pk), unchecked).outcome != "confirmed"
+    ]
+    new_members = _new_members_held(
+        [row for row in rows if row.entity_kind == "proposed_member"], evidence
+    )
     for row in rows:
         key = str(row.pk)
-        state = states.get(key, CheckState(not_seen_after=threshold))
-        if state.outcome == "confirmed":
-            continue
+        state = states.get(key, unchecked)
         accepted = row.state == "resolved" and row.outcome in ACCEPTED_OUTCOMES
         ministry_duid = (
             row.reviewed_ministry_duid or row.ministry_duid
             if accepted
             else row.ministry_duid
         )
-        member = corpus["member"].get(row.entity_key)
-        ministry = corpus["ministry"].get(str(ministry_duid))
-        if (
-            member is None
-            or member["family_key"] != str(row.family_duid)
-            or not member["active"]
-            or member["deceased"]
-            or ministry is None
-            or not ministry["catalog_present"]
-        ):
+        current = (
+            _member_held(row, ministry_duid, corpus, memberships)
+            if row.entity_kind == "member"
+            else new_members[row.pk]
+        )
+        if current is None:
             continue
-        current = (row.entity_key, str(ministry_duid)) in memberships
         wanted = row.action == "join"
         ticked = accepted and ticks.get(key, {}).get("entered", False)
         stage = (

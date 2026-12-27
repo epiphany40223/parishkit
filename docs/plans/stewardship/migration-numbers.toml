@@ -416,3 +416,9 @@ number = 281
 issue = 527
 branch = "pr/setup-file-page"
 status = "reserved"
+
+[[reservation]]
+number = 282
+issue = 3714
+branch = "pr/check-new-member-requests"
+status = "reserved"

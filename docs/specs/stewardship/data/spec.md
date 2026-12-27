@@ -2080,7 +2080,9 @@ Anything ambiguous records nothing, and a recorded link never changes. Only
 the promoting source worker may insert a link, and its guard checks the
 change, the snapshot's Member and the earlier responses again. The Ministry
 leader contact rule reads the link
-([cannot participate](../reports/spec.md#ministry-change-summary)).
+([cannot participate](../reports/spec.md#ministry-change-summary)), and so do
+the [refresh checks](../review-pipeline/spec.md#refresh-checks) of the person's
+Ministry requests.
 
 Writability is `api`, `manual`, or `report-only`. It is derived from a shared
 ParishSoft capability registry, not guessed in views. The initial registry is:

@@ -850,6 +850,10 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # runtime_grants.CLOSURE_FUNCTIONS), and replaces nothing.
 # 0281 (#527) creates one table (runtime_grants.CLOSURE_TABLES) with its guard
 # (``CLOSURE_CREATED``), and replaces nothing.
+# 0282 (#3714) creates one function (``NEW_MEMBER_READS``) and replaces the refresh
+# check guard, which 0249's rerun brings back older: it runs again whole, last of
+# all, after its function is dropped.
+NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
     "public.stewardship_family_ids_v1(jsonb,jsonb,jsonb,jsonb)",
@@ -3183,6 +3187,9 @@ def swap_pending():
         # above.
         for function in (*BOX_FUNCTIONS, *QUESTION_FUNCTIONS):
             cursor.execute(f"DROP FUNCTION {function}")
+        # 0282's (#3714): the guard that calls it went with ``CLOSURE_CREATED``.
+        for function in NEW_MEMBER_READS:
+            cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
         for function in (*TESTING_REPORT_EMAILS, *TESTING_EXPORTS):
             cursor.execute(f"DROP FUNCTION {function} CASCADE")
@@ -3553,12 +3560,21 @@ def swap_pending():
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
-            # 0279 (#1063) last: 0278's rerun knows no question.
+            # 0279 (#1063) after it: 0278's rerun knows no question.
             for function in QUESTION_FUNCTIONS:
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_responses", "0054_family_questions")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0282 (#3714) last: 0249's rerun checks no New Member's request.
+            for function in NEW_MEMBER_READS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_responses", "0055_new_member_request_checks")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

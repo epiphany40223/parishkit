@@ -878,6 +878,9 @@ FROZEN = {
     "0281_campaign_setup_file.sql": (
         "1d24dad5fde453bc1b4c69062c07368fd7ae225b5ee40d8d0e6f000fd25b46e9"
     ),
+    "0282_new_member_request_checks.sql": (
+        "dfd86980e26b3741b8b335a3e4af2cc7d0e65cfa6c578a2addf63cf3fe62409c"
+    ),
 }
 
 

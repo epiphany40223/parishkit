@@ -514,6 +514,7 @@ MODULE_SECONDS = {
     "test_ministry_submit_postgresql.py": 5,
     "test_ministry_terminal_undo_postgresql.py": 5,
     "test_new_member_id_correction_postgresql.py": 5,
+    "test_new_member_requests_postgresql.py": 3,
     "test_open_form_opener_postgresql.py": 5,
     "test_outbox_boundaries_postgresql.py": 1,
     "test_outbox_postgresql.py": 1,

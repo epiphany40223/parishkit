@@ -84,8 +84,11 @@ For a Member who died, mark both Deceased and Death date. They are entered
 together.
 
 For a New Member, type the ParishSoft Member DUID as you mark it, or add it
-later on the same row. A refresh can check the person only if you do. It
-doesn't check [their Ministry requests](help:ministry-requests#enter).
+later on the same row. A refresh can check the person only if you do. It finds
+[their Ministry requests](help:ministry-requests#enter) by the same DUID.
+
+If you correct a DUID, look at the person's Confirmed Ministry requests too: a
+refresh doesn't check those again. Undo a wrong one.
 
 ## When ParishSoft doesn't match {#mismatch}
 
