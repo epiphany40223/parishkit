@@ -267,7 +267,8 @@ While the request is still to review, record what you did there:
 
 Each save is listed in the follow-up history. Decisions (Accept, Edit and
 Ignore, each undone by choosing it again) are made on the list, and each is
-listed in the history too, with its note.
+listed in the history too, with its note. A request moved to another Ministry
+and back keeps its notes and history, with the names of who wrote them.
 
 A [ParishSoft refresh](help:glossary#parishsoft-refresh) never decides a
 request. If ParishSoft already shows the change, the request stays at To review

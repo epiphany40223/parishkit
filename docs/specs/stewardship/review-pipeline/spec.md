@@ -197,6 +197,10 @@ Details the table cannot hold:
   reads Accepted (edited) into that Ministry (for example "Accepted
   (edited) into Adult Choir", drawn with the
   [Edited chip](../ui-conventions/spec.md#status-indicators)).
+- A request moved to another Ministry and back keeps its notes and history, with
+  the names, so each Ministry's leaders read what the other's wrote: it is the
+  same person's same request, and both sides worked on it (Administrator,
+  2026-12-27, [#4000](https://github.com/epiphany40223/parishkit/issues/4000)).
 - Edit and Add take only a Ministry the campaign asks about, and never one
   the Member already has a current request for, an Ignored one included (a
   withdrawn or replaced one is not current, but Add is still refused while a
