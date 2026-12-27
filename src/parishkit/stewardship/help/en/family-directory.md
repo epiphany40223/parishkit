@@ -19,6 +19,9 @@ share a code only with its own Family. Choose a Family's name to open its
 [Timeline](help:timeline). Family DUID has a column of its own, to sort or
 copy.
 
+[Phone calls and paper forms](help:phone-calls-and-paper-forms) says what to do when a
+Family phones, or sends its answers on paper.
+
 Codes, Open form and the downloads appear only for Administrators and for
 Staff an Administrator has designated to see individual Family pledges. The
 page never shows the private part of a Family's email link
@@ -40,8 +43,8 @@ form says so. In Production it still works after the campaign closes, when
 Families can no longer sign in, and the answer is also marked Late.
 
 If you choose "Cancel and sign out" in the form, that tab comes back to
-this page. After you submit, the thank-you page has a "Return to the Admin
-portal" button.
+this page. After you submit, choose "Return to Campaign Family directory"
+for the next Family, or "Return to the Admin portal" for the start page.
 
 If the new tab says "Sign-in temporarily unavailable", too many wrong codes
 may have come from your network: see

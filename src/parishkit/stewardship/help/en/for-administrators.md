@@ -26,6 +26,11 @@ each. While updating is switched on,
 [Update ParishSoft](help:update-parishsoft) sends the accepted contact changes
 to ParishSoft.
 
+When Families phone or send paper, see
+[Phone calls and paper forms](help:phone-calls-and-paper-forms). Whoever answers the
+phone needs the box “Can see individual Family pledges”: tick it for them on
+[Users](page:users).
+
 ## After the campaign {#after}
 
 Finish the review work, read the results and keep a copy of the campaign.

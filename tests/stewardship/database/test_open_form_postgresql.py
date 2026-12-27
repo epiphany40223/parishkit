@@ -47,6 +47,7 @@ TOKEN = re.compile(rb'name="csrfmiddlewaretoken" value="([^"]+)"')
 # Open form's notice on the form, and the way back for Staff (#3096).
 MARK = b"Opened by parish staff with Open form."
 BACK = b'href="/admin/">Return to the Admin portal</a>'
+DIRECTORY = b">Return to Campaign Family directory</a>"
 
 
 def respond(harness):
@@ -157,10 +158,13 @@ def test_open_form_marks_the_response_as_entered_by_staff(
     # whatever its browser asks for, and names no way to the Admin portal.
     page = as_web(admin.get, "/family/")
     assert page.status_code == 200 and MARK in page.content
-    assert page.content.count(BACK) == 1 and b"Sign in again" not in page.content
+    # The ended screen's button, and the thank-you page's two (#4046).
+    assert page.content.count(BACK) == 2 and b"Sign in again" not in page.content
+    assert page.content.count(DIRECTORY) == 1
     own = as_web(harness.client.get, "/family/?assisted=true")
     assert own.status_code == 200 and b"Sign in again" in own.content
     assert MARK not in own.content and b"/admin" not in own.content
+    assert b"data-assisted-next" not in own.content
     # Replaying the same hand-off starts nothing.
     sessions = FamilySession.objects.count()
     assert redeem(admin, secret).status_code == 403

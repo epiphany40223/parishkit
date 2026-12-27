@@ -216,7 +216,8 @@ address gets the standard
 names the designation: "This page is for people designated to see
 individual Family pledges. Your access doesn't include it." Where only part
 of a page needs it, that part is left out, or replaced by a notice where
-leaving it out would puzzle the reader, as on Financial stewardship. The
+leaving it out would puzzle the reader, as on Financial stewardship and
+for the code and Open form on a Family's Timeline. The
 SQL rechecks require the designation too
 (`stewardship_pledges_authorized_v1`): the financial and directory export
 captures and requests, the pledge review guard and Open form's assisted

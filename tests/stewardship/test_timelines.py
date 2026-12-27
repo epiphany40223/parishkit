@@ -21,6 +21,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts.assisted_entry import REASONS, Refusal
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.accounts.user_rows import PLEDGES_LABEL
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.response_metrics import ResponseScope
@@ -645,7 +646,8 @@ def test_the_refusal_page_names_a_reason_only_when_given_one():
 
 
 def test_codes_are_left_out_for_roles_without_them():
-    """No Family code permission: no code, no Open form, no reason."""
+    """No Family code permission: no code, no Open form, no reason, and one
+    line that says who gets them and which box gives them (#4046)."""
     page = render(
         TIMELINE,
         show_codes=False,
@@ -653,13 +655,24 @@ def test_codes_are_left_out_for_roles_without_them():
         campaign_refusal=NOT_STARTED,
     )
     for absent in (
-        "Family code",
-        "Open form",
+        "data-open-form",
+        "/open-form/",
         "ABCD",
         "open-form-reason",
         "campaign starts",
+        "Unavailable for this campaign",
     ):
         assert absent not in page, absent
+    assert page.count("Open form") == 1
+    assert (
+        "<dt>Family code and Open form</dt>\n"
+        '<dd class="help" data-codes-withheld>Offered only to people designated '
+        "to see individual Family pledges. An Administrator gives this on Users, "
+        f"with the box “{PLEDGES_LABEL}”.</dd>"
+    ) in page
+    # Those who have them, and a view without the full summary, read none.
+    assert "data-codes-withheld" not in render(TIMELINE)
+    assert "data-codes-withheld" not in render(TIMELINE, full=False, show_codes=False)
     assert "Yes, <time" in page
 
 

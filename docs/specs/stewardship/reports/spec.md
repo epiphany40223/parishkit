@@ -1532,7 +1532,13 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   Administrators, and Staff with the
   [Family pledges designation](../spec.md#family-pledges-designation); the
   code is neither decrypted nor shown otherwise), as the directory shows it,
-  with **Open form** (described below), as the directory has. Unlike the
+  with **Open form** (described below), as the directory has. A Staff
+  member without the designation reads one line in their place, "Family
+  code and Open form": "Offered only to people designated to see individual
+  Family pledges. An Administrator gives this on Users, with the box “Can
+  see individual Family pledges”."
+  ([#4046](https://github.com/epiphany40223/parishkit/issues/4046)); it
+  says nothing about the Family. Unlike the
   directory, which explains Open form in its page help, the page says
   nothing more about it (the Administrator's choice on #590; the directory's
   banner moved to its About panel in #2143, and the panel's words to the
@@ -1993,8 +1999,8 @@ ends nothing and shows the ended screen, whose button goes to the Admin
 portal's Home, per
 [Availability and entry](../parishioner-portal/spec.md#availability-and-entry)),
 and the thank-you
-page has the same button
-([Form state and navigation](../parishioner-portal/spec.md#form-state-and-navigation)).
+page leads to the directory or to Home
+([Review and submission](../parishioner-portal/spec.md#review-and-submission)).
 
 The form in a session Open form started looks like the Family's own, so a
 notice at the top marks it: "Opened by parish staff with Open form.

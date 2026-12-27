@@ -10,6 +10,11 @@ phase: any
 
 This page shows what is waiting for you.
 
+## When a Family phones {#phone roles=administrator,staff}
+
+Type its surname in Find a Family, at the top of the menu, and choose its
+name. [Phone calls and paper forms](help:phone-calls-and-paper-forms) says what to do next.
+
 ## If nothing is waiting {#leader-nothing roles=ministry_leader}
 
 If the page says only “Nothing is waiting for you to review.”, you lead no

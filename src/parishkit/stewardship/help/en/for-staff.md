@@ -56,8 +56,9 @@ and Financial stewardship tab.
 
 ## Help a Family {#family}
 
-When a Family phones to answer, you can
-[fill in the form for it](help:family-directory#open-form) if you are
+[Phone calls and paper forms](help:phone-calls-and-paper-forms) says what to do
+for each thing a caller may say. You can
+[fill in the form for a Family](help:family-directory#open-form) if you are
 designated to see pledges. If the household has two records, see
 [Two records for one household](help:during-the-campaign#two-records).
 [Data to fix in ParishSoft](page:parishsoft_fixes) lists what to correct in
