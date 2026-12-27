@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from functools import lru_cache
 from uuid import UUID
 
 from parishkit.stewardship.campaigns.cleanup_catalog import any_testing_record_left
@@ -29,6 +30,7 @@ from parishkit.stewardship.storage import StaleRecordError
 
 from .admin_editing import editable_configuration
 from .campaign_mail_models import CampaignMailTest
+from .configuration_models import AppliedConfigurationVersion
 from .go_live_configuration import ConfigurationReadiness, configuration_readiness
 from .go_live_inputs import _catalogs, _configuration_pending, _receipts
 from .go_live_progress import _current
@@ -78,6 +80,26 @@ def sample_settings(document):
     ]
     mail = [records.get(kind, {}).get("values") for kind in SAMPLE_INTEGRATIONS]
     return [campaigns, *(sections.get(name) for name in SAMPLE_SECTIONS), *mail]
+
+
+@lru_cache(maxsize=64)
+def sample_outdated(started_id, applied_id):
+    """Whether Start's sample test no longer shows what goes out (#4026, #4039).
+
+    ``started_id`` is the configuration version that Start recorded and
+    ``applied_id`` the one in use. The one answer for Confirm Production, the
+    step Prepare and the going-live notice on every Admin page. An applied
+    version never changes (the database refuses it), so each process reads a
+    pair's two documents once and keeps only the answer.
+    """
+    if started_id == applied_id:
+        return False
+    documents = AppliedConfigurationVersion.objects.in_bulk([started_id, applied_id])
+    started, applied = (
+        sample_settings(documents[key].canonical_document)
+        for key in (started_id, applied_id)
+    )
+    return started != applied
 
 
 def impact_revision():
@@ -146,10 +168,7 @@ def collect_readiness(request, service, campaign_id, transition_id, generation_i
     problems = list(configuration.problems)
     # Start proved its sample test on the version it recorded. A user or a
     # leader added since changes nothing the sample showed (#4026).
-    if transition.configuration_id != applied.active_configuration_id and (
-        sample_settings(document)
-        != sample_settings(transition.configuration.canonical_document)
-    ):
+    if sample_outdated(transition.configuration_id, applied.active_configuration_id):
         problems.append("go_live_settings_changed")
     if not source.ready:
         problems.append(source.reason)

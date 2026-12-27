@@ -58,6 +58,18 @@ STATES = (
         "Continue to Confirm Production",
     ),
     (
+        "/go-live-prepare-sample",
+        "Something needs attention before going live.",
+        ["done", "active", "waiting"],
+        None,
+    ),
+    (
+        "/go-live-prepare-sample-failed",
+        "Something needs attention before going live.",
+        ["failed", "waiting", "waiting"],
+        None,
+    ),
+    (
         "/go-live-prepare-closed",
         "The campaign has ended, so it cannot go live.",
         ["done", "active", "waiting"],
@@ -172,7 +184,7 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
     assert len(reads) > seen + 1
 
 
-@pytest.mark.parametrize("width", [320, 390, 640, 768, 1000, 1280])
+@pytest.mark.parametrize("width", [320, 390, 640, 768, 1000, 1280, 1440])
 def test_the_going_live_notice_follows_the_step_in_place(page, component_origin, width):
     """The page-wide notice says what the step says (#4019): it waits for the
     Administrator, then the site works by itself, then it waits for Confirm
@@ -197,6 +209,7 @@ def test_the_going_live_notice_follows_the_step_in_place(page, component_origin,
     height = notice.bounding_box()["height"]
     for path, words, link in (
         ("/go-live-prepare-refresh", "The site does this by itself", None),
+        ("/go-live-prepare-sample", "send a new sample test", PREPARE),
         ("/go-live-prepare-ready", "Nothing reaches Families", CONFIRM),
     ):
         shown[0] = path
@@ -207,6 +220,43 @@ def test_the_going_live_notice_follows_the_step_in_place(page, component_origin,
             [link] if link else []
         )
         assert page.locator(".page-notices [role=alert]").count() == 0
+        assert page.evaluate(MARKED) == "kept"
+
+
+@pytest.mark.parametrize("width", [320, 390, 768, 1280])
+def test_a_sample_that_no_longer_counts_is_said_without_moving_the_row(
+    page, component_origin, width
+):
+    """The step says it in place, with Confirm Production's words, while the
+    step waits or works (#4039). Stop go-live stays where it is, although the
+    primary goes and comes back."""
+    from playwright.sync_api import expect
+
+    shown = ["/go-live-prepare-ready"]
+    page.route(
+        component_origin + "/go-live-prepare-ready",
+        lambda route: route.fulfill(
+            response=route.fetch(url=component_origin + shown[0], method="GET")
+        ),
+    )
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + shown[0])
+    note = page.locator("[data-go-live-note]")
+    stop = page.get_by_role("button", name="Stop go-live")
+    expect(note).to_contain_text("Continue to Confirm Production.")
+    page.evaluate(MARK)
+    place = stop.bounding_box()
+    for path, words in (
+        ("/go-live-prepare-sample", "you can put them back instead."),
+        ("/go-live-prepare-refresh", "Nothing to do here"),
+        ("/go-live-prepare-failed", "Retry tries the same task again"),
+        ("/go-live-prepare-sample-failed", "you can put them back instead."),
+        ("/go-live-prepare-again", "gets current ParishSoft data"),
+        ("/go-live-prepare-ready", "Continue to Confirm Production."),
+    ):
+        shown[0] = path
+        expect(note).to_contain_text(words, timeout=15000)
+        assert stop.bounding_box() == pytest.approx(place, abs=0.6), path
         assert page.evaluate(MARKED) == "kept"
 
 

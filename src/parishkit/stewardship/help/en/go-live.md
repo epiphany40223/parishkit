@@ -82,6 +82,12 @@ Scheduled ParishSoft refreshes are held while you go live, until an hour after
 the refresh and deletion finish, and for three hours at most. If the hold
 ends before you confirm, choose Refresh and check again.
 
+If this step says that the sample test no longer shows what goes out, a
+campaign image, the email account, or the From or Reply-to address changed
+after you started. Don't wait for the step to finish: [Confirm
+Production](help:go-live#confirm) would refuse. Stop go-live, or put the email
+account or address back. Every page says it too.
+
 ## Confirm Production {#confirm}
 
 This step shows what confirming would do now: whether the campaign starts at
@@ -101,9 +107,10 @@ too.
 If a campaign image, the email account, or the From or Reply-to address changed
 after you started, the sample test no longer shows what goes out. No sample can
 be sent while going live, so stop go-live, send a new sample test and start
-again.
+again. Prepare and the notice on every page say so at once.
 
 An email account or address can also be put back as it was; an image can't.
+Once it is, the message goes and going live continues.
 
 From the campaign's start, Families can open the form and emails go out.
 This can't be undone once the campaign starts.

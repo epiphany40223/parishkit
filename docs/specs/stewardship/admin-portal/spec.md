@@ -1716,6 +1716,19 @@ person. For an Administrator:
 | Needs a new attempt | Going live waits for you. | It needs a new ParishSoft refresh. | Open Prepare |
 | Testing cleanup failed | Going live waits for you. | Deleting the Testing data failed. | Open Prepare |
 | The campaign ended | Going live can't finish. | The campaign has ended: stop go-live, then review its dates. | Open Prepare |
+| A new sample test is needed | The sample test no longer shows what goes out. | Stop go-live, send a new sample test, then start go-live again. | Open Prepare |
+
+The last row ([#4039](https://github.com/epiphany40223/parishkit/issues/4039))
+goes before every other one but the stop and the campaign's end, also while
+the site still works by itself. Its words are Confirm Production's own
+("[Changes while going live](#go-live-page)"), without the detail that Prepare
+adds. Whether it applies is one answer for the notice, Prepare and Confirm
+Production (`confirmation_readiness.sample_outdated`). The notice is on every
+page, so nothing is read while the configuration is still Start's; for another
+one, each process reads the two versions, which never change, once and keeps
+the answer. For anyone but an Administrator nothing is compared. A comparison
+that fails is logged at WARNING and leaves the notice its other words; no page
+fails for it.
 
 It is an information notice while the site works by itself, and a warning
 while a person must act. Staff and Ministry leaders can't act on it: they
@@ -8702,6 +8715,18 @@ outcome.
      stays In progress until that one finishes or the hold reaches its cap.
    - **No attempt.** A go-live started before this step existed has no
      attempt of its own; the primary is Refresh and check again.
+   - **A new sample test is needed**
+     ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)). As
+     soon as what Start's sample test showed has changed ("Changes while going
+     live", below), Prepare says so in every state above, working, waiting or
+     failed, and doesn't leave it to Confirm Production: the heading "Something
+     needs attention before going live." and, in place of the line saying what
+     to do, that problem's whole text. The boxes and the detail line stay,
+     but missing links no longer ask for a refresh. No
+     primary, as on Confirm Production, and a load of the address isn't
+     redirected there. Once the settings are put back, the step is as before.
+     The heading, both lines and the action row keep the room of their
+     longest content in every state, so Stop go-live stays in its place.
    - **Go-live is no longer in progress** (stopped, here or by another
      Administrator): the step bar shows Prepare unavailable, the page says
      so and its primary opens Check; a page that was watching the step
@@ -8742,7 +8767,9 @@ outcome.
      Production dialog.
    - **Hold ended before confirming.** "ParishSoft refreshes resumed while
      this waited." Primary: **Refresh and check again**, which posts the
-     Prepare step's own control and opens Prepare.
+     Prepare step's own control and opens Prepare; unless a new sample
+     test is needed: then **Open Prepare**, as when Prepare is not done
+     ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
    - **Prepare not done.** The address opened before Prepare is done (or
      after it is no longer done) answers with the step bar and "Not
      available yet: the Family links are not checked yet.", with **Open
@@ -8924,6 +8951,8 @@ these is not Start's, Confirm Production is a readiness problem without a link:
 the sample test no longer shows what goes out. Stop go-live, send a new sample
 test, then start go-live again. If only the email account or its addresses
 changed, you can put them back instead." No sample can be sent while going live.
+Prepare and the going-live notice say it as soon as it is so, not only Confirm
+Production ([#4039](https://github.com/epiphany40223/parishkit/issues/4039)).
 Putting back works for values only: a text or an image that is saved again is a
 new revision, even with the old content. The SQL confirmation guard asks the
 same.

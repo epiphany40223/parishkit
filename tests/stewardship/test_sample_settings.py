@@ -7,14 +7,21 @@ database/test_go_live_changes_postgresql.py checks for each part named here.
 """
 
 import copy
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.accounts import authority, configuration_schema
+from parishkit.stewardship.accounts import (
+    authority,
+    configuration_schema,
+    confirmation_readiness,
+)
 from parishkit.stewardship.accounts.confirmation_readiness import (
     NOT_IN_SAMPLE,
     SAMPLE_INTEGRATIONS,
     SAMPLE_SECTIONS,
+    sample_outdated,
     sample_settings,
 )
 from parishkit.stewardship.campaigns import configuration
@@ -143,3 +150,30 @@ def test_only_the_decided_parts_are_compared(document, compared):
     before = copy.deepcopy(document)
     assert (sample_settings(document) != sample_settings(example())) is compared
     assert document == before
+
+
+def test_each_pair_of_versions_is_read_once(monkeypatch):
+    """Every Admin page asks while going live (#4039): the same version asks
+    nothing, and another pair reads its two documents once in a process."""
+    start, people, sender, back = (uuid4() for _ in range(4))
+    documents = {key: example() for key in (start, people, sender, back)}
+    documents[people]["sections"]["login_rules"] = []
+    documents[sender]["sections"]["integrations"] = []
+    reads = []
+
+    def in_bulk(keys):
+        """The versions ``keys``, as the database gives them."""
+        reads.append(keys)
+        return {key: SimpleNamespace(canonical_document=documents[key]) for key in keys}
+
+    monkeypatch.setattr(
+        confirmation_readiness,
+        "AppliedConfigurationVersion",
+        SimpleNamespace(objects=SimpleNamespace(in_bulk=in_bulk)),
+    )
+    assert sample_outdated(start, start) is False and not reads
+    for _ in range(3):
+        assert sample_outdated(start, people) is False
+        assert sample_outdated(start, sender) is True
+        assert sample_outdated(start, back) is False
+    assert reads == [[start, people], [start, sender], [start, back]]
