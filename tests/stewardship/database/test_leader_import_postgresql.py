@@ -42,6 +42,7 @@ from .user_builders import (
     post,
     token,
     user_change,
+    user_id,
     users,
     web,
 )
@@ -595,6 +596,72 @@ def test_import_all_and_nothing_left(deployment):
     text = response.content.decode()
     assert response.status_code == 200 and "Nobody to import" in text
     assert 'name="preview"' not in text
+
+
+def imported(browser, emails):
+    """The review of Import selected for these leaders."""
+    with web():
+        return post(browser, IMPORT, {"scope": "selected", "email": emails})
+
+
+def confirmed(browser, review):
+    """The import review's Apply."""
+    with web():
+        return post(browser, USERS, {"action": "confirm", "preview": token(review)})
+
+
+def test_two_imports_at_once_are_both_applied(deployment):
+    """Another import applied since the review stays, and so does the email step
+    of this one, which emails only the leaders that it added (#4002)."""
+    store, browser = deployment
+    mine = imported(browser, ["ann@example.org"])
+    installed(store, confirmed(browser, imported(browser, ["shared@example.org"])))
+    _address, fields = email_step(mine)
+    installed(store, confirmed(browser, mine))
+    assert {"ann@example.org", "shared@example.org"} <= set(users(store))
+    with web():
+        step = post(browser, EMAILS, fields)
+    assert step.status_code == 200, step.content
+    text = step.content.decode()
+    assert "ann@example.org" in text and "shared@example.org" not in text
+
+
+@pytest.mark.parametrize("what", ["added", "deleted", "roles"])
+def test_an_import_is_refused_when_its_review_no_longer_holds(deployment, what):
+    """One of its leaders was added, or added and deleted again, or the campaign
+    has other leader roles: nothing is imported, nor any role changed (#4002)."""
+    store, browser = deployment
+    review = imported(browser, ["ann@example.org", "shared@example.org"])
+    if what == "roles":
+        campaign = SystemConfiguration.objects.get().current_campaign_id
+        operation = {
+            "operation": "update",
+            "section": "campaigns",
+            "id": str(campaign),
+            "values": {"ministry_leader_roles": ["Chairperson"]},
+        }
+        assert change(store, store.active(), uuid4(), [operation]).state == "applied"
+    else:
+        user_change(
+            store,
+            browser,
+            "/admin/users/new/",
+            {"email": "ann@example.org", "name": "Ann", "role": "staff"},
+        )
+    if what == "deleted":
+        values = {
+            "base_digest": store.active().digest,
+            "user_id": user_id(store, "ann@example.org"),
+        }
+        with web():
+            gone = post(browser, "/admin/users/deletion/", values)
+        installed(store, gone)
+    before, count = users(store), ConfigurationChangeRequest.objects.count()
+    refused = confirmed(browser, review)
+    assert refused.status_code == 409, refused.content
+    assert refusal(refused)[0].startswith("After this review, one of these leaders")
+    assert users(store) == before
+    assert ConfigurationChangeRequest.objects.count() == count
 
 
 def test_the_tab_says_when_nobody_leads(deployment):

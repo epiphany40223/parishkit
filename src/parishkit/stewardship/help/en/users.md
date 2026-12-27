@@ -44,6 +44,11 @@ Making someone an Administrator tells every other Administrator. Your own
 user, and the only Administrator, must stay an Administrator. To change an
 address, delete the user and add the new address.
 
+Two Administrators can work here at the same time. If somebody else changed the
+same user after you opened the page, a message says so and nothing is changed:
+reload the page to see the user as it is now. If the address you are adding
+became a user meanwhile, look at that user instead.
+
 ## Tell a new user {#tell}
 
 Adding a user sends them no email. Tell them yourself:
@@ -66,7 +71,8 @@ Ministries in ParishSoft but can't sign in yet.
 
 Tick some and choose **Import selected**, or choose **Import all**. The review
 shows them as new Ministry leader users. Anyone who became a user meanwhile is
-skipped, and no existing user changes. If a leader isn't listed, see
+skipped, and no existing user changes. If somebody else adds one of them before
+you apply, nothing is imported: import again. If a leader isn't listed, see
 [A leader is missing](help:ministries#missing).
 
 Importing tells the leaders nothing. Once it is applied, the dialog usually

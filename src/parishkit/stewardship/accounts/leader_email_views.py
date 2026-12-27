@@ -318,9 +318,9 @@ def imported_addresses(actor, key):
     Ministry leader users), and only once it is applied: the addresses are
     the applied change's own additions with the role Ministry leader ("the
     applied result"), in the change's order, never the import review's
-    plan. A change applies only onto the configuration it was reviewed
-    against, so a leader another Administrator imported meanwhile refuses
-    the import's Apply instead. Anything else is refused (``NOT_IMPORTED``).
+    plan. A leader another Administrator added since the review refuses the
+    import's Apply instead (``user_meanwhile``), so nobody is emailed twice.
+    Anything else is refused (``NOT_IMPORTED``).
     """
     change = (
         ConfigurationChangeRequest.objects.filter(

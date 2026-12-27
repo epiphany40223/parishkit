@@ -11604,6 +11604,36 @@ the reader returns to Users, whose status line says what was applied. An unknown
 `<user>` (for example, one deleted meanwhile) is refused, even from an old
 link.
 
+**Two Administrators at once**
+([#4002](https://github.com/epiphany40223/parishkit/issues/4002)). New user, Edit
+user, [Delete](#delete-a-user) and the leader import's Apply go on when the
+configuration changed after the page was opened or the review was signed, so two
+people can add Ministry leaders at the same time. Each is refused only when what
+the person looked at changed:
+
+- **New user**: the address must have been nobody's in every version since the
+  page was opened. An address that is a user now is refused at the Email field
+  before the review, and in the dialog at Apply, which says that it was added
+  after the page was opened. One that was a user meanwhile and is deleted is refused in both
+  places: adding that person again is a new decision.
+- **Edit and Delete**: the user's Name, role and Family pledges must be the same
+  in every version since. A change that was changed back refuses too, so an older
+  page never gives back access that somebody took away in between.
+- **Import**: each address must have been nobody's in every version since the
+  review (the page doesn't say when its list was opened), and nothing but the
+  users may have changed, because the campaign's settings say who counts as a
+  leader.
+
+A version that is not known, or was never applied, refuses as a stale page. The
+change is then checked and recorded on the current configuration, so the rules
+for the last Administrator and for one user per address hold there, and an
+Administrator whose own right was taken away meanwhile is refused. The form keeps
+the version it was opened at when it is drawn again for a refused value. As for
+[a text](#pages-and-emails), the installer applies a change only over the
+configuration that it was recorded on: when two changes are recorded before either
+is installed, the second fails, and a new Review on the page that is still open
+goes on.
+
 #### Name from ParishSoft
 
 When the Administrator leaves the Email field on New user, the page asks the
@@ -11652,6 +11682,9 @@ open Admin sessions end on their next request, and that the address can be
 added again later as a new user. Confirming records one configuration change
 and follows it until it is applied, as
 [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) describe.
+Because the dialog names the Name and role, a user changed since the page was
+read is not deleted until the page is reloaded
+([two Administrators at once](#new-and-edit-user)).
 
 ### User timeline
 
@@ -12072,10 +12105,10 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
 The email step's review is posted with `follow_on=import` and the import's
 own request key, never with addresses. The server reads that request (the
 same Administrator's, and applied) and emails the Ministry leader users its
-applied change added: the applied result, not the review's plan. A change
-applies only onto the configuration it was reviewed against, so a leader
-another Administrator imported between the review and Apply makes the
-import's Apply refused, and no email step follows. A request that is not
+applied change added: the applied result, not the review's plan. When another
+Administrator added one of these leaders between the review and Apply, the
+import's Apply is refused ([two Administrators at once](#new-and-edit-user)), and
+no email step follows; any other user added meanwhile changes nothing here. A request that is not
 this Administrator's, not an import of ParishSoft leaders (Users' Apply
 records it with its `user_leaders_import_requested` audit event), not
 applied or added no Ministry leader user is refused, and nothing is sent.

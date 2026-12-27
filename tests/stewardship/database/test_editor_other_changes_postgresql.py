@@ -327,9 +327,9 @@ def test_a_leader_installed_while_apply_waits_for_the_lock(
     review = send(browser, PAGE, typed(store.active().digest))
     read, reads = admin_editing._base_over_users, []
 
-    def moving(intent, actor):
+    def moving(*given):
         """The version as Apply reads it, and then a leader is installed."""
-        base = read(intent, actor)
+        base = read(*given)
         if len(reads) < times:
             add_leader(store, f"leader{len(reads)}@example.org")
         reads.append(base)

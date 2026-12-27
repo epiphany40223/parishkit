@@ -143,12 +143,25 @@ def same_but_users(digest, configuration):
     )
 
 
+def _over_users(refusal):
+    """The rule of an editor that reads no user, as ``record_intent`` takes it."""
+
+    def meanwhile(intent, configuration):
+        """None when only users changed since the review, else the refusal."""
+        return None if same_but_users(intent["base"], configuration) else refusal()
+
+    return meanwhile
+
+
 class _UsersMoved(Exception):
-    """Only users changed between reading the version and holding the work lock."""
+    """The version moved, by a change that does not matter to this intent,
+    between reading it and holding the work lock."""
 
 
-def _base_over_users(intent, actor):
-    """The version to record an intent on, when only users changed since its review.
+def _base_over_users(intent, actor, meanwhile):
+    """The version to record an intent on, when no change since its review matters.
+
+    ``meanwhile`` is ``record_intent``'s rule of what matters.
 
     A change already recorded keeps the version it was recorded on, so that a
     repeat is still found to be the same change. The active version is read
@@ -165,7 +178,7 @@ def _base_over_users(intent, actor):
     )
     if recorded is not None:
         return recorded
-    if same_but_users(intent["base"], runtime):
+    if meanwhile(intent, runtime) is None:
         return runtime.active_configuration.digest
     return intent["base"]
 
@@ -291,6 +304,7 @@ def confirm(
     first_campaign=False,
     policy_change=None,
     over_users=None,
+    meanwhile=None,
 ):
     """Admit one exact intent from the page; redirect to its request status.
 
@@ -301,7 +315,8 @@ def confirm(
     ``policy_change`` marks a high-impact one (``confirm_intent``). An
     editor that names its ``region`` (Create the campaign's, which its
     review dialog follows) is answered with itself instead, naming the
-    request at that region. ``over_users`` is ``record_intent``'s.
+    request at that region. ``over_users`` and ``meanwhile`` are
+    ``record_intent``'s.
     """
     receipt = confirm_intent(
         request,
@@ -318,6 +333,7 @@ def confirm(
         first_campaign=first_campaign,
         policy_change=policy_change,
         over_users=over_users,
+        meanwhile=meanwhile,
     )
     return confirmed(request, receipt, region)
 
@@ -443,6 +459,7 @@ def confirm_intent(
     direct=False,
     policy_change=None,
     over_users=None,
+    meanwhile=None,
 ):
     """Admit one exact intent; identical retries return the original receipt.
 
@@ -490,6 +507,7 @@ def confirm_intent(
         direct=direct,
         policy_change=policy_change,
         over_users=over_users,
+        meanwhile=meanwhile,
     )
 
 
@@ -520,6 +538,7 @@ def record_intent(
     policy_change=None,
     prepare=None,
     over_users=None,
+    meanwhile=None,
 ):
     """``confirm_intent`` for an intent that is already loaded.
 
@@ -537,14 +556,20 @@ def record_intent(
     lock, so when users alone move it meanwhile the change is recorded once more
     from the start, on the version found then. Every other check is the same, and
     the installer still applies the change only over the version it is recorded on.
+
+    ``meanwhile`` replaces that rule for an editor of the users themselves (#4002):
+    called with the intent and the runtime row, it returns None when no change since
+    the review matters to this one, or the refusal to raise.
     """
     # No editor may add a campaign, even with a preview signed before New
     # campaign and Copy campaign were retired (rule 10, #145). Create the
     # campaign adds the first one; each salt keeps its previews apart.
     refuse_campaign_creation(intent["patch"], first=first_campaign)
     key = UUID(intent["key"])
+    if meanwhile is None and over_users is not None:
+        meanwhile = _over_users(over_users)
     # ``admit`` reads both; the end of this function sets them for each try.
-    base, last = intent["base"], over_users is None
+    base, last = intent["base"], meanwhile is None
 
     def admit():
         """The owning work lock persists until intake's durable transaction commits."""
@@ -573,8 +598,12 @@ def record_intent(
                 != intent["snapshot"]
             ):
                 # Settings changed since the review; start a fresh one.
-                if moved and not last and same_but_users(base, configuration):
-                    raise _UsersMoved()
+                if moved and meanwhile is not None:
+                    refusal = meanwhile(intent, configuration)
+                    if refusal is not None:
+                        raise refusal
+                    if not last:
+                        raise _UsersMoved()
                 if over_users is not None and (moved or direct):
                     raise over_users()
                 raise stale_page() if direct else expired_preview(link)
@@ -614,14 +643,14 @@ def record_intent(
             attach=attach_all,
         )
 
-    if over_users is None:
+    if meanwhile is None:
         return record()
-    base = _base_over_users(intent, actor)
+    base = _base_over_users(intent, actor, meanwhile)
     try:
         return record()
     except _UsersMoved:
         # Nothing was recorded: the refusal ended that transaction.
-        base, last = _base_over_users(intent, actor), True
+        base, last = _base_over_users(intent, actor, meanwhile), True
         return record()
 
 

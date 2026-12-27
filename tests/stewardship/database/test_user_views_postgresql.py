@@ -924,15 +924,14 @@ def test_other_refusals_reach_the_dialog_in_the_servers_words(converted, monkeyp
     assert stale.status_code == 409
     assert stale["Content-Type"].startswith("application/json")
     assert json.loads(stale.content)["errors"][0]["code"] == "stale_version"
-    # A review made out of date by a change applied meanwhile.
+    # A review made out of date by a change of the same user meanwhile.
     with web():
         early = fetched(
             browser,
-            NEW,
+            edit(store, "staff@example.org"),
             {
                 "action": "preview",
                 "base_digest": store.active().digest,
-                "email": "late@example.org",
                 "name": "Late, Lou",
                 "role": "staff",
             },
@@ -945,8 +944,8 @@ def test_other_refusals_reach_the_dialog_in_the_servers_words(converted, monkeyp
     with web():
         late = fetched(browser, USERS, {"action": "confirm", "preview": signed})
     assert late.status_code == 409
-    assert json.loads(late.content)["refusal"]["message"] == (
-        "This preview is out of date."
+    assert json.loads(late.content)["refusal"]["message"].startswith(
+        "This user was changed in another tab or session"
     )
     # A self-demotion signed without the builder's guard is refused by the
     # request's own check, in words the dialog shows.
@@ -979,6 +978,7 @@ def test_other_refusals_reach_the_dialog_in_the_servers_words(converted, monkeyp
     assert refusal["fix"] == "Nothing was changed."
     assert ConfigurationChangeRequest.objects.count() == before
     assert "late@example.org" not in users(store)
+    assert users(store)["staff@example.org"] == ("S", "staff")
     assert users(store)["admin@example.org"] == ("admin", "administrator")
 
 
