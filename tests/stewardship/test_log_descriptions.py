@@ -124,6 +124,17 @@ def test_actor_kind_names_families_system_and_operator():
     assert _audit(None)["actor_kind_label"] is None
 
 
+def test_a_change_of_the_update_settings_is_said_on_its_row():
+    """The row's own sentence, beside the raw lines (#3214)."""
+    line = (
+        "check=on install=off cadence=daily day=none window=02:00-05:00 "
+        "zone=America/New_York wait=2 hold=off"
+    )
+    summary = _audit("portal_user", {"update_settings": line})["summary"]
+    assert summary.startswith("Saved: Check for new releases: on; ")
+    assert _audit("portal_user", {"outcome": "changed"})["summary"] is None
+
+
 def test_detail_fields_are_named_in_words_but_exports_keep_names():
     """The page says "Lag microseconds"; the stored field name is unchanged."""
     row = _audit("system", {"count": 7, "outcome": "succeeded"})

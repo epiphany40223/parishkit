@@ -11,6 +11,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
+from parishkit.stewardship import update_policy
 from parishkit.stewardship.audit import refusal_context
 from parishkit.stewardship.jobs.operational_content import IncidentKind
 from parishkit.stewardship.observability import (
@@ -482,6 +483,10 @@ class Action(StrEnum):
     CAMPAIGN_SETUP_FILE_CHECKED = "campaign_setup_file_checked"
     CAMPAIGN_SETUP_FILE_REFUSED = "campaign_setup_file_refused"
     CAMPAIGN_SETUP_FILE_DISCARDED = "campaign_setup_file_discarded"
+    # An Administrator saved when the server installs updates (#3214): the
+    # settings now (``update_settings``) and before (``previous_update_settings``,
+    # left out when the file could not be used), each update_policy.LINE.
+    UPDATE_SETTINGS_CHANGED = "update_settings_changed"
     # history preview, confirm and remove and export family-timeline,
     # retired by #2780 for their pages' forms; earlier events still name
     # them.
@@ -781,6 +786,11 @@ FIELDS = {
         # actor is the Administrator who cancelled it (#2874). Mirrored in
         # stewardship_safe_context_v1 (frozen migration 0225).
         "author_id",
+        # The server's update settings after and before a save (#3214): one line
+        # of closed words and a time zone's name (update_policy.LINE). Mirrored
+        # in stewardship_context_action_v1 (frozen migration 0284).
+        "update_settings",
+        "previous_update_settings",
     },
 }
 
@@ -1290,6 +1300,10 @@ def sanitize(kind, values):
             safe[key] = value
         elif key == "report_sort":
             valid = type(value) is str and value in REPORT_SORTS
+            safe[key] = value
+        elif key in {"update_settings", "previous_update_settings"}:
+            # SQL holds the pattern; only here is the time zone a known one.
+            valid = update_policy.line_values(value) is not None
             safe[key] = value
         elif key == "review_reason":
             valid = type(value) is str and 0 < len(value) <= 500 and "@" not in value
