@@ -8,7 +8,8 @@ person's next request is signed out), the ending is the ordinary
 records the Administrator. Both are in System logs' Sign-in activity.
 """
 
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
 
 import pytest
 from django.db.models import F
@@ -17,8 +18,12 @@ from django.test import Client
 from parishkit.stewardship.accounts.automation_models import AutomationLogin
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy_models import AdminRevocation, PortalUser
-from parishkit.stewardship.accounts.runtime_models import ConfigurationActivation
+from parishkit.stewardship.accounts.runtime_models import (
+    ConfigurationActivation,
+    SystemConfiguration,
+)
 from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.web.dates import format_instant
 from parishkit.stewardship.web.namespaces import ADMIN_COOKIES
 
 from ..policy_factory import address
@@ -82,6 +87,28 @@ def test_the_page_lists_every_live_session_with_sign_out(two_admins, google):  #
     for row in (mine, staff):
         assert row.session_id not in html
     assert admin.cookies[ADMIN_COOKIES[0]].value not in html
+
+
+def test_an_opened_page_has_readable_first_times(two_admins, google):  # noqa: F811
+    """A page the browser opens shows its times in the parish's zone before any
+    script runs; a script's or pk-admin's read keeps the exact text (#3840)."""
+    admin = sign_in_as(google, "admin@example.org", "admin-subject")
+    parish = SystemConfiguration.objects.get().active_configuration.parish
+    times = re.compile(r'<time datetime="([^"]+)" data-local-instant[^>]*>([^<]*)<')
+    opened = admin.get(PAGE, headers={"Sec-Fetch-Dest": "document"})
+    assert opened.status_code == 200
+    shown = times.findall(opened.content.decode())
+    assert shown
+    for stamp, text in shown:
+        assert text == format_instant(
+            datetime.fromisoformat(stamp),
+            parish.timezone,
+            parish.date_format,
+            compact=True,
+        )
+    for headers in ({"Sec-Fetch-Dest": "empty"}, {}):
+        exact = times.findall(admin.get(PAGE, headers=headers).content.decode())
+        assert exact and all(stamp == text for stamp, text in exact)
 
 
 def test_signing_out_ends_the_session_at_once_and_records_both(two_admins, google):  # noqa: F811

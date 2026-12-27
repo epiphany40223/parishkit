@@ -132,6 +132,9 @@ SERVER_INSTANTS = {
     # send really happens only when the list is shown in its schedule zone,
     # which is then the browser's (ui-conventions "Schedule previews", #1129).
     "occurrence_preview.py": "shown zone is the schedule zone",
+    # A time's first text, which the page script replaces with the browser's
+    # own time (ui-conventions "Date format", First text, #3840).
+    "web/first_times.py": "replaced by the page script",
 }
 # Form fields whose label, help or errors name a fixed zone, by (form class,
 # field).

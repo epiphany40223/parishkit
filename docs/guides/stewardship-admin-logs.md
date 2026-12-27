@@ -139,9 +139,8 @@ export increment if measurement shows a need.
 Two known limits are accepted here. The two sources are read by separate
 statements, so an entry committed between them, or written by a transaction
 older than the cursor, can be missed by a reader already past that instant; the
-newest page shows it. With scripts enabled the shared local-time enhancement
-shows minutes, so entries within one minute read alike there, while the
-unscripted page shows the full UTC instant.
+newest page shows it. The page script shows each entry's time to the second,
+so entries within one second read alike.
 
 An error page gives filter guidance only when a filter was the problem: a denied
 reader or an outage submitted nothing that could be corrected.

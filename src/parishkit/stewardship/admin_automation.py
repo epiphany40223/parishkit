@@ -72,7 +72,9 @@ MIDDLEWARE_REVIEWED = {
         "runs; keeps the invocation's correlation for dispatcher requests"
     ),
     "parishkit.stewardship.request_scope.RequestScopeMiddleware": "runs",
-    "parishkit.stewardship.accounts.branding_context.DateFormatMiddleware": "runs",
+    "parishkit.stewardship.accounts.branding_context.DateFormatMiddleware": (
+        "runs; no browser opens the page, so its times keep their exact text"
+    ),
     "parishkit.stewardship.web.security.SecurityBoundaryMiddleware": (
         "runs; the request names the web's own host"
     ),
