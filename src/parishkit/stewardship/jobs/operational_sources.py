@@ -8,6 +8,29 @@ from .operational_content import IncidentKind, IncidentLevel
 from .operational_policy import IncidentPolicy
 from .operational_storage import record_observation
 
+# The kind each CRITICAL entry opens; any other event is system_failure. The
+# database checks the same list for every entry it is told was taken in
+# (stewardship_ops_log_receipt_binding_v1), and one disagreement stops every
+# alert that starts from the log: test_incident_kinds.py compares the two.
+EVENT_KINDS = {
+    Event.TASK_FAILED: IncidentKind.TASK_FAILED,
+    Event.FACT_DRIFT: IncidentKind.STORAGE_INTEGRITY,
+    Event.SOURCE_INVALID: IncidentKind.SOURCE_REFRESH_FAILED,
+    Event.SOURCE_TENANT_MISMATCH: IncidentKind.SOURCE_TENANT_MISMATCH,
+    Event.SOURCE_DESTRUCTIVE_CHANGE: IncidentKind.SOURCE_DESTRUCTIVE_CHANGE,
+    Event.SOURCE_HELD: IncidentKind.SOURCE_REFRESH_FAILED,
+    Event.SOURCE_CREDENTIAL_FAILED: IncidentKind.SOURCE_REFRESH_FAILED,
+    Event.SOURCE_PROVIDER_FAILED: IncidentKind.SOURCE_REFRESH_FAILED,
+    Event.MAIL_PROVIDER_FAILED: IncidentKind.MAIL_PROVIDER_UNAVAILABLE,
+    Event.BOUNDARY_LAG: IncidentKind.SCHEDULER_LAG,
+    Event.DUE_WORK_LAG: IncidentKind.SCHEDULER_LAG,
+    Event.PRODUCTION_CLEANUP_FAILED: IncidentKind.PRODUCTION_CLEANUP_FAILED,
+    Event.WEB_UNHEALTHY: IncidentKind.WEB_UNHEALTHY,
+    Event.FAMILY_SUBMIT_FAILED: IncidentKind.FAMILY_SUBMIT_FAILED,
+    Event.BACKUP_KEY_UNUSABLE: IncidentKind.BACKUP_KEY_UNUSABLE,
+    Event.RETRY_REFUSAL_UNRECORDED: IncidentKind.RETRY_REFUSAL_UNRECORDED,
+}
+
 
 def configured_policy():
     """Online startup supplies validated YAML; standalone tests use safe defaults."""
@@ -27,22 +50,7 @@ def critical_log(event):
     """
     if not isinstance(event, Event):
         raise TypeError("Operational classification requires a typed event.")
-    kind = {
-        Event.TASK_FAILED: IncidentKind.TASK_FAILED,
-        Event.FACT_DRIFT: IncidentKind.STORAGE_INTEGRITY,
-        Event.SOURCE_INVALID: IncidentKind.SOURCE_REFRESH_FAILED,
-        Event.SOURCE_TENANT_MISMATCH: IncidentKind.SOURCE_TENANT_MISMATCH,
-        Event.SOURCE_DESTRUCTIVE_CHANGE: IncidentKind.SOURCE_DESTRUCTIVE_CHANGE,
-        Event.SOURCE_HELD: IncidentKind.SOURCE_REFRESH_FAILED,
-        Event.SOURCE_CREDENTIAL_FAILED: IncidentKind.SOURCE_REFRESH_FAILED,
-        Event.SOURCE_PROVIDER_FAILED: IncidentKind.SOURCE_REFRESH_FAILED,
-        Event.MAIL_PROVIDER_FAILED: IncidentKind.MAIL_PROVIDER_UNAVAILABLE,
-        Event.BOUNDARY_LAG: IncidentKind.SCHEDULER_LAG,
-        Event.DUE_WORK_LAG: IncidentKind.SCHEDULER_LAG,
-        Event.PRODUCTION_CLEANUP_FAILED: IncidentKind.PRODUCTION_CLEANUP_FAILED,
-        Event.WEB_UNHEALTHY: IncidentKind.WEB_UNHEALTHY,
-        Event.FAMILY_SUBMIT_FAILED: IncidentKind.FAMILY_SUBMIT_FAILED,
-    }.get(event, IncidentKind.SYSTEM_FAILURE)
+    kind = EVENT_KINDS.get(event, IncidentKind.SYSTEM_FAILURE)
     return record_observation(kind, IncidentLevel.CRITICAL, policy=configured_policy())
 
 

@@ -3122,7 +3122,9 @@ failure kind
 `backup_key_unusable`. Before it exits it tries to record the CRITICAL
 operational entry `backup_key_unusable` (schema `failure`), which, like
 every CRITICAL entry, opens an incident and alerts at once, rather than
-leaving the problem to the overdue rule a day later. Migration 0213
+leaving the problem to the overdue rule a day later. The incident, of the kind
+`backup_key_unusable`, [ends with the next finished
+backup](../background-processing/spec.md#how-an-incident-ends). Migration 0213
 (**Schema**, below) adds the entry to the backup worker's list in the
 operational log's writer trigger, so the write is best-effort: on a
 database without 0213 (or one the worker cannot reach) the trigger or the

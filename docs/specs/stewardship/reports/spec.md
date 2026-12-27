@@ -780,7 +780,8 @@ last one fails, the run fails for good with a CRITICAL `task_failed` entry
 (failure `report_facts`), which opens the Background task failed incident
 and its alert, so an Administrator learns that the totals stopped
 updating. As with a failed fact verification, a later update that succeeds
-does not resolve the incident.
+does not resolve the incident; [six hours without another
+failure](../background-processing/spec.md#how-an-incident-ends) do.
 
 The worker rebuilds only affected dates where that is provably equivalent and
 otherwise rebuilds the complete small campaign series. Historical-scope changes

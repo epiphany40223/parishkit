@@ -32,9 +32,9 @@ CREATE TABLE "stewardship_ops_notice" (
 );
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "stewardship_jobs_operationalincident_positive_version" CHECK ("version" >= 1);
 CREATE UNIQUE INDEX "ops_incident_active_kind" ON "stewardship_ops_incident" ("kind") WHERE "resolved_at" IS NULL;
-ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_kind" CHECK ("kind"::text = ANY(ARRAY[('database_unavailable'::varchar)::text, ('storage_integrity'::varchar)::text, ('task_failed'::varchar)::text, ('system_failure'::varchar)::text, ('source_refresh_failed'::varchar)::text, ('source_stale'::varchar)::text, ('source_tenant_mismatch'::varchar)::text, ('source_destructive_change'::varchar)::text, ('mail_provider_unavailable'::varchar)::text, ('scheduler_lag'::varchar)::text, ('worker_unavailable'::varchar)::text, ('admin_abuse'::varchar)::text, ('family_abuse'::varchar)::text, ('limiter_unavailable'::varchar)::text, ('limiter_state_lost'::varchar)::text, ('publication_ambiguous'::varchar)::text, ('production_cleanup_failed'::varchar)::text, ('backup_rpo_breach'::varchar)::text, ('backup_offsite_failed'::varchar)::text, ('backup_key_changed'::varchar)::text, ('source_retention_failing'::varchar)::text, ('purge_inconsistency'::varchar)::text, ('purge_cleanup_failed'::varchar)::text, ('automation_approved'::varchar)::text, ('automation_irreversible'::varchar)::text, ('automation_policy_change'::varchar)::text, ('automation_refused'::varchar)::text, ('web_unhealthy'::varchar)::text, ('family_submit_failed'::varchar)::text, ('update_failed'::varchar)::text, ('update_checks_stopped'::varchar)::text, ('disk_low'::varchar)::text, ('mail_preparation_failed'::varchar)::text, ('send_emails_failed'::varchar)::text]));
+ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_kind" CHECK ("kind"::text = ANY(ARRAY[('database_unavailable'::varchar)::text, ('storage_integrity'::varchar)::text, ('task_failed'::varchar)::text, ('system_failure'::varchar)::text, ('source_refresh_failed'::varchar)::text, ('source_stale'::varchar)::text, ('source_tenant_mismatch'::varchar)::text, ('source_destructive_change'::varchar)::text, ('mail_provider_unavailable'::varchar)::text, ('scheduler_lag'::varchar)::text, ('worker_unavailable'::varchar)::text, ('admin_abuse'::varchar)::text, ('family_abuse'::varchar)::text, ('limiter_unavailable'::varchar)::text, ('limiter_state_lost'::varchar)::text, ('publication_ambiguous'::varchar)::text, ('production_cleanup_failed'::varchar)::text, ('backup_rpo_breach'::varchar)::text, ('backup_offsite_failed'::varchar)::text, ('backup_key_changed'::varchar)::text, ('source_retention_failing'::varchar)::text, ('purge_inconsistency'::varchar)::text, ('purge_cleanup_failed'::varchar)::text, ('automation_approved'::varchar)::text, ('automation_irreversible'::varchar)::text, ('automation_policy_change'::varchar)::text, ('automation_refused'::varchar)::text, ('web_unhealthy'::varchar)::text, ('family_submit_failed'::varchar)::text, ('update_failed'::varchar)::text, ('update_checks_stopped'::varchar)::text, ('disk_low'::varchar)::text, ('mail_preparation_failed'::varchar)::text, ('send_emails_failed'::varchar)::text, ('backup_key_unusable'::varchar)::text, ('retry_refusal_unrecorded'::varchar)::text]));
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_levels" CHECK ("level"::text = ANY(ARRAY[('WARNING'::varchar)::text, ('CRITICAL'::varchar)::text]) AND "signal_level"::text = ANY(ARRAY[('WARNING'::varchar)::text, ('CRITICAL'::varchar)::text]));
-ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_action" CHECK ("action"::text = ANY(ARRAY[('observe'::varchar)::text, ('resolve'::varchar)::text]));
+ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_action" CHECK ("action"::text = ANY(ARRAY[('observe'::varchar)::text, ('remind'::varchar)::text, ('resolve'::varchar)::text]));
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_windows" CHECK ("suppression_seconds">=60 AND "suppression_seconds"<=86400 AND ("escalation_seconds">=60 AND "escalation_seconds"<=86400));
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_shape" CHECK (("occurrences" >= 1 AND "last_seen" >= ("first_seen") AND ("resolved_at" IS NULL OR "resolved_at" >= ("last_seen")) AND (("last_notice_at" IS NULL AND "level" = 'WARNING') OR ("last_notice_at" >= ("first_seen") AND "level" = 'CRITICAL' AND "last_notice_at" IS NOT NULL))));
 CREATE INDEX "stewardship_ops_incident_correlation_id_baa1e1c5" ON "stewardship_ops_incident" ("correlation_id");
@@ -103,12 +103,20 @@ BEGIN
         IF NEW.level='CRITICAL' THEN NEW.last_notice_at := NEW.first_seen; END IF;
         RETURN NEW;
     END IF;
+    -- A clock that ran ahead and was put back: the episode stands still until
+    -- the clock has passed it again. Refusing the change would undo the whole
+    -- collection, and with it every other alert, each minute (#3766).
+    instant := GREATEST(instant, OLD.last_seen);
     -- The writer supplies a signal, not a forged count, time or notification.
-    IF OLD.resolved_at IS NOT NULL OR instant<OLD.last_seen
+    IF OLD.resolved_at IS NOT NULL
        OR ROW(NEW.level,NEW.last_seen,NEW.occurrences,NEW.last_notice_at,NEW.resolved_at)
           IS DISTINCT FROM ROW(OLD.level,OLD.last_seen,OLD.occurrences,OLD.last_notice_at,OLD.resolved_at) THEN
         RAISE EXCEPTION 'Operational episode derived state is owner controlled' USING ERRCODE='23514';
     END IF;
+    -- The pause after the last notice, before the next one (below).
+    repeat_gap := LEAST(make_interval(secs=>86400),
+        GREATEST(make_interval(secs=>OLD.suppression_seconds),
+                 OLD.last_notice_at-OLD.first_seen));
     IF NEW.action='resolve' THEN
         IF NEW.signal_level IS DISTINCT FROM OLD.signal_level THEN
             RAISE EXCEPTION 'Recovery cannot replace the observation' USING ERRCODE='23514';
@@ -117,8 +125,29 @@ BEGIN
         -- A backup key change is announced once (#2637): its end sends
         -- nothing, so its last notice time stays the one it sent.
         IF OLD.last_notice_at IS NOT NULL AND OLD.kind<>'backup_key_changed' THEN
-            NEW.last_notice_at := instant;
+            -- Nor does the end of a kind that ends by six quiet hours (#3766;
+            -- QUIET_KINDS in jobs/operational_policy.py).
+            IF OLD.kind NOT IN ('task_failed','storage_integrity','system_failure','retry_refusal_unrecorded') THEN
+                NEW.last_notice_at := instant;
+            END IF;
         END IF;
+    ELSIF NEW.action='remind' THEN
+        -- A failure in the pause between repeats sends nothing, and nothing
+        -- observes it again. It is told when the pause is over or, for a kind
+        -- that ends by six quiet hours, just before it ends (#3766;
+        -- reminder_due and TOLD_LATER_KINDS in jobs/operational_policy.py).
+        -- It counts no observation, and one notice tells of the whole pause.
+        IF NEW.signal_level IS DISTINCT FROM OLD.signal_level
+           OR OLD.level<>'CRITICAL' OR OLD.last_seen<=OLD.last_notice_at
+           OR OLD.kind NOT IN
+              ('task_failed','storage_integrity','system_failure','retry_refusal_unrecorded',
+               'backup_key_unusable','production_cleanup_failed','family_submit_failed')
+           OR NOT (instant-OLD.last_notice_at >= repeat_gap
+               OR (OLD.kind IN ('task_failed','storage_integrity','system_failure','retry_refusal_unrecorded')
+                   AND instant-OLD.last_seen >= make_interval(hours=>6))) THEN
+            RAISE EXCEPTION 'Operational episode has nothing to tell yet' USING ERRCODE='23514';
+        END IF;
+        NEW.last_notice_at := instant;
     ELSIF NEW.action='observe' THEN
         NEW.last_seen := instant;
         NEW.occurrences := CASE WHEN OLD.occurrences=9223372036854775807
@@ -141,9 +170,6 @@ BEGIN
             -- failure, and source health checks its recovery only once data
             -- is no longer overdue, so holding for as long as it is open
             -- could silence overdue data all night.)
-            repeat_gap := LEAST(make_interval(secs=>86400),
-                GREATEST(make_interval(secs=>OLD.suppression_seconds),
-                         OLD.last_notice_at-OLD.first_seen));
             IF OLD.level='WARNING'
                OR (OLD.kind<>'backup_key_changed'
                    AND instant-OLD.last_notice_at >= repeat_gap
@@ -175,7 +201,10 @@ BEGIN
             -- A backup key change is announced once (#2637): no notice
             -- when its key-change window ends.
             IF OLD.last_notice_at IS NOT NULL AND NEW.kind<>'backup_key_changed' THEN
-                notice_phase := 'resolved';
+                -- Nor when six quiet hours end an episode (#3766).
+                IF NEW.kind NOT IN ('task_failed','storage_integrity','system_failure','retry_refusal_unrecorded') THEN
+                    notice_phase := 'resolved';
+                END IF;
             END IF;
         ELSIF OLD.level='WARNING' AND NEW.level='CRITICAL' THEN
             notice_phase := 'escalated';
@@ -263,7 +292,7 @@ BEGIN
         AND r.lease_expires_at>clock_timestamp()
         AND l.level='CRITICAL' AND l.correlation_id=NEW.correlation_id
         AND i.version=NEW.incident_version AND i.level='CRITICAL' AND i.resolved_at IS NULL
-        AND i.correlation_id=NEW.correlation_id AND i.kind=CASE l.event
+        AND i.correlation_id=NEW.correlation_id AND (i.kind=CASE l.event
             WHEN 'task_failed' THEN 'task_failed'
             WHEN 'fact_drift' THEN 'storage_integrity'
             WHEN 'source_refresh_invalid' THEN 'source_refresh_failed'
@@ -278,7 +307,13 @@ BEGIN
             WHEN 'production_cleanup_failed' THEN 'production_cleanup_failed'
             WHEN 'web_unhealthy' THEN 'web_unhealthy'
             WHEN 'family_submit_failed' THEN 'family_submit_failed'
+            WHEN 'backup_key_unusable' THEN 'backup_key_unusable'
+            WHEN 'retry_refusal_unrecorded' THEN 'retry_refusal_unrecorded'
             ELSE 'system_failure' END
+            -- The release before #3766 files these two as system_failure. If it
+            -- runs on this schema, refusing that would stop every alert.
+            OR (i.kind='system_failure'
+                AND l.event IN ('backup_key_unusable','retry_refusal_unrecorded')))
     ) THEN
         RAISE EXCEPTION 'Critical log intake requires exact current ownership' USING ERRCODE='23514';
     END IF;

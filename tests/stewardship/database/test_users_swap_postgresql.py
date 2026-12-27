@@ -853,6 +853,9 @@ LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # 0282 (#3714) creates one function (``NEW_MEMBER_READS``) and replaces the refresh
 # check guard, which 0249's rerun brings back older: it runs again whole, last of
 # all, after its function is dropped.
+# 0283 (#3766) creates nothing: it replaces 0275's alert content and the incident
+# functions that 0248's rerun brings back older, with the kinds 0266's does, so it
+# runs again whole, after them.
 NEW_MEMBER_READS = ("public.stewardship_new_member_ministry_held_v1(uuid,uuid)",)
 QUESTION_FUNCTIONS = (
     "public.stewardship_family_words_v1(jsonb,integer,boolean)",
@@ -3575,6 +3578,14 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_responses", "0055_new_member_request_checks")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0283 (#3766) after them: 0248's, 0266's and 0275's reruns know neither
+            # its kinds nor its ends.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_jobs", "0059_incident_ends")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

@@ -61,7 +61,7 @@ class OperationalIncident(MutableRecord):
                 name="ops_incident_levels",
             ),
             models.CheckConstraint(
-                condition=models.Q(action__in=("observe", "resolve")),
+                condition=models.Q(action__in=("observe", "remind", "resolve")),
                 name="ops_incident_action",
             ),
             models.CheckConstraint(

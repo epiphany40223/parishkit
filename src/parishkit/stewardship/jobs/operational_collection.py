@@ -29,6 +29,12 @@ from .failed_send_health import (
     observe_failed_sends,
     observe_mail_preparation,
 )
+from .incident_ends import (
+    end_finished_cleanup,
+    end_quiet_incidents,
+    needs_incident_ends,
+    tell_later,
+)
 from .mail_health import needs_mail_observation, observe_mail_health
 from .models import TaskRun
 from .operational_models import OperationalLogReceipt
@@ -56,6 +62,8 @@ BATCH_SIZE = 50
 HEALTH_CHECKS = {
     "source_health_check": (Event.SOURCE_INVALID, "CRITICAL"),
     "mail_health_check": (Event.TASK_FAILED, "ERROR"),
+    # Also the checks of ``incident_ends`` and an entry that could not be taken
+    # in, which need no word of their own.
     "due_work_health_check": (Event.TASK_FAILED, "ERROR"),
     "backup_health_check": (Event.TASK_FAILED, "ERROR"),
     "web_health_check": (Event.TASK_FAILED, "ERROR"),
@@ -109,6 +117,7 @@ def produce_collection(guard):
             and not needs_update_observation()
             and not needs_disk_observation()
             and not needs_failed_send_observation()
+            and not needs_incident_ends()
         ):
             return ()
         key = _minute_key(database_now())
@@ -191,32 +200,83 @@ def _execute(execution, read_disk):
     if connection.in_atomic_block or not execution.control.active:
         raise StorageInvariantError("Operational intake requires maintained ownership.")
     disk = read_disk()
+
+    def report(check, error):
+        """Record that ``check`` failed: its name and the failure's category
+        (#633), never the exception's values. Not when this task lost its claim.
+        """
+        event, level = HEALTH_CHECKS[check]
+        execution.check()
+        operational(
+            event,
+            level=level,
+            schema=ContextKind.FAILURE,
+            context={
+                "failure": check,
+                "failure_kind": failure_kind_of(error),
+                "task_id": execution.claim.run_id,
+                "outcome": Outcome.FAILED,
+            },
+        )
+
+    def run_check(check, observe):
+        """Run one check in its own savepoint.
+
+        A defect in it must not roll back unrelated alert intake, and a failed
+        sample keeps no partial health effects.
+        """
+        try:
+            with transaction.atomic():
+                observe()
+        except Exception as error:
+            report(check, error)
+
+    def take_in(record):
+        """Observe one entry's failure, and acknowledge the entry."""
+        with correlation(record.correlation_id):
+            incident = critical_log(Event(record.event))
+            OperationalLogReceipt.objects.create(
+                log=record,
+                incident=incident,
+                incident_version=incident.version,
+                run_id=execution.claim.run_id,
+                fence=execution.claim.fence,
+                worker_id=execution.claim.worker_id,
+                actor_id=execution.claim.worker_id,
+            )
+
     with execution.effect():
+        # First, so that a new failure in this page opens an incident of its own
+        # and alerts at once, also when this task has not run for hours (#3766).
+        run_check("due_work_health_check", end_quiet_incidents)
         # Work-order serialization excludes another collector while reading the
         # absent receipts. The producer's log remains immutable and independently
-        # durable; notice failure rolls back this entire page, not the source log.
-        page = list(
-            pending_logs()
-            .only("id", "event", "correlation_id")
-            .order_by("created_at", "pk")[:BATCH_SIZE]
-        )
-        for record in page:
-            execution.check()
-            with correlation(record.correlation_id):
-                incident = critical_log(Event(record.event))
-                OperationalLogReceipt.objects.create(
-                    log=record,
-                    incident=incident,
-                    incident_version=incident.version,
-                    run_id=execution.claim.run_id,
-                    fence=execution.claim.fence,
-                    worker_id=execution.claim.worker_id,
-                    actor_id=execution.claim.worker_id,
-                )
-        # Each health check runs in its own savepoint: a defect in one must not
-        # roll back unrelated alert intake, and a failed sample keeps no
-        # partial health effects. The durable entry names the check and the
-        # failure's category (#633), never the exception's values.
+        # durable. An entry that can't be taken in keeps neither notice nor
+        # receipt, and is tried again each minute; the others, and the checks
+        # below, go on (#3766). One ERROR entry a minute says so.
+        pending = pending_logs().only("id", "event", "correlation_id")
+        taken, failure = 0, None
+
+        def take_page(page):
+            """Take in each entry of ``page``, in a savepoint of its own."""
+            nonlocal taken, failure
+            for record in page:
+                execution.check()
+                try:
+                    with transaction.atomic():
+                        take_in(record)
+                    taken += 1
+                except Exception as error:
+                    failure = failure or error
+
+        oldest = list(pending.order_by("created_at", "pk")[:BATCH_SIZE])
+        take_page(oldest)
+        if failure is not None:
+            # Entries that can't be taken in stay the oldest, and would fill the
+            # page in the end: the newest are taken in too, oldest first.
+            newest = pending.exclude(pk__in=[record.pk for record in oldest])
+            take_page(list(newest.order_by("-created_at", "-pk")[:BATCH_SIZE])[::-1])
+            report("due_work_health_check", failure)
         for check, observe in (
             ("source_health_check", observe_source_health),
             ("mail_health_check", observe_mail_health),
@@ -229,25 +289,12 @@ def _execute(execution, read_disk):
             ("update_health_check", observe_update_failure),
             ("update_health_check", observe_update_checks),
             ("disk_health_check", partial(observe_disk, *disk)),
+            ("due_work_health_check", end_finished_cleanup),
+            # Last: what a check above has ended is not told again.
+            ("due_work_health_check", tell_later),
         ):
-            event, level = HEALTH_CHECKS[check]
-            try:
-                with transaction.atomic():
-                    observe()
-            except Exception as error:
-                execution.check()
-                operational(
-                    event,
-                    level=level,
-                    schema=ContextKind.FAILURE,
-                    context={
-                        "failure": check,
-                        "failure_kind": failure_kind_of(error),
-                        "task_id": execution.claim.run_id,
-                        "outcome": Outcome.FAILED,
-                    },
-                )
-        execution.progress(len(page), len(page), phase=TaskPhase.VERIFYING)
+            run_check(check, observe)
+        execution.progress(taken, taken, phase=TaskPhase.VERIFYING)
         execution.transition("complete")
 
 

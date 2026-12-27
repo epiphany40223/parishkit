@@ -162,7 +162,11 @@ severity escalation, sustained-warning escalation and one recovery notice for
 previously notified incidents. Resolved history is never reopened; a recurrence
 starts a new episode. Counters saturate without stopping notification work.
 Owning producers must resolve healthy conditions: elapsed time alone does not
-prove a warning continued through an unobserved interval. The durable owner must
+prove a warning continued through an unobserved interval. (Since
+[#3766](https://github.com/epiphany40223/parishkit/issues/3766), kinds that
+nothing can prove over
+[end by six quiet hours](../specs/stewardship/background-processing/spec.md#how-an-incident-ends).)
+The durable owner must
 supply database time, serialize the episode and persist the transition together
 with its notification occurrence; these functions grant no delivery authority.
 
@@ -220,6 +224,9 @@ notice; later repeats back off to at most one a day, as
 [Critical errors and notification](../specs/stewardship/background-processing/spec.md#critical-errors-and-notification)
 describes. A few kinds repeat once a day whatever this says, such as those about
 [mail that waits for a person](../specs/stewardship/background-processing/spec.md#mail-that-waits-for-a-person).
+The six quiet hours after which
+[some incidents end](../specs/stewardship/background-processing/spec.md#how-an-incident-ends)
+are fixed.
 
 Each window is bounded to 60–86,400 seconds. Services read the policy from
 their rendered configuration, which provisioning writes from the deployment

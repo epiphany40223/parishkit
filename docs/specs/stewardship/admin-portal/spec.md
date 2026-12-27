@@ -1653,9 +1653,11 @@ title says when every listed problem has ended, so a past outage does not read
 as a current one: a kind of problem has ended once the operational intake has
 taken in each of its counted entries and every incident they opened has
 [resolved](../background-processing/spec.md#what-went-wrong-and-recovery)
-(#633). Some incidents have no recovery today, among them those of
-`task_failed`, `fact_drift` and `backup_key_unusable`, so their groups never
-read "ended" ([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
+(#633). A problem that nothing can prove over never reads "ended", and keeps the
+link to its tile: `task_failed`, `fact_drift`, `retry_refusal_unrecorded` and
+any event without a kind of its own, whose incidents resolve after [six quiet
+hours](../background-processing/spec.md#how-an-incident-ends) all the same
+([#3766](https://github.com/epiphany40223/parishkit/issues/3766)).
 The banner costs the Admin page one query, shared with the delivery
 warning count. It is distinct from security-event acknowledgement, which is per
 recipient. Acknowledge acts [in place](../ui-conventions/spec.md#in-place-controls): the server still

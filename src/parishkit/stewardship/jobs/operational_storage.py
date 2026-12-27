@@ -6,7 +6,8 @@ from parishkit.stewardship.observability import current_correlation
 
 from .operational_content import IncidentKind, IncidentLevel
 from .operational_models import OperationalIncident
-from .operational_policy import IncidentPolicy
+from .operational_policy import TOLD_LATER_KINDS, IncidentPolicy, reminder_due
+from .ownership import database_now
 
 
 def record_observation(kind, level, *, policy):
@@ -47,11 +48,39 @@ def record_observation(kind, level, *, policy):
         return row
 
 
+def record_reminder(kind):
+    """Tell of a failure that fell in the pause between repeats, once it is due.
+
+    Counts no observation: the notice gives the time of the last one. Returns
+    the open episode, or None without one. The state trigger refuses a reminder
+    before its time, so no caller can send one for each failure.
+    """
+    if kind not in TOLD_LATER_KINDS:
+        raise ValueError("Only a failure that is not observed again is told later.")
+    with transaction.atomic(), connection.cursor() as cursor:
+        _lock(cursor, kind)
+        row = (
+            OperationalIncident.objects.select_for_update()
+            .filter(kind=kind.value, resolved_at__isnull=True)
+            .first()
+        )
+        if row is not None and reminder_due(row, database_now()):
+            OperationalIncident.objects.filter(pk=row.pk).update(
+                action="remind",
+                version=row.version + 1,
+                actor_id=None,
+                correlation_id=current_correlation(),
+            )
+            row.refresh_from_db()
+        return row
+
+
 def record_recovery(kind, *, healthy_since=None):
     """Resolve once, optionally fencing against failures after healthy proof began.
 
     The optional cutoff is checked under the same episode lock as observation;
-    an older healthy sample cannot erase a newly recorded failure.
+    an older healthy sample cannot erase a newly recorded failure. The end of a
+    kind in ``QUIET_KINDS`` sends no notice (the notice trigger).
     """
     if not isinstance(kind, IncidentKind):
         raise TypeError("Typed operational incident kind is required.")

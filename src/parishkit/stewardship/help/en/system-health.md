@@ -17,6 +17,7 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-loaded-tip.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-giving.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-owner.html
+  - src/parishkit/stewardship/jobs/incident_ends.py
   - src/parishkit/stewardship/jobs/update_health.py
 ---
 
@@ -203,9 +204,11 @@ describes the nightly schedule.
 
 A backup refused because the server has no usable
 [backup encryption key](help:backup-encryption-key) is an Error: no backup is
-taken until the server operator installs the parish's public key. A backup
-sealed to a different key than the one before it, or than the one set, is a
-Warning until someone checks it.
+taken until the server operator installs the parish's public key. The error and
+its alert end when a backup has finished again.
+
+A backup sealed to a different key than the one before it, or than the one
+set, is a Warning until someone checks it.
 
 **Take a backup now** asks the server, which checks for requests every five
 minutes and waits for a Family email send, or an update of the server, to
@@ -372,6 +375,28 @@ operator. On the server's command line, `pk-admin`, it always says so.
 Most alerts, by email and in Slack, end with a link to the page that shows the
 problem. Sign in first if you're asked to. If the link in Slack can't be
 tapped, copy the address into your browser.
+
+## When an alert ends {#alert-ends}
+
+While a problem lasts, most alerts come again, less and less often, down to
+once a day. A few come only once, such as “Campaign preparation cleanup failed”,
+so no new message doesn't mean that the problem is over. For most problems a
+last message says RESOLVED when it is.
+
+A few alerts end without a message, after six hours without a new failure:
+
+- “Background task failed”
+- “Storage integrity requires attention”
+- “System operation requires attention”
+- “A refused email address could not be set aside”
+
+The site can't tell whether the cause of these is gone. So look into the first
+alert, and don't wait for another message. Home still lists the problem for 24
+hours, or until you acknowledge it. If it happens again after the six hours, a
+new alert comes at once.
+
+If it happens again soon after an alert, the next message can take a while. It
+covers everything since the last one. System logs shows each failure at once.
 
 ## Alerts about updates {#update-alerts}
 
