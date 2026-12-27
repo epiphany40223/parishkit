@@ -28,6 +28,10 @@ Times are in your computer's time zone.
 3. If the Family made a mistake, choose **Edit**. Correct the amount, the
    frequency or the [share methods](help:glossary#share-method).
 
+**Ignore** leaves the Family's pledge in every total. To take out a duplicate,
+**Edit** it to $0 instead, then choose **Entered by hand**: there is nothing to
+type.
+
 The Family's answer stays beside your value.
 [Using the review lists](help:review-lists) has notes, deciding several and
 [what a row shows](help:review-lists#row).
@@ -53,13 +57,17 @@ decision takes a note if you like.
    says so: choose XLSX or CSV, or narrow the filters.
 3. Choose **Entered by hand** on its row.
 
+If a row says “ParishSoft already holds this amount”, check the frequency in
+ParishSoft before you mark it. **Confirmed** means that ParishSoft holds the
+amount: this portal can't check the frequency there.
+
 ## When ParishSoft differs {#differs}
 
 A **Conflict** means ParishSoft changed after the Family answered. Set
 **Stage** to **Conflict**, choose **Apply filters**, and decide those pledges
 too.
 
-**Entered incorrectly** means ParishSoft holds a different pledge than the one
+**Entered incorrectly** means ParishSoft holds a different amount than the one
 you accepted. Correct it in ParishSoft. The next
 [ParishSoft refresh](help:glossary#parishsoft-refresh) checks it again.
 
@@ -76,6 +84,8 @@ and, for a change you ignored, ParishSoft's value where the form can show it,
 otherwise the Family's own answer. Edit a Family's answer only to make it
 consistent (for example “St.” for “Street”) or to make a correction the Family
 asked for.
+
+Taking out a duplicate pledge, as above, is the one other reason to edit.
 
 ## When a Family can't contribute {#cannot}
 

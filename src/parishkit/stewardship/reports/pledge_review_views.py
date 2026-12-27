@@ -89,7 +89,6 @@ from parishkit.stewardship.web.exports import (
 from parishkit.stewardship.web.refusals import Refusal, only_reads, with_status_code
 from parishkit.stewardship.web.responses import campaign_response
 from parishkit.stewardship.web.review_worklist import (
-    ALREADY_HELD,
     DECISION_FIELDS,
     NOT_SEEN,
     Column,
@@ -254,8 +253,14 @@ CHANGED = "The Family changed its pledge after the last decision."
 # A To review or To enter by hand pledge ParishSoft already holds (refresh
 # rule 1, strict phase order, #1890): it keeps its stage, saying so. Until
 # #1890 such a To review pledge was Confirmed with no reviewer ("Already in
-# ParishSoft."); its stage is derived, so it now reads as this too.
-HELD = ALREADY_HELD
+# ParishSoft."); its stage is derived, so it now reads as this too. Only the
+# amount is compared (``pledge_refresh``), so the words claim no more than
+# that and ``held_words`` adds the frequency to check (#4030). Share methods
+# are not named: ParishSoft does not hold them (review pipeline spec,
+# "Baseline stage").
+HELD = "ParishSoft already holds this amount."
+# An Ignored pledge's own ``NOW_MATCHES``, for the same reason (#4030).
+IGNORED_HELD = "ParishSoft now holds the Family's amount."
 # The same at $0.00: no pledge in ParishSoft and none to enter (such as a
 # Family that cannot contribute), so the words do not claim ParishSoft
 # holds something.
@@ -981,14 +986,25 @@ def row_label(row):
     return row["family_name"] or f"Family {row['family_duid']}"
 
 
+def held_words(row):
+    """``HELD``, then to check the frequency, which nothing compared (#4030).
+
+    Only when the pledge to enter (``to_enter``) has a frequency.
+    """
+    _amount, frequency, _shares = to_enter(row)
+    return HELD if frequency in ("", NO_FREQUENCY) else f"{HELD} Check the frequency."
+
+
 def _stage_line(row, decision, principal=None):
     """The line under a row's Stage, as safe HTML (or "").
 
     The decision the stage word does not already say (Accepted (edited)),
-    that a To review or To enter by hand pledge ParishSoft already holds
-    keeps its stage (#1890; its latest counting check, or the submit's,
-    found the amount to enter), or at $0.00 that there is nothing to enter
-    (#1747), who marked an entered
+    that ParishSoft already holds a To review or To enter by hand pledge's
+    amount, which keeps its stage (#1890; its latest counting check, or the
+    submit's, found the amount to enter), and to check its frequency there
+    (``held_words``), or at $0.00 that there is nothing to enter
+    (#1747), that ParishSoft now holds an Ignored pledge's amount (refresh
+    rule 1: noted, never a stage), who marked an entered
     pledge and when (by name, linked for a ``principal`` who may open users'
     Timelines, #2259), and, for a pledge the Family changed after its last
     decision, that the decision is no longer in force.
@@ -998,7 +1014,9 @@ def _stage_line(row, decision, principal=None):
     item = row["item"]
     if found.stage in BEFORE_STEP and item.check == "confirmed":
         nothing = item.observed is not None and item.observed == 0
-        parts.append(format_html("{}", NOTHING if nothing else HELD))
+        parts.append(format_html("{}", NOTHING if nothing else held_words(row)))
+    if found.stage is Stage.IGNORED and item.check == "ignored_now_matches":
+        parts.append(format_html("{}", IGNORED_HELD))
     if item.review and not item.in_force:
         parts.append(format_html("{}", CHANGED))
     by, at = mark(row)
@@ -1058,11 +1076,6 @@ def decorate(rows):
                 # ParishSoft (the component's shows_now), #1704.
                 "parishsoft_now": parishsoft_amount(row),
                 "not_seen": row.get("not_seen", False),
-                # Refresh rule 1 on an Ignored pledge: noted, never a stage.
-                "now_matches": (
-                    row["placement"].stage is Stage.IGNORED
-                    and item.check == "ignored_now_matches"
-                ),
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
                 "submitted_at": row["submitted_at"],
                 "decided_by": row["decided_by"] if in_force else "",

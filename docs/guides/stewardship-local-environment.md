@@ -497,8 +497,9 @@ ParishSoft before, C the answer being carried forward):
 - **Confirmed**: mark the item Entered by hand (or update it), set
   ParishSoft to C (the Family's answer, or the reviewer's edited value),
   then `refresh`. An item still To review, Ready to update or To enter by
-  hand keeps its stage and says "ParishSoft already holds this value."
-  instead ([strict phase order](../specs/stewardship/review-pipeline/spec.md#baseline-refresh-re-evaluation),
+  hand keeps its stage and says "ParishSoft already holds this value." (a
+  pledge: "ParishSoft already holds this amount.") instead
+  ([strict phase order](../specs/stewardship/review-pipeline/spec.md#baseline-refresh-re-evaluation),
   [#1890](https://github.com/epiphany40223/parishkit/issues/1890)).
 - **Entered incorrectly**: mark the item Entered by hand, set ParishSoft to a
   third value, then `refresh`.
