@@ -53,7 +53,12 @@ FACTS = {
         ],
     },
     # The longest line that the memberships' row can have.
-    "renewals": {"count": 2412, "ended": 1203, "ends": date(2055, 9, 30)},
+    "renewals": {
+        "count": 2412,
+        "ended": 1203,
+        "ends": date(2055, 9, 30),
+        "undecided": 12,
+    },
 }
 DONE = {
     "mismatched": COPIED,
@@ -87,7 +92,7 @@ DONE = {
             ("Reminder: Please respond", "an email address"),
         ],
     },
-    "renewals": {"count": 0, "ended": 0, "ends": None},
+    "renewals": {"count": 0, "ended": 0, "ends": None, "undecided": 0},
 }
 
 

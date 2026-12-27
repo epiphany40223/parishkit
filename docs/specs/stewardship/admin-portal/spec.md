@@ -11324,7 +11324,7 @@ their counts:
 
 | Group | Row | Counted by | Above zero |
 | --- | --- | --- | --- |
-| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, with how many of them ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
+| Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
 | Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh; Look at zero too | Look |

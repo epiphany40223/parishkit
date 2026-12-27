@@ -4,8 +4,9 @@ Member 3 is in Choir (Ministry 4) with an end date. The Family keeps it
 (Continue stores nothing), so the page lists it To renew; a refresh with a
 later end date moves it to Renewed, and a later answer, checked against the
 renewed data, does not undo that: the end date to beat is the first
-answer's. A Family that stops the Ministry has no row, and a membership
-ParishSoft no longer sends stays To renew. In Testing mode the page reads
+answer's. A leave goes by what holds after review (#4029): decided, it has no
+row; Ignored or moved elsewhere, it is To renew. A membership ParishSoft no
+longer sends stays To renew. In Testing mode the page reads
 the rehearsal's answers alone, and once the rehearsal ends the live ones. A
 Ministry leader is refused the page and its download. The downloads read on
 the restricted web login, and the audit names the count and the snapshot,
@@ -13,16 +14,23 @@ never a name.
 """
 
 import io
+import re
+from copy import deepcopy
 from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 from openpyxl import load_workbook
 
+from parishkit.stewardship.accounts.finish_campaign import read_renewals
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import FamilyCampaign
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.responses import submission
 from parishkit.stewardship.source.models import SourceCurrent
+from parishkit.stewardship.workflows.models import MinistryRequest
 
+from ..campaign_factory import financial
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
@@ -38,8 +46,12 @@ from .response_builders import (
 )
 from .role_grants import web_login
 from .source_builders import prepare, promote
+from .task_logins import task_login
 from .test_export_views_postgresql import restricted_download_pool
 from .test_information_followup_postgresql import search
+from .test_ministry_reports_postgresql import actor
+from .test_ministry_review_postgresql import decide, drawn_at
+from .test_refresh_checks_postgresql import checks
 from .test_report_workspace_postgresql import read as get
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -49,14 +61,17 @@ EXPORT = ROUTE + "exports/"
 CSV = {"status": "to_renew", "ministry": "", "format": "csv", "timezone": "UTC"}
 
 
-def refresh(harness, end, *, lapsed=False, **member):
+def refresh(harness, end, *, lapsed=False, pantry=False, **member):
     """Promote the Ministry fixture with Member 3's Choir end date ``end``.
 
+    With ``pantry`` the Member is in Food pantry (9) too, to the same date.
     ``lapsed`` drops that membership, as ParishSoft does once its end date
     has passed; ``member`` changes Member 3's ParishSoft record.
     """
     data = ministry_source()
     data.ministry_type_memberships[4]["membership"][0]["endDate"] = end
+    if pantry:
+        data.ministry_type_memberships[9] = deepcopy(data.ministry_type_memberships[4])
     if lapsed:
         data.ministry_type_memberships[4]["membership"] = []
     data.members[3].update(member)
@@ -64,25 +79,48 @@ def refresh(harness, end, *, lapsed=False, **member):
     return promote(snapshot, claim, harness.campaign, harness.rings)
 
 
-def keep(harness, *, leave=()):
+def keep(harness, *, join=(), leave=(), unable=False):
     """The Family answers from a fresh sign-in: Member 3 keeps Choir unless
-    ``leave``. Returns the stored response."""
+    ``leave``; ``unable`` also checks "Cannot participate", for which the page
+    sends every leave. Returns the stored response."""
     client, response = login(harness.code)
     assert response.status_code == 302
     harness = replace(harness, client=client, request=response.wsgi_request)
     with web_login():
         form = load_form(harness)
         answers = answers_for(form)
-        answers["ministries"]["members"]["3"] = {"join": [], "leave": list(leave)}
+        answers["ministries"]["members"]["3"] = {
+            "join": list(join),
+            "leave": list(leave),
+        }
+        if unable:
+            answers["service"] = {
+                "members": {"3": {"cannot_serve": True}},
+                "proposed_members": {},
+            }
+        if financial := answers.get("financial"):
+            financial |= {"annual_pledge": "100", "frequency": "annual"}
         return respond(harness, form, answers)
 
 
-def answered(harness, *, leave=()):
-    """The Family's live response: Member 3 keeps Choir unless ``leave``."""
-    harness.snapshot = refresh(harness, "2099-12-31")
+def answered(harness, *, pantry=False, commitment=False, **choices):
+    """The Family's live response: Member 3 keeps Choir, and Food pantry with
+    ``pantry``, unless ``choices`` (``keep``) say otherwise. With
+    ``commitment`` the campaign has a commitment period, from 2055-01-01."""
+    harness.snapshot = refresh(harness, "2099-12-31", pantry=pantry)
     configure(harness)
+    if commitment:
+        store, campaign = harness.service.store, str(harness.campaign.pk)
+        values = {
+            "modules": ["census", "financial", "ministry"],
+            "financial": financial(fund_duids=[9], comparison_fund_duids=[9]),
+        }
+        patch = {"operation": "update", "section": "campaigns", "id": campaign}
+        result = change(store, store.active(), uuid4(), [patch | {"values": values}])
+        assert result.state == "applied"
+        harness.campaign.refresh_from_db()
     harness = activate_response_service(harness)
-    submission = keep(harness, leave=leave)
+    submission = keep(harness, **choices)
     return harness, FamilyCampaign.objects.get(pk=submission.family_id).family_duid
 
 
@@ -136,8 +174,8 @@ def test_a_kept_membership_is_to_renew_then_renewed(response_service, google):
 def test_a_later_answer_keeps_the_renewal(response_service, google):
     """Answer, renew, answer again: still Renewed, one row, the Member named
     as the latest answer's snapshot has them. The two answers were checked
-    against two snapshots, both read. A third answer that stops the
-    Ministry leaves no row: the latest answer says what was kept."""
+    against two snapshots, both read. A third answer that asks to leave
+    changes nothing until that is decided (#4029)."""
     harness, _duid = answered(response_service)
     browser = staff_browser(harness, google)
     refresh(harness, "2100-12-31", firstName="Renamed")
@@ -148,16 +186,240 @@ def test_a_later_answer_keeps_the_renewal(response_service, google):
     assert "Example, Renamed" in row and "Renewed</span>" in row
     keep(harness, leave=[4])
     _, body = get(browser, ROUTE + "?status=all")
-    assert b">Every status (0)</option>" in body
-
-
-def test_a_stopped_membership_has_no_row(response_service, google):
-    """A Ministry the Family stops is a Ministry request, not a renewal."""
-    harness, _duid = answered(response_service, leave=[4])
-    browser = staff_browser(harness, google)
+    assert b">Renewed (1)</option>" in body and b">Every status (1)</option>" in body
+    leave = MinistryRequest.objects.get(ministry_duid=4, action="leave")
+    decide(harness, actor(harness, {"staff"}, ()), "accept", leave)
     _, body = get(browser, ROUTE + "?status=all")
     assert b">Every status (0)</option>" in body
-    assert b"No memberships yet." in body
+
+
+class Reviewed:
+    """A Family's answer under review, and what the report then lists."""
+
+    def __init__(self, harness, google, **choices):
+        self.harness, _duid = answered(harness, **choices)
+        self.staff = actor(self.harness, {"staff"}, ())
+        self.browser = staff_browser(self.harness, google)
+
+    def leave(self, ministry=4):
+        """The request to leave ``ministry`` that nobody withdrew."""
+        return MinistryRequest.objects.exclude(
+            state__in=["cancelled", "superseded"]
+        ).get(ministry_duid=ministry, action="leave")
+
+    def decide(self, action, ministry=4, **fields):
+        """One decision of Ministry requests on the leave of ``ministry``."""
+        fields = {name: [value] for name, value in fields.items()}
+        decide(self.harness, self.staff, action, self.leave(ministry), fields=fields)
+
+    def leave_and_confirm(self, end="2099-12-31", **parishsoft):
+        """Accept the leave of Choir, enter it and have a refresh, for which
+        ParishSoft holds ``end`` and ``parishsoft``, Confirm it."""
+        request = self.leave()
+        self.decide("accept")
+        self.decide("entered_by_hand")
+        refresh(self.harness, end, **parishsoft)
+        assert checks(request=request) == ["confirmed"]
+        return request
+
+    def add_leave(self, ministry=4):
+        """Staff add a leave the Family did not ask for, which starts accepted."""
+        fields = {
+            "value_member": ["3"],
+            "value_ministry": [str(ministry)],
+            "value_action": ["leave"],
+        }
+        decide(self.harness, self.staff, "add", fields=fields)
+
+    def listed(self):
+        """Each listed Ministry's Status. Finish the campaign's count is the
+        page's own To renew."""
+        _, body = get(self.browser, ROUTE + "?status=all")
+        found = {}
+        for row in re.findall(r"<tr>.*?</tr>", rows_of(body), re.S):
+            if status := re.search(r"</svg>([^<]+)</span>", row):
+                name = "Choir" if "<td>Choir</td>" in row else "Food pantry"
+                assert f"<td>{name}</td>" in row and name not in found
+                found[name] = status[1]
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            finish = read_renewals(self.harness.campaign.pk)
+        counted, words = finish["count"], list(found.values())
+        assert counted == words.count("To renew")
+        assert finish["undecided"] == words.count("Leave to review")
+        assert f">To renew ({counted})</option>".encode() in body
+        return found
+
+
+def test_a_leave_goes_by_its_decision(response_service, google, settings):
+    """Still to review it says so; Ignored, the membership is to renew, on the
+    page and in the download; accepted or entered, it has no row; undone, it
+    waits again (#4029)."""
+    settings.STEWARDSHIP_DOWNLOAD_POOL = None
+    home = Reviewed(response_service, google, pantry=True, leave=[4])
+    waits = {"Choir": "Leave to review", "Food pantry": "To renew"}
+    assert home.listed() == waits
+    home.decide("ignore")
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
+    with restricted_download_pool(settings):
+        _, body = search(home.browser, EXPORT, CSV)
+    assert b",3,Choir,To renew," in body
+    home.decide("back_to_review")
+    assert home.listed() == waits
+    home.decide("accept")
+    assert home.listed() == {"Food pantry": "To renew"}
+    home.decide("entered_by_hand")
+    assert home.listed() == {"Food pantry": "To renew"}
+
+
+def test_a_leave_edited_into_another_ministry(response_service, google):
+    """The Ministry first named is kept and the one it was moved to is not, also
+    once the Family sends the reviewed form as drawn."""
+    home = Reviewed(response_service, google, pantry=True, leave=[4])
+    home.decide("edit", value="9")
+    assert home.listed() == {"Choir": "To renew"}
+    keep(home.harness, leave=[9])
+    assert home.listed() == {"Choir": "To renew"}
+
+
+def test_an_edit_taken_back_after_the_family_saw_it(response_service, google):
+    """The Family's answer still says that it leaves Food pantry, which it only
+    left as Staff had edited it. No request is about it, so somebody must say:
+    adding a leave there and ignoring it lists it To renew."""
+    home = Reviewed(response_service, google, pantry=True, leave=[4])
+    home.decide("edit", value="9")
+    keep(home.harness, leave=[9])
+    home.decide("back_to_review")
+    waits = {"Choir": "Leave to review", "Food pantry": "Leave to review"}
+    assert home.listed() == waits
+    home.decide("ignore")
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "Leave to review"}
+    home.add_leave(9)
+    assert home.listed() == {"Choir": "To renew"}
+    home.decide("back_to_review", 9)
+    home.decide("ignore", 9)
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
+
+
+def test_a_leave_with_no_request(response_service, google, monkeypatch):
+    """Its Ministry changes were refused (#3307): nobody decided it."""
+    monkeypatch.setattr(submission, "change_ministry_requests", lambda *_: None)
+    home = Reviewed(response_service, google, leave=[4])
+    assert not MinistryRequest.objects.exists()
+    assert home.listed() == {"Choir": "Leave to review"}
+
+
+def test_a_member_who_came_back_after_a_confirmed_leave(response_service, google):
+    """Gone from the roster they have no row. Back in it, the Family's word
+    decides: none yet, it continues, or it asks again, which Staff turn down."""
+    home = Reviewed(response_service, google, leave=[4])
+    old = home.leave_and_confirm(lapsed=True)
+    assert home.listed() == {}
+    refresh(home.harness, "2099-12-31")
+    assert home.listed() == {"Choir": "Leave to review"}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "To renew"}
+    keep(home.harness, leave=[4])
+    new = MinistryRequest.objects.exclude(pk=old.pk).get(state="new")
+    assert home.listed() == {"Choir": "Leave to review"}
+    decide(home.harness, home.staff, "ignore", new)
+    assert home.listed() == {"Choir": "To renew"}
+    # Not renewed in time, it is still to renew.
+    refresh(home.harness, "2099-12-31", lapsed=True)
+    assert home.listed() == {"Choir": "To renew"}
+
+
+def test_a_leave_confirmed_before_its_end_date(response_service, google):
+    """Staff end the membership the day before the commitment period. A refresh
+    Confirms that at once, while the Family's form shows the membership until
+    then: a new answer that leaves it alone is no wish to stay."""
+    home = Reviewed(response_service, google, leave=[4], commitment=True)
+    home.leave_and_confirm("2054-12-31")
+    assert home.listed() == {}
+    keep(home.harness)
+    assert home.listed() == {}
+
+
+def test_the_page_and_ministry_requests_agree_on_a_family_that_continues(
+    response_service, google
+):
+    """Where the request's row says "Family chose to continue", the membership
+    waits, and Finish the campaign counts it."""
+    home = Reviewed(response_service, google, leave=[4])
+    home.decide("accept")
+    home.decide("entered_by_hand")
+    keep(home.harness)
+    row = drawn_at(home.harness, home.staff, "all")[str(home.leave().pk)]
+    assert "Family chose to continue" in row["decision_label"]
+    assert home.listed() == {"Choir": "Leave to review"}
+
+
+def test_a_leave_the_parish_added(response_service, google):
+    """It ends the membership. The Family can't withdraw it: when it chooses to
+    continue, that is for Staff to decide, and an Ignore keeps it."""
+    home = Reviewed(response_service, google)
+    assert home.listed() == {"Choir": "To renew"}
+    home.add_leave()
+    assert home.listed() == {}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "Leave to review"}
+    # Accepting it again would settle it, but here every answer is given at the
+    # campaign's fixed time and a decision at the real one (test_renewals.py).
+    home.decide("back_to_review")
+    assert home.listed() == {"Choir": "Leave to review"}
+    home.decide("ignore")
+    assert home.listed() == {"Choir": "To renew"}
+
+
+def test_a_later_answer_after_a_decision(response_service, google):
+    """A leave asked again after an Ignore waits for its own decision; one the
+    Family takes back, open or accepted, leaves the membership to renew."""
+    home = Reviewed(response_service, google, leave=[4])
+    home.decide("ignore")
+    keep(home.harness)
+    assert home.listed() == {"Choir": "To renew"}
+    keep(home.harness, leave=[4])
+    assert home.listed() == {"Choir": "Leave to review"}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "To renew"}
+    keep(home.harness, leave=[4])
+    home.decide("accept")
+    assert home.listed() == {}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "To renew"}
+
+
+def test_cannot_participate_turned_down(response_service, google):
+    """It asks to leave every Ministry. Turned down, they are to renew, also
+    when a later answer leaves the box checked and sends the leaves again."""
+    home = Reviewed(response_service, google, pantry=True, leave=[4, 9], unable=True)
+    assert set(home.listed().values()) == {"Leave to review"}
+    home.decide("ignore")
+    home.decide("ignore", 9)
+    kept = {"Choir": "To renew", "Food pantry": "To renew"}
+    assert home.listed() == kept
+    keep(home.harness, leave=[4, 9], unable=True)
+    assert home.listed() == kept
+
+
+def test_a_member_who_left_the_parish(response_service, google):
+    """Nothing to renew, whatever became of the leave."""
+    home = Reviewed(response_service, google, leave=[4])
+    refresh(home.harness, "2099-12-31", memberStatus="Inactive")
+    assert home.listed() == {"Choir": "Member gone"}
+    refresh(home.harness, "2099-12-31")
+    home.decide("ignore")
+    assert home.listed() == {"Choir": "To renew"}
+    refresh(home.harness, "2099-12-31", memberStatus="Inactive")
+    assert home.listed() == {"Choir": "Member gone"}
+
+
+def test_a_request_to_join_a_ministry_the_member_is_in(response_service, google):
+    """The join takes nothing away from a membership ParishSoft lists since."""
+    home = Reviewed(response_service, google, join=[9])
+    refresh(home.harness, "2099-12-31", pantry=True)
+    assert home.listed() == {"Choir": "To renew"}
+    keep(home.harness)
+    assert home.listed() == {"Choir": "To renew", "Food pantry": "To renew"}
 
 
 def test_a_lapsed_membership_stays_to_renew(response_service, google):
