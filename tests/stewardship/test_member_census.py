@@ -10,6 +10,8 @@ from parishkit.stewardship.responses.comparison import (
     phone_record,
 )
 from parishkit.stewardship.responses.member_census import (
+    FIRST_DATE,
+    FULL_YEAR,
     GENDERS,
     MARITAL_STATUSES,
     MEMBER_FIELDS,
@@ -17,6 +19,7 @@ from parishkit.stewardship.responses.member_census import (
     InvalidMemberValue,
     browser_value,
     gender_word,
+    plain_phone,
     source_value,
     validate_member_value,
 )
@@ -90,12 +93,60 @@ def test_birth_date_rejects_missing_impossible_future_and_ambiguous(value):
         validate("birth_date", value)
 
 
-@pytest.mark.parametrize(
-    "value", ["0001-01-01", "1900-01-01", "2024-02-29", "2026-09-13"]
-)
+@pytest.mark.parametrize("value", ["1900-01-01", "2024-02-29", "2026-09-13"])
 def test_birth_date_is_civil_and_explicit_unknown_is_distinct(value):
     assert validate("birth_date", value) == value
     assert validate("birth_date", "unknown") is None
+
+
+@pytest.mark.parametrize("value", ["0085-01-02", "1899-12-31"])
+def test_a_birth_date_before_1900_stands_only_as_parishsoft_has_it(value):
+    """A year typed with two digits is refused in the page's own words (#4010),
+    for a new Member, a changed date and an earlier answer alike."""
+    assert validate("birth_date", value, KnownValue(True, value)) == value
+    for source in (
+        KnownValue(False),
+        KnownValue(True),
+        KnownValue(True, "1985-01-02"),
+        KnownValue(True, "0001-01-01"),
+    ):
+        with pytest.raises(InvalidMemberValue) as caught:
+            validate("birth_date", value, source)
+        assert str(caught.value) == FULL_YEAR
+
+
+def test_the_page_and_the_server_hold_the_same_first_date_and_words():
+    """family-v1.js refuses what member_census.py does, and says the same."""
+    from pathlib import Path
+
+    import parishkit.stewardship.accounts as accounts
+
+    folder = Path(accounts.__file__).parent / "static/stewardship"
+    script = (folder / "family-v1.js").read_text(encoding="utf-8")
+    assert f'FIRST_DATE = "{FIRST_DATE}", FULL_YEAR = "{FULL_YEAR}";' in script
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "\u202a+1\u00a0(202)\u00a0555\u20110123\u202c",
+        "\u200e(202) 555\u20130123\u200f",
+        "\ufeff202\u202f555\u22120123",
+    ],
+)
+def test_a_pasted_phone_number_is_read_as_it_looks(typed):
+    """What nobody sees in it is dropped; it is one number with the typed one."""
+    record = validate("mobile_phone", typed)
+    assert record["normalized"] == "+12025550123"
+    assert record["display"] == plain_phone(typed)
+    assert record["display"].isascii()
+
+
+def test_a_phone_number_of_parishsoft_with_unseen_marks_stands_as_it_is():
+    """Left alone, it is no change."""
+    kept = source_value(FIELDS["home_phone"], "\u202d202-555-0123\u202c")
+    drawn = browser_value(FIELDS["home_phone"], KnownValue(True, kept))
+    assert validate("home_phone", drawn, KnownValue(True, kept)) == kept
 
 
 def test_unknown_presentation_preserves_availability_and_prior_attestation():

@@ -47,6 +47,8 @@ def test_an_edit_is_read_as_the_family_form_reads_its_answer(field, raw, expecte
         ("first_name", "x" * 31, "at most 30 characters"),
         ("email", f"{'a' * 70}@example.org; {'b' * 70}@example.org", "at most 150"),
         ("birth_date", "2054-10-07", "no later than today"),
+        ("birth_date", "0085-01-02", "four digits of the year"),
+        ("birth_date", "1899-12-31", "four digits of the year"),
         ("home_phone", "12", "complete phone number"),
     ],
 )
@@ -55,6 +57,24 @@ def test_a_value_publication_would_refuse_is_refused(field, raw, message):
     with pytest.raises(InvalidEdit, match=message) as refused:
         edited_value(field, raw, today=TODAY)
     assert raw.strip() == "" or raw not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("field", "handling"), [("birth_date", "api"), ("death_date", "manual")]
+)
+def test_only_a_changed_date_must_be_from_1900_on(field, handling):
+    """#4010: the date the dialog started with stands; another early one, typed
+    with two digits of the year, does not, in an Edit or a new Add."""
+
+    def edit(raw, drawn):
+        """The date as the dialog's Save reads it."""
+        return edited_value(field, raw, today=TODAY, handling=handling, drawn=drawn)
+
+    assert edit("1900-01-01", None) == "1900-01-01"
+    assert edit("0085-01-02", "0085-01-02") == "0085-01-02"
+    for drawn in (None, "1985-01-02", "0085-01-02"):
+        with pytest.raises(InvalidEdit, match="four digits of the year"):
+            edit("0086-01-02", drawn)
 
 
 @pytest.mark.parametrize(

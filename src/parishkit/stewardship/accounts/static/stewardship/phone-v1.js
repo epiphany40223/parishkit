@@ -12,6 +12,19 @@
   const EXTENSION = /\s*(?:;ext=|ext\.?|x|#)\s*([0-9]{1,12})\s*$/i;
   const SHAPE = /^\+?[0-9 ().\-]+$/;
 
+  // The characters a pasted number can hold that nobody sees: direction marks
+  // (an iPhone's Contacts puts them round a number), zero-width characters and
+  // the soft hyphen. Then the spaces and dashes that only look plain (#4010).
+  // responses/member_census.py's plain_phone() reads a number the same way.
+  const UNSEEN = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+  const SPACES = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g;
+  const DASHES = /[\u2010-\u2015\u2212]/g;
+
+  // The number as it looks: nothing unseen, plain spaces and hyphens.
+  function clean(value) {
+    return String(value ?? "").replace(UNSEEN, "").replace(SPACES, " ").replace(DASHES, "-").trim();
+  }
+
   // Split "number ext. 12" into its parts; the extension may be absent.
   function split(text) {
     const match = EXTENSION.exec(text);
@@ -33,7 +46,7 @@
   function format(value) {
     const text = String(value ?? "").trim();
     if (!text) return "";
-    const [number, extension] = split(text);
+    const [number, extension] = split(clean(text));
     const digits = nanp(number);
     if (!digits) return text;
     const shown = "+1 (" + digits.slice(0, 3) + ") " + digits.slice(3, 6) + "-" + digits.slice(6);
@@ -42,7 +55,7 @@
 
   // Canonical E.164 (with ";ext=N") for a North American number, else null.
   function parse(value) {
-    const [number, extension] = split(String(value ?? "").trim());
+    const [number, extension] = split(clean(value));
     const digits = nanp(number);
     if (!digits) return null;
     return "+1" + digits + (extension ? ";ext=" + extension : "");
@@ -52,8 +65,8 @@
   function same(left, right) {
     const a = parse(left);
     const b = parse(right);
-    return a !== null && b !== null ? a === b : String(left ?? "").trim() === String(right ?? "").trim();
+    return a !== null && b !== null ? a === b : clean(left) === clean(right);
   }
 
-  window.StewardshipPhone = Object.freeze({format, parse, same});
+  window.StewardshipPhone = Object.freeze({clean, format, parse, same});
 })();

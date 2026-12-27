@@ -80,7 +80,12 @@ from .census_resolution import (
 )
 from .comparison import ADDRESS_COMPONENTS, ValueKind
 from .contact_schema import PUT_SCHEMA, sendable
-from .member_census import InvalidMemberValue, validate_member_value
+from .member_census import (
+    FIRST_DATE,
+    FULL_YEAR,
+    InvalidMemberValue,
+    validate_member_value,
+)
 from .member_requests import REQUEST_FIELDS
 from .models import (
     REVIEW_DECISIONS,
@@ -217,13 +222,19 @@ class InvalidEdit(ValueError):
         self.fields = dict(fields or {})
 
 
-def _civil_date(raw, today):
-    """An ISO civil date no later than ``today`` (a birth or death date)."""
+def _civil_date(raw, today, drawn):
+    """An ISO civil date no later than ``today`` (a birth or death date).
+
+    One before 1900 is refused, as on the Family form (#4010), unless it is
+    ``drawn``, the date the dialog started with.
+    """
     try:
-        if not ISO_DATE.fullmatch(raw) or date.fromisoformat(raw) > today:
+        if not ISO_DATE.fullmatch(raw) or (day := date.fromisoformat(raw)) > today:
             raise ValueError
     except ValueError:
         raise InvalidEdit("Enter a whole date no later than today.") from None
+    if day < FIRST_DATE and raw != drawn:
+        raise InvalidEdit(FULL_YEAR)
     return raw
 
 
@@ -282,8 +293,8 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
     """The census form of a reviewer's edited value for ``field``.
 
     The value is read as the Family form reads its own answer
-    (``member_census.validate_member_value``; a date as a civil date no
-    later than ``today``; a Family address by ``census.validate_address``),
+    (``member_census.validate_member_value``; a date as a civil date from
+    1900 to ``today``; a Family address by ``census.validate_address``),
     so it is stored in the same shape as the Family's answer: a phone keeps
     its display and comparison number, email addresses are joined as the
     form joins them. Plain text and a home address get single spaces, unless
@@ -311,7 +322,7 @@ def edited_value(field, raw, *, today, handling="api", entity="member", drawn=No
         raise ValueError("This census change cannot take an edited value.")
     try:
         if definition.kind is ValueKind.DATE:
-            value = _civil_date(raw.strip(), today)
+            value = _civil_date(raw.strip(), today, drawn)
         else:
             value = validate_member_value(definition, raw, today=today)
     except InvalidMemberValue as error:

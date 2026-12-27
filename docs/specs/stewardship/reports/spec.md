@@ -3844,8 +3844,9 @@ or the bulk bar, each decision with an optional note, acting
   address. Moved, deceased, the email opt-out and a New Member are Accept
   or Ignore only. The editor starts with the value carried forward now (the
   reviewer's value, else the Family's answer): a date field no later than
-  the campaign's today for a birth or death date, the census choices for
-  Gender and Marital status, an address's own parts checked as the Family form
+  the campaign's today for a birth or death date (and, once changed, not
+  before 1900, [as on the Family form](../parishioner-portal/spec.md#common-validation)),
+  the census choices for Gender and Marital status, an address's own parts checked as the Family form
   checks them, and otherwise text no longer than the field takes (for an
   Automatic change, no longer than ParishSoft's request schema takes:
   First name 30 characters, Email address 150, a phone 25). The value is
