@@ -1459,6 +1459,22 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     ID, [HT-R-047](#the-host-half-under-the-updater)) is none of these:
     the core holds the locks and wrote the record, so the script asks for
     neither.
+  - **Without the internet.** *(Proposed,
+    [#4023](https://github.com/epiphany40223/parishkit/issues/4023))* The
+    updater's `--resume` needs the internet: it reads the published releases
+    and verifies the image again (HT-R-017). For a site that is down while
+    the connection is bad, the way on is the scripted upgrade with
+    `STEWARDSHIP_BESIDE_UPDATER=1` and `STEWARDSHIP_WITHOUT_INTERNET=1`, and
+    the way back is the scripted rollback with
+    `STEWARDSHIP_WITHOUT_INTERNET=1`
+    ([Stewardship's operations spec](../stewardship/operations/spec.md)).
+    Both start only images that are on the host by their digest, which the
+    updater verified before the change began. `--record-running` follows once
+    the connection is back. Run without it, it settles a change cut short
+    (HT-R-046), then ends refused, since it can't name the release.
+    *Rejected:* a `--resume` that trusts an earlier verification, which would
+    have to be kept on the host, bound to the release and the image, and
+    checked by a second path through the engine.
   - **The development deploy and the image clean-up.** *(Proposed,
     [#3556](https://github.com/epiphany40223/parishkit/issues/3556))* On
     a host with the tools' state, `tools/stewardship-dev-deploy.sh` and
