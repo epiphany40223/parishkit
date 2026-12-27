@@ -19,7 +19,8 @@ no transaction and no lock, since the change needs the work lock itself.
 The numbers, against the others that a request meets:
 
 - The page abandons a Submit after 60 seconds and must then say that it is
-  uncertain (``SUBMIT_MS``, family-v1.js, #3736). The proxy gives up after 380
+  uncertain (``ANSWER_MS``, family-v1.js, #3736); it gives the form's load as
+  long, then offers Try again (#4005). The proxy gives up after 380
   seconds and the web server after 370 (``RuntimeBudget``).
 - One request waits at most ``LOCK_SECONDS`` for the lock over all its tries,
   and about ``CHANGE_SECONDS`` for a change: some 31 seconds. That leaves the

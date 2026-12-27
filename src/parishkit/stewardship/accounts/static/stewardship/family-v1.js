@@ -83,10 +83,11 @@
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
-  // Whether a Submit is on its way (#3736), and how long it may take: a
-  // connection that hangs must not leave the page waiting for ever.
-  let submitting = false;
-  const SUBMIT_MS = 60000;
+  // Whether a Submit, or a sign-out, is on its way (#3736), and how long a
+  // Submit or a load of the form (#4005) may take: a connection that hangs
+  // must not leave the page waiting for ever.
+  let submitting = false, signingOut = false;
+  const ANSWER_MS = 60000;
   // Whether the page shows the current form after a Submit that saved
   // nothing (#3371): the parish still has no response from it (#3733).
   let refusedSubmit = false;
@@ -550,6 +551,28 @@
     // sign-out's check is refused may have been accepted.
     document.dispatchEvent(new CustomEvent("stewardship:family-refused", {detail: reply}));
     expired();
+  }
+  function timeLimit(what, ms, more = 0) {
+    // A request's limit: its ``signal`` abandons the request after ``ms``,
+    // which the console tells with ``what`` it was, or at ``abort()``, and an
+    // answer that comes later reaches no one. ``end()`` stops the clock. A
+    // timer that fires seconds late was held up by a phone that slept; the
+    // answer may be waiting to be read, so ``more`` ms are added, once. A
+    // window timer, not AbortSignal.timeout, so a test's fake clock can run
+    // it out.
+    const stop = new AbortController(), sent = Date.now();
+    const over = () => {
+      const elapsed = Date.now() - sent;
+      if (more && elapsed > ms + 5000) {
+        timer = setTimeout(over, more);
+        more = 0;
+        return;
+      }
+      console.warn(`Stewardship: ended ${what}: no whole answer, limit ${ms} ms, elapsed ${elapsed} ms.`);
+      stop.abort();
+    };
+    let timer = setTimeout(over, ms);
+    return {signal: stop.signal, abort: () => stop.abort(), end: () => clearTimeout(timer)};
   }
   // Set when the server says an Administrator closed the portal for maintenance.
   let closedForMaintenance = false;
@@ -3695,7 +3718,7 @@
     const ring = busyMark();
     if (ring) sending.prepend(ring);
     // Review opened while a sign-out is already on its way.
-    if (signingOut) holdSubmit(submit);
+    if (signingOut) hold(submit);
     confirmation.addEventListener("submit", async (event) => {
       event.preventDefault();
       // Never beside a sign-out, which would drop the request and its answer.
@@ -3705,16 +3728,14 @@
       sectionEdits.forEach((button) => { button.disabled = true; });
       submissionAttempted = true;
       const done = submitBusy(submit);
-      // After SUBMIT_MS the Submit is abandoned: the catch below says that it
-      // is uncertain, and an answer that comes later reaches no one. A window
-      // timer, not AbortSignal.timeout, as for the sign-out's check.
-      const stop = new AbortController();
-      const timer = setTimeout(() => stop.abort(), SUBMIT_MS);
+      // After ANSWER_MS the Submit is abandoned: the catch below says that it
+      // is uncertain.
+      const limit = timeLimit("a Submit", ANSWER_MS);
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
-          card_answers: cardAnswers(payload)}, stop.signal);
+          card_answers: cardAnswers(payload)}, limit.signal);
         if (closedForMaintenance) showMessage();
         if (!result) return;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
@@ -3768,7 +3789,7 @@
           // changes are lost (Administrator, 2026-12-20, #3464). A failed
           // fetch is not an uncertain Submit, so it must not reach the catch
           // below.
-          const fresh = result.form || (await send("/family/form", {}, stop.signal).catch(() => null))?.form;
+          const fresh = result.form || (await send("/family/form", {}, limit.signal).catch(() => null))?.form;
           if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;
           if (!fresh) {
@@ -3792,7 +3813,7 @@
         if (finished) expired();
         else submitUnconfirmed();
       } finally {
-        clearTimeout(timer);
+        limit.end();
         done();
         busy = false; back.disabled = false;
         sectionEdits.forEach((button) => { button.disabled = false; });
@@ -3801,6 +3822,13 @@
   }
   const start = document.getElementById("family-start");
   const entry = document.getElementById("family-entry");
+  // The line that says the form is loading (#4005), always in the page with
+  // its room kept, so its words are announced and move nothing (UI-R-011,
+  // UI-R-023). They wait LOADING_DELAY, so a quick load flashes none.
+  const loadingLine = document.getElementById("family-loading");
+  const LOADING_DELAY = 500;
+  // The limit of the load on its way, which a sign-out ends early.
+  let opening = null;
   function quietCancel(quiet) {
     // On the load-failure and maintenance screens Cancel and sign out is a
     // quiet link under Try again, the one emphasized action (#3086); on
@@ -3812,9 +3840,19 @@
     // Load the Family's form. Both modes open it as soon as the page loads;
     // a Family following a real invitation should not meet an extra click
     // (#466). The entry panel is hidden until a load fails, when it offers
-    // the Try again button so the Family isn't left with nothing.
-    if (busy) return;
-    busy = true; start.disabled = true;
+    // the Try again button so the Family isn't left with nothing. A load
+    // without a whole answer after ANSWER_MS has failed too (#4005). While
+    // Try again loads, the failure's screen stays as it is, so nothing moves
+    // and a second press never lands on Cancel and sign out, and its button
+    // is busy but keeps the focus.
+    if (busy || signingOut) return;
+    busy = true;
+    start.setAttribute("aria-busy", "true");
+    start.setAttribute("aria-disabled", "true");
+    const limit = opening = timeLimit("the form's load", ANSWER_MS, 10000);
+    const words = setTimeout(() => {
+      node("span", null, loadingLine).append(busyMark() || "", loadingLine.dataset.text);
+    }, LOADING_DELAY);
     const retry = (kind) => {
       // No page is drawn, so the screen's own h1 shows (#2648), saying what
       // happened, with focus; Try again is the one full-width action (#3086).
@@ -3824,19 +3862,28 @@
     };
     const failed = (text) => { say(text, "warning"); retry("failed"); };
     try {
-      const result = await send("/family/form", {});
-      if (!result && closedForMaintenance && !finished) {
+      const result = await send("/family/form", {}, limit.signal);
+      // The session ended, or the Family is signing out: its screen stays.
+      if (finished || signingOut) return;
+      if (!result) {
         // Closed for maintenance: keep the notice and offer a retry.
-        retry("maintenance");
+        if (closedForMaintenance) retry("maintenance");
         return;
       }
-      if (!result || finished) return;
       if (result.form) { say(""); accept(result.form); }
       else failed("Your form isn't available right now. Please try again later.");
     } catch {
+      if (finished || signingOut) return;
       failed("Your form couldn't be loaded. Check your internet connection, then try again.");
+    } finally {
+      limit.end();
+      clearTimeout(words);
+      loadingLine.textContent = "";
+      busy = false;
+      start.removeAttribute("aria-busy");
+      // A sign-out keeps Try again unavailable (signOutBusy).
+      if (!signingOut) start.removeAttribute("aria-disabled");
     }
-    finally { busy = false; start.disabled = false; }
   }
   start.addEventListener("click", begin);
   begin();
@@ -3845,18 +3892,18 @@
   // (#3736); elsewhere only screen readers have them (visually hidden, as
   // ui-v1.js's shared one was).
   const working = node("span", "", cancel, {id: "family-cancel-status", class: "visually-hidden", role: "status"});
-  let signingOut = false;
   function busyMark() {
     // The working mark (UI-R-023), a clone of the shared include that
     // family.html keeps in a template, so this script writes none.
     return document.querySelector("template[data-busy-mark]")?.content.cloneNode(true).firstElementChild;
   }
-  function holdSubmit(submit) {
-    // Review's Submit is unavailable while a sign-out is on its way (#3736),
-    // still focusable and with that as its reason (UI-R-013). It never comes
-    // back: every sign-out leaves the page or ends on the ended screen.
-    submit.setAttribute("aria-disabled", "true");
-    submit.setAttribute("aria-describedby", working.id);
+  function hold(button) {
+    // Review's Submit, or a failed load's Try again (#4005), is unavailable
+    // while a sign-out is on its way (#3736), still focusable and with that
+    // as its reason (UI-R-013). It never comes back: every sign-out leaves
+    // the page or ends on the ended screen.
+    button.setAttribute("aria-disabled", "true");
+    button.setAttribute("aria-describedby", working.id);
   }
   function submitBusy(submit) {
     // A Submit is on its way (#3736): its button is busy, keeping focus and
@@ -3900,7 +3947,10 @@
       if (mark) submitter.append(mark);
     }
     const submit = actions.querySelector('.family-nav-review [data-nav-slot="next"]');
-    if (submit) holdSubmit(submit);
+    if (submit) hold(submit);
+    // A form still loading must not appear beside the sign-out (#4005).
+    hold(start);
+    opening?.abort();
     if (!cancelButton.hidden) working.className = "family-cancel-reason";
     working.textContent = "Signing out…";
   }
@@ -3915,21 +3965,19 @@
     // has ended. Only a 403 says no: any other answer, or none, lets the
     // sign-out go on, and the server's own token check still decides. A
     // check with no answer within CHECK_MS is abandoned the same way (a hung
-    // connection must not hold the button busy). A window timer, not
-    // AbortSignal.timeout, so a test's fake clock can run it out.
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), CHECK_MS);
+    // connection must not hold the button busy).
+    const limit = timeLimit("the sign-out's check", CHECK_MS);
     try {
       const response = await fetch("/family/keepalive", {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: {"X-CSRFToken": csrf, "Accept": "application/json"},
-        signal: stop.signal
+        signal: limit.signal
       });
       return response.status === 403 ? {reply: await answerOf(response)} : null;
     } catch {
       return null;
     } finally {
-      clearTimeout(timer);
+      limit.end();
     }
   }
   cancel.addEventListener("submit", async (event) => {
