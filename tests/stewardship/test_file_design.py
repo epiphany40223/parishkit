@@ -461,7 +461,7 @@ def test_a_table_page_filled_exactly_keeps_its_closing_rule_inside(split):
     split row always fills its page) must not take that last row: the rule
     would cross body_bottom by a fraction of a point.
     """
-    table = pdf_design.Table.weighted(("Family", "Notes"), (1, 1))
+    table = pdf_design.Table(("Family", "Notes"), (pdf_design.BODY_WIDTH / 2,) * 2)
     one_row = pdf_design.LINE_PITCH + 2 * pdf_design.ROW_PAD
     if split:
         # One row of 40 lines, on a body that fits exactly 6 of its lines.
@@ -609,15 +609,23 @@ def test_participation_pdf_holds_the_dashboard_sections_in_page_order(monkeypatc
     value = replace(chart_document(3), summary=summary())
     from matplotlib.backends.backend_pdf import PdfPages
 
-    drawn, figures = [], []
+    drawn, figures, current = [], [], []
 
-    original = PdfPages.savefig
+    original, text = PdfPages.savefig, pdf_design.Canvas.text
 
     def keep(self, figure=None, **options):
         """Keep each page's drawn text, then save it as usual."""
-        figures.append([text.get_text() for text in figure.texts])
+        # The chart's own words are matplotlib's, the frame's the canvas's.
+        figures.append([*current, *(text.get_text() for text in figure.texts)])
+        current.clear()
         return original(self, figure, **options)
 
+    def record(canvas, x, y, value, *args, **options):
+        """Collect each string the canvas draws."""
+        current.append(value)
+        return text(canvas, x, y, value, *args, **options)
+
+    monkeypatch.setattr(pdf_design.Canvas, "text", record)
     monkeypatch.setattr(PdfPages, "savefig", keep)
     output = io.BytesIO()
     charts.render_participation(value, output, format="pdf")

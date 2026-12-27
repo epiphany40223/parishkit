@@ -453,7 +453,11 @@ def test_the_files_put_parishsoft_status_right_after_the_family():
     """The status describes the name, so it follows it, before the DUID
     (UX conventions, "Members and Families no longer in ParishSoft", #2107)."""
     assert views.HEADINGS[:3] == ("Family", "ParishSoft status", "Family DUID")
-    assert list(views.PDF_WEIGHTS) == list(views.HEADINGS)
+    # The PDF's card names every column but those in its title and chip.
+    ordered = [name for line in views.PDF_LINES for name in line]
+    assert sorted((*ordered, "Family", "Family DUID", "Stage")) == sorted(
+        views.HEADINGS
+    )
     zone = ZoneInfo("America/Chicago")
     (line,) = views.export_rows([pledge_row(family_name=None)], zone)
     assert line[:3] == ("", "Not in ParishSoft", "101")

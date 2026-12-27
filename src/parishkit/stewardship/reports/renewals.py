@@ -976,7 +976,6 @@ def renewals_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False)
         notice=PRIVACY,
         note=testing_files.note(testing),
     )
-    table = Table.weighted(HEADINGS, PDF_WEIGHTS)
     # The PDF's cells are text: the DUIDs too.
     cells = [
         tuple(str(cell) for cell in line)
@@ -986,6 +985,7 @@ def renewals_pdf(rows, zone, *, parish, campaign, as_of, filters, testing=False)
             time_text=lambda moment: dates.display_text(moment, compact=True),
         )
     ]
+    table = Table.fitted(HEADINGS, cells, PDF_WEIGHTS)
     pages = list(table_pages(table, cells, frame))
     output = io.BytesIO()
     frame.write(output, pages, len(pages), draw_table(table, frame), requested_at=as_of)

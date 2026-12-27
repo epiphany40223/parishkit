@@ -1400,7 +1400,9 @@ and the Timeline shows one opening.
   "Family unticked" or "Family chose to continue" on its row. Each of these
   worklists' page help is its help topic (`census-changes`,
   `ministry-requests` and `pledges`), since its About this page went
-  ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). The Edit,
+  ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). The
+  Pledges help also allows an Edit that takes out a duplicate pledge
+  ([#4030](https://github.com/epiphany40223/parishkit/issues/4030)). The Edit,
   Add and Ignore dialogs add one sentence: Edit (every stream) "The Family
   will see this value the next time it signs in."; Ministry Add "The Family
   will see it chosen the next time it signs in: a join as selected, a leave
@@ -1671,7 +1673,7 @@ The rules, in order:
    stage (a Conflict returns to the stage its decision gives, as when R
    is back at A). Its row says "ParishSoft already holds this value." under
    its stage, so the reviewer can Accept quickly and Staff know there is
-   nothing to type. The pledge words at $0.00 differ
+   nothing to type. A pledge's words differ, since only its amount is compared
    ([Financial stream](#financial-stream)). A Ready to update item ParishSoft
    already holds is carried by the update run without a write
    ([automatic update](#automatic-update)); a To enter by hand one is marked
@@ -1685,7 +1687,8 @@ The rules, in order:
    for the reviewer, a decision nobody made) and keeping the shortcut for
    To review alone (it still skips review). An Ignored item is not
    re-evaluated by this rule: R = C on an Ignored item is recorded as
-   "ParishSoft now matches the Family's answer" for the reviewer, and the
+   "ParishSoft now matches the Family's answer" (a pledge has
+   [its own words](#financial-stream)) for the reviewer, and the
    item stays Ignored. Items a refresh confirmed straight from review
    before #1890 ("Already in ParishSoft", with no reviewer, and Ministry
    requests the refresh resolved) stay as they are: no migration rewrites
@@ -2412,12 +2415,15 @@ maps a Family's ParishSoft pledge for the upcoming year to the pipeline item:
   marked pledge) once per full refresh until Not seen is reached.
 - R = C makes a marked pledge **Confirmed**, keeping its Accepted or
   Accepted (edited), offering only Back to review; on an Ignored pledge it only
-  notes "ParishSoft now matches the Family's answer". On a To review or To
+  notes "ParishSoft now holds the Family's amount." On a To review or To
   enter by hand pledge it changes no stage ([#1890](https://github.com/epiphany40223/parishkit/issues/1890)): the row says
-  "ParishSoft already holds this value." (at $0.00, "Nothing to enter:
-  ParishSoft holds no pledge."), and the check is still recorded, so it ends
-  a Conflict and the next refresh that finds another amount takes the words
-  away. A pledge is Confirmed on the amount alone (frequency below; share
+  "ParishSoft already holds this amount. Check the frequency.", the second
+  sentence only when the pledge to enter has one
+  ([#4030](https://github.com/epiphany40223/parishkit/issues/4030); at $0.00,
+  "Nothing to enter: ParishSoft holds no pledge."). It names no share method,
+  which ParishSoft [does not hold](#baseline-stage). The check is still
+  recorded, so it ends a Conflict and the next refresh that finds another
+  amount takes the words away. A pledge is Confirmed on the amount alone (frequency below; share
   methods have no read). A marked pledge whose R differs from C and from the
   amount
   recorded at the mark is **Entered incorrectly**, shown with ParishSoft
@@ -2827,7 +2833,8 @@ in both states (#2041,
 [role-specific actions](#role-specific-actions)). A row
 whose value ParishSoft already holds before its step says "ParishSoft
 already holds this value." on the line under its stage
-([rule 1](#baseline-refresh-re-evaluation)). The line appears only on a row
+([rule 1](#baseline-refresh-re-evaluation); a pledge has
+[its own words](#financial-stream)). The line appears only on a row
 that has something to say, not reserved (an Administrator exemption from
 [no layout shift](../ui-conventions/spec.md#no-layout-shift)). A census New
 Member Entered by hand also offers Correct (or Add) the ParishSoft Member DUID
