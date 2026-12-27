@@ -80,15 +80,16 @@ their own date once the period is under way.
 
 If a [ParishSoft refresh](help:glossary#parishsoft-refresh) already shows a
 requested change, the request keeps its stage, and its row says ParishSoft
-already holds this value. It becomes Confirmed only once it is accepted and
-marked Entered by hand.
+already holds this value. A New Member's row doesn't say so. The request becomes
+Confirmed only once it is accepted and marked Entered by hand.
 
-A refresh doesn't check a New Member's requests. Once marked, they stay at
-Entered by hand, even if the entry was missed. To check them yourself:
+A refresh finds a New Member by their ParishSoft Member DUID. Type it when you
+[mark the New Member](help:census-changes#enter) in Census changes, or add it
+there later.
 
-1. Set **Stage** to **Entered by hand**, and choose **Apply filters**.
-2. Look for New Member where other rows show a Member DUID.
-3. Find each person in that Ministry's roster in ParishSoft.
+Without the DUID, a refresh checks the person's requests only if it could tell
+which new Member of the Family this is. Otherwise they stay at Entered by hand,
+even if an entry was missed.
 
 To undo the mark, choose the filled **Entered by hand** again, or a
 Confirmed request's filled **Accept**, and say why. The request goes back to
@@ -164,8 +165,8 @@ can. It is read again each time the page or its table is shown.
 ## The table {#table roles=administrator,staff}
 
 - Member DUID is ParishSoft's [DUID](help:glossary#duid) for the Member.
-  New Member means the Family added them on the form, so they are not in
-  ParishSoft yet.
+  New Member means the Family added them on the form, so ParishSoft did not
+  have them then.
 - Leave (cannot participate) marks a Member who said they cannot take part in
   any Ministries.
 - Removed beside a Ministry means an Administrator took it out of this
@@ -270,7 +271,7 @@ listed in the history too, with its note.
 
 A [ParishSoft refresh](help:glossary#parishsoft-refresh) never decides a
 request. If ParishSoft already shows the change, the request stays at To review
-and its row in the list says so. Decide it all the same.
+and its row in the list says so, except for a New Member. Decide it all the same.
 
 ## Contact details {#contact-details}
 

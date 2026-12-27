@@ -199,11 +199,6 @@ def test_a_change_already_called_wrong_is_confirmed_by_the_next_refresh(
     Nothing is rewritten; the next refresh, with nothing new in ParishSoft,
     adds a Confirmed one."""
     case, change = cleared(response_service, "prefix")
-    new = re.search(
-        rf"^CREATE OR REPLACE FUNCTION public\.{GUARD}\(.*?^END \$\$;",
-        FROZEN,
-        re.M | re.S,
-    )[0]
     with connection.cursor() as cursor:
         cursor.execute(definition_before("0249", GUARD))
     try:
@@ -212,7 +207,7 @@ def test_a_change_already_called_wrong_is_confirmed_by_the_next_refresh(
             case.refresh(None)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(new)
+            cursor.execute(definition_before("9999", GUARD))
     assert case.row(change)["stage"] == Stage.ENTERED_INCORRECTLY
     case.refresh(None)
     assert checks(proposal=change) == ["entered_incorrectly", "confirmed"]

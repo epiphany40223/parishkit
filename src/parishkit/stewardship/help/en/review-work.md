@@ -41,10 +41,11 @@ Confirmed: the next [ParishSoft refresh](help:glossary#parishsoft-refresh) finds
 Ministry requests. On [Additional information](page:information_queue) and
 Limitations, follow up what you accepted, then choose **Handled**.
 
-A refresh can't check a mailing address,
-[a New Member's Ministry requests](help:ministry-requests#enter) or
+A refresh can't check a mailing address or
 [a census change the parish added](help:census-changes#check-added). These stay
-at Entered by hand, so check them yourself.
+at Entered by hand, so check them yourself. It can check a New Member and
+[their Ministry requests](help:ministry-requests#enter) once you give the
+person's ParishSoft Member DUID.
 
 You can [review one at a time](help:review-one-at-a-time) or
 [use the review lists](help:review-lists).

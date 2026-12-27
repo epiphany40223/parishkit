@@ -432,7 +432,7 @@ result, with no setting to switch
 | Ignored | the current baseline value, where the form can show it as an answer; otherwise the Family's own latest answer ([per stream](#what-the-reviewed-form-shows)) |
 | Added by the parish | the reviewer's value (a Ministry the parish added appears selected) |
 | Ready to update, Updating, Updated in ParishSoft, To enter by hand, Entered by hand, Entered incorrectly, To handle, Handled | the carried-forward value |
-| Confirmed | the current baseline, which now holds the value (a [country](#what-the-reviewed-form-shows) aside) |
+| Confirmed | the current baseline, which now holds the value (a [country](#what-the-reviewed-form-shows) and a [New Member's Ministry request](#refresh-checks) aside) |
 
 A shown value is marked changed, with the form's existing marker, exactly
 when the field carries change markers today (census fields and Ministry
@@ -1105,7 +1105,7 @@ when there is one, else the Family's.
 | Census field | the carried-forward value in the field, marked changed | the current ParishSoft value, unmarked; for a Family field ParishSoft has no value for, the Family's own latest answer, unmarked | the current ParishSoft value, unmarked |
 | Member moved, deceased, death date | the Member in that state, as the form shows it today, Entered by hand and Updated included | the Member as ParishSoft has them | the Member as ParishSoft has them |
 | Proposed Member | the Member's page with the carried-forward names and details, until Entered by hand; then a line that the person is on the way ([Proposed Members](../parishioner-portal/spec.md#proposed-members)) until a refresh lists the Member | not shown; its absence from the submit is rule 1 (it stays Ignored), and a Member added again has a new key, so it is a new item | a current Member, as ParishSoft has them |
-| Ministry join | the carried-forward Ministry selected and listed under "Joining:" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue" |
+| Ministry join | the carried-forward Ministry selected and listed under "Joining:" (a join added by the parish too, [below](#what-the-reviewed-form-shows)) | not selected | a current Ministry, "Continue"; a New Member's stays selected ([Refresh checks](#refresh-checks)) |
 | Ministry leave | "Stop" selected, in the attention colour (a leave added by the parish too, below) | "Continue" | not listed (no longer a current Ministry) |
 | Pledge | the carried-forward annual pledge, frequency and share methods (the reviewer's when the Edit changed them, [#2177](https://github.com/epiphany40223/parishkit/issues/2177)), with the Family's own Cannot contribute answer | the Family's own latest answer | the carried-forward answer (ParishSoft holds its amount) |
 | Cannot participate, cannot attend | the Family's own answer | the Family's own answer | (not confirmable) |
@@ -1959,6 +1959,45 @@ only when a value was recorded and ParishSoft holds another one.
   Family (a twin, a namesake or a typo would confirm the wrong person or
   none) and confirming on any new Member in the Family (no evidence it is
   this one) were rejected.
+- **A New Member's Ministry requests** are checked as a Member's are
+  ([#3714](https://github.com/epiphany40223/parishkit/issues/3714), migration
+  0282), once the person is known in ParishSoft. The person is found from what
+  Staff did, never by a name: the New Member's newest change must be Entered by
+  hand, and the person is the ParishSoft Member DUID typed at its mark in force
+  (a corrected DUID replaces the earlier one), else the Member that a refresh
+  [linked](../data/spec.md#proposed-changes) to them. The typed DUID wins where
+  the two differ. A link to a Member whose DUID was typed for another New Member
+  of the Family counts for nothing. A refresh writes its links after its checks,
+  so a linked person's requests are checked from the next refresh on.
+  - Without a DUID or a link, while the mark is undone, after the Family took the
+    person back, or when the Member is not an active, living Member of the
+    Family (rule 4), a request gets no check and stays where it is.
+  - A mistyped DUID that is no active Member of the Family shows on the New
+    Member's own row, as Not seen in ParishSoft. The DUID of another person added
+    to the Family confirms the New Member, and the requests that this other person's
+    Ministries match. Nothing can tell that it is wrong. A request already Confirmed
+    is not checked again after the DUID is corrected, so Staff look at those and undo
+    a wrong one.
+  - The row of a request To review or To enter by hand does not say "ParishSoft
+    already holds this value."
+  - The Family form has no Ministries from ParishSoft for a New Member. So for the
+    form a Confirmed request is still one Entered by hand: when Staff undo the New
+    Member's mark and the form shows the person again, the choice is shown
+    selected, leaving it asks for nothing, and unticking it does not end the request
+    ([Ministry requests at a submit](#ministry-requests-at-a-submit)).
+  - A request to leave does not exist for a New Member.
+  - A check that the database guard refuses fails the whole refresh. So the
+    refresh has no reading of its own for these requests: it and the guard ask
+    one SQL function, `stewardship_new_member_ministry_held_v1`, about the same
+    snapshot, and where it gives no answer both leave the request out.
+  - Nothing stored is rewritten. At the first full refresh after the upgrade, an
+    entry already marked is Confirmed when ParishSoft has it, and one that was
+    missed is Not seen in ParishSoft after the threshold. An Ignored request may
+    say that ParishSoft now matches the Family's answer. Nothing is written to
+    ParishSoft.
+- **A change that the parish added** has no check
+  ([Census changes](../reports/spec.md#manual-census-resolution) says how Staff
+  compare it by eye).
 - **An entered home address** is confirmed against ParishSoft's primary
   address ([the smoke test's mapping](#family-addresses)): the street lines
   (ParishSoft's second and third lines joined), city, state and postal
@@ -2004,13 +2043,15 @@ field:
   status, email, phones, language, deceased status and date, a Member
   leaving the household, a new Member appearing (by the ParishSoft Member
   ID recorded at its mark, [above](#refresh-checks)), Ministry joins and
-  leaves (the roster lists), the upcoming pledge amount, the Family's email
+  leaves (the roster lists; a New Member's once the person is known,
+  [above](#refresh-checks)), the upcoming pledge amount, the Family's email
   opt-out (below), and the Family's home address, against ParishSoft's
   primary address ([address finding](#family-addresses)).
 - **Not confirmable** (Entered by hand stays there unless noted): share
   methods, the Family's
   mailing address, a New Member marked without its ParishSoft Member DUID
-  (until one is given, [above](#refresh-checks)),
+  (until one is given, [above](#refresh-checks)), a census change that the
+  parish added,
   the pledge frequency until its mapping is verified (below), and the
   non-ParishSoft streams.
 
@@ -2062,7 +2103,7 @@ The Ministry roster date applies to:
   Family's answer" for an Ignored one), both in the promotion and in the
   database guard that admits each check;
 - "ParishSoft already holds this value." on a request still To review or
-  To enter by hand (rule 1).
+  To enter by hand (rule 1), a Member's only.
 
 It does not apply to what the Family sees: the Family form's current
 Ministries, and the database guard that checks a response's joins and
