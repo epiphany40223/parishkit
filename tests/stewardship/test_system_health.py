@@ -28,6 +28,7 @@ from parishkit.stewardship.runtime_health import (
 )
 from parishkit.stewardship.service_boundaries import ROTATING_TARGETS
 from parishkit.stewardship.source.data_age import Connection
+from parishkit.stewardship.source.families_lost import FamiliesLost
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
     BACKUP_SUMMARIES,
@@ -437,6 +438,7 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "backup_key_unusable",
         "backup_request_failed",
         "offsite_missing",
+        "families_lost",
         *INCIDENTS,
     }
     assert set(REGISTRY) == kinds
@@ -579,6 +581,7 @@ def test_the_new_shared_kinds_and_where_they_are_listed():
         },
         refresh=None,
         backup_at=NOW,
+        families_lost=FamiliesLost(1500, 1380, NOW),
         workgroup_missing="No reminders",
         backup_key="mismatch",
         backup_request=failed_request(),
@@ -586,6 +589,7 @@ def test_the_new_shared_kinds_and_where_they_are_listed():
     )
     assert [problem.kind for problem in found] == [
         "source_retention_failing",
+        "families_lost",
         "workgroup_missing",
         "backup_rpo_breach",
         "backup_offsite_failed",
@@ -593,18 +597,19 @@ def test_the_new_shared_kinds_and_where_they_are_listed():
         "backup_request_failed",
         "offsite_missing",
     ]
-    workgroup, request = found[1], found[5]
+    workgroup, request = found[2], found[6]
     assert (workgroup.workgroup, workgroup.detail) == ("No reminders", None)
     assert (request.at, request.detail) == (NOW, "not_picked_up")
-    assert {problem.severity for problem in found[4:]} == {"warning"}
+    assert {problem.severity for problem in found[5:]} == {"warning"}
     tiles = {tile.key: tile for tile in dashboard(health(problems=found)).tiles}
-    assert tiles["source"].state == "warning" and tiles["source"].more == 1
+    assert tiles["source"].state == "warning" and tiles["source"].more == 2
     assert tiles["backups"].state == "error" and tiles["backups"].more == 4
     # The words a tile shows when one of them leads it.
     words = {problem.kind: problem.summary for problem in found}
     assert (
         words["workgroup_missing"] == "No-reminders WorkGroup not found in ParishSoft"
     )
+    assert words["families_lost"] == "fewer Families in the campaign"
     assert words["backup_key_mismatch"] == "last backup sealed to a different key"
     assert words["backup_request_failed"] == "requested backup did not complete"
     assert words["offsite_missing"] == "off-site copies not set up"

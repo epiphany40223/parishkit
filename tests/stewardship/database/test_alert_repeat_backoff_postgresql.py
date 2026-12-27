@@ -60,6 +60,8 @@ def statement(text, function):
     return text[start : text.index(quote[1] + ";", quote.end()) + len(quote[1]) + 1]
 
 
+# 0226's own state body. 0288 (#4052) replaced it again, so each run of 0226's
+# DO block first puts it back (and rolls it back after).
 NEW_STATE = statement(FROZEN, "stewardship_ops_incident_state_v1")
 # The state body 0226 replaces: 0214's (#2637), the fixed-interval repeat.
 OLD_STATE = statement(
@@ -317,9 +319,10 @@ def test_an_episode_open_before_the_migration_follows_the_new_rule():
 
 
 def test_the_check_passes_on_the_installed_schema():
-    """The DO block, run again on the migrated schema, raises nothing."""
+    """The DO block, run again on 0226's own body, raises nothing."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(ACL)
+        cursor.execute(NEW_STATE)
         cursor.execute(CHECK)
         transaction.set_rollback(True)
 
@@ -357,6 +360,7 @@ def test_the_check_refuses_each_older_or_altered_definition(older):
         connection.cursor() as cursor,
     ):
         cursor.execute(ACL)
+        cursor.execute(NEW_STATE)
         cursor.execute(older)
         cursor.execute(CHECK)
 
@@ -369,6 +373,7 @@ def test_the_check_refuses_changed_grants():
         connection.cursor() as cursor,
     ):
         cursor.execute(ACL)
+        cursor.execute(NEW_STATE)
         cursor.execute(
             "GRANT EXECUTE ON FUNCTION "
             "public.stewardship_ops_incident_state_v1() TO PUBLIC"

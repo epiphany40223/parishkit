@@ -60,7 +60,7 @@ OLD_STATE = statement(
 STATE_0214 = statement(FROZEN, "stewardship_ops_incident_state_v1")
 # The notice body 0214 replaces: the fresh-install body before #2637, which
 # no earlier frozen file replaced, rebuilt from 0214's by undoing its one
-# change.
+# change. 0288 (#4052) replaced 0214's own body, so it is put back likewise.
 NEW_NOTICE = statement(FROZEN, "stewardship_ops_incident_notice_v1")
 OLD_NOTICE = re.sub(
     r"IF NEW\.resolved_at IS NOT NULL THEN\n.*?END IF;\n        ELSIF",
@@ -187,10 +187,11 @@ def test_an_episode_open_before_the_migration_sends_nothing_more():
 
 
 def test_the_check_passes_on_the_installed_schema():
-    """The DO block, run again on the migrated schema, raises nothing."""
+    """The DO block, run again on 0214's own bodies, raises nothing."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(ACL)
         cursor.execute(STATE_0214)
+        cursor.execute(NEW_NOTICE)
         cursor.execute(CHECK)
         transaction.set_rollback(True)
 
@@ -233,6 +234,7 @@ def test_the_check_refuses_each_older_or_altered_definition(older, message):
     ):
         cursor.execute(ACL)
         cursor.execute(STATE_0214)
+        cursor.execute(NEW_NOTICE)
         cursor.execute(older)
         cursor.execute(CHECK)
 
@@ -246,6 +248,7 @@ def test_the_check_refuses_changed_grants():
     ):
         cursor.execute(ACL)
         cursor.execute(STATE_0214)
+        cursor.execute(NEW_NOTICE)
         cursor.execute(
             "GRANT EXECUTE ON FUNCTION "
             "public.stewardship_ops_incident_notice_v1() TO PUBLIC"

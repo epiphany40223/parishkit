@@ -39,6 +39,7 @@ from .system_health_components import (
     DEBUG_TILE,
     DISK,
     DISK_STATES,
+    FAMILIES_LOST,
     HEALTHY,
     HELP_PAGE,
     MAIL,
@@ -698,6 +699,28 @@ def test_the_servers_disk_fits_a_phone_in_every_state(
     expect(band.locator('[data-problem^="disk_"]')).to_have_count(
         int(state in DISK_TILES)
     )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # As in the speed's test: axe measures only what the top bar leaves.
+    page.evaluate("scrollTo(0, 0)")
+    assert _axe(page, axe_source) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_fewer_families_are_a_warning_with_both_counts(
+    page, component_origin, axe_source, width, scheme
+):
+    """#4052: the ParishSoft tile is a Warning, open, and says how many Families
+    there are and were."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + FAMILIES_LOST)
+    expect(_word(page, "source")).to_have_text("Warning")
+    problem = _band(page, "source").locator('[data-problem="families_lost"]')
+    expect(problem).to_be_visible()
+    expect(problem).to_contain_text("120 fewer Families")
+    expect(problem).to_contain_text("1,380 now, 1,500 before.")
+    expect(problem.get_by_role("link")).to_have_text("Refresh from ParishSoft")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # As in the speed's test: axe measures only what the top bar leaves.
     page.evaluate("scrollTo(0, 0)")

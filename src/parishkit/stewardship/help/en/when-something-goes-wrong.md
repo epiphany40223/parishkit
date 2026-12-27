@@ -127,3 +127,6 @@ choose **Send again**, or those Families get no invitation and no reminder.
   your IT person at once.
 - **A ParishSoft refresh fails or is late:** the campaign goes on with the data from
   before. Look into it once the emails are sent.
+- **An alert says that the campaign has fewer Families:** look in ParishSoft. If
+  they are missing by mistake, put them back, then choose **Refresh now** on
+  [Refresh from ParishSoft](page:source_refresh).

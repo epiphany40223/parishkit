@@ -14,6 +14,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.disk_space import DiskReader
 from parishkit.stewardship.observability import Event, correlation, failure_kind_of
+from parishkit.stewardship.source.families_lost import observe_families_lost
 from parishkit.stewardship.source.health import (
     admitted_source_scope,
     observe_source_health,
@@ -63,8 +64,8 @@ BATCH_SIZE = 50
 HEALTH_CHECKS = {
     "source_health_check": (Event.SOURCE_INVALID, "CRITICAL"),
     "mail_health_check": (Event.TASK_FAILED, "ERROR"),
-    # Also the checks of ``incident_ends`` and an entry that could not be taken
-    # in, which need no word of their own.
+    # Also the checks of ``incident_ends`` and ``families_lost``, and an entry
+    # that could not be taken in, which need no word of their own.
     "due_work_health_check": (Event.TASK_FAILED, "ERROR"),
     "backup_health_check": (Event.TASK_FAILED, "ERROR"),
     "web_health_check": (Event.TASK_FAILED, "ERROR"),
@@ -280,6 +281,9 @@ def _execute(execution, read_disk):
             report("due_work_health_check", failure)
         for check, observe in (
             ("source_health_check", observe_source_health),
+            # Not source health's word, whose CRITICAL entry reads as a failed
+            # refresh: this judges refreshes that worked (#4052).
+            ("due_work_health_check", observe_families_lost),
             ("mail_health_check", observe_mail_health),
             ("mail_health_check", observe_mail_preparation),
             ("mail_health_check", observe_failed_sends),

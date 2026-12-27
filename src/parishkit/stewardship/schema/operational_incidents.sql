@@ -28,15 +28,15 @@ CREATE TABLE "stewardship_ops_notice" (
     "occurrences" bigint NOT NULL CHECK ("occurrences" >= 0),
     CONSTRAINT "ops_notice_version" UNIQUE ("incident_id", "incident_version"),
     CONSTRAINT "ops_notice_phase" CHECK ("phase"::text = ANY(ARRAY[('opened'::varchar)::text, ('escalated'::varchar)::text, ('repeated'::varchar)::text, ('resolved'::varchar)::text])),
-    CONSTRAINT "ops_notice_shape" CHECK (("level" = 'CRITICAL' AND "incident_version" >= 1 AND "occurrences" >= 1 AND "observed_at" >= ("first_seen")))
+    CONSTRAINT "ops_notice_shape" CHECK (("level"::text = ANY(ARRAY[('WARNING'::varchar)::text, ('CRITICAL'::varchar)::text]) AND "incident_version" >= 1 AND "occurrences" >= 1 AND "observed_at" >= ("first_seen")))
 );
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "stewardship_jobs_operationalincident_positive_version" CHECK ("version" >= 1);
 CREATE UNIQUE INDEX "ops_incident_active_kind" ON "stewardship_ops_incident" ("kind") WHERE "resolved_at" IS NULL;
-ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_kind" CHECK ("kind"::text = ANY(ARRAY[('database_unavailable'::varchar)::text, ('storage_integrity'::varchar)::text, ('task_failed'::varchar)::text, ('system_failure'::varchar)::text, ('source_refresh_failed'::varchar)::text, ('source_stale'::varchar)::text, ('source_tenant_mismatch'::varchar)::text, ('source_destructive_change'::varchar)::text, ('mail_provider_unavailable'::varchar)::text, ('scheduler_lag'::varchar)::text, ('worker_unavailable'::varchar)::text, ('admin_abuse'::varchar)::text, ('family_abuse'::varchar)::text, ('limiter_unavailable'::varchar)::text, ('limiter_state_lost'::varchar)::text, ('publication_ambiguous'::varchar)::text, ('production_cleanup_failed'::varchar)::text, ('backup_rpo_breach'::varchar)::text, ('backup_offsite_failed'::varchar)::text, ('backup_key_changed'::varchar)::text, ('source_retention_failing'::varchar)::text, ('purge_inconsistency'::varchar)::text, ('purge_cleanup_failed'::varchar)::text, ('automation_approved'::varchar)::text, ('automation_irreversible'::varchar)::text, ('automation_policy_change'::varchar)::text, ('automation_refused'::varchar)::text, ('web_unhealthy'::varchar)::text, ('family_submit_failed'::varchar)::text, ('update_failed'::varchar)::text, ('update_checks_stopped'::varchar)::text, ('disk_low'::varchar)::text, ('mail_preparation_failed'::varchar)::text, ('send_emails_failed'::varchar)::text, ('backup_key_unusable'::varchar)::text, ('retry_refusal_unrecorded'::varchar)::text]));
+ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_kind" CHECK ("kind"::text = ANY(ARRAY[('database_unavailable'::varchar)::text, ('storage_integrity'::varchar)::text, ('task_failed'::varchar)::text, ('system_failure'::varchar)::text, ('source_refresh_failed'::varchar)::text, ('source_stale'::varchar)::text, ('source_tenant_mismatch'::varchar)::text, ('source_destructive_change'::varchar)::text, ('mail_provider_unavailable'::varchar)::text, ('scheduler_lag'::varchar)::text, ('worker_unavailable'::varchar)::text, ('admin_abuse'::varchar)::text, ('family_abuse'::varchar)::text, ('limiter_unavailable'::varchar)::text, ('limiter_state_lost'::varchar)::text, ('publication_ambiguous'::varchar)::text, ('production_cleanup_failed'::varchar)::text, ('backup_rpo_breach'::varchar)::text, ('backup_offsite_failed'::varchar)::text, ('backup_key_changed'::varchar)::text, ('source_retention_failing'::varchar)::text, ('purge_inconsistency'::varchar)::text, ('purge_cleanup_failed'::varchar)::text, ('automation_approved'::varchar)::text, ('automation_irreversible'::varchar)::text, ('automation_policy_change'::varchar)::text, ('automation_refused'::varchar)::text, ('web_unhealthy'::varchar)::text, ('family_submit_failed'::varchar)::text, ('update_failed'::varchar)::text, ('update_checks_stopped'::varchar)::text, ('disk_low'::varchar)::text, ('mail_preparation_failed'::varchar)::text, ('send_emails_failed'::varchar)::text, ('backup_key_unusable'::varchar)::text, ('retry_refusal_unrecorded'::varchar)::text, ('families_lost'::varchar)::text]));
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_levels" CHECK ("level"::text = ANY(ARRAY[('WARNING'::varchar)::text, ('CRITICAL'::varchar)::text]) AND "signal_level"::text = ANY(ARRAY[('WARNING'::varchar)::text, ('CRITICAL'::varchar)::text]));
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_action" CHECK ("action"::text = ANY(ARRAY[('observe'::varchar)::text, ('remind'::varchar)::text, ('resolve'::varchar)::text]));
 ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_windows" CHECK ("suppression_seconds">=60 AND "suppression_seconds"<=86400 AND ("escalation_seconds">=60 AND "escalation_seconds"<=86400));
-ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_shape" CHECK (("occurrences" >= 1 AND "last_seen" >= ("first_seen") AND ("resolved_at" IS NULL OR "resolved_at" >= ("last_seen")) AND (("last_notice_at" IS NULL AND "level" = 'WARNING') OR ("last_notice_at" >= ("first_seen") AND "level" = 'CRITICAL' AND "last_notice_at" IS NOT NULL))));
+ALTER TABLE "stewardship_ops_incident" ADD CONSTRAINT "ops_incident_shape" CHECK (("occurrences" >= 1 AND "last_seen" >= ("first_seen") AND ("resolved_at" IS NULL OR "resolved_at" >= ("last_seen")) AND (("last_notice_at" IS NULL AND "level" = 'WARNING' AND NOT ("kind" = 'families_lost')) OR ("kind" = 'families_lost' AND "last_notice_at" >= ("first_seen") AND "level" = 'WARNING' AND "last_notice_at" IS NOT NULL) OR ("last_notice_at" >= ("first_seen") AND "level" = 'CRITICAL' AND "last_notice_at" IS NOT NULL))));
 CREATE INDEX "stewardship_ops_incident_correlation_id_baa1e1c5" ON "stewardship_ops_incident" ("correlation_id");
 ALTER TABLE "stewardship_ops_notice" ADD CONSTRAINT "stewardship_ops_noti_incident_id_b186382a_fk_stewardsh" FOREIGN KEY ("incident_id") REFERENCES "stewardship_ops_incident" ("id") DEFERRABLE INITIALLY DEFERRED;
 CREATE INDEX "stewardship_ops_notice_correlation_id_e90123e8" ON "stewardship_ops_notice" ("correlation_id");
@@ -100,7 +100,11 @@ BEGIN
             RAISE EXCEPTION 'Operational episode must start with one observation' USING ERRCODE='23514';
         END IF;
         NEW.level := NEW.signal_level;
-        IF NEW.level='CRITICAL' THEN NEW.last_notice_at := NEW.first_seen; END IF;
+        -- Families lost in a refresh (#4052) are told at once as a WARNING, the
+        -- one kind that is: a real clean-up can look the same.
+        IF NEW.level='CRITICAL' OR NEW.kind='families_lost' THEN
+            NEW.last_notice_at := NEW.first_seen;
+        END IF;
         RETURN NEW;
     END IF;
     -- A clock that ran ahead and was put back: the episode stands still until
@@ -124,7 +128,9 @@ BEGIN
         NEW.resolved_at := instant;
         -- A backup key change is announced once (#2637): its end sends
         -- nothing, so its last notice time stays the one it sent.
-        IF OLD.last_notice_at IS NOT NULL AND OLD.kind<>'backup_key_changed' THEN
+        -- So does that of Families lost in a refresh (#4052).
+        IF OLD.last_notice_at IS NOT NULL
+           AND OLD.kind<>'backup_key_changed' AND OLD.kind<>'families_lost' THEN
             -- Nor does the end of a kind that ends by six quiet hours (#3766;
             -- QUIET_KINDS in jobs/operational_policy.py).
             IF OLD.kind NOT IN ('task_failed','storage_integrity','system_failure','retry_refusal_unrecorded') THEN
@@ -152,8 +158,10 @@ BEGIN
         NEW.last_seen := instant;
         NEW.occurrences := CASE WHEN OLD.occurrences=9223372036854775807
             THEN OLD.occurrences ELSE OLD.occurrences+1 END;
-        IF OLD.level='CRITICAL' OR NEW.signal_level='CRITICAL'
-           OR instant-OLD.first_seen >= make_interval(secs=>OLD.escalation_seconds) THEN
+        -- Families lost in a refresh were told when the episode opened: it
+        -- stays a WARNING, and neither escalates nor repeats (#4052).
+        IF OLD.kind<>'families_lost' AND (OLD.level='CRITICAL' OR NEW.signal_level='CRITICAL'
+           OR instant-OLD.first_seen >= make_interval(secs=>OLD.escalation_seconds)) THEN
             NEW.level := 'CRITICAL';
             -- A backup key change is announced once (#2637), when it opens
             -- CRITICAL or escalates; its episode stays open for the two-day
@@ -195,12 +203,15 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE notice_phase text;
 BEGIN
-    IF TG_OP='INSERT' AND NEW.level='CRITICAL' THEN notice_phase := 'opened';
+    -- A CRITICAL episode, and Families lost in a refresh, a WARNING (#4052).
+    IF TG_OP='INSERT' AND NEW.last_notice_at IS NOT NULL THEN notice_phase := 'opened';
     ELSIF TG_OP='UPDATE' THEN
         IF NEW.resolved_at IS NOT NULL THEN
             -- A backup key change is announced once (#2637): no notice
             -- when its key-change window ends.
-            IF OLD.last_notice_at IS NOT NULL AND NEW.kind<>'backup_key_changed' THEN
+            -- Families lost in a refresh are told once too (#4052).
+            IF OLD.last_notice_at IS NOT NULL
+               AND NEW.kind<>'backup_key_changed' AND NEW.kind<>'families_lost' THEN
                 -- Nor when six quiet hours end an episode (#3766).
                 IF NEW.kind NOT IN ('task_failed','storage_integrity','system_failure','retry_refusal_unrecorded') THEN
                     notice_phase := 'resolved';
