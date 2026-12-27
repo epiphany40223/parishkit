@@ -26,6 +26,10 @@ each. While updating is switched on,
 [Update ParishSoft](help:update-parishsoft) sends the accepted contact changes
 to ParishSoft.
 
+Before the invitation goes out, print
+[When something goes wrong](help:when-something-goes-wrong): it says what to do
+when mail stops, the invitation has a mistake or this portal doesn't open.
+
 When Families phone or send paper, see
 [Phone calls and paper forms](help:phone-calls-and-paper-forms). Whoever answers the
 phone needs the box “Can see individual Family pledges”: tick it for them on
@@ -50,7 +54,7 @@ tell them yourself where to sign in: the help on Users has the words.
 
 The menu's System group holds the pages that watch the system. When
 something looks wrong, start with
-[When something looks wrong](help:during-the-campaign#wrong).
+[When something goes wrong](help:when-something-goes-wrong).
 
 > **Ask IT:** Your IT person watches [System health](help:system-health),
 > follows tasks on [Background work](help:background-work) and looks up what

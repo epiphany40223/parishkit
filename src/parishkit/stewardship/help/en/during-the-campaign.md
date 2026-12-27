@@ -43,15 +43,20 @@ While the invitation goes out:
   sent. An email being sent could end as
   [Not sure it arrived](help:glossary#not-sure).
 
-If something looks wrong:
+If something looks wrong, read
+[When something goes wrong](help:when-something-goes-wrong). Print it the day
+before. In short:
 
 - No emails go out: [Mail queue](page:mail_queue) says what holds them. A
   sending limit ends by itself; a halted mail sender needs a person.
 - The form is slow to open: it is usually quicker once the emails are sent.
   Version and services on [System health](page:system_health) shows how long it
   takes, and warns when many Families wait.
-- The invitation's text is wrong: [stop the send](help:mail-queue#stop) first,
-  then correct it.
+- The invitation's text is wrong: [pause mail](page:delivery_control), settle
+  any email marked Not sure it arrived, correct the text, wait until the change
+  is applied, then resume. If you chose **Stop this send** on
+  [Mail queue](page:mail_queue) instead, end with **Send to the rest** there.
+  Until then the other Families get nothing.
 - Many emails of a send failed before they were sent: once the cause is fixed,
   [try them all again](help:sent-mail#bulk) on Sent mail. If they couldn't
   even be prepared, see [Stop a send](help:mail-queue#stop).
@@ -198,6 +203,10 @@ corrected in ParishSoft. Once corrected, wrong data leaves the list after the
 next ParishSoft refresh. A census change leaves once it is decided, and a
 roster change once it is marked Entered by hand. An Administrator can also
 clear a refused email address, once someone has checked that it works again.
+
+An Administrator finds what to do when mail stops, the form is slow or the
+portal doesn't open in
+[When something goes wrong](help:when-something-goes-wrong).
 
 > **Ask IT:** For anything else, ask your IT person. They can look at
 > [System health](page:system_health), [Background work](page:background) and

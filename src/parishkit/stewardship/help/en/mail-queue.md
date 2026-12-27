@@ -29,6 +29,9 @@ mail outage ends by itself; a halted mail sender, marked Warning, needs a
 person. If many emails are refused for now, [look into
 it](help:sent-mail#waiting) before their tries run out.
 
+[When something goes wrong](help:when-something-goes-wrong#stopped) says what to
+do for the usual reasons that no emails go out, and when to call your IT person.
+
 ## Follow a send to the Families {#send}
 
 The Family send panel follows the invitation or reminder being sent now. With

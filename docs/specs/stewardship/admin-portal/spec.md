@@ -11008,6 +11008,14 @@ from Sent mail's Recipient link; this page is about one email.
    ([#806](https://github.com/epiphany40223/parishkit/issues/806) slice 4).
    When a delivered email later bounces (a non-delivery report arrives in
    the sending mailbox, which the system never reads), an Administrator
+   reports it here. The form's first line says which bounces to report: only
+   one that says the address doesn't exist or is closed, not a full mailbox,
+   which may work again, nor one that says blocked, spam or policy, which is
+   about the sender or the text
+   ([#4050](https://github.com/epiphany40223/parishkit/issues/4050)); as for
+   [a refusal](../background-processing/spec.md#what-a-refusal-of-an-address-means),
+   blocked, spam or policy must set no address aside. The choice of address
+   is described by that line. The Administrator
    chooses the address, says what the bounce said (the date and its short
    reason, not the whole message) and ticks "I saw a bounce message for
    this address from this email". **Report bounce** stays unavailable until

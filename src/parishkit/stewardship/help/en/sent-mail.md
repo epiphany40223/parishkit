@@ -178,10 +178,20 @@ tries again.
 email. That doesn't set the address aside. A test email refused by a policy
 shows as Failed at once.
 
-If a delivered Production Family email later bounces (a "delivery failed"
-reply reaches the sending mailbox), report the address under **Did this email
-bounce?**. It is set aside for this Family, as a refused address is, and
-listed on [Refused addresses](page:delivery_refusals).
+## Report a bounce {#bounced}
+
+A delivered Production Family email can still bounce: a "delivery failed" reply
+reaches the sending mailbox. Read its reason first. Report an address only if
+the bounce says that it doesn't exist or is closed.
+
+Don't report a full mailbox: it may work again, and a reminder may arrive. Don't
+report blocked, spam or policy either: that is about the sender or the text, and
+reporting would set a good address aside. If several bounces say so, [pause mail](page:delivery_control)
+and tell your IT person.
+
+Report the address under **Did this email bounce?** on the email's page. It is
+set aside for this Family, as a refused address is, and listed on
+[Refused addresses](page:delivery_refusals).
 
 Reporting sends nothing and doesn't change the Family's code or link. The
 report shows in that panel at once, and in the page's Refused addresses line

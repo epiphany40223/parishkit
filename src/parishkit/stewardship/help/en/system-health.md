@@ -34,6 +34,10 @@ After three failed checks in a row, the line and every tile say Not current,
 with what was last known, and the page keeps trying until a check works
 again. Watching the page doesn't extend your sign-in.
 
+For an Administrator without IT knowledge,
+[When something goes wrong](help:when-something-goes-wrong) says in plain words
+what to do first, and when to call you.
+
 ## Mail {#mail}
 
 **Why sends are waiting** lists every reason Family email waits now.
