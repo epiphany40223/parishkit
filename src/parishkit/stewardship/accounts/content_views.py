@@ -39,7 +39,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
-    stale_page,
+    stale_text,
     with_default_code,
 )
 
@@ -56,6 +56,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    same_but_users,
     sign_preview,
     summary_errors,
 )
@@ -739,8 +740,9 @@ def review_change(
 
     The editor's Preview changes (``_preview``) builds through here
     (``pk-admin content preview --edit`` did too, until #2780). Validates
-    ``form``, checks its base against the pinned state (``stale_page``
-    when another tab or session changed it), makes the
+    ``form``, checks its base against the pinned state (``stale_text``
+    when anything but the users changed since, ``same_but_users``: neither a
+    text nor its review reads them), makes the
     change (``revision_patch``, the banner choice and any folded receipt
     closing note), checks the candidate (``build_candidate``) and signs it
     with ``salt``. Returns, for a direct save (``key``, #1404 PR 4b), the
@@ -761,8 +763,8 @@ def review_change(
     direct = key is not None
     if not form.is_valid():
         raise Refused()
-    if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
-        raise stale_page()
+    if not same_but_users(form.cleaned_data["base_digest"], configuration):
+        raise stale_text()
     base = service.store.active()
     if base is None or base.digest != configuration.active_configuration.digest:
         raise StaleRecordError("The applied configuration changed.")
@@ -1213,7 +1215,14 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             if kind is None:
                 raise ValueError("The catalog is read-only.")
             if action == "confirm":
-                return confirm(request, service, actor, salt=salt, current_scope=_scope)
+                return confirm(
+                    request,
+                    service,
+                    actor,
+                    salt=salt,
+                    current_scope=_scope,
+                    over_users=stale_text,
+                )
         # A direct save's key; a repeat of it is answered with its first
         # change's status before the form is checked again (#1486).
         key = direct_key(request.POST) if action == "save" else None
@@ -1233,9 +1242,22 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
             if kind is None:
                 response = _catalog(request, configuration, campaign)
             else:
-                label, previous, note, shown = editor_content(
-                    configuration, campaign, kind, slot, revision_id
-                )
+                try:
+                    label, previous, note, shown = editor_content(
+                        configuration, campaign, kind, slot, revision_id
+                    )
+                except LookupError as error:
+                    # A saved email is a new revision, so the one an open
+                    # editor names is gone once somebody else saved it.
+                    if (
+                        type(error) is LookupError
+                        and request.method == "POST"
+                        and not same_but_users(
+                            request.POST.get("base_digest"), configuration
+                        )
+                    ):
+                        raise stale_text() from None
+                    raise
                 # An own page (#1063) has no default text.
                 own = is_own_page(kind, slot)
                 if start and own:
@@ -1311,6 +1333,7 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                 salt=salt,
                 current_scope=_scope,
                 campaign_id=campaign_id,
+                over_users=stale_text,
             )
         # Recheck access after the observation ends, so a GET's read-only
         # snapshot cannot hide a revocation committed while it rendered.

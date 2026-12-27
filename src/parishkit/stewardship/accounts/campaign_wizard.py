@@ -1328,7 +1328,17 @@ def repeated_save(request, actor, key):
     return None if existing is None else _status_redirect(request, existing)
 
 
-def save_step(request, service, actor, *, token, salt, current_scope, campaign_id):
+def save_step(
+    request,
+    service,
+    actor,
+    *,
+    token,
+    salt,
+    current_scope,
+    campaign_id,
+    over_users=None,
+):
     """Record a campaign wizard step's direct save (#1404 PR 4); its status.
 
     ``token`` is the step's own Review, signed by this same request with the
@@ -1340,8 +1350,9 @@ def save_step(request, service, actor, *, token, salt, current_scope, campaign_i
     records the same audited configuration request. Under the same lock,
     ``current_scope`` is wrapped so the save is refused (``setup_ended``)
     unless the stepper still applies to the page's campaign
-    (``campaign_id``). Returns the redirect to the change's Change status,
-    which the page follows in place (ui-v1.js, form[data-direct-save]).
+    (``campaign_id``). ``over_users`` is ``admin_editing.record_intent``'s.
+    Returns the redirect to the change's Change status, which the page
+    follows in place (ui-v1.js, form[data-direct-save]).
     """
     from .admin_editing import confirm_intent
 
@@ -1363,6 +1374,7 @@ def save_step(request, service, actor, *, token, salt, current_scope, campaign_i
         link=request.path,
         current_scope=scope,
         direct=True,
+        over_users=over_users,
     )
     return _status_redirect(request, receipt.request_id)
 

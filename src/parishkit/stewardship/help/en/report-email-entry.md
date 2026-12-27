@@ -30,6 +30,11 @@ files.
 Nothing changes until you review and apply the change; then you return to
 Report emails.
 
+If a message says that this text or other settings changed, somebody saved another
+change after you opened the page, such as a new user. Copy your introduction first,
+because reloading the page discards it. Then reload the page and make your change
+again.
+
 If a repeating report has send times that passed without a send, one email for
 them goes out, usually right after you apply the change. While the report is
 paused, it waits until you resume it. The review says so.

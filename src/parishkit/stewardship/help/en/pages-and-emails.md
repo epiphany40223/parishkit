@@ -245,6 +245,13 @@ and 7 for a numbered list.
 You can edit once the campaign is live, but not while go-live or other
 campaign work is running.
 
+If a message says "This text or other settings changed in another tab or session",
+somebody saved another change after you opened the page. Copy your text first,
+because reloading the page discards it. Then reload the page and make your change
+again.
+
+A user or Ministry leader added meanwhile doesn't matter: go on with your text.
+
 ## Place the form's own part {#parts}
 
 Some texts share their page with a part that the form draws itself: Family information

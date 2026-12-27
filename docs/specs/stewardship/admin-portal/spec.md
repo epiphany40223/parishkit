@@ -2991,7 +2991,9 @@ the fifteen-minute backup-key proof):
 
 Confirming an expired or out-of-date preview is a correctable refusal ("This
 preview is out of date"), usually with a link back to the page that builds it, so one
-click starts a fresh review and nothing is saved in between. Previews of
+click starts a fresh review and nothing is saved in between
+([Pages and emails' editor](#pages-and-emails) says to copy the text first
+when other settings changed). Previews of
 both lifetimes answer that way, except four fifteen-minute reviews that say
 in their own words, where they were opened, that something changed or the
 review expired and to review again: System health's Accept this change once
@@ -5834,7 +5836,13 @@ replaced; the help under the fields says so, and that Cancel and Edit again
 start over from a saved email. The fields take the same cleaning and rules as
 the Pages and emails editor (placeholders, hosted files, and an invitation's or
 reminder's `{{ family_code }}` and `{{ family_url }}` in both parts), and a
-refusal shows at its field with the page's other errors. The visual editor and the campaign
+refusal shows at its field with the page's other errors. New and Edit scheduled
+email go on when only the users changed since they were opened, and otherwise say to
+copy the typed text before a reload, as
+[Pages and emails' editor](#pages-and-emails) does
+([#3998](https://github.com/epiphany40223/parishkit/issues/3998)): neither they nor
+their review reads the users. Without the box ticked the refusal is the ordinary
+stale page's. The visual editor and the campaign
 banner choice stay on Pages and emails. Unticked, the fields are not sent.
 Changed text is always saved as a **new email that only this schedule sends**:
 the one reviewed change adds that email and points the schedule (its email and
@@ -6943,6 +6951,23 @@ stale page, an expired or out-of-date preview, or removing an email a
 schedule now sends is refused in the dialog. Inside the Campaign setup
 stepper the editor saves directly instead (below).
 
+A page is stale here when anything but the users changed in the configuration
+since it was opened
+([#3998](https://github.com/epiphany40223/parishkit/issues/3998)). No text, nor
+its review, reads the users, so a Ministry leader added on Users meanwhile
+refuses neither Preview changes nor Apply nor a direct save: the text is checked
+again and recorded on the current configuration, and the leader stays. The rule
+names the one part that may differ, so every other difference refuses,
+another text's too, and so does a version that is not known. The words are:
+"This text or other settings changed in another tab or session after you opened
+this page. Nothing was saved. Copy your text first, because reloading the page
+discards it. Then reload the page and make your change again." Apply says the same
+when such a change came after the review. The Family pages list and **Add a page**
+follow the same rule, with their own words. The installer still applies a
+change only over the configuration that it was recorded on: a leader whose
+change is installed between Apply and the installer's work fails it, and
+Preview changes on the page that is still open then goes on.
+
 ### The content editor
 
 One editor serves every page and email (Pages and emails) and a report
@@ -7685,7 +7710,8 @@ stewardship was turned off, "Its share options were removed.". A change
 that is recorded but not applied (not yet, failed or cancelled) says so
 with a link to its status, and the form keeps the values typed, at the
 version they came from, with only a new request key, so a retry is a
-request of its own and is refused as a stale page if the version moved;
+request of its own and is refused as a stale page if the version moved
+(for a text, [unless only the users changed](#pages-and-emails));
 when the page cannot be read again
 (the sign-in ended), Save and continue stays unavailable and the line says
 to reload the page. A refusal (a value at

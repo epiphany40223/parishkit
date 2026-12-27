@@ -15,6 +15,8 @@ the change is applied the page is redrawn in place from its own address
 schedule change, from any of these pages, confirms here.
 """
 
+from functools import partial
+
 from django.core import signing
 from django.db import DatabaseError
 from django.shortcuts import render
@@ -32,6 +34,8 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
+    expired_preview,
+    stale_text,
     unexpected_fields,
     with_default_code,
 )
@@ -43,7 +47,7 @@ from . import (
     schedule_suggestions,
     suggested_reports,
 )
-from .admin_editing import confirm, error_response, principal
+from .admin_editing import confirm, error_response, load_intent, principal
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_tabs import catalog_url
@@ -425,6 +429,21 @@ def _preview(
     )
 
 
+def _out_of_date(request, actor, salt):
+    """The refusal of a review whose configuration changed by more than users.
+
+    A review that holds a schedule's own edited email says to copy the text,
+    which is still on the page behind the dialog (#3998); any other leads back
+    to this page.
+    """
+    intent = load_intent(
+        request.POST.get("preview", ""), actor, salt=salt, link=request.path
+    )
+    if any(row["section"] == "content" for row in intent["patch"]):
+        return stale_text()
+    return expired_preview(request.path)
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def schedule_settings(request, campaign_id):
     """Current Admins list and reconcile schedules; dates stay structurally guarded.
@@ -459,6 +478,8 @@ def schedule_settings(request, campaign_id):
                 current_scope=lambda service: confirm_scope(
                     service, campaign_id, page=True
                 ),
+                # No schedule review reads the users (#3998).
+                over_users=partial(_out_of_date, request, actor, salt),
             )
         with (
             read_transaction()

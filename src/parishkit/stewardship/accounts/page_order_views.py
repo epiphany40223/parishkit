@@ -22,6 +22,7 @@ The boxes become its ``family_boxes`` value (``page_boxes``) and the questions i
 its place goes out of the text of the page that it leaves, in the same change.
 """
 
+from functools import partial
 from uuid import uuid4
 
 from django.core import signing
@@ -65,6 +66,7 @@ from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     UserFacingStale,
+    expired_preview,
     stale_page,
     unexpected_fields,
     with_default_code,
@@ -76,6 +78,7 @@ from .admin_editing import (
     error_response,
     form_action,
     principal,
+    same_but_users,
     sign_preview,
     summary_errors,
 )
@@ -426,7 +429,11 @@ def _review(posted, change, service, actor, state, campaign_id, salt):
         raise ended_new(typed=True) if change == "add" else ended()
     base = service.store.active()
     digest = configuration.active_configuration.digest
-    if base is None or not posted.get("base_digest") == base.digest == digest:
+    if (
+        base is None
+        or base.digest != digest
+        or not same_but_users(posted.get("base_digest"), configuration)
+    ):
         raise stale_new() if change == "add" else stale_page()
     values = campaign.active_configuration.values
     pages, _emails = catalog_entries(configuration, campaign)
@@ -553,6 +560,7 @@ def _confirmed(request, service, actor, salt, *, link=None):
         salt=salt,
         link=link,
         current_scope=_scope,
+        over_users=partial(expired_preview, link),
     )
     admin_navigation.remember_origin(request, receipt.request_id, path=listing)
     return HttpResponseRedirect(
