@@ -126,6 +126,12 @@ category on a reviewed event, and never opens an incident or sends mail:
   applied, and report it if they were; the sender checks again within five
   minutes. During a send, watch Sent mail until then, and pause the campaign's
   emails if many are refused.
+- `update_runs_limited` (on `unstructured_log_suppressed`,
+  [#3214](https://github.com/epiphany40223/parishkit/issues/3214)): the worker
+  put ten of the updater's runs into System logs in 24 hours, the most it
+  takes, so [later ones wait or are lost](../specs/stewardship/background-processing/spec.md#the-servers-updates).
+  No ordinary updater makes so many: look at the server's clock and at the
+  update log on the server.
 
 ## Checkpoints
 

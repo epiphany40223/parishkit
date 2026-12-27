@@ -10,6 +10,7 @@ can't be changed here, the status lists them and a notice says why.
 {% endcomment %}<div class="updates-page">
 {% include "stewardship/updates-status.html" %}
 <p class="visually-hidden" role="status" data-live-announcer="updates"></p>
+<p id="updates-in-logs"><a href="{% url 'admin:logs' %}?applied=yes&amp;audit=yes&amp;activity=updates">{% translate "See past updates in System logs" %}</a></p>
 {% if form %}{% include "stewardship/updates-form.html" %}
 {% elif no_form %}<div class="notice" id="updates-no-form"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{{ no_form }}</p></div>
 {% endif %}</div>{% endblock %}

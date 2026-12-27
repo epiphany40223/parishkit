@@ -198,6 +198,11 @@ def test_system_logs_show_the_choices_in_words():
         # The server's update settings (#3214).
         "update_settings",
         "previous_update_settings",
+        # A run of the server's updater (#3214).
+        "update_from",
+        "update_to",
+        "update_step",
+        "update_time",
     }
 
 
@@ -232,6 +237,7 @@ def test_directory_sorts_read_in_words():
 
     assert set(VALUE_LABELS["directory_sort"]) == DIRECTORY_SORTS
     assert str(field_value("directory_sort", "name")) == "Family (ascending)"
+    assert field_value("update_step", "start_background") == "start background"
     assert str(field_value("directory_sort", "name_desc")) == "Family (descending)"
     assert str(field_value("directory_sort", "duid")) == "Family DUID (ascending)"
     assert str(field_value("directory_sort", "duid_desc")) == "Family DUID (descending)"

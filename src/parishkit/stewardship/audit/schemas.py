@@ -11,7 +11,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
-from parishkit.stewardship import update_policy
+from parishkit.stewardship import update_policy, update_status
 from parishkit.stewardship.audit import refusal_context
 from parishkit.stewardship.jobs.operational_content import IncidentKind
 from parishkit.stewardship.observability import (
@@ -487,6 +487,14 @@ class Action(StrEnum):
     # settings now (``update_settings``) and before (``previous_update_settings``,
     # left out when the file could not be used), each update_policy.LINE.
     UPDATE_SETTINGS_CHANGED = "update_settings_changed"
+    # What the server's updater did (#3214; jobs.update_runs), as its status file
+    # tells it: the subject is the run, the context ``update_status.RUN_FIELDS``.
+    SERVER_UPDATE_INSTALLED = "server_update_installed"
+    SERVER_UPDATE_ROLLED_BACK = "server_update_rolled_back"
+    SERVER_UPDATE_UNSETTLED = "server_update_unsettled"
+    SERVER_UPDATE_FAILED = "server_update_failed"
+    SERVER_UPDATE_STOPPED = "server_update_stopped"
+    SERVER_UPDATE_WENT_BACK = "server_update_went_back"
     # history preview, confirm and remove and export family-timeline,
     # retired by #2780 for their pages' forms; earlier events still name
     # them.
@@ -791,6 +799,9 @@ FIELDS = {
         # in stewardship_context_action_v1 (frozen migration 0284).
         "update_settings",
         "previous_update_settings",
+        # A run of the server's updater (#3214): versions, a step and a time, each
+        # held to its pattern. Mirrored there too (frozen migration 0287).
+        *update_status.RUN_FIELDS,
     },
 }
 
@@ -1304,6 +1315,10 @@ def sanitize(kind, values):
         elif key in {"update_settings", "previous_update_settings"}:
             # SQL holds the pattern; only here is the time zone a known one.
             valid = update_policy.line_values(value) is not None
+            safe[key] = value
+        elif key in update_status.RUN_FIELDS:
+            pattern = update_status.RUN_FIELDS[key]
+            valid = type(value) is str and re.fullmatch(pattern, value)
             safe[key] = value
         elif key == "review_reason":
             valid = type(value) is str and 0 < len(value) <= 500 and "@" not in value

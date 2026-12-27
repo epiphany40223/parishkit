@@ -159,7 +159,7 @@ def collect(monkeypatch, handler):
     """Run the collector's work without a database; what its disk check got."""
     seen = []
     for name in dir(operational_collection):
-        if name.startswith(("observe_", "end_", "tell_")):
+        if name.startswith(("observe_", "end_", "tell_", "record_update_")):
             monkeypatch.setattr(operational_collection, name, lambda: None)
     monkeypatch.setattr(
         operational_collection, "observe_disk", lambda *sizes: seen.append(sizes)

@@ -1032,6 +1032,31 @@ DESCRIPTIONS = {
     "update_settings_changed": _(
         "An Administrator changed when this server looks for updates and installs them."
     ),
+    # What the server's updater did (#3214). Each must be true whichever way the
+    # updater reached it, and still be when it is read weeks later.
+    "server_update_installed": _("The server installed a new version of this site."),
+    "server_update_rolled_back": _(
+        "An update of this site failed, and the server put the version before it "
+        "back. The server doesn't install the failed version again by itself."
+    ),
+    "server_update_unsettled": _(
+        "An update of this site did not finish, and the server waited for a person "
+        "to settle it. While Home still says so, nothing more is updated: ask your "
+        "IT person to look at the updater on the server."
+    ),
+    "server_update_failed": _(
+        "An update of this site did not finish. Home says whether there is still "
+        "something to do."
+    ),
+    "server_update_stopped": _(
+        "The server could not install updates when it looked, and this site kept "
+        "its version. While that goes on, it is recorded about once a day, and "
+        "Home says what to do. The update log on the server says why."
+    ),
+    "server_update_went_back": _(
+        "A person put this site back to an earlier version, on the server. The "
+        "server doesn't install the version they left again by itself."
+    ),
     "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
     "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),
     "question_answers_viewed": _("Someone opened Answers to your questions."),
@@ -1498,6 +1523,11 @@ FIELD_LABELS = {
     # them says them in words (log_details.update_settings).
     "update_settings": _("Settings now"),
     "previous_update_settings": _("Settings before"),
+    # A run of the server's updater (#3214).
+    "update_from": _("From version"),
+    "update_to": _("To version"),
+    "update_step": _("Step it stopped at"),
+    "update_time": _("Time on the server"),
 }
 # A response list's sort columns (#851), by sort key, in each list's own
 # column headings; ``-key`` is the same column sorted the other way. The
@@ -1613,7 +1643,10 @@ def field_label(key):
 
 
 def field_value(key, value):
-    """One recorded value as shown: a closed word in words, else unchanged."""
+    """One recorded value as shown: a closed word in words, else unchanged. An
+    update's step reads as its sentence and Home say it (#3214)."""
+    if key == "update_step":
+        return value.replace("_", " ")
     return VALUE_LABELS.get(key, {}).get(value, value)
 
 

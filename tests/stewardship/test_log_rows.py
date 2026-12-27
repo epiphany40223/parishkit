@@ -2,7 +2,9 @@
 
 import re
 from datetime import UTC, datetime, timedelta
+from html import unescape
 from pathlib import Path
+from urllib.parse import parse_qsl
 from uuid import UUID, uuid4
 
 import pytest
@@ -38,6 +40,7 @@ from parishkit.stewardship.web.dates import UnknownZone
 
 from .test_log_writer_manifest import RAW_WRITERS, WRITERS
 
+TEMPLATES = Path(log_rows.__file__).parents[1] / "accounts/templates/stewardship"
 NOW = datetime(2026, 9, 20, 12, 0, 0, 123456, tzinfo=UTC)
 IDENTIFIER = "1abcdef0-0000-4000-8000-000000000000"
 
@@ -706,3 +709,19 @@ def test_activity_labels_name_every_group_once():
     keys = [key for key, _label in log_rows.ACTIVITY_LABELS]
     assert keys[0] == "" and sorted(keys[1:]) == sorted(ACTIVITY_TYPES)
     assert len(set(keys)) == len(keys)
+
+
+def test_the_activity_tip_names_every_group():
+    """So the next group can't be left out of it (#3214)."""
+    page = (TEMPLATES / "logs.html").read_text()
+    (tip,) = re.findall(r'{% translate "([^"]+)" as activity_tip %}', page)
+    for key, label in log_rows.ACTIVITY_LABELS:
+        assert not key or str(label) in tip.split(". ")[0], key
+
+
+def test_the_link_on_updates_lists_the_updates():
+    """Its address is one the filters take: the group, with audit records shown."""
+    page = (TEMPLATES / "updates.html").read_text()
+    (address,) = re.findall(r"{% url 'admin:logs' %}\?([^\"]+)\"", page)
+    query = LogQuery.parse(dict(parse_qsl(unescape(address), strict_parsing=True)))
+    assert (query.applied, query.activity, query.audit) == ("yes", "updates", "yes")

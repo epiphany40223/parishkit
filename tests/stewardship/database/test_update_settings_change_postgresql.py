@@ -119,6 +119,7 @@ def test_a_directory_that_can_not_be_written_has_no_form_and_no_save(
         with web():
             page = browser.get(ROUTE)
         assert page.status_code == 200 and b"updates-no-form" in page.content
+        assert b'id="updates-in-logs"' in page.content
         assert b'id="updates-form"' not in page.content
         for body in (data, {"action": "confirm", "preview": signed}):
             assert sent(browser, body).status_code == 409
@@ -218,4 +219,5 @@ def test_a_damaged_file_is_put_right_in_the_form_below(auth_service, google, pla
         page = browser.get(ROUTE).content.decode()
         polled = browser.get(ROUTE + "status/?form=yes").content.decode()
     assert "saving replaces the saved ones" in page
+    assert 'id="updates-in-logs"' in page
     assert "Save good ones below" in page and "Save good ones below" in polled

@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
+from django.utils.html import format_html
 
 from parishkit.stewardship.accounts.actor_names import (
     actor_names,
@@ -31,6 +32,7 @@ from parishkit.stewardship.web.tables import bounded_count
 
 from .log_rows import (
     PERSON_FIELDS,
+    TIME_FIELDS,
     LogQuery,
     audit_row,
     change_subject,
@@ -231,11 +233,22 @@ def _named(row, actors):
     A field in ``PERSON_FIELDS`` (a cancelled change's author, #2919) is
     shown as the Actor column shows a portal user: an ``Actor`` the page
     draws with ``{% actor_link %}``, or "Former portal user" for an
-    account the portal no longer has. ``row["details"]``, which downloads
-    read, keeps the identifier.
+    account the portal no longer has. A field in ``TIME_FIELDS`` is a time
+    that the browser shows in its own zone. ``row["details"]``, which
+    downloads read, keeps both as they are recorded.
     """
+
+    def drawn(key, value, shown):
+        """One value as the page draws it."""
+        if key in PERSON_FIELDS and value:
+            return actor_of(actors, value)
+        if key in TIME_FIELDS:
+            time = '<time datetime="{}" data-local-instant>{}</time>'
+            return format_html(time, value, shown)
+        return shown
+
     return [
-        (label, actor_of(actors, value) if key in PERSON_FIELDS and value else shown)
+        (label, drawn(key, value, shown))
         for (key, value), (label, shown) in zip(
             row["details"], row["detail_rows"], strict=True
         )

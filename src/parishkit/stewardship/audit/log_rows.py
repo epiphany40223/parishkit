@@ -29,7 +29,7 @@ from .log_descriptions import (
     field_label,
     field_value,
 )
-from .log_details import explain, update_settings
+from .log_details import explain, update_run, update_settings
 from .schemas import FIELDS, Action
 
 PAGE_SIZE = 50
@@ -90,6 +90,9 @@ DETAIL_FIELDS = frozenset().union(*FIELDS.values())
 # as the Actor column does (log_reads._annotate), on screen only: downloads
 # keep the id (#2919). A cancelled live end-date change's author.
 PERSON_FIELDS = frozenset({"author_id"})
+# Reviewed fields that hold a time in UTC, which the page alone shows in the
+# reader's time zone (UI-R-018), as downloads keep it (#3214).
+TIME_FIELDS = frozenset({"update_time"})
 DETAIL_LIMIT = 128
 # Entries cannot predate the application, and a far-future day cannot be advanced
 # to its exclusive upper bound without overflowing.
@@ -195,6 +198,9 @@ EVENTS = tuple(sorted({item.value for item in Action} | {item.value for item in 
 # - Refused input (#2114): every refused Admin page request and pk-admin
 #   command (#1403). Operational entries only, the reverse of the
 #   audit-only groups (``OPERATIONAL_ONLY_ACTIVITIES``).
+# - Server updates (#3214): what the server's updater did, installed, failed,
+#   put back or could not install. Who changed when it runs is a
+#   configuration change.
 ACTIVITY_TYPES = {
     "sign_in": (
         "admin_login",
@@ -426,6 +432,14 @@ ACTIVITY_TYPES = {
         "admin_cmd_portal_maintenance_set",
     ),
     "refused_input": ("admin_input_refused",),
+    "updates": (
+        "server_update_installed",
+        "server_update_rolled_back",
+        "server_update_unsettled",
+        "server_update_failed",
+        "server_update_stopped",
+        "server_update_went_back",
+    ),
 }
 # Written types no Activity group lists, under the reason each is left
 # out. A reader still finds them with the type search. Together with the
@@ -657,6 +671,7 @@ ACTIVITY_LABELS = (
     ("security", _("Security events")),
     ("family_portal", _("Family portal activity")),
     ("refused_input", _("Refused input")),
+    ("updates", _("Server updates")),
 )
 # A type is searched as an exact identifier, never as free text: the same shape
 # the audit table's own check constraint enforces on every stored type.
@@ -1152,8 +1167,10 @@ def audit_row(record):
         "icon": "audit",
         "event": record["event_type"],
         "description": describe(record["event_type"]),
-        # What was changed, for the one record whose details need words (#3214).
-        "summary": update_settings(record["auditcontext__context"]),
+        # What was changed or done, for the records whose details need words
+        # (#3214).
+        "summary": update_settings(record["auditcontext__context"])
+        or update_run(record["event_type"], record["auditcontext__context"]),
         "actor_id": record["actor_id"],
         "correlation_id": record["correlation_id"],
         "campaign_id": record["campaign_reference"],
