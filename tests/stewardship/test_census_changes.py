@@ -182,6 +182,36 @@ def test_family_answer_words_an_unknown_birth_date():
 
 
 @pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        ({"birth_date": None}, "Ari Sample; Birth date: Unknown; Gender: Female"),
+        (
+            {"birth_date": "2001-02-03"},
+            "Ari Sample; Birth date: 2001-02-03; Gender: Female",
+        ),
+        # Not an answer of Unknown: none was given.
+        ({}, "Ari Sample; Gender: Female"),
+    ],
+)
+def test_a_new_members_unknown_birth_date_is_said(answer, words):
+    """#4033: in the row and its file; a detail left blank is still not."""
+    given = {"first_name": "Ari", "last_name": "Sample", "nickname": None}
+    shown = shape(
+        row(
+            entity_kind="proposed_member",
+            entity_key="p1",
+            field="new_member",
+            handling="manual",
+            current_available=False,
+            submitted_value=given | answer | {"gender": "Female", "email": ""},
+        )
+    )
+    assert shown["family_answer"] == words
+    (line,) = export_rows({"rows": [shown]}, UTC)
+    assert line[HEADINGS.index("Family's answer")] == words
+
+
+@pytest.mark.parametrize(
     ("old", "new", "names"),
     [
         ("CA", "US", ("Canada", "United States")),

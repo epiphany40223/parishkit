@@ -3662,7 +3662,8 @@ badge), with its Family DUID on the line under it, then:
   [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
   ParishSoft, or Ignore the row to keep it. A birth date the Family gave as
-  Unknown shows *Unknown*.
+  Unknown shows *Unknown*, also among a New Member's details, which leave out
+  whatever else the Family left blank.
 
 Family, Family DUID, Who, Member DUID, What changed and How it reaches
 ParishSoft sort the table; Stage is chosen with the Stage filter.
