@@ -50,6 +50,11 @@ def test_the_portals_group_may_read_it():
     assert update.parts("1.2.3").module.status_gid == paths.STATUS_GID
 
 
+def test_the_policy_file_may_be_the_account_the_portal_runs_as():
+    assert paths.ACCOUNT_UID == runtime_paths.APPLICATION_UID
+    assert update.parts("1.2.3").policy.owners == (0, paths.ACCOUNT_UID)
+
+
 def test_the_upgrade_makes_the_directory_as_the_updater_does():
     text = UPGRADE.read_text()
     assert re.findall(r"^updater_dir=(.*)$", text, re.M) == [str(paths.STATE_DIR)]
@@ -168,6 +173,23 @@ def test_a_failed_update_recorded_as_running_is_over(run):
     found = recorded(run, RUNNING)
     assert found.troubles == ()
     assert found.rolled_back == (found.checked, "1.1.0")
+
+
+def test_a_portal_that_knows_nothing_of_the_settings_reads_the_rest(tmp_path, example):
+    """#3214: what the updater adds to ``policy`` changes nothing for a
+    portal that reads none of it, as one of an older release does; nor does
+    their absence, in an older updater's file."""
+    world, path = test_timer.machine(), tmp_path / "update-status.json"
+    test_timer.timed(world, "2027-01-15T02:30-05:00")
+    fields = json.loads(world.host.read(FILES.status))
+    assert set(fields["policy"]) == set(statefiles.POLICY)
+    now, found = datetime(2027, 1, 15, 8, tzinfo=UTC), []
+    for names in (statefiles.POLICY, ("source", "said"), ()):
+        used = {name: fields["policy"][name] for name in names}
+        path.write_text(json.dumps({**fields, "policy": used}))
+        found.append(update_status.read(now, path))
+    assert found[0].state == "known"
+    assert found[0] == found[1] == found[2]
 
 
 class Nights:

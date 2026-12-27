@@ -2664,9 +2664,7 @@ class Update(flow.Run):
         second change in it (``policy.decide``'s ``used``): this run's
         (``used``), or that of the record this run found (``spent``), whose
         own run may have been killed before it wrote this file. ``policy``
-        says which policy the run used and what is wrong with the file
-        when it is not that (P-9's "What is said"), for a run that read
-        it."""
+        is ``policy_used``'s."""
         status["first_written"] = last.get("first_written", now)
         if self.resolved:
             status["last_successful_check"] = {"time": now, "turn": self.turn()}
@@ -2675,13 +2673,64 @@ class Update(flow.Run):
         used = self.used(ending) or self.spent or last.get("turn_used")
         if used is not None:
             status["turn_used"] = used
-        loaded = None if self.timing is None else self.timing.loaded
-        if loaded is not None:
-            said = None if loaded.said is None else self.out.scrub(loaded.said)
-            status["policy"] = {"source": loaded.source, "said": said}
+        found = self.policy_used(last, status.get("turn_used"))
+        if found:
+            status["policy"] = found
         checks = self.checks_due(last, now)
         if checks is not None:
             status["checks"] = checks
+
+    def policy_used(self, last, used):
+        """The status file's ``policy``: which policy this run used
+        (``source``) and what is wrong with the file when it is not that
+        (``said``, P-9's "What is said"); and, *Proposed, #3214*, for the
+        portal's settings page, its ``settings`` (``policy.settings``), when
+        the run read them (``read_at``) and the turn in which an update may
+        ``next`` start (``policy.opening``), given the turn ``used`` as this
+        file and ``state.json`` name it, which are what the next firing
+        goes by.
+
+        A run that read no policy (``--record-running``, ``--install-self``)
+        carries the last over; {} if there is none. So does one that was
+        refused before it asked for the server's zone, with the default in
+        use, if it is what the last run used too: its window would be told in
+        the wrong zone. Else it tells ``source`` and ``said`` alone. What is
+        carried over leaves ``next`` out if this run is the first to find
+        its turn used (``spent``): it may name that very turn.
+
+        Nothing an update needs hangs on the three new fields, so a failure
+        to reckon them is logged, and the rest of the file is written."""
+        kept = last.get("policy")
+        kept = kept if isinstance(kept, dict) else {}
+        kept = {name: kept[name] for name in statefiles.POLICY if name in kept}
+        if used != last.get("turn_used"):
+            kept.pop("next", None)
+        timing = self.timing
+        if timing is None or timing.loaded is None:
+            return kept
+        loaded = timing.seen or timing.loaded
+        said = None if loaded.said is None else self.out.scrub(loaded.said)
+        found = {"source": loaded.source, "said": said}
+        if timing.seen is None:
+            return kept if kept | found == kept else found
+        try:
+            turns = (used, (self.state or {}).get("turn_used"))
+            turn = policy.opening(loaded, self.host.now(), turns)
+            span = turn and {
+                "opens": timestamp(turn.opens.timestamp()),
+                "closes": timestamp(turn.closes.timestamp()),
+            }
+            return found | {
+                "settings": policy.settings(loaded, timing.where),
+                "read_at": timestamp(timing.read_at),
+                "next": span,
+            }
+        except Interrupted:
+            raise
+        except Exception as error:
+            said = f"The status file does not tell the update settings: {_why(error)}."
+            self.event(said, "status")
+            return found
 
     def checks_due(self, last, now):
         """The status file's ``checks`` (*Proposed, #3641*): how often the

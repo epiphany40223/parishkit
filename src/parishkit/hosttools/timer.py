@@ -87,12 +87,16 @@ class Timing:
     product's hooks ask about its containers, with its service
     (``platforms.Program``), or None for one that has none. ``first`` is
     the timer's decision (``policy.Decision``) once made, and ``given``
-    the keywords it was made with, which the last look uses again."""
+    the keywords it was made with, which the last look uses again.
+    ``seen`` is the policy the run last read, the last look's too, and
+    ``read_at`` when, for the status file (*Proposed, #3214*); None
+    while a default's window is not yet in the server's own zone."""
 
     def __init__(self, where, timer, by_hand="--now", runtime=None):
         self.where, self.timer, self.by_hand = where, timer, by_hand
         self.runtime = runtime
         self.loaded = self.first = None
+        self.seen = self.read_at = None
         self.given = {}
 
     def asleep(self, run):
@@ -120,6 +124,10 @@ class Timing:
             run.store, run.plain_run, self.where, run.files, loaded
         )
 
+    def saw(self, run, loaded):
+        """Keep ``loaded``, and when it was read, for the status file."""
+        self.seen, self.read_at = loaded, run.host.now()
+
     def synchronized(self, run):
         """Whether systemd calls the clock synchronized (``platforms.clock``,
         which ``--check-host`` asks too); what it found is logged when it
@@ -139,6 +147,8 @@ class Timing:
         # The zone matters only to the default's window, which is never
         # kept: ``timed`` asks it.
         self.loaded = policy.read(run.store, self.where, run.files)
+        if self.loaded.source != policy.DEFAULT:
+            self.saw(run, self.loaded)
         if self.loaded.said:
             run.event(f"The update policy: {self.loaded.said}.", "policy")
         try:
@@ -156,6 +166,8 @@ class Timing:
         anything is fetched: return why the run may not check, or None.
         ``--now`` decides nothing; it says what of the policy it skips."""
         loaded = self.loaded = self.read(run, self.loaded)
+        if self.seen is None:
+            self.saw(run, loaded)
         last = statefiles.carried(run.store, run.files)
         checked = last.get("last_successful_check")
         checked = checked.get("turn") if isinstance(checked, dict) else None
@@ -250,6 +262,7 @@ class Timing:
         if not self.timer:
             return None
         loaded = self.read(run)
+        self.saw(run, loaded)
         if loaded.said:
             run.event(f"The update policy: {loaded.said}.", "policy")
         return policy.last_look(

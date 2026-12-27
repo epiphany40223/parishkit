@@ -108,6 +108,7 @@ def test_only_the_carried_fields_of_this_format_are_carried_over():
     host = installed()
     store = host.durable()
     fields = {"last_update": {"outcome": "done"}, "notified": {"cause": "disk"}}
+    fields["policy"] = {"source": "file", "said": None}
     statefiles.write_status(store, FILES, {**fields, "waiting": None})
     assert statefiles.carried(store, FILES) == fields
     # A newer format's, a damaged one or none: nothing.

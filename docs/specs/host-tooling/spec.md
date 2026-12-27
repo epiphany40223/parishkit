@@ -3089,7 +3089,14 @@ the engine collects them, and each product only declares its own.
   never what: verification does not depend on it. *Decided (2026-12-19,
   #3216; written in #3574):* the directory and the file may be owned by
   root or by the product's account, since a person writes the file until
-  the portal does.
+  the portal does. *(Proposed, #3214)* Both stay accepted after that,
+  each of the two with either owner whichever the other has: a file
+  written by hand is valid in the portal's directory until the portal's
+  first save replaces it. The account gains nothing by it, since it may
+  write a file of its own there; every other check is the same for both
+  owners. A file with another name is refused, but one that a save
+  replaced just after the updater opened it, so has no name left, is
+  read: it is whole, and the next run reads the new one.
   - **The file.** *(Proposed, #3574)*
     `/etc/parishkit-PRODUCT/policy/update-policy.json`, at most 4 KiB,
     JSON like the tools' other files:
@@ -3121,7 +3128,15 @@ the engine collects them, and each product only declares its own.
     with campaigns. Every field but `weekday` is required, so a misspelt
     name is never taken for a choice left out; it is passed over and
     named as a field not known ([HT-R-031](#logging-and-status)), as one
-    inside `window` is (`window.NAME`).
+    inside `window` is (`window.NAME`). *(Proposed, #3214)* The first
+    five such fields are named and the rest counted. A change from
+    `daily` to `hourly` names the turns anew ([A turn](#timer-and-policy)),
+    so a night whose turn was used may have one more update.
+  - **Nothing in the file stops a run.** *(Proposed, #3214)* Whatever
+    error its content causes in the updater, foreseen or not, makes the
+    file damaged, so the last good copy or the default is used and the
+    run goes on; a change cut short is still settled. A time zone's name
+    of more than 100 characters names none.
   - **The last good copy.** *(Proposed, #3574)*
     `/var/lib/parishkit-PRODUCT/update-policy.json`, root's: the fields
     of the file this updater knows, and no others. Every timer run,
@@ -3966,8 +3981,9 @@ notices.
     the last successful check, the time it was first written and the
     turn last used (likewise, #3574), the last refusal notified
     (sent once while its cause repeats, as **The refusal notified**
-    says), the two fields of **A stuck update** (#3628) and how often
-    the policy checks (**How often it checks**, #3641), and reading
+    says), the two fields of **A stuck update** (#3628), how often
+    the policy checks (**How often it checks**, #3641) and the policy
+    used (**The settings in force**, #3214), and reading
     nothing from one
     of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
@@ -4043,6 +4059,66 @@ notices.
     the file when it is not used, or fields of it this updater does not
     know; null when there is nothing to say), so Home can say so
     whether or not a release is waiting (P-9).
+  - **The settings in force.** *(Proposed,
+    [#3214](https://github.com/epiphany40223/parishkit/issues/3214))*
+    `policy` has three more fields, by which the portal's settings page
+    says whether the server uses what was saved, and when updates may
+    start next. A portal that does not know them passes over them, and one
+    that finds none (an older updater's file) cannot tell:
+
+    ```json
+    {
+      "source": "file",
+      "said": null,
+      "settings": {
+        "format": 1,
+        "check": true,
+        "install": true,
+        "cadence": "daily",
+        "weekday": null,
+        "deferral_days": 2,
+        "window": {
+          "start": "02:00",
+          "end": "05:00",
+          "time_zone": "America/New_York"
+        },
+        "campaign_hold": false
+      },
+      "read_at": "2027-01-15T06:59:00Z",
+      "next": {
+        "opens": "2027-01-15T07:00:00Z",
+        "closes": "2027-01-15T10:00:00Z"
+      }
+    }
+    ```
+
+    - `settings` is the policy in force in the policy file's own form
+      (P-9), the last good copy's or the default's when that is used:
+      every field this updater knows, `weekday` null where none is named,
+      `campaign_hold` only for a product with campaigns. It is null with no
+      time-zone database.
+    - `read_at` is when the run read it: at its start, or at its last look
+      ([Timer and policy](#timer-and-policy)), which a hold saved while the
+      run prepared is told by. It moves with every run that reads the
+      policy: it is the last read, not since when the settings are in
+      use.
+    - `next` is the turn in which an update may next start: the one the
+      run ended in, or the next, but never one already used
+      (`turn_used`, here or in `state.json`). It is null while the policy
+      starts none: checking or installing off, held, or a damaged file
+      with no good copy. It tells the policy alone: the server's jitter, a
+      release not yet old enough, a busy site, a clock not synchronized or
+      a site held for a person may each still put an update off. A reader
+      takes one whose `closes` is past as not known.
+    - A run that reads no policy (`--record-running`, `--install-self`)
+      carries `policy` over as it was, these five fields and no others,
+      but without `next` when it is the first to find the turn of a change
+      cut short used, since `next` may name that turn. So
+      does a run refused before it asked for the server's zone, with the
+      default in use, if the last run used that default too; else it
+      writes `source` and `said` alone, since its window would be told in
+      the wrong zone. If the three cannot be reckoned, the log says so and
+      the file is written without them: no update depends on them.
   - **How often it checks.** *(Proposed,
     [#3641](https://github.com/epiphany40223/parishkit/issues/3641))*
     `checks` is `{"every": "day", "since": null}`, by which the portal
@@ -5149,11 +5225,9 @@ from the timer or by hand with `update --now`
   fits the recorded one, each verified as `--check` verifies it.
   - `--timer` is the same run when the policy says
     ([The timer's run](#timer-and-policy), #3574), from
-    `/etc/parishkit-stewardship/policy/update-policy.json`, root's alone
-    until the portal's settings write it (*Proposed*, narrowing P-9's
-    Decided owners, root or the product's account, until then: the
-    portal's slice adds the product's account). A run with no policy
-    that is not a person's is refused by the resolution itself.
+    `/etc/parishkit-stewardship/policy/update-policy.json`, owned by root
+    or by the application's account (10001), as P-9 decided. A run with
+    no policy that is not a person's is refused by the resolution itself.
   - The running release is the one `state.json` names. If `web` runs
     another image than that release's record gives, the run is refused,
     naming both.

@@ -21,7 +21,9 @@ seconds since the epoch) and is answered for that moment.
   again, whether a run it let install may still pass ``barrier_on``; and
   ``too_new`` answers for a release's age.
 - ``described`` gives it in a person's words, for ``--check-host``
-  (HT-R-036, #3639).
+  (HT-R-036, #3639); ``settings`` and ``opening`` give the status file
+  the settings in force and the turn in which an update may next start
+  (HT-R-031, #3214).
 
 The window is in local times of a named zone. It opens the first time
 that zone's clocks reach the start, and closes the first time after that
@@ -61,6 +63,13 @@ WEEKDAYS = (
 # What ``Loaded.every`` says of a policy that checks at least daily.
 EVERY_DAY = "day"
 MOST_DAYS = 30
+# The longest name of a time zone that is looked up: three times the
+# longest there is. ``zoneinfo`` imports a package for each part of a name
+# it has no file for, so a very long one ends in a ``RecursionError``.
+LONGEST_ZONE = 100
+# How many of the fields not known here the log names; it counts the rest,
+# since the file's writer could else fill the log with them.
+NAMED = 5
 # The fields the form has (``campaign_hold`` where the product has one).
 FIELDS = ("format", "check", "install", "cadence", "weekday", "deferral_days", "window")
 WINDOW_FIELDS = ("start", "end", "time_zone")
@@ -83,7 +92,12 @@ NO_ZONES = (
 class Place:
     """A product's policy file: its ``path``; the ``owners`` its directory
     and it may have (root, and the product's account once its portal
-    writes it); and whether the product has a campaign hold (P-17)."""
+    writes it); and whether the product has a campaign hold (P-17).
+
+    Each of the two may have either owner, whichever the other has: a file
+    root wrote by hand stays valid in the directory given to the portal,
+    until the portal's first save replaces it, and the account that may
+    write one of them gains nothing by the other being root's."""
 
     path: object
     owners: tuple = (0,)
@@ -233,6 +247,31 @@ def problem(fields, campaigns):
     return _window_problem(fields.get("window"))
 
 
+def _checked(where):
+    """The check that ``read`` and ``keep`` give a policy's fields, the
+    file's and the last good copy's: ``problem``'s, and that this module can
+    make of them all that ``read`` does.
+
+    The file's writer chooses its content, and every run reads it before it
+    settles even a change cut short, so nothing in it may end a run: any
+    error it causes here, of whatever kind, makes the file damaged, and the
+    last good copy or the default is used (P-9). So every ``Exception`` is
+    caught, not a list of those foreseen. That hides nothing else: this only
+    computes, and looks a time zone up; it runs no program, so no
+    ``Interrupted`` can come from it, and what reads the file is outside."""
+
+    def checked(fields):
+        try:
+            found = problem(fields, where.campaigns)
+            if found is None:
+                _policy(fields, where), _known(fields, where), _unknown(fields, where)
+            return found
+        except Exception as error:
+            return f"its settings cannot be read ({type(error).__name__})"
+
+    return checked
+
+
 def _window_problem(window):
     """What is wrong with the file's ``window``, or None."""
     if not isinstance(window, dict):
@@ -258,9 +297,7 @@ def read(store, where, files, host_zone=None):
     if _zone("UTC") is None:
         return Loaded(None, None, NO_ZONES, True)
 
-    def checked(fields):
-        return problem(fields, where.campaigns)
-
+    checked = _checked(where)
     try:
         fields = jsondata.parsed(_content(store, where), checked)
     except FileNotFoundError:
@@ -380,9 +417,7 @@ def keep(store, where, files, loaded):
     if loaded.fields is None:
         return False
 
-    def checked(fields):
-        return problem(fields, where.campaigns)
-
+    checked = _checked(where)
     try:
         if records.load(store, files.policy, checked) == loaded.fields:
             return False
@@ -459,6 +494,21 @@ def decide(loaded, now, *, synchronized, install_id=None, checked=None, used=())
     return Decision(False, False, why, current, after)
 
 
+def opening(loaded, now, used=()):
+    """The ``Turn`` in which an update may next start, for the status file
+    (*Proposed, #3214*): the one ``now`` is in or the next, but none that is
+    ``used`` (``decide``'s). None while the policy starts none: checking or
+    installing off, held, or barred by a damaged file. A release's age, this
+    server's jitter and a busy site may each still put an update off to
+    later in the turn, or to a later one."""
+    if loaded.policy is None or not loaded.policy.check or loaded.barred is not None:
+        return None
+    found = turn(loaded, now)
+    while found.identity in used:
+        found = turn(loaded, found.closes.timestamp())
+    return found
+
+
 def last_look(first, loaded, now, **given):
     """Why a run that ``decide`` let install (``first``) may not pass
     ``barrier_on`` at ``now``, or None: the second look, just before it.
@@ -524,7 +574,9 @@ def _content(store, where):
         held.append(store.open_read_at(held[-1], where.path.name))
         found = store.fstat(held[-1])
         _owned(found, where.owners, "it")
-        if found.st_nlink != 1:
+        # None left is a file the portal's save replaced once it was opened
+        # here: still whole, and with no name for anyone to reach it by.
+        if found.st_nlink > 1:
             raise ValueError("it has another name too")
         data = store.read_capped(held[-1], LIMIT)
     except Untrusted as error:
@@ -583,6 +635,35 @@ def _policy(fields, where):
     )
 
 
+def settings(loaded, where):
+    """The policy in force as fields of the policy file's own form, for the
+    status file (*Proposed, #3214*), or None when no policy can be used:
+    every field this updater knows, whatever the policy's source, so that
+    the portal can compare them with the file's. ``weekday`` is null where
+    the file names none; ``campaign_hold`` is there where the product has
+    one."""
+    chosen = loaded.policy
+    if chosen is None:
+        return None
+    window = {
+        "start": f"{chosen.start:%H:%M}",
+        "end": f"{chosen.end:%H:%M}",
+        "time_zone": chosen.time_zone,
+    }
+    fields = {
+        "format": FORMAT,
+        "check": chosen.check,
+        "install": chosen.install,
+        "cadence": chosen.cadence,
+        "weekday": None if chosen.weekday is None else WEEKDAYS[chosen.weekday],
+        "deferral_days": chosen.deferral_days,
+        "window": window,
+    }
+    if where.campaigns:
+        fields["campaign_hold"] = chosen.campaign_hold
+    return fields
+
+
 def _default(host_zone, where):
     """The policy of an Administrator who chose nothing: 02:00 to 05:00
     every day in the server's zone, or UTC when that names none (P-6)."""
@@ -607,25 +688,28 @@ def _known(fields, where):
 
 def _unknown(fields, where):
     """What to say of the fields this updater does not know, its
-    window's named as ``window.NAME``, or None."""
+    window's named as ``window.NAME``, or None: the first ``NAMED`` by
+    name, and how many more."""
     names = sorted(set(fields) - set(_names(where)))
     names += sorted(
         f"window.{name}" for name in set(fields["window"]) - {*WINDOW_FIELDS}
     )
-    return (
-        f"{where.path} has fields not known here, passed over: "
-        + ", ".join(map(shown, names))
-        if names
-        else None
-    )
+    if not names:
+        return None
+    said = ", ".join(map(shown, names[:NAMED]))
+    if len(names) > NAMED:
+        said += f" and {len(names) - NAMED} more"
+    return f"{where.path} has fields not known here, passed over: {said}"
 
 
 def _zone(name):
     """The time zone ``name``, or None when this server's database has
-    none of that name."""
+    none of that name, or it is longer than ``LONGEST_ZONE``."""
+    if len(name) > LONGEST_ZONE:
+        return None
     try:
         return zoneinfo.ZoneInfo(name)
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError, RecursionError):
         return None
 
 
