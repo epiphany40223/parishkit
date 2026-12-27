@@ -209,6 +209,8 @@ def test_the_file_follows_its_page():
     page_lines.remove("People in this Family who are users")
     # Nor is Send to the Testing recipient, an action (#3235).
     page_lines.remove("Test email")
+    # Nor is why Staff without the designation see no code (#4046).
+    page_lines.remove("Family code and Open form")
     built = timeline_document(
         PAYLOAD
         | {"family": PAYLOAD["family"] | {"reminder_workgroup": "No reminders"}},
