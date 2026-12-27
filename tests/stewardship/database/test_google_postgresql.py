@@ -630,12 +630,15 @@ def test_a_full_room_is_not_locked_out_of_signing_in(auth_service, google):
         refused = waiting.get("/admin/oauth/callback", data)
         assert refused.status_code == 429 and refused["Retry-After"] == "1"
         assert b"Sign-in is busy right now. Wait a few seconds" in refused.content
+        assert b'<a href="">Try signing in again</a>' in refused.content
     assert not google[1]
     seen = limiter.client.zcard(limiter.namespace + ":aggregate:admin:attempts")
     assert seen == limiter.limits.admin_callbacks + 2
     assert not AuditEvent.objects.filter(event_type="admin_login_denied").exists()
     limiter.client.delete(bucket)
+    # What the busy page's link does (#4017): the same sign-in, no other start.
     assert waiting.get("/admin/oauth/callback", data).status_code == 302
+    assert limiter.client.zcard(limit_key(limiter, "window:admin_start")) == 1
     assert PortalSession.objects.count() == 1
     for _ in range(limiter.limits.admin_callbacks):
         blocked = Client().get("/admin/oauth/callback", {"code": "sensitive"})
