@@ -3166,12 +3166,13 @@ acted on never hides one that can:
 2. else one waiting for something else to finish or be resolved first:
    its own Send to the rest being applied, another change waiting, its
    time not come yet, emails still going out or not sure they arrived;
-3. else one with no Family left to email (always so once the campaign's
+3. else an invitation in the campaign's first minute, which can't move a
+   minute earlier (the offer line's rule state; see **The new time**), but
+   whose Families are still left out;
+4. else one with no Family left to email (always so once the campaign's
    end has passed on the campaign clock: planning then emails nobody, as
    the panel's own scope already says, even before the campaign is
-   closed);
-4. else an invitation in the campaign's first minute, which can't move a
-   minute earlier (the offer line's rule state; see **The new time**).
+   closed).
 
 Within each, the invitation comes before a reminder (a Family's reminders
 are held behind its stopped invitation, so the invitation goes first),

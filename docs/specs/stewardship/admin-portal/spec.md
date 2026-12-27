@@ -2244,7 +2244,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    notice when any problem is an error, else the warning notice); "N
    background tasks failed in the past 24 hours" links Background work
    filtered to failed tasks; a Testing draft close to its start says that it
-   isn't live (below); "N campaign Ministries are no longer in
+   isn't live (below); a stopped send that leaves Families without the email
+   says so (below); "N campaign Ministries are no longer in
    ParishSoft" links, with "See which", the panel of
    [Ministry catalog changes](#catalog-change-notice) lower on Home, only
    while the campaign's Ministries can still change
@@ -2256,7 +2257,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    key switch that did not finish keeps its own error line with Finish
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, a campaign not live near its
-   start, missing campaign Ministries, an unfinished key switch) shows its state word and icon; the notices and
+   start, a stopped invitation, missing campaign Ministries, an unfinished key
+   switch) shows its state word and icon; the notices and
    held-email lines are information notices, with no state word or icon
    (#2757).
    **Not live near its start**
@@ -2273,6 +2275,41 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    link, since the campaign is late and there is nothing to press. Next
    steps then leaves out "Continue campaign setup: Go live", which would ask
    for the same thing twice; its Go live card stays.
+   **A stopped send**
+   ([#4051](https://github.com/epiphany40223/parishkit/issues/4051)): after
+   [Stop this send](#stop-this-send) the other Families get nothing of it
+   until somebody chooses [Send to the rest](#send-to-the-rest), also once the
+   text is corrected. So in Production, while a stopped send leaves Families
+   out, one line says "The invitation was stopped. 590 Families have not got
+   it." ("1 Family has not got it."; "A reminder was stopped." for a
+   reminder), with "See Mail queue", which links the offer line.
+   - **Which send, and when.** Mail queue's offer decides
+     (`jobs/send_reads.py`, `read_stopped`), so the two name the same send,
+     one of several, and count alike. While the offer has no number (emails
+     of the send still going out or not sure they arrived, another change
+     waiting, its time not come yet, the Family list being refreshed), the
+     line says "Some Families may not have got it." There is no line once
+     Send to the rest is chosen (it is back if that change fails), once no
+     Family is left, or once the campaign no longer sends that email.
+   - **An invitation in the campaign's first minute** keeps its line, although
+     Send to the rest can't be used: its Families are left out all the same.
+     Home gives their number; the offer line doesn't, and says why the
+     button can't be used.
+   - **The invitation is a warning**, since its stop also holds back every
+     reminder. It stands after what has failed and before missing Ministries,
+     which cost no Family its email. **A reminder is an information line**,
+     below the warnings, with no state word or icon: one may be stopped for
+     good while later reminders still go out. It can be left alone, and goes
+     once no Family is left without it or the campaign ends.
+   - **In Testing there is no line**: a rehearsal's stop keeps no email from a
+     Family, and is a way to end a rehearsal.
+   - **A [pause](#live-delivery-pause) changes nothing in it.** Resuming mail
+     doesn't send a stopped send, so the pause's notice and this line are both
+     true. The notices at the top of every page don't repeat the line.
+   - **Cost.** A campaign where no send was ever stopped costs Home no further
+     query. With several stopped sends, the offer reads each until one can be
+     sent.
+
    **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
@@ -10179,6 +10216,10 @@ being applied there is no button.
 - **Ready**: "; 590 Families not reached." ("1 Family", or "Families not
   reached: not known yet." while the Family list is being refreshed),
   with the button available.
+
+[Home](#home-page) says in Needs attention, by this same offer, that a
+stopped send leaves Families out
+([#4051](https://github.com/epiphany40223/parishkit/issues/4051)).
 
 The Families not reached are the ones the new send would be owed, counted
 with the panel's own rules for Families not reached yet: active, able to be

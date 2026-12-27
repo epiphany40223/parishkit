@@ -100,6 +100,9 @@ itself.
 Until you choose **Send to the rest**, a stopped invitation isn't sent to
 Families who join later either.
 
+In Production, Home says that a send was stopped for as long as Families are left
+without it. In Testing it doesn't.
+
 If you go live after the campaign's start, you can't stop a send until the mail
 already due is prepared. None of it goes out before then; [pause
 mail](page:delivery_control) to keep it held afterwards.

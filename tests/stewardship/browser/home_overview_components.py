@@ -41,6 +41,10 @@ LEADERLESS_PATH = "/home-leaderless"
 # The same again with campaign Ministries gone from ParishSoft (#3885): a
 # fourth line of Needs attention, its number at its widest, and the panel.
 MISSING_PATH = "/home-missing-ministries"
+# The same with a stopped invitation instead (#4051): its longest words, as a
+# fourth line. The reminder's has one Family left.
+STOPPED_PATH = "/home-stopped-invitation"
+STOPPED_REMINDER_PATH = "/home-stopped-reminder"
 # A busy Home in the campaign's last week (#527), and once it has closed.
 LAST_WEEK_PATH = "/home-overview-last-week"
 CLOSED_OVERVIEW_PATH = "/home-overview-closed"
@@ -209,6 +213,8 @@ def components(context, admin):
         "update_choice": Choice("offsite", now),
         "new_version": new._replace(kind="found"),
     }
+    invitation = SimpleNamespace(kind="initial", families=1031)
+    reminder = SimpleNamespace(kind="reminder", families=1)
     # The last week's date is the longest an American style writes; a closed
     # campaign has no days left and no next mailing.
     last_week = {"days_left": 6, "extend_until": date(2026, 9, 16)}
@@ -219,6 +225,8 @@ def components(context, admin):
     return {
         path: home(updates, **changes.get(path, {})) for path, updates in states.items()
     } | {
+        STOPPED_PATH: home(states[PATH], stopped_send=invitation, **leaderless),
+        STOPPED_REMINDER_PATH: home(states[PATH], stopped_send=reminder),
         LAST_WEEK_PATH: home(states[PATH], campaign_facts=last_week, **missing),
         CLOSED_OVERVIEW_PATH: home(
             states[PATH],
