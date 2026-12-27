@@ -535,6 +535,30 @@ def test_only_a_failure_counts_against_its_address(
     assert (limiter.counted, limiter.detected) == (counted, detected)
 
 
+@pytest.mark.parametrize("verified", [False, True])
+def test_a_verified_account_counts_only_against_itself(rf, monkeypatch, verified):
+    """#4017: a network counts what proves nothing; the detector counts both."""
+    from parishkit.stewardship.accounts import authentication
+    from parishkit.stewardship.accounts.limiting import Counter
+
+    limiter, counted = _SignInLimits(0, 0), []
+    monkeypatch.setattr(
+        limiter, "counters", lambda batch, *, failure: counted.extend(batch) or 0
+    )
+    monkeypatch.setattr(
+        authentication, "runtime", lambda: SimpleNamespace(limiter=limiter)
+    )
+    monkeypatch.setattr(authentication, "record_login_rejection", lambda kind: None)
+    request = rf.get("/admin/oauth/callback")
+    request.client_address = "192.0.2.1"
+    own = Counter("admin_identity_1", "1" * 64, 5, 900) if verified else None
+    authentication.record_failure(request, counter=own)
+    assert [c.name for c in counted] == [
+        "admin_identity_1" if verified else "admin_callback"
+    ]
+    assert limiter.detected == ["admin"]
+
+
 def test_no_access_names_only_the_verified_address(rf):
     """The address is escaped into the body; the form carries a CSRF token."""
     from parishkit.stewardship.accounts.authentication import denial
