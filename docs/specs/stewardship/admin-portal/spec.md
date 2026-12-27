@@ -75,7 +75,12 @@ has one fixed page; the reason within a kind is never shown:
    ([#4011](https://github.com/epiphany40223/parishkit/issues/4011)):
    - **Sign-in is busy right now**, for a wait of at most 5 seconds, when a
      network sends many requests at once: "Sign-in is busy right now. Wait a
-     few seconds, then try again."
+     few seconds, then try again." Its **Try signing in again** loads the
+     page's own address again: a callback refused as busy was not looked at, so
+     it finishes the same sign-in, `next` included, and uses up no other
+     initiation ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
+     The link is empty, so nothing of the request is put into the page
+     ([SEC-R-002](../../security/spec.md#return-addresses)).
    - **Too many sign-in attempts**, for any longer wait: "Too many sign-in
      attempts. Wait ten minutes, then try again." That is the window of the
      limits per network. Once Google has verified the account it says fifteen
@@ -84,6 +89,13 @@ has one fixed page; the reason within a kind is never shown:
 4. An outage (`503`: the limiter is unavailable or the provider is
    misconfigured) keeps the heading "Sign-in temporarily unavailable" and
    "Sign-in is temporarily unavailable. Please try again later."
+
+"No access with this account", "Sign-in didn't finish" and "Too many sign-in
+attempts" put `/admin/login` in the place of their own address in the browser's
+history, by script. A reload, or a phone that loads a sleeping tab again, then
+opens the sign-in page. Otherwise it would send Google's spent callback again,
+which counts as a failed one of the whole network
+([#4017](https://github.com/epiphany40223/parishkit/issues/4017)).
 
 The usual rule of not revealing whether an account exists does not apply
 here, because Google does the authentication and the portal only does
@@ -125,7 +137,8 @@ signing out in another tab. Sign in to continue." A plain visit, or a
 browser that never signed in, shows no notice. The sign-in form carries
 `next` through Google sign-in, checked again at the callback, and a
 successful sign-in opens that page instead of the Admin home; a refused
-sign-in's retry opens the Admin home. Only a GET is redirected, so nothing
+sign-in's retry opens the Admin home, unless only its callback was busy. Only a
+GET is redirected, so nothing
 posted is ever replayed. Scripts and in-place controls keep the typed 403
 refusal, which the Admin base's session-ended dialog answers with its single
 Sign in again button. A form POST's page that shows the refusal offers

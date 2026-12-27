@@ -65,8 +65,14 @@ category, never a reason within it. The kinds and their callers:
   uses `unfinished`. The
   [login and denial behavior](../specs/stewardship/admin-portal/spec.md#login-and-denial-behavior)
   specification has their text and rationale.
+- A `no_access` refusal counts against that Google account's own limit, not
+  against its network, so wrong first choices don't lock a room of leaders out
+  ([#4017](https://github.com/epiphany40223/parishkit/issues/4017)). An
+  `unfinished` one counts against the network, unless the person cancelled at
+  Google or the recovery epoch changed after Google verified the account.
 - Signed-in Admin refusals keep the original default text, and every Admin
-  page except `no_access` keeps the Admin retry route.
+  page except `no_access` keeps the Admin retry route, but for `busy`, whose
+  link loads the page's own address again.
 - The keepalive and presence endpoints are called by page scripts that never
   display the response body, so their 400 and ended-session 403 keep the
   default text.

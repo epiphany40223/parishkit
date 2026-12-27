@@ -11,9 +11,13 @@
   Google sign-in, which always asks Google for its account chooser.
   What happened is a notice at the level #3100 gives it: a warning when only
   waiting helps, otherwise an error.
+  A busy page's address was never looked at, so its link has no address of its
+  own and loads the page's again (#4017): a callback finishes with the sign-in
+  it has, and after a POST the link is a plain visit. Where the address is
+  spent, or only another start helps, sign-in-refused-v1.js replaces it.
 {% endcomment %}
 {% block title %}{% if kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "no_access" %}{% translate "No access with this account" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "busy" %}{% translate "Sign-in is busy right now" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% if kind == "no_access" or kind == "unfinished" or kind == "rate_limited" %}<script src="{% static 'stewardship/sign-in-refused-v1.js' %}" defer></script>{% endif %}{% endblock %}
 {% block heading %}{% if kind == "unavailable" %}{% translate "Sign-in temporarily unavailable" %}{% elif kind == "no_access" %}{% translate "No access with this account" %}{% elif kind == "unfinished" %}{% translate "Sign-in didn't finish" %}{% elif kind == "busy" %}{% translate "Sign-in is busy right now" %}{% elif kind == "rate_limited" %}{% translate "Too many sign-in attempts" %}{% else %}{% translate "Access unavailable" %}{% endif %}{% endblock %}
 {% block content %}<div class="sign-in-page">
   {% if kind == "unavailable" %}
@@ -36,5 +40,5 @@
     {% csrf_token %}{% button type="submit" %}{% translate "Sign in with a different account" %}{% endbutton %}
   </form>
   <p class="sign-in-way"><a href="/">{% translate "Family campaign portal" %}</a></p>
-  {% else %}<p class="sign-in-way"><a href="{{ retry_path }}">{% translate "Try signing in again" %}</a></p>{% endif %}
+  {% else %}<p class="sign-in-way"><a href="{% if kind != "busy" %}{{ retry_path }}{% endif %}">{% translate "Try signing in again" %}</a></p>{% endif %}
 </div>{% endblock %}

@@ -238,6 +238,12 @@ def record_failure(request, *, identity="", counter=None, sampled=True):
 
     A request that only the per-minute bucket refused is ``record_busy``'s.
 
+    ``counter`` is the limit of an account that Google verified. Its refusal
+    counts there and not against its network, which a room of leaders shares
+    (#4017): it proved who it is, and each try used up one start, counted at
+    the address that made it. Whatever proves nothing has no ``counter`` and
+    counts against its network.
+
     ``sampled=False`` skips the anonymous ``admin_login_denied`` sample for a
     refusal its caller has already named (``record_account_refusal``); the
     limiter accounting is the same either way.
@@ -250,10 +256,8 @@ def record_failure(request, *, identity="", counter=None, sampled=True):
     # log adds none (#1403).
     mark_recorded(request)
     limiter = runtime().limiter
-    counters = [ip_counter(limiter, request.client_address)]
-    if counter:
-        counters.append(counter)
-    delay = limiter.counters(counters, failure=True)
+    counter = counter or ip_counter(limiter, request.client_address)
+    delay = limiter.counters([counter], failure=True)
     limiter.failed("admin", request.client_address, identity=identity)
     if sampled:
         record_login_rejection("admin_login_denied")
