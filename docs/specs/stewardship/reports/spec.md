@@ -4903,9 +4903,13 @@ section is the page.
   for census only): once ParishSoft is corrected, the next refresh confirms
   the pledge. Entered by hand is never offered on a To review or Conflict
   row. A To review or To enter by hand row whose amount ParishSoft already
-  holds keeps its stage and says "ParishSoft already holds this value."
-  under it, or "Nothing to enter: ParishSoft holds no pledge." when both the
-  amount to enter and ParishSoft are $0.00 (such as a Family that cannot contribute); the words
+  holds keeps its stage and says "ParishSoft already holds this amount.
+  Check the frequency." under it, since only the amount is compared; the
+  second sentence only when the pledge to enter has a frequency
+  ([#4030](https://github.com/epiphany40223/parishkit/issues/4030)). It
+  says "Nothing to enter: ParishSoft holds no pledge." instead when both the
+  amount to enter and ParishSoft are $0.00 (such as a Family that cannot
+  contribute); the words
   stay through Accept or an Edit to the same amount, from the pledge's
   latest check, until the next refresh checks the decided pledge; it is
   Accepted, then Entered by hand, then Confirmed by the next refresh
@@ -4913,8 +4917,8 @@ section is the page.
   a To review one was Confirmed with no decision, saying "Already in
   ParishSoft."; a pledge's stage is derived from its checks, so such a
   pledge from before reads To review now, with these words). An
-  Ignored row ParishSoft now matches says "ParishSoft now matches the
-  Family's answer" under its stage. The bulk bar offers Accept, Ignore, Back
+  Ignored row whose amount ParishSoft holds says "ParishSoft now holds the
+  Family's amount." under its stage (#4030). The bulk bar offers Accept, Ignore, Back
   to review and Entered by hand, so the Administrator's flow ("a handful of
   manual edits ... and then bulk approve all the financial pledges") is a few
   Edits, then select all and Accept, then Stage To enter by hand, export, type

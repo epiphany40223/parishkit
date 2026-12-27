@@ -8,6 +8,7 @@ rows and filter show for it, and what the files say.
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from html import unescape
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -229,8 +230,9 @@ def test_a_pledge_parishsoft_already_holds_keeps_its_stage_and_says_so():
     assert drawn_row["stage_label"] == "To review"
     assert offered_icons(drawn_row) == ["accept", "edit", "ignore"]
     # The page's line under the stage (``page_context``).
-    assert str(views._stage_line(row, "")) == views.HELD
-    assert views.HELD == "ParishSoft already holds this value."
+    assert str(views._stage_line(row, "")) == (
+        "ParishSoft already holds this amount. Check the frequency."
+    )
     accepted = shown(
         item("to_enter_by_hand", review(), check="confirmed", base="to_enter_by_hand")
     )
@@ -251,6 +253,43 @@ def test_a_pledge_parishsoft_already_holds_keeps_its_stage_and_says_so():
     )
     assert views.HELD not in str(views._stage_line(marked, ""))
     assert views.NOTHING not in str(views._stage_line(marked, ""))
+
+
+@pytest.mark.parametrize(
+    ("frequency", "shares", "words"),
+    [
+        ("weekly", True, " Check the frequency."),
+        ("annual", False, " Check the frequency."),
+        (None, True, ""),
+        (None, False, ""),
+    ],
+)
+def test_the_held_words_name_a_frequency_and_no_share_method(frequency, shares, words):
+    """Only the amount is compared (#4030), so the line asks to check the
+    frequency when the pledge has one; never the share methods, which
+    ParishSoft does not hold."""
+    found = item("to_review", check="confirmed", observed="1200.00")
+    row = pledge_row(found, frequency=frequency)
+    if not shares:
+        row["shares"] = []
+    expected = f"ParishSoft already holds this amount.{words}"
+    assert str(views._stage_line(row, "")) == expected
+
+
+def test_the_held_words_follow_a_reviewers_edit():
+    """The frequency is the pledge to enter's: an Edit's, not the Family's.
+    An Edit that left the share methods still carries the Family's own."""
+    edit = review("accepted_edited", amount=Decimal("1300.00"), frequency="monthly")
+    row = pledge_row(
+        item("to_enter_by_hand", edit, check="confirmed", observed="1300.00"),
+        frequency=None,
+    )
+    assert f"{views.HELD} Check the frequency." in str(views._stage_line(row, ""))
+    assert views.to_enter(row) == (
+        "$1,300.00",
+        "Monthly",
+        views.answer_parts(row)[2],
+    )
 
 
 def test_the_stage_choices_list_conflict_after_to_review():
@@ -298,7 +337,12 @@ def test_an_ignored_pledge_parishsoft_now_matches_is_only_noted():
     found = item("ignored", review("ignored"), check="ignored_now_matches")
     (drawn_row,) = drawn([shown(found)], Stage.IGNORED.value).rows
     assert drawn_row["stage_label"] == "Ignored"
-    assert NOW_MATCHES in drawn_row["decision_label"]
+    # Its own words: only the amount is compared (#4030).
+    assert NOW_MATCHES not in drawn_row["decision_label"]
+    line = views._stage_line(shown(found), drawn_row["decision_label"])
+    assert unescape(line) == "ParishSoft now holds the Family's amount."
+    plain = shown(item("ignored", review("ignored"), check="unchanged"))
+    assert str(views._stage_line(plain, "")) == ""
 
 
 def test_a_confirmed_pledge_names_its_amount_to_enter_and_its_mark():
